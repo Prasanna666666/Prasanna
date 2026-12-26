@@ -1,26 +1,15 @@
 name: CI
-on: [push, pull_request]
+on:
+  # PR #8 is the CI entry point for this integration branch. Other branches and tags keep push CI.
+  push:
+    branches-ignore:
+      - genesis-stage2-foundation
+    tags:
+      - '**'
+  pull_request:
 permissions:
   contents: read
 jobs:
-  check:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: finance
-    strategy:
-      matrix:
-        python: ["3.11", "3.13"]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python }}
-      - run: pip install -e "../kit[secure]" -e ".[secure,dev]"
-      - run: ruff check .
-      - run: ruff format --check .
-      - run: mypy src
-      - run: pytest -q --cov=finance --cov-fail-under=85
   kit:
     runs-on: ubuntu-latest
     defaults:
@@ -28,6 +17,8 @@ jobs:
         working-directory: kit
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # the doc gate verifies each reviewed commit exists in history
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
@@ -35,27 +26,14 @@ jobs:
       - run: ruff check .
       - run: ruff format --check .
       - run: mypy src
+      - name: Documentation and traceability gate (requirement IDs, audit hashes, links, Mac caveats, dead code)
+        run: python ../scripts/doc_gate.py --check
       - run: pytest -q
-  images:
+  core:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: images
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
-      - run: pip install -e "../kit[secure]" -e ".[dev]"  # the encryption tests need SQLCipher
-      - run: ruff check .
-      - run: ruff format --check .
-      - run: mypy src
-      - run: pytest -q
-  library:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: library
+        working-directory: core
     strategy:
       matrix:
         python: ["3.11", "3.13"]
@@ -64,52 +42,103 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
-      - run: sudo apt-get update && sudo apt-get install -y poppler-utils tesseract-ocr
-      - run: pip install -e "../kit[secure]" -e "../images" -e "../finance" -e ".[parse,dev]"
+      - run: pip install -e "../kit[secure]" -e ".[dev]"
       - run: ruff check .
       - run: ruff format --check .
       - run: mypy src
-      - run: pytest -q
-  web:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: finance
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - name: Install the browser the engine drives (Playwright Chromium)
+        run: python -m playwright install --with-deps chromium
+      - name: Tests, artefact scan, gated publication and final failure (the shared steps core-failure-paths also runs)
+        uses: ./.github/actions/core-tests
         with:
-          node-version: 22
-      - run: npx --yes eslint@10.1.0 src/finance/static
-      - run: npx --yes prettier@3.8.1 --check src/finance/static
-      - run: npx --yes eslint@10.1.0 ../library/src/library/static
-      - run: npx --yes prettier@3.8.1 --check ../design
-      - run: npx --yes prettier@3.8.1 --check ../library/src/library/static
-  atlas:
+          label: ${{ matrix.python }}
+  core-failure-paths:
+    # MAC-07: runs the core job's own steps (the shared action .github/actions/core-tests, used unchanged) on two injected cases and asserts
+    # on a hosted runner that (A) a failing test fails those steps while its log and JUnit report are still published and can be downloaded,
+    # and (B) a log carrying a personal-content sentinel is rejected by the scan, is not published (the artifact does not exist) and fails the
+    # steps even though every test passed. This job is green only when both gates behave.
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: atlas
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - uses: actions/setup-node@v4
+      - run: pip install -e "kit[secure]" -e "core[dev]"
+      - name: Inject the two cases (synthetic sentinel from the redaction tests)
+        working-directory: core
+        run: |
+          mkdir -p ../case-a ../case-b
+          printf 'def test_injected_failure():\n    assert False, "injected by core-failure-paths"\n' > ../case-a/test_injected.py
+          python -c "import sys; sys.path.insert(0, 'tests'); from conftest import ALL_SENTINELS; open('../case-b/test_seeded.py', 'w').write('def test_passes_and_prints():\n    print(%r)\n' % ALL_SENTINELS[0])"
+      - name: "Case A: a failing test through the shared steps"
+        id: a
+        continue-on-error: true
+        uses: ./.github/actions/core-tests
         with:
-          node-version: 22
-      - run: pip install -e "../kit" -e ".[dev]"
-      - run: ruff check .
-      - run: ruff format --check .
-      - run: mypy src
-      - run: pytest -q
-      - run: npx --yes eslint@10.1.0 src/atlas/static
-      - run: npx --yes prettier@3.8.1 --check src/atlas/static
+          label: failpath-a
+          artefacts: failpath-a
+          pytest-args: -p no:cacheprovider --rootdir ../case-a ../case-a
+      - name: "Case B: a passing test whose log carries a sentinel, through the shared steps"
+        id: b
+        continue-on-error: true
+        uses: ./.github/actions/core-tests
+        with:
+          label: failpath-b
+          artefacts: failpath-b
+          pytest-args: -p no:cacheprovider -rA --rootdir ../case-b ../case-b
+      - name: Read the published report by its upload ID
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ steps.a.outputs.artifact-id }}
+        shell: bash
+        run: |
+          [[ "$ARTIFACT_ID" =~ ^[0-9]+$ ]]
+          artifact="repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip"
+          archive="$(mktemp)"
+          trap 'rm -f "$archive"' EXIT
+          for delay in 0 1 2 4 8 16; do
+            sleep "$delay"
+            if gh api "$artifact" > "$archive" && unzip -tq "$archive"; then
+              mkdir -p fetched-a
+              unzip -p "$archive" junit-failpath-a.xml > fetched-a/junit-failpath-a.xml
+              unzip -p "$archive" pytest-failpath-a.log > fetched-a/pytest-failpath-a.log
+              exit 0
+            fi
+          done
+          echo "The artifact returned by the upload could not be read." >&2
+          exit 1
+      - name: Check that the run did not publish the rejected report
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          count="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=core-test-artefacts-failpath-b" --jq .total_count)"
+          test "$count" = "0"
+      - name: Both gates behaved
+        shell: bash
+        run: |
+          set -x
+          # A: the steps failed, the status was recorded, the scan passed, the report was published and the published copy shows the failure
+          test "${{ steps.a.outcome }}" = "failure"
+          test "${{ steps.a.outputs.status }}" != "0" && test -n "${{ steps.a.outputs.status }}"
+          test "${{ steps.a.outputs.scan }}" = "success"
+          test "${{ steps.a.outputs.published }}" = "success"
+          grep -q 'failures="1"' fetched-a/junit-failpath-a.xml
+          grep -q "injected by core-failure-paths" fetched-a/pytest-failpath-a.log
+          # B: the tests passed, the scan rejected the log, the upload did not run and no artifact exists, and the steps still failed
+          test "${{ steps.b.outcome }}" = "failure"
+          test "${{ steps.b.outputs.status }}" = "0"
+          test "${{ steps.b.outputs.scan }}" = "failure"
+          test "${{ steps.b.outputs.published }}" != "success"
+          test -z "${{ steps.b.outputs.artifact-id }}"
   security:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: finance
+        working-directory: core
     steps:
       - uses: actions/checkout@v4
         with:
@@ -117,15 +146,20 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - run: pip install -e "../kit[secure]" -e ".[secure]" -e "../library[parse]" bandit pip-audit cyclonedx-bom
-      - run: bandit -q -r src ../kit/src ../library/src -c pyproject.toml
-      - run: bandit -q -r ../images/src -c ../images/pyproject.toml -ll
-      - run: pip-audit
+      - run: pip install -e "../kit[secure]" -e ".[secure]" bandit pip-audit cyclonedx-bom
+      - run: bandit -q -r src ../kit/src -c pyproject.toml
+      # GHSA-rr9w-vmjp-9cg9 (CVE-2026-137940): Pillow ImageMath INT32_MIN / -1, every release affected, no fix yet. Atlas never uses
+      # ImageMath (core/tests/test_dependency_advisories.py fails if it does). Remove this ignore when a fixed Pillow ships (DECISIONS.md, 22 Dec 2026).
+      - run: pip-audit --ignore-vuln GHSA-rr9w-vmjp-9cg9
       - run: cyclonedx-py environment -o sbom.json
+      - name: Scan the SBOM for personal-content sentinels before it is published (S3-C09)
+        id: scan
+        run: python3 -I tools/scan_artefacts.py sbom.json
       - uses: actions/upload-artifact@v4
+        if: steps.scan.outcome == 'success'
         with:
           name: sbom
-          path: finance/sbom.json
+          path: core/sbom.json
       - uses: gitleaks/gitleaks-action@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -1,0 +1,192 @@
+"""Owner-reviewed opt-in and durable lifecycle for the watched-invoice-only monitor."""
+
+from __future__ import annotations
+
+import json
+import secrets
+import threading
+from collections.abc import Callable, Mapping
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from .errors import CoreError
+from .evidence import StoredSource
+from .invoice_monitor import SOURCE, TOPIC, InvoiceMonitor
+from .material_monitor import MonitorError, Plan, Rule, Scope
+from .state_file import save_json_state
+
+
+class InvoiceMonitorControl:
+    """No monitor exists until an owner explicitly reviews and saves this bounded plan."""
+
+    def __init__(
+        self,
+        folder: Path,
+        binding: Callable[[], tuple[str, str] | None],
+        watch_current: Callable[[str, str, str], bool],
+        owner_current: Callable[[str], bool],
+        fingerprints: Callable[[], Mapping[str, tuple[str, str | None]] | None],
+        read: Callable[[str], StoredSource | None],
+        clock: Callable[[], datetime],
+    ) -> None:
+        self._file, self._statefile = folder / "invoice-monitor-plan.json", folder / "invoice-monitor-state.json"
+        self._binding, self._watch_current, self._owner_current = binding, watch_current, owner_current
+        self._fingerprints, self._read, self._clock = fingerprints, read, clock
+        self._lock = threading.RLock()
+        self._saved: dict[str, Any] | None = None
+        self._monitor: InvoiceMonitor | None = None
+        self._unavailable = False
+        self._restore()
+
+    def _active(self, identity: str, owner: str) -> bool:
+        with self._lock:
+            matches = self._saved is not None and self._saved.get("identity") == identity
+        return matches and self._owner_current(owner)
+
+    def _make(self, raw: dict[str, Any]) -> InvoiceMonitor:
+        if set(raw) != {"identity", "owner", "grant", "rule", "horizon_days", "stop_after", "zone"}:
+            raise MonitorError("invalid_monitor_plan")
+        if not isinstance(raw["owner"], str) or not raw["owner"]:
+            raise MonitorError("invalid_monitor_plan")
+        plan = Plan(
+            raw["identity"],
+            raw["identity"],
+            (Scope(SOURCE, raw["grant"]),),
+            (Rule("invoice-due", TOPIC, "commitment", 4, raw["horizon_days"]),),
+            raw["zone"],
+            cadence_minutes=60,
+            daily_budget=8,
+            max_interruptions=3,
+            daily_interruptions=5,
+            quiet=(22 * 60, 7 * 60),
+            stop_after=datetime.fromisoformat(raw["stop_after"]),
+        )
+        return InvoiceMonitor(
+            self._statefile,
+            plan,
+            raw["rule"],
+            self._watch_current,
+            lambda: self._active(raw["identity"], raw["owner"]),
+            self._fingerprints,
+            self._read,
+            self._clock,
+        )
+
+    def _restore(self) -> None:
+        try:
+            raw = json.loads(self._file.read_text(encoding="utf-8"))
+            if raw == {"disabled": True}:
+                return
+            if not isinstance(raw, dict):
+                raise MonitorError("invalid_monitor_plan")
+            self._monitor = self._make(raw)
+            self._saved = raw
+        except FileNotFoundError:
+            return
+        except (OSError, ValueError, TypeError, RecursionError, KeyError):
+            self._unavailable = True
+
+    def _current(self) -> InvoiceMonitor | None:
+        with self._lock:
+            return self._monitor
+
+    def configure(self, body: dict[str, Any], owner: str, owner_active: Callable[[], bool]) -> dict[str, Any]:
+        if not owner_active() or not self._owner_current(owner):
+            raise CoreError("forbidden")
+        if body == {"enabled": False}:
+            with self._lock:
+                if not owner_active():
+                    raise CoreError("forbidden")
+                save_json_state(self._file, {"disabled": True}, durable=True)
+                self._saved, self._monitor, self._unavailable = None, None, False
+            return self.view()[0]
+        if set(body) != {"enabled", "horizon_days", "duration_days", "zone"} or body["enabled"] is not True:
+            raise CoreError("invalid_request")
+        horizon, duration = body["horizon_days"], body["duration_days"]
+        if type(horizon) is not int or not 1 <= horizon <= 30 or type(duration) is not int or not 1 <= duration <= 90:  # noqa: PLR2004 - reviewed bounds
+            raise CoreError("invalid_request")
+        try:
+            ZoneInfo(body["zone"])
+        except (TypeError, ValueError, ZoneInfoNotFoundError):
+            raise CoreError("invalid_request") from None
+        bound = self._binding()  # existing watcher must already be opted in
+        if bound is None:
+            raise CoreError("source_denied")
+        grant, rule = bound
+        raw = {
+            "identity": secrets.token_hex(16),
+            "owner": owner,
+            "grant": grant,
+            "rule": rule,
+            "horizon_days": horizon,
+            "stop_after": (self._clock() + timedelta(days=duration)).isoformat(),
+            "zone": body["zone"],
+        }
+        monitor = self._make(raw)
+        if not owner_active() or self._binding() != bound:
+            raise CoreError("source_denied")
+        with self._lock:
+            if self._monitor is not None or self._unavailable:
+                raise CoreError("conflict")  # stop explicitly before a new reviewed plan
+            if not owner_active():
+                raise CoreError("forbidden")
+            # Previous disabled plan's metadata is not authority for this new reviewed plan.
+            self._statefile.unlink(missing_ok=True)
+            save_json_state(self._file, raw, durable=True)
+            self._saved, self._monitor = raw, monitor
+        return self.view()[0]
+
+    def note(self, grant: str, rule: str, refs: Mapping[str, str], *, left_out: bool) -> None:
+        monitor = self._current()
+        if monitor is not None:
+            monitor.note(grant, rule, refs, left_out=left_out)
+
+    def tick(self, foreground_waiting: Callable[[], bool]) -> None:
+        monitor = self._current()
+        if monitor is not None:
+            monitor.tick(online=True, foreground_waiting=foreground_waiting)
+
+    def view(self) -> tuple[dict[str, Any], Callable[[], bool]]:
+        monitor = self._current()
+        ready = self._binding() is not None
+        if monitor is None:
+            with self._lock:
+                unavailable = self._unavailable
+            return {
+                "enabled": False,
+                "watcher_ready": ready,
+                "status": "history_unavailable" if unavailable else "disabled",
+                "plan": None,
+                "last_check": None,
+                "receipts": [],
+            }, lambda: True
+        receipt = monitor.receipt()
+        plan = monitor.plan
+        result = {
+            "enabled": True,
+            "watcher_ready": ready,
+            "status": receipt.status,
+            "plan": {"horizon_days": plan.rules[0].horizon_days, "stop_after": plan.stop_after.isoformat() if plan.stop_after else None, "zone": plan.zone},
+            "last_check": receipt.state.last_poll.isoformat() if receipt.state.last_poll else None,
+            "receipts": [
+                {
+                    "title": signal.title,
+                    "reason": signal.reason,
+                    "next_step": signal.next_step,
+                    "source_id": signal.evidence[0].source_id,
+                    "version_sha256": signal.evidence[0].version_sha256,
+                    "locator": signal.evidence[0].locator,
+                    "dated": signal.evidence[0].dated.isoformat(),
+                }
+                for signal in receipt.signals
+            ],
+        }
+
+        # The signed HTTP edge checks this again after serialisation; private
+        # receipt content must still resolve to exact, currently permitted data.
+        def current() -> bool:
+            return self._current() is monitor and (not receipt.signals or monitor.receipt().signals == receipt.signals)
+
+        return result, current

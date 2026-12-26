@@ -1,0 +1,315 @@
+"""Apple Reminders and Notes, read-only, written as files into a subfolder of the owner's documents folder (Apple/). The documents index
+then reads them under the documents grant, with the same exact citations as any file. Each backend is replaced by a fake in tests; on a
+machine that is not macOS, or without the owner's permission, a backend reports itself unavailable and nothing is written.
+
+Reminders: EventKit through pyobjc (the optional `macos` extra), read with the owner's Reminders permission.
+Notes: Notes' own AppleScript dictionary, read-only (the owner's Automation permission for Notes is required)."""
+
+from __future__ import annotations
+
+import hashlib
+import html.parser
+import json
+import os
+import re
+import subprocess  # nosec B404 - every call uses a fixed argument list, no shell
+import sys
+import tempfile
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Protocol
+
+SUBFOLDER = "Apple"  # written inside the documents folder; the scanner indexes it like any other folder
+REMINDERS_FILE = "reminders.ics"
+NOTES_FOLDER = "notes"
+_UNIT, _RECORD = "\x1f", "\x1e"
+_NOTE_FIELDS = 4  # folder, title, body, id
+ITEM_ID = re.compile(r"x-(?:apple-reminder|coredata)://[A-Za-z0-9/_.:-]{1,160}")  # the only id shapes written into an export
+NOTE_ID_PREFIX = "Apple note id: "
+_NO_DATE_YEAR = 0x7FFFFFFF  # EventKit marks an unset year with NSDateComponentUndefined  # AppleScript output separators: a title or body cannot contain them
+
+
+class BackendUnavailable(Exception):
+    """A source the machine or the owner cannot provide now. `reason` is a code, never content."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+@dataclass(frozen=True)
+class Reminder:
+    title: str
+    due: str | None  # YYYYMMDD, or None
+    notes: str
+    completed: bool
+    list_name: str
+    item_id: str = ""  # the id the Mac driver addresses (x-apple-reminder://...); written as the calendar UID so the site can mark it done
+
+
+@dataclass(frozen=True)
+class Note:
+    title: str
+    body: str
+    folder: str
+    item_id: str = ""  # the id the Mac driver addresses (x-coredata://...); written as the note file's last line so the site can add to it
+
+
+class RemindersBackend(Protocol):
+    def reminders(self) -> list[Reminder]: ...
+
+
+class NotesBackend(Protocol):
+    def notes(self) -> list[Note]: ...
+
+
+def _escape(value: str) -> str:
+    """RFC 5545 text escaping for a calendar property."""
+    return value.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\r\n", "\\n").replace("\n", "\\n").replace("\r", "\\n")
+
+
+def reminders_ics(items: list[Reminder]) -> bytes:
+    """One VTODO per reminder: the summary, due date, notes, status and list. Written as a calendar file the document index reads per task."""
+    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Atlas//Apple Reminders export//EN"]
+    for index, item in enumerate(items):
+        uid = item.item_id if ITEM_ID.fullmatch(item.item_id) else f"atlas-reminder-{index}"
+        lines += ["BEGIN:VTODO", f"UID:{uid}", f"SUMMARY:{_escape(item.title)}", f"CATEGORIES:{_escape(item.list_name)}"]
+        if item.due:
+            lines.append(f"DUE;VALUE=DATE:{item.due}")
+        if item.notes:
+            lines.append(f"DESCRIPTION:{_escape(item.notes)}")
+        lines += [f"STATUS:{'COMPLETED' if item.completed else 'NEEDS-ACTION'}", "END:VTODO"]
+    lines.append("END:VCALENDAR")
+    return ("\r\n".join(lines) + "\r\n").encode("utf-8")
+
+
+def note_text(note: Note) -> bytes:
+    """A note as plain text: its folder and title, then its body. Blank lines separate paragraphs, so each paragraph is one citable block."""
+    tail = f"\n{NOTE_ID_PREFIX}{note.item_id}\n" if ITEM_ID.fullmatch(note.item_id) else ""
+    return f"{note.folder} / {note.title}\n\n{note.body.strip()}\n{tail}".encode()
+
+
+class _Text(html.parser.HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.parts: list[str] = []
+
+    def handle_data(self, data: str) -> None:
+        self.parts.append(data)
+
+    def handle_starttag(self, tag: str, attrs: list) -> None:
+        if tag in {"br", "p", "div", "li"}:
+            self.parts.append("\n")
+
+
+def plain(html_body: str) -> str:
+    """A note's HTML body reduced to its text (tags and attributes dropped)."""
+    parser = _Text()
+    parser.feed(html_body)
+    return re.sub(r"\n{3,}", "\n\n", "".join(parser.parts)).strip()
+
+
+class AppleScriptNotes:
+    """Notes read through its AppleScript dictionary. Read-only: the script only reads name, body, container and id."""
+
+    SCRIPT = (
+        'tell application "Notes"\n'
+        'set output to ""\n'
+        "repeat with n in notes\n"
+        "set output to output & (name of container of n) & (ASCII character 31) & (name of n) & (ASCII character 31) & (body of n)"
+        " & (ASCII character 31) & (id of n) & (ASCII character 30)\n"
+        "end repeat\n"
+        "return output\n"
+        "end tell"
+    )
+
+    def notes(self) -> list[Note]:
+        if sys.platform != "darwin":
+            raise BackendUnavailable("not_macos")
+        try:
+            done = subprocess.run(["osascript", "-e", self.SCRIPT], capture_output=True, text=True, timeout=120, check=False)  # noqa: S603, S607 - fixed script, no input  # nosec B603 B607
+        except (OSError, subprocess.TimeoutExpired):
+            raise BackendUnavailable("notes_unreadable") from None
+        if done.returncode != 0:
+            raise BackendUnavailable("notes_permission_or_unavailable")
+        out: list[Note] = []
+        for record in filter(None, done.stdout.split(_RECORD)):
+            fields = record.strip("\n").split(_UNIT)
+            if len(fields) == _NOTE_FIELDS:
+                out.append(Note(fields[1], plain(fields[2]), fields[0], fields[3].strip()))
+        return out
+
+
+class EventKitReminders:
+    """Reminders through EventKit (pyobjc). Read-only: it fetches reminders and never saves or removes one."""
+
+    def reminders(self) -> list[Reminder]:
+        if sys.platform != "darwin":
+            raise BackendUnavailable("not_macos")
+        try:
+            import EventKit  # the optional macos extra; not installed on other systems
+        except ImportError:
+            raise BackendUnavailable("eventkit_not_installed") from None
+        store = EventKit.EKEventStore.alloc().init()
+        granted = _wait_for_reminders_access(store)
+        if not granted:
+            raise BackendUnavailable("reminders_permission")
+        calendars = store.calendarsForEntityType_(EventKit.EKEntityTypeReminder) or []
+        fetched = _fetch(store, calendars)
+        out = []
+        for item in fetched:
+            item_id = "x-apple-reminder://" + str(item.calendarItemIdentifier())  # the id AppleScript's Reminders uses for the same item
+            out.append(Reminder(str(item.title() or ""), _due(item), str(item.notes() or ""), bool(item.isCompleted()), str(item.calendar().title()), item_id))
+        return out
+
+
+def _wait_for_reminders_access(store: Any) -> bool:  # pragma: no cover - needs the macOS permission prompt
+    import threading
+
+    done = threading.Event()
+    result: list[bool] = []
+
+    def handler(granted: bool, _error: object) -> None:
+        result.append(bool(granted))
+        done.set()
+
+    store.requestAccessToEntityType_completion_(1, handler)  # EKEntityTypeReminder == 1
+    done.wait(120)
+    return bool(result and result[0])
+
+
+def _fetch(store: Any, calendars: list, timeout: float = 120) -> list:  # pragma: no cover - needs the macOS store
+    import threading
+
+    done = threading.Event()
+    found: list = []
+
+    def handler(items: list) -> None:
+        found.extend(items or [])
+        done.set()
+
+    predicate = store.predicateForRemindersInCalendars_(calendars)
+    store.fetchRemindersMatchingPredicate_completion_(predicate, handler)
+    if not done.wait(timeout):  # a timeout is not an empty account: the caller keeps the previous export
+        raise BackendUnavailable("reminders_timeout")
+    return found
+
+
+def _due(item: object) -> str | None:  # pragma: no cover - needs EventKit date components
+    components = getattr(item, "dueDateComponents", lambda: None)()
+    if components is None or components.year() == _NO_DATE_YEAR:
+        return None
+    return f"{components.year():04d}{components.month():02d}{components.day():02d}"
+
+
+MANIFEST = ".atlas-manifest.json"  # the files Atlas itself wrote, relative to Apple/; only these may be replaced or removed
+
+
+NOTE_FILE = re.compile(rf"{NOTES_FOLDER}/[0-9a-f]{{24}}\.txt")  # the exact shape _export_notes generates: notes/<24 hex>.txt
+
+
+def _generated(rel: object) -> bool:
+    """True only for the exact paths the exporter writes: reminders.ics or notes/<generated-name>.txt."""
+    return isinstance(rel, str) and (rel == REMINDERS_FILE or NOTE_FILE.fullmatch(rel) is not None)
+
+
+def _inside(path: Path, target: Path) -> bool:
+    """True when path resolves to a location inside target, following no link."""
+    return path.resolve().is_relative_to(target.resolve())
+
+
+def _owned(target: Path) -> set[str]:
+    """The relative paths Atlas wrote in an earlier export. A missing or unreadable manifest owns nothing, and an entry that is not
+    exactly a generated path is ignored, so nothing outside the exporter's own files is ever replaced or removed."""
+    try:
+        files = json.loads((target / MANIFEST).read_text(encoding="utf-8")).get("files", [])
+    except (OSError, ValueError, AttributeError):
+        return set()
+    if not isinstance(files, list):
+        return set()
+    return {rel for rel in files if _generated(rel)}
+
+
+class _Revoked(Exception):
+    """The owner's documents grant was withdrawn part-way through an export."""
+
+
+def export(root: Path, reminders: RemindersBackend, notes: NotesBackend, permitted: Callable[[], bool] = lambda: True) -> dict[str, object]:
+    """Write what the backends can read into root/Apple. A backend that is unavailable leaves its files as they were and is reported by
+    reason; a file that is written is written in full, through a temporary file, so the index never sees half of one. Files the owner
+    created are never replaced or removed: only paths recorded in the Atlas manifest are touched. The grant is checked before every
+    read, write and removal, so a withdrawal part-way through stops the export."""
+
+    def gate() -> None:
+        if not permitted():  # the Core's grant for the documents source
+            raise _Revoked()
+
+    report: dict[str, object] = {}
+    try:
+        gate()  # checked before any Apple data is read
+        target = root / SUBFOLDER
+        if target.is_symlink() or (target / NOTES_FOLDER).is_symlink():  # never write through a link the owner did not create
+            return {"reminders": "unsafe_folder", "notes": "unsafe_folder"}
+        target.mkdir(parents=True, exist_ok=True)
+        owned = _owned(target)
+        try:
+            gate()
+            items = reminders.reminders()
+            if (target / REMINDERS_FILE).exists() and REMINDERS_FILE not in owned:
+                report["reminders"] = "existing_file_not_owned"
+            else:
+                gate()
+                _write(target / REMINDERS_FILE, reminders_ics(items))
+                owned.add(REMINDERS_FILE)
+                report["reminders"] = len(items)
+        except BackendUnavailable as unavailable:
+            report["reminders"] = unavailable.reason
+        try:
+            report["notes"] = _export_notes(target, notes, owned, gate)
+        except BackendUnavailable as unavailable:
+            report["notes"] = unavailable.reason
+        gate()
+        _write(target / MANIFEST, json.dumps({"files": sorted(owned)}).encode("utf-8"))
+    except _Revoked:
+        return {**report, **{key: "not_permitted" for key in ("reminders", "notes") if key not in report}}
+    return report
+
+
+def _export_notes(target: Path, notes: NotesBackend, owned: set[str], gate: Callable[[], None] = lambda: None) -> int:
+    """Write the notes into target/notes and remove the Atlas-written notes the owner deleted. Raises BackendUnavailable on a refusal,
+    leaving the previous export in place."""
+    gate()
+    notes_list = notes.notes()
+    folder = target / NOTES_FOLDER
+    folder.mkdir(exist_ok=True)
+    wanted: dict[str, bytes] = {}
+    for note in notes_list:
+        name = hashlib.sha256(f"{note.folder}\x00{note.title}\x00{note.item_id}".encode()).hexdigest()[:24] + ".txt"
+        if name in wanted:  # two notes with no distinct source id: keep the previous export rather than drop one silently
+            raise BackendUnavailable("duplicate_note_identity")
+        wanted[name] = note_text(note)
+    if any((folder / name).exists() and f"{NOTES_FOLDER}/{name}" not in owned for name in wanted):
+        raise BackendUnavailable("existing_file_not_owned")
+    for name, data in wanted.items():
+        gate()
+        _write(folder / name, data)
+        owned.add(f"{NOTES_FOLDER}/{name}")
+    for rel in sorted(owned):  # a note the owner deleted is removed from the index too; only Atlas-written files are removed
+        if NOTE_FILE.fullmatch(rel) is None or rel.split("/", 1)[1] in wanted:
+            continue
+        stale = target / rel
+        if _inside(stale, target) and stale.is_file() and not stale.is_symlink():  # a link is never followed or unlinked
+            gate()
+            stale.unlink()
+        owned.discard(rel)
+    return len(notes_list)
+
+
+def _write(path: Path, data: bytes) -> None:
+    """Write through an exclusively created temporary file beside the target, then rename it over the target. A link at the temporary
+    name cannot redirect the write, and a link at the target is replaced rather than followed."""
+    fd, temp_name = tempfile.mkstemp(dir=path.parent, prefix=".atlas-", suffix=".tmp")
+    with os.fdopen(fd, "wb") as handle:
+        handle.write(data)
+    os.replace(temp_name, path)

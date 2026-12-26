@@ -1,0 +1,35 @@
+{
+  "vegetarian": [
+    "fish",
+    "meat"
+  ],
+  "vegetarisch": [
+    "fish",
+    "meat"
+  ],
+  "vegetariër": [
+    "fish",
+    "meat"
+  ],
+  "vegan": [
+    "dairy",
+    "eggs",
+    "fish",
+    "meat"
+  ],
+  "veganist": [
+    "dairy",
+    "eggs",
+    "fish",
+    "meat"
+  ],
+  "veganistisch": [
+    "dairy",
+    "eggs",
+    "fish",
+    "meat"
+  ],
+  "pescatarian": [
+    "meat"
+  ]
+}

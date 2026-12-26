@@ -6,6 +6,7 @@ happened to use. A kind that is exactly a concept's name needs no model."""
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable
 from typing import Any
 
@@ -39,20 +40,20 @@ def concept_of(conn, concepts: dict[str, str], kind: Any) -> str:
     key = normal(kind)
     if key in concepts:
         return key  # the kind is the concept's own name
-    row = conn.execute(f"SELECT concept FROM {TABLE} WHERE kind=?", (key,)).fetchone()
+    row = conn.execute(f"SELECT concept FROM {TABLE} WHERE kind=?", (key,)).fetchone()  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
     return row[0] if row else ""
 
 
 def kinds_of(conn, concepts: dict[str, str], *wanted: str) -> list[str]:
     """Every kind (as the model wrote it, lower case) that means one of these concepts: for a query to ask for, instead of a fixed list of words."""
     marks = ",".join("?" for _ in wanted)
-    found = {r[0] for r in conn.execute(f"SELECT kind FROM {TABLE} WHERE concept IN ({marks})", wanted)}
+    found = {r[0] for r in conn.execute(f"SELECT kind FROM {TABLE} WHERE concept IN ({marks})", wanted)}  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
     return sorted(found | {w for w in wanted if w in concepts} | {w.replace(" ", "_") for w in wanted if w in concepts})
 
 
 def resolve(conn, client, model: str, concepts: dict[str, str], kinds: Iterable[Any], control=None) -> int:
     """Decide, once each, which concept the kinds in `kinds` mean (the model answers; a name it makes up is not a concept and is read as none). Returns how many were decided."""
-    done = {r[0] for r in conn.execute(f"SELECT kind FROM {TABLE}")}
+    done = {r[0] for r in conn.execute(f"SELECT kind FROM {TABLE}")}  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
     todo = sorted({normal(k) for k in kinds if normal(k)} - done - set(concepts))
     listed = "\n".join(f"- {name}: {about}" for name, about in concepts.items())
     decided = 0
@@ -105,6 +106,9 @@ class Concepts:
 
     def refresh(self, conn, table: str, kind_column: str = "kind", concept_column: str = "concept") -> None:
         """Every stored file gets the concept its kind means (a kind that is a concept's own name needs no decision)."""
-        for (kind,) in conn.execute(f"SELECT DISTINCT {kind_column} FROM {table}").fetchall():
-            conn.execute(f"UPDATE {table} SET {concept_column}=? WHERE {kind_column}=?", (self.of(conn, kind), kind))
+        for name in (table, kind_column, concept_column):  # SQL identifiers are not bound parameters: only plain names are accepted
+            if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,63}", name):
+                raise ValueError("invalid_identifier")
+        for (kind,) in conn.execute(f"SELECT DISTINCT {kind_column} FROM {table}").fetchall():  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
+            conn.execute(f"UPDATE {table} SET {concept_column}=? WHERE {kind_column}=?", (self.of(conn, kind), kind))  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
         conn.commit()

@@ -1,0 +1,433 @@
+"""The photos index: the owner's photos folder with every detail each file holds (file facts and EXIF), in an encrypted store.
+
+It has the same shape the Core expects from an index (coverage, get, search, fingerprints, run, purge, pause_growth, rebuild_state,
+close), so the shared loops and the revocation purge work on it. Each run rebuilds the rows from the folder in one transaction, so an
+unchanged folder gives the same index and a removed file leaves it. Photo content search is not part of this index (PHO-04 is Blocked).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import threading
+import time
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from kit.db import connect
+
+from .evidence import StoredSource, sha256_text
+from .photo_folder import MAX_FILES, file_details, read_entries
+from .records import Record, RecordError
+
+FIND_LIMIT = 500  # most photos one search returns
+EARTH_RADIUS_KM = 6371.0
+KM_PER_DEGREE = 111.2  # about, for the bounding box only; the exact distance is checked after it
+SCAN_INTERVAL_SECONDS = 60.0  # the folder is walked at most this often; the maintenance loop calls run every round
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS photos (
+    id TEXT PRIMARY KEY, kind TEXT NOT NULL, taken TEXT NOT NULL, version TEXT NOT NULL, epoch REAL NOT NULL,
+    stat TEXT NOT NULL DEFAULT '', details TEXT NOT NULL DEFAULT '{}'
+);
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+"""
+
+
+def _photo_text(file_name: str, taken: str | None, kind: str, size_bytes: int, date_source: str) -> str:
+    """The one text a photo is answered and cited from: its file name, when it was taken and where that date came from, its kind and its size."""
+    when = taken or "date not known"
+    origin = "EXIF capture time" if date_source == "exif" else "file modified time"
+    return f"Photo {file_name}. Taken {when} (from {origin}). Kind {kind}. Size {size_bytes} bytes."
+
+
+def _snapshot_date(captured: str | None, taken: str, details: dict[str, Any]) -> tuple[str, str]:
+    """The date a photo is placed by and where it came from: its EXIF capture time (read as UTC, as the photo folder reads it) when that
+    value parses, else the file's modified time. The label always follows the date actually used."""
+    if captured and _date_source(details.get("exif_datetimeoriginal")) == "exif":
+        return datetime.fromisoformat(captured).replace(tzinfo=UTC).isoformat(), "exif"
+    return taken, "file_modified"
+
+
+def _date_source(capture: str | None) -> str:
+    """ "exif" when the stored capture time is a usable EXIF value, else "file" (the file's time is used)."""
+    if not capture:
+        return "file"
+    try:
+        datetime.strptime(capture.strip(), "%Y:%m:%d %H:%M:%S")  # noqa: DTZ007 - the same parse as _taken_at
+    except ValueError:
+        return "file"
+    return "exif"
+
+
+def details_of(raw: str) -> dict[str, Any]:
+    """A stored photo's details as a dict."""
+    return json.loads(raw)
+
+
+@dataclass(frozen=True)
+class PhotoRef:
+    source_id: str
+    version_sha256: str
+
+
+class PhotoIndex:
+    result_limit = FIND_LIMIT  # PRD-Q09: a search returns at most this many photos; the retrieval reports when it hit the limit
+
+    def __init__(self, path: Path, key: str, folder: Path, source_type: str, *, access: Any) -> None:
+        self.source_type = source_type
+        self._folder = folder
+        self._access = access
+        self._lock = threading.RLock()
+        self._last_scan = float("-inf")
+        self._scan_requested = False
+        self._conn = connect(path, key)
+        self._conn.isolation_level = None  # explicit transactions only
+        with self._lock:
+            self._conn.executescript(SCHEMA)
+            self._upgrade()
+
+    def _upgrade(self) -> None:
+        """An index made before details were stored gets the two columns; its rows have no stat yet, so they are read again once."""
+        columns = {row[1] for row in self._conn.execute("PRAGMA table_info(photos)")}
+        if "stat" not in columns:
+            self._conn.execute("ALTER TABLE photos ADD COLUMN stat TEXT NOT NULL DEFAULT ''")
+        if "details" not in columns:
+            self._conn.execute("ALTER TABLE photos ADD COLUMN details TEXT NOT NULL DEFAULT '{}'")
+        for column in ("size_bytes INTEGER", "latitude REAL", "longitude REAL", "captured TEXT", "haystack TEXT"):
+            if column.split()[0] not in columns:
+                self._conn.execute(f"ALTER TABLE photos ADD COLUMN {column}")  # the filterable fields, so a search runs in the database
+        self._conn.execute("CREATE INDEX IF NOT EXISTS photos_by_time ON photos (COALESCE(captured, taken), id)")  # newest first, without a sort
+        self._conn.execute("CREATE INDEX IF NOT EXISTS photos_by_place ON photos (latitude, longitude)")  # the place box is read from the index
+        self._conn.execute("BEGIN")
+        try:
+            stale = self._conn.execute("SELECT id, taken, details FROM photos WHERE haystack IS NULL").fetchall()
+            self._conn.executemany(
+                "UPDATE photos SET size_bytes=?, latitude=?, longitude=?, captured=?, haystack=? WHERE id=?",
+                [(*_columns(taken, json.loads(raw)), source_id) for source_id, taken, raw in stale],
+            )
+            self._conn.execute("COMMIT")
+        except BaseException:
+            self._conn.execute("ROLLBACK")
+            raise
+
+    def close(self) -> None:
+        with self._lock:
+            self._conn.close()
+
+    def _meta(self, key: str, default: str = "") -> str:
+        row = self._conn.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
+        return row[0] if row else default
+
+    def _set_meta(self, key: str, value: str) -> None:
+        self._conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", (key, value))
+
+    def run(self, _batch: int = 10, *, yield_to: Any = None) -> dict[str, Any]:
+        """Bring the rows up to date with the folder, if the owner's grant is current. Unchanged photos are kept as they are;
+        only new or changed photos are written, and photos no longer in the folder are removed. The whole run holds the index
+        lock, and the grant is checked again just before anything is written, so a revocation and purge cannot be undone by a run in flight."""
+        if not self._access.permitted(self.source_type):
+            return {}
+        now = time.monotonic()
+        if not self._scan_requested and now - self._last_scan < SCAN_INTERVAL_SECONDS:
+            return {}  # walked recently: nothing to do until the interval passes or a scan is requested
+        with self._lock:
+            self._scan_requested = False
+            self._last_scan = now
+            known = {i: (stat, version) for i, stat, version in self._conn.execute("SELECT id, stat, version FROM photos")}
+            changed, present = [], set()
+            entries = read_entries(self._folder)
+            truncated = len(entries) >= MAX_FILES  # the folder was cut at the read bound: photos beyond it were not seen, so none is removed
+            for entry in entries:
+                if yield_to is not None and yield_to():  # a foreground request (or memory pressure) wins: nothing is written, the scan is asked again later
+                    self._scan_requested = True
+                    return {}
+                record = entry.record
+                kind, taken = record.fields["kind"], record.fields["taken"]
+                version = hashlib.sha256(f"{record.record_id}|{kind}|{taken}".encode()).hexdigest()
+                present.add(record.record_id)
+                if known.get(record.record_id) == (entry.stat_key, version):
+                    continue  # same file (size and modified time) as last time: its stored details stand
+                details = file_details(entry.path, kind, entry.relative)  # read only for new or changed files
+                changed.append(
+                    (
+                        record.record_id,
+                        kind,
+                        taken,
+                        version,
+                        _epoch(taken),
+                        entry.stat_key,
+                        json.dumps(details, sort_keys=True),
+                        *_columns(taken, details),
+                    )
+                )
+            if not self._access.permitted(self.source_type):  # revoked while the folder was read: write nothing
+                return {}
+            gone = [] if truncated else [(i,) for i in known if i not in present]
+            if not changed and not gone:
+                self._set_meta("scan_state", "truncated" if truncated else "done")
+                self._set_meta("paused", "")
+                return {"indexed": 0, "removed": 0}
+            self._conn.execute("BEGIN")
+            try:
+                self._conn.executemany(
+                    "INSERT OR REPLACE INTO photos (id, kind, taken, version, epoch, stat, details, size_bytes, latitude, longitude, captured, haystack) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    changed,
+                )
+                self._conn.executemany("DELETE FROM photos WHERE id=?", gone)
+                self._set_meta("scan_state", "truncated" if truncated else "done")
+                self._set_meta("paused", "")  # a finished scan is no longer paused: the pause reason is cleared, not shown after a resumed scan
+                self._conn.execute("COMMIT")
+            except BaseException:
+                self._conn.execute("ROLLBACK")
+                raise
+        return {"indexed": len(changed), "removed": len(gone)}
+
+    def coverage(self) -> dict[str, Any]:
+        with self._lock:
+            total, newest = self._conn.execute("SELECT count(*), max(epoch) FROM photos").fetchone()
+            done = self._meta("scan_state") == "done"
+            paused = self._meta("paused") or None
+        return {
+            "total": total,
+            "searched": total,
+            "pending": 0,
+            "unsupported": 0,
+            "failed": 0,
+            "missing_timestamps": 0,
+            "reasons": {},
+            "failed_reasons": {},
+            "scan_complete": done,
+            "paused": paused,
+            "arrivals_queued": 0,
+            "newest_ts": None if newest is None else float(newest),
+            "complete": done and paused is None,
+        }
+
+    def get(self, source_id: str) -> PhotoRef | None:
+        with self._lock:
+            row = self._conn.execute("SELECT id, version FROM photos WHERE id=?", (source_id,)).fetchone()
+        return None if row is None else PhotoRef(row[0], row[1])
+
+    def details(self, source_id: str) -> dict[str, str] | None:
+        """Every detail stored for one photo: file facts and EXIF tags, as text."""
+        with self._lock:
+            row = self._conn.execute("SELECT details FROM photos WHERE id=?", (source_id,)).fetchone()
+        return None if row is None else json.loads(row[0])
+
+    def find(  # noqa: PLR0913 - one keyword per filter the owner can set
+        self,
+        *,
+        kind: str | None = None,
+        since: str | None = None,
+        until: str | None = None,
+        min_bytes: int | None = None,
+        max_bytes: int | None = None,
+        near: tuple[float, float, float] | None = None,
+        words: Sequence[str] = (),
+        limit: int = FIND_LIMIT,
+    ) -> list[dict[str, Any]]:
+        """Photos that match every filter given, newest first. Time is when the photo was taken (its EXIF capture time when it has one,
+        else the file's modified time). Size is the file's size in bytes. Location is (latitude, longitude, radius in km) and needs GPS in the file.
+        Each result carries its file name, time, size and location, so a result can be shown without reading the file again."""
+        clauses: list[str] = []
+        args: list[Any] = []
+        if kind is not None:
+            clauses.append("kind=?")
+            args.append(kind)
+        if min_bytes is not None:
+            clauses.append("size_bytes>=?")
+            args.append(min_bytes)
+        if max_bytes is not None:
+            clauses.append("size_bytes<=?")
+            args.append(max_bytes)
+        if since is not None:
+            clauses.append("COALESCE(captured, taken)>=?")
+            args.append(since)
+        if until is not None:
+            clauses.append("COALESCE(captured, taken)<=?")
+            args.append(until)
+        if near is not None:  # a bounding box first; the exact distance is checked below
+            lat0, lon0, radius = near
+            dlat = radius / KM_PER_DEGREE
+            dlon = radius / (KM_PER_DEGREE * max(math.cos(math.radians(lat0)), 1e-6))
+            clauses.append("latitude BETWEEN ? AND ? AND longitude BETWEEN ? AND ?")
+            args.extend([lat0 - dlat, lat0 + dlat, lon0 - dlon, lon0 + dlon])
+        for word in words:  # every word must appear in the photo's details, case-insensitively
+            clauses.append("instr(haystack, ?) > 0")
+            args.append(word.lower())
+        where = " WHERE " + " AND ".join(clauses) if clauses else ""
+        order = " ORDER BY COALESCE(captured, taken) DESC, id DESC"
+        # without a distance filter the database keeps only the newest `limit` rows; with one, the exact check comes first
+        tail, tail_args = ("", []) if near is not None else (" LIMIT ?", [limit])
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT id, kind, COALESCE(captured, taken), size_bytes, latitude, longitude, details FROM photos" + where + order + tail,  # nosec B608 - fixed clauses; values are bound
+                [*args, *tail_args],
+            ).fetchall()
+        found = []
+        for source_id, row_kind, when, size, lat, lon, raw in rows:
+            if near is not None and (lat is None or _km(lat, lon, near[0], near[1]) > near[2]):
+                continue
+            found.append(
+                {
+                    "source_id": source_id,
+                    "kind": row_kind,
+                    "taken": when,
+                    "file_name": details_of(raw).get("file_name", ""),
+                    "date_source": _date_source(details_of(raw).get("exif_datetimeoriginal")),
+                    "size_bytes": size or 0,
+                    "latitude": lat,
+                    "longitude": lon,
+                }
+            )
+            if len(found) >= limit:
+                break
+        return found
+
+    def metadata_snapshot(self) -> list[Record]:
+        """The timeline's view of the index (PHO-03): each photo's kind, time and pixel size as a photo record. The EXIF capture time is used
+        when it carries a zone; one without a zone cannot be placed in a UTC month, so the file's time stands for it."""
+        with self._lock:
+            rows = self._conn.execute("SELECT id, kind, taken, captured, details FROM photos").fetchall()
+        found = []
+        for source_id, kind, taken, captured, raw in rows:
+            details = json.loads(raw)
+            when, date_source = _snapshot_date(captured, taken, details)  # PHO-01: the date used and its source, always the same choice
+            fields = {"kind": kind, "taken": when, "date_source": date_source}
+            if details.get("width") and details.get("height"):
+                fields["size"] = f"{details['width']}x{details['height']}"
+            try:
+                found.append(Record(source_id, self.source_type, when, (details.get("file_name") or kind)[:120], fields))
+            except RecordError:
+                continue  # a row that does not fit the photo record is left out, never shown half-formed
+        # newest first, so a snapshot cut at its input limit keeps the newest photos, not whichever rows the table returned first
+        found.sort(key=lambda record: (_moment(record.fields["taken"]), record.record_id), reverse=True)
+        return found
+
+    def search(self, source_type: str, query: str) -> list[dict[str, Any]]:
+        """UC-L24 / PHO-02 for Ask: a photo whose file name or recorded details contain every word is one passage, its text the photo's
+        name, date, kind and size. The citation is the whole text (span only), checked against the same stored text by `stored_source`."""
+        words = [word for word in query.lower().split() if word]
+        if source_type != self.source_type or not words:
+            return []
+        return [
+            {
+                "evidence": {
+                    "source_id": row["source_id"],
+                    "source_type": self.source_type,
+                    "version_sha256": sha256_text(text),
+                    "locator": {"kind": "span_only"},
+                    "span": {"start": 0, "end": len(text)},
+                },
+                "text": text,
+            }
+            for row in self.find(words=words)
+            for text in (_photo_text(row["file_name"], row["taken"], row["kind"], row["size_bytes"], row["date_source"]),)
+        ]
+
+    def stored_source(self, source_id: str) -> StoredSource | None:
+        """The stored text a photo citation is checked against: the same text `search` returns for that photo, or None if it is not indexed."""
+        with self._lock:
+            row = self._conn.execute("SELECT id, kind, COALESCE(captured, taken), size_bytes, details FROM photos WHERE id=?", (source_id,)).fetchone()
+        if row is None:
+            return None
+        details = json.loads(row[4])
+        name = details.get("file_name", "")
+        text = _photo_text(name, row[2], row[1], row[3] or 0, _date_source(details.get("exif_datetimeoriginal")))
+        return StoredSource(source_id, self.source_type, text, title=name)
+
+    def fingerprints(self) -> dict[str, tuple[str, str | None]] | None:
+        """Watching for changes is not used for photos: the index is rebuilt by run."""
+        return None
+
+    def request_scan(self) -> None:
+        """Ask for a scan at the next round, without waiting for the interval (the owner's 'index now')."""
+        self._scan_requested = True
+
+    def scan(self, *, yield_to: Any = None) -> bool:
+        """The shared maintenance loop asks every non-document index to scan before its run. The folder walk itself happens in run (which
+        keeps its own interval and yields to foreground work), so the scan is only requested here: nothing is read twice in one round."""
+        self.request_scan()
+        return True
+
+    def pause_growth(self, reason: str) -> None:
+        with self._lock:
+            self._set_meta("paused", reason)
+
+    def rebuild_state(self) -> str:
+        return "idle"
+
+    def purge(self) -> None:
+        """Remove everything derived from the folder (on revocation)."""
+        with self._lock:
+            self._conn.execute("BEGIN")
+            try:
+                self._conn.execute("DELETE FROM photos")
+                self._conn.execute("DELETE FROM meta")
+                self._conn.execute("COMMIT")
+            except BaseException:
+                self._conn.execute("ROLLBACK")
+                raise
+
+
+def _columns(taken: str, details: dict[str, str]) -> tuple[int, float | None, float | None, str | None, str]:
+    """The filterable fields of a photo: size, latitude, longitude, capture time (ISO, as written), and every detail's text in lower case."""
+    size = int(details.get("size_bytes", "0") or 0)
+    lat = _number(details.get("latitude"))
+    lon = _number(details.get("longitude"))
+    captured = _taken_at(details.get("exif_datetimeoriginal"), taken)
+    haystack = " ".join(details.values()).lower()
+    return size, lat, lon, captured, haystack
+
+
+def _number(text: str | None) -> float | None:
+    try:
+        return None if text is None else float(text)
+    except ValueError:
+        return None
+
+
+def _taken_at(capture: str | None, file_time: str) -> str:
+    """The EXIF capture time (YYYY:MM:DD HH:MM:SS, no zone) as an ISO time, else the file's time."""
+    if capture:
+        try:
+            return datetime.strptime(capture.strip(), "%Y:%m:%d %H:%M:%S").isoformat()  # noqa: DTZ007 - EXIF capture times carry no zone; compared as written
+        except ValueError:
+            pass
+    return file_time
+
+
+def _moment(stamp: str) -> datetime:
+    """A stored time as an aware moment for ordering; a value that does not parse sorts oldest."""
+    try:
+        moment = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+    except ValueError:
+        return datetime.min.replace(tzinfo=UTC)
+    return moment if moment.tzinfo is not None else moment.replace(tzinfo=UTC)
+
+
+def _has_zone(stamp: str) -> bool:
+    try:
+        return datetime.fromisoformat(stamp).utcoffset() is not None
+    except ValueError:
+        return False
+
+
+def _km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    """Great-circle distance in kilometres."""
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp, dl = p2 - p1, math.radians(lon2 - lon1)
+    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2 * EARTH_RADIUS_KM * math.asin(math.sqrt(a))
+
+
+def _epoch(stamp: str) -> float:
+    from datetime import datetime
+
+    return datetime.fromisoformat(stamp).timestamp()

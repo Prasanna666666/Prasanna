@@ -1,0 +1,384 @@
+"""Operating-system enforcement that a process cannot open a network socket (the model worker's boundary: INTELLIGENCE_AND_PERFORMANCE.md section 5.4, INTERNET_AND_NETWORK_POLICY.md).
+
+Linux: a seccomp filter, installed by the worker on itself before it loads anything, makes `socket()` fail for every domain except AF_UNIX and blocks `io_uring_setup` (which can
+create sockets without the `socket` call). The filter cannot be removed (no_new_privs) and is inherited by every thread and child. macOS: the worker is launched under
+`sandbox-exec` with a profile that denies network and writes. Its network denial (TCP connect and UDP send) is exercised by the isolated-worker tests where the profile runs; hosted macOS CI is not a gate (20 Dec 2026).
+Anything else, or an architecture the filter does not know, FAILS CLOSED: the worker refuses to start instead of running unconfined.
+"""
+
+from __future__ import annotations
+
+import ctypes
+import json
+import os
+import platform
+import struct
+import sys
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+
+from . import confinement
+
+PR_SET_NO_NEW_PRIVS = 38
+PR_SET_SECCOMP = 22
+SECCOMP_MODE_FILTER = 2
+AF_UNIX = 1
+SECCOMP_RET_KILL_PROCESS = 0x80000000
+SECCOMP_RET_ERRNO = 0x00050000
+SECCOMP_RET_ALLOW = 0x7FFF0000
+EPERM = 1
+IO_URING_SETUP = 425  # the same number on x86-64 and arm64
+ARCHES = {  # machine -> (AUDIT_ARCH, number of the socket syscall)
+    "x86_64": (0xC000003E, 41),
+    "aarch64": (0xC00000B7, 198),
+}
+# The macOS profile. Measured on macOS runners: a deny-by-default profile stops the Metal shader compiler (MLX then reports "No Metal device available"), and a read allow-list that starts
+# from "deny everything" aborts Python at start-up, so the profile is allow-by-default with explicit denials: no network, no file writes (except /dev/null), no reading of the places private
+# data lives (every user's home folder with Documents, Mail and browser data, external volumes, the temporary folders and root's home) except the model folder and the Python runtime's own
+# folders, no executing a program that is not part of the Python runtime, and no Mach lookup except a measured list of ten services; known network-capable services are excluded, but proxy behaviour is not proven. NOT a least-privilege
+# profile: reading system files outside those places, IOKit and signals stay allowed.
+PRIVATE_READ_ROOTS = (
+    "/Users",
+    "/Volumes",
+    "/private/tmp",
+    "/private/var/tmp",
+    "/private/var/folders",
+    "/private/var/root",
+    "/home",
+    "/Library/Keychains",
+    "/private/var/db/dslocal",
+    "/Library/Logs/DiagnosticReports",
+)
+# The Mach services the sandboxed MLX worker may look up: MEASURED on a macOS runner (the CI macos-mlx job records
+# the lookups used by load plus generation, then requires generation to succeed under a deny-all-lookups profile with
+# only these allowed). The known network-capable services in NETWORK_SERVICES are not in this allowlist. This does not
+# prove that no allowed service can proxy network access; the local-only guarantee remains unaccepted until the complete
+# service surface is reviewed. The profile is not a least-privilege allowlist. Other hardware/macOS versions may need
+# more; the worker then fails closed rather than widening this list.
+MACH_ALLOWED = (
+    "com.apple.CoreServices.coreservicesd",
+    "com.apple.MTLCompilerService",
+    "com.apple.analyticsd",
+    "com.apple.cfprefsd.agent",
+    "com.apple.cfprefsd.daemon",
+    "com.apple.logd",
+    "com.apple.lsd.mapdb",
+    "com.apple.system.notification_center",
+    "com.apple.system.opendirectoryd.libinfo",
+    "com.apple.system.opendirectoryd.membership",
+)
+NETWORK_SERVICES = (  # known network-capable services; a test asserts none is in MACH_ALLOWED
+    "com.apple.dnssd.service",
+    "com.apple.SystemConfiguration.configd",
+    "com.apple.SystemConfiguration.DNSConfiguration",
+    "com.apple.networkd",
+    "com.apple.nsurlsessiond",
+    "com.apple.nsurlstoraged",
+    "com.apple.cfnetwork.cfnetworkagent",
+)
+
+
+def _real(path: str) -> str:
+    return os.path.realpath(path)
+
+
+@dataclass(frozen=True)
+class WorkerReadScope:
+    state: str
+    sources: tuple[str, ...] = ()
+
+
+def _paths(paths: Sequence[str]) -> str:
+    return "".join(f"(subpath {json.dumps(path)})" for path in paths)
+
+
+def _private_data_rules(scope: WorkerReadScope, reads: Sequence[str]) -> str:
+    state = _real(scope.state)
+    sources = tuple(sorted(set(map(_real, scope.sources))))
+    staged = os.path.join(state, "models", ".load")
+    if _real(staged) != staged:
+        raise SandboxUnavailable("model_staging_path_untrusted")
+    exact = tuple(sorted(set(map(_real, reads))))
+    for root in exact:
+        if os.path.dirname(root) != staged:
+            raise SandboxUnavailable("model_staging_path_untrusted")
+        if any(os.path.commonpath((root, source)) in {source, root} for source in sources):
+            raise SandboxUnavailable("model_staging_source_overlap")
+    protected = _paths((state, *sources))
+    # A model is an approved data file, not an executable library. A read exception
+    # must not silently grant executable mappings of its directory or elsewhere in owner storage.
+    deny = f"(deny file-map-executable {protected})(deny file-read-data {protected})"
+    return deny + ("(allow file-read-data " + _paths(exact) + ")" if exact else "")
+
+
+def _python_executables(python: str) -> tuple[str, ...]:
+    """Interpreter and real framework launcher only, never every binary in the runtime tree."""
+    roots = {_real(sys.prefix), _real(sys.base_prefix)}
+    launchers = (os.path.join(root, "Resources", "Python.app", "Contents", "MacOS", "Python") for root in roots)
+    real_python = _real(python)
+    framework = {candidate for candidate in launchers if _real(candidate) == candidate and os.path.isfile(candidate)}
+    return tuple(sorted({real_python, *framework}))
+
+
+def mac_cpu_candidate_profile(
+    read_roots: Sequence[str],
+    *,
+    module_roots: Sequence[str],
+    owner_scope: WorkerReadScope,
+    python: str,
+) -> str:
+    """Unqualified native CPU test profile. Never use as a silent replacement for the production MLX profile."""
+    try:
+        return _mac_strict_profile(read_roots, module_roots=module_roots, owner_scope=owner_scope, python=python)
+    except SandboxUnavailable as exc:
+        if str(exc) != "unbounded_strict_worker_scope":
+            raise
+        raise SandboxUnavailable("unbounded_cpu_worker_scope") from None
+
+
+# Read-only shader support, without user caches, extensions, preferences daemons,
+# networking, or the broad hardware rules used by a browser GPU process.
+# Initial candidate, not native evidence:
+# https://chromium.googlesource.com/chromium/src/sandbox/+/a2a1b9493bf10ad47e7bdcebad257082ea4488a1
+METAL_CANDIDATE_RULES = (
+    '(allow mach-lookup (xpc-service-name "com.apple.MTLCompilerService")'
+    '(global-name "com.apple.MTLCompilerService"))'
+    '(allow iokit-open (iokit-connection "IOGPU")(iokit-connection "IOAccelerator")'
+    '(iokit-user-client-class "AGXDeviceUserClient"))'
+    '(allow sysctl-read (sysctl-name "hw.model")(sysctl-name "hw.cachelinesize"))'
+)
+
+
+def mac_mlx_candidate_profile(
+    read_roots: Sequence[str],
+    *,
+    module_roots: Sequence[str],
+    owner_scope: WorkerReadScope,
+    python: str,
+) -> str:
+    """An explicit MLX qualification candidate, with no silent broad fallback."""
+    return _mac_strict_profile(
+        read_roots,
+        module_roots=module_roots,
+        owner_scope=owner_scope,
+        python=python,
+        gpu_rules=METAL_CANDIDATE_RULES,
+        system_roots=("/System/Cryptexes/OS", "/System/Volumes/Preboot/Cryptexes/OS"),
+    )
+
+
+def _mac_strict_profile(
+    read_roots: Sequence[str],
+    *,
+    module_roots: Sequence[str],
+    owner_scope: WorkerReadScope,
+    python: str,
+    gpu_rules: str = "",
+    system_roots: tuple[str, ...] = (),
+) -> str:
+    runtime = tuple(sorted({*map(_real, (sys.prefix, sys.base_prefix, *module_roots)), "/System/Library", "/usr/lib", "/private/var/db/dyld", *system_roots}))
+    data_roots = (*runtime, *map(_real, read_roots), "/usr/share/zoneinfo.default")
+    if "/" in data_roots:
+        raise SandboxUnavailable("unbounded_strict_worker_scope")
+    executables = "".join(f"(literal {json.dumps(path)})" for path in _python_executables(python))
+    return "".join(
+        (
+            "(version 1)(deny default)(deny network*)",
+            "(allow file-read-metadata)",  # dyld/Python may inspect ancestors without consuming their data
+            "(allow file-read-data " + _paths(data_roots) + ")",
+            "(allow file-map-executable " + _paths(runtime) + ")",
+            '(allow file-read-data (literal "/dev/null")(literal "/dev/random")(literal "/dev/urandom"))',
+            '(allow file-write-data (literal "/dev/null"))',
+            "(allow process-exec* " + executables + ")",
+            '(allow sysctl-read (sysctl-name "hw.ncpu")(sysctl-name "hw.logicalcpu")(sysctl-name "hw.memsize")'
+            '(sysctl-name "hw.pagesize")(sysctl-name "kern.osrelease")'
+            # Hosted startup isolated these read-only OS/architecture identifiers.
+            '(sysctl-name "hw.machine")(sysctl-name "kern.osproductversion")(sysctl-name "kern.osvariant_status"))',
+            '(allow mach-lookup (global-name "com.apple.system.logger")(global-name "com.apple.logd"))',
+            gpu_rules,
+            _private_data_rules(owner_scope, read_roots),
+        )
+    )
+
+
+def mac_profile(
+    read_roots: Sequence[str] = (),
+    *,
+    module_roots: Sequence[str] = (),
+    owner_scope: WorkerReadScope | None = None,
+    python: str | None = None,
+) -> str:
+    """The sandbox-exec profile text (rules are evaluated last-match-wins, so the exceptions follow the denials they relax)."""
+    runtime = {_real(p) for p in (sys.prefix, sys.base_prefix)}
+    readable = sorted({*runtime, *map(_real, read_roots), *map(_real, module_roots)})
+    executables = _python_executables(python or sys.executable)
+    quote = json.dumps  # an SBPL string is a double-quoted string with C-style escapes
+    parts = [
+        "(version 1)(allow default)",
+        "(deny network*)",
+        '(deny file-write*)(allow file-write* (literal "/dev/null"))',
+        "(deny file-read-data " + "".join(f"(subpath {quote(p)})" for p in PRIVATE_READ_ROOTS) + ")",
+        "(allow file-read-data "
+        + "".join(f"(subpath {quote(p)})" for p in readable)
+        + ")",  # explicit exceptions for denied private roots; allow-default still permits other reads
+        "(deny process-exec*)(allow process-exec* " + "".join(f"(literal {quote(p)})" for p in executables) + ")",
+        "(deny mach-lookup)(allow mach-lookup "
+        + "".join(f"(global-name {quote(n)})" for n in MACH_ALLOWED)
+        + ")",  # every lookup denied except the measured list
+    ]
+    if owner_scope is not None:
+        # Apply AFTER ordinary runtime allowances, then allow only the live staged signed model folder.
+        parts.append(_private_data_rules(owner_scope, read_roots))
+    return "".join(parts)
+
+
+def mac_document_profile(read_roots: Sequence[str], read_files: Sequence[str], executable: str) -> str:
+    """Narrow byte-parser profile; unlike the model worker it needs no user or model data.
+
+    Allow-by-default with explicit denials, the same design as the model worker's profile, which the model worker's profile used on macOS (hosted macOS CI is not a gate, 20 Dec 2026): a deny-all-reads profile followed by an allow list
+    is killed by the dynamic loader before the interpreter runs on macOS 26.7.3 (exact-head CI, `startup` job), and no allow list tried there fixed it. The parser still has no network,
+    no file writes (except /dev/null), no process execution except its own interpreter, no Mach lookups, and cannot read any private place (the owner's home, volumes, temporary folders, keychains,
+    logs) or any of the Core's data except what it was given; it receives the document only on its standard input."""
+    quote = json.dumps
+    runtime = {_real(p) for p in read_roots} | {"/System/Library", "/usr/lib"}  # the dynamic loader and system libraries the interpreter needs
+    real_executable = _real(executable)
+    executables: tuple[str, ...] = (real_executable,)
+    runtime_files: set[str] = set()
+    if real_executable == _real(sys.executable):
+        # The framework wrapper uses the exact Python.app launcher and
+        # linked framework image. A separate native OCR helper gets neither.
+        executables = _python_executables(executable)
+        base = _real(sys.base_prefix)
+        framework = os.path.join(base, "Python")
+        if (
+            os.path.basename(os.path.dirname(base)) == "Versions"
+            and os.path.basename(os.path.dirname(os.path.dirname(base))) == "Python.framework"
+            and _real(framework) == framework
+            and os.path.isfile(framework)
+        ):
+            runtime_files.add(framework)
+    files = sorted({_real(p) for p in read_files} | set(executables) | runtime_files | {"/dev/null"})
+    allowed = "".join(f"(subpath {quote(p)})" for p in sorted(runtime)) + "".join(f"(literal {quote(p)})" for p in files)
+    exec_only = "".join(f"(literal {quote(p)})" for p in executables)
+    return "".join(
+        (
+            "(version 1)(allow default)",
+            "(deny network*)(deny mach-lookup)",
+            '(deny file-write*)(allow file-write* (literal "/dev/null"))',
+            "(deny file-read-data " + "".join(f"(subpath {quote(p)})" for p in PRIVATE_READ_ROOTS) + ")",
+            "(allow file-read-data " + allowed + ")",  # explicit exceptions inside the denied private roots (the interpreter may live under one)
+            "(deny process-exec*)(allow process-exec* " + exec_only + ")",
+        )
+    )
+
+
+def document_launch_prefix(read_roots: Sequence[str], read_files: Sequence[str], python: str) -> list[str]:
+    if sys.platform == "darwin":
+        exe = "/usr/bin/sandbox-exec"
+        if not os.access(exe, os.X_OK):
+            raise SandboxUnavailable("sandbox-exec")
+        # Fail closed (owner decision, 22 Dec 2026): the document worker also uses an allow-by-default profile; refused until verified on a Mac.
+        raise SandboxUnavailable("macos_document_profile_not_verified")
+    return launch_prefix()
+
+
+class SandboxUnavailable(RuntimeError):
+    """No enforced network denial is available here: the worker must not run."""
+
+
+def _ins(code: int, jt: int, jf: int, k: int) -> bytes:
+    return struct.pack("HBBI", code, jt, jf, k)
+
+
+def filter_program(arch: int, socket_nr: int, *, allow_unix: bool = True) -> bytes:
+    """Deny socket creation (optionally allowing AF_UNIX) and io_uring_setup on the expected architecture."""
+    ld, jeq, ret = 0x20, 0x15, 0x06
+    denied = _ins(ret, 0, 0, SECCOMP_RET_ERRNO | EPERM)
+    return b"".join(
+        [
+            _ins(ld, 0, 0, 4),  # 0: arch
+            _ins(jeq, 1, 0, arch),  # 1: right architecture? skip the kill
+            _ins(ret, 0, 0, SECCOMP_RET_KILL_PROCESS),  # 2
+            _ins(ld, 0, 0, 0),  # 3: syscall number
+            _ins(jeq, 0, 1, IO_URING_SETUP),  # 4: io_uring_setup -> 5, else skip to 6
+            _ins(ret, 0, 0, SECCOMP_RET_ERRNO | EPERM),  # 5
+            _ins(jeq, 1, 0, socket_nr),  # 6: socket -> 8, else 7
+            _ins(ret, 0, 0, SECCOMP_RET_ALLOW),  # 7
+            _ins(ld, 0, 0, 16) if allow_unix else denied,  # 8: read the domain or refuse all sockets
+            _ins(jeq, 1, 0, AF_UNIX),  # 9: AF_UNIX -> 11, else 10
+            _ins(ret, 0, 0, SECCOMP_RET_ERRNO | EPERM),  # 10
+            _ins(ret, 0, 0, SECCOMP_RET_ALLOW),  # 11
+        ]
+    )
+
+
+def install_network_deny(*, allow_unix: bool = True) -> str:
+    """Apply the filter to THIS process (and everything it starts). Returns the mechanism name, or raises SandboxUnavailable. Linux only; macOS uses `launch_prefix`."""
+    if sys.platform == "darwin":
+        return verify_launcher_sandbox()  # the confinement was applied from outside by `sandbox-exec`; this process asks the OS instead of believing anyone
+    if not sys.platform.startswith("linux"):
+        raise SandboxUnavailable("platform")
+    known = ARCHES.get(platform.machine())
+    if known is None:
+        raise SandboxUnavailable("architecture")
+    program = filter_program(*known, allow_unix=allow_unix)
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0:
+        raise SandboxUnavailable("no_new_privs")
+    buffer = ctypes.create_string_buffer(program, len(program))
+
+    class Fprog(ctypes.Structure):
+        _fields_ = [("len", ctypes.c_ushort), ("filter", ctypes.c_void_p)]
+
+    fprog = Fprog(len(program) // 8, ctypes.cast(buffer, ctypes.c_void_p))
+    if libc.prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, ctypes.byref(fprog), 0, 0) != 0:
+        raise SandboxUnavailable("seccomp")
+    return "seccomp"
+
+
+def verify_launcher_sandbox(checks: dict[str, Callable[[], object]] | None = None) -> str:
+    """macOS: the worker must be running under the `sandbox-exec` profile. Nothing the caller says counts (there is no flag for it): `confinement` has the worker attempt a network connect, a
+    file write and a read of /Users, and it refuses to run unless the operating system refuses all three. Any other result, including a probe that cannot be made, fails closed."""
+    try:
+        return confinement.verify(checks)
+    except confinement.ConfinementFailed as failure:
+        raise SandboxUnavailable(str(failure)) from None
+
+
+def launch_prefix(
+    read_roots: Sequence[str] = (),
+    *,
+    module_roots: Sequence[str] = (),
+    owner_scope: WorkerReadScope | None = None,
+    python: str | None = None,
+    strict_cpu_candidate: bool = False,
+    strict_mlx_candidate: bool = False,
+) -> list[str]:
+    """What must precede the worker's command line so the OS confines it from the start. Empty on Linux (the worker confines itself); `sandbox-exec` on macOS with a profile that lets the
+    worker read none of the private places except `read_roots` (the staged model folder) and its Python runtime (network and write denial CI-verified on a macOS runner; allow-default still permits other system-file reads).
+
+    Fail-closed (22 Dec 2026): on macOS the default profile is NOT launched; this raises `SandboxUnavailable` (`macos_profile_not_verified`) until a least-privilege profile is verified on a Mac. The macOS model and document paths are therefore unavailable, not working. The strict candidates are opt-in and still unverified."""
+    if strict_cpu_candidate and strict_mlx_candidate:
+        raise SandboxUnavailable("conflicting_model_sandbox_profiles")
+    if sys.platform == "darwin":
+        exe = "/usr/bin/sandbox-exec"
+        if not os.access(exe, os.X_OK):
+            raise SandboxUnavailable("sandbox-exec")
+        if strict_mlx_candidate:
+            if owner_scope is None:
+                raise SandboxUnavailable("unbounded_strict_worker_scope")
+            return [exe, "-p", mac_mlx_candidate_profile(read_roots, module_roots=module_roots, owner_scope=owner_scope, python=python or sys.executable)]
+        if strict_cpu_candidate:
+            if owner_scope is None:
+                raise SandboxUnavailable("unbounded_cpu_worker_scope")
+            return [exe, "-p", mac_cpu_candidate_profile(read_roots, module_roots=module_roots, owner_scope=owner_scope, python=python or sys.executable)]
+        # Fail closed (owner decision, 22 Dec 2026): the allow-by-default profile is not an accepted isolation boundary (PR #8 sandbox threads).
+        # The worker is refused until a least-privilege profile is verified on a Mac; the strict candidates above stay opt-in.
+        raise SandboxUnavailable("macos_profile_not_verified")
+    if strict_mlx_candidate:
+        raise SandboxUnavailable("strict_mlx_candidate_requires_macos")
+    if strict_cpu_candidate:
+        raise SandboxUnavailable("strict_cpu_candidate_requires_macos")
+    if sys.platform.startswith("linux"):
+        return []
+    raise SandboxUnavailable("platform")

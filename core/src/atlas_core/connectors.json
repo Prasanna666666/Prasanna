@@ -1,0 +1,264 @@
+{
+  "home": {
+    "title": "Home and devices",
+    "category": "home",
+    "summary": "See the state of your devices and the energy and environment readings, and control them within the rules you set.",
+    "read_scopes": [
+      "device_state",
+      "energy",
+      "environment"
+    ],
+    "write_scopes": [
+      {
+        "name": "control_device",
+        "title": "Turn devices on or off and adjust them",
+        "effect": "reversible"
+      },
+      {
+        "name": "set_heating_target",
+        "title": "Set a thermostat target temperature",
+        "effect": "reversible"
+      },
+      {
+        "name": "unlock_door",
+        "title": "Unlock a door or disable an alarm",
+        "effect": "unlock"
+      }
+    ],
+    "offline": "Shows the last known state, marked as old, and cannot control anything until the home is reachable again.",
+    "retention": "Readings are kept on this Mac only, for as long as you keep them.",
+    "failure": "A device that does not answer is reported as not answering; Atlas never assumes a command worked."
+  },
+  "travel": {
+    "title": "Travel providers",
+    "category": "travel",
+    "summary": "Bring your bookings and itineraries together, and prepare a booking for you to confirm.",
+    "read_scopes": [
+      "itineraries",
+      "bookings",
+      "booking_preview",
+      "status_updates"
+    ],
+    "write_scopes": [
+      {
+        "name": "book",
+        "title": "Book and pay",
+        "effect": "spend"
+      }
+    ],
+    "offline": "Shows what was last fetched, marked as old.",
+    "retention": "Itineraries are kept on this Mac only.",
+    "failure": "A booking that cannot be confirmed is reported as unknown and is not sent again."
+  },
+  "work": {
+    "title": "Work platforms",
+    "category": "work",
+    "summary": "Read your projects, tasks and documents, and update tasks you can change back.",
+    "read_scopes": [
+      "projects",
+      "tasks",
+      "documents"
+    ],
+    "write_scopes": [
+      {
+        "name": "update_task",
+        "title": "Update a task",
+        "effect": "reversible"
+      },
+      {
+        "name": "post_message",
+        "title": "Post a message",
+        "effect": "send"
+      }
+    ],
+    "offline": "Shows what was last fetched, marked as old.",
+    "retention": "Work content stays on this Mac and is removed when you disconnect.",
+    "failure": "An update the service refuses is reported as refused and nothing is assumed."
+  },
+  "github_work": {
+    "title": "GitHub issues",
+    "category": "work",
+    "summary": "Read the latest issues from one GitHub repository you select. No edits, comments or code access.",
+    "read_scopes": [
+      "issues"
+    ],
+    "write_scopes": [],
+    "offline": "No offline issue copy is kept.",
+    "retention": "Issue metadata is shown on this Mac only and isn’t indexed or sent to a model.",
+    "failure": "If GitHub is unavailable or access has changed, Atlas doesn’t reuse an old issue list."
+  },
+  "shopping": {
+    "title": "Shopping",
+    "category": "shopping",
+    "summary": "Track orders, returns and warranty windows, and prepare a purchase for you to confirm.",
+    "read_scopes": [
+      "orders",
+      "warranties",
+      "purchase_preview"
+    ],
+    "write_scopes": [
+      {
+        "name": "purchase",
+        "title": "Buy something",
+        "effect": "spend"
+      }
+    ],
+    "offline": "Shows what was last fetched, marked as old.",
+    "retention": "Order history is kept on this Mac only.",
+    "failure": "An unconfirmed purchase is reported as unknown and is not sent again."
+  },
+  "messaging": {
+    "title": "Messaging",
+    "category": "messaging",
+    "summary": "Read and summarise messages you connect, and draft replies for you to send.",
+    "read_scopes": [
+      "messages"
+    ],
+    "write_scopes": [
+      {
+        "name": "send_message",
+        "title": "Send a message",
+        "effect": "send"
+      }
+    ],
+    "offline": "Shows what was last fetched, marked as old.",
+    "retention": "Messages are kept on this Mac only and removed when you disconnect.",
+    "failure": "An unconfirmed message is reported as unknown and is not sent again."
+  },
+  "cloud_storage": {
+    "title": "Cloud storage",
+    "category": "storage",
+    "summary": "Read files you keep online. Nothing is uploaded unless you approve it.",
+    "read_scopes": [
+      "files"
+    ],
+    "write_scopes": [
+      {
+        "name": "upload",
+        "title": "Upload or share a file",
+        "effect": "send"
+      }
+    ],
+    "offline": "Shows what was last fetched, marked as old.",
+    "retention": "File lists are kept on this Mac only.",
+    "failure": "An unconfirmed upload is reported as unknown and is not sent again."
+  },
+  "weather": {
+    "title": "Weather for briefings",
+    "category": "home",
+    "summary": "Read recent weather for the area configured on your weather service. Only used when selected in briefing settings.",
+    "read_scopes": [
+      "forecast"
+    ],
+    "write_scopes": [],
+    "offline": "No current weather is shown if the source cannot be verified.",
+    "retention": "Briefing notifications and saved briefing metadata do not include forecast details.",
+    "failure": "No forecast is assumed when the provider is unavailable."
+  },
+  "brokerage": {
+    "title": "Investment account (read-only)",
+    "category": "finance",
+    "summary": "Read a reported holdings and prices snapshot. Atlas never places orders or sends instructions to this service.",
+    "read_scopes": [
+      "valuations"
+    ],
+    "write_scopes": [],
+    "offline": "No current snapshot is shown when the source cannot be verified.",
+    "retention": "Opening this view does not save balances or positions to Atlas.",
+    "failure": "Missing prices and incomplete holdings are not added into a guessed portfolio total."
+  },
+  "sports_feed": {
+    "title": "Sports results and tables",
+    "category": "interests",
+    "summary": "Read the federation or competition data served by a sports bridge you choose. This connection has no write or betting actions.",
+    "read_scopes": [
+      "sport_snapshot"
+    ],
+    "write_scopes": [],
+    "offline": "No current match status is shown when the source cannot be verified.",
+    "retention": "Opening the sports centre does not save the provider's report.",
+    "failure": "Missing scores, standings and player statistics are not invented."
+  },
+  "local_files": {
+    "title": "This computer's chosen folder",
+    "category": "storage",
+    "summary": "Lists the names, sizes and dates of files in one folder you choose on this Mac. It reads no file contents and changes nothing.",
+    "read_scopes": [
+      "files"
+    ],
+    "write_scopes": [],
+    "offline": "Shows the last list, marked as old.",
+    "retention": "The file list is kept on this Mac only.",
+    "failure": "A folder that cannot be read is reported as needing attention."
+  },
+  "desktop": {
+    "title": "Open apps and windows on this Mac",
+    "category": "computer",
+    "summary": "Lists the apps open on this Mac and their window titles. It does not read what is inside a window, and it clicks or types nothing.",
+    "read_scopes": [
+      "windows"
+    ],
+    "write_scopes": [],
+    "offline": "Shows the last list, marked as old.",
+    "retention": "The list is kept on this Mac only.",
+    "failure": "If macOS has not allowed Atlas to see windows, Atlas says so and lists nothing."
+  },
+  "apple_mail": {
+    "title": "Apple Mail on this Mac",
+    "category": "messaging",
+    "summary": "Search, sort and filter your mail on this Mac, including the text inside attachments. It sends, moves, drafts and deletes nothing.",
+    "read_scopes": [
+      "search"
+    ],
+    "write_scopes": [],
+    "offline": "Shows the last result, marked as old.",
+    "retention": "Attachment text is kept encrypted on this Mac only. Deleting the index removes it.",
+    "failure": "If Mail or its folder is not available, or macOS has not allowed Atlas to read it, Atlas says so."
+  },
+  "apple_reminders": {
+    "title": "Apple Reminders on this Mac",
+    "category": "work",
+    "summary": "Search your reminders, and create them, add notes to them and mark them done when you ask. It deletes nothing.",
+    "read_scopes": [
+      "search"
+    ],
+    "write_scopes": [
+      {
+        "name": "create_reminder",
+        "title": "Create a reminder",
+        "effect": "reversible"
+      },
+      {
+        "name": "mark_reminder_done",
+        "title": "Mark a reminder done or not done",
+        "effect": "reversible"
+      }
+    ],
+    "offline": "Shows the last result, marked as old, and cannot change anything until Reminders is reachable again.",
+    "retention": "Reminders stay in Apple Reminders on this Mac. Atlas keeps only what it needs to search and to undo its own changes.",
+    "failure": "If Reminders is not available, or macOS has not allowed Atlas to use it, Atlas says so and changes nothing."
+  },
+  "apple_notes": {
+    "title": "Apple Notes on this Mac",
+    "category": "work",
+    "summary": "Search your notes, and create new notes or add text to the end of one when you ask. It deletes nothing.",
+    "read_scopes": [
+      "search"
+    ],
+    "write_scopes": [
+      {
+        "name": "create_note",
+        "title": "Create a note",
+        "effect": "reversible"
+      },
+      {
+        "name": "append_to_note",
+        "title": "Add text to the end of a note",
+        "effect": "reversible"
+      }
+    ],
+    "offline": "Shows the last result, marked as old, and cannot change anything until Notes is reachable again.",
+    "retention": "Notes stay in Apple Notes on this Mac. Atlas keeps only what it needs to search and to undo its own changes.",
+    "failure": "If Notes is not available, or macOS has not allowed Atlas to use it, Atlas says so and changes nothing."
+  }
+}

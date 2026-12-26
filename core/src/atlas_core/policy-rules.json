@@ -1,0 +1,334 @@
+{
+  "policy_version": "2026-11-20.1",
+  "life_rewind_domains": {"finance": "Finance", "travel": "Travel", "documents": "Documents", "photos": "Photos"},
+  "sensitivity_order": [
+    "low",
+    "medium",
+    "high",
+    "restricted"
+  ],
+  "source_types": {
+    "documents": {
+      "label": "your documents",
+      "sensitivity": "medium"
+    },
+    "mail": {
+      "label": "your mail",
+      "sensitivity": "high"
+    },
+    "mail_attachment": {
+      "label": "your mail attachments",
+      "sensitivity": "high"
+    },
+    "finance": {
+      "label": "your finance records",
+      "sensitivity": "restricted",
+      "requires_adapter": true
+    },
+    "health": {
+      "label": "your health records",
+      "sensitivity": "restricted",
+      "requires_adapter": true
+    },
+    "calendar": {
+      "label": "your calendar",
+      "sensitivity": "medium",
+      "requires_adapter": true
+    },
+    "contacts": {
+      "label": "your contacts",
+      "sensitivity": "high",
+      "requires_adapter": true
+    },
+    "notes": {
+      "label": "your notes",
+      "sensitivity": "medium",
+      "requires_adapter": true
+    },
+    "photos": {
+      "label": "your photos",
+      "sensitivity": "high",
+      "requires_adapter": true
+    },
+    "public_web": {
+      "label": "public web search (off unless you turn it on)",
+      "sensitivity": "low",
+      "requires_adapter": true,
+      "consent_only": true
+    }
+  },
+  "photo_timeline_source": "photos",
+  "document_index_source": "documents",
+  "mail_index_source": "mail",
+  "account_bound_sources": ["mail", "mail_attachment", "calendar", "contacts", "notes", "photos"],
+  "cache_rebuild_sources": ["documents", "mail"],
+  "device_task_sources": [
+    "documents",
+    "mail"
+  ],
+  "restricted_domains": [
+    "finance",
+    "health"
+  ],
+  "deferred": {
+    "mail_attachment": "G-O18"
+  },
+  "language": {
+    "measured": [],
+    "low_confidence_below": 0.5
+  },
+  "limits": {
+    "token_seconds": 300,
+    "clock_skew_seconds": 60,
+    "nonce_ttl_seconds": 300,
+    "context_chars": 6000,
+    "max_events_per_task": 1000
+  },
+  "disclosures": {
+    "attachment_type": "mail_attachment",
+    "attachments_not_searched_when_requested": [
+      "mail",
+      "mail_attachment"
+    ]
+  },
+  "specialist_roles": {
+    "documents": "documents", "mail": "communications", "calendar": "communications", "contacts": "communications",
+    "finance": "finance", "health": "health", "travel": "travel", "projects": "work", "commitments": "work",
+    "inventory": "home", "groceries": "home", "admin": "documents", "notes": "knowledge", "photos": "knowledge"
+  },
+  "legacy_inventory": {
+    "library_table": "documents",
+    "official_tables": [
+      "transactions", "budgets", "payslips", "goals", "holdings", "statement_files", "finance_docs", "notes", "tasks", "important_dates", "events", "audit_log", "truncation_audit",
+      "documents", "pending_changes", "write_audit", "file_moves", "trip_items", "cases", "links", "trace",
+      "items", "captions", "embeddings", "faces", "people", "photo_labels", "photo_text", "photo_vision",
+      "file_metadata", "flags", "moves", "move_batches"
+    ]
+  },
+  "records": {
+    "finance": {
+      "fields": [
+        "amount",
+        "currency",
+        "kind",
+        "category",
+        "merchant",
+        "note",
+        "duplicate_of",
+        "period",
+        "period_start",
+        "period_end",
+        "by_date",
+        "opening",
+        "gross",
+        "tax",
+        "pension",
+        "holiday",
+        "unit_price",
+        "historical_cost",
+        "archived_units_binary64",
+        "legacy_direction",
+        "legacy_transfer_peer",
+        "legacy_refund_of",
+        "legacy_statement_ref",
+        "legacy_statement_row_count",
+        "legacy_statement_members_sha256",
+        "archived_vat",
+        "archived_due_date"
+      ],
+      "required": [
+        "amount",
+        "currency",
+        "kind"
+      ],
+      "money": [
+        "amount",
+        "opening",
+        "gross",
+        "tax",
+        "pension",
+        "holiday",
+        "unit_price",
+        "historical_cost",
+        "archived_vat"
+      ],
+      "currency_codes": [
+        "currency"
+      ],
+      "dates": ["archived_due_date"],
+      "not_indexed": ["legacy_statement_ref", "legacy_statement_row_count", "legacy_statement_members_sha256"],
+      "minimal_archive_kinds": ["historical_document"],
+      "kinds": {
+        "kind": [
+          "expense",
+          "income",
+          "budget",
+          "payslip",
+          "goal",
+          "statement",
+          "planned_bill",
+          "historical_holding",
+          "legacy_transfer",
+          "legacy_refund",
+          "historical_document"
+        ]
+      }
+    },
+    "health": {
+      "fields": [
+        "measure",
+        "value",
+        "unit",
+        "basis",
+        "source",
+        "note"
+      ],
+      "required": [
+        "measure",
+        "value",
+        "unit"
+      ],
+      "numbers": [
+        "value"
+      ],
+      "kinds": {
+        "basis": [
+          "measured",
+          "estimated"
+        ]
+      }
+    },
+    "calendar": {
+      "fields": [
+        "starts",
+        "ends",
+        "starts_zone",
+        "ends_zone",
+        "location",
+        "attendees",
+        "note"
+      ],
+      "required": [
+        "starts"
+      ],
+      "zones": {"starts_zone": "starts", "ends_zone": "ends"},
+      "times": [
+        "starts",
+        "ends"
+      ]
+    },
+    "contacts": {
+      "fields": [
+        "name",
+        "organisation",
+        "role",
+        "email",
+        "phone",
+        "note"
+      ],
+      "required": [
+        "name"
+      ]
+    },
+    "notes": {
+      "fields": [
+        "text"
+      ],
+      "required": [
+        "text"
+      ]
+    },
+    "travel": {
+      "fields": [
+        "starts",
+        "ends",
+        "starts_zone",
+        "ends_zone",
+        "booking",
+        "note",
+        "route_checked",
+        "stay_checked",
+        "documents_checked",
+        "budget_checked",
+        "journey_status",
+        "visited_places",
+        "attended_events",
+        "packing_checklist",
+        "itinerary_plan"
+      ],
+      "required": [
+        "starts"
+      ],
+      "kinds": {
+        "route_checked": ["yes", "no"],
+        "stay_checked": ["yes", "no"],
+        "documents_checked": ["yes", "no"],
+        "budget_checked": ["yes", "no"],
+        "journey_status": ["planned", "visited", "not_taken"]
+      },
+      "zones": {"starts_zone": "starts", "ends_zone": "ends"},
+      "times": [
+        "starts",
+        "ends"
+      ],
+      "text_limits": {"visited_places": 1600, "attended_events": 1600},
+      "not_indexed": ["packing_checklist", "itinerary_plan"]
+    },
+    "inventory": {
+      "fields": ["category", "location", "warranty_until", "return_by", "note", "receipt_ref", "serial_ref", "ownership_status", "repair_status", "repair_due", "repair_note", "manual_ref", "maintenance_due", "maintenance_every_months", "maintenance_last"],
+      "required": [],
+      "dates": ["warranty_until", "return_by", "repair_due", "maintenance_due", "maintenance_last"],
+      "text_patterns": {"maintenance_every_months": "|[1-9]|[1-9][0-9]|1[01][0-9]|120"},
+      "kinds": {"ownership_status": ["owned", "returned", "sold"], "repair_status": ["none", "in_progress", "finished"]}
+    },
+    "admin": {
+      "fields": ["issuer", "reference", "due_on", "status", "letter_notes", "evidence_notes", "response_draft", "renewal_from", "renewal_every_months", "renewal_on"],
+      "required": ["status"],
+      "dates": ["due_on", "renewal_from", "renewal_on"],
+      "kinds": {"status": ["open", "resolved"]},
+      "text_patterns": {"renewal_every_months": "[1-9]|[1-9][0-9]|1[01][0-9]|120"}
+    },
+    "projects": {
+      "fields": ["due_on", "status", "blocked_by", "deliverable", "blocker", "decision", "reference", "employer", "application_stage"],
+      "required": ["status"],
+      "dates": ["due_on"],
+      "kinds": {"status": ["open", "resolved"], "application_stage": ["", "saved", "applied", "interview", "offer", "closed"]},
+      "text_limits": {"employer": 120},
+      "stage_rules": {"field": "application_stage", "required": "employer", "done": ["closed"]}
+    },
+    "groceries": {
+      "fields": ["quantity", "note", "status"],
+      "required": ["status"],
+      "kinds": {"status": ["needed", "bought"]}
+    },
+    "commitments": {
+      "fields": ["person", "due_on", "status", "preferences", "planned_message", "follow_up_priority"],
+      "required": ["person", "status"],
+      "dates": ["due_on"],
+      "kinds": {"status": ["open", "resolved"], "follow_up_priority": ["normal", "high"]}
+    },
+    "photos": {
+      "fields": [
+        "kind",
+        "taken",
+        "date_source",
+        "size",
+        "favourite"
+      ],
+      "required": [
+        "kind",
+        "taken"
+      ],
+      "kinds": {
+        "kind": [
+          "photo",
+          "video"
+        ],
+        "date_source": [
+          "exif",
+          "file_modified"
+        ]
+      }
+    }
+  }
+}

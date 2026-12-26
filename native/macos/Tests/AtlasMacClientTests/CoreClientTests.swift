@@ -1,0 +1,217 @@
+import AtlasMacClient
+import Foundation
+import XCTest
+
+// Explicitly synthetic transport. No credentials, real records or connection.
+private actor FixtureConnection: SignedOwnerCoreConnection {
+    struct Call: Sendable { let method: String; let path: String; let body: Data? }
+    var replies: [SignedCoreReply]
+    var calls: [Call] = []
+    init(_ replies: [SignedCoreReply]) { self.replies = replies }
+    func request(method: String, path: String, body: Data?) async throws -> SignedCoreReply {
+        calls.append(Call(method: method, path: path, body: body))
+        guard !replies.isEmpty else { throw NativeCoreError.unavailable }
+        return replies.removeFirst()
+    }
+    func observed() -> [Call] { calls }
+}
+
+private func reply(_ text: String, version: String? = "1.1", status: Int = 200) -> SignedCoreReply {
+    SignedCoreReply(status: status, apiVersion: version, body: Data(text.utf8))
+}
+private let consentJSON = """
+{"grants":[{"source_type":"documents","revoked":false,"expires_at":null}],
+"sources":[{"source_type":"documents","os_access":"granted"}]}
+"""
+private let taskJSON = """
+{"task_id":"task-12345","conversation_id":"conversation-1","idempotency_key":"request-123","state":"queued",
+"source_scope":["documents"],"temporary":true,"cancel_requested":false}
+"""
+
+final class CoreClientTests: XCTestCase {
+    func testOwnerQuestionUsesCoreIdentityAndExactExistingContract() async throws {
+        let connection = FixtureConnection([reply(consentJSON), reply(taskJSON, status: 201)])
+        let client = NativeCoreClient(connection: connection)
+        let task = try await client.submit(TaskRequest(objective: "Synthetic question", sourceScope: ["documents"],
+            idempotencyKey: "request-123", followUpOf: "earlier-123", temporary: true))
+        XCTAssertEqual(task.taskId, "task-12345")
+        let calls = await connection.observed()
+        XCTAssertEqual(calls.map(\.path), ["/v1/consent", "/v1/tasks"])
+        let body = try XCTUnwrap(calls.last?.body)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        XCTAssertEqual(json["idempotency_key"] as? String, "request-123")
+        XCTAssertEqual(json["follow_up_of"] as? String, "earlier-123")
+        XCTAssertEqual(json["temporary"] as? Bool, true)
+        XCTAssertEqual(json["source_scope"] as? [String], ["documents"])
+        XCTAssertNil(json["approval_id"])
+    }
+    func testUnselectedOrUnavailableGrantCannotSubmitQuestion() async throws {
+        let connection = FixtureConnection([reply(consentJSON)])
+        let client = NativeCoreClient(connection: connection)
+        do {
+            _ = try await client.submit(TaskRequest(objective: "Synthetic question", sourceScope: ["photos"]))
+            XCTFail("Should refuse before requesting a task")
+        } catch { XCTAssertEqual(error as? NativeCoreError, .permission) }
+        let calls = await connection.observed()
+        XCTAssertEqual(calls.map(\.path), ["/v1/consent"])
+    }
+    func testVersionMismatchNeverProducesTaskOrConsent() async throws {
+        let connection = FixtureConnection([reply(consentJSON, version: "1.0")])
+        do { _ = try await NativeCoreClient(connection: connection).consent(); XCTFail("Expected failure") }
+        catch { XCTAssertEqual(error as? NativeCoreError, .unsupportedVersion) }
+    }
+    func testTodayAndHistoryUseExistingOwnerQueries() async throws {
+        let briefing = """
+        {"latest":null,"next_at":null,"timezone":"Europe/Amsterdam"}
+        """
+        let history = """
+        {"items":[],"more":false,"retention":"kept_until_deleted"}
+        """
+        let connection = FixtureConnection([reply(briefing), reply(history)])
+        let client = NativeCoreClient(connection: connection)
+        let current = try await client.briefing()
+        let past = try await client.history(query: "Synthetic", view: .archived)
+        XCTAssertNil(current.latest); XCTAssertTrue(past.items.isEmpty)
+        let calls = await connection.observed()
+        XCTAssertEqual(calls.map(\.path), ["/v1/briefing", "/v1/conversations/search"])
+    }
+    func testApprovalRecordsDecisionWithoutExecutingAction() async throws {
+        let list = """
+        {"items":[{"approval_id":"0123456789abcdef","action":"local.review","expires_at":"2099-01-01T12:00:00Z"}],"truncated":false}
+        """
+        let review = """
+        {"action":"local.review","outcome":{"status":"needs_approval","approval_id":"0123456789abcdef",
+        "approval_expires_at":"2099-01-01T12:00:00Z","exact_payload":{"note":"Synthetic"}}}
+        """
+        let connection = FixtureConnection([reply(list), reply(review), reply(review), reply("{\"granted\":true}")])
+        let client = NativeCoreClient(connection: connection)
+        let pending = try await client.pendingApprovals()
+        let current = try await client.review(try XCTUnwrap(pending.items.first))
+        XCTAssertTrue(current.responseText.contains("Synthetic"))
+        let decision = try await client.decide(current, .approve)
+        XCTAssertTrue(decision.granted)
+        let calls = await connection.observed()
+        XCTAssertEqual(calls.map(\.path), ["/v1/actions/pending", "/v1/actions/pending/review",
+                                           "/v1/actions/pending/review", "/v1/actions/approve"])
+    }
+    func testChangedReviewMustBeReopenedBeforeDecision() async throws {
+        let list = """
+        {"items":[{"approval_id":"0123456789abcdef","action":"local.review","expires_at":"2099-01-01T12:00:00Z"}],"truncated":false}
+        """
+        let review = """
+        {"action":"local.review","outcome":{"status":"needs_approval","approval_id":"0123456789abcdef",
+        "approval_expires_at":"2099-01-01T12:00:00Z","exact_payload":{"note":"Synthetic"}}}
+        """
+        let connection = FixtureConnection([reply(list), reply(review), reply(review.replacingOccurrences(of: "Synthetic", with: "Changed"))])
+        let client = NativeCoreClient(connection: connection)
+        let pending = try await client.pendingApprovals()
+        let current = try await client.review(try XCTUnwrap(pending.items.first))
+        do { _ = try await client.decide(current, .approve); XCTFail("Expected changed review refusal") }
+        catch { XCTAssertEqual(error as? NativeCoreError, .changed) }
+        let calls = await connection.observed()
+        XCTAssertFalse(calls.contains { $0.path == "/v1/actions/approve" })
+    }
+}
+
+private let syntheticAnswer = """
+{"task_id":"task-12345","answer":"Synthetic result","verification":{"status":"verified","citation_failures":[]},
+"citations":[],"coverage":{"state":"complete","searched":1,"total":1,"as_of":"2026-01-01T12:00:00Z"},
+"limitations":[],"not_searched":[]}
+"""
+
+final class ContinuityTests: XCTestCase {
+    func testPairedCreatorAndOwnerReadSameTaskWithoutResubmitting() async throws {
+        let queued = taskJSON
+        let completed = taskJSON.replacingOccurrences(of: "queued", with: "completed")
+        let device = FixtureConnection([reply(queued, status: 201), reply(completed), reply(syntheticAnswer)])
+        let owner = FixtureConnection([reply(completed), reply(syntheticAnswer)])
+        let paired = NativeCoreClient(connection: device, role: .pairedDevice(allowedSources: ["documents"]))
+        let local = NativeCoreClient(connection: owner)
+        let created = try await paired.submit(TaskRequest(objective: "Synthetic question", sourceScope: ["documents"],
+                                                           idempotencyKey: "request-123", temporary: true))
+        let deviceSession = ContinuitySession(core: paired, selection: .owned(taskID: created.taskId, conversationID: created.conversationId))
+        let ownerSession = ContinuitySession(core: local, selection: .owned(taskID: created.taskId, conversationID: created.conversationId))
+        let deviceView = await deviceSession.resume()
+        let ownerView = await ownerSession.resume()
+        XCTAssertEqual(deviceView.freshness, .current)
+        XCTAssertEqual(ownerView.taskID, deviceView.taskID)
+        XCTAssertEqual(ownerView.conversationID, deviceView.conversationID)
+        XCTAssertEqual(ownerView.answer?.answer, deviceView.answer?.answer)
+        let deviceCalls = await device.observed()
+        let ownerCalls = await owner.observed()
+        XCTAssertEqual(deviceCalls.filter { $0.method == "POST" && $0.path == "/v1/tasks" }.count, 1)
+        XCTAssertTrue(ownerCalls.allSatisfy { $0.method == "GET" })
+        await deviceSession.markOffline()
+        let offline = await deviceSession.snapshot()
+        XCTAssertEqual(offline.freshness, .offline)
+        XCTAssertEqual(offline.taskID, created.taskId)
+        XCTAssertNil(offline.phase); XCTAssertNil(offline.answer)
+    }
+
+    func testReadOnlyHandoffUsesExactTaskRouteAndCannotStop() async throws {
+        let list = """
+        {"handoffs":[{"task_id":"task-12345","question":"Synthetic question","state":"queued","expires_at":"2099-01-01T12:00:00Z"}],"more":false}
+        """
+        let completed = "{\"task_id\":\"task-12345\",\"state\":\"completed\",\"answer\":\(syntheticAnswer)}"
+        let connection = FixtureConnection([reply(list), reply(completed), reply("{}", status: 404)])
+        let client = NativeCoreClient(connection: connection, role: .pairedDevice(allowedSources: ["documents"]))
+        let handoffs = try await client.handoffs()
+        let item = try XCTUnwrap(handoffs.handoffs.first)
+        let session = ContinuitySession(core: client, selection: .readOnlyHandoff(taskID: item.taskId, expiresAt: item.expiresAt))
+        let result = await session.resume()
+        XCTAssertEqual(result.taskID, item.taskId)
+        XCTAssertEqual(result.answer?.answer, "Synthetic result")
+        XCTAssertNil(result.conversationID) // this response does not supply one
+        do { _ = try await session.requestStop(); XCTFail("Read-only handoff cannot stop task") }
+        catch { XCTAssertEqual(error as? NativeCoreError, .permission) }
+        let noLongerAvailable = await session.resume()
+        XCTAssertEqual(noLongerAvailable.freshness, .unavailable)
+        XCTAssertNil(noLongerAvailable.answer); XCTAssertNil(noLongerAvailable.phase)
+        let calls = await connection.observed()
+        XCTAssertEqual(calls.map(\.path), ["/v1/handoffs", "/v1/handoffs/read", "/v1/handoffs/read"])
+    }
+
+    func testOwnedStopAndResumeUseSameTaskWithoutCreate() async throws {
+        let cancelling = taskJSON.replacingOccurrences(of: "false", with: "true")
+        let cancelled = cancelling.replacingOccurrences(of: "queued", with: "cancelled")
+        let connection = FixtureConnection([reply(cancelling), reply(cancelled)])
+        let client = NativeCoreClient(connection: connection, role: .pairedDevice(allowedSources: ["documents"]))
+        let session = ContinuitySession(core: client, selection: .owned(taskID: "task-12345", conversationID: "conversation-1"))
+        let requested = try await session.requestStop()
+        XCTAssertEqual(requested.phase, .queued)
+        XCTAssertEqual(requested.cancellationRequested, true)
+        let finished = await session.resume()
+        XCTAssertEqual(finished.phase, .cancelled)
+        XCTAssertEqual(finished.taskID, requested.taskID)
+        let calls = await connection.observed()
+        XCTAssertEqual(calls.map(\.path), ["/v1/tasks/task-12345/cancel", "/v1/tasks/task-12345"])
+    }
+
+    func testPairedDeviceNeverAssumesOwnerApprovalAccess() async throws {
+        let connection = FixtureConnection([])
+        let client = NativeCoreClient(connection: connection, role: .pairedDevice(allowedSources: ["documents"]))
+        do { _ = try await client.pendingApprovals(); XCTFail("Not an owner route") }
+        catch { XCTAssertEqual(error as? NativeCoreError, .permission) }
+        let calls = await connection.observed()
+        XCTAssertTrue(calls.isEmpty)
+    }
+
+    func testOwnerExplicitlySharesAndRevokesExistingTask() async throws {
+        let devices = """
+        {"devices":[{"device_id":"device-123","label":"Synthetic iPad","paired_at":"2026-01-01T12:00:00Z","revoked_at":null}]}
+        """
+        let shared = """
+        {"task_id":"task-12345","expires_at":"2099-01-01T12:00:00Z"}
+        """
+        let connection = FixtureConnection([reply(devices), reply(shared), reply("{\"revoked\":true}")])
+        let client = NativeCoreClient(connection: connection)
+        let list = try await client.devices()
+        let picked = try XCTUnwrap(list.devices.first)
+        XCTAssertFalse(picked.isRevoked)
+        let receipt = try await client.shareHandoff(taskID: "task-12345", deviceID: picked.deviceId)
+        XCTAssertEqual(receipt.taskId, "task-12345")
+        try await client.revokeHandoff(receipt.taskId)
+        let calls = await connection.observed()
+        XCTAssertEqual(calls.map(\.path), ["/v1/devices", "/v1/handoffs/share", "/v1/handoffs/revoke"])
+    }
+}

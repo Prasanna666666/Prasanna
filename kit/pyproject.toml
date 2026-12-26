@@ -11,13 +11,13 @@ dependencies = []
 
 [project.optional-dependencies]
 secure = ["sqlcipher3-binary>=0.5"]
-dev = ["pytest>=8", "ruff>=0.5", "mypy>=1.10"]
+dev = ["pytest>=8", "ruff>=0.5", "mypy>=1.10", "vulture>=2.11"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-kit = ["*.json"]
+kit = ["*.json", "vocab_data/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

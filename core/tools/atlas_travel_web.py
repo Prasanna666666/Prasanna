@@ -1,0 +1,501 @@
+"""The Travel screen of the local website (SCR-01): compare the owner's own trip options against a budget, and preview one quoted booking.
+
+The booking preview (TRV-02) sends a quote ID to the Core's `/v1/travel/booking-preview` and shows the connected provider's exact offer.
+It is read only: this page has no way to book or pay.
+
+The owner types each option's amounts (in minor units, e.g. cents). The website sends them to the Core's `/v1/travel/compare`
+(signed, enrolled owner client), which computes totals and remaining budget by code and reports the lowest-cost options.
+No live fares, no provider lookups: the figures are only what the owner supplied. Everything shown is escaped.
+"""
+
+from __future__ import annotations
+
+import re
+import secrets
+from collections.abc import Callable
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
+from html import escape
+from typing import Any
+
+import atlas_trip_workspace as trip_plan
+from atlas_shell import PLUG, close_shell, empty_state, open_shell
+from atlas_style import CSS as _CSS  # one stylesheet for every page
+
+Post = Callable[[str, dict[str, Any]], dict[str, Any] | None]
+
+OPTIONS = 3  # the form offers three option rows; two or more are needed to compare
+MAX_MINOR = 999_999_999  # the Core's limit for an amount in minor units
+MIN_OPTIONS = 2
+DIGITS = re.compile(r"[0-9]+")
+CURRENCY_LENGTH = 3
+FIELDS = ("route_minor", "stay_minor", "other_minor")
+CHECKS = ("not_checked", "reviewed", "concern")  # the Core's entry, diet and access values (TripCompareRequest in the 1.1 contract)
+BOOKING_PATH = "/travel/booking-preview"
+TRIPS_PATH, CALENDAR_PATH = "/v1/records/travel", "/v1/records/calendar"
+# ISO 4217 currencies whose minor unit is 1/100. For any other code only the whole minor units are shown: the decimal place is not assumed.
+TWO_DECIMALS = frozenset({"AUD", "CAD", "CHF", "CNY", "DKK", "EUR", "GBP", "HKD", "INR", "NOK", "NZD", "SEK", "SGD", "USD"})
+MAX_DAYS = 31
+CHECKLIST = (("route_checked", "Route"), ("stay_checked", "Stay"), ("documents_checked", "Documents"), ("budget_checked", "Budget"))
+CORE_BOOKING_PATH = "/v1/travel/booking-preview"
+QUOTE_ID = re.compile(r"[A-Za-z0-9._-]{1,80}")
+TICK_PATH, UNDO_PATH = "/travel/tick", "/travel/undo"  # the owner's own ticks on a saved trip, each one reviewable and undoable
+ACTION_PATHS = frozenset({TICK_PATH, UNDO_PATH}) | trip_plan.POSTS
+TRIP_ID = re.compile(r"[A-Za-z0-9._-]{1,120}")
+VERSION = re.compile(r"[0-9]{1,9}")
+NONCE = re.compile(r"[0-9a-f]{32}")
+ACTION_ID = re.compile(r"[0-9a-f]{16}")
+PACK_ITEM = re.compile(r"[0-9]{1,4}")  # a packing row's line number in the saved list
+MAX_PAGES = 10  # trip records are followed page by page, as the admin records are, until the trip is found
+CHECK_LABELS = dict(CHECKLIST)
+REFUSED = "That tick is not valid, so nothing was ticked."
+UNKNOWN_ITEM = "That item is not on this trip's checklist, or it is already ticked. Nothing was ticked."
+STALE = "The trip changed since this page was opened, so nothing was ticked. Open the trip again."
+_BOOKING_STATES = {
+    "not_connected": "No travel provider is connected, so there is no quote to show.",
+    "no_match": "The provider has no offer with that quote ID.",
+    "expired": "That quote has expired. Ask the provider for a new one.",
+    "unavailable": "The quote cannot be shown: it is incomplete, excludes fees, or the provider could not answer.",
+}
+_REFUNDS = {
+    "refundable": "Refundable",
+    "window_passed": "The refund window has passed",
+    "nonrefundable": "Not refundable",
+    "unknown": "Refund terms are unknown",
+}
+NOT_CONNECTED = empty_state("Travel comparison is not available", "The comparison runs on this computer; it could not start.", "/home", "Back to home", PLUG)
+
+
+def _text(value: object) -> str:
+    return escape(str(value), quote=True)
+
+
+def _minor(raw: str) -> int | None:
+    raw = raw.strip()
+    if raw == "":
+        return None
+    if not DIGITS.fullmatch(raw):  # ASCII digits only: str.isdigit() accepts characters such as superscripts that int() refuses
+        return -1
+    return int(raw) if int(raw) <= MAX_MINOR else -1
+
+
+def _check(raw: str) -> str | None:
+    """A form value must be one of the Core's check values; a blank one means not checked (review finding 2)."""
+    value = raw.strip() or "not_checked"
+    return value if value in CHECKS else None
+
+
+def request_from_form(form: dict[str, str]) -> dict[str, Any] | None:
+    """The Core's TripCompareRequest, or None when the form is not a valid comparison (fewer than two options, or a bad amount)."""
+    currency = form.get("currency", "").strip().upper()
+    budget = _minor(form.get("budget_minor", ""))
+    options = []
+    for index in range(1, OPTIONS + 1):
+        option_id = form.get(f"id{index}", "").strip()
+        if not option_id:
+            continue
+        values = {field: _minor(form.get(f"{field}{index}", "")) for field in FIELDS}
+        checks = {
+            "entry": _check(form.get(f"entry{index}", "")),
+            "diet": _check(form.get(f"diet{index}", "")),
+            "access": _check(form.get(f"access{index}", "")),
+        }
+        if any(v == -1 for v in values.values()) or any(value is None for value in checks.values()):
+            return None
+        options.append(
+            {
+                "id": option_id,
+                **values,
+                **checks,
+            }
+        )
+    if len(currency) != CURRENCY_LENGTH or not currency.isalpha() or budget == -1 or len(options) < MIN_OPTIONS:
+        return None
+    if len({option["id"] for option in options}) != len(options):  # the Core refuses a repeated option id; the form is shown again instead
+        return None
+    return {"currency": currency, "budget_minor": budget, "options": options}
+
+
+def _form(values: dict[str, str]) -> str:
+    rows = []
+    for index in range(1, OPTIONS + 1):
+        cells = "".join(
+            f"<label>{_text(name)} <input name='{name}{index}' value='{_text(values.get(name + str(index), ''))}' maxlength='32'></label> "
+            for name in ("id", "route_minor", "stay_minor", "other_minor")
+        ) + "".join(
+            f"<label>{label} <select name='{name}{index}'>"
+            + "".join(
+                f"<option value='{choice}'{' selected' if values.get(name + str(index), 'not_checked') == choice else ''}>{choice.replace('_', ' ')}</option>"
+                for choice in CHECKS
+            )
+            + "</select></label> "
+            for name, label in (("entry", "Entry"), ("diet", "Diet"), ("access", "Access"))
+        )
+        rows.append(f"<fieldset><legend>Option {index}</legend>{cells}</fieldset>")
+    return (
+        "<form method='post' action='/travel/compare'>"
+        f"<label>Currency <input name='currency' value='{_text(values.get('currency', 'EUR'))}' maxlength='3'></label> "
+        f"<label>Budget (minor units) <input name='budget_minor' value='{_text(values.get('budget_minor', ''))}'></label>"
+        + "".join(rows)
+        + "<button type='submit'>Compare</button></form>"
+    )
+
+
+def _amount(minor: object, currency: object) -> str:
+    """An exact decimal reading of whole minor units (no float), or the minor units alone when the currency's decimal place is not known."""
+    if type(minor) is int and str(currency) in TWO_DECIMALS:
+        return f"{Decimal(minor).scaleb(-2):.2f} {currency}"
+    return "unknown" if minor is None else f"{minor} minor units"
+
+
+def _day(stamp: object) -> date | None:
+    """The calendar date written in the record, in the record's own offset."""
+    try:
+        return date.fromisoformat(str(stamp)[:10])
+    except ValueError:
+        return None
+
+
+def _tick_form(trip_id: str, version: str, item: str, label: str) -> str:
+    """One owner tick: the trip, the version the page showed, the item and a fresh nonce for the Action Gateway's idempotency key."""
+    return (
+        f"<form method='post' action='{TICK_PATH}' class='inline'>"
+        f"<input type='hidden' name='trip' value='{_text(trip_id)}'><input type='hidden' name='version' value='{version}'>"
+        f"<input type='hidden' name='item' value='{item}'><input type='hidden' name='nonce' value='{secrets.token_hex(16)}'>"
+        f"<button type='submit'>Tick {_text(label)}</button></form>"
+    )
+
+
+def _checklist(fields: dict[str, Any], trip_id: str = "", version: str = "") -> str:
+    tickable = bool(TRIP_ID.fullmatch(trip_id) and VERSION.fullmatch(version))  # ticks are offered only for a saved trip with a version
+    done = sum(fields.get(name) == "yes" for name, _ in CHECKLIST)
+    words = {"yes": "checked", "no": "not checked"}
+    items = "".join(
+        f"<li>{'&#10003;' if fields.get(name) == 'yes' else '&#9675;'} {label}: {words.get(str(fields.get(name)), 'not recorded')}"
+        + (_tick_form(trip_id, version, f"check:{name}", label) if tickable and fields.get(name) != "yes" else "")
+        + "</li>"
+        for name, label in CHECKLIST
+    )
+    packing = []
+    for number, line in enumerate(str(fields.get("packing_checklist") or "").split("\n")):
+        parts = line.split("\t")
+        if len(parts) > 1:
+            where = f" ({parts[1]})" if len(parts) > 2 else ""  # noqa: PLR2004 - marker, section, name
+            tick = _tick_form(trip_id, version, f"pack:{number}", parts[-1]) if tickable and parts[0] == "0" and len(parts) in (2, 3) else ""
+            packing.append(f"<li>{'&#10003; packed' if parts[0] == '1' else '&#9675; to pack'}: {_text(parts[-1] + where)}{tick}</li>")
+    packed = sum("&#10003;" in item for item in packing)
+    listing = (
+        f"<p>Packing: {packed} of {len(packing)} packed.</p><ul class='checks'>{''.join(packing)}</ul>" if packing else "<p>No packing list is recorded.</p>"
+    )
+    return (
+        f"<h3>Booking and budget checklist</h3><p><progress max='{len(CHECKLIST)}' value='{done}'></progress> {done} of {len(CHECKLIST)} checks done</p>"
+        f"<p>Booking: {_text(fields.get('booking') or 'none recorded')}</p><ul class='checks'>{items}</ul>{listing}"
+        "<p><small>A trip record holds no amounts. Exact totals come from the option comparison and the booking preview below.</small></p>"
+    )
+
+
+def _time(stamp: object) -> str:
+    """The clock time and offset of a record's own timestamp; the day it falls on is already the day's heading. Anything else is shown as recorded."""
+    found = re.fullmatch(r"[0-9-]{10}T([0-9]{2}:[0-9]{2})(?::[0-9.]+)?(Z|[+-][0-9]{2}:[0-9]{2})", str(stamp))
+    return f"{found[1]} (UTC{'' if found[2] in ('Z', '+00:00') else found[2]})" if found else str(stamp)
+
+
+def _timeline(fields: dict[str, Any], events: list[dict[str, Any]] | None, events_more: bool = False) -> str:
+    first = _day(fields.get("starts"))
+    if first is None:
+        return "<h3>Itinerary</h3><p>This trip has no readable start date.</p>"
+    last = max(_day(fields.get("ends")) or first, first)
+    total = (last - first).days + 1
+    days = []
+    for number in range(min(total, MAX_DAYS)):
+        day = first + timedelta(days=number)
+        entries = []
+        if day == first:
+            entries.append(f"Trip starts: {_text(_time(fields.get('starts')))}")
+        for event in events or []:
+            data = event.get("fields") or {}
+            if _day(data.get("starts")) == day:
+                place = f" at {data['location']}" if data.get("location") else ""
+                entries.append(_text(f"{str(data.get('starts'))[11:16]} {event.get('title', '')}{place} (calendar)"))
+        if day == last and fields.get("ends"):
+            entries.append(f"Trip ends: {_text(_time(fields.get('ends')))}")
+        body = "".join(f"<li>{entry}</li>" for entry in entries) or "<li>Nothing recorded for this day.</li>"
+        days.append(f"<li><strong>Day {number + 1}, {day.strftime('%a')} {day.isoformat()}</strong><ul>{body}</ul></li>")
+    more = f"<p>{total - MAX_DAYS} later day(s) not shown.</p>" if total > MAX_DAYS else ""
+    missing = "<p role='status'>Calendar records were not returned, so calendar events are not included.</p>" if events is None else ""
+    capped = "<p role='status'>Showing the first calendar events only; more events exist and are not shown here.</p>" if events_more else ""
+    return f"<h3>Itinerary</h3>{missing}{capped}<ol class='itinerary'>{''.join(days)}</ol>{more}"
+
+
+def trips_section(listing: dict[str, Any] | None, events: dict[str, Any] | None = None, selected: str = "", *, today: date | None = None) -> str:
+    """Trip cards from the owner's own travel records; the chosen card opens its day-by-day itinerary and checklist. Read only."""
+    head = "<h2>Your trips</h2>"
+    if listing is None:
+        return head + "<p role='status'>Trips are not shown: the Core did not return travel records (check the Travel permission in Settings).</p>"
+    trips = sorted(listing.get("records") or [], key=lambda row: str((row.get("fields") or {}).get("starts", "")))
+    if not trips:
+        return head + "<p>No trip records yet.</p>" + trip_plan.new_trip_form()
+    today = today or datetime.now(UTC).astimezone().date()
+
+    def future(row: dict[str, Any]) -> bool:
+        fields = row.get("fields") or {}
+        end = _day(fields.get("ends")) or _day(fields.get("starts"))
+        return bool(end is not None and end >= today and fields.get("journey_status") not in {"visited", "not_taken"})
+
+    upcoming = [row for row in trips if future(row)]
+    past = [row for row in trips if not future(row)][::-1]
+    chosen = next((row for row in trips if row.get("id") == selected), (upcoming or past)[0])
+    cards = {True: "", False: ""}
+    for row in upcoming + past:
+        data = row.get("fields") or {}
+        current = " aria-current='true'" if row is chosen else ""
+        done = sum(data.get(name) == "yes" for name, _ in CHECKLIST)
+        cards[future(row)] += (
+            f"<a class='card' href='/travel?trip={_text(row.get('id'))}'{current}><strong>{_text(row.get('title'))}</strong>"
+            f"<br>{_text(str(data.get('starts', ''))[:10])} to {_text(str(data.get('ends') or 'not recorded')[:10])}"
+            f"<br>{_text(str(data.get('journey_status') or 'status not recorded').replace('_', ' '))} &middot; {done} of {len(CHECKLIST)} checks</a>"
+        )
+    data = chosen.get("fields") or {}
+    note = f"<p>Note: {_text(data['note'])}</p>" if data.get("note") else ""
+    more = "<p><small>Only the first page of trip records is shown.</small></p>" if listing.get("next_cursor") else ""
+    return (
+        f"{head}<h3>Upcoming or underway</h3><div class='stats'>{cards[True] or '<p>None recorded.</p>'}</div>"
+        f"<h3>Past, not taken or undated</h3><div class='stats'>{cards[False] or '<p>None recorded.</p>'}</div>{trip_plan.new_trip_form()}{more}<section aria-label='Selected trip'><h2>{_text(chosen.get('title'))}</h2>{note}"
+        + _timeline(
+            data,
+            None if events is None else list(events.get("records") or []),
+            events is not None and bool(events.get("next_cursor")),  # the Core's next page exists: the list was cut at its page limit
+        )
+        + f"<p><a class='btn' href='/travel/packet?trip={_text(chosen.get('id'))}'>Prepare private offline trip packet</a></p>"
+        + trip_plan.panel(chosen)
+        + _checklist(data, str(chosen.get("id") or ""), str(chosen.get("version", "")))
+        + "</section>"
+    )
+
+
+def _offer(offer: dict[str, Any]) -> str:
+    """Every term as the Core reports it; amounts stay whole minor units."""
+    currency, fee = offer.get("currency", ""), offer.get("refund_fee_minor")
+    rows = (
+        ("Itinerary", offer.get("itinerary")),
+        ("Provider", offer.get("provider")),
+        ("Quote ID", offer.get("id")),
+        ("Total price, all fees included (minor units)", f"{offer.get('total_minor')} {currency}"),
+        ("Total price, exact", _amount(offer.get("total_minor"), currency)),
+        ("Travellers", offer.get("travellers")),
+        ("Quote expires", offer.get("expires_at")),
+        ("Refund terms", _REFUNDS.get(str(offer.get("refund_policy")), "Refund terms are unknown")),
+        ("Refund fee (minor units)", f"{fee} {currency}" if fee is not None else "none reported"),
+        ("Refund possible before", offer.get("refund_before") or "none reported"),
+    )
+    body = "".join(f"<tr><th>{_text(name)}</th><td>{_text(value)}</td></tr>" for name, value in rows)
+    return f"<table><tbody>{body}</tbody></table><p>This is a preview only. Nothing was booked or paid.</p>"
+
+
+def _booking_section(quote_id: str, preview: dict[str, Any] | None, notice: str) -> str:
+    shown = ""
+    if preview is not None:
+        offer = preview.get("offer")
+        if preview.get("status") == "reported_offer" and isinstance(offer, dict):
+            shown = _offer(offer)
+        else:
+            notice = _BOOKING_STATES.get(str(preview.get("status")), _BOOKING_STATES["unavailable"])
+    return (
+        "<h2>Booking preview</h2><p>Enter the quote ID of the itinerary you chose. This only reads the quote; it cannot book or pay.</p>"
+        + (f"<p role='status'>{_text(notice)}</p>" if notice else "")
+        + shown
+        + f"<form method='post' action='{BOOKING_PATH}'>"
+        f"<label>Quote ID <input name='quote_id' required maxlength='80' value='{_text(quote_id)}'></label>"
+        "<button type='submit'>Preview booking</button></form>"
+    )
+
+
+def travel_page(
+    values: dict[str, str],
+    result: dict[str, Any] | None,
+    connected: bool,
+    *,
+    quote_id: str = "",
+    preview: dict[str, Any] | None = None,
+    booking_notice: str = "",
+    trips: str = "",
+) -> bytes:
+    if not connected:
+        body = NOT_CONNECTED
+    elif result is None:
+        body = (
+            "<p>Enter at least two options with whole amounts in minor units (cents), then compare. "
+            "Each Entry, Diet and Access must be not checked, reviewed or concern.</p>"
+            if result is None and values.get("id1") is not None and values.get("route_minor1") is not None
+            else "<p>Enter at least two options with whole amounts in minor units (cents), then compare.</p>"
+        ) + _form(values)
+    else:
+        lowest = ", ".join(_text(i) for i in result.get("lowest_cost_ids", [])) or "none"
+        currency = result.get("currency") or values.get("currency", "").strip().upper()
+        rows = "".join(
+            f"<tr><td>{_text(o['id'])}</td><td>{_text(o['total_minor'])}</td><td>{_text(o['remaining_budget_minor'])}</td>"
+            f"<td>{_text(_amount(o['total_minor'], currency))}</td><td>{_text(_amount(o['remaining_budget_minor'], currency))}</td>"
+            f"<td>{_text(', '.join(o.get('missing', [])) or '-')}</td></tr>"
+            for o in result.get("options", [])
+        )
+        body = (
+            f"<p>Lowest cost: {lowest}. Status: {_text(result.get('status', ''))}. Totals are computed by code on this computer from the amounts you entered.</p>"
+            f"<table><thead><tr><th>Option</th><th>Total</th><th>Left in budget</th><th>Total, exact</th><th>Left, exact</th><th>Missing</th></tr></thead><tbody>{rows}</tbody></table>"
+            + _form(values)
+        )
+    if connected:
+        body += _booking_section(quote_id, preview, booking_notice)
+        if trips:
+            import atlas_travel_research_web as travel_research
+
+            body += travel_research.form()
+    html = (
+        "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
+        "<title>Travel</title><style>" + _CSS + "</style></head>"
+        f"<body>{open_shell('travel')}<h1>Travel</h1>{trips}{body}{close_shell()}</body></html>"
+    )
+    return html.encode("utf-8")
+
+
+def compare(post: Post | None, form: dict[str, str]) -> tuple[dict[str, str], dict[str, Any] | None]:
+    """Validate the form and ask the Core to compare. Returns (values for the form, the Core's reply or None)."""
+    if post is None:
+        return form, None
+    request = request_from_form(form)
+    if request is None:
+        return form, None
+    reply = post("/v1/travel/compare", request)
+    if not isinstance(reply, dict) or reply.get("status") != "supplied_quotes_only" or "options" not in reply:
+        return form, None
+    return form, reply
+
+
+def overview(fetch: Callable[[str], dict[str, Any] | None] | None, selected: str = "", notice: str = "") -> bytes:
+    """The Travel page as first opened: the owner's recorded trips, then the comparison and booking preview. `notice` is shown above the trips."""
+    if fetch is None:
+        return travel_page({}, None, connected=False)
+    listing = fetch(TRIPS_PATH)
+    events = fetch(CALENDAR_PATH) if listing and listing.get("records") else None
+    return travel_page({}, None, True, trips=notice + trips_section(listing, events, selected))
+
+
+def _notice(text: str, extra: str = "") -> str:
+    return f"<p role='status'>{_text(text)}</p>{extra}"
+
+
+def _trip(fetch: Callable[[str], dict[str, Any] | None], trip_id: str) -> dict[str, Any] | None:
+    """The owner's own trip record with this id, read page by page; None when it is not there or the Core did not answer."""
+    path = TRIPS_PATH
+    for _ in range(MAX_PAGES):
+        listed = fetch(path)
+        if not isinstance(listed, dict) or not isinstance(listed.get("records"), list):
+            return None
+        found = next((row for row in listed["records"] if isinstance(row, dict) and row.get("id") == trip_id), None)
+        if found is not None:
+            return found
+        if not listed.get("next_cursor"):
+            return None
+        path = f"{TRIPS_PATH}?cursor={listed['next_cursor']}"
+    return None
+
+
+def _change(fields: dict[str, Any], item: str) -> tuple[dict[str, str], str] | None:
+    """The one field change a tick makes, and the item's label. None when the item is not on this trip's checklist or is already ticked.
+    A packing row is named by its line number and changes only its marker (0 to 1); the Core checks the whole list again on save."""
+    kind, _, key = item.partition(":")
+    if kind == "check" and key in CHECK_LABELS and fields.get(key) != "yes":
+        return {key: "yes"}, CHECK_LABELS[key]
+    if kind == "pack" and PACK_ITEM.fullmatch(key):
+        lines = str(fields.get("packing_checklist") or "").split("\n")
+        number = int(key)
+        if number < len(lines):
+            parts = lines[number].split("\t")
+            if len(parts) in (2, 3) and parts[0] == "0":
+                lines[number] = "1" + lines[number][1:]
+                return {"packing_checklist": "\n".join(lines)}, parts[-1]
+    return None
+
+
+def _receipt_time(link: Any, action_id: str) -> str:
+    """The time the Action Gateway recorded for this change; the receipt holds no payload."""
+    page = link.receipts_page(action_id=action_id)
+    rows = page.get("receipts") if isinstance(page, dict) else None
+    at = rows[0].get("at") if isinstance(rows, list) and rows and isinstance(rows[0], dict) else None
+    return str(at) if at else "time not recorded"
+
+
+def _tick_result(link: Any, trip_id: str, version: str, item: str, nonce: str) -> tuple[str, str]:
+    """(the notice, the extra HTML under it) for one tick. Nothing is sent unless every check passes."""
+    if not (TRIP_ID.fullmatch(trip_id) and VERSION.fullmatch(version) and NONCE.fullmatch(nonce)):
+        return REFUSED, ""
+    record = _trip(link.fetch, trip_id)
+    if record is None:
+        return "That trip could not be read, so nothing was ticked.", ""
+    if str(record.get("version")) != version:
+        return STALE, ""
+    change = _change(record.get("fields") or {}, item)
+    if change is None:
+        return UNKNOWN_ITEM, ""
+    fields, label = change
+    outcome = link.travel_edit({"id": trip_id, "expected_version": int(version), "fields": fields}, f"travel-tick-{nonce}")
+    if outcome is None or outcome.get("status") != "done" or not ACTION_ID.fullmatch(str(outcome.get("action_id", ""))):
+        return "Nothing was ticked: the trip changed or Atlas did not take it.", ""
+    action_id = str(outcome["action_id"])
+    undo_form = (
+        f"<form method='post' action='{UNDO_PATH}'><input type='hidden' name='action_id' value='{action_id}'>"
+        f"<input type='hidden' name='trip' value='{_text(trip_id)}'><button type='submit'>Undo this tick</button></form>"
+        "<p><small>The change is also listed on the <a href='/actions'>Actions</a> page, with its undo.</small></p>"
+    )
+    return f"Ticked: {label}, at {_receipt_time(link, action_id)}.", undo_form
+
+
+def tick(link: Any, form: dict[str, str]) -> tuple[int, bytes]:
+    """One owner tick on a saved trip. The item must be on that trip's own checklist; the change goes through `travel.edit` with the version the page showed.
+    Any other item, a stale version or a refused save changes nothing and says so."""
+    if link is None:
+        return 200, travel_page({}, None, connected=False)
+    trip_id, version, item, nonce = (form.get(name, "") for name in ("trip", "version", "item", "nonce"))
+    shown = trip_id if TRIP_ID.fullmatch(trip_id) else ""
+    notice, extra = _tick_result(link, trip_id, version, item, nonce)
+    return 200, overview(link.fetch, shown, _notice(notice, extra))
+
+
+def undo(link: Any, form: dict[str, str]) -> tuple[int, bytes]:
+    """Undo one tick by its action id. The Core reverses it only if it is still the trip's latest change."""
+    if link is None:
+        return 200, travel_page({}, None, connected=False)
+    trip_id, action_id = form.get("trip", ""), form.get("action_id", "")
+    shown = trip_id if TRIP_ID.fullmatch(trip_id) else ""
+    if not ACTION_ID.fullmatch(action_id):
+        return 200, overview(link.fetch, shown, _notice("That undo is not valid, so nothing was changed."))
+    result = link.undo(action_id)
+    if isinstance(result, dict) and result.get("status") == "done" and result.get("code") == "undone":
+        notice = "Undone: the tick is back as it was."
+    else:
+        notice = "Nothing was undone: this change can no longer be undone here. Check the Actions page."
+    return 200, overview(link.fetch, shown, _notice(notice))
+
+
+def booking(post: Post | None, form: dict[str, str]) -> tuple[int, bytes]:
+    """One read-only booking preview: the quote ID is checked here, the offer and its terms come from the Core."""
+    if post is None:
+        return 200, travel_page({}, None, connected=False)
+    quote_id = form.get("quote_id", "").strip()
+    if not QUOTE_ID.fullmatch(quote_id):
+        return 200, travel_page({}, None, True, booking_notice="That quote ID is not valid, so nothing was requested.")
+    reply = post(CORE_BOOKING_PATH, {"quote_id": quote_id})
+    if not isinstance(reply, dict):
+        return 200, travel_page({}, None, True, quote_id=quote_id, booking_notice="The Core did not answer with a quote.")
+    return 200, travel_page({}, None, True, quote_id=quote_id, preview=reply)
+
+
+def trip_action(link: Any, path: str, form: dict[str, str]) -> tuple[int, bytes]:
+    if link is None:
+        return 200, travel_page({}, None, connected=False)
+    if path == trip_plan.CREATE:
+        trip_id, notice = trip_plan.create(link, form)
+    else:
+        trip_id = form.get("trip", "")
+        record = _trip(link.fetch, trip_id) if TRIP_ID.fullmatch(trip_id) else None
+        notice = trip_plan.edit(link, record, form) if record is not None else "Trip not available. Nothing changed."
+    return 200, overview(link.fetch, trip_id, _notice(notice))

@@ -1,0 +1,571 @@
+"""Watchers over the owner's authorised local sources (UC-038), with a visible cadence and budget and a disconnect/revoke lifecycle.
+
+One watcher per source the Core indexes (documents, Mail, the record domains). It decides WHEN the Core looks at that source again for changes (its
+cadence), HOW OFTEN it may in one local day (its budget), and what changed since the last look (deduplicated: the same change is reported once, also
+across a restart). It never reaches the network: every source here is local, read through its own guarded index.
+
+Lifecycle: a source that is not permitted now (grant withdrawn, platform permission gone) has its watcher stopped BEFORE any further read: `due` answers
+False and the Core does not look. A withdrawn grant (the index is purged) also forgets the watcher's baseline, so a new grant starts from what the source
+then holds and reports nothing for the re-indexing. A paused watcher does not look either; the owner can pause and resume it and change its cadence and
+budget. The first look after a source is turned on only sets the baseline (once the index has caught up), so turning a source on is not reported as
+"everything changed".
+
+Content-free: the file holds codes, counts and times, and for the baseline a one-way digest per indexed item (of its opaque id and the index's own content
+hash: no name, no text). A change notification carries its kind and the watcher's id (the source type) only.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import secrets
+import threading
+from collections.abc import Callable, Iterable, Mapping
+from contextlib import suppress
+from datetime import UTC, date, datetime, timedelta, tzinfo
+from pathlib import Path
+from typing import Any
+
+from .errors import CoreError
+from .state_file import save_json_state
+from .watchers import Notification
+
+FILE = "watchers.json"
+DEFAULT_CADENCE_MINUTES = 5
+DEFAULT_DAILY_BUDGET = 288  # one look every five minutes, all day
+MAX_MINUTES, MAX_BUDGET = 1440, 1440
+STATES = ("active", "paused", "stopped", "budget_reached")
+STOP_REASONS = ("source_revoked", "not_permitted", "schedule_finished")
+ALERT_MODES = ("any_change", "new_only", "edited_only")
+MAX_WATCH_DAYS = 365
+MAX_PREPARED_ITEMS = 12
+EXTERNAL_PREFIX = "connector_"
+_DIGEST = re.compile(r"[a-f0-9]{32}\Z")
+_NOTICE_DIGEST = re.compile(r"[a-f0-9]{24}\Z")
+_BINDING = re.compile(r"[A-Za-z0-9._:-]{1,160}\Z")
+_SAVED_OPTIONS = {"cadence_minutes": (1, MAX_MINUTES), "daily_budget": (1, MAX_BUDGET), "polls_today": (0, MAX_BUDGET), "changes_seen": (0, 2**63 - 1)}
+
+
+def _digest(source_id: str, content_sha: str) -> str:
+    return hashlib.sha256(f"{source_id}\x00{content_sha}".encode()).hexdigest()[:32]
+
+
+def _key(source_id: str) -> str:
+    return hashlib.sha256(source_id.encode()).hexdigest()[:32]  # the baseline names no source id either
+
+
+def _iso(moment: datetime | None) -> str | None:
+    return None if moment is None else moment.astimezone(UTC).replace(microsecond=0).isoformat()
+
+
+def _parse(text: Any) -> datetime | None:
+    try:
+        value = datetime.fromisoformat(text) if isinstance(text, str) else None
+        return value.astimezone(UTC) if value is not None and value.tzinfo else None
+    except (ValueError, OverflowError):
+        return None
+
+
+def _fresh() -> dict[str, Any]:
+    return {
+        "paused": False,
+        "cadence_minutes": DEFAULT_CADENCE_MINUTES,
+        "daily_budget": DEFAULT_DAILY_BUDGET,
+        "day": None,
+        "polls_today": 0,
+        "last_poll_at": None,
+        "changes_seen": 0,
+        "last_change_at": None,
+        "stopped": None,
+        "baseline": None,
+        "alert_mode": "any_change",
+        "stop_after": None,
+        "prepare_token": None,  # nosec B105 - a field name or a state marker, not a credential
+        "prepare_left_out": 0,  # changed records beyond MAX_PREPARED_ITEMS that got no draft (shown to the owner, never silent)
+        "pending_notification": None,
+    }
+
+
+class SourceWatchers:
+    """The cadence, budget, lifecycle and deduplicated changes of one watcher per source type, persisted in `data_dir/watchers.json`."""
+
+    def __init__(  # noqa: PLR0913 - explicit clock, policy, notification and task ports
+        self,
+        data_dir: Path,
+        source_types: Iterable[str],
+        permitted: Callable[[str], bool],
+        clock: Callable[[], datetime],
+        notify: Callable[[Notification], Any] | None = None,
+        tz: tzinfo | None = None,
+        *,
+        current_binding: Callable[[str], str | None] | None = None,
+        prepare_sources: frozenset[str] = frozenset(),
+        prepare_review: Callable[[str, str, str, dict[str, str]], None] | None = None,
+        resumed: Callable[[str], None] | None = None,
+    ) -> None:
+        self._file, self._permitted, self._clock, self._notify, self._tz = data_dir / FILE, permitted, clock, notify, tz
+        self._lock = threading.RLock()
+        self._dispatching: set[str] = set()
+        self._binding = current_binding
+        self._resumed = resumed  # told when the owner saves a local watcher that is not paused: an explicit request to look at that source
+        self._prepare_sources, self._prepare_review = prepare_sources, prepare_review
+        self._types = sorted(source_types)
+        self._state: dict[str, dict[str, Any]] = {
+            t: (_fresh() | {"paused": True, "cadence_minutes": 60, "daily_budget": 24, "last_poll_unavailable": False})
+            if t.startswith(EXTERNAL_PREFIX)
+            else _fresh()
+            for t in self._types
+        }
+        self._load()
+
+    def _load(self) -> None:
+        try:
+            stored = json.loads(self._file.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return  # fresh installation: local defaults and external watchers off
+        except (OSError, ValueError, RecursionError):
+            stored = None
+        if not isinstance(stored, dict):
+            for entry in self._state.values():
+                entry["paused"] = True  # damaged state is not permission to restart a watch
+            return
+        for source_type, raw in stored.items():
+            candidate = self._state.get(source_type)
+            if candidate is None:
+                continue
+            if not isinstance(raw, dict):
+                candidate["paused"] = True
+                continue
+            self._restore_entry(candidate, raw, self._clock(), external=source_type.startswith(EXTERNAL_PREFIX))
+            candidate["pending_notification"] = self._saved_notice(raw.get("pending_notification"))
+            saved_token = raw.get("prepare_token")
+            if source_type in self._prepare_sources and isinstance(saved_token, str) and _DIGEST.fullmatch(saved_token):
+                candidate["prepare_token"] = saved_token
+
+    @staticmethod
+    def _saved_notice(value: Any) -> dict[str, str | None] | None:
+        if not isinstance(value, dict) or set(value) != {"fingerprint", "binding"}:
+            return None
+        fingerprint, binding = value["fingerprint"], value["binding"]
+        if not isinstance(fingerprint, str) or not _NOTICE_DIGEST.fullmatch(fingerprint):
+            return None
+        if binding is not None and (not isinstance(binding, str) or not _BINDING.fullmatch(binding)):
+            return None
+        return {"fingerprint": fingerprint, "binding": binding}
+
+    @staticmethod
+    def _restore_entry(entry: dict[str, Any], raw: dict[str, Any], now: datetime, *, external: bool) -> None:
+        valid = type(raw.get("paused")) is bool
+        if valid:
+            entry["paused"] = raw["paused"]
+        for key, (floor, ceiling) in _SAVED_OPTIONS.items():
+            value = raw.get(key, entry[key])
+            if type(value) is int and floor <= value <= ceiling:
+                entry[key] = value
+            else:
+                valid = False
+        for key in ("last_poll_at", "last_change_at", "stop_after"):
+            value = raw.get(key)
+            parsed = _parse(value)
+            if value is None or (parsed is not None and parsed - now <= timedelta(days=MAX_WATCH_DAYS)):
+                entry[key] = _iso(parsed)
+            else:
+                valid = False
+        polled = _parse(entry["last_poll_at"])
+        if polled is not None and polled > now:
+            entry["last_poll_at"] = None  # a poll cannot be in the future: a clock that was ahead must not freeze the watch until it catches up
+        if not SourceWatchers._restore_dates_and_baseline(entry, raw, external=external):
+            valid = False
+        if not valid:
+            entry["paused"] = True
+            entry["baseline"] = None
+
+    @staticmethod
+    def _restore_dates_and_baseline(entry: dict[str, Any], raw: dict[str, Any], *, external: bool) -> bool:
+        valid = True
+        day = raw.get("day")
+        try:
+            if day is not None:
+                if not isinstance(day, str) or date.fromisoformat(day).isoformat() != day:
+                    raise ValueError
+                entry["day"] = day
+        except ValueError:
+            valid = False
+        stopped, mode = raw.get("stopped"), raw.get("alert_mode", "any_change")
+        if (stopped not in STOP_REASONS and stopped is not None) or (stopped == "schedule_finished" and entry["stop_after"] is None):
+            valid = False
+        else:
+            entry["stopped"] = stopped
+        if mode not in ALERT_MODES or (external and mode != "any_change"):
+            valid = False
+        else:
+            entry["alert_mode"] = mode
+        baseline = raw.get("baseline")
+        if baseline is not None:
+            if isinstance(baseline, dict) and all(isinstance(v, str) and _DIGEST.fullmatch(k) and _DIGEST.fullmatch(v) for k, v in baseline.items()):
+                entry["baseline"] = baseline
+            else:
+                valid = False
+        if external:
+            entry["last_poll_unavailable"] = raw.get("last_poll_unavailable") is True
+        return valid
+
+    def _save(self) -> None:
+        save_json_state(self._file, self._state)
+
+    def look_now(self, source_type: str) -> None:
+        """The owner asked for a look now: the watcher is due at once. Its daily budget and pause still apply."""
+        with self._lock:
+            entry = self._state.get(source_type)
+            if entry is not None and entry["last_poll_at"] is not None:
+                entry["last_poll_at"] = None
+                self._save()
+
+    def _commit_entry(self, source: str, replacement: dict[str, Any]) -> None:
+        previous = self._state[source]
+        self._state[source] = replacement
+        try:
+            self._save()
+        except OSError:
+            self._state[source] = previous
+            raise
+
+    def _same_binding(self, source: str, grant: str | None) -> bool:
+        return self._binding is None or (grant is not None and self._binding(source) == grant)
+
+    def _today(self, now: datetime) -> str:
+        return now.astimezone(self._tz).date().isoformat()
+
+    # ---- the lifecycle -------------------------------------------------------------------------------------------------------------------------------
+    def stop(self, source_type: str, reason: str) -> None:
+        """Stop a watcher: its source is no longer permitted. A withdrawn grant (`source_revoked`) also forgets the baseline (the index is purged)."""
+        with self._lock:
+            entry = self._state.get(source_type)
+            if entry is None:
+                return
+            previous = entry["stopped"]
+            stopped = previous if previous == "schedule_finished" else ("source_revoked" if "source_revoked" in (reason, previous) else reason)
+            changed = entry["stopped"] != stopped
+            entry["stopped"] = stopped
+            if reason == "source_revoked" and entry["baseline"] is not None:
+                entry["baseline"], changed = None, True
+            if reason == "source_revoked" and entry["prepare_token"] is not None:
+                entry["prepare_token"], changed = None, True
+            if reason == "source_revoked" and entry["pending_notification"] is not None:
+                entry["pending_notification"], changed = None, True
+            if entry["last_poll_at"] is not None:
+                entry["last_poll_at"], changed = None, True  # when the source is permitted again it is looked at at once, not after the cadence
+            if changed:
+                self._save()
+
+    def disconnect_external(self, connector_id: str) -> None:
+        """Relinking does not renew the previous account's watch opt-in."""
+        watcher = EXTERNAL_PREFIX + connector_id
+        with self._lock:
+            entry = self._state.get(watcher)
+            if entry is None:
+                return
+            entry["paused"] = True
+            entry["last_poll_unavailable"] = False
+            self.stop(watcher, "source_revoked")
+            self._save()
+
+    @staticmethod
+    def _ended(entry: Mapping[str, Any], now: datetime) -> bool:
+        cutoff = _parse(entry.get("stop_after"))
+        return entry["stopped"] == "schedule_finished" or (cutoff is not None and cutoff <= now)
+
+    def permits_notification(self, source_type: str, grant_id: str | None = None) -> bool:
+        """The notification queue checks again at delivery without reading any source."""
+        with self._lock:
+            entry = self._state.get(source_type)
+            return (
+                entry is not None
+                and not self._finish(entry, self._clock())
+                and not entry["paused"]
+                and self._permitted(source_type)
+                and (grant_id is None or self._same_binding(source_type, grant_id))
+            )
+
+    def preparing(self, source: str, grant: str) -> bool:
+        """The owner's opt-in is on now: this watcher prepares, is not paused, and still holds that grant."""
+        with self._lock:
+            entry = self._state.get(source)
+            return entry is not None and entry["prepare_token"] is not None and self.permits_notification(source, grant)
+
+    def preparation_current(self, source: str, grant: str, rule: str) -> bool:
+        with self._lock:
+            entry = self._state.get(source)
+            return (
+                entry is not None
+                and source in self._prepare_sources
+                and entry["prepare_token"] == rule
+                and self.permits_notification(source)
+                and self._binding is not None
+                and self._binding(source) == grant
+            )
+
+    def preparation_binding(self, source: str) -> tuple[str, str] | None:
+        """Internal metadata only: a current owner-opted-in preparation token and grant."""
+        with self._lock:
+            entry = self._state.get(source)
+            grant = None if self._binding is None else self._binding(source)
+            token = None if entry is None else entry.get("prepare_token")
+            return (grant, token) if grant and token and self.preparation_current(source, grant, token) else None
+
+    def _finish(self, entry: dict[str, Any], now: datetime) -> bool:
+        if not self._ended(entry, now):
+            return False
+        if entry["stopped"] != "schedule_finished" or entry["baseline"] is not None:
+            entry["stopped"] = "schedule_finished"
+            entry["baseline"] = None
+            entry["pending_notification"] = None
+            self._save()
+        return True
+
+    def _budget_available(self, entry: Mapping[str, Any], now: datetime) -> bool:
+        today, saved = self._today(now), entry["day"]
+        return saved is None or today > saved or (today == saved and entry["polls_today"] < entry["daily_budget"])
+
+    def due(self, source_type: str, now: datetime) -> bool:
+        """Whether the Core may look at this source now: permitted (checked first, before anything is read), not paused, within today's budget, and
+        its cadence has passed since the last look. A source that is not permitted stops its watcher here."""
+        with self._lock:
+            entry = self._state.get(source_type)
+            if entry is None or self._finish(entry, now):
+                return False
+            if not self._permitted(source_type):
+                self.stop(source_type, "not_permitted")
+                return False
+            if entry["stopped"] is not None:
+                entry["stopped"] = None  # permitted again: the watcher starts again (from a fresh baseline after a revocation)
+                self._save()
+            if entry["paused"] or entry["pending_notification"] is not None:
+                return False
+            last = _parse(entry["last_poll_at"])
+            return self._budget_available(entry, now) and (last is None or now - last >= timedelta(minutes=entry["cadence_minutes"]))
+
+    def polled(
+        self, source_type: str, prints: Mapping[str, tuple[str, str | None]] | None, complete: bool, now: datetime, *, grant_id: str | None = None
+    ) -> int:
+        """Save and notify only for the same still-authorized poll, even if comparing a large snapshot took time."""
+        with self._lock:
+            original = self._state[source_type]
+            now = max(now, self._clock())
+            if not self._poll_current(source_type, original, now, grant_id):
+                return 0
+            current = None if prints is None or not complete else {_key(sid): _digest(sid, sha) for sid, (sha, _when) in prints.items()}
+            previous = original["baseline"]
+            changed = (
+                [] if current is None or previous is None else sorted(key for key in set(previous) | set(current) if previous.get(key) != current.get(key))
+            )
+            notice_for = (
+                self._select_changes(changed, previous, current, original["alert_mode"]) if changed and previous is not None and current is not None else []
+            )
+            now = max(now, self._clock())
+            if not self._poll_current(source_type, original, now, grant_id):
+                return 0
+            entry = self._updated_poll(original, source_type, current, prints is None, changed, now)
+            if current is not None and notice_for and self._notify is not None:
+                fingerprint = hashlib.sha256("|".join(f"{key}:{current.get(key, '')}" for key in notice_for).encode()).hexdigest()[:24]
+                entry["pending_notification"] = {"fingerprint": fingerprint, "binding": grant_id}
+            self._commit_entry(source_type, entry)
+            if prints is not None:
+                self._prepare_matching_items(source_type, grant_id, entry, prints, notice_for)
+        self._drain_notice(source_type)
+        return len(changed)
+
+    def retry_notifications(self) -> int:
+        """Retry only previously saved notices. Never poll a source just to retry a delivery."""
+        return sum(self._drain_notice(source) for source in self._types)
+
+    def _drain_notice(self, source: str) -> int:
+        notify = self._notify
+        if notify is None:
+            return 0
+        with self._lock:
+            pending = self._state[source]["pending_notification"]
+            if pending is None or source in self._dispatching:
+                return 0
+            self._dispatching.add(source)
+        try:
+            outcome = self._offer_saved_notice(source, pending, notify)
+            if outcome == "unavailable":
+                return 0
+            with self._lock, suppress(OSError):
+                entry = self._state[source]
+                if entry["pending_notification"] == pending:
+                    self._commit_entry(source, dict(entry, pending_notification=None))
+            return int(outcome == "delivered")
+        finally:
+            with self._lock:
+                self._dispatching.discard(source)
+
+    def _offer_saved_notice(self, source: str, pending: dict[str, str | None], notify: Callable[[Notification], Any]) -> Any:
+        grant, fingerprint = pending["binding"], pending["fingerprint"]
+        if not self.permits_notification(source, grant):
+            return "refused"
+        try:
+            return notify(Notification("source_changed", source, "normal", f"source_changed:{source}:{fingerprint}", grant_id=grant))
+        except OSError:
+            return "unavailable"
+
+    def _poll_current(self, source: str, entry: dict[str, Any], now: datetime, grant: str | None) -> bool:
+        last = _parse(entry["last_poll_at"])
+        return (
+            not self._finish(entry, now)
+            and not entry["paused"]
+            and self._permitted(source)
+            and entry["pending_notification"] is None
+            and self._same_binding(source, grant)
+            and self._budget_available(entry, now)
+            and (last is None or now >= last)
+        )
+
+    def _updated_poll(
+        self, original: dict[str, Any], source: str, current: dict[str, str] | None, unavailable: bool, changed: list[str], now: datetime
+    ) -> dict[str, Any]:
+        state = dict(original)
+        today = self._today(now)
+        if state["day"] != today:
+            state["day"], state["polls_today"] = today, 0
+        state["polls_today"] += 1
+        state["last_poll_at"] = _iso(now)
+        if source.startswith(EXTERNAL_PREFIX):
+            state["last_poll_unavailable"] = unavailable
+        if current is not None:
+            state["baseline"] = current
+        if changed:
+            state["changes_seen"] += len(changed)
+            state["last_change_at"] = _iso(now)
+        return state
+
+    def _prepare_matching_items(
+        self,
+        source: str,
+        grant: str | None,
+        entry: dict[str, Any],
+        prints: Mapping[str, tuple[str, str | None]],
+        matched: list[str],
+    ) -> None:
+        token = entry["prepare_token"]
+        if self._prepare_review is None or not grant or not token or not matched or not self.preparation_current(source, grant, token):
+            return
+        selected = set(matched)
+        ordered = sorted(((date or "", ident, sha) for ident, (sha, date) in prints.items() if _key(ident) in selected), reverse=True)
+        if ordered and self.preparation_current(source, grant, token):
+            left_out = max(0, len(ordered) - MAX_PREPARED_ITEMS)
+            with self._lock:
+                self._state[source]["prepare_left_out"] = left_out
+                self._save()
+            with suppress(CoreError, OSError):  # an optional draft must not stop the watcher
+                self._prepare_review(source, grant, token, {ident: sha for _, ident, sha in ordered[:MAX_PREPARED_ITEMS]})
+
+    @staticmethod
+    def _select_changes(changed: list[str], baseline: Mapping[str, str], current: Mapping[str, str], mode: str) -> list[str]:
+        if mode == "new_only":
+            return [issue for issue in changed if issue in current and issue not in baseline]
+        if mode == "edited_only":
+            return [issue for issue in changed if issue in current and issue in baseline]
+        return changed
+
+    # ---- what the owner sees and sets -------------------------------------------------------------------------------------------------------------
+    def _row(self, source_type: str, now: datetime) -> dict[str, Any]:
+        entry = self._state[source_type]
+        permitted = self._permitted(source_type)
+        stopped = "schedule_finished" if self._finish(entry, now) else (None if permitted else (entry["stopped"] or "not_permitted"))
+        today, saved = self._today(now), entry["day"]
+        clock_rewound = saved is not None and today < saved
+        today_polls = entry["polls_today"] if saved is not None and today <= saved else 0
+        if stopped is not None:
+            state = "stopped"
+        elif entry["paused"]:
+            state = "paused"
+        elif clock_rewound or today_polls >= entry["daily_budget"]:
+            state = "budget_reached"
+        else:
+            state = "active"
+        last = _parse(entry["last_poll_at"])
+        next_at = None
+        if state == "active" and entry["pending_notification"] is None:
+            next_at = now if last is None else max(now, last + timedelta(minutes=entry["cadence_minutes"]))
+            cutoff = _parse(entry["stop_after"])
+            if cutoff is not None and next_at >= cutoff:
+                next_at = None
+        return {
+            "watcher_id": source_type,
+            "state": state,
+            "stop_reason": stopped,
+            "cadence_minutes": entry["cadence_minutes"],
+            "daily_budget": entry["daily_budget"],
+            "polls_today": today_polls,
+            "last_poll_at": entry["last_poll_at"],
+            "next_poll_at": _iso(next_at),
+            "changes_seen": entry["changes_seen"],
+            "last_change_at": entry["last_change_at"],
+            "alert_mode": entry["alert_mode"],
+            **({"notification_pending": True} if entry["pending_notification"] is not None else {}),
+            "stop_after": entry["stop_after"],
+            **({"prepare_review": entry["prepare_token"] is not None} if source_type in self._prepare_sources else {}),
+            **({"review_left_out": entry["prepare_left_out"]} if source_type in self._prepare_sources and entry.get("prepare_left_out") else {}),
+            **({"last_poll_unavailable": entry["last_poll_unavailable"]} if source_type.startswith(EXTERNAL_PREFIX) else {}),
+        }
+
+    def listing(self) -> dict[str, Any]:
+        with self._lock:
+            now = self._clock()
+            return {"watchers": [self._row(t, now) for t in self._types]}
+
+    def _check_config(self, source: str, entry: Mapping[str, Any], body: Mapping[str, Any], now: datetime) -> tuple[str, datetime | None]:
+        for key, top in (("cadence_minutes", MAX_MINUTES), ("daily_budget", MAX_BUDGET)):
+            value = body.get(key, 1)
+            if not (isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= top):
+                raise CoreError("invalid_request")  # checked before anything changes
+        if "paused" in body and type(body["paused"]) is not bool:
+            raise CoreError("invalid_request")
+        if "prepare_review" in body and (
+            type(body["prepare_review"]) is not bool or source not in self._prepare_sources or (body["prepare_review"] and not self._permitted(source))
+        ):
+            raise CoreError("invalid_request")
+        requested_mode = body.get("alert_mode", entry["alert_mode"])
+        if requested_mode not in ALERT_MODES or (source.startswith(EXTERNAL_PREFIX) and requested_mode != "any_change"):
+            raise CoreError("invalid_request")
+        stop_after = body.get("stop_after", entry["stop_after"])
+        cutoff = _parse(stop_after)
+        if "stop_after" in body and stop_after is not None and (cutoff is None or not now < cutoff <= now + timedelta(days=MAX_WATCH_DAYS)):
+            raise CoreError("invalid_request")
+        return requested_mode, cutoff
+
+    def configure(self, body: Mapping[str, Any], *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:
+        """Pause or resume one watcher and set its cadence (minutes) and daily budget (looks per day). An unknown watcher is not found."""
+        with self._lock:
+            if not owner_active():
+                raise CoreError("forbidden")
+            source = str(body.get("watcher_id"))
+            original = self._state.get(source)
+            if original is None:
+                raise CoreError("not_found")
+            entry = dict(original)
+            now = self._clock()
+            requested_mode, cutoff = self._check_config(source, entry, body, now)
+            if self._ended(entry, now):
+                entry["stopped"] = None if "stop_after" in body else "schedule_finished"
+                entry["baseline"] = None
+            if entry["alert_mode"] != requested_mode or body.get("paused") is True or self._ended(original, now):
+                entry["pending_notification"] = None
+            entry["alert_mode"], entry["stop_after"] = requested_mode, _iso(cutoff)
+            if "prepare_review" in body or entry["prepare_token"] is not None:
+                enabled = body.get("prepare_review", entry["prepare_token"] is not None)
+                entry["prepare_token"] = secrets.token_hex(16) if enabled else None
+            if "paused" in body:
+                entry["paused"] = body["paused"]
+            for key in ("cadence_minutes", "daily_budget"):
+                if key in body:
+                    entry[key] = body[key]
+            if not owner_active():
+                raise CoreError("forbidden")
+            self._commit_entry(source, entry)
+        if self._resumed is not None and not source.startswith(EXTERNAL_PREFIX) and not entry["paused"]:
+            self._resumed(source)
+        return self.listing()

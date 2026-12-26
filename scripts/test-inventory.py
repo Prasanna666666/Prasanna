@@ -13,14 +13,28 @@ PACKAGES = ("kit", "images", "finance", "library", "atlas")
 
 
 def interpreters() -> dict[str, str]:
-    given = dict(item.split("=", 1) for item in os.environ.get("ATLAS_PYTHONS", "").split(",") if "=" in item)
+    given = dict(
+        item.split("=", 1)
+        for item in os.environ.get("ATLAS_PYTHONS", "").split(",")
+        if "=" in item
+    )
     return {p: given.get(p, sys.executable) for p in PACKAGES}
 
 
 def collect(package: str, python: str) -> dict[str, int]:
-    out = subprocess.run([python, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider"], cwd=ROOT / package, capture_output=True, text=True, check=False).stdout
+    done = subprocess.run(
+        [python, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider"],
+        cwd=ROOT / package,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if done.returncode != 0:  # a collection error must not print as zero tests
+        raise SystemExit(
+            f"Test collection failed for {package} (pytest exit {done.returncode}); no inventory was printed."
+        )
     files: collections.Counter[str] = collections.Counter()
-    for line in out.splitlines():
+    for line in done.stdout.splitlines():
         if "::" in line:
             files[line.split("::")[0]] += 1
     return dict(sorted(files.items()))

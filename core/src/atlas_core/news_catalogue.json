@@ -1,0 +1,31 @@
+{
+  "through": "2026-12-12",
+  "sources_checked": false,
+  "sources_note": "Publisher URLs were not checked against the publishers in this environment (outside its network allowlist). Check each source and set this to true with a date before the stories are shown as current.",
+  "stories": [
+    {
+      "key": "openai-astra-6-3",
+      "title": "OpenAI introduces GPT-6.3 Astra",
+      "published": "2026-12-11",
+      "topic": "developer-tools",
+      "changed": "OpenAI announced a new model for complex tasks. Access in Work and Codex is rolling out, and available models depend on the account and workspace.",
+      "matters": "The release creates another option for longer software tasks. Whether it helps a given project depends on available access, usage limits and how it performs on that project.",
+      "sources": [
+        {"publisher": "OpenAI", "role": "announcement", "url": "https://openai.com/index/introducing-gpt-6-3-astra/"},
+        {"publisher": "OpenAI Help Center", "role": "availability", "url": "https://help.openai.com/en/articles/20001275-chatgpt-work-and-codex"},
+        {"publisher": "ChatGPT Learn", "role": "usage", "url": "https://learn.chatgpt.com/docs/pricing"}
+      ]
+    },
+    {
+      "key": "google-gemini-4-neon",
+      "title": "Google introduces Gemini 4 Neon",
+      "published": "2026-11-18",
+      "topic": "models",
+      "changed": "Google announced Gemini 4 Neon and described a rollout across the Gemini API and several Google products.",
+      "matters": "It adds a model to evaluate for multimodal and software workflows. The announcement describes where to find it; it does not establish performance on your workload.",
+      "sources": [
+        {"publisher": "Google", "role": "announcement", "url": "https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-4-neon/"}
+      ]
+    }
+  ]
+}

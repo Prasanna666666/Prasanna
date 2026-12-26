@@ -1,0 +1,125 @@
+"""Opt-in local text runtime for an approved single GGUF inside the isolated worker."""
+
+from __future__ import annotations
+
+import importlib
+from collections.abc import Callable, Iterator
+from types import ModuleType
+from typing import Any
+
+from .gate import ModelAnswer, ModelContext
+from .intelligence import DEFAULT_CONTEXT, ModelRuntime, RuntimeFailure
+from .isolated import IsolatedEngine
+from .mlx_runtime import MlxRuntime, local_model_directory
+from .models import VerifiedModel
+from .sandbox import WorkerReadScope
+
+
+class GgufEngine:
+    """Open only the signed data file staged by the parent. Never download or use a server."""
+
+    def __init__(self, importer: Callable[[str], ModuleType] = importlib.import_module) -> None:
+        self._import = importer
+        self._model: Any = None
+        self._context = 0
+        self.last_usage: dict[str, float] = {}
+
+    def load(self, path: str, context_tokens: int = DEFAULT_CONTEXT) -> None:
+        if type(context_tokens) is not int or not 1 <= context_tokens <= DEFAULT_CONTEXT:
+            raise RuntimeFailure("context_too_large")
+        self.unload()
+        try:
+            files = [asset for asset in local_model_directory(path).rglob("*") if asset.suffix.lower() == ".gguf"]
+            if len(files) != 1 or files[0].is_symlink() or not files[0].is_file():
+                raise RuntimeFailure("load_failed")
+            library = self._import("llama_cpp")
+            self._model = library.Llama(model_path=str(files[0]), n_ctx=context_tokens, n_gpu_layers=0, verbose=False)
+            self._context = context_tokens
+        except Exception:  # noqa: BLE001  (library details may contain local paths)
+            raise RuntimeFailure("load_failed") from None
+
+    def unload(self) -> None:
+        model, self._model = self._model, None
+        self._context = 0
+        if model is not None:
+            model.close()
+
+    def stream(self, prompt: str, max_tokens: int) -> Iterator[str]:
+        model = self._model
+        self.last_usage = {}
+        if model is None:
+            raise RuntimeFailure("not_loaded")
+        try:
+            tokens = model.tokenize(prompt.encode("utf-8"), add_bos=True, special=False)
+            limit = min(max_tokens, self._context - len(tokens))
+            if not tokens or limit <= 0:
+                raise RuntimeFailure("context_too_large")
+            model.reset()
+            self.last_usage = {"input_tokens": len(tokens)}  # counted by the loaded model's tokenizer; its stream reports no output count
+            for chunk in model.create_completion(tokens, max_tokens=limit, temperature=0.0, stream=True):
+                value = chunk["choices"][0]["text"]
+                if not isinstance(value, str):
+                    raise RuntimeFailure("inference_failed")
+                if value:
+                    yield value
+        except RuntimeFailure:
+            raise
+        except Exception:  # noqa: BLE001  (never return text from a library exception)
+            raise RuntimeFailure("inference_failed") from None
+
+
+class GgufRuntime(MlxRuntime):
+    """Reuse the same prompt framing, citation parser, and cancellation logic as MLX."""
+
+    def __init__(self, *, owner_scope: WorkerReadScope | None = None) -> None:
+        self._isolated = IsolatedEngine("llama_cpp", owner_scope=owner_scope)
+        super().__init__(self._isolated)
+
+    def load(self, verified: VerifiedModel, context_tokens: int = DEFAULT_CONTEXT) -> None:
+        if verified.entry.runtime != "llama_cpp":
+            raise RuntimeFailure("wrong_runtime")
+        self._isolated.load_with_context(str(verified.root), min(context_tokens, verified.entry.context_tokens))
+        self._loaded = {verified.entry.model_id}
+
+    def unload(self, model_id: str) -> None:
+        if model_id in self._loaded:
+            self._isolated.close()
+            self._loaded.discard(model_id)
+
+
+class LocalModelRuntimes:
+    """Signed local runtime suite for comparisons and an explicitly configured owner-managed host."""
+
+    def __init__(self, mlx: ModelRuntime | None = None, gguf: GgufRuntime | None = None) -> None:
+        self._mlx = mlx if mlx is not None else MlxRuntime(IsolatedEngine("mlx"))
+        self._gguf = gguf if gguf is not None else GgufRuntime()
+        self._active: ModelRuntime | None = None
+
+    def load(self, verified: VerifiedModel) -> None:
+        self.load_with_context(verified, DEFAULT_CONTEXT)
+
+    def load_with_context(self, verified: VerifiedModel, context_tokens: int) -> None:
+        if verified.entry.runtime not in {"mlx", "llama_cpp"}:
+            raise RuntimeFailure("wrong_runtime")
+        active, self._active = self._active, None
+        if active is not None:
+            for model_id in active.loaded():
+                active.unload(model_id)
+        adapter = self._mlx if verified.entry.runtime == "mlx" else self._gguf
+        if adapter is self._gguf:
+            self._gguf.load(verified, context_tokens)
+        else:
+            adapter.load(verified)
+        self._active = adapter
+
+    def loaded(self) -> frozenset[str]:
+        return self._active.loaded() if self._active is not None else frozenset()
+
+    def unload(self, model_id: str) -> None:
+        if self._active is not None:
+            self._active.unload(model_id)
+
+    def complete(self, model_id: str, context: ModelContext, max_context: int, should_stop: Callable[[], bool] = lambda: False) -> ModelAnswer:
+        if self._active is None:
+            raise RuntimeFailure("not_loaded")
+        return self._active.complete(model_id, context, max_context, should_stop)

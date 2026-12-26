@@ -1,0 +1,258 @@
+"""UC-018 / SCR-03: the dated history of one health measure, read page by page from the owner's own records. Every figure is made by code.
+
+A page carries each reading's exact stored value, a rounded display value, its unit, its time, its basis and the record it came from. A reading that
+looks like a typing or unit mistake is marked and never changed, dropped or replaced. The marks use broad physical limits and the owner's own other
+readings; they are not a healthy range and say nothing about health. Days without readings are reported as gaps. A comparison is stated only for two
+different dates whose readings are consistent and not marked. Nothing here advises, predicts, diagnoses or writes.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import date
+from decimal import ROUND_HALF_UP, Decimal
+from itertools import pairwise
+from statistics import median, median_low
+from typing import Any
+
+from .errors import CoreError
+from .health_calc import HEALTH_DOMAIN, KNOWN_SOURCES, boundaries, utc_recorded_date
+from .records import Record
+
+PAGE_READINGS = 500
+UNMARKED_PLACES = 2  # decimal places shown for a measure with no entry below
+MIN_COMPARED = 5  # fewer readings than this cannot show that one of them is unlike the others
+UNLIKE_FACTOR = 3  # more than three times, or less than a third of, the owner's own median
+QUIET_DAYS = 7  # a break of a week or less is never called a gap
+QUIET_FACTOR = 3  # nor is one within three times the owner's usual spacing
+NAMED_GAPS = 3  # the longest breaks named for the whole period, whatever page is shown
+
+
+@dataclass(frozen=True)
+class Limits:
+    """Broad physical limits for spotting a mistyped value or a wrong unit. Not a healthy range."""
+
+    low: Decimal
+    high: Decimal
+    places: int  # decimal places worth showing
+    steady: bool = True  # readings of this measure stay near each other, so one far from the rest is worth a second look
+
+
+def _limits(low: str, high: str, places: int, *, steady: bool = True) -> Limits:
+    return Limits(Decimal(low), Decimal(high), places, steady)
+
+
+_WEIGHT = {"kg": _limits("1", "650", 1), "lb": _limits("2", "1433", 1)}
+_PULSE_UNITS = ("bpm", "count/min", "beats/min", "/min")
+_PULSE = {unit: _limits("20", "300", 0, steady=False) for unit in _PULSE_UNITS}
+_RESTING = {unit: _limits("20", "300", 0) for unit in _PULSE_UNITS}
+_GLUCOSE = {"mg/dl": _limits("10", "1500", 0), "mmol/l": _limits("0.5", "83", 1)}
+_TEMPERATURE = {unit: _limits("25", "45", 1) for unit in ("°c", "c")} | {unit: _limits("77", "113", 1) for unit in ("°f", "f")}
+_OXYGEN = {"%": _limits("30", "100", 0)}
+KNOWN: dict[str, dict[str, Limits]] = {
+    "weight": _WEIGHT,
+    "body weight": _WEIGHT,
+    "body mass": _WEIGHT,
+    "heart rate": _PULSE,
+    "pulse": _PULSE,
+    "resting heart rate": _RESTING,
+    "glucose": _GLUCOSE,
+    "blood glucose": _GLUCOSE,
+    "temperature": _TEMPERATURE,
+    "body temperature": _TEMPERATURE,
+    "blood oxygen": _OXYGEN,
+    "oxygen saturation": _OXYGEN,
+    "spo2": _OXYGEN,
+    "systolic": {"mmhg": _limits("40", "350", 0)},
+    "systolic blood pressure": {"mmhg": _limits("40", "350", 0)},
+    "diastolic": {"mmhg": _limits("20", "250", 0)},
+    "diastolic blood pressure": {"mmhg": _limits("20", "250", 0)},
+    "height": {"cm": _limits("30", "275", 0), "m": _limits("0.3", "2.75", 2)},
+    "steps": {unit: _limits("0", "250000", 0, steady=False) for unit in ("count", "steps")},
+    "sleep": {unit: _limits("0", "24", 1, steady=False) for unit in ("h", "hours")},
+}
+
+
+def limits_for(measure: str, unit: str) -> Limits | None:
+    """The entry for a measure the owner may have qualified, such as "Weight, morning"."""
+    name = " ".join(measure.partition(",")[0].partition("(")[0].split()).casefold()
+    return KNOWN.get(name, {}).get(unit.strip().casefold())
+
+
+def display_value(measure: str, unit: str, value: Decimal) -> str:
+    """The value as shown: rounded half-up only when it carries more decimals than the measure needs. The exact value is always kept beside it."""
+    known = limits_for(measure, unit)
+    places = known.places if known is not None else UNMARKED_PLACES
+    exponent = value.as_tuple().exponent
+    if isinstance(exponent, int) and exponent < -places:
+        value = value.quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP)
+        value = abs(value) if value.is_zero() else value
+    return format(value, "f")
+
+
+def quality_mark(known: Limits | None, value: Decimal, middle: Decimal | None) -> str | None:
+    """Why a reading deserves a second look, or None. `middle` is the median of the owner's own readings, when there are enough to compare."""
+    if known is None:
+        return None
+    if not known.low <= value <= known.high:
+        return "outside_possible_range"
+    if middle is not None and (value > middle * UNLIKE_FACTOR or value * UNLIKE_FACTOR < middle):
+        return "unlike_other_readings"
+    return None
+
+
+@dataclass(frozen=True)
+class _Row:
+    when: str
+    value: Decimal
+    record: Record
+
+    @property
+    def day(self) -> date:
+        return date.fromisoformat(self.when[:10])
+
+    def compared(self) -> tuple[str, Decimal, str, str | None]:
+        fields = self.record.fields
+        return self.when, self.value, fields.get("basis", "unlabelled"), KNOWN_SOURCES.get(fields.get("source", ""))
+
+
+def _rows(records: Iterable[Record], measure: str, unit: str) -> tuple[list[_Row], int]:
+    """The measure's readings, oldest first, and how many carry no readable date (counted, never placed on a day)."""
+    rows, undated = [], 0
+    for record in records:
+        if record.domain != HEALTH_DOMAIN or (record.fields["measure"], record.fields["unit"]) != (measure, unit):
+            continue
+        row = _Row(utc_recorded_date(record.date), Decimal(record.fields["value"]), record)
+        try:
+            _ = row.day
+        except ValueError:
+            undated += 1
+            continue
+        rows.append(row)
+    rows.sort(key=lambda row: row.when)
+    return rows, undated
+
+
+def _gaps(rows: list[_Row]) -> tuple[dict[str, int], int, int, list[dict[str, Any]]]:
+    """Record id of the first reading after each gap, with the days since the reading before it; the number of days a break must exceed; how many
+    breaks there are in the whole period; and the longest of them, named by day. Every break counts, whichever page is shown."""
+    spacing = [(later.day - earlier.day).days for earlier, later in pairwise(rows)]
+    apart = [days for days in spacing if days]
+    limit = max(QUIET_DAYS, QUIET_FACTOR * median_low(apart)) if apart else QUIET_DAYS
+    breaks = [(earlier, later, days) for (earlier, later), days in zip(pairwise(rows), spacing, strict=True) if days > limit]
+    named = [
+        {"from": earlier.when[:10], "to": later.when[:10], "days": days} for earlier, later, days in sorted(breaks, key=lambda item: -item[2])[:NAMED_GAPS]
+    ]
+    return {later.record.record_id: days for _earlier, later, days in breaks}, limit, len(breaks), named
+
+
+def _endpoint(row: _Row) -> dict[str, Any]:
+    """A reading the comparison rests on, with its own record and source, whichever page it is on."""
+    _when, value, basis, source = row.compared()
+    return {
+        "record_id": row.record.record_id,
+        "date": row.when[:10],
+        "value": format(value, "f"),
+        "basis": basis,
+        **({"source": source} if source is not None else {}),
+    }
+
+
+def _trend(rows: list[_Row], marks: dict[str, str]) -> dict[str, Any]:
+    if len(rows) == 1:
+        return {"state": "one_reading"}
+    ends = (rows[0], rows[-1])
+    if ends[0].day != ends[1].day and any(row.record.record_id in marks for row in ends):
+        return {"state": "unusual_endpoint"}
+    trend = boundaries([row.compared() for row in rows])
+    if trend["state"] == "recorded_change":
+        trend = {**trend, "first": _endpoint(rows[0]), "latest": _endpoint(rows[-1])}
+    return trend
+
+
+def _reading(row: _Row, mark: str | None, gap: int | None) -> dict[str, Any]:
+    fields = row.record.fields
+    _when, value, basis, source = row.compared()
+    shown = display_value(fields["measure"], fields["unit"], value)
+    return {
+        "record_id": row.record.record_id,
+        "observed_at": row.when.replace(".000000", ""),
+        "value": format(value, "f"),
+        "display": shown,
+        "display_is_rounded": Decimal(shown) != value,
+        "basis": basis,
+        **({"source": source} if source is not None else {}),
+        **({"quality": mark} if mark is not None else {}),
+        **({"gap_before_days": gap} if gap is not None else {}),
+    }
+
+
+def _day(raw: str | None) -> date | None:
+    try:
+        return date.fromisoformat(raw) if raw is not None else None
+    except ValueError:
+        raise CoreError("invalid_request") from None
+
+
+def _revision(every: list[_Row], undated: int, request: dict[str, Any], grant: str) -> str:
+    """A cursor is good only for the same question, under the same grant, over the same readings. The readings are every reading of the measure,
+    not only the chosen period: the quality marks and the middle they are judged against come from all of them, so a correction outside the period
+    can change a mark inside it."""
+    asked = {key: value for key, value in request.items() if key != "cursor"}
+    seen = [(row.when, format(row.value, "f"), row.record.record_id, sorted(row.record.fields.items())) for row in every]
+    return hashlib.sha256(json.dumps([grant, asked, undated, seen], sort_keys=True).encode()).hexdigest()
+
+
+def history_page(records: Iterable[Record], request: dict[str, Any], grant: str) -> dict[str, Any]:
+    """One page of readings, newest first. The figures beside the readings describe the whole chosen period, not only this page."""
+    measure, unit = request["measure"], request["unit"]
+    first, last = _day(request.get("first")), _day(request.get("last"))
+    if first is not None and last is not None and first > last:
+        raise CoreError("invalid_request")
+    every, undated = _rows(records, measure, unit)
+    known = limits_for(measure, unit)
+    compared = known is not None and known.steady and len(every) >= MIN_COMPARED
+    middle = Decimal(median(row.value for row in every)) if compared else None
+    rows = [row for row in every if (first is None or row.day >= first) and (last is None or row.day <= last)]
+    revision, offset = _revision(every, undated, request, grant), 0
+    if "cursor" in request:
+        start, _, seen = request["cursor"].partition(":")
+        offset = int(start)
+        if seen != revision or offset >= len(rows):
+            return {"state": "changed"}
+    marks = {row.record.record_id: mark for row in rows if (mark := quality_mark(known, row.value, middle)) is not None}
+    head = {
+        "state": "ready" if rows else "empty",
+        "measure": measure,
+        "unit": unit,
+        "total": len(rows),
+        "offset": offset,
+        "flagged": len(marks),
+        "undated": undated,
+        "quality_check": _quality_check(known, middle),
+        "computed_by_code": True,
+    }
+    if not rows:
+        return {**head, "readings": [], "next_cursor": None}
+    gap_days, limit, breaks, named = _gaps(rows)
+    newest_first = rows[::-1][offset : offset + PAGE_READINGS]
+    after = offset + len(newest_first)
+    return {
+        **head,
+        "trend": _trend(rows, marks),
+        "coverage": {"first": rows[0].when[:10], "last": rows[-1].when[:10], "days": len({row.when[:10] for row in rows})},
+        "gaps": {"count": breaks, "longest": named},
+        "gap_rule_days": limit,
+        "readings": [_reading(row, marks.get(row.record.record_id), gap_days.get(row.record.record_id)) for row in newest_first],
+        "next_cursor": f"{after}:{revision}" if after < len(rows) else None,
+    }
+
+
+def _quality_check(known: Limits | None, middle: Decimal | None) -> dict[str, Any]:
+    if known is None:
+        return {"state": "not_checked"}
+    limits = {"state": "checked", "low": format(known.low, "f"), "high": format(known.high, "f")}
+    return limits if middle is None else {**limits, "median": format(middle, "f")}

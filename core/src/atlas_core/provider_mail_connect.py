@@ -1,0 +1,240 @@
+"""Desktop provider connection coordinator. The signed client still owns the button and open-URL decision."""
+
+from __future__ import annotations
+
+import secrets
+import threading
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any, Literal
+from urllib.parse import parse_qs, urlsplit
+
+from .provider_mail_loopback import MailCallback
+from .provider_mail_oauth import DesktopMailOAuth
+from .provider_mail_session import ProviderMailSession
+
+MailAnswer = Callable[[str, str, str, Callable[[], bool]], dict[str, Any]]
+MailCompare = Callable[[str, str, str, str, str, Callable[[], bool]], dict[str, Any]]
+MailDomain = Callable[[str, str, dict[str, Any], Callable[[], bool]], tuple[dict[str, Any], Callable[[], bool]]]
+MailLinkStatus = Literal["unavailable", "waiting", "connected", "not_connected"]
+
+
+@dataclass
+class _SignIn:
+    owner: str
+    provider: str
+    callback: MailCallback = field(repr=False)
+    oauth: DesktopMailOAuth = field(repr=False)
+    status: MailLinkStatus = "waiting"
+
+
+class ProviderMailConnect:
+    """One explicit desktop sign-in at a time; no browser auto-launch, persistent credentials, or phone access."""
+
+    def __init__(self, sessions: ProviderMailSession, *, new_oauth: Callable[[], DesktopMailOAuth] = DesktopMailOAuth) -> None:
+        self._sessions, self._new_oauth = sessions, new_oauth
+        self._lock = threading.Lock()
+        self._active: _SignIn | None = None
+
+    def begin(self, owner: str, provider: str, client_id: str, *, owner_current: Callable[[], bool]) -> str:
+        if not owner or provider not in {"gmail", "outlook"} or not owner_current():
+            raise OSError("mail_sign_in_unavailable")
+        with self._lock:
+            if not owner_current() or (self._active is not None and self._active.status == "waiting"):
+                raise OSError("mail_sign_in_unavailable")
+            oauth, callback = self._new_oauth(), MailCallback()
+            try:
+                url = oauth.begin(owner, provider, client_id, callback.port, current=owner_current)
+                state = parse_qs(urlsplit(url).query)["state"][0]
+                pending = _SignIn(owner, provider, callback, oauth)
+                self._active = pending
+                thread = threading.Thread(target=self._complete, args=(pending, state, owner_current), daemon=True, name="atlas-mail-sign-in")
+                thread.start()
+            except BaseException:
+                self._active = None
+                callback.close()
+                raise
+            return url
+
+    def _complete(self, pending: _SignIn, state: str, owner_current: Callable[[], bool]) -> None:
+        def current() -> bool:
+            with self._lock:
+                return self._active is pending and owner_current()
+
+        status: MailLinkStatus = "not_connected"
+        try:
+            returned = pending.callback.receive(state, current=current)
+            credentials = pending.oauth.finish(pending.owner, returned, current=current)
+            with self._lock:
+                if self._active is pending and owner_current():
+                    self._sessions.install(pending.owner, credentials, owner_current=owner_current)
+                    status = "connected"
+        except OSError:
+            pass  # fixed status; never surface or store the callback, codes or provider bodies
+        finally:
+            pending.callback.close()
+            pending.oauth.cancel(pending.owner)
+            with self._lock:
+                if self._active is pending:
+                    pending.status = status
+        if status == "connected":
+            self._sessions.learn_account(pending.owner, pending.provider, owner_current=owner_current)  # outside the lock: one provider request
+
+    def status(self, owner: str, provider: str, *, owner_current: Callable[[], bool]) -> MailLinkStatus:
+        with self._lock:
+            pending = self._active
+            if not owner_current():
+                return "unavailable"
+            if pending is not None and (pending.owner, pending.provider) == (owner, provider) and pending.status == "waiting":
+                return "waiting"
+            return "connected" if self._sessions.connected(owner, provider) else "not_connected"
+
+    def last_ok(self, owner: str, provider: str) -> datetime | None:
+        """UC-027: when the provider last answered the current sign-in; None when it is not connected."""
+        return self._sessions.last_ok(owner, provider)
+
+    def last_check(self, owner: str, provider: str) -> tuple[datetime | None, bool]:
+        """UC-027: the last successful check, and whether it is history from before the restart (no current sign-in)."""
+        return self._sessions.last_check(owner, provider)
+
+    def account(self, owner: str, provider: str) -> str | None:
+        """UC-027: the address the provider named for the current sign-in; None when it did not say."""
+        return self._sessions.account(owner, provider)
+
+    def find(self, owner: str, provider: str, phrase: str, *, owner_current: Callable[[], bool]) -> tuple[str, int, bool]:
+        """One provider search for the owner's connected account: (ticket, count, partial). Only a connected account can be searched."""
+        return self._sessions.search(owner, provider, phrase, owner_current=owner_current)
+
+    def read(self, owner: str, provider: str, ticket: str, position: int, *, owner_current: Callable[[], bool]) -> tuple[Any, Callable[[], bool]]:
+        """The text of one message from a search ticket, and the fence the caller must recheck immediately before delivering it."""
+        item, _ = self._sessions.open(owner, ticket, position, provider=provider, owner_current=owner_current, allow_attachment_only=True)
+        return item, lambda: self._sessions.may_deliver(owner, provider, ticket) and owner_current()
+
+    def original(self, owner: str, provider: str, ticket: str, position: int, *, owner_current: Callable[[], bool]) -> tuple[str, bytes, Callable[[], bool]]:
+        """One picked result as (message id, original bytes, delivery fence), for exact local matching."""
+        identity, raw, _ = self._sessions.original(owner, provider, ticket, position, owner_current=owner_current)
+        return identity, raw, lambda: self._sessions.may_deliver(owner, provider, ticket) and owner_current()
+
+    def forget_history(self, owner: str, provider: str) -> bool:
+        """UC-027: clear the stored last-check time while no sign-in is connected. False while connected (nothing changed); OSError when not durable."""
+        return self._sessions.forget_history(owner, provider)
+
+    def disconnect(self, owner: str, provider: str) -> bool:
+        """Ends the sign-in and any sign-in still waiting. False when the stored last-check time could not be cleared durably."""
+        with self._lock:
+            pending = self._active
+            if pending is None or (pending.owner, pending.provider) != (owner, provider):
+                pending = None
+            else:
+                self._active = None
+            cleared = self._sessions.disconnect(owner, provider)
+        if pending is not None:
+            pending.callback.close()
+            pending.oauth.cancel(owner)
+        return cleared
+
+    def close(self) -> None:
+        with self._lock:
+            pending, self._active = self._active, None
+            self._sessions.close()
+        if pending is not None:
+            pending.callback.close()
+            pending.oauth.cancel(pending.owner)
+
+
+class DesktopMailPort:
+    """Fixed desktop routes for release-configured public clients. No provider token or remote URL enters the UI."""
+
+    def __init__(
+        self,
+        client_ids: Mapping[str, str],
+        sessions: ProviderMailSession,
+        connect: ProviderMailConnect,
+        *,
+        answer: MailAnswer | None = None,
+        compare: MailCompare | None = None,
+        domain: MailDomain | None = None,
+    ) -> None:
+        self._client_ids, self._sessions, self._connect = dict(client_ids), sessions, connect
+        self._answer, self._compare, self._domain = answer, compare, domain
+
+    def close(self) -> None:
+        self._connect.close()
+
+    def request(
+        self,
+        owner: str,
+        provider: str,
+        operation: str,
+        body: dict[str, Any],
+        current: Callable[[], bool],
+    ) -> tuple[dict[str, Any], Callable[[], bool]]:
+        if not current():
+            raise OSError("mail_connection_unavailable")
+        client_id = self._client_ids.get(provider)
+        if operation == "status":
+            state = "not_configured" if not client_id else self._connect.status(owner, provider, owner_current=current)
+            return {"status": state}, current
+        if not client_id:
+            raise OSError("mail_connection_unavailable")
+        if operation == "begin":
+            url = self._connect.begin(owner, provider, client_id, owner_current=current)
+            return {"authorization_url": url}, lambda: self._connect.status(owner, provider, owner_current=current) == "waiting"
+        if operation == "disconnect":
+            self._connect.disconnect(owner, provider)
+            return {"status": "not_connected"}, current
+        if operation == "search":
+            ticket, count, partial = self._sessions.search(owner, provider, body["query"], owner_current=current)
+            return {"ticket": ticket, "count": count, "partial": partial}, lambda: self._sessions.may_deliver(owner, provider, ticket) and current()
+        if operation == "attachments":
+            return self._sessions.attachments(
+                owner,
+                provider,
+                body["ticket"],
+                body["position"],
+                original_sha256=body["original_sha256"],
+                part=body.get("part"),
+                owner_current=current,
+                scan_page=body.get("scan_page"),
+            )
+        if operation not in {"preview", "ask", "compare", "ask-with-domain"}:
+            raise OSError("mail_connection_unavailable")
+        return self._read_selected(owner, provider, operation, body, current)
+
+    def _read_selected(
+        self,
+        owner: str,
+        provider: str,
+        operation: str,
+        body: dict[str, Any],
+        current: Callable[[], bool],
+    ) -> tuple[dict[str, Any], Callable[[], bool]]:
+        item, still_current = self._sessions.open(
+            owner, body["ticket"], body["position"], provider=provider, owner_current=current, allow_attachment_only=operation == "preview"
+        )
+        if operation == "preview":
+            info: dict[str, Any] = {"text": item.text, "original_sha256": item.original_sha256}
+            if item.subject is not None:
+                info["subject"] = item.subject
+            if item.attachment_only:
+                info["attachment_only"] = True
+            return info, still_current
+        if not secrets.compare_digest(item.original_sha256, body["original_sha256"]):
+            raise OSError("mail_preview_changed")
+        exact_current = still_current
+        if operation == "ask" and self._answer is not None:
+            result = self._answer(item.text, item.original_sha256, body["question"], still_current)
+        elif operation == "compare" and self._compare is not None:
+            result = self._compare(item.text, item.original_sha256, body["text"], body["document_sha256"], body["question"], still_current)
+        elif operation == "ask-with-domain" and self._domain is not None:
+            result, exact_current = self._domain(item.text, item.original_sha256, body, still_current)
+        else:
+            raise OSError("mail_connection_unavailable")
+        if not exact_current():
+            raise OSError("mail_evidence_selection_changed")
+        # Refresh only the already-selected MIME original. No Ask question, local file or private domain content goes to the provider.
+        checked, same_pick = self._sessions.open(owner, body["ticket"], body["position"], provider=provider, owner_current=still_current)
+        if not secrets.compare_digest(checked.original_sha256, item.original_sha256):
+            raise OSError("mail_preview_changed")
+        return result, lambda: same_pick() and exact_current() and same_pick()

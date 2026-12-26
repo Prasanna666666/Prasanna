@@ -1,0 +1,274 @@
+import AtlasMacClient
+import SwiftUI
+
+@MainActor
+final class WorkspaceModel: ObservableObject {
+    enum Destination: String, CaseIterable, Identifiable, Hashable {
+        case home = "Home", today = "Today", history = "Past chats", review = "Activity"
+        var id: String { rawValue }
+        var icon: String {
+            switch self {
+            case .home: return "bubble.left.and.bubble.right"
+            case .today: return "sparkle"
+            case .history: return "clock"
+            case .review: return "checklist"
+            }
+        }
+    }
+    struct Turn: Identifiable {
+        let taskID: String; let question: String; var state: TaskPhase; var answer: AnswerEnvelope?
+        var freshness: ContinuityFreshness = .current
+        var id: String { taskID }
+    }
+    struct Passage: Identifiable {
+        let id = UUID(); let source: String; let version: String; let text: String
+    }
+
+    @Published var destination: Destination = .home
+    @Published var draft = ""
+    @Published var selectedSources: Set<String> = []
+    @Published private(set) var allowedSources: [String] = []
+    @Published private(set) var modelChoice: ModelChoice?
+    @Published var temporary = false
+    @Published private(set) var turns: [Turn] = []
+    @Published private(set) var activeTaskID: String?
+    @Published private(set) var submitting = false
+    @Published private(set) var waitingForRetry = false
+    @Published private(set) var modelChanging = false
+    @Published private(set) var connected = false
+    @Published var message: String?
+    @Published private(set) var briefing: Briefing?
+    @Published private(set) var history: ConversationList?
+    @Published private(set) var approvals: PendingApprovalList?
+    @Published private(set) var devices: DeviceList?
+    @Published private(set) var handoffBusy = false
+    @Published var approvalReview: ApprovalReview?
+    @Published var passage: Passage?
+    @Published private(set) var reviewBusy = false
+    @Published private(set) var refreshing = false
+    @Published var query = ""
+    @Published var historyView: HistoryView = .active
+
+    private let core: NativeCoreClient?
+    private var request: TaskRequest?
+    private var monitor: Task<Void, Never>?
+    private var lastConversationTask: String?
+    private var continuity: ContinuitySession?
+
+    init(connection: (any SignedOwnerCoreConnection)?) {
+        core = connection.map(NativeCoreClient.init(connection:))
+    }
+
+    var hasConnection: Bool { core != nil }
+    var running: Bool { activeTaskID != nil }
+    var canAsk: Bool {
+        connected && !running && !submitting && !waitingForRetry && !modelChanging && !refreshing &&
+        modelChoice != nil && !selectedSources.isEmpty && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+        draft.unicodeScalars.count <= 4000
+    }
+
+    private func describe(_ error: Error) {
+        message = (error as? NativeCoreError)?.errorDescription ?? "The operation could not be completed."
+    }
+
+    func refreshConnection() async {
+        guard let core, !refreshing else { return }
+        refreshing = true
+        defer { refreshing = false }
+        let visible = turns.filter { $0.answer != nil }.map(\.taskID)
+        for index in turns.indices { turns[index].answer = nil }
+        passage = nil; briefing = nil; history = nil; approvals = nil; approvalReview = nil
+        do {
+            connected = true; allowedSources = try await core.consent().allowedSources()
+            selectedSources.formIntersection(allowedSources)
+        } catch {
+            connected = false; allowedSources = []; selectedSources = []; modelChoice = nil
+            await continuity?.markOffline()
+            for index in turns.indices { turns[index].freshness = .offline }
+            describe(error); return
+        }
+        // Re-read visible answers from the Core; withdrawn answers stay hidden.
+        for id in visible {
+            let found = try? await core.answer(id)
+            if let index = turns.firstIndex(where: { $0.taskID == id }) { turns[index].answer = found }
+        }
+        modelChoice = try? await core.modelChoice()
+    }
+
+    func chooseModel(_ id: String) async {
+        guard let core, !modelChanging, !running else { return }
+        modelChanging = true; defer { modelChanging = false }
+        do { modelChoice = try await core.chooseModel(id) }
+        catch { modelChoice = try? await core.modelChoice(); describe(error) }
+    }
+
+    func newChat() {
+        guard !running && !submitting && !waitingForRetry else { return }
+        turns = []; lastConversationTask = nil; continuity = nil; draft = ""; passage = nil; temporary = false
+        destination = .home; message = nil
+    }
+
+    func ask() async {
+        guard canAsk else { return }
+        request = TaskRequest(objective: draft, sourceScope: selectedSources.sorted(),
+                              followUpOf: lastConversationTask, temporary: temporary)
+        await sendPending()
+    }
+
+    func retrySubmission() async {
+        guard waitingForRetry, request != nil, !submitting else { return }
+        await sendPending()
+    }
+    func abandonRetry() {
+        guard waitingForRetry && !submitting else { return }
+        request = nil; waitingForRetry = false
+        message = "Stopped retrying locally. Check Past chats for a task the Core may already have accepted."
+    }
+
+    private func sendPending() async {
+        guard let core, let request else { return }
+        submitting = true; message = nil
+        defer { submitting = false }
+        do {
+            let task = try await core.submit(request)
+            waitingForRetry = false; self.request = nil; draft = ""
+            if !turns.contains(where: { $0.taskID == task.taskId }) {
+                turns.append(Turn(taskID: task.taskId, question: request.objective, state: task.state, answer: nil))
+            }
+            lastConversationTask = task.taskId; activeTaskID = task.taskId
+            continuity = ContinuitySession(core: core, selection: .owned(taskID: task.taskId, conversationID: task.conversationId))
+            watch(task.taskId)
+        } catch {
+            // A response may have been lost after submission. Preserve this
+            // request including idempotency key and retry only by owner choice.
+            waitingForRetry = true; describe(error)
+        }
+    }
+
+    private func watch(_ taskID: String) {
+        monitor?.cancel()
+        monitor = Task { [weak self] in
+            guard let self else { return }
+            await self.poll(taskID)
+        }
+    }
+
+    private func apply(_ snapshot: ContinuitySnapshot) {
+        guard let index = turns.firstIndex(where: { $0.taskID == snapshot.taskID }) else { return }
+        turns[index].freshness = snapshot.freshness
+        turns[index].answer = snapshot.answer
+        if let phase = snapshot.phase { turns[index].state = phase }
+    }
+
+    private func poll(_ id: String) async {
+        guard let continuity else { return }
+        for _ in 0..<130 {
+            guard !Task.isCancelled, activeTaskID == id else { return }
+            if let index = turns.firstIndex(where: { $0.taskID == id }) {
+                turns[index].freshness = .reconnecting; turns[index].answer = nil
+            }
+            let current = await continuity.resume()
+            guard !Task.isCancelled, activeTaskID == id else { return }
+            apply(current)
+            guard current.freshness == .current else {
+                message = current.freshness == .offline ? "Core offline. Resume status to check the same task." :
+                    "Current task information is unavailable. Resume status to check the same task."
+                return
+            }
+            if current.phase?.terminal == true { activeTaskID = nil; return }
+            do { try await Task.sleep(for: .seconds(1)) } catch { return }
+        }
+        message = "No terminal result reported yet. Resume status to check the same Core task."
+    }
+
+    func resumeStatus() { if let id = activeTaskID { watch(id) } }
+    func cancelTask() async {
+        guard let continuity, let id = activeTaskID else { return }
+        monitor?.cancel()
+        do {
+            let current = try await continuity.requestStop()
+            guard activeTaskID == id else { return }
+            apply(current)
+            message = current.phase?.terminal == true ? (current.phase?.title ?? "Stopped") : "Cancellation requested; waiting for the Core."
+            watch(id)
+        } catch { apply(await continuity.snapshot()); describe(error) }
+    }
+
+    func openSource(taskID: String, index: Int, citation: AnswerEnvelope.Citation) async {
+        guard let core else { return }
+        passage = nil
+        do {
+            let source = try await core.passage(taskID: taskID, index: index)
+            passage = Passage(source: citation.evidence.sourceType, version: citation.evidence.versionSha256, text: source.text)
+        } catch { describe(error) }
+    }
+
+    func refreshToday() async {
+        guard let core else { return }; briefing = nil
+        do { briefing = try await core.briefing() } catch { describe(error) }
+    }
+    func refreshHistory() async {
+        guard let core else { return }; history = nil
+        do { history = try await core.history(query: query, view: historyView) } catch { describe(error) }
+    }
+    func openHistory(_ entry: ConversationList.Entry) async {
+        guard let core, !running, !submitting, !waitingForRetry else { return }
+        turns = []; passage = nil; lastConversationTask = nil; continuity = nil; destination = .home
+        do {
+            let task = try await core.task(entry.taskId)
+            lastConversationTask = task.taskId; temporary = task.temporary ?? false
+            selectedSources = Set(task.sourceScope).intersection(allowedSources)
+            var turn = Turn(taskID: task.taskId, question: entry.question, state: task.state, answer: nil)
+            if task.state.hasAnswer && entry.answer == "ready" { turn.answer = try? await core.answer(task.taskId) }
+            else if entry.answer == "withheld" { message = "The Core withheld this answer under current permissions." }
+            turns = [turn]
+            if !task.state.terminal {
+                activeTaskID = task.taskId
+                continuity = ContinuitySession(core: core, selection: .owned(taskID: task.taskId, conversationID: task.conversationId))
+                watch(task.taskId)
+            }
+        } catch { describe(error) }
+    }
+
+    func refreshApprovals() async {
+        guard let core else { return }; approvals = nil
+        do { approvals = try await core.pendingApprovals() } catch { describe(error) }
+    }
+    func openApproval(_ entry: PendingApprovalList.Entry) async {
+        guard let core, !reviewBusy else { return }
+        reviewBusy = true; defer { reviewBusy = false }; approvalReview = nil
+        do { approvalReview = try await core.review(entry) } catch { describe(error) }
+    }
+    func decideApproval(_ decision: ReviewDecision) async {
+        guard let core, let current = approvalReview, !reviewBusy else { return }
+        reviewBusy = true; defer { reviewBusy = false }
+        do {
+            let result = try await core.decide(current, decision)
+            approvalReview = nil
+            message = result.granted ? "Approval recorded for the exact request. No action was executed here."
+                : (result.declined == true ? "Request declined." : "This request was not granted.")
+            await refreshApprovals()
+        } catch { approvalReview = nil; describe(error) }
+    }
+
+    func loadDevices() async {
+        guard let core, !handoffBusy else { return }
+        handoffBusy = true; defer { handoffBusy = false }; devices = nil
+        do { devices = try await core.devices() } catch { describe(error) }
+    }
+    func shareTask(_ taskID: String, device: DeviceList.Device) async {
+        guard let core, !handoffBusy, devices?.devices.contains(where: { $0.deviceId == device.deviceId && !$0.isRevoked }) == true else { return }
+        handoffBusy = true; defer { handoffBusy = false }
+        do {
+            let shared = try await core.shareHandoff(taskID: taskID, deviceID: device.deviceId)
+            message = "\(device.label) can read this task until \(shared.expiresAt). No new question was run."
+        } catch { describe(error) }
+    }
+    func revokeTaskHandoff(_ taskID: String) async {
+        guard let core, !handoffBusy else { return }
+        handoffBusy = true; defer { handoffBusy = false }
+        do { try await core.revokeHandoff(taskID); message = "The Core removed read-only device access to this task." }
+        catch { describe(error) }
+    }
+
+}

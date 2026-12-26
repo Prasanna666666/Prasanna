@@ -1,0 +1,66 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "atlas-core"
+version = "0.1.0"
+description = "Stage 2 foundation of the Atlas Core: a language-neutral API contract, default-deny source policy, durable task state, exact evidence checks and privacy-safe events (reference implementation)"
+requires-python = ">=3.11"
+dependencies = ["cryptography>=42", "defusedxml>=0.7.1", "jsonschema>=4.20", "pillow>=10", "pillow-heif>=0.18"]  # pillow and pillow-heif: EXIF and HEIC details of photos (photo_folder.py)
+
+[project.optional-dependencies]
+secure = ["sqlcipher3-binary>=0.5"]
+gguf = ["llama-cpp-python>=0.3.8,<0.4"]  # optional CPU runtime for approved standalone GGUF
+pdf = ["pypdf>=4"]  # PDF text with page locators in the document index (without it a PDF is reported as unsupported)
+browser = ["playwright>=1.45"]  # the isolated browser for reading pages the owner allowed
+macos = ["pyobjc-framework-EventKit>=10", "pyobjc-framework-Contacts>=10", "pyobjc-framework-Photos>=10"]  # the real Calendar, Contacts and Photos sources
+dev = ["pillow>=10", "numpy>=1.26", "playwright>=1.45", "pypdf>=4", "pytest>=8", "ruff==0.15.6", "mypy>=1.10", "pyyaml>=6", "types-PyYAML", "types-jsonschema", "openapi-spec-validator>=0.7", "geonamescache>=3", "rapidocr-onnxruntime>=1.2,<2", "vulture>=2.11"]  # the photo place names and the text read from images (tools/atlas_photos.py)
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+atlas_core = ["*.json", "vocab_data/*.json", "skill_files/*.json", "skill_files/**/*.md"]
+
+[tool.setuptools.data-files]
+"share/atlas/contracts" = ["contracts/*.json", "contracts/*.yaml"]
+"share/atlas/evals" = ["evals/set_v4.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", ".", "tools"]
+markers = ["criterion(n): the Stage 2 acceptance criterion (1 to 16) this test provides evidence for"]
+
+[tool.ruff]
+line-length = 160
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "RUF", "DTZ", "C4", "C90", "PIE", "PL", "BLE"]
+ignore = ["S101", "S608", "PLC0415", "E501", "RUF001", "RUF002", "RUF003"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 15
+
+[tool.ruff.lint.pylint]
+max-args = 7
+max-positional-args = 7
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S", "DTZ", "PLR", "BLE", "SIM117"]
+"bench/*" = ["S", "DTZ", "PLR", "T20"]
+
+[tool.mypy]
+python_version = "3.11"
+ignore_missing_imports = true
+warn_unused_ignores = true
+check_untyped_defs = true
+
+[[tool.mypy.overrides]]
+module = ["pypdf", "pypdf.*"]  # an optional parser: treated as untyped, so its own (and its dependencies') stubs never decide this check
+follow_imports = "skip"
+
+[[tool.mypy.overrides]]
+module = ["PIL", "PIL.*"]  # an optional image reader (photo_folder.py): its stubs pull in numpy, whose current stubs need Python 3.12 syntax
+follow_imports = "skip"

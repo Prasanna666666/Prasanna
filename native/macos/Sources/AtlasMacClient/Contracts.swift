@@ -1,0 +1,170 @@
+import Foundation
+
+// Existing API 1.1 projections; this package creates no second library.
+public enum TaskPhase: String, Codable, Equatable, Sendable {
+    case requested, policyChecked = "policy_checked", queued, running, retrieved, drafted, verified
+    case completed, partiallyCompleted = "partially_completed", failed, cancelled, expired
+    public var terminal: Bool { [.completed, .partiallyCompleted, .failed, .cancelled, .expired].contains(self) }
+    public var hasAnswer: Bool { self == .completed || self == .partiallyCompleted }
+    public var title: String { rawValue.replacingOccurrences(of: "_", with: " ").capitalized }
+}
+
+public struct TaskRequest: Encodable, Sendable {
+    public struct Budget: Encodable, Sendable { public let maxSeconds = 120; public let maxRetries = 1 }
+    public let objective: String
+    public let sourceScope: [String]
+    public let idempotencyKey: String
+    public let budget = Budget()
+    public let followUpOf: String?
+    public let temporary: Bool
+    public init(objective: String, sourceScope: [String], idempotencyKey: String = UUID().uuidString, followUpOf: String? = nil, temporary: Bool = false) {
+        self.objective = objective; self.sourceScope = sourceScope; self.idempotencyKey = idempotencyKey
+        self.followUpOf = followUpOf; self.temporary = temporary
+    }
+}
+
+public struct TaskRecord: Decodable, Sendable {
+    public let taskId: String
+    public let conversationId: String?
+    public let idempotencyKey: String
+    public let state: TaskPhase
+    public let sourceScope: [String]
+    public let temporary: Bool?
+    public let cancelRequested: Bool
+    public let outcome: String?
+    public let nextStep: String?
+}
+
+public func timestamp(_ value: String) -> Date? {
+    let parser = ISO8601DateFormatter()
+    parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    if let date = parser.date(from: value) { return date }
+    parser.formatOptions = [.withInternetDateTime]
+    return parser.date(from: value)
+}
+
+public struct ConsentState: Decodable, Sendable {
+    public struct Grant: Decodable, Sendable {
+        public let sourceType: String; public let revoked: Bool; public let expiresAt: String?
+    }
+    public struct Source: Decodable, Sendable { public let sourceType: String; public let osAccess: String }
+    public let grants: [Grant]
+    public let sources: [Source]
+    public func allowedSources(now: Date = Date()) -> [String] {
+        let eligible = grants.filter {
+            !$0.revoked && ($0.expiresAt == nil || (timestamp($0.expiresAt ?? "").map { $0 > now } ?? false))
+        }
+        let present = sources.filter { $0.osAccess == "granted" || $0.osAccess == "unknown" }
+        return Set(eligible.map(\.sourceType)).intersection(present.map(\.sourceType)).sorted()
+    }
+}
+
+public struct ModelDescriptor: Decodable, Sendable, Identifiable {
+    public let modelId: String; public let runtime: String; public let role: String; public let routeReason: String?
+    public var id: String { modelId }
+}
+public struct ModelChoice: Decodable, Sendable { public let choice: String; public let eligible: [ModelDescriptor]? }
+
+public struct AnswerEnvelope: Decodable, Sendable {
+    public struct Verification: Decodable, Sendable { public let status: String; public let citationFailures: [Int] }
+    public struct Coverage: Decodable, Sendable {
+        public let state: String; public let searched: Int; public let total: Int?; public let asOf: String
+    }
+    public struct Citation: Decodable, Sendable {
+        public struct Evidence: Decodable, Sendable {
+            public let sourceType: String; public let sourceId: String; public let versionSha256: String
+        }
+        public let evidence: Evidence
+        public let quote: String?
+    }
+    public struct SourceReason: Decodable, Sendable { public let sourceType: String; public let reasonCode: String }
+    public struct Activity: Decodable, Sendable {
+        public let modelCalls: Int; public let modelSearches: Int; public let modelSelection: String?
+        public let inputTokens: Int?; public let outputTokens: Int?; public let generationMs: Int?
+        public let tokensPerSecond: Double?
+    }
+    public let taskId: String; public let answer: String; public let verification: Verification
+    public let citations: [Citation]; public let coverage: Coverage; public let limitations: [String]
+    public let notSearched: [SourceReason]; public let withheldSources: [SourceReason]?
+    public let searchAttemptedSources: [SourceReason]?; public let model: ModelDescriptor?; public let activity: Activity?
+}
+public struct SourcePassage: Decodable, Sendable { public let text: String }
+
+public enum HistoryView: String, CaseIterable, Identifiable, Hashable, Sendable {
+    case active, archived, all, pending
+    public var id: String { rawValue }
+}
+public struct ConversationList: Decodable, Sendable {
+    public struct Entry: Decodable, Identifiable, Sendable {
+        public let taskId: String; public let question: String; public let state: TaskPhase; public let createdAt: String
+        public let pinned: Bool; public let archived: Bool; public let answer: String
+        public var id: String { taskId }
+    }
+    public let items: [Entry]; public let more: Bool; public let omitted: Int?; public let retention: String
+}
+public struct Briefing: Decodable, Sendable {
+    public struct Snapshot: Decodable, Sendable { public let generatedAt: String; public let sections: [Section] }
+    public struct Section: Decodable, Identifiable, Sendable {
+        public let area: String; public let state: String; public let reason: String?
+        public let items: [Item]; public let notChecked: [String]; public let omitted: Int?
+        public var id: String { area }
+    }
+    public struct Item: Decodable, Identifiable, Sendable {
+        public let id: String; public let title: String; public let priority: String; public let at: String?
+        public let amount: String?; public let typical: String?; public let currency: String?; public let new: Bool
+    }
+    public let latest: Snapshot?; public let nextAt: String?; public let timezone: String
+}
+
+public struct PendingApprovalList: Decodable, Sendable {
+    public struct Entry: Decodable, Identifiable, Sendable {
+        public let approvalId: String; public let action: String; public let expiresAt: String
+        public var id: String { approvalId }
+    }
+    public let items: [Entry]; public let truncated: Bool
+}
+public struct ApprovalReview: Sendable, Identifiable {
+    public let approvalId: String; public let action: String; public let expiresAt: String
+    /// Exact response text shown only in the explicit review sheet, never logged or executed.
+    public let responseText: String
+    internal let raw: Data
+    public var id: String { approvalId }
+}
+public struct ApprovalResult: Decodable, Sendable { public let granted: Bool; public let declined: Bool? }
+
+
+public struct HandoffList: Decodable, Sendable {
+    public struct Entry: Decodable, Identifiable, Sendable {
+        public let taskId: String
+        public let expiresAt: String
+        public let question: String
+        public let state: TaskPhase
+        public var id: String { taskId }
+    }
+    public let handoffs: [Entry]
+    public let more: Bool
+}
+
+public struct HandoffRead: Decodable, Sendable {
+    public let taskId: String
+    public let state: TaskPhase
+    public let answer: AnswerEnvelope?
+}
+public struct HandoffShared: Decodable, Sendable {
+    public let taskId: String
+    public let expiresAt: String
+}
+public struct HandoffRevoked: Decodable, Sendable { public let revoked: Bool }
+public struct DeviceList: Decodable, Sendable {
+    public struct Device: Decodable, Identifiable, Sendable {
+        public let deviceId: String
+        public let label: String
+        public let pairedAt: String
+        public let revoked: Bool?
+        public let revokedAt: String?
+        public let lastOkAt: String?
+        public var id: String { deviceId }
+        public var isRevoked: Bool { revoked == true || revokedAt != nil }
+    }
+    public let devices: [Device]
+}

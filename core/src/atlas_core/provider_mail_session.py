@@ -1,0 +1,379 @@
+"""Ephemeral owner-bound provider mail links and exact search selections; never index or store mailbox contents."""
+
+from __future__ import annotations
+
+import json
+import secrets
+import threading
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+from time import monotonic
+from typing import Protocol
+
+from .identity import write_durably
+from .provider_mail_oauth import MailCredentials
+from .provider_mail_search import MailSelection, ProviderMailSearch, ProviderMessage
+
+_SELECTION_SECONDS = 120
+_MAX_SELECTIONS = 12
+
+
+@dataclass(frozen=True)
+class _Link:
+    owner: str
+    generation: str
+    credentials: MailCredentials = field(repr=False)
+
+
+@dataclass(frozen=True)
+class _Result:
+    link: _Link = field(repr=False)
+    selection: MailSelection = field(repr=False)
+    expires: float
+
+
+class HistoryStore(Protocol):
+    """Where the last-check times are kept between runs: rows of provider -> {owner, at}. `save` raises OSError when the write is not durable."""
+
+    def load(self) -> object: ...
+
+    def save(self, rows: dict[str, dict[str, str]]) -> None: ...
+
+
+class FileHistory:
+    """A plain JSON file written durably (fsync and rename). The website keeps its history sealed in protected storage instead."""
+
+    def __init__(self, path: Path) -> None:
+        self._path = path
+
+    def load(self) -> object:
+        if not self._path.exists():
+            return None
+        return json.loads(self._path.read_text(encoding="utf-8"))
+
+    def save(self, rows: dict[str, dict[str, str]]) -> None:
+        write_durably(self._path, json.dumps(rows))
+
+
+class ProviderMailSession:
+    """One explicit in-memory link per provider. Reconnect after restart; no insecure token persistence fallback.
+
+    UC-027: only the time of the last successful provider answer is kept (`history`, a store with the owner and the time, no token).
+    After a restart it is shown as history only: the link itself is never restored, so no connection is implied.
+    """
+
+    def __init__(
+        self,
+        mail: ProviderMailSearch,
+        *,
+        clock: Callable[[], float] = monotonic,
+        history: Path | HistoryStore | None = None,
+        wall: Callable[[], datetime] = lambda: datetime.now(UTC),
+    ) -> None:
+        self._mail, self._clock, self._wall = mail, clock, wall
+        self._links: dict[str, _Link] = {}
+        self._selected: dict[str, _Result] = {}
+        self._last_ok: dict[str, datetime] = {}  # UC-027: when the provider last answered the current link
+        self._accounts: dict[str, str] = {}  # UC-027: the address the provider named for the current link, in memory only
+        self._history: HistoryStore | None = FileHistory(history) if isinstance(history, Path) else history
+        self._stored: dict[str, tuple[str, datetime]] = self._load()  # provider -> (owner, time of the last successful answer)
+        self._loaded: set[str] = set(self._stored)  # the stored times that were not refreshed since this start
+        self._lock = threading.Lock()
+
+    def _load(self) -> dict[str, tuple[str, datetime]]:
+        if self._history is None:
+            return {}
+        try:
+            rows = self._history.load()
+            if not isinstance(rows, dict):
+                return {}
+            return {
+                provider: (str(row["owner"]), datetime.fromisoformat(str(row["at"])))
+                for provider, row in rows.items()
+                if provider in {"gmail", "outlook"} and isinstance(row, dict)
+            }
+        except (OSError, ValueError, TypeError, AttributeError, KeyError):
+            return {}  # a damaged or unreadable history shows nothing rather than a guessed time
+
+    def _save(self) -> bool:
+        """True when the stored times are durable. A failure is not raised here: a sign-in or search still counts for this run."""
+        if self._history is None:
+            return True
+        rows = {provider: {"owner": owner, "at": when.isoformat()} for provider, (owner, when) in self._stored.items()}
+        try:
+            self._history.save(rows)
+        except OSError:
+            return False
+        return True
+
+    def _remember(self, owner: str, provider: str, when: datetime) -> None:
+        """Called while holding the session lock. The time is kept for this run even when the write fails."""
+        self._stored[provider] = (owner, when)
+        self._loaded.discard(provider)
+        self._save()
+
+    def install(self, owner: str, credentials: MailCredentials, *, owner_current: Callable[[], bool]) -> None:
+        if not owner or credentials.provider not in {"gmail", "outlook"} or not owner_current():
+            raise OSError("mail_connection_unavailable")
+        with self._lock:
+            now = self._clock()
+            self._prune(now)
+            if not owner_current() or now >= credentials.valid_until:
+                raise OSError("mail_connection_unavailable")
+            old = self._links.get(credentials.provider)
+            if old is not None and old.owner != owner:
+                raise OSError("mail_connection_unavailable")
+            if old is not None:
+                self._forget_results(old)
+            self._links[credentials.provider] = _Link(owner, secrets.token_hex(16), credentials)
+            self._last_ok[credentials.provider] = self._wall()
+            self._remember(owner, credentials.provider, self._last_ok[credentials.provider])
+            self._accounts.pop(credentials.provider, None)  # a new link names its account again
+
+    def close(self) -> None:
+        with self._lock:
+            self._links.clear()
+            self._selected.clear()
+            self._accounts.clear()
+
+    def learn_account(self, owner: str, provider: str, *, owner_current: Callable[[], bool]) -> None:
+        """Ask the provider which address this owner's current link is for (one request, at sign-in). A failed or silent answer leaves it unnamed."""
+        with self._lock:
+            link = self._links.get(provider)
+        if link is None or link.owner != owner:
+            return
+        address = self._mail.account(provider, link.credentials.access_token, lambda: owner_current() and self._link_current(link))
+        with self._lock:
+            if self._links.get(provider) is link and address is not None:
+                self._accounts[provider] = address
+
+    def account(self, owner: str, provider: str) -> str | None:
+        """The address the provider named for this owner's current link; None when it did not say or there is no link."""
+        with self._lock:
+            link = self._links.get(provider)
+            return self._accounts.get(provider) if link is not None and link.owner == owner else None
+
+    def connected(self, owner: str, provider: str) -> bool:
+        with self._lock:
+            self._prune(self._clock())
+            link = self._links.get(provider)
+            return link is not None and link.owner == owner
+
+    def last_ok(self, owner: str, provider: str) -> datetime | None:
+        """When the provider last answered this owner's current link (its sign-in, a search or a read); None without a link."""
+        return self._last_ok.get(provider) if self.connected(owner, provider) else None
+
+    def last_check(self, owner: str, provider: str) -> tuple[datetime | None, bool]:
+        """UC-027: the last successful check and whether it is history from before this restart. With a current link: (time, False).
+        Without one: the stored time (True when it was stored before the restart), or (None, False) when nothing is stored for this owner."""
+        if self.connected(owner, provider):
+            return self._last_ok.get(provider), False
+        with self._lock:
+            stored = self._stored.get(provider)
+            if stored is None or stored[0] != owner:
+                return None, False
+            return stored[1], provider in self._loaded
+
+    def forget_history(self, owner: str, provider: str) -> bool:
+        """UC-027: the owner clears the stored last-check time while no sign-in is connected. Returns False, and writes nothing, while a
+        sign-in is connected. Raises OSError when the cleared state cannot be written durably: the time then stays as it was."""
+        with self._lock:
+            link = self._links.get(provider)
+            if link is not None and link.owner == owner:
+                return False
+            stored = self._stored.get(provider)
+            if stored is None or stored[0] != owner:
+                return True  # nothing of this owner is stored, so nothing is written
+            loaded = provider in self._loaded
+            del self._stored[provider]
+            self._loaded.discard(provider)
+            if not self._save():
+                self._stored[provider] = stored  # the stored time is still on disk and still shown
+                if loaded:
+                    self._loaded.add(provider)
+                raise OSError("mail_history_not_cleared")
+            return True
+
+    def _answered(self, link: _Link) -> None:
+        """UC-027: a selected read the provider answered moves this sign-in's last successful check. Only the current link counts."""
+        provider = link.credentials.provider
+        with self._lock:
+            if self._links.get(provider) is not link:
+                return  # disconnected or replaced while the read was in flight: no check is recorded for it
+            stamp = self._wall()
+            self._last_ok[provider] = stamp
+            self._remember(link.owner, provider, stamp)
+
+    def disconnect(self, owner: str, provider: str) -> bool:
+        """Ends the owner's sign-in. The link always goes; the return is False when the stored time could not be cleared durably."""
+        with self._lock:
+            link = self._links.get(provider)
+            if link is not None and link.owner == owner:
+                del self._links[provider]
+                self._accounts.pop(provider, None)
+                self._forget_results(link)
+                stored = self._stored.pop(provider, None)  # the owner ended this sign-in: no history is kept for it
+                loaded = provider in self._loaded
+                self._loaded.discard(provider)
+                if not self._save():
+                    # the durable history still holds the owner's time: keep it, so forget_history can clear it durably later
+                    if stored is not None:
+                        self._stored[provider] = stored
+                    if loaded:
+                        self._loaded.add(provider)
+                    return False
+                return True
+        return True
+
+    def _forget_results(self, link: _Link) -> None:
+        self._selected = {key: item for key, item in self._selected.items() if item.link is not link}
+
+    def _prune(self, now: float) -> None:
+        """Drop expired links and selections permanently. Called while holding the session lock."""
+        self._links = {provider: link for provider, link in self._links.items() if now < link.credentials.valid_until}
+        self._selected = {
+            ticket: item for ticket, item in self._selected.items() if now < item.expires and self._links.get(item.link.credentials.provider) is item.link
+        }
+
+    def _link_current(self, link: _Link) -> bool:
+        with self._lock:
+            self._prune(self._clock())
+            return self._links.get(link.credentials.provider) is link
+
+    def search(self, owner: str, provider: str, phrase: str, *, owner_current: Callable[[], bool]) -> tuple[str, int, bool]:
+        with self._lock:
+            self._prune(self._clock())
+            link = self._links.get(provider)
+        if link is None or link.owner != owner:
+            raise OSError("mail_connection_unavailable")
+
+        def current() -> bool:
+            return owner_current() and self._link_current(link)
+
+        credentials = link.credentials
+        selection = self._mail.search(provider, credentials.access_token, credentials.scope, link.generation, phrase, current=current)
+        if not current():
+            raise OSError("mail_connection_unavailable")
+        stamp = self._wall()
+        key = secrets.token_hex(16)
+        with self._lock:
+            now = self._clock()
+            self._prune(now)
+            if self._links.get(provider) is not link:  # replaced or disconnected meanwhile: this search records no check for the current link
+                raise OSError("mail_search_selection_unavailable")
+            self._last_ok[provider] = stamp
+            self._remember(link.owner, provider, stamp)
+            if len(self._selected) >= _MAX_SELECTIONS:
+                del self._selected[next(iter(self._selected))]
+            self._selected[key] = _Result(link, selection, now + _SELECTION_SECONDS)
+        return key, len(selection.choices), selection.partial
+
+    def _selection_current(self, ticket: str, chosen: _Result) -> bool:
+        with self._lock:
+            self._prune(self._clock())
+            return self._selected.get(ticket) is chosen
+
+    def may_deliver(self, owner: str, provider: str, ticket: str) -> bool:
+        with self._lock:
+            chosen = self._selected.get(ticket)
+        return chosen is not None and chosen.link.owner == owner and chosen.link.credentials.provider == provider and self._selection_current(ticket, chosen)
+
+    def open(
+        self,
+        owner: str,
+        ticket: str,
+        position: int,
+        *,
+        provider: str | None = None,
+        owner_current: Callable[[], bool],
+        allow_attachment_only: bool = False,
+    ) -> tuple[ProviderMessage, Callable[[], bool]]:
+        chosen, current = self._authorize_pick(owner, ticket, position, provider, owner_current)
+        link = chosen.link
+        credentials = link.credentials
+        verified = self._mail.open(
+            chosen.selection,
+            chosen.selection.choices[position - 1],
+            credentials.access_token,
+            credentials.scope,
+            link.generation,
+            current=current,
+            allow_attachment_only=allow_attachment_only,
+        )
+        if not current():
+            raise OSError("mail_connection_unavailable")
+        self._answered(link)
+        # Caller must recheck the same fence before transmitting the selected source.
+        return verified, current
+
+    def original(
+        self,
+        owner: str,
+        provider: str,
+        ticket: str,
+        position: int,
+        *,
+        owner_current: Callable[[], bool],
+    ) -> tuple[str, bytes, Callable[[], bool]]:
+        """The provider's message id and original bytes of one picked search result, under the same fences as `open`."""
+        chosen, current = self._authorize_pick(owner, ticket, position, provider, owner_current)
+        link = chosen.link
+        identity = chosen.selection.choices[position - 1]
+        raw = self._mail.original(chosen.selection, identity, link.credentials.access_token, link.credentials.scope, link.generation, current=current)
+        self._answered(link)
+        return identity, raw, current
+
+    def attachments(  # noqa: PLR0913 - explicit ticket, original, part, scan selection and owner fence
+        self,
+        owner: str,
+        provider: str,
+        ticket: str,
+        position: int,
+        *,
+        original_sha256: str,
+        part: str | None,
+        owner_current: Callable[[], bool],
+        scan_page: int | None = None,
+    ) -> tuple[dict[str, object], Callable[[], bool]]:
+        chosen, current = self._authorize_pick(owner, ticket, position, provider, owner_current)
+        link = chosen.link
+        result = self._mail.attachments(
+            chosen.selection,
+            chosen.selection.choices[position - 1],
+            link.credentials.access_token,
+            link.credentials.scope,
+            link.generation,
+            original_sha256=original_sha256,
+            part=part,
+            current=current,
+            scan_page=scan_page,
+        )
+        self._answered(link)
+        return result, current
+
+    def _authorize_pick(
+        self,
+        owner: str,
+        ticket: str,
+        position: int,
+        provider: str | None,
+        owner_current: Callable[[], bool],
+    ) -> tuple[_Result, Callable[[], bool]]:
+        with self._lock:
+            self._prune(self._clock())
+            chosen = self._selected.get(ticket)
+        if (
+            chosen is None
+            or chosen.link.owner != owner
+            or (provider is not None and chosen.link.credentials.provider != provider)
+            or type(position) is not int
+            or not 1 <= position <= len(chosen.selection.choices)
+        ):
+            raise OSError("mail_selection_unavailable")
+
+        def current() -> bool:
+            return owner_current() and self._selection_current(ticket, chosen)
+
+        return chosen, current

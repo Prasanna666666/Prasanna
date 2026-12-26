@@ -6,8 +6,12 @@ import sys
 from pathlib import Path
 
 root = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(root / p / "src") for p in ("kit", "finance", "library", "images", "atlas")]
-sys.meta_path = [finder for finder in sys.meta_path if "editable" not in repr(finder).lower()]  # an installed copy of another checkout must not win over the one asked for
+sys.path[:0] = [
+    str(root / p / "src") for p in ("kit", "finance", "library", "images", "atlas")
+]
+sys.meta_path = [
+    finder for finder in sys.meta_path if "editable" not in repr(finder).lower()
+]  # an installed copy of another checkout must not win over the one asked for
 
 
 def digest(step: str) -> str:

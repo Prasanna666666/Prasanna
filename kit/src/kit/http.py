@@ -156,7 +156,7 @@ def call_local(base: str, method: str, path: str, header: str, unavailable: str,
         headers={header: "1", "Accept": "application/json", **sign.sign(method, parts.path + (f"?{parts.query}" if parts.query else ""))},
     )
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310
+        with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310  # nosec B310 - the scheme is checked to be http or https before this call
             data = json.loads(response.read())
     except urllib.error.HTTPError as exc:  # it answered, with an error: it is running
         raise RuntimeError(f"The service is running but answered with an error (HTTP {exc.code}).") from exc

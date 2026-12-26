@@ -1,0 +1,63 @@
+"""Owner-controlled itinerary entries, exact offset times and explicit travel buffer assumptions."""
+
+from __future__ import annotations
+
+import json
+import re
+from datetime import datetime, timedelta
+from typing import Any
+
+MAX_BYTES = 16_384
+MAX_ENTRIES = 40
+MAX_BUFFER = 360
+MAX_TITLE = 150
+MAX_PLACE = 220
+IDENT = re.compile(r"[a-z0-9-]{1,48}\Z")
+FIELDS = {"id", "title", "starts", "ends", "place", "buffer_minutes"}
+
+
+def instant(value: str) -> datetime:
+    if not isinstance(value, str):
+        raise ValueError("bad time")
+    stamp = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if stamp.utcoffset() is None or stamp.microsecond:
+        raise ValueError("time requires offset")
+    return stamp
+
+
+def validate_wire(raw: str, trip_start: str, trip_end: str) -> list[dict[str, Any]]:
+    if len(raw.encode("utf-8")) > MAX_BYTES:
+        raise ValueError("itinerary too large")
+    rows = json.loads(raw)
+    if not isinstance(rows, list) or len(rows) > MAX_ENTRIES:
+        raise ValueError("invalid itinerary")
+    lower, upper = instant(trip_start), instant(trip_end) if trip_end else None
+    keys = set()
+    for row in rows:
+        if not isinstance(row, dict) or set(row) != FIELDS or not isinstance(row["id"], str) or not IDENT.fullmatch(row["id"]) or row["id"] in keys:
+            raise ValueError("invalid entry")
+        keys.add(row["id"])
+        for name, cap in (("title", MAX_TITLE), ("place", MAX_PLACE)):
+            value = row[name]
+            if not isinstance(value, str) or not value.strip() or not value.isprintable() or len(value) > cap:
+                raise ValueError("invalid text")
+        start, end = instant(row["starts"]), instant(row["ends"])
+        if end <= start or start < lower or (upper is not None and end > upper):
+            raise ValueError("entry outside trip or invalid range")
+        if type(row["buffer_minutes"]) is not int or not 0 <= row["buffer_minutes"] <= MAX_BUFFER:
+            raise ValueError("invalid transfer assumption")
+    return sorted(rows, key=lambda row: (instant(row["starts"]), row["id"]))
+
+
+def conflicts(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Every overlap or insufficient owner-assumed buffer is visible, including nonadjacent overlaps."""
+    found = []
+    for i, current in enumerate(rows):
+        end = instant(current["ends"])
+        for j, following in enumerate(rows[i + 1 :]):
+            arrival = instant(following["starts"])
+            if arrival < end:
+                found.append({"first": current["id"], "second": following["id"], "kind": "overlap"})
+            elif j == 0 and arrival < end + timedelta(minutes=following["buffer_minutes"]):
+                found.append({"first": current["id"], "second": following["id"], "kind": "transfer_buffer"})
+    return found

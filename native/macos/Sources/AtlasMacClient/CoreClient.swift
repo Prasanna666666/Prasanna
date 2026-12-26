@@ -1,0 +1,200 @@
+import Foundation
+
+/// The host supplies its existing verified signed owner connection. This
+/// client does not choose hosts/sockets, enrol devices, read keys, or change
+/// authentication. Every request is an existing, exact API 1.1 route.
+public protocol SignedAtlasCoreConnection: Sendable {
+    func request(method: String, path: String, body: Data?) async throws -> SignedCoreReply
+}
+/// Historical Mac API name remains an alias; this does not assert owner privilege.
+public typealias SignedOwnerCoreConnection = SignedAtlasCoreConnection
+
+public enum CoreConnectionRole: Sendable, Equatable {
+    case localOwner
+    case pairedDevice(allowedSources: Set<String>)
+}
+
+public struct SignedCoreReply: Sendable {
+    public let status: Int; public let apiVersion: String?; public let body: Data
+    public init(status: Int, apiVersion: String?, body: Data) {
+        self.status = status; self.apiVersion = apiVersion; self.body = body
+    }
+}
+public enum NativeCoreError: LocalizedError, Equatable, Sendable {
+    case unavailable, permission, unsupportedVersion, invalidResponse, changed, invalidInput, failed
+    public var errorDescription: String? {
+        switch self {
+        case .unavailable: return "The private Core could not be reached. Check the existing connection."
+        case .permission: return "This source or operation is not currently allowed."
+        case .unsupportedVersion: return "Atlas needs a compatible Core connection."
+        case .invalidResponse: return "Atlas could not verify the reply. Nothing is being assumed."
+        case .changed: return "The reviewed item changed or is no longer available. Open it again."
+        case .invalidInput: return "Choose valid input and a permitted source."
+        case .failed: return "The Core could not complete this request. Check the task before retrying."
+        }
+    }
+}
+public enum ReviewDecision: Equatable, Sendable { case approve, decline }
+
+public struct NativeCoreClient: Sendable {
+    private let connection: any SignedAtlasCoreConnection
+    public let role: CoreConnectionRole
+    public init(connection: any SignedAtlasCoreConnection, role: CoreConnectionRole = .localOwner) {
+        self.connection = connection; self.role = role
+    }
+    private func ownerOnly() throws { if role != .localOwner { throw NativeCoreError.permission } }
+    private func pairedOnly() throws { if case .localOwner = role { throw NativeCoreError.permission } }
+    private func wire(_ method: String, _ path: String, body: Data? = nil) async throws -> Data {
+        let response: SignedCoreReply
+        do { response = try await connection.request(method: method, path: path, body: body) }
+        catch is CancellationError { throw CancellationError() }
+        catch { throw NativeCoreError.unavailable }
+        guard response.apiVersion == "1.1" else { throw NativeCoreError.unsupportedVersion }
+        guard response.body.count <= 8_000_000 else { throw NativeCoreError.invalidResponse }
+        switch response.status {
+        case 200...299: return response.body
+        case 401, 403: throw NativeCoreError.permission
+        case 404, 409: throw NativeCoreError.changed
+        case 426: throw NativeCoreError.unsupportedVersion
+        default: throw NativeCoreError.failed
+        }
+    }
+    private func decode<T: Decodable>(_ type: T.Type, _ data: Data) throws -> T {
+        let decoder = JSONDecoder(); decoder.keyDecodingStrategy = .convertFromSnakeCase
+        do { return try decoder.decode(type, from: data) } catch { throw NativeCoreError.invalidResponse }
+    }
+    private func encode<T: Encodable>(_ body: T) throws -> Data {
+        let encoder = JSONEncoder(); encoder.keyEncodingStrategy = .convertToSnakeCase
+        do { return try encoder.encode(body) } catch { throw NativeCoreError.invalidInput }
+    }
+    private func get<T: Decodable>(_ type: T.Type, _ path: String) async throws -> T {
+        try decode(type, await wire("GET", path))
+    }
+    private func post<T: Decodable, B: Encodable>(_ type: T.Type, _ path: String, _ body: B) async throws -> T {
+        try decode(type, await wire("POST", path, body: encode(body)))
+    }
+    private func opaque(_ value: String) throws -> String {
+        guard value.range(of: "^[A-Za-z0-9_-]{8,64}$", options: .regularExpression) != nil else { throw NativeCoreError.invalidInput }
+        return value
+    }
+    public func consent() async throws -> ConsentState { try ownerOnly(); return try await get(ConsentState.self, "/v1/consent") }
+    public func modelChoice() async throws -> ModelChoice { try ownerOnly(); return try await get(ModelChoice.self, "/v1/model-choice") }
+    public func chooseModel(_ id: String) async throws -> ModelChoice {
+        let current = try await modelChoice()
+        guard id == "auto" || current.eligible?.contains(where: { $0.modelId == id }) == true else { throw NativeCoreError.changed }
+        return try await post(ModelChoice.self, "/v1/model-choice", ["choice": id])
+    }
+    public func submit(_ request: TaskRequest) async throws -> TaskRecord {
+        guard !request.objective.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              request.objective.unicodeScalars.count <= 4000, !request.sourceScope.isEmpty,
+              Set(request.sourceScope).count == request.sourceScope.count else { throw NativeCoreError.invalidInput }
+        _ = try opaque(request.idempotencyKey)
+        if let prior = request.followUpOf { _ = try opaque(prior) }
+        let allowed: Set<String>
+        switch role {
+        case .localOwner: allowed = Set(try await consent().allowedSources())
+        case .pairedDevice(let selected):
+            // Host-provided explicit ceiling, not a grant. Core still validates
+            // the device policy and each source on every signed request.
+            allowed = selected.intersection(["documents", "mail"])
+        }
+        guard Set(request.sourceScope).isSubset(of: allowed) else { throw NativeCoreError.permission }
+        let accepted = try await post(TaskRecord.self, "/v1/tasks", request)
+        _ = try opaque(accepted.taskId)
+        guard accepted.idempotencyKey == request.idempotencyKey, Set(accepted.sourceScope) == Set(request.sourceScope) else { throw NativeCoreError.invalidResponse }
+        return accepted
+    }
+    public func task(_ id: String) async throws -> TaskRecord {
+        let requested = try opaque(id)
+        let result = try await get(TaskRecord.self, "/v1/tasks/\(requested)")
+        guard result.taskId == requested else { throw NativeCoreError.invalidResponse }
+        return result
+    }
+    public func cancel(_ id: String) async throws -> TaskRecord {
+        let requested = try opaque(id)
+        let result = try decode(TaskRecord.self, await wire("POST", "/v1/tasks/\(requested)/cancel"))
+        guard result.taskId == requested else { throw NativeCoreError.invalidResponse }
+        return result
+    }
+    public func answer(_ id: String) async throws -> AnswerEnvelope {
+        let requested = try opaque(id)
+        let answer = try await get(AnswerEnvelope.self, "/v1/tasks/\(requested)/answer")
+        guard answer.taskId == requested else { throw NativeCoreError.invalidResponse }
+        return answer
+    }
+    public func passage(taskID: String, index: Int) async throws -> SourcePassage {
+        guard index >= 0 else { throw NativeCoreError.invalidInput }
+        return try await get(SourcePassage.self, "/v1/tasks/\(opaque(taskID))/citations/\(index)")
+    }
+    public func history(query: String, view: HistoryView) async throws -> ConversationList {
+        try ownerOnly()
+        guard query.unicodeScalars.count <= 200, !query.unicodeScalars.contains(where: { $0.value < 32 }) else { throw NativeCoreError.invalidInput }
+        return try await post(ConversationList.self, "/v1/conversations/search", ["query": query, "view": view.rawValue])
+    }
+    public func briefing() async throws -> Briefing { try ownerOnly(); return try await get(Briefing.self, "/v1/briefing") }
+    public func pendingApprovals() async throws -> PendingApprovalList { try ownerOnly(); return try await get(PendingApprovalList.self, "/v1/actions/pending") }
+    public func review(_ entry: PendingApprovalList.Entry, now: Date = Date()) async throws -> ApprovalReview {
+        try ownerOnly(); return try await review(id: entry.approvalId, action: entry.action, now: now)
+    }
+    private func review(id: String, action: String, now: Date) async throws -> ApprovalReview {
+        struct Envelope: Decodable {
+            struct Outcome: Decodable { let status: String; let approvalId: String?; let approvalExpiresAt: String? }
+            let action: String; let outcome: Outcome
+        }
+        struct Request: Encodable { let approvalId: String }
+        guard id.range(of: "^[0-9a-f]{16}$", options: .regularExpression) != nil else { throw NativeCoreError.invalidInput }
+        let raw = try await wire("POST", "/v1/actions/pending/review", body: encode(Request(approvalId: id)))
+        let envelope = try decode(Envelope.self, raw)
+        guard envelope.action == action, envelope.outcome.status == "needs_approval", envelope.outcome.approvalId == id,
+              let expiry = envelope.outcome.approvalExpiresAt, let until = timestamp(expiry), until > now,
+              let object = try? JSONSerialization.jsonObject(with: raw) as? [String: Any],
+              let outcome = object["outcome"] as? [String: Any], outcome["exact_payload"] is [String: Any],
+              let text = String(data: raw, encoding: .utf8) else { throw NativeCoreError.changed }
+        return ApprovalReview(approvalId: id, action: action, expiresAt: expiry, responseText: text, raw: raw)
+    }
+    /// Called only from an explicit owner decision. Re-open exact current
+    /// review before recording grant/decline. This never repeats an action.
+    public func decide(_ previous: ApprovalReview, _ decision: ReviewDecision, now: Date = Date()) async throws -> ApprovalResult {
+        try ownerOnly()
+        let latest = try await review(id: previous.approvalId, action: previous.action, now: now)
+        guard previous.raw == latest.raw else { throw NativeCoreError.changed }
+        struct Request: Encodable { let approvalId: String; let decision: String? }
+        return try await post(ApprovalResult.self, "/v1/actions/approve",
+                              Request(approvalId: previous.approvalId, decision: decision == .decline ? "decline" : nil))
+    }
+
+    public func handoffs() async throws -> HandoffList {
+        try pairedOnly(); return try await get(HandoffList.self, "/v1/handoffs")
+    }
+    public func readHandoff(_ taskID: String) async throws -> HandoffRead {
+        try pairedOnly()
+        let id = try opaque(taskID)
+        let result = try await post(HandoffRead.self, "/v1/handoffs/read", ["task_id": id])
+        guard result.taskId == id else { throw NativeCoreError.invalidResponse }
+        if let answer = result.answer {
+            guard result.state.hasAnswer && answer.taskId == id else { throw NativeCoreError.invalidResponse }
+        }
+        return result
+    }
+    public func devices() async throws -> DeviceList {
+        try ownerOnly(); return try await get(DeviceList.self, "/v1/devices")
+    }
+    /// Owner selects the specific enrolled paired device. Existing Core
+    /// decides whether the task can be shared and for how long.
+    public func shareHandoff(taskID: String, deviceID: String) async throws -> HandoffShared {
+        try ownerOnly()
+        let id = try opaque(taskID)
+        guard deviceID.range(of: "^[A-Za-z0-9._-]{8,120}$", options: .regularExpression) != nil else {
+            throw NativeCoreError.invalidInput
+        }
+        let result = try await post(HandoffShared.self, "/v1/handoffs/share", ["task_id": id, "device_id": deviceID])
+        guard result.taskId == id, timestamp(result.expiresAt) != nil else { throw NativeCoreError.invalidResponse }
+        return result
+    }
+    public func revokeHandoff(_ taskID: String) async throws {
+        try ownerOnly()
+        let result = try await post(HandoffRevoked.self, "/v1/handoffs/revoke", ["task_id": opaque(taskID)])
+        guard result.revoked else { throw NativeCoreError.invalidResponse }
+    }
+
+}

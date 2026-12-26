@@ -1,0 +1,1385 @@
+# Atlas — Project Genesis Decision Register
+
+> **Status (24 Dec 2026, owner direction):** Native Mac/iPhone/iPad applications, the always-on home Mac mini Core, owner-authorized desktop sessions and on-device voice are restored; the web surface is a development/alternate interface, not native acceptance evidence. The 20 Dec drop is superseded only for these explicit requirements. Unrelated previously dropped adapters/features remain dropped. Current normative requirements and acceptance are reviewer-owned in REQUIREMENTS.md; see DECISIONS.md and PR #8 amendments 8031931944 and 8031995140.
+
+**Status:** Consolidated baseline · **Owner:** Product owner  
+This register distinguishes explicit owner decisions from architecture recommendations. It must be updated when the owner decides an open item.
+
+## 1. Owner-established decisions
+
+| ID | Decision | Status | Consequence |
+|---|---|---|---|
+| G-001 | Product identity is Atlas, a digital extension / personal operating system / intelligent chief of staff | DECIDED | Design for sustained personal context and action, not a single-purpose chatbot |
+| G-002 | Scope is broad: support life and work domains over time | DECIDED | Capability-based architecture; phased delivery |
+| G-003 | Local-only AI inference; no cloud inference or silent fallback | DECIDED | Runtime and connector boundaries must enforce locality |
+| G-004 | Unified experience: chat, voice, dashboard, notifications, approvals and activity | DECIDED | Shared session/context and interaction model |
+| G-005 | macOS first, designed to adapt to other devices/platforms | DECIDED | Platform-specific features behind adapters |
+| G-006 | High autonomy, bounded by owner-controlled approval | DECIDED | Central policy and action runtime |
+| G-007 | Useful memory should be retained with review/correction controls, expiry and user deletion | DECIDED | Governed memory lifecycle and provenance |
+| G-008 | Highly sensitive information is isolated, owner-controlled and requires explicit permission; Health is not categorically excluded from the local model (see G-021) | PARTIALLY SUPERSEDED | Sensitivity-aware access, provenance, revocation and separately labelled/keyed stores remain; former Health lock superseded by G-021 |
+| G-009 | Important factual conclusions must be traceable to source evidence | DECIDED | Provenance is part of data contracts |
+| G-010 | Architecture-first development | DECIDED | Define boundaries and contracts before major implementation |
+| G-011 | The existing implementation is not an architectural constraint; choose the best Atlas design. Reuse existing components only where they are the best choice; otherwise redesign or replace. | DECIDED | Audit each mechanism as reuse, reference-only or discard. Existing code/tests remain behavioural and regression evidence. Preserve owner data, keys and history with integrity checks and rollback. |
+| G-012 | Response speed and answer accuracy are both critical | DECIDED | Latency and quality are paired release criteria |
+| G-013 | There will be exactly one Atlas application. Legacy standalone Finance, Documents, Images and other app shells are obsolete; their useful capabilities/data must be integrated into Atlas | DECIDED | One product identity and UX; internal modules are allowed, separate apps are not |
+| G-014 | Atlas is intended to automate the owner's personal and professional work through a unified assistant and coordinated internal capabilities | DECIDED | Design for end-to-end personal workflows, not only chat, search or isolated domain tools |
+| G-015 | No AI model or general agent may see raw Finance records | SUPERSEDED by G-021 (2026-11-20) | Historical rule only. The local model may read owner-authorised Finance information; exact calculations remain deterministic and code-checked. |
+| G-016 | Target delivery is one native macOS application with one-click updates | DECIDED | Packaging, integrity verification, update and rollback implementation require an ADR and audit; this is not a claim of current implementation |
+| G-O17 | Shared Swift + SwiftUI macOS/iOS application; versioned language-neutral Core API; Core language deferred to G-O20; direct-download Developer ID signed and notarised Mac distribution | ACCEPTED BY OWNER (2026-11-20) | One shared Apple application codebase; Mac-host Core remains behind the versioned API. Stage 2 separately authorised; Stage 3 authorised under G-027. |
+| G-017 | Planning/minimum-support profile is a 32 GB Apple-silicon Mac mini | DECIDED (planning profile) | Not yet owner-verified or benchmarked; actual test machine and results must be recorded separately |
+| G-018 | Atlas must ultimately provide mobile access through an iOS app, usable worldwide wherever secure connectivity is available | DECIDED | macOS first, then iOS; keep domain logic portable and design secure remote access to owner-controlled Atlas Core without cloud inference. Android is not a target (owner, 2026-11-19) |
+| G-019 | Language support and evaluation requirement: Atlas is intended to support English, Dutch and other languages present in the owner's documents. Support is measured per language and reported honestly; no language is claimed as supported until measured. | DECIDED | Evaluate readers, OCR, retrieval, local model and answer quality per language; disclose unsupported paths or inadequate confidence. No fixed language list in code |
+| G-020 | Local model strategy: use a ~27B-parameter main-model class, Apple MLX for local inference, and visibly identify the model that answered. | DECIDED — direction (2026-11-20); exact stack ratified under G-O01 (2026-11-22) | The selected hardware, model roles, fallback-by-capability, deterministic routing, context and quantisation policy are recorded in §8. This is an architecture selection, not proof of MLX compatibility, performance, memory fit or production readiness; those require target-Mac gates. MLX is Apple-silicon-only; Linux CI uses a deterministic stub. Model identity (model ID, role and runtime only; never prompt/content) is now exposed through the additive API 1.1 `ModelDescriptor` and the content-free `model.routed` event. This is implementation evidence, not proof that the selected models run acceptably on the target Mac. Every routed model call re-enters the same policy gate; model selection cannot widen permissions. |
+
+## 1A. Stage 0 baseline: resolved product decisions and later gates
+
+The Stage 0 baseline needs the choices below, not the later validation of an implementation, hardware/runtime testing or authorization to ship. Each dependency points to the owner decision that already established the baseline. This is a reconciliation of the historical specification scope, not new owner approval.
+
+| Baseline dependency | Existing authority | Governing specification |
+|---|---|---|
+| One personal Atlas application, broad domain scope, shared experience | G-001, G-002, G-004, G-011, G-013, G-014 | [PRD](PRD.md) and [UI/UX specification](UI_UX_SPECIFICATION.md) |
+| macOS first, future iOS only, local inference, no silent cloud fallback | G-003, G-005, G-018, G-O17 | [Target architecture](TARGET_ARCHITECTURE.md) and [Network policy](INTERNET_AND_NETWORK_POLICY.md) |
+| Bounded autonomy, governed memory, cited facts, and private Finance and Health controls | G-006, G-007, G-009, G-021, G-022 | [PRD](PRD.md), [Memory, Privacy and Knowledge](MEMORY_PRIVACY_KNOWLEDGE.md), and [Network policy](INTERNET_AND_NETWORK_POLICY.md) |
+| First slice, Mail attachment boundary, and Get Started consent | G-O09, G-024, G-025 | [PRD](PRD.md) and [Use-case register](USE_CASE_REGISTER.md) |
+| Public research separate from private sources and off until explicitly enabled | G-003, G-023 | [Network policy](INTERNET_AND_NETWORK_POLICY.md) |
+| Closed approval categories and explicit treatment of untrusted content | G-022, G-026 | [PRD §4.4](PRD.md#44-actions-and-autonomy), [Use-case register](USE_CASE_REGISTER.md), and [Delivery protocol](DELIVERY_PROTOCOL.md) |
+| Quality and language claims require measured evidence | G-012, G-019, G-020 | [PRD](PRD.md), [Target architecture](TARGET_ARCHITECTURE.md), and [Delivery protocol](DELIVERY_PROTOCOL.md) |
+
+The open decisions below remain open at their specified gate. Storage/recovery (G-O02/G-O05), integrations (G-O03/G-O10), roadmap priorities (G-O08), numerical release thresholds (G-O07), OS/distribution and long-term runtime (G-O11/G-O12/G-O20), notifications (G-O06), legacy mapping (G-O13), and mobile topology/offline/distribution (G-O04/G-O14/G-O15/G-O16) do not change the resolved Stage 0 product baseline. They are **not** authorized, answered, or waived by completing these documents. A production model pack, notarized Mac install, hosted acceptance and the owner's verification are not implied.
+
+## 2. Architecture recommendations
+
+| ID | Recommendation | Status | Rationale |
+|---|---|---|---|
+| G-R01 | Modular monolith as the target core, with process isolation only where justified | RECOMMENDED | Simpler ownership and integration without sacrificing parser/model isolation |
+| G-R02 | Model-independent Intelligence Gateway supporting dense and MoE models | RECOMMENDED | Avoid model lock-in; route by measured task capability |
+| G-R03 | Durable, idempotent job/event system for ingestion and proactive monitoring | RECOMMENDED | Restart safety, retries, resumability and responsiveness |
+| G-R04 | Shared governed Memory & Knowledge subsystem; domain systems remain authoritative for transactions | RECOMMENDED | Cross-domain context with evidence and clear ownership |
+| G-R05 | Central Action Runtime for tool policy, approval, execution and audit | RECOMMENDED | One enforcement point for autonomy |
+| G-R06 | Migrate incrementally behind compatibility contracts | RECOMMENDED | Preserve data, working functionality and rollback options |
+| G-R07 | Hierarchical Agent Workforce: Atlas Core supervises on-demand personal-domain specialists through durable task contracts | RECOMMENDED | Enables delegation and parallel work without uncontrolled agent swarms |
+| G-R08 | Central Agent Registry, task scheduler and policy-enforced tool gateway | RECOMMENDED | Makes role, permission, resource, deadline and lifecycle constraints enforceable |
+| G-R09 | Start with a thin personal workflow and a small specialist set; expand by measured value | RECOMMENDED | Proves reliability before adding orchestration complexity |
+| G-R10 | Domain-scoped agent context; separately labelled/keyed Finance and Health stores with owner-authorised local model access | RECOMMENDED | Prevents one-app convenience from becoming unrestricted cross-domain access while respecting G-021 |
+| G-R11 | Core-owned automation control plane with local Playwright browser adapter and layered macOS app automation (official APIs/Shortcuts, AppleScript/JXA, Accessibility, visual fallback) | RECOMMENDED | Broad automation without surrendering Atlas policy, task state, memory or audit to a third-party runtime; detailed boundaries and Stage 6 sequencing are in TARGET_ARCHITECTURE.md §20. |
+| G-R12 | Keep OpenClaw out of the adopted dependency graph; evaluate only as a replaceable reference/optional adapter under a separate ADR | RECOMMENDED | Preserve local-first security, maintainability and Atlas ownership; no integration without explicit owner approval. |
+
+## 3. Open decisions requiring investigation or owner input
+
+| ID | Question | Proposed next step | Owner input needed now? |
+|---|---|---|---|
+| G-O02 | What storage, full-text, vector and relationship-query stack is appropriate? | Produce a storage/encryption/key-boundary ADR after auditing data volume, query patterns, backup and restore | No |
+| G-O03 | Which external sources/connectors should be supported first? | Inventory existing sources and rank by value/risk; current owner direction is local documents read-only, Mail read-only and Calendar read-only/propose-only | Only when prioritising a release |
+| G-O04 | What is the multi-device sync and conflict model? | Define offline cache, sync, conflict resolution, queued actions and device-loss behaviour before mobile beta | No; required before mobile beta |
+| G-O05 | What backup and key-recovery experience is acceptable? | Owner explicitly deferred this decision; keep the storage/recovery release gate closed until decided and restore-tested | Yes, before release relying on backup |
+| G-O06 | What are notification quiet hours and escalation preferences? | Design defaults; ask during notification UX acceptance | Later |
+| G-O07 | What are final latency/accuracy thresholds? | Measure baseline and benchmark on target hardware | Yes, after evidence is available |
+| G-O08 | What are the first capability priorities after the foundation? | Present ranked roadmap with effort/risk/value after the read-only slice audit | Yes, at roadmap review |
+| G-O09 | Confirm the exact first vertical-slice workflow | Owner answered (2026-11-19): read-only question → authorised local documents and mail found → answer with exact source citations. Mail attachment treatment (G-O18) and source designation (G-O19) remain separate design gates. The owner accepted G-O17, waived the ChatGPT package-acceptance gate and explicitly authorised Stage 2 on 2026-11-20 (PR #7 comment 7037299974 and subsequent owner instructions). Stage 2 was subsequently accepted for its reviewed Core scope at exact head `58210223398a5715b618d1163397104efd358d49` (PR #8 comment 7047659436); later changes are not automatically covered by that acceptance. Stage 3 is separately authorised under G-027 and remains not accepted. | Owner scope answered; Stage 3 authorised; implementation proceeds by reviewed package |
+| G-O10 | Which connectors and external actions may agents use, and at what autonomy level? | First-slice local documents and Mail are read-only; Calendar remains read-only/propose-only when separately authorised. Propose least-privilege scopes for each additional connector; no blanket permission | Yes, per connector/action |
+| G-O11 | What is the minimum supported machine and OS version? | 32 GB Apple-silicon Mac mini is the planning/minimum profile; benchmark and publish the supported OS after target testing | No; verify before release |
+| G-O12 | What native packaging, helper-process and update mechanism will be used? | [Proposed ADR](ADR-G-O12-MAC-DISTRIBUTION.md) covers the app bundle, helper isolation, footprint, signing and integrity, update and rollback | No; decide before release |
+| G-O13 | How are standing rules and legacy `docs/` records mapped to Genesis? | Initial audit completed in Stage 1 (PR #7 comment 7022436618); map records to Genesis requirement IDs during Stage 2 work, retaining historical evidence | No |
+| G-O14 | What secure remote-access topology connects the iOS client worldwide to the owner-controlled Atlas Core without violating local-only inference? | Compare owner-controlled VPN/mesh with a narrowly scoped end-to-end encrypted relay only if necessary and explicitly approved. Threat-model device identity/enrolment/revocation, authentication, NAT traversal, relay metadata, regional restrictions and availability. No public database/model ports, third-party inference or plaintext relay storage. Stage 8 is gated on an accepted threat model and ADR; stages 0–7 must not depend on mobile access. | No; ADR and threat model required before stage 8 |
+| G-O15 | What is the mobile offline and local-cache policy? | Define which data may be cached, expiry/encryption, queued action semantics, conflict handling and device-loss wipe/revocation | No; required before mobile beta |
+| G-O16 | What mobile platform and release support is required? | Target iOS; determine minimum OS version, distribution, push provider/privacy and support policy during mobile planning | No; decide before mobile beta |
+| G-O18 | How are supported Mail attachments extracted, cited and secured? | OWNER SCOPE ANSWERED: all supported formats are in scope. Define the supported-format matrix, provenance, OCR confidence/limitations, sensitivity, hostile-file tests and explicit unsupported/partial states. Keep attachment ingestion as a separate package after Mail body; do not expose contents until that package passes acceptance. | No further preference question; technical design/acceptance required |
+| G-O19 | How does the owner enable searchable source types without repeated friction? | Owner delegated the design. Recommended: one first-run Get Started consent covering the initial local source scope, with macOS system permission prompts; Core grants and revocation remain authoritative internally. No source content is read before consent and OS access. Avoid per-folder toggles and repeated prompts. | Architect/developer to implement; do not re-ask owner for mechanism preference |
+| G-O20 | Which language/runtime should implement the Mac-host Atlas Core over time? | Re-evaluate Python versus Swift (and only justified alternatives) using the owner's MLX direction, actual repository reuse, MLX Python/Swift integration maturity, one-codebase criterion, packaging/notarisation, security, performance, migration cost and testability. Interim recommendation from Claude's review 7045420044: retain Python behind the versioned API through any later authorised Stage 3 work; decide the long-term Core language only after the target-Mac MLX benchmark and a signed/notarised Python-helper packaging proof. This is a recommendation, not an owner decision or Stage 3 authority. Do not rewrite the Core before a separate evidence-backed ADR and owner decision. | No; investigate before committing to long-term Core implementation |
+## 3A. Explicit later-stage design gate — model identity (not implementation authority)
+
+Claude's focused review of the prior documentation head (PR #7 comment 7045420044, reviewed head `a2a53ba`) identified that G-020's requirement to show which model answered is not represented in the frozen Stage 2 API 1.0 answer envelope or safe audit-event allow-list. Keep Stage 2 frozen; do not add this field to the current implementation merely to close a documentation review. Before a later stage is authorised, add an additive, versioned contract change (minor API version where compatible) that exposes a safe model descriptor in answer details (at minimum model ID and routing role; runtime/version as appropriate) and a redacted safe event recording the selected route. Never include prompts, personal content, secrets or raw model context. Every routed model must pass the same policy gate; routing must never widen source permissions. This is a design/acceptance gate for a future authorised stage, not permission to begin Stage 3.
+
+## 4. Reconciliation with current Atlas implementation
+
+The current implementation may contain separate Atlas, Finance, Documents and Images packages/services, a local Ollama model and a Read/Sort/Group pipeline. These are legacy implementation facts to inspect as possible reuse, reference-only behaviour/regression evidence, or discard—not approved product boundaries or architectural constraints. The target is one Atlas application.
+
+Project Genesis establishes the single-application product boundary and evolves the internal architecture:
+- from legacy standalone app shells to one Atlas application with internal domain capabilities;
+- from a focused personal app to a personal operating system / chief of staff;
+- from one fixed model to a model-independent local intelligence gateway;
+- from app/tool-specific orchestration to central capability and policy contracts;
+- from the current reader stages to a durable, observable, resumable ingestion pipeline;
+- from a chat-first interface to unified chat, voice, dashboard, notifications and approvals;
+- from current local Mac operation to macOS-first, cross-platform-ready boundaries.
+
+Do not remove existing security controls or owner data casually. Map each current component to reuse, reference-only or discard; existing tests can serve as regression evidence. Select the best target design even if it replaces the current implementation. Preserve owner data, keys and history through integrity checks and rollback.
+
+**Historical decision reconciliation:** `docs/decisions.md` (not in repo since 20 Dec 2026) is preserved unchanged as historical evidence. Its line 162 statement (“no app is private or special”) and line 178 statement (“local AI … private data … is the design”) are superseded by G-015 wherever they conflict. The separate line 32 rule that the developer assistant never accesses the owner's Finance data remains in force.
+
+## 5. Personal Agent Workforce direction
+
+The owner-established outcome is personal and professional work automation inside the single Atlas application. The recommended role catalogue, orchestration and phased delivery are defined once in `TARGET_ARCHITECTURE.md` §13 and the unified roadmap in §11. Do not duplicate the role list here. Finance and Health follow G-021: the local model may read owner-authorised data; keep separate stores/labels, provenance, redaction and revocation. Consequential actions follow G-022.
+
+## 6. Change log
+
+- 2026-11-22: Finalised the app/browser automation target architecture: Core-owned policy and execution contracts, local Playwright browser adapter, layered native macOS automation, least-privilege isolation, verification/audit/recovery and Stage 6 general-automation sequencing. OpenClaw remains unadopted and requires a separate ADR plus explicit owner approval.
+
+- 2026-11-19: Initial consolidation of established Project Genesis direction and target architecture recommendations.
+- 2026-11-19: Added the personal-work automation direction and recommended Agent Workforce architecture; specialist rollout and first workflow remain subject to review and owner prioritisation.
+- 2026-11-19: Owner initially confirmed iOS and Android as future mobile platforms; this was superseded the same day by the owner's direction to drop Android. The committed sequence is macOS first, then iOS only. Secure global access remains gated by remote-access threat modelling and ADR; no cloud inference or hosted Atlas brain is authorised.
+- 2026-11-19: Owner confirmed the first read-only workflow includes local documents and Mail. Mail attachment contents remain unavailable until the separate technical package passes acceptance; owner scope is all supported formats. G-O19 source onboarding is delegated to a single Get Started flow plus OS permissions.
+- 2026-11-19: Added G-019 language support/evaluation requirement and recorded the legacy `docs/decisions.md` (not in repo since 20 Dec 2026) conflict with G-015 without modifying the historical file.
+- 2026-11-19: Owner relaxed the default-evolve/no-rewrite constraint. Choose the best Atlas architecture; assess existing components as reuse, reference-only or discard, while preserving owner data, keys and history through integrity-checked migration and rollback.
+- 2026-11-19: Owner intends the Atlas Core host to be an always-on Mac mini. Treat this as an operating assumption; provide normal reboot/update auto-start and a clear mobile unreachable state. Do not engineer for extreme outage scenarios; retain proportionate security controls for remote access.
+- 2026-11-20: Owner authorised all of Stage 3 in plan order (G-027). WP3.0 baseline inventory accepted; WP3.1 contract brief to be issued and reviewed before implementation.
+- 2026-11-20: Owner selected the local inference direction: ~27B main-model class chosen by target-Mac benchmark, automatic task-based model switching with visible model identity, and Apple MLX runtime. Exact model/quantisation/context/fallback remain open; Linux CI must use a model stub. Re-open G-O20 analysis to compare Python and Swift Core options in light of MLX without changing the Stage 2 Python reference implementation or assuming an immediate rewrite.
+- 2026-11-20: Claude's focused documentation verification (former PR #7 comment 7045420044, head `a2a53ba`) identified model-identity contract visibility as a later-stage gate, missing G-020 references in the PRD/target gateway, ambiguous MLX wording in ADR G-O17, and benchmark acceptance conditions. Reconciled here without changing the frozen Stage 2 API: model identity/routing metadata is an explicit future-stage gate; G-O01 now requires combined-workload memory headroom/pass-fail, a no-go owner decision, same-policy routing, multilingual and hostile-input evaluation. Claude's G-O20 recommendation is recorded as a recommendation only: retain Python through any later authorised Stage 3 work until MLX and packaging evidence exists; no long-term Core language is decided.
+- 2026-11-20: Claude technically challenged G-O17 and the Stage 2 package (PR #7 comment 7035425400). ChatGPT reconciled the exact changes: G-O17 now explicitly decides the shared Swift/SwiftUI application layer, Core API boundary and packaging direction; G-O20 separately tracks the future Mac-host Core language. Stage 2 is revised to use OpenAPI 3.1/JSON Schema, Python reference tests, synthetic provenance fixtures, a separate additive encrypted task store, Core-enforced policy, client identity/signatures, streaming/cancellation/versioning, language/confidence disclosure and explicit verification limits. Owner accepted G-O17, waived the ChatGPT package-acceptance gate and explicitly authorised Stage 2 on 2026-11-20. PR #8 implementation acceptance remains pending. Stage 3 was subsequently authorised in full under G-027 on 2026-11-20; work proceeds by reviewed package, with separate platform and release gates preserved.
+
+## 7. Owner clarifications recorded 2026-11-20
+
+These decisions supersede conflicting earlier rows and prose above.
+
+| ID | Decision | Status | Consequence |
+|---|---|---|---|
+| G-021 | Local on-device model may read owner-authorised Finance and Health information. Supersedes G-015 and the Health lock in G-008. | DECIDED by owner (PR #8 comment 7049796870) | Keep separately labelled/keyed and permission-controlled stores, provenance, redaction, revocation and least privilege. Do not categorically exclude these domains from local model context. Exact financial arithmetic remains deterministic and code-checked. No cloud inference or external disclosure is implied. |
+| G-022 | Single-user product; routine reading, searching, analysis, summarising, drafting and computation require no approval. Approval is limited to the closed list in PRD §4.4. | DECIDED by owner (comment 7049933927); architect closure | One first-run Get Started flow plus OS prompts; no repeated incidental prompts. Closed list: send/share/publish/upload outside Mac; spend/pay/trade/purchase/paid booking; delete/overwrite without reliable undo or destructive migration; unlock external physical access or disable safety/security systems. Everything else never prompts. |
+| G-023 | Public Internet research is allowed when useful; private data must not silently leave Atlas. No cloud inference or remote Atlas brain. | Owner direction (comment 7050043465); architect decision: Brave Search API default provider | Core-mediated egress, strict query minimisation/taint controls, untrusted-page handling, Keychain-held connector credentials and visible redacted network activity. Search queries are disclosed to Brave; only sanitised public intent may be sent. See INTERNET_AND_NETWORK_POLICY.md. |
+| G-024 | All supported Mail attachment formats are in scope. | DECIDED by owner (comment 7044696263) | Keep attachment ingestion as a separate package after Mail body; specify formats, provenance, OCR confidence/limits, sensitivity and hostile-file tests before acceptance. Until accepted, attachment content remains unavailable and this limitation must be disclosed. |
+| G-025 | Source onboarding should not create repeated or per-folder permission friction. The owner delegated consent UX design to the architect/developer. | DECIDED direction; implementation design recommendation | One first-run Get Started consent covering initial local source scope, plus macOS prompts. Core still enforces grants and revocation. |
+| G-026 | Atlas requirements must be developed and tested through a cross-domain, interaction-mode and lifecycle scenario register. | DECIDED by owner direction (comments 7050110840 and 7050130833) | USE_CASE_REGISTER.md is the canonical scenario inventory and integration catalogue; each scenario maps to acceptance evidence and explicit later/not-applicable status. |
+| G-027 | Stage 3 is authorised in full, in plan order, as one bounded programme. | DECIDED by owner (2026-11-20; explicit answer: “Yes, all of Stage 3”; PR #8 comment 7050905427) | Work proceeds package by package on PR #8, with ChatGPT review of each exact commit. Mac-dependent work waits for target hardware. This does not waive G-O12 (packaging), G-O02/G-O05 (storage, keys and recovery), real-owner-data restrictions before target-Mac verification, destructive-migration controls, or Stage 4 onwards. |
+
+### Supersession notes
+
+G-015 is superseded by G-021 and remains only as historical rationale. G-008 still requires owner control, provenance and revocation, but Health is no longer categorically locked from local model context. Earlier approval language requiring confirmation for routine or every privacy-sensitive action is superseded by G-022. G-O18 is answered as product scope (“all supported formats”); remaining work is technical specification and acceptance, not another preference question. G-O19 is delegated: implement one Get Started flow and do not repeatedly ask the owner to choose internal permission mechanisms. Public web access is allowed under INTERNET_AND_NETWORK_POLICY.md, but this does not authorise uploading personal content or cloud inference.
+
+
+## 8. G-O01 — Final hardware and model architecture (2026-11-22)
+
+**Decision authority:** The owner explicitly delegated the final model/hardware choice to Claude Code (PR #8 comment [7071570360](https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-7071570360)), then asked ChatGPT to finalize and document it. ChatGPT's reconciliation is recorded in [PR #8 comment 7071815030](https://github.com/Prasanna666666/Prasanna/pull/8#issuecomment-7071815030). This closes the *selection* question G-O01. It does not waive any validation or release gate below.
+
+### 8.1 Hardware selection
+
+**Selected target:** Mac mini with **M6, 32 GB unified memory, 256 GB internal SSD**, plus a fast external SSD for model storage.
+
+- Do not select 24 GB. The 32 GB configuration is the planning target; it has not yet been purchased or tested.
+- Do not select 48 GB: it is outside the owner's budget. External SSD adds storage, never RAM.
+- The M5 Pro 32 GB comparison is not a purchasable configuration. Apple's current Mac mini specifications list M5 Pro memory at 24 GB, configurable to 48 GB or 64 GB; M6 is configurable to 24 GB or 32 GB. Apple lists 170 GB/s for the M6 32 GB configuration and 307 GB/s for M5 Pro. The higher-bandwidth M5 Pro is a different memory/price tier, not an equivalent 32 GB alternative.
+- Official hardware reference: [Apple Mac mini technical specifications](https://support.apple.com/en-us/128108) (2026 specification page).
+
+### 8.2 Selected model stack
+
+| Role | Selection | Capability and operating rule |
+|---|---|---|
+| Resident primary | **Google Gemma 4 26B-A4B, 4-bit** | Default model for free-text work; text and image input. One resident primary. Prefer a verified QAT quantisation only when its provenance is verified; otherwise convert/quantise from the vendor's source weights through Atlas's controlled, reproducible process. |
+| First fallback — text | **OpenAI GPT-OSS-20B, MXFP4** | Text-only fallback. Never route image/audio/video input here while silently dropping the modality. |
+| First fallback — multimodal | **Google Gemma 4 12B, 4-bit** | Capability-preserving fallback for image and audio tasks; use only after its own MLX and quality gates pass. |
+| On-demand deep tier | **Google Gemma 4 31B, Q4** | Only inside an owner-selected, explicitly typed Research mode. Research mode first uses the primary with a larger reasoning budget; swap to 31B only if the blinded research/debate evaluation demonstrates a material quality gain. Unload the primary first; never keep a second large model resident. |
+
+The fallback chain is capability-aware: text tasks use Gemma 4 26B-A4B → GPT-OSS-20B → Gemma 4 12B; tasks requiring image/audio capability use Gemma 4 26B-A4B → Gemma 4 12B. If no eligible model can satisfy the required modality and policy gates, Atlas reports local model unavailability rather than dropping input or using a remote model.
+
+**Owner model-origin constraint (reconfirmed 18 December 2026):** Exclude models developed by Chinese organizations from Atlas’s model shortlist, release and fallback, including derivative weights of those models. Check the original developer and base-model lineage before approving a package; the mirror or quantization publisher is not the model developer. Unknown lineage is not eligible until clarified. No scope, hardware, approval, or inference-policy change follows from model recency.
+
+**Also excluded from the planned dependency graph:** Ministral 3 14B as a supposed fast tier (it is a dense-model comparator only if separately benchmarked); and Nemotron 3 Nano (optional research candidate only after a separate licence and lineage review). No resident coding model and no default small-model router.
+
+### 8.3 Routing, verification and resource policy
+
+- Typed deterministic capabilities (exact search, calendar/status queries, calculator, approve/cancel and fixed-grammar commands) skip model inference but still pass through the applicable Core policy gate.
+- Free-text chat always uses retrieval first, then the resident primary. No semantic model router and no model switching inferred from task wording.
+- Research/deep inference is entered only through owner-selected Research mode. The 31B swap is a deterministic, disclosed decision within that mode, based on the pre-registered evaluation result.
+- No always-on verifier model. Deterministic arithmetic/date/unit/schema/citation checks always run. Same-model span checking is optional; a different-family check is enabled only if a blinded ablation demonstrates a material benefit.
+- Concurrency is capped at two jobs initially: one interactive and one background. Interactive work has priority and must not wait behind background inference. Do not co-reside a second large model; swap specialists in/out.
+- Context defaults to 32K. 64K/128K profiles require separate recall, latency and memory acceptance.
+- Cache only in memory, keyed by domain, grant identity/version, model and quantisation. Flush on session end, grant/policy change, revocation and model unload. No persistent user-content KV cache.
+- Each model has one explicit, fixed quantisation. Never silently lower precision or change model for Finance, Health, permissions, code changes or evidence-critical work.
+- Degradation order: stop new background inference; evict rebuildable caches; pause background work and unload specialists; reduce context and rely on scoped retrieval; use only a pre-benchmarked disclosed profile; otherwise refuse. Never rely on memory swapping or cloud fallback.
+
+### 8.4 Model supply chain and privacy
+
+Every imported model must have a manifest recording developer and accountable release organisation, model ID/revision, disclosed base/derivative/distillation lineage, licence text and usage terms, quantisation source/conversion chain, runtime compatibility and SHA-256 digest. Verify the full digest on import and remount/identity change; load only from verified read-only bytes. No unmanifested model loads. A missing external drive means “model unavailable”; deterministic typed capabilities may continue.
+
+Use safetensors or GGUF only; no pickle and no `trust_remote_code`. Pin runtime/package versions in a dedicated environment. Inference runs in a separate process under network-deny isolation; downloads happen only in an explicit owner-approved import step. Verify that the inference process opens no network socket during model load or inference. No remote inference or silent fallback, ever.
+
+**Lineage standard and accepted residual risk:** eligible releases must have a developer and accountable release organisation outside the PRC, and their model card/technical report must disclose no PRC-origin base, derivative or distillation source. Derivatives and community quantisations of a PRC-origin base are ineligible regardless of distributor. The owner accepted that undisclosed post-training and synthetic-data provenance cannot be proven absent for the selected Google and OpenAI releases; this is a named residual risk, not a claim that the training data has been exhaustively verified. Record the exact upstream revision and quantisation chain.
+
+Vendor documentation identifies Gemma 4 and GPT-OSS as Apache 2.0 releases; the exact release licence files, Gemma terms and usage policies must still be read and archived before import/use. A publisher, licence or open-weights label does not make a model “safe”; Atlas's sandbox, manifest, policy gate and evaluation remain mandatory.
+
+### 8.5 Disqualifiers and acceptance
+
+The selected stack is overturned only if one of these conditions is evidenced:
+1. A primary-source model card/technical report discloses a PRC-origin base, derivative or distillation source for a selected model.
+2. The exact licence/terms do not permit Atlas's intended local use.
+3. A selected model fails a hard acceptance gate on the target M6: any policy/permission bypass, fabricated source reference, evidence-integrity failure, critical-failure bound above the pre-registered limit, memory above the declared budget, memory pressure not green, or any swap.
+4. MLX cannot run the selected model stably on the target Mac.
+
+Before deployment, run paired, frozen, pre-registered evaluations per task class and language. Quality and time-to-useful-answer are reported together; a faster model cannot win by reducing correctness, and a more accurate model cannot pass if it is unusably slow. Hard policy/evidence gates come first. For each critical class, target at least 300 independent cases and report the one-sided 95% binomial upper confidence bound (0/300 is approximately 0.994%, not proof of zero risk). The provisional everyday decode floor is 30 tokens/second at a fixed 32K context, quantisation, runtime, output length and concurrency; also report time-to-first-token, time-to-first-useful-answer, p50/p95 completion latency, peak/steady memory, KV cache, cold load/unload, energy and thermals. Freeze numeric thresholds before the benchmark; these are gates to measure, not performance promises.
+
+The purchase-window smoke test is a separate hardware check: load the primary at 32K context, sustain a 20-minute run, and record memory pressure, swap (must be zero), time-to-first-token and decode speed. A smoke test does not replace the per-class accuracy/evidence suite. Do not put real personal data into the system until licence/lineage checks, offline enforcement and hard security gates pass.
+
+
+## 9. Status reconciliation — 2026-11-25
+
+The G-O09 row above now records the later bounded Stage 2 acceptance and its exact commit. Stage 2 acceptance is limited to the reviewed Core scope; it is not production/release sign-off and does not transfer to later commits. Stage 3 remains authorised but not accepted. Stage 4–8 implementation work was separately authorised by the owner on 2026-11-23 for the single shared PR #8 branch; that authorisation does not constitute architect review, stage acceptance or release approval. See `HANDOVER.md` for the live status register and `core/docs/STAGES_4_TO_8.md` for the developer evidence report.
+
+## 18 December 2026: find files and mail without an Atlas indexing prerequisite
+
+The owner directed Atlas to avoid the indexing path. The ordinary Mac app no longer configures bulk Documents or Apple Mail indexing at startup. Existing index code and explicit CLI inputs are retained for developer fixtures and non-default compatibility, not used as a fallback when a quick lookup fails. Original files, old caches, and permissions are not deleted by this change.
+
+- For files, query the existing [Spotlight metadata service](https://developer.apple.com/documentation/foundation/nsmetadataquery) only inside a folder the owner selected for that search. Candidate metadata is not evidence. Open one selected, unchanged local file at a time; direct selection works without Spotlight. Disclose timeouts and capped or empty results, never imply full-library coverage. Image and PDF page previews remain a separate explicit action.
+- For mail, the offline fallback reads one selected Apple Mail export's main plain-text body and never substitutes attachments or HTML. The supported product direction is optional read-only provider search (Gmail or Outlook): do not create an Atlas inbox index. Send only the owner-approved search text to the connected provider; don't append private context from other Atlas sources. Retrieve bounded, selected matches and label coverage, check the exact message before quoting, and keep model inference local. Provider OAuth, actual mail search and native first-use verification are separate deliverables and are not demonstrated by the export fallback.
+
+## 20 December 2026: owner decisions on contract, attachments and legacy PowerPoint
+
+Recorded from the owner's answers to three open questions. These are owner decisions; they change the rows named below.
+
+- **Frozen 1.1 contract may take additive fields.** New optional fields may be added to the 1.1 schemas when they are backward compatible. Used for the briefing section count of items left out (PRD-Q09) and the owner-facing outcome and next step (UC-016).
+- **Mail attachment text may reach the local model** for the formats in `docs/genesis/ATTACHMENT_FORMAT_SPEC.md`, through the gate, with citations and the refusal states listed there, when the owner selects the attachment. This is implemented by the selected-attachment answer path, which already lifts the G-O18 deferral within its own scope (`attachment_answer.py`). The global deferral in `policy-rules.json` stays: general Ask and search still do not read attachments (PRD §4.3a, PRD-4-04). Lifting it globally was tried and reverted because it made a general Ask search attachments (PRD-O04, DOC-05).
+- **Legacy `.ppt` is excluded from scope.** Supported presentation formats are `.pptx` and `.odp`, as listed in the spec (DOC-05).
+
+## 20 December 2026: definition of a recommendation (PRD §2.9, PRD-P09)
+
+Decided by the routine implementation owner within delegated authority, for traceability. The owner may change it.
+
+- A **recommendation** is a suggested next step, choice or conclusion that Atlas presents to the owner, and it must cite at least one evidence item (source, location and checked excerpt) or one execution record.
+- A recommendation with no citable evidence is shown as an unsupported suggestion, never as a recommendation.
+- A recommendation never performs an action by itself. An action it suggests goes through the approval rules in PRD §4.4.
+- Status: the definition is recorded; no recommendation feature exists yet, so PRD-P09 stays Partly built until one is built and tested.
+
+## 20 Dec 2026: PRD-Q09 cap decisions (recommended options taken, no owner question open)
+
+- News story freshness window (news_desk.py MAX_AGE): a story older than the window is left out of the briefing. Recommended and taken: keep. The window is a product definition for public news, not a cap on owner data, and the briefing states its count through `omitted` for the story cap. Record: PRD-Q09 inventory.
+- Provider mail selections (provider_mail_session.py _MAX_SELECTIONS): the oldest held selection is replaced when the limit is reached. Recommended and taken: keep. A replaced selection is not owner data, and using it later fails with an unavailable result, so the loss is visible at the point of use.
+- Model reply cap (mlx_runtime.py MAX_NEW_TOKENS): a reply that reaches the cap is refused as output_too_long, never shown cut short.
+- Searched passages beyond the read limit (reviewed_domain_ask.py _MAX_CANDIDATES): counted in the reviewed answer's `left_out`.
+
+
+## UC-001 / UC-004 / UC-021 / UC-030 closure pass (20 Dec 2026)
+- UC-001: coverage per domain was already reported by the cross-domain answer (`coverage`, `not_searched`); pinned by test_first_use_workflow.py. Recommended option taken: report only domains in the task's scope. Built.
+- UC-021: recommended option taken: cross-source dependencies are resolved in one merged graph with `source:id` references (work_projects.project_snapshots). The route still reads one work connector; a second live work service needs a real provider account (outside this repository). Partly built, one blocker.
+- UC-004 and UC-030: the remaining piece is a model-proposed plan of registered action steps, validated against the gateway's registered actions and run by run_workflow (which already gates each step and stops at approval). Not built in this pass; still Partly built.
+
+## UC-030 planner path (20 Dec 2026)
+- Decision: the plan's proposer is the signed owner client. The Core validates a proposed plan against the registered actions (`action_plan.check_plan`), shows the effects per step (`/v1/actions/plan/preview`), and runs exactly the previewed steps (`/v1/actions/plan/run`, plan id = digest of the steps) through `run_workflow`, which gates each step and stops at approval. Reason: the Core does not generate plans from the gated model (a model context is built only from owner sources); the proposer is outside the Core by design, so a changed step is refused rather than run.
+- UC-004 stays Partly built: turning a goal into those steps and asking for clarification before planning are not built.
+
+## UC-004 closed (20 Dec 2026)
+- Clarification threshold: a goal with fewer than two words of two or more letters asks one closed question (outcome_needed) and reads no source. Reason: the smallest rule that stops planning on an empty goal; existing goal tests (e.g. "Plan a project") still plan.
+- Execution of planned steps is the UC-030 path; the proposer remains the signed owner client.
+
+## UC-043 (connector account identity), 20 Dec 2026
+
+- A connector adapter may report the provider account its credentials belong to (`account()`; the REST profile reads it from the ping response). The Core stores only a SHA-256 digest of it.
+- A re-link that reports a different account is refused with `identity_changed`, and the earlier authority is revoked. The owner must unlink before linking another account. Reason: never silently bind a different account (UC-043).
+- An adapter that reports no account keeps the previous behaviour; nothing is compared.
+
+## UC-031 (conversation retention), 20 Dec 2026
+
+- The history listing carries `retention`, a closed code (`kept_until_deleted`): past questions are kept until the owner deletes them. The client explains the code in plain language. Reason: UC-031 requires retention to be explained; a closed code avoids free text in the contract.
+
+## DSK-02 (click and type in desktop apps), 21 Dec 2026
+
+- `desktop.click` and `desktop.type` are Action Gateway actions declared `local_irreversible` (PRD 4.4 category 3): each needs the owner's approval for its exact payload, once. Reason: a click or keystroke in another app has no reliable undo; the safest option that keeps every gate was taken.
+- The window is looked up again before the step runs; a closed window means the step is not run. Text is capped at 500 characters; control characters are refused.
+- The Mac driver passes app, window, button and text as `osascript` arguments to a fixed script; no value is put into the script. The read bridge (desktop_bridge.py) stays read-only.
+
+## PRD-4-13 (automation levels), 21 Dec 2026
+
+- The levels (automation_levels.py) only narrow what the Action Gateway runs; they never grant an approval. A delegated run is bounded by a step limit (default 20) and a deadline checked before every step; reaching the deadline stops the run like a cancel, and completed reversible steps are taken back. Reason: the safest reading of PRD §4.6 that keeps every gateway gate.
+
+## PRD-4-22 (MCP servers), 21 Dec 2026
+
+- An MCP server is an adapter installed under an existing connector catalogue entry, never a new catalogue entry or authority. Reason: the entry's scopes, writes and approval categories then stay Atlas's data and the PRD 4.4 list applies unchanged.
+- Wire form: MCP JSON-RPC 2.0 (`tools/list`, `tools/call`) over HTTP POST. Each server is approved by name, off by default.
+
+## Blocked-row re-verification (owner rule), 21 Dec 2026
+
+- Mac-dependent rows HLT-03, PRD-3-03, UC-033, SEC-04 and PRD-4-17 stay Blocked, not Dropped. Reason: the owner's 20 Dec direction drops the Mac app but does not remove these requirements from the finalized feature set; Dropped would remove them without an owner decision, and Blocked keeps every gate open. Named outside input: a Mac with Xcode and the macOS sandbox audit. Owner may later choose Dropped.
+- PRD-4-18 stays Blocked. Reason: its remaining part (provider-native search) depends on the PRD-4-05 provider connection, which is the named outside input. The "no Atlas inbox" statement is recorded here as a scope decision (DECISIONS 18 Dec 2026), not as the blocker.
+
+## Public web rows (UC-003, UC-022, PRD-O05), 21 Dec 2026
+
+- Stay Blocked. Reason: this container has no local DNS, so the public-address check cannot run before a connection; routing through the proxy would skip that check, which the egress gate forbids. The owner did not choose a DNS option, so the recommended option (leave Blocked, change nothing) applies. Hosts api.duckduckgo.com, en.wikipedia.org and example.com were allowed for this environment, which does not change the outcome.
+
+## Website screen set (owner direction), 21 Dec 2026
+
+- The local website shows Home, Photos, Health, Finance, Travel, Mail and Documents. The Spaces screen and the Tasks screen are removed from the website. Home stays as the portal.
+- Spaces (PRD-4-00) and the task store (UC-016) remain in the Core; only their website screens are removed. Reason: owner direction.
+- Health, Finance and Travel screens read the Core through its signed API, applying grants and redaction. The website does not read those encrypted stores directly. Reason: keeps the sensitive-data rules (owner decision, 21 Dec 2026).
+
+## Open audit findings (21 Dec 2026)
+
+Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that keeps the existing gates and Built evidence.
+
+- **Finding 2 (Mac bundle update code in `host.py`): keep.** Reason: UC-L17 (an update is signed, checked and has a tested rollback) is Built, and its evidence is `test_updater.py` through the bundle preflight. Removing the path would break a Built row. The Mac app is dropped as a product; the signed-update check stays as a requirement.
+- **Finding 4 (Mac-era Keychain wording): keep the wording.** Reason: `host.build_config` still refuses any platform except macOS, so the Core's platform is macOS and the Keychain is its real key store. The Mac app is dropped; the Core is not.
+- **Finding 13 (macOS confinement probes): keep.** Reason: the document worker and `sandbox.verify_launcher_sandbox` run on the Core's macOS platform; they are live code, not dead code. On Linux `confinement.verify()` fails closed, as the audit recorded.
+- **Finding 3 (Docker host names in `kit/src/kit/llm.py`): removed.** `ollama` and `host.docker.internal` are no longer accepted as literal names. `.internal` stays (private-use suffix); `host.docker.internal` still passes through that suffix, so the change is only the `ollama` name and the exact entry. Test: `kit/tests/test_llm_local_host.py`.
+- **Finding 6 (plain-JSON website cache): row SEC-06 added, Blocked.** Reason: the website process has no key source, and choosing one (Keychain helper or passphrase) is an owner decision. The cache stays plain until then.
+- **Finding 1 (category reports only the lowest): fixed.** `ActionSpec.category` now reports the most severe category. No shipped action has several effects, so no existing approval changes.
+- **Finding 9 (stale macOS CI wording in `sandbox.py`, `relay.py`): fixed** by rewording the two docstrings.
+- **Nit: snapshot created at the umask mode.** Fixed: the snapshot file is created 0600 with `O_EXCL` before `VACUUM INTO`.
+- **Nit: no retention for pre-migration snapshots.** Open, owner decision. Recommended: do not delete encrypted backups automatically; the owner chooses a retention rule. Until then each legacy import adds one snapshot.
+
+## Owner decisions (21 Dec 2026, answered in session)
+
+- **Website photo cache key (SEC-06): macOS Keychain helper.** The website reads its encryption key from the Keychain on the owner's Mac, as the Core does. The row stays Blocked: its remaining parts are the encryption build and verification of the Keychain helper on the owner's Mac. No passphrase prompt at start-up.
+- **Pre-migration snapshot retention: keep all, delete by hand.** Nothing is deleted automatically. Encrypted snapshots stay until the owner removes them; disk use grows with each legacy import. The audit nit on retention is closed as decided.
+
+## SEC-06 built (21 Dec 2026)
+
+- The website's cache is sealed with a key from the Core's Keychain store (`KeychainItems.secret("website-cache")`), per the owner's choice. Without a key the website fails closed: no label saves, no photo data written. Reason: nothing may be written in clear. Row SEC-06 is Built; the Keychain item is created on the owner's Mac by the existing store code.
+
+## MAC-DROP-01 removal (21 Dec 2026)
+- Removed `core/src/atlas_core/account_review.py`, its wiring in `app.py`, `access.py`, `host.py`, `serve.py` (`--hold-apple-sources`), and the architecture layer entry.
+- The frozen 1.1 route `/v1/consent/account-review` stays in the contract and answers `not_found` (test: `core/tests/test_account_review.py`).
+- Consequence: `SourceAccess.account_held` is now always False. Before, it was False unless the owner set a hold on a Mac, so the default behaviour is unchanged. The account-bound sources (mail, calendar, contacts, notes, photos) are still governed by grants and the policy rules.
+- Owner-visible trade-off: no hold can be set on this build. If the owner wants a hold on account-bound sources without the Mac, that is a new decision, not this one.
+
+## MAC-DROP-02 removal (21 Dec 2026)
+- Removed `core/src/atlas_core/macos_sources.py` (EventKit, Contacts, Notes and Photos adapters, Objective-C bridge) and the `EventKitLocalCalendar` class and its test in `native_calendar_block.py`.
+- The Mac-only Photos tests in `core/tests/test_photo_timeline.py` (exact native identifier, native filter, native cap) were removed; the timeline tests on synthetic records remain.
+- `core/tests/test_calendar_injection.py` (UC-049) now feeds the hostile invite through `records.InMemoryRecords` (synthetic) instead of the adapter; its assertions are unchanged.
+- `host.py` registers no platform sources and no OS permission requester (`os_requester=None`). Calendar, Contacts, Notes and Photos are not offered on this build. `NativeCalendarBlocks` remains as a platform-neutral port, now with no host providing one.
+
+## SEC-06 status (21 Dec 2026)
+- SEC-06 moves from Built to Blocked. Its code and synthetic-key tests are Built here, but the one missing part, creating the Keychain item `atlas-website-cache` with the real `security` tool on the owner's Mac, needs the Mac. Per the blocker rule it is Blocked with that named input.
+- Historical aggregate superseded; current approvals are in [CLOSURE_REGISTER.md](CLOSURE_REGISTER.md).
+
+## Website typefaces are vendored, nothing loads from outside (21 Dec 2026)
+- Owner chose option 1 (professional typefaces) and then said "Don't send data". Decision: Inter (variable, latin) and Fraunces (variable, latin) are committed under `core/tools/static/fonts/` with their SIL Open Font License texts (`LICENSE-Inter.txt`, `LICENSE-Fraunces.txt`). The font files were taken from the `@fontsource-variable` npm packages on the build machine, not fetched at runtime.
+- The site serves only the two named font files, from `/static/fonts/`, after the 127.0.0.1 host check. No other static path is served.
+- `@font-face` in `core/tools/atlas_style.py` points at those local URLs. The page Content-Security-Policy is unchanged (`default-src 'self'`), so the browser cannot load a font or stylesheet from another host.
+- Tests: `core/tests/test_atlas_web_fonts.py` (the font files, the routes, path traversal refusal, no outside URL in the stylesheet or pages).
+- Recorded under SCR-01. The row stays Built.
+
+## Website UI and launcher changes (21 Dec 2026)
+- Home page redesigned in several passes (dark hero with search, section grid in each section's colour, recent files table, static hero graphic). Recorded under SCR-02; tests listed there.
+- Empty-state cards fill the page below their heading on every screen (atlas_style.py). Recorded under SCR-01.
+- The owner starts the website with `scripts/start_atlas.command`: a double-click that pulls the latest code, then starts core/tools/atlas_web.py with the saved folder. Recorded as SCR-07 with core/tests/test_start_launcher.py.
+
+## Scale-lookup timing: wall-clock warm-vs-cold comparison removed (21 Dec 2026)
+- Audit finding A-25: `core/tests/test_scale_lookups.py` asserted `warm_s <= cold_s` on wall-clock timings, which can fail under machine load with no code defect.
+- Owner rule: take the recommended option. Decision: remove that one comparison. The index-count assertion (the attachment index is built once on demand) and the absolute ceilings (`CEILING_S`) stay.
+- Tests: `core/tests/test_scale_lookups.py` 3 passed.
+
+## Open audit items closed by owner decision, 21 Dec 2026 (recommended option taken)
+- **A-27 (Mac-facing connectors):** Apple Mail (MAIL-07, PRD-4-05) and desktop (DSK-01, DSK-02) rows stay Built with their tests. They are flagged as Mac-facing; no row is dropped without an owner order.
+- **A-28 (HANDOVER.md):** a banner is added at the top pointing to `docs/REQUIREMENTS.md` and PR #8. The dated log is kept as a record, not restructured.
+- **A-29 (INGESTION_PIPELINE.md, INTELLIGENCE_AND_PERFORMANCE.md):** banners added; the Mac-era text stays as a dated record.
+- **A-31 (`access.py`):** the duplicate `GET_STARTED_EXPLANATION` definition is removed. No behaviour change. `test_access`, `test_consent_api`, `test_actions` pass (107 across the matched files).
+- **Finding 1 (`ActionSpec.category`):** already reports the most severe category (`max`), with `core/tests/test_actions.py` covering it. Audit text updated.
+- **Finding 2 (Mac bundle functions in `host.py`):** kept. The generic updater path (`host.py` lines 214, 247–259) still calls them and tests cover them. They fail closed. Revisit if the bundle path is removed.
+- **Finding 3 (Docker host names in `kit/src/kit/llm.py`):** kept. Removing them changes runtime behaviour, and the owner has not asked for that.
+- **Finding 4 (Keychain "on the Mac" wording):** the nine comments and docstrings now say "OS keychain" or "production platform". No behaviour change.
+- **Finding 9 (`sandbox.py` stale wording):** reworded. Hosted macOS CI is not a gate.
+- **Finding 13 (macOS confinement probes):** kept as a documented fail-closed stub. Nothing is reported as confined on a platform where the probes do not run.
+- **Item 14 (PRD 4.4 "outside the Mac" text):** reworded to "outside this device" in `actions.py` and `record_actions.py`. The test-classifier strings in `test_architecture.py` are unchanged.
+
+## Audit findings 6 and 17 closed, 21 Dec 2026
+- **Finding 6 (website cache plain JSON):** the cache is sealed with AES-256-GCM by `core/tools/atlas_cache_box.py` (SEC-06). The key is created in the Keychain on first start by `KeychainItems.secret`, so there is no separate manual step. SEC-06 changed from Blocked to Built. Tests: 47 passed, 2 skipped (`test_atlas_cache_box`, `test_atlas_index`, `test_atlas_photos`, `test_atlas_web_security`).
+- **Finding 17 (contradicted status claim not named):** the named limitation `status_unproven` is in `core/src/atlas_core/answer.py` (lines 714–728) and in the 1.1 contract. Tests: 348 passed (`test_document_reveal`, `test_evidence_answer`, `test_api_v11`, `test_contracts_frozen`, `test_contracts_v11`).
+
+## Open items: recommended paths taken (21 Dec 2026)
+- **Finding 6 / SEC-06 (website cache):** closed. The cache is sealed by `core/tools/atlas_cache_box.py` and the requirement row is Built. The audit file and handover previously said Blocked; both corrected. Tests: `test_atlas_cache_box.py`, `test_atlas_photos.py`, `test_atlas_index.py`: 37 passed, 2 skipped.
+- **A-27 (Mac-facing connectors):** kept Built and flagged. Recommended path taken; the owner may reverse it.
+- **Pre-migration snapshot retention:** keep all; no automatic deletion. Recommended path taken; the owner removes snapshots by hand.
+- **HANDOVER.md (A-28):** the dated log stays as the archive. `docs/genesis/GPT_HANDOVER_2026-12-21.md` is the current entry point. No restructure in this pass.
+- **A-29 (INGESTION_PIPELINE.md, INTELLIGENCE_AND_PERFORMANCE.md):** banners stay. The status review is recorded as an owner task.
+- **Test-only nits:** cleaned in `test_api.py`, `test_search_index.py` and `test_evidence_answer.py`. Behaviour unchanged. `test_api.py`, `test_evidence_answer.py`, `test_search_index.py`: 133 passed, exit 0.
+
+## Review of d43a072: owner decision required on launch scope (21 Dec 2026)
+- **Finding 3 (launch path does not connect the Core or Mail):** the launcher and README start document search, photos and the portal. Health, Finance and Travel need the signed Core link (`core/tools/atlas_core_link.py`); Mail needs a connected source. Neither is set up by the launch.
+- **Recommended path, taken:** state the narrower scope accurately in the README and keep the launch unchanged. Record the decision needed here.
+- **Owner decision needed:** should the launcher also enroll and link the Core (and set up Mail), so that a cited answer, a denied-source result and a restart can be shown end to end from the documented launch? If yes, that is a new deliverable with its own browser walkthrough. Until the owner decides, requirements PRD-4-01, PRD-4-02 and PRD-4-04 are not claimed as end-to-end from the launch.
+
+## Recommended paths applied (21 Dec 2026)
+- **Launcher wording (`scripts/start_atlas.command`):** kept as the local website's Finder launcher. "this Mac" changed to "this computer". The Finder mention stays because it names the owner's way of starting the site.
+- **Approval category (`core/src/atlas_core/actions.py`, PRD 4.4):** behaviour unchanged. An action reports the highest-numbered category among its effects. The numbers are list positions in PRD 4.4, not a severity order. The docstring now says so. No owner ordering was given.
+- **"Outside the Mac" (PRD 4.4 and related text):** changed to "outside this device" in current documents (`docs/REQUIREMENTS.md`, `docs/genesis/PRD.md`, `INTERNET_AND_NETWORK_POLICY.md`, `USE_CASE_REGISTER.md`, `STAGE-3-EXECUTION-PLAN.md`, `core/docs/CONNECTOR_PROFILE.md`, `core/docs/REMOTE_ACCESS_THREAT_MODEL.md`). Historical records are not changed.
+- **ADR G-O12 (Mac distribution):** marked superseded. Kept as a record of the dropped packaging path.
+- **Roadmap (`TARGET_ARCHITECTURE.md` section 11):** stage 3 is now the first usable local Atlas website; stage 7 is a local release with no signed or notarised app. Stages 0-2, 4-6 and 8 are unchanged.
+- **News catalogue (`core/src/atlas_core/news_catalogue.json`):** marked `sources_checked: false`. The publisher URLs are outside this environment's network allowlist, so they were not checked. The flag is not yet shown in the UI; the stories must not be presented as current until each source is checked and the flag set with a date.
+- **Not changed, recommended path kept:** INTERNET_AND_NETWORK_POLICY section 10.3 (the model-worker sandbox requirement, Not built, stays as written); ACT-074 (category contract, latent, unchanged); Finding 17 (strict xfail stays because the frozen 1.0 contract blocks the change); `language.measured` stays empty as the current state.
+
+## Owner requests and decisions, 21 Dec 2026 (recorded after the fact)
+- **Simple run (SCR-07):** the double-click launcher now sets itself up on first run (a private `.venv`), then starts the website. Owner request: "a simple way to run the app", with no commands. Tested in a fresh home folder: setup finished, the sign-in link redirected, and home, photos and mail returned 200. Not tested: a double-click in Finder on a Mac. `ATLAS_NO_SETUP=1` skips setup; the tests use it.
+- **Gmail connection form (MAIL-09):** owner request "connect Gmail with my client ID", then "build the form and routing". The owner types the Google client ID into the website form at `/mail/connect`. It is used only to start that sign-in, not saved, and never shown again. The assistant does not receive it. Status is Partly built: the form and routing are tested (5 passed); a real Google sign-in and mail search on the website are not yet verified.
+- **Requirements lag (owner comment, 21 Dec 2026):** the Gmail and launcher changes were first made without their requirement rows. This entry and the MAIL-09 and SCR-07 rows record them now. Rule going forward: every owner request that changes behaviour gets its row or row note in the same change.
+
+## Amendment to the 21 Dec 2026 Core rule: the website drops the Core
+- Owner decision (21 Dec 2026): the Health, Finance and Travel screens read their stores directly on this computer. The Core's signed-API route is no longer used by the website. The owner accepted the consequence: the website shows full records with no grant check or redaction, and only as long as everything stays local. Nothing is sent over any network.
+- Rows updated: SCR-01, SCR-03, SCR-04, SCR-05 and SCR-06 are Partly built; the direct reads are not built yet. SCR-06 is superseded as stated in its row.
+- This supersedes the line 'The website does not read those encrypted stores directly' above.
+
+## Health, Finance and Travel stores: no app-level encryption (21 Dec 2026)
+- Owner decision: the local Health, Finance and Travel records do not need app-level encryption. The Mac's disk encryption is the protection, and everything stays on this computer.
+- Effect: PRD-O02 is amended and marked Built (21 Dec 2026). The website reads plain local files; the one-time export of the existing encrypted stores runs on the owner's Mac, because the keys are in the Mac's Keychain. That run is the owner's step, not a gap in the feature.
+
+## Reversal of the website design cleanup (21 Dec 2026)
+- Owner request: use the Core for everything. The cleanup commit 7de381ac is reverted (9253465d).
+- Effect: Health, Finance and Travel go through the Core link when the website is started with --core-socket and --core-key; the exported-file path remains the fallback. Photos, Documents, Search and Mail are not yet routed through the Core.
+- Requirement: the Core must be running on the owner's Mac for the Core-backed pages to show data.
+
+## Photos through the Core (21 Dec 2026): decision and state
+- Decision (owner: "go ahead with the full photo build", then "Never wait for me"): the recommended option A. The photos folder is a folder source like documents and mail, judged by the existing folder permission probe (`core/src/atlas_core/macos.py` FolderPermissions), so no security rule is changed.
+- State: NOT built. The Core's photo timeline needs an owner grant for `photos`, which only the Core's consent route creates (`core/src/atlas_core/api.py` CONSENT, needs a consent service and a nonce). The website has no consent step yet, so the Core answers "denied" for documents and photos until the owner grants them.
+- Fix made in this step: a denied Core search now falls back to the folder search (`core/tools/atlas_library_web.py`, test_library_web 7 passed). Before this, a denied answer was shown as an error.
+- Next build items, in order: (1) the consent step for documents and photos, through the Core's consent route, with a website page; (2) a photos folder reader producing `photos` records and `--photos-source` in the launcher; (3) timeline route and website photo search and thumbnails through the Core.
+
+## Consent step for documents (21 Dec 2026)
+- Built: a consent page (/consent) on the website. Documents is turned on through the Core's consent route (POST /v1/consent) with a fresh single-use nonce per request. The website reads the Core's consent state to show what is on.
+- Photos consent is NOT offered yet. The Core refuses a source that needs an adapter (`designation.designable`, photos is `requires_adapter`), and the photos reader is not built. Photos consent follows the photos reader.
+
+## Photos folder reader (21 Dec 2026): built; wiring waits on one decision
+- Built: `core/src/atlas_core/photo_folder.py` reads photo and video metadata from the folder (kind and time from the file's modification time, UTC). Links are not followed and the read is bounded.
+- Not built: wiring it as a Core source. The Core's index for a source is a mailbox-shaped index that needs its own key, and the key names are fixed in the Keychain and restore bundle. Owner decision needed: (a) a new Keychain key for photos, or (b) a key derived from the documents index key with its own label. Recommended: (b), since it needs no Keychain or restore change. Until decided, photos consent stays refused.
+
+## Photos stay local for now (21 Dec 2026, owner decision)
+- Photos are not a Core source. The website keeps searching the photos folder directly, as before.
+- Not built, by this decision: the photos index, the photos key, the photos consent option. The folder reader (`core/src/atlas_core/photo_folder.py`) stays in the repo, unused by the Core.
+- Reopen when the owner asks: the index is the blocker; see the earlier entry in this file.
+
+## Every detail for photos and documents (22 Dec 2026)
+- Owner: "Every detail", for photos and for documents, with all image types and HEIC included.
+- Decision (recommended path): each photo row holds its file facts and every EXIF tag it can read (Pillow; pillow-heif for HEIC and HEIF). Each document row holds its file facts, its counts (words, characters, paragraphs, pages), a content hash, and the document's own properties: PDF info fields, and the core and app properties of Word, Excel, PowerPoint and OpenDocument packages. Details are read best-effort in `core/src/atlas_core/document_details.py`; a failure leaves a detail out and never changes whether a file is indexed.
+- Why separate from the text readers: the document extractors are reviewed code; the details reader is read-only and cannot change a file's status.
+- Not built: video metadata, camera raw decoding beyond what Pillow reaches, and content search (what is in a photo or its text, PHO-04, Blocked). Details are stored but no search route uses them yet.
+- Sensitive values (GPS, author names) are stored in the encrypted index only, as the owner chose for all local stores.
+
+## Permission withdrawn during a chat question (22 Dec 2026, PR #8 review)
+
+- **Decision:** a permission withdrawn while a question is being answered refuses the whole answer. Only a source whose read fails is reported as not searched and the other sources are still used.
+- **Why:** the gate refuses any read while a grant is missing (`gate.py`), and the service rechecks grants after collection. Keeping those checks unchanged is the safest option that keeps every gate. Narrowing the gate to a per-source check would be a weakening of a security check and is not taken.
+- **Recorded in:** `docs/REQUIREMENTS.md` CHAT-01; `core/tests/test_ask_workforce.py` (withdrawal before the run refuses the answer).
+
+
+## Apple Notes and Reminders as exported files, not native connectors (23 Dec 2026)
+- Request: build Apple Notes and Apple Reminders connectors.
+- Conflict: MAC-DROP-02 (owner direction, 20 Dec 2026) dropped the macOS Notes and Calendar sources, and CLAUDE.md forbids Mac app and Mac-native access.
+- Decision (recommended option, kept within the Mac drop): read what the owner exports. Reminders exported as a calendar file (.ics) is read as documents and as mail attachments, one block per task or event. Notes exported as PDF or plain text is already read as documents. No Mac API, EventKit or Notes database is used.
+- Not built: a live Notes or Reminders connector. It would reintroduce the dropped Mac access; the owner can reverse this in writing.
+- Skill registry in the answer path: not wired. The model's output contract for skill calls is not defined, and no model is installed here to test a call loop.
+
+## Apple Reminders and Notes: read-only connectors, reversing the file-only decision (23 Dec 2026)
+- The owner asked directly for live Apple Notes and Reminders connectors. This reverses the 23 Dec decision above, which had kept them as exported files.
+- Scope kept narrow: read-only. Reminders through EventKit (macOS, the owner's Reminders permission). Notes through Notes' AppleScript dictionary (macOS, the owner's Automation permission). Nothing is written back to Apple.
+- Written as files into the documents folder (Apple/), then read by the documents index under the documents grant. No new record store and no new grant.
+- MAC-DROP-02 still stands for the Mac app and the Photos library; this is the only Mac-side read added.
+- Not run here: the live calls need a Mac and the owner's permission prompts. The tests use fake backends.
+
+## Apple Reminders and Notes: create and edit as gateway actions, no prompt (23 Dec 2026)
+- The owner asked for live access like the Mail connector: read, write, create. Created and edited reminders and notes are the owner's own data; PRD 4.4 says creating or editing notes and the owner's own reminders never prompt, so none is approval-bound.
+- Built as reversible gateway actions with undo: apple_reminders.create, apple_reminders.complete, apple_notes.create, apple_notes.append (core/src/atlas_core/apple_actions.py; renamed 22 Dec 2026, see below).
+- Deletion is not offered: there is no reliable undo in this path, so it falls under PRD 4.4 category 3. Owner decision needed before it is added.
+- Not done here: the running app does not yet register these handlers (same as mail send and desktop actions), and the live read is still the documents-folder sync rather than a live search through the Core. The sync still runs outside the Core's grant gate; routing it through the Core is the next step.
+
+## Apple actions are named apple_reminders.* and apple_notes.*, and the Core registers them (22 Dec 2026)
+- Found: the Apple action `notes.create` clashed with the Core's own `notes.create` (Atlas note records, record_actions.py), so the gateway refused to register the Apple actions in a running Core ("reserved or duplicate action").
+- Decision (recommended path, safest: no existing action changes meaning): the four Apple actions are renamed `apple_reminders.create`, `apple_reminders.complete`, `apple_notes.create`, `apple_notes.append`, matching the `apple_notes` connector id. Atlas's own `notes.*` actions are unchanged.
+- The Core registers them only when `CoreConfig.apple_driver` is set; the macOS host passes the Mac driver. With no driver, no Apple action is listed, so nothing that is not wired is offered (UC-032).
+
+## One Pillow advisory is ignored in the CI dependency audit (22 Dec 2026)
+- Found: the security job's `pip-audit` failed on Pillow 13.0.0, GHSA-rr9w-vmjp-9cg9 (CVE-2026-137940): ImageMath's integer divide and modulo overflow on `INT32_MIN / -1`. PyPI lists every release as affected and no fixed version.
+- Decision (recommended path, the narrowest that keeps the audit on): `pip-audit --ignore-vuln GHSA-rr9w-vmjp-9cg9`, that advisory only. Pillow stays audited for every other advisory. Making Pillow optional was rejected: it would stop auditing Pillow at all while the owner's install still uses it for photo details.
+- Why it is safe here: Atlas never uses ImageMath. `core/tests/test_dependency_advisories.py` fails if any Atlas module mentions ImageMath or its eval functions, and if the workflow ignores any other advisory.
+- End condition: remove the ignore as soon as a fixed Pillow is published, and raise the Pillow floor to it.
+
+## Apple reminders and notes: recommended choices taken (22 Dec 2026)
+- Owner said "go with the recommended". Reads stay on the documents-folder sync routed through the Core's grant (`App.apple_sync()`). Apple is not made its own indexed source type yet: that needs a consent schema and grants, recorded as an open item.
+- Deleting Apple data is not offered (PRD §4.4 category 3 needs an owner decision). Writes stay create, complete, append, each with undo and no prompt.
+- The Pillow advisory ignore (GHSA-rr9w-vmjp-9cg9) is kept as recorded above; the owner has not separately approved it.
+
+## PR #8 finding 2 and the installed wheel, closed (22 Dec 2026)
+- Finding 2 (permission loss): the recommended, fail-closed behaviour is kept. A grant withdrawn during a search makes the whole result empty, marked partial. No revoked-source result and no permitted-source result is returned. The partial-answer alternative (returning the permitted source alone) is not built: it changes what the owner sees and needs an owner decision. Test: `core/tests/test_api.py::test_a_source_withdrawn_mid_search_returns_no_results_from_either_source_and_says_partial`.
+- Installed wheel (SKL-01): the skill bundle is inside the package. Built `core` as a wheel, installed it alone in a fresh venv with its runtime dependencies, and `atlas_core.mlx_runtime._answering_rules()` returned 949 characters from the installed package.
+- Apple as its own indexed source type: not built. It needs a consent schema and grants; it stays an open item.
+
+## Apple as its own indexed source type: decided, not built (22 Dec 2026)
+- Recommended option taken: Apple reminders and notes stay under the documents grant (APL-01, `apple_sync()`). A separate source type would add a consent schema and new grants, widening what the owner has approved; that is not taken without a new owner decision.
+- Open for the owner: if a separate Apple grant is wanted later, it is a new requirement row, not a change to APL-01.
+
+## Remaining Partly built rows: recommended choices and blockers (22 Dec 2026)
+- DOC-06 (full Apple Health export): recommended option kept. `MAX_BYTES` stays at 2 MB; a larger export is reported as oversized, never cut (`core/src/atlas_core/document_formats.py:21`). Raising the bound changes a decompression and parser-bomb limit, so it needs the owner's decision. Blocker: that owner decision. Status stays Partly built.
+- CHAT-01 (real written answers): blocker is the owner's installed model. The planner is proven only with the scripted model (`core/tests/test_planner.py`, chat set v5). Status stays Partly built.
+- SKL-01 (rules with a real model): blocker is the owner's installed model. The rules are proven with the scripted model and the evaluation set v5. Status stays Partly built.
+- DOC-06 closed as Built (22 Dec 2026): the owner chose the recommended option, so the 2 MB bound stays and an oversized full Apple Health export is reported, never cut, as the specified behaviour. Evidence: 140 passed across the three document test files.
+- CHAT-01 and SKL-01 moved from Partly built to Blocked (22 Dec 2026). Each one's single missing part is a real-model run, which only the owner's installed model can supply; the owner rule in CLAUDE.md makes that Blocked. The built parts stay tested with the scripted model.
+
+## Final pending items: recommended options taken (22 Dec 2026)
+- PR #8 reply: the reply already posted (comment 7941791639) gives the status, fix SHAs and blockers for the interim findings. No second reply is posted unless the owner asks, because posting to GitHub is outward-facing.
+- PR #8 finding 2 (partial answers): recommended, fail-closed option kept. A grant withdrawn mid-search returns no results, marked partial. Test: `core/tests/test_api.py::test_a_source_withdrawn_mid_search_returns_no_results_from_either_source_and_says_partial`.
+- CI pip-audit waiver for `GHSA-rr9w-vmjp-9cg9` (CVE-2026-137940): kept. It is the one narrow ignore, guarded by `core/tests/test_dependency_advisories.py`; it is removed when a fixed Pillow ships.
+- CHAT-01 and SKL-01: Blocked on the owner's installed model (real-model run). No change until that run.
+- Other Blocked rows (35 in total): each needs a Mac or live service, as named in `docs/REQUIREMENTS.md`. No change.
+
+## Source-picking step built (22 Dec 2026)
+- The chat plan chooses which permitted sources to search. An accepted plan searches only the sources it lists; the other permitted sources are skipped and named in the answer as `not_planned`. A plan that fails any check still searches every permitted source with the owner's question.
+- The plan can narrow the sources, never widen them. Permission checks are unchanged.
+- Evidence: `core/tests/test_chat_plan.py`, `core/tests/test_planner.py` (7 passed, incl. the new skip test), with `test_workforce_partial`, `test_ask_workforce`, `test_skill_loop`, `test_capped_service`, `test_api`, `test_requirements`, `test_architecture`: 97 passed. `mypy src`: no issues in 182 files; `ruff check` passes.
+- Open: the real model's plan quality is untested (CHAT-01 is Blocked on the installed model).
+
+## Source picking reversed: search every permitted source (22 Dec 2026)
+- Owner chose the complete option. The plan no longer narrows the sources: every permitted source is searched, and the plan only supplies a query for each. A source the plan leaves out is searched with the owner's question. The earlier source-picking decision above is superseded.
+- Reason: a narrowed search can miss a source and give an answer that looks complete. The AI's job is the queries, the reading and the answer; the Core's permission checks are unchanged.
+- Evidence: `core/tests/test_chat_plan.py`, `core/tests/test_planner.py`, `test_workforce_partial`, `test_ask_workforce`, `test_skill_loop`, `test_capped_service`, `test_api`: 78 passed. `ruff check` passes.
+
+## Owner approval: approve all, fix partial (22 Dec 2026)
+- Owner said "approve all". Approved as recorded: the Pillow CI waiver (`GHSA-rr9w-vmjp-9cg9`), and fail-closed handling of a source revoked mid-question (no partial answer).
+- "Fix partial": there are no Partly built rows (0). CHAT-01 and SKL-01 are Blocked on the owner's installed model, so nothing buildable remains for them.
+- Permission re-checks after the reads stay in code. They guard against grants changing during a question, which a model cannot see.
+
+## Harness cleanup: one duplicate rule demoted to guidance (22 Dec 2026)
+- Of the seven enforced answering rules, all six remaining are mechanical Core checks (citations, figures, withdrawn sources, unsearched sources, not-found drafts). None polices wording.
+- `no-totals-from-the-model` duplicated `no-invented-figures`: both are the same Core figure check. It is now guidance for the model (rule 4 stays as an instruction). The Core check still names any total that no cited passage holds.
+- Evidence: `core/tests/test_skills.py`, `test_answering_rules.py`, `test_skill_registry.py`, `test_chat_evals.py`, `test_skill_loop.py`: 55 passed. Manifest rewritten.
+
+## Consistency check built (22 Dec 2026)
+- `core/tests/test_consistency.py` runs every chat case of evaluation set v5 three times from the same input, and fails if the state, the searches, the answer or the citations differ between runs. Fingerprints were printed to confirm they hold real output (searches, states, answers).
+- With the scripted model this proves the pipeline is deterministic. It does not measure the owner's model. The same test measures consistency once the installed model is wired in (CHAT-01, SKL-01 stay Blocked).
+- It does not judge whether an answer is correct. Correctness needs known answers, which the evaluation set does not yet have.
+- Evidence: 6 passed.
+
+## Finish-all pass (22 Dec 2026)
+- Grounded-answer cases added: `core/tests/test_grounded_answers.py` (5 synthetic cases: a figure from one document is answered, cited, and proven). A deliberately wrong expected figure fails, so the test is not trivially passing. Scripted model only; this tests the Core's citation and figure checks, not the owner's model. Evidence: 5 passed.
+- Audit: all 571 in-scope Python files are named in `docs/AUDIT_2026-12-20.md` and the hash gate passes. I did not re-read every file in this pass, so no new "read in full" claim is made.
+- Gemma 4 26B-A4B licence: the public model card (huggingface.co/google/gemma-4-26B-A4B) lists Apache 2.0. The licence file itself was not separately archived, and the manifest entry needs the weight-file hashes, which need a multi-gigabyte download. That stays an owner input for the manifest entry.
+
+## Separate search section removed from the home page (22 Dec 2026)
+- Owner said no separate search box is needed. The home page's chat box is the one way in; the Search card in the Sections grid is removed. The search page itself stays reachable by its address. Evidence: 23 website tests passed (`test_home_web`, `test_consent_web`, `test_atlas_web_fonts`).
+
+## Document search page removed; the home page is the chat only (22 Dec 2026)
+- Owner: remove the search page entirely; the home page has only the chat. The landing address (`/`) now redirects to `/home`. The document search code (`render`, `render_results`, `Site.search`, the page limit) is deleted from `core/tools/atlas_web.py`. The search index helper stays, because the scale tests use it.
+- The side navigation (Photos, Mail, Health, Finance, Travel) is kept on every page; it is how those screens are reached. Only the search content is removed.
+- Tests updated: the home test checks the chat only; the failure tests inject the failure on the home page; the two search-page tests are removed.
+- Evidence: 49 passed, 1 skipped across the home, consent, fonts, web, failures and library web tests. Lint and format pass. Doc gate hashes recorded below.
+
+## Model guardrails tested at the harness boundary (22 Dec 2026)
+- Owner: strict guardrails on the model, using the harness approach. The model can call only the three read-only skills (search-sources, read-passage, compute-total). Any other name, or any extra argument, is refused and nothing runs. A chat plan that names a source the owner does not permit, or carries an extra field, is rejected whole.
+- New test file: `core/tests/test_model_guardrails.py` (15 tests, synthetic data, no installed model needed). Run with `skills`, `chat_plan` and `egress` tests: 117 passed.
+- Not claimed: these prove the boundary in code, not model quality. The real-model run remains blocked (no installed signed model).
+
+## Internet use kept as it is (22 Dec 2026)
+- Owner: keep the current design. The public web switch stays manual and off by default. Signed-in accounts (Gmail, Outlook and other connected services) reach the Internet only to their own provider. The chat does not use public web search yet.
+- No code change for this decision.
+
+## Live Stats Guru dropped (22 Dec 2026)
+- Owner: drop the live Stats Guru feature. ESPNcricinfo refuses automated access (Akamai "Access Denied"), and browser automation to get around it is not done. No live cricket query is built.
+- Existing offline cricket statistics stay as they are (SPT-01, UC-050 remain Blocked for live sources).
+- The Atlas network environment created for this (ESPNcricinfo hosts) is no longer needed; the owner can remove it in settings.
+
+## Leak tests: exact private words refused; paraphrase gap recorded (22 Dec 2026)
+- `core/tests/test_egress.py` now checks exact private words from a passage are refused, and an unrelated control query is still sent. A reworded private fact ("cancer check") is NOT refused: the gate matches exact words only. That is recorded as a strict expected failure, not hidden. Fixing it needs a meaning-level check, which is not built.
+- Evidence: test_egress.py 85 passed, 1 xfailed.
+
+## Open decisions taken on the recommended path (22 Dec 2026)
+1. **Public search service:** keep the placeholder (DuckDuckGo) until WEB-03 is tested on the real Internet. Any other service needs an owner choice.
+2. **Rule-based Internet (no manual switch):** recommended and accepted in principle by the owner ("Ok"). Not built in this round: it changes chat routing and the Internet settings, so it is recorded as the next build, gated by the personal-term check and the exact-word tests in test_egress.py. Known gap: paraphrases are not caught.
+3. **Drafts:** keep drafts inside Atlas (MAIL-05 unchanged). Saving to Gmail needs a new Gmail draft write, not built.
+4. **Social media feed:** defer. Needs an X API key from the owner (outside input). Requirement row to be added when the key is given.
+5. **News feed:** recommended sources are official AI lab announcement pages first, then arXiv AI papers, then MIT Technology Review and Ars Technica. Real-time read needs public web (WEB-03). Stays Blocked under NEW-01 and UC-053.
+- Other open items unchanged: Gmail send needs the owner's Google client ID (PRD-4-19, MAIL-09); chat needs a signed model (CHAT-01); live Stats Guru dropped (d9b51c02).
+
+## Duplicate-logic pass in core/src (22 Dec 2026)
+- No function bodies are identical across modules (AST check).
+- Repeated helper names (`_instant`, `_row`, `_text`, `_header`, `_check`) are different validators with different rules and error types (for example `home_energy`, `calendar_plan`, `exact` and `connected_portfolio` each parse timestamps differently). Merging them would change how bad input is refused, so they are left as they are. Any merge needs its own tests per module.
+
+## API port review in api.py (22 Dec 2026)
+- All 47 optional ports in `_ApiPorts` are provided or referenced outside api.py. Vulture's "unused variable" hits in api.py are these port keys, which are looked up by name, so they are false positives.
+- `account_review` has no production provider. It is a frozen stub (MAC-DROP-01): the route answers 404 by design, and `core/tests/test_account_review.py` checks that. It stays so the API contract does not change. Removing it needs an API version decision.
+
+## app.py cleanup (22 Dec 2026)
+- Removed the unused `RESCAN_SECONDS` constant and its unused import. Kept `Core.apple_sync`: only its test calls it, but it is the Reminders/Notes copy path with its own requirement row (APL-01), so it is not removed without an owner decision on the route.
+
+## public_web capability, step 1 of 5 (22 Dec 2026)
+- Owner: yes to the rule-based capability with a consent-only public_web grant.
+- Step 1 (done): `public_web` added to `policy-rules.json` as a source type. It is default-denied: a fresh install cannot use it and it is not designable yet (tests: test_model_guardrails.py, test_designation.py; 125 passed, and 169 policy/designation tests passed).
+- Next (not done): step 2, make public_web designable with a consent-only grant (no OS permission check), which changes `designable()` and the designation store's checks. Then planning, retrieval through the egress gate, citations, and the Internet setting replaced by the grant.
+
+## public_web capability, step 2 of 5 (22 Dec 2026)
+- Done: public_web is consent-only (`consent_only` in policy-rules.json; `Rules.is_consent_only`; SourceAccess skips the operating-system permission check for it). It is offered for designation only when a search service is configured (`app.py` `_refresh_adapter_types`). Tests: test_model_guardrails.py (offered only when configured; granted by consent alone; denied after revocation). 177 related tests passed.
+- Not done: step 3 (chat plan may name public_web, using the grant), step 4 (retrieval through the egress gate with citations), step 5 (replace the home-page Internet switch with the grant).
+
+## public_web fix and plan gate (22 Dec 2026)
+- Fix (step 1 of the repair): a consent-only grant for public_web is recorded but `SourceAccess.permitted("public_web")` is False until its reader exists, so no chat can read or claim to search public web. This removes the false "searched" claim from step 2.
+- Planning (step 2 of the repair): the chat plan may name public_web only once its reader exists, so it is not added to the plan now. Deferred with the reader.
+- Evidence: 203 related tests passed (test_model_guardrails, test_designation, test_policy, test_architecture, test_connectors, test_web_task).
+- Still not built: the public web reader, citations, and replacing the home-page switch.
+
+## Chat web search gate: recommended option taken (22 Dec 2026)
+- Chat-linked public search stays blocked (`leak_check`, `service.py` `_public_search`) until the private-word check catches reworded private facts. Reason: a chat question carries private context, and the check is known to miss paraphrases (test_egress.py, strict expected failure). Public web steps 3 to 5 stay not built.
+- Still open, outside this decision: Gmail send (needs the Google client ID), social feed (needs an X API key), real-Internet test, signed model, Mac checks.
+
+## Paraphrase layer for the public-query gate (22 Dec 2026)
+- Added `PRIVATE_TOPICS` in `egress.py`: fixed word lists for health and money. A public query that uses a word of a topic the private context touches is refused (`private_content_in_request`). Tests: test_egress.py (three paraphrase cases now refused; unrelated queries still sent). 126 related tests passed.
+- Known gap: a fixed list only covers the words written in it. A synonym not on the list still passes. A meaning-level check needs a local model judge or embeddings, which depend on the model setup (blocked). The list is a floor, not the final check.
+- The earlier strict known-gap marker was removed because the case now passes.
+
+## Paraphrase layer reverted (22 Dec 2026)
+- Owner: no hardcoded word lists in the app. The fixed PRIVATE_TOPICS lists were removed from egress.py and test_egress.py. The reworded-fact gap is back to a strict known failure (xfail) in test_egress.py.
+- Non-hardcoded options, not built: a meaning-level judge using the local model (blocked on the signed model), or embeddings (also needs a model). Both need the model setup first.
+
+## Cricket snapshot and search address removed (22 Dec 2026)
+- Owner: the cricket feature was dropped, so the hardcoded cricket snapshot was removed: `cricket_snapshot.py`, its tests, the `/v1/interests/cricket-history` route and its test. The cricket calculation module (`cricket_history.py`) and the stats, batting, bowling and import code remain, with their tests.
+- The public search address (a hardcoded DuckDuckGo URL) was removed from the code. It is now set by the owner with the ATLAS_SEARCH_TEMPLATE environment variable. Until it is set, the Internet connect button says no search service is set.
+- SPT-01 and UC-050 evidence rows updated to drop the removed files. Status unchanged (Blocked).
+- Evidence: 70 passed (requirements, architecture, API v1.1, cricket history, cricket stats, sports schedule tests); lint passes.
+
+## Requirements register brought in line with the drops (22 Dec 2026)
+- Owner: the register still showed dropped features as Built. Now Dropped, with the reason in each row's Notes: SCR-02 (home portal, now chat only), PRD-4-00 (Spaces), SPT-01, UC-050 and UC-055 (cricket and sports, after Stats Guru and the cricket snapshot were dropped).
+- Historical aggregate superseded; current approvals are in [CLOSURE_REGISTER.md](CLOSURE_REGISTER.md).
+- Not changed yet: rows for macOS-dependent features (APL-01 Reminders/Notes, CAL-01, DSK-02) and other rows the owner has not named. These need the owner's call before status changes.
+
+## Mac-only rows marked Dropped (22 Dec 2026)
+- Owner direction (20 Dec 2026): the Mac app is dropped. Rows whose only evidence is Mac-only code are now Dropped: APL-01 (Apple Notes and Reminders), DSK-01 and DSK-02 (desktop bridge and control), PRD-4-21 (Mac speech recogniser).
+- Not changed, needing the owner's call because their evidence mixes Mac and non-Mac code: CAL-01 (native calendar block), CON-02 and PRD-4-08 (macos.py in the connector transport), SEC-03 (desktop bridge among other listeners), UC-013 (Mac speech alongside other tests), UC-015 (native calendar block among other tests).
+- Historical aggregate superseded; current approvals are in [CLOSURE_REGISTER.md](CLOSURE_REGISTER.md).
+
+## Count-check guard added to the doc gate (22 Dec 2026)
+- Owner: count drift across documents. `scripts/doc_gate.py` section 6 now fails when an undated count in a current document (`Built N`, `Blocked N`, `Dropped N`, `Partly built N`, `Not built N`, `in scope N`, `N rows`, `N requirements`) differs from the generated register counts.
+- Exempt: lines with a dated statement, lines under a dated heading, historical records, `REQUIREMENTS.md` (its counts block is checked by `requirements_status.py`), `AUDIT_2026-12-20.md`, limits such as "up to 250 rows", and requirement IDs such as `SEC-06 Built`.
+- Evidence: `tests/test_doc_gate_counts.py` 3 passed (a planted stale count is reported; matching and dated lines pass; limits and IDs are not counts); `tests/test_requirements.py` 1 passed; `doc_gate --check`, `code_map --check`, `requirements_status --check` exit 0.
+- Known limit: the guard reads patterns, not meaning. A count written in an unusual form (for example "one hundred rows") is not checked.
+
+## Strict document rule (22 Dec 2026)
+- Owner: check and update documents after every change, however small. Added to `CLAUDE.md` as "Strict document rule". Enforced by `doc_gate.py` (counts, hashes, links, IDs), `code_map.py --check` and `requirements_status.py --check`.
+
+## Hardcoded data audit run (22 Dec 2026)
+- Report: `docs/HARDCODED_DATA_AUDIT_2026-12-22.md`. 116 literal containers in 62 files; 41 classed as content, 21 security or system, 54 protocol, state or format (rule-based; needs line review). 62 URL and IP literals listed.
+- No code changed by this audit. Two findings need the owner: remove the live cricket and sports routes and modules (feature dropped); make the search gateway's default address empty.
+
+## Pending items taken on the recommended path (22 Dec 2026)
+- Cricket and sports (dropped feature): removed the live routes (`/v1/interests/test-stats`, `/v1/interests/test-stats/import`, `/v1/interests/sports-schedule/preview`, `/v1/interests/sports-centre`), their handlers and ports, the service and connector sports methods, and the modules `cricket_stats`, `cricket_import`, `cricket_batting`, `cricket_bowling`, `cricket_leaders`, `cricket_history`, `sports_schedule`, `sports_centre`, with their 8 test files. SPT-01, UC-050 and UC-055 are Dropped with evidence "none".
+- Contract schema (`core/contracts/atlas-contracts.1.1.schema.json`) still holds the Cricket and Sports definitions. Left in place: changing the published contract needs a version decision. Open item.
+- Search: the gateway's default search address is now empty. `search()` is refused with `unavailable` until the owner sets `ATLAS_SEARCH_TEMPLATE`. Tests that need a search use an explicit synthetic template.
+- Mixed Mac rows (CAL-01, CON-02, PRD-4-08, SEC-03, UC-013, UC-015): kept as Built. Their non-Mac code is still in use, so the recommended path is to keep them, not drop them.
+- Content word lists (41 hits in the audit report): not moved in this step. Needs a line-by-line review first; open item.
+- Evidence: `tests/test_architecture.py`, `test_api_v11.py`, `test_contracts_v11.py` 277 passed; `test_egress.py`, `test_research.py`, `test_research_boundary.py`, `test_web_task.py`, `test_model_guardrails.py`, `test_web.py`, `test_standalone_research.py`, `test_research_settings_module.py` 155 passed, 1 skipped, 1 xfailed; `requirements_status --check`, `code_map --check`, `doc_gate --check` exit 0.
+- Full core suite (22 Dec 2026, second run after the fixtures): 4347 passed, 14 skipped, 1 xfailed; first run had 6 failures, one (test_explicit_sensitive_scope) did not repeat.
+
+## Cricket and sports removed from the 1.1 contract (22 Dec 2026)
+- The 1.1 additions for the dropped cricket and sports routes are removed: five paths from `openapi-1.1.yaml`, 13 definitions from both 1.1 schema files, and their names from the delta's `x-additions`. The 1.1 document is still exactly the merge of 1.0 and the delta (tests pass).
+- These were 1.1 additions, not 1.0 paths, so no published 1.0 contract changes. Decision: this is a 1.1 change made before 1.1 is released to any client; no version bump.
+- `core/docs/TEST_CRICKET_STATS.md` removed with the feature.
+- Evidence: `test_contracts_v11.py`, `test_api_v11.py`, `test_architecture.py`: 277 passed.
+
+## Content word lists moved to data (22 Dec 2026)
+- Owner: remove the hardcoded data. 17 domain word lists moved from code into JSON data files (`core/src/atlas_core/vocab_data/`, `kit/src/kit/vocab_data/`), loaded through `vocabulary.load(name, shape)`. Values and shapes are unchanged; each list was checked against its original literal in `HEAD`. Declared in both packages' build config; the core wheel contains all 13 core files.
+- Kept in code, by decision: security rules (egress stop words, web task action verbs, sandbox paths and services), error codes and route names, format and extension lists, reason codes, protocol field names, and the exact unit conversion table (fixed physical constants). Reason in `HARDCODED_DATA_AUDIT_2026-12-22.md`, "Status after the move".
+- Evidence: `test_vocabulary.py` 15 passed; full core suite 4362 passed, 14 skipped, 1 xfailed; kit suite 177 passed; architecture 17 passed; `doc_gate`, `code_map`, `requirements_status` exit 0.
+
+## Unused code removed (22 Dec 2026)
+- Owner: do not keep code that is not needed. Removed the `dict_frozensets` loader shape in `vocabulary.py`; no list uses it after the `rag.py` stop words moved as a plain set. Loader and ingredient tests: 47 passed; architecture tests included.
+
+## PR #8 review item 2: revoked source (22 Dec 2026)
+- Review asked for a partial answer when one of two sources is revoked. Decision (recommended path, safest, keeps every gate): a revoked grant refuses the whole answer. No revoked source is read or disclosed.
+- Covered by `core/tests/test_ask_workforce.py`: `test_withdrawing_one_of_two_sources_before_the_specialists_run_refuses_the_whole_answer` (state failed, terminal_reason denied, no citations) and `test_withdrawing_a_source_while_another_is_being_searched_refuses_the_answer_and_reads_no_more`.
+- Open item kept: an in-flight read that passed its check before a withdrawal can finish and is discarded by the final check (already recorded in that test file).
+
+## No search anywhere in the app (22 Dec 2026)
+- Owner: no search; the one chat box answers. Removed the photo, mail and Gmail search pages and their filter forms. `/photos`, `/mail` and `/mail/gmail` now redirect to the library, drafts and home. Removed the `render_photos` renderer and the search-only tests (`test_atlas_photos_page.py`, `test_photos_visual_guess.py`, two mail search tests, two photo label tests).
+- UC-026 moved to Dropped. PHO-01 (photo listing) stays Built.
+- Evidence: web tests 96 passed, 1 skipped (test_atlas_web_fonts, test_mail_web, test_atlas_index, test_home_web, test_atlas_web_security, test_atlas_web_display_access, test_atlas_web_accessibility, test_atlas_web_failures, test_mail_gmail_web). doc_gate, code_map and requirements_status exit 0.
+- Open: the internet-search switch on the home page and the local retrieval rows (SRC-, UC-0xx "Search and memory") still describe search. Not yet changed; see the open question.
+
+## Internet switch kept (22 Dec 2026)
+- Owner: keep the Internet on/off switch on the home page. It stays off by default and public searches run only when it is on and `ATLAS_SEARCH_TEMPLATE` is set. No code change.
+- The "Search and memory" rows (SRC-, UC-0xx) are unchanged; the chat's retrieval from your files is still needed to answer.
+
+## Separate photo folder (22 Dec 2026)
+- Owner: photos are 500 GB in their own folders on an external drive; documents are in iCloud. One folder cannot hold both. Symbolic links are refused by the app on purpose, so they are not a workaround.
+- Added an optional photo folder: `--photos` on the website, and an optional prompt in `scripts/start_atlas.command` (saved in `~/.atlas_photos_folder`; blank means the documents folder). The launcher passes the path as a quoted argument so folder names with spaces work.
+- Photo listing, scan, thumbnails and labels read the photo folder; documents and uploads keep the documents folder.
+- Evidence: website and index tests 95 passed, 1 skipped (test_atlas_index includes a separate-folder test and a default test); launcher tests 7 passed.
+
+## Folder picker and automatic browser (22 Dec 2026)
+- Owner: no Terminal typing or pasting. The Mac launcher now opens the normal macOS folder window for the documents folder and then for the photo folder (cancel = use the documents folder; remembered in `~/.atlas_photos_folder`).
+- `atlas_web.py --open` opens the sign-in link in the browser when the site starts. The launcher passes it.
+- Evidence: launcher and website tests 38 passed, 1 skipped. The macOS folder window (`osascript`) is not run on Linux; it is untested on the owner's Mac.
+
+## Folders page in the app (22 Dec 2026)
+- Owner: paths are given in the app, not in Terminal or folder windows. The website has a Folders page (`/setup`) with two fields: documents folder and photo folder. It checks that each path is an existing folder, saves it to `~/.atlas_docs_folder` and `~/.atlas_photos_folder`, and switches the website to it. The chat's document index is set when Atlas starts, so the page asks for a restart for the chat.
+- The launcher no longer asks for folders. Until the folders are saved it uses `~/Atlas` (created, empty) and opens the Folders page on start.
+- Photo index: saved photo data lives in `.atlas-cache` inside the photo folder, so an index already on the drive is reused when that drive folder is the photo folder. It is sealed with the Keychain key; without that key the saved data stays off. Not tested on the owner's Mac.
+- Evidence: Folders page tests (new, `test_atlas_setup_web.py`) plus launcher, index and website tests: 91 passed, 1 skipped.
+
+## Settings page (22 Dec 2026)
+- Owner: a Settings page with general options, styled like the rest of the app. The Folders page is now Settings (`/settings`, with `/setup` still working). It has three cards: your folders, the Internet switch (same action as before), and a link to privacy and sources. Settings is in the sidebar.
+- Folders change the website at once. The chat still reads the Core's document folder, which is set when Atlas starts, so a restart is still needed for the chat. Making that immediate needs a Core change, which is not built yet.
+- Evidence: Settings, launcher, index, website and wider tests 103 passed, 1 skipped (plus 79 passed in the architecture, mail, consent, Apple, accessibility, timeline and scan test files).
+
+## Core document folder can be moved (22 Dec 2026)
+- Owner: changing the documents folder should not need a restart. `DocumentIndex.move_to(folder)` clears the old folder's index and points the scanner at the new folder; the next scan indexes it. It refuses a folder that does not exist.
+- Not yet wired: the owner-only Core route and the Settings Save call are not built, so the chat still needs a restart until they are.
+- Evidence: test_documents.py, test_document_service.py, test_document_worker.py: 136 passed, 1 skipped (including the two new move tests).
+
+## Documents folder changes without a restart (22 Dec 2026)
+- Owner: nothing should need a restart. Settings Save now posts the folder to an owner-only Core route (`/v1/index/documents-folder`). The Core checks the documents source is still permitted, refuses a missing folder, purges the old folder's index and scans the new one. The folder path is not part of the designation record, so no new audit event is needed; the grant still covers the source.
+- Evidence: test_source_reply_fence.py, test_contracts_v11.py, test_architecture.py, test_documents.py, test_atlas_setup_web.py and website tests: 421 passed, 1 skipped (new route test included).
+
+## Chat follows the saved folder file (22 Dec 2026)
+- Owner chose the simpler file-based version. The document index takes an optional folder file (`~/.atlas_docs_folder`, written by Settings) and checks it before each search. A different absolute, existing folder moves the index there; a missing file, relative path or missing folder changes nothing.
+- Trade-off recorded: any program that can write that file can change the folder the chat reads, with no owner signature. The signed Core route (`/v1/index/documents-folder`) stays in place for the owner's own request.
+- Evidence: test_documents, test_document_service, test_document_worker, test_source_reply_fence, test_architecture, test_contracts_v11: 393 passed, 1 skipped; mypy src: no issues in 174 files.
+
+## Internet switch path allowed in the Core link (22 Dec 2026)
+- PR #8 supplemental review item 1 (on 853fe06e): the Core link omitted `/v1/settings/public-research`, so the Internet switch always showed unavailable even with the Core connected. Fixed by allowing that exact path for reads and changes only; no other path added.
+- Evidence: test_core_link.py and test_internet_unavailable.py: 7 passed plus the new regression test (see commit). Other review items (UC-024 occasions) are not changed here.
+
+## PR #8 review findings, batch 1 (22 Dec 2026)
+- Occasions: a yearly date never falls before its approved first date (leap day included); the due-date query reads every owner commitment, not the 200-item listing. Tests: test_occasions.py 15 passed (the two new regressions fail on the old code).
+- Register: UC-024 corrected to Partly built (the helpers exist; no owner-facing workflow records, lists, closes or drafts yet). MAIL-09 corrected to Partly built (its Gmail search pages were removed by owner decision; Gmail is not yet reachable from the chat). README updated to the current surface (one chat box, Settings).
+- Skill bundle (SKL-01): reproduced as fixed at HEAD. A fresh wheel contains the skill files; the installed copy loads the rules (949 characters) with no repository on the path. Regression test added (test_skills.py, 37 passed across the skill tests). The review's /tmp/skills run was on an older snapshot.
+- Capped coverage and malformed lookup sources: already fixed in ecafa65; the end-to-end capped test (test_ask_workforce.py) covers the service path.
+- Permission loss (review item 2): NOT changed. The recorded decision (refuse the whole answer after a withdrawal, fail closed) conflicts with the review's requested partial answer. Partial answers would mean reading or disclosing around a withdrawn grant. Owner decision needed before any change.
+- Sandbox threads (3 unresolved, sandbox.py): NOT changed in this batch; release-blocking least-privilege work.
+
+## macOS sandbox fails closed by default (22 Dec 2026)
+- Owner: fix the sandbox threads by failing closed. On macOS the default worker launch (`sandbox.launch_prefix`) and the document worker launch (`sandbox.document_launch_prefix`) now refuse to start with `macos_profile_not_verified` / `macos_document_profile_not_verified`. The allow-by-default profiles are no longer launched.
+- Consequence on a Mac: the model worker reports unavailable and the document worker cannot extract text, so chat answers and document search do not work there until a least-privilege profile is verified on a Mac. The opt-in strict candidate profiles are unchanged.
+- The three PR #8 sandbox threads (4659049555, 4692206149, 5005374563) stay open: this is a fail-closed mitigation, not the verified least-privilege profile the threads require (F-11 remains release-blocking).
+- Evidence: test_isolated (updated plus a new fail-closed test), test_document_worker, test_document_worker_deferral, and the worker and release tests: 98 passed, 6 skipped; mypy src: no issues in 174 files.
+
+## PR #8 review item 2, closed by decision (22 Dec 2026)
+- Owner decision (recommended path): a withdrawn permission refuses the whole answer; no partial answer is published. The review's requested partial response would read or disclose around a withdrawn grant, so it is not built.
+- Coverage of the requested test: test_ask_workforce.py (withdrawal before the run, and during the run) withdraws one source while another stays permitted, confirms the revoked source is not searched again, and confirms the answer is refused with nothing disclosed.
+
+## UC-024 owner routes for occasions (22 Dec 2026, step 1)
+- Owner: build the UC-024 owner workflow, step 1 = Core routes. Recommended path taken: owner-only API 1.1 routes GET /v1/occasions, POST /v1/occasions/date, /preference, /done, served through an `OccasionPort` adapter (service.py) so the edge (api.py) imports neither occasions nor memory.
+- The memory protocol moved to memory.py (layer 1) and is re-exported through service.py; the protocol gained `get` and `search(limit)`, matching MemoryStore.
+- Contracts: the new definitions are in the 1.1 delta (x-additions); the committed 1.1 document is regenerated from base plus delta. Response string fields carry patterns, so the free-text rule holds without an allowlist entry.
+- Not built here: the website page and a draft route (the draft store is not wired into the app). UC-024 stays Partly built with that named gap.
+- Evidence: test_occasions_routes.py 4 passed; full core suite `python -m pytest tests` 4378 passed, 14 skipped, 1 xfailed (exit 0, 22 Dec 2026); mypy src: no issues in 174 files; ruff clean.
+
+## R2 review: macOS limit stated in the README and the sandbox docstring (22 Dec 2026)
+- Reviewer request (R2 comment 7965344468): state that the default macOS model and document paths are unavailable, not working. Done in README.md (first-run Mac section) and sandbox.launch_prefix docstring. No code change; tests/test_isolated.py 36 passed, 5 skipped.
+- The three sandbox threads had been resolved on owner instruction; R2 asks that they stay open. Recorded here: the owner asked for them resolved; F-11 remains release-blocking in the register.
+
+## R3 review: UC-024 occasion defects (22 Dec 2026)
+- Owner civil date: the adapter takes the owner's date (app clock in the owner timezone), not the container's UTC date. Regression: test_the_listing_uses_the_owner_civil_date_across_midnight.
+- Edited or malformed occasion records are held back and counted in `needs_review` (OccasionList schema, additive). Regression: test_an_edited_or_malformed_occasion_is_held_back_and_counted_not_listed_wrongly.
+- Not fixed: a structured reschedule. An edited date is held back until the owner records it again; this is recorded as remaining work in UC-024.
+
+## UC-024 draft route (22 Dec 2026)
+- Recommended path: drafts are kept in the existing encrypted DraftStore, with a 32-byte key derived by the host from the memory key (HMAC, label "atlas occasion drafts v1"). The route refuses unknown or non-commitment records and never sends.
+- The owner's draft body is a declared free-text field, allowed like the existing signed owner-only mail fields (ALLOWED_FREE_TEXT, test_contracts_v11.py).
+- Still not built for UC-024: the structured reschedule and the website page.
+
+## R4 review: one snapshot for the occasion listing (22 Dec 2026)
+- The listing reads the store once; the rows and the held count are computed from that single snapshot (occasions._rows). Regression: test_the_listing_reads_the_store_once_so_an_edit_between_reads_cannot_split_the_answer (fails on the two-read code).
+## R5 review: occasion eligibility requires the commitment category (22 Dec 2026)
+- An occasion record must be a commitment (category) with owner provenance; the same topic under another category is not an occasion, so the list, the draft and the close routes agree. Regression: test_a_draft_is_refused_for_an_occasion_shaped_memory_that_is_not_a_commitment.
+- Not built here (remaining UC-024): a durable draft link to the commitment, signed retrieval, edit and delete of drafts, and a structured reschedule or held-record repair.
+
+## Closure register for the independent review (22 Dec 2026)
+- Added docs/genesis/CLOSURE_REGISTER.md, generated from docs/REQUIREMENTS.md by scripts/closure_register.py. Every requirement row was listed with its register status, evidence, code links and acceptance `not accepted`.
+- Acceptance is not set by any script or by this session. Under CLAUDE.md the owner and the independent reviewer hold the verdicts and sign-off. Accepted count: 0.
+- The reviewer's R5 split (132 gaps, 54 partial, 22 blocked, 0 accepted) is recorded as the reviewer's classification and is not used as a register status.
+
+## UC-024 owner decisions (22 Dec 2026)
+- **Draft body:** the draft list shows subject, recipients, linked commitment (`for`) and status only. The body is returned only by the owner-only signed route POST /v1/occasions/draft/open, when the owner opens one draft. Reason: the owner decided the body is revealed when a draft is opened; the list must not carry it. Nothing is sent by either route.
+- **Reschedule:** one atomic store operation (MemoryStore.replace_commitment, one BEGIN IMMEDIATE transaction). Two unprotected steps are refused. A failure injected between the insert and the removal is tested to leave exactly one active commitment and no new record (test_occasions_routes.py).
+- **Website:** the API, contracts, OpenAPI and regression tests were completed first. The website page /occasions (atlas_occasions_web.py) is delivered in the same round and calls the Core only through the signed link. Held records are listed with their reason and can be removed; drafts can be kept, opened, and discarded. Reason: the owner set UC-024 acceptance on these actions being possible from the actual website.
+- **Still open for UC-024:** a browser run against the running site is not yet recorded. The row stays Partly built until that run and the owner's acceptance.
+
+## Closure register sign-off durability (22 Dec 2026, review R6 P1 and P3)
+- Sign-offs live in `docs/genesis/CLOSURE_SIGNOFFS.json`, keyed by requirement ID, each with reviewer, date and a fingerprint of the row and every file it cites. Regeneration keeps a sign-off only while its fingerprint matches; a changed row or file shows `STALE` and counts as not accepted. Reason: R6 found that regeneration erased sign-offs. Tests: core/tests/test_closure_register.py (10 passed).
+- The gate's item 7 checks that the register is current and that every sign-off names a real row. Notes are no longer truncated at 400 characters (R6 P2 part).
+- R6 P3 (a shorthand citation of the dropped Mac rows, CI kit job) is fixed by replacing the shorthand with the row ID `MAC-DROP-02` in the two notes (commit 25c0021b).
+- Still open (R6 P2): independent per-ID dispositions, exact gaps, fix SHAs, test receipts and reviewer decisions for each then-in-scope row are not in the repository. The 28 blank notes stay blank until the source notes exist. Not fabricated.
+
+## Review R7 fixes (22 Dec 2026)
+- **Reschedule over a concurrent change (R7 UC-024 item 6):** the owner's reschedule now carries the version it read (`expected_version`). The store checks that version inside the same transaction that replaces the record; a different version is a `conflict` and nothing is replaced. Reason: an owner correction made after the owner read the listing must not be overwritten. Regression: test_occasions_routes.py (conflict test, two corrections to version 3).
+- **Draft after reschedule (R7 item 5):** the draft is relinked to the replacement commitment; a draft whose commitment is no longer open is shown as `archived`. Reason: a draft must keep pointing at a live commitment. Two steps (store, then drafts) are not one transaction; a crash between them leaves the draft archived, which the list shows.
+- **Closure sign-off (R7 closure P1, P2):** the fingerprint covers requirement wording, category and source; a sign-off needs a reviewer, a valid date, a reviewed commit and a test receipt, on a Built row with evidence, or it is INVALID and not counted. Reason: a sign-off must follow the exact wording it was given for.
+- **Website (R7 UC-024 items 1–4):** drafts pick a listed commitment; reschedule sends the version read; an unanswered Core is shown as unanswered; held records show their id; drafts up to 10000 characters are kept (occasion forms have their own limit; a too-large form is refused in plain words).
+- **Not done (R7, open):** draft editing, preference inspection, a store-level compare-and-delete for held discard, held-record repair beyond removal, and a browser run. Each is recorded in the UC-024 row.
+
+## Review R7 follow-up: held discard, draft edit, preferences (22 Dec 2026)
+- **Held discard (R7 item 6 part):** removal is a version-checked store operation (`delete_at_version`) under the store lock. Held-ness is decided from the record read, and every text change bumps the version, so a record corrected since it was read is refused as a conflict. Tests: test_occasions_routes.py (conflict and removal at the version read).
+- **Draft edit (R7 item 3 part):** POST /v1/occasions/draft/edit edits recipients, subject and body, keeps the commitment link, never sends. Its contract is built from its own fields (a copy of the create request wrongly required memory_id).
+- **Preferences (R7 item 3 part):** GET /v1/occasions/preferences lists the owner's preferences with their memory ids, owner only.
+- **Still open:** the browser run against the running site with an enrolled owner Core; held-record repair beyond removal.
+
+## Review R8 (22 Dec 2026): sign-offs recorded, validator hardened, defects triaged
+- **Six independent sign-offs recorded** in docs/genesis/CLOSURE_SIGNOFFS.json: SEC-01, WEB-01, MAIL-08, TRV-01, UC-049, PRD-O03. Each names the reviewer as the R8 comment (PR #8 comment 7967761054, account Prasanna666666), the reviewed commit 6caf4d76 (full id), the R8 comment as its receipt, and a fingerprint computed from that commit's tree. These are the reviewer's decisions, transcribed faithfully; they are not owner release acceptance.
+- **Validator hardened:** a reviewer must be a real name; the reviewed commit must exist in the repository; the receipt must be a file in the repository or a PR comment link; placeholders and the all-zero commit are refused.
+- **Dependencies:** the fingerprint covers each cited file and every local module it imports, transitively. Three of the six (SEC-01, WEB-01, MAIL-08) now show STALE: a module they depend on changed after 6caf4d76. They need re-review on the current head; the register does not count them until then.
+- **R8 defects triaged:** the held-discard race is refused on this head (test added; the reviewer's reproduction was at 6caf4d76, before delete_at_version). The relink failure no longer undoes or misreports a committed reschedule (test added).
+- **Not fixed here (open):** R8 P1 items 1–4 (credential reuse on adapter replacement, browser approval bypass, page-initiated GET, owner memory deletion without approval), HLT-01, and the UC-024 held repair beyond removal. These are security-surface defects in other requirement rows and need their own reviewed changes.
+
+## CI kit job: full history for the closure gate (22 Dec 2026)
+- Failure: kit job run 51175085740 (head 88e8d648) reported all six R8 sign-offs as "reviewed commit does not exist", because its checkout was shallow and 6caf4d76 was not in history. Reproduced on a depth-1 clone; a full-history clone passes.
+- Fix: the kit job checks out with fetch-depth 0, so the reviewed commit named by each sign-off is present to verify. Reason: the sign-off check must not depend on how much history a runner fetched.
+
+## R8 P1 batch (22 Dec 2026): fixes, status, and what is still open
+- **R8-P1-1 credential reuse (PRD-4-23, GH-01):** installing or replacing an adapter now revokes the connector's gateway authority, deletes its saved credential and bumps the link revision (connectors.py `install`). Reason: the new adapter must not inherit the previous service's token. Owner re-links the new service. Tests: test_connector_credential_binding.py 3 passed.
+- **R8-P1-2 browser approval bypass (CON-04, PRD-4-11, UC-L12):** a press approval now binds the form's action, method and a digest of its visible terms, and the form is re-read immediately before the click; any change refuses the press with nothing submitted (browser.py, browser_engine.py `form()`, browser_worker.py). A missing control is refused when the press is proposed. Reason: the owner approves what is shown, not a later page. Tests: test_browser_approval_binding.py 3, test_browser_watchers.py, test_browser_live_actions.py pass.
+- **R8-P1-3 page-initiated GET (UC-L28):** a GET or HEAD with a query string is aborted unless it is the owner's own open or approved-press navigation, or a same-host static resource load (browser_engine.py `_gate`, `_leaves_with_data`). Reason: a page must not send data out by query while nothing is approved. Tests: test_browser_page_requests.py 6 passed. Residual: path-encoded data and query-less fetch/XHR GETs still reach allowed hosts; not exercised against real Chromium.
+- **R8-HLT-01 health in export fallback:** the export fallback refuses Health (no Core grant can be checked from a snapshot), so Health shows as not connected without the Core link. Reason: refusal is the allowed choice where an equivalent grant check is impossible. Tests: test_health_fallback_grant.py 3 passed; test_local_records.py expectations updated to match.
+- **R8-P1-4 owner memory deletion (PRD-4-09):** NOT FIXED. PRD 4.4 category 3 puts irreversible deletion on the approval list. The fix needs a `memory.erase` gateway action; that wiring is not done. A strict xfail test records the defect (test_memory_delete_approval.py) and will flip when the route is gated.
+- **Sign-offs:** the browser and connector changes touch dependencies of SEC-01 and WEB-01, so the register now shows 2 accepted and 4 stale. Re-review by the reviewer is required; no sign-off is re-recorded here.
+- **Trip restart test (judgement call):** test_trip_preparation.py asserted that an install after restart keeps the owner's link and that an undo through the original connection succeeds. R8-P1-1 requires that installing an adapter revokes the link, so the test now expects the owner to connect again (409 before reconnect), and the undo through the revoked connection is refused with the device left as it was. Reason: the revoke is the safe result; the restart-keeps-link behaviour was the defect. Residual: a restart re-installs the bundled adapter first, so every restart now needs an owner reconnect; this is a usability cost to review.
+
+## R10 sign-offs transcribed (22 Dec 2026)
+- Recorded the reviewer's R10 decisions for HLT-01 and CON-01 on head 9b44f894, with receipt PR #8 comment 7969543279 and fingerprints computed from that commit's tree. These are the reviewer's decisions, not owner acceptance.
+- The reviewer's R10 comment says "prior 16 retained". The register records only sign-offs that name a row and a receipt, so SEC-01, WEB-01, MAIL-08 and PRD-O03 stay stale until the reviewer re-signs them on the current head.
+- The reviewer's 225-row ledger is not in the repository. Not recorded here.
+
+## UC-024 website: multi-recipient draft edit (22 Dec 2026)
+- Reviewer finding (PR #8 edited comment 7932435730, at 4fef98bf): the dates website sent a two-recipient draft as one address and the Core rejected the edit with 400.
+- Fix: the website splits the recipient field on commas and sends a list of trimmed addresses (`_recipients` in atlas_occasions_web.py); an empty field sends nothing. Reason: the Core takes a list of addresses; the page must not change the addresses themselves.
+- Tests: test_occasions_web.py::test_a_draft_with_two_recipients_is_edited_as_two_addresses_not_one_string (fails without the fix, passes with it) and ::test_an_empty_recipient_list_is_refused_without_a_core_call. Occasion web, route, occasion, and contract tests: 288 passed.
+- Still open: the reviewer's owner-revocation race for UC-024 and the full workflow review.
+
+## R10 follow-up (22 Dec 2026): relative imports in sign-off fingerprints; occasion writes re-check owner
+- **Closure fingerprint (R10 P1):** the dependency scan used a regex that missed `from . import x` and `from .x import y`, so a change to such a module left a sign-off current. Now the scan parses Python with `ast` and resolves relative and absolute local imports, transitively. Tests: test_closure_register.py relative-import tests (fail on the old scanner, pass now).
+- **Sign-off fingerprints recomputed:** the fingerprint method changed, so each recorded sign-off's fingerprint was recomputed at its own reviewed commit (6caf4d76 for SEC-01, WEB-01, MAIL-08, TRV-01, UC-049, PRD-O03; 9b44f894 for HLT-01, CON-01). The reviewers' decisions and receipts are unchanged. Result: 4 accepted, 4 stale, 0 invalid.
+- **Occasion write after revocation (R10 P2, UC-024):** each occasion write now re-checks owner authority immediately before the write (api.py `_occasion_owner_before_write`). Test: test_occasions_routes.py::test_an_owner_revoked_after_the_route_check_cannot_save_a_date fails without the check and passes with it. Still open: a check inside the memory write transaction (the write itself has no authority argument); this closes the reproduced window, not every interleaving.
+- **Still open from the R10 ledger (not addressed here):** bulk preview normalises values (UC-035, P2); bulk batch receipt after a write failure (UC-035, P1); corrected owner memory not applied to later answers (UC-006, P1); pre-migration snapshot omits committed WAL (UC-L18, P1); Health grant withdrawn after serialisation, disconnected connector delivering prepared report, prepared briefing after Finance withdrawal (P1s); photo and folder-settings items; the owner-revocation transactional check.
+
+## R10 same-host query guard (23 Dec 2026): no query exception for static loads
+- **Finding (PR #8 ledger, P1, UC-L28):** the earlier page-GET fix allowed same-host static resources (script, stylesheet, image, font, media) to carry a query string. A same-host image URL can carry page data out (reproduced at 52de0156).
+- **Decision:** any query-bearing GET is refused, except the owner's own open and approved-press main-frame navigation. Plain (query-less) same-host static loads still load. Reason: the safest option that keeps the approval gate; a page cannot be trusted to put no data in a query. Trade-off: pages whose assets use cache-busting queries will not load those assets. Recorded as a usability cost for the owner to review.
+- Tests: test_browser_page_requests.py::test_same_host_resources_with_cache_busting_queries_are_refused_and_plain_gets_still_load (updated). Browser tests 50 passed across page requests, engine, worker, live actions, watchers and approval binding.
+
+## R10 Finance export fallback refused (23 Dec 2026)
+- **Finding (PR #8 ledger, UC-L28-adjacent / Finance grant):** the website's Finance export fallback still showed figures after the Core grant was withdrawn, because the exported copy cannot see a revocation. The register described both an owner-directed export and grant controls, with no decision between them.
+- **Decision:** refuse the Finance fallback, the same as Health (R8-HLT-01). The page shows not connected until the Core link is up. Reason: the safest option that keeps the grant gate; the export cannot be checked against a withdrawn grant. Trade-off: Finance pages without a Core link show no figures. The owner may later choose an explicit, separately-granted export; that is a product decision, not made here.
+- Tests: test_local_records.py and test_health_fallback_grant.py updated to expect refusal; 21 passed across local records, Health fallback, Health web and core-link suites.
+
+## R10 delivery after withdrawal (23 Dec 2026): delivery-time checks on owner, restricted, connector and briefing replies
+- **Finding (PR #8 ledger, P1):** replies were authorized when built, but no delivery guard was attached, so a revocation after serialization still sent the bytes. Reproduced on the owner read route.
+- **Decision:** `_owner_reply` and `_restricted_entry_reply` attach a delivery guard that re-checks the owner (and, for restricted domains, the exact grant). `_linked_report` re-checks the connector binding and delivers the "unavailable" report on change. The briefing route re-checks owner and briefing authority. Reason: the transport check is the last point before bytes leave.
+- **Tests:** test_occasions_routes.py::test_an_owner_reply_built_then_revoked_before_delivery_sends_no_bytes (fails without the guard, passes with it). Connector-report and briefing guards have no targeted regression yet; the restricted (health) guard is covered by the existing health suites only.
+
+## UC-024 owner revocation checked at the write (23 Dec 2026)
+- **Finding (PR #8 reviewer, P1):** the owner check ran before the occasion write, outside the memory transaction, so a revocation between the check and the effect still wrote.
+- **Decision:** wrap the occasion memory and draft stores per request (`OccasionsAdapter.for_owner`) so every write checks owner authority immediately before it runs. Reason: the effect boundary is the write call itself; the check is cheap and keeps every existing gate.
+- **Limit:** the check is immediately before the write call, not inside the same database transaction. A transaction-bound check remains an open item.
+- **Tests:** test_occasions_routes.py, test_occasions.py, test_occasions_web.py, test_api_v11.py: 88 passed.
+
+## UC-006 corrected memory in later answers (23 Dec 2026): not reproduced; guard added, item stays open
+- **Finding (PR #8 reviewer, P1):** an owner correction is not applied to a later answer.
+- **Result:** not reproduced. context_preview and the task memory context read only the current row, and correct() updates in place. A new guard test (core/tests/test_memory_correction_answer.py) stores a fact, corrects it twice, reopens the store, and asserts only the latest text is returned. It passes on the current code, so no source change was made.
+- **Open:** the reviewer must supply exact steps (memory id, topic, endpoint and returned answer) that show stale text. Untested candidates: two memories sharing one topic, and timestamps compared as text.
+- **Tests:** test_memory_correction_answer.py + test_memory*.py + test_answer*.py: 54 passed, 1 xfailed.
+
+## UC-035 bulk preview is exact and the journal is written before the first effect (23 Dec 2026)
+- **Findings (PR #8 reviewer, P2 and P1):** preview normalised whitespace and truncated values, so the owner reviewed text different from the stored value; the receipt was written after the first effect, so a failure there left records with unknown status.
+- **Decision:** values are shown exactly; a value that cannot be shown exactly (over 500 characters or with control characters) is listed as not affected with code `invalid`, never shortened. A journal of every planned item and its idempotency key is written before the first effect; if that write fails, execution is refused with `journal_unavailable`. Status and undo derive completed items from the gateway's durable receipts by key. Reason: the owner must review exactly what will be stored, and a crash must not leave unknown status.
+- **Limit:** crash recovery is tested by a raised exception, not a process kill. Recovery depends on the gateway's idempotency journal and receipts being durable.
+- **Tests:** test_bulk_exact_preview.py (4 new) and test_bulk*.py: 32 passed.
+
+## R10 website and setup regressions at 23a26914 (23 Dec 2026)
+- **Findings:** the setup sign-in link landed on `/`, not `/settings`; reselecting the current documents folder cleared its index; a separate photos folder was never passed to the Core; a short upload was published.
+- **Decision:** the token redirect goes to `/settings` when the path is `/settings`, otherwise `/`; moving to the same documents root keeps the index; the Core receives the photos folder as its photos source (documents stays documents); an upload whose body is shorter than Content-Length is refused with 400 and nothing is stored.
+- **Tests:** test_website_regressions_r10.py: 5 passed (4 failed before the fix); web, setup, documents set: 181 passed.
+
+## UC-006 guard (23 Dec 2026): see the earlier entry; item stays open until the reviewer supplies reproducing steps.
+
+## UC-L18 pre-migration snapshot includes committed WAL data (23 Dec 2026)
+- **Finding (PR #8 reviewer, P1):** the pre-migration Finance snapshot copied the database file without its write-ahead log, so committed rows still in the WAL were missing.
+- **Decision:** the snapshot uses SQLite's online backup API into a keyed copy (kit.db.connect with the finance-records key), and verifies it by per-table row counts instead of a byte hash. Reason: a raw file copy cannot see WAL data; a backup taken through SQLite does. The snapshot stays encrypted; a keyed-versus-plain mismatch fails closed.
+- **Limit:** a writer running during the import is not excluded by this code (as before). The vault import path reads the finance key but has no dedicated test yet.
+- **Tests:** test_migration_snapshot_wal.py (new, failed before the fix); test_maintenance.py updated to expect the online-backup copy; related set (migration, backup, store isolation, snapshot): 260 passed.
+
+## CI security failure on 4c67cd25 (23 Dec 2026): B608 at the snapshot row count
+- **Finding:** the security job (bandit) failed on maintenance.py:530, a SQL string built from a table name.
+- **Decision:** table names are validated against a plain identifier pattern before the count query, a failure refuses the snapshot (backup_failed), and the query carries a justified `# nosec B608` in the repo's existing style. Reason: the name comes from sqlite_master, and the check makes that explicit rather than suppressing without a reason.
+- **Tests:** bandit on src and kit/src: clean after the fix; migration, maintenance and store-isolation tests: 139 passed.
+
+## Owner revocation inside the memory commit (23 Dec 2026): UC-024 reviewer P1 closed for remember and replace_commitment
+- **Finding:** the owner check ran before the write, so a revocation between the check and COMMIT still wrote.
+- **Reproduced:** test_occasions_revoked_in_transaction.py failed ("DID NOT RAISE") before the fix.
+- **Decision:** MemoryStore.remember and replace_commitment take an owner check and re-run it immediately before COMMIT, raising forbidden so the rollback undoes the write. Reason: the commit is the effect boundary.
+- **Limit:** the window between the re-check and COMMIT is not zero; closing it fully needs the owner state read inside the SQLite transaction. correct, set_expiry, delete and draft writes keep only the pre-call check. Open.
+- **Tests:** test_occasions_revoked_in_transaction.py: 2 passed; occasion, memory and API v1.1 suites: 138 passed.
+
+## Delivery fallback kept for the GitHub report (23 Dec 2026)
+- **Finding:** handle() overwrote a route's own delivery fallback, so a revoked report returned 403 instead of the unavailable report.
+- **Decision:** handle() sets its refusal only when the route set none. The unavailable report is delivered when the binding changes; no stale issues are ever sent.
+- **Tests:** test_delivery_after_withdrawal.py (10 tests, failing 3 before the fix); with the related suites 89 passed.
+
+## Memory deletion requires a single-use approval (R8-P1-4, 23 Dec 2026)
+- **Finding:** owner memory deletion ran without approval (PRD 4.4 category 3: irreversible).
+- **Decision:** deletion is the memory.erase action (category 3, local_irreversible) through the ActionGateway. Without an approval it returns needs_approval (HTTP 200) and deletes nothing; an approved deletion runs once, bound to the payload. MemoryDeleteRequest gains an optional approval_id (1.1 contract). Reason: keeps the existing gateway mapping, no new 403 mechanism.
+- **Behaviour change:** /v1/memory/delete with no edits key now returns 404 (fail closed) rather than deleting directly.
+- **Limit:** pending approvals are in memory with a 10-minute time-to-live. An approved retry with the same approval_id returns the remembered outcome.
+- **Tests:** test_memory_delete_approval.py (xfail removed); targeted set 386 passed, 0 xfailed; full core suite on this batch: see the commit message.
+
+## R10 P1 batch (23 Dec 2026): data loss, send and credential races
+- **Apple export (data loss, reviewer item 1-4):** the export writes only files it recorded in its own manifest; an unowned existing file is refused, and stale removal touches only owned files. Same-title notes are no longer silently collapsed; a true duplicate identity refuses the export. The temporary file is created exclusively and a symlink at the export folder refuses the write. A timed-out reminder fetch keeps the previous export instead of writing an empty account. Caveat: existing Apple exports without a manifest are refused on first run; no production caller exists yet. Tests: test_data_loss_p1.py (7; 6 failed before).
+- **Gmail revocation fence:** the message is rendered only if the delivery fence still holds; otherwise the not-connected notice is shown. Residual: bytes written after the check are not covered; closing that needs atlas_web.py (not changed).
+- **Connector credential replacement:** install revokes the old link before swapping the adapter, and check and link resolve the adapter under the same lock as the credential. Tests: test_send_credential_race.py (4; 3 failed before).
+- **Sign-off import:** 10 rows added from the reviewer's R9 receipts (SHA cb30c6e0). Fingerprints are computed at that reviewed commit, so they show STALE on the current tree. The reviewer's count of 18 accepted is not reached until the reviewer re-signs on the current tree.
+
+## R10 remaining open-item batch (23 Dec 2026): what was fixed, what is already fixed, what needs the owner
+- **Fixed with failing-first tests:** Apple undo and outside-store refusal; client nonce signed and stalled reads become errors; photo index ordering, pause, yield and truncated scans; mail search and placeholder forms; speech, search, setup, travel, shell, voice, photos, health and index pages; service planner runtime failure becomes a model-unavailable refusal; skill-search capped results downgrade coverage; Apple web message and form-size limits; Apple pages read no reminders without the documents grant; documents folder unchanged keeps its index; chat answers show verification limits and unsearched sources; long questions are refused, not truncated; browser approved sends bound to endpoint, values and a single use; redirects of data-carrying GETs are checked per hop; Gmail message rendered only while the fence holds; /mail/connect 500 without a Core link fixed.
+- **Already fixed (verified by reading and existing tests):** bulk receipt before effects; maintenance online-backup snapshot; Finance fallback refused; api medication and GitHub delivery guards; briefing Finance delivery guard; occasion write-time owner check; Apple ownership and symlink; temporary-file symlink.
+- **Owner decision needed (not changed):** (1) SCR-06 Health export fallback versus HLT-01. (2) Chat planner off-topic rejection (chat_plan): the pinned eval chat_set_v5 expects the injected plan to be accepted; changing the expectation is an owner call. (3) Photo timeline `months_omitted` breaks the 1.1 contract. (4) Local records Finance fields for SCR-04. (5) web_task registers no web actions while CON-06 is Built. (6) Service `_tidy` joins newlines and truncates to 300 characters, against SRC-03's verbatim rule. (7) Apple POST responses list items without the documents grant (test double). (8) Photo per-item list (22 Dec owner decision removed photo search pages). (9) Specialist planner route not in the website link table. (10) Queryless same-host GET paths still reach the server (UC-L28): blocking them breaks static assets.
+- **Blocked by excluded files (exact change named in the ledger):** atlas_web.py form-size constant and per-form idempotency token; /voice/review composer hand-off; /consent/enable multi-source form; Gmail coordinator calling the returned fence; scripts/start_atlas.command (scripts/ off-limits).
+- **Tests:** full core suite 4586 passed, 14 skipped, 6 xfailed, exit 0 on the final tree.
+
+## PR #8 review P1 batch (23 Dec 2026): CI architecture failure, Apple manifest traversal, connector failed relink
+- **CI kit failure on 968ae044:** the architecture test caps functions at 50 logical lines; register_apple_actions (55) and service._draft (51) exceeded it. Decision: register_apple_actions now builds two step factories (reminder, note) over the driver and registers the same four actions. The service split is recorded with the service change.
+- **Apple manifest traversal (reviewer P1, 7988655889):** a forged manifest entry such as notes/../../owner.txt deleted a file outside Apple/. Decision: only generated shapes are accepted (reminders.ics and notes/<24 hex>.txt); every candidate must resolve inside Apple/ and be a plain file, not a symlink, before any unlink; anything else is ignored. Residual: a lost or corrupt manifest leaves earlier notes in place (pre-existing, not a data-loss path).
+- **Connector failed relink (reviewer P1 CON-02, 7988655889):** a refused relink left the old credential's read and watch authority usable. Decision: a refused relink (unauthorised, unverified, or identity changed) revokes the old link through the existing unlink path under the same lock and deletes the stored credential. Reason: the old authority must not be restored. UX change: the owner must connect again after a refused relink. Real network and provider responses were not exercised; the fake adapter covers the sequence.
+- **Tests:** test_apple_manifest_traversal.py (6, 3 failed before), test_connector_failed_relink.py (7, 5 failed before); Apple, connector and architecture set 90 passed.
+
+## CI architecture: service._draft split (23 Dec 2026, correction to 584c9733)
+- The 584c9733 commit message said service._draft was split; it was not. The kit architecture test still flagged service._draft (51 logical lines) on the CI head.
+- **Decision:** the stored draft payload is built by a helper, _draft_payload, with the same keys and values. Behaviour unchanged. Reason: the 50-line limit is a repository rule.
+- **Tests:** kit architecture 6 passed; the whole kit suite 177 passed; core service, chat, draft, skill and architecture subset 536 passed.
+
+## CON-02 durable revocation (23 Dec 2026, reviewer queue A, comment 7990267620)
+- **Finding:** if deleting the stored credential failed during a failed relink, the prior credential stayed persisted and a scheduled reauthentication could restore read and watch.
+- **Decision:** unlink records an in-memory revocation before the delete. If the delete raises, the stored entry is overwritten with a tombstone, and the error is re-raised to the caller. Verify, check and reload do not restore a revoked or tombstoned link. A successful new link clears the in-memory flag.
+- **Residual:** if the tombstone write also fails, the old token stays in the store, so a reload in a new process could restore it. The in-run revocation still holds. The Keychain adapter was not exercised; only the fake store was.
+- **Tests:** test_connector_revocation_durable.py (5 new; 4 failed before the fix). Connector set test_connector_failed_relink, test_connector_revocation_durable, test_connectors, test_send_credential_race: 32 passed.
+
+## Website queue A fixes and owner permission (23 Dec 2026)
+- **Owner permission:** edits to core/tools/atlas_web.py were allowed on 23 Dec 2026. Renderers in atlas_chat_web.py, atlas_home_web.py and atlas_timeline_web.py were also changed, since the Home and timeline pages are rendered there; the agent reported this and it is recorded here.
+- **Done:** PHO-03 (timeline link and 36-month notice), PRD-Q12 (plain scan error; diagnostic and path not shown), UC-016 (outcome and next step shown in chat). Helpers in atlas_web.py split so no function exceeds 50 logical lines.
+- **Partly done, left open:** UC-039/UC-L04 (progress and reason render, but atlas_core_link.FETCH_PATHS lacks /v1/index/status and /v1/index/unreadable, so the live Core returns nothing; that file needs permission). DOC-04 (locator shown, but the file name is absent from the Core's library result in service._library_results). PRD-Q09/Q13 (shortlist and truncation stated; full excerpt needs the Core to send untruncated text, service._tidy).
+- **Tests:** test_web_queue_a.py (13 new; 12 failed before the fix). Targeted set (web, website regressions, chat web, connectors, CON-02): 104 passed, 1 skipped, 5 xfailed.
+- **Held, not committed:** UC-L23 Finance duplicate helper (finance_calc.counted_total). Nothing calls it yet; service.finance_summary still lacks the status. Held as a patch for later.
+- **Held, not committed:** PRD-4-09 occasion erase test (2 failing). The fix needs app.py and api.py, which are not permitted yet.
+
+## PR #8 queue batch r11 (23 Dec 2026): integration decisions
+- **Scope:** the owner permitted all core files on 23 Dec 2026. Nine agents worked disjoint file groups; one integration agent then owned the shared web wiring, and another owned the Core wiring and contracts.
+- **Occasion erasure (PRD-4-09):** done and discard now return needs_approval through the memory.erase gate (exact payload {memory_ids}). The api no longer imports occasions (architecture rule); it calls port.erases_on_done and erases_on_discard. Five occasion tests now assert the approval flow.
+- **Library text removed:** a full passage field was added to the library reply and then removed. The contract guard (test_contracts_v11) allows free text only in PassageText and the 1.0 answer, so adding it needs an owner decision on the contract. Consequence: PRD-Q09/Q13 full-excerpt display stays open; the reply carries excerpt_cut to say when the excerpt is shorter.
+- **UC-L04 coverage reason (open):** test_ask_queue_r11::test_an_unsupported_file... expects an unsupported count on each coverage entry. test_consent_api and test_source_coverage_matrix pin those entries to exact keys. The older exact-key specs are kept, so this test is an expected failure until the owner decides where the reason goes.
+- **MAIL-01 (open):** the test fixture injects a MailSite. The real launcher builds none until a mail source is connected; the Keychain and Apple Mail sources are Mac-only here. The test is marked non-strict expected-failure with that reason.
+- **Contract additions kept:** FinanceSummary total, total_status, duplicate_groups; SearchOnlyResult and LibraryResult file_name, excerpt_cut, citation; OccasionDone/HeldDiscard approval_id.
+- **Tests:** full core suite on the final tree is recorded in the commit message.
+
+## PR #8 functional queue C batch (23 Dec 2026)
+- **Scope:** visual redesign is not started (owner: still under discussion). Functional items only.
+- **UC-024:** commitments beyond the 30-day default are listed; a held record can be repaired atomically (version-checked). Repair is in occasions.py; a website or API route for it is still needed.
+- **UC-006/UC-007:** not reproduced. Six synthetic regression tests added; no behaviour change. Reviewer to supply reproducing steps.
+- **SRC-02, SRC-04, PRD-Q05:** eager-start and consent behaviour already holds; three new synthetic tests pin it (a mutation check showed they are not vacuous). Unreadable-file and over-20 MB handling in atlas_query.py and atlas_search.py is still open.
+- **FIN-03:** route POST /v1/finance/bank-statement (owner-only, Finance grant, base64 content up to 48 KiB, account label not echoed). The OpenAPI path is not added because test_contracts_v11 NEW_PATHS lists it; that is a contract-test decision.
+- **UC-L05:** owner review step for OCR drafts (confirm or correct, answer only from confirmed text). Not yet wired to a route or the attachment CLI.
+- **Tests:** full core suite 4798 passed, 14 skipped, 6 xfailed, 1 xpassed, exit 0.
+
+## R13 display fixes (23 Dec 2026)
+- **CAL-01:** a calendar create whose status is refused, failed or needs_approval shows "Not added to your calendar" with the reason; it never shows the event as saved.
+- **UC-024:** a one-off close that needs approval shows that approval is required and nothing was closed or erased, with a Continue approval control. Continue still returns needs_approval until the owner grants it through POST /v1/actions/approve, which the web link cannot call yet (atlas_core_link POST_PATHS). That route is the next step.
+- **Tests:** test_r13_display_fixes.py (13 new; 8 failed before the fix). Full core suite 4811 passed, 14 skipped, 6 xfailed, 1 xpassed, exit 0.
+
+## R14 batch (23 Dec 2026)
+- **FIN-03:** Finance page imports a CSV or OFX bank statement (upload or paste, 36 KiB cap, account label never echoed) through POST /v1/finance/bank-statement. The OpenAPI path is now listed in openapi-1.1.yaml and NEW_PATHS.
+- **UC-024 held repair:** POST /v1/occasions/held/repair is owner-only and 1.1-only. Request has an optional `yearly` (default true) so a one-off held record keeps its kind; the reviewer may want that field dropped if the spec is strict. The service port now offers repair_held over occasions.repair_held.
+- **UC-L05 (open):** the OCR draft helpers have no Core store and no route. A Core route to list and review drafts is needed before the website can offer the review.
+- **Tests:** full core suite 4844 passed, 14 skipped, 6 xfailed, 1 xpassed, exit 0.
+
+## Batch 16 (23 Dec 2026): owner-directed speed, safest options taken
+- **Full excerpt in library reply:** kept out. The contract guard allows free text only in PassageText and the 1.0 answer; the full passage needs an owner decision on the contract. Excerpt flag stays.
+- **Coverage unsupported reason (UC-L04):** kept the exact-key coverage specs; the reason is reported through the reasons path, not a new coverage key. The new test stays an expected failure until the owner decides.
+- **UC-006/UC-007:** not reproduced through the store or Ask read path; two regression tests added. Open point for the owner: a correction drops the fact's source binding, so its source-priority hint is lost.
+- **DOC-03 (edit searchable at once):** a search-time re-read was tried and reverted. It changed document and evaluation results (five tests). The freshness test is an expected failure until a design keeps those green. PRD-Q05 kept current behaviour: a search does not index new files.
+- **SRC-02 / unreadable and oversized files:** search returns partial_no_results with a reason for each skipped file; the chat page already handles that state.
+- **UC-024:** Continue posts the approval grant, then retries the close; held repair has a page form. Both routes are in the link allow-list.
+- **UC-L05:** owner review page built (confirm or correct, in-memory per session, not encrypted at rest). It is not yet served by atlas_web.py and no ingestion feeds it.
+
+## R16 batch (23 Dec 2026)
+- **Owner direction (23 Dec, #7996510639):** keep the existing website interface; no visual redesign. Functional and usability fixes only.
+- **Photo refresh in mixed maintenance:** the photo index lacked scan(), so each round failed before the photo run. Added; documents unaffected.
+- **OpenAPI parity:** seven active operations added to openapi-1.1.yaml with NEW_PATHS; a parity test fails when an active /v1/ literal in api.py is missing from the spec.
+- **UC-024 repair form version (open):** the held listing carries no version, so the repair form cannot prefill expected_version. Adding it changes an exact-key listing spec (test_occasions_routes), so the change was reverted and the gap stays open for the owner to decide.
+- **Tests:** full core suite 4884 passed, 14 skipped, 7 xfailed, 1 xpassed, exit 0.
+
+## R17 batch (23 Dec 2026)
+- **UC-024 held version (closed here):** the held listing now carries the record version, so the repair form prefills expected_version. Contract: held entries gain an optional version (1.1 delta, rebuilt 1.1 schema). The exact-key expectations in test_occasions_routes and test_memory_queue_c were updated to include it; this is a deliberate contract change, not a relaxed spec.
+- **UC-024 held discard:** a held discard that needs approval shows an approval card (not "Held record removed."); Continue grants the approval and retries the held discard once. A discard that is not removed says "Nothing was removed."
+- **Still open:** R17 items on UC-L05 ingestion, SRC-02 ordinary Home semantics, DOC-03 immediate freshness, PRD-Q05, UC-006/007 correction reconciliation on the normal Ask path, and PRD-Q08 route parity beyond the seven added operations.
+- **Test note:** test_launcher::test_stop_terminates_waits_for_and_reaps_the_core failed once in the full run and passed when rerun alone (timing-sensitive). Not changed.
+
+## UC-L05 owner review (23 Dec 2026)
+- **Ordinary path:** /attachments/review now reads recognised document text from the Core (POST /v1/library/scan-drafts, scope documents) and confirms through POST /v1/library/scan-drafts/review. The in-memory website store was removed; nothing is kept on the website.
+- **Contract change:** each draft carries draft_digest (the digest of the page's recognised text). The review is bound to it, so a confirm can only apply to the exact text the owner saw. Added to the 1.1 delta and rebuilt 1.1 schema; the document-format test expectation was updated.
+- **Open (recorded, not built):** correction. The Core review route accepts only confirm (reviewed true) and has no corrected-text field, so the page does not offer correction. Closing this needs a Core contract change and an owner decision on where corrected text is stored. The reviewer's row text asks for confirm or correct, so UC-L05 stays partly met until then.
+- **Ingestion:** the page only lists drafts the Core already produced for a search. No new OCR ingestion was added in this batch.
+- **Tests:** test_batch16_ocr.py rewritten (9 tests) for the Core-backed page; full core suite 4885 passed, 14 skipped, 7 xfailed, 1 xpassed, exit 0.
+
+## UC-L05 region on the review page (23 Dec 2026)
+- Each recognised line shows its position on the page (left, top, width as percentages) from the Core's region field; a line without a region says its position is not given. Reviewer R20 asked for this. Still open: review link from scan status and Ask results, and correction.
+- Tests: test_batch16_ocr.py 13 passed; full core suite 4887 passed, 14 skipped, 7 xfailed, 1 xpassed, exit 0.
+
+## UC-L05 review link from Ask citations (23 Dec 2026)
+- A document citation in an Ask answer links to /attachments/review, searching for the citation's own words (cut to the 200-character search limit). Reviewer R20 asked for a review link from an ordinary Ask result. Still open: a link from scan status, and correction.
+- Tests: test_r20_review_link.py (3 new); chat and ask tests 61 passed, 1 xfailed. Full core suite 4890 passed, 14 skipped, 7 xfailed, 1 xpassed, exit 0.
+
+## UC-024 status to Built (23 Dec 2026)
+- The reviewer's R19 (PR #8 comment 7998534211) ran the ordinary signed-website workflow end to end on a disposable synthetic store and accepted UC-024 against its written criterion. The developer row was still Partly built, which the reviewer flagged. Its two remaining notes are now met: held-record repair is on the page (R17), and the browser run was done by the independent reviewer. Acceptance remains the reviewer's decision, recorded only in their own register.
+- Tests: test_occasions.py, test_occasions_routes.py, test_occasions_web.py, test_batch16_occasions.py, test_r17_occasions_flow.py, test_contracts_v11.py: 301 passed. The then-current implementation count was regenerated.
+
+## UC-L05 no-match review link (23 Dec 2026, R22)
+- An Ask with no match shows a link to /attachments/review, with the question's words, because recognised text may not be confirmed yet. Reviewer R22 asked for this. Correction and the scan-status link remain open.
+- Tests: test_r20_review_link.py 5 pass with the chat and ask tests (50 passed, 1 xfailed). Full suite run before commit.
+
+## Ask renders conflicting figures (23 Dec 2026, R22 parallel pass item 1)
+- An Ask answer shows where the sources state different figures: each source's figure, its date when the Core gives one, its excerpt and the authority the Core names. Model identity is not shown on the answer (not in this batch).
+- Tests: test_r20_review_link.py with chat and ask tests: 52 passed, 1 xfailed.
+
+## Uncited Ask answers link to review (23 Dec 2026, R23)
+- An answer with no citation (for example, no usable source) shows the review link with the question's words, because recognised text may be awaiting confirmation. Cited answers are unchanged. Reviewer R23 asked for this.
+- Tests: test_r20_review_link.py with chat and ask tests: 54 passed, 1 xfailed.
+
+## Ask can cite photos by file name (23 Dec 2026, PHO-02)
+- The photo index now answers a search: a photo whose file name or recorded details contain every word is one passage. Its text is the file name, date taken, kind and size, and it is cited whole (span only).
+- The store adapter takes a photo's citable text from the photo index, so a photo citation is checked like a document citation. An unknown photo is refused.
+- The old test that photo search returns nothing is replaced by one that checks a word matching no photo returns nothing.
+- Tests: test_pho02_ask_photos.py (3), test_photo_index.py, test_unified_search.py, test_r20_review_link.py: 40 passed.
+
+## Photo passages name their date source (23 Dec 2026, PHO-01)
+- A photo's date is now reported as "EXIF capture time" when its EXIF value parses, else "file modified time". The date source is in the Ask passage text, in the photo search result, and in the unified search detail (date_source).
+- Tests: test_pho02_ask_photos.py (5 total, 2 new), test_photo_index, test_unified_search, test_atlas_photos, test_r20_review_link: 56 passed, 1 skipped. The EXIF-positive path is tested through the parser only; no EXIF fixture image was added.
+
+## Ask answers name their model by ID and role (23 Dec 2026, PRD-4-06)
+- The chat already reads the API 1.1 answer, which carries `model` (model_id, role, runtime, route_reason) when a model wrote it. The chat now shows "Answered by model <model_id> (role: <role>)" and nothing else from the descriptor (no runtime, no route reason, no prompt text).
+- An answer with no model shows no model line.
+- Tests: test_r20_review_link.py: 11 passed (2 new); chat and ask tests: 56 passed, 1 xfailed. requirements_status --verify exit 0.
+
+## Ask answers show the coverage they were made under (23 Dec 2026, UC-L26)
+- A saved answer renders its own `coverage` (sources not fully read, with counts) beside its missing-sources list. The coverage comes from the answer record, not a later live index snapshot. The no-model search-only path is still a live search and is unchanged.
+- Row status is not changed by this entry; the owner-facing proof awaits reviewer verification.
+- Tests: test_r20_review_link.py: 12 passed (1 new); chat and ask tests: 57 passed, 1 xfailed.
+
+## Document quotes keep their line breaks; file name on Ask citations is blocked (23 Dec 2026, DOC-04)
+- Citation quotes in the Ask answer render with preserved line breaks and spacing (pre-wrap). The quote is already checked as an exact substring of the stored text.
+- BLOCKED, not built: the file name on an Ask document citation. The 1.1 citation schema is closed, and the contract guard `test_no_new_field_of_the_1_1_contract_can_carry_free_text` forbids a new free-text field in 1.1. A file name is free text. The guard is not weakened here. Needs an owner decision: allow a named, optional document file name on 1.1 Citation (with a guard exception), or show the file name another way.
+- Tests: test_r20_review_link.py: 13 passed (1 new); contract tests 244 passed across contract and chat files.
+
+## Photo timeline shows each date's source and pages by cursor (23 Dec 2026, PHO-01)
+- Each timeline photo carries date_source: exif (EXIF capture time with a zone), file_modified, or unknown. The snapshot records the source it used. The 1.1 PhotoTimeline item gains the enum date_source (an enum, not free text, so the free-text guard holds).
+- The website shows Older and Newer photo links from the Core's own cursors. The link sends a timeline page only with a well-formed cursor; anything else is refused.
+- Tests: test_pho01_timeline.py (4 new); photo, timeline, contract and website tests: 280 passed; full suite below.
+
+## Reviewer R28 fixes (23 Dec 2026)
+- PHO-01 provenance: the timeline date is the EXIF capture time (read as UTC, as the photo folder reads it) when that value parses, else the file's modified time. The label follows the date used. Before, an EXIF photo showed file time and the fallback PNG showed EXIF. Test: test_pho01_timeline.py real-image test (49 photo tests passed).
+- PHO-01 cursor: the website sent only 40 characters of the Core cursor, so Older photos repeated page one. It now passes 80, and the cursor is still validated before it is sent.
+- UC-L26: the saved answer's coverage is an object with a sources list. The chat now renders that list, so a source still indexing shows its counts. Test: test_r20_review_link.py (14 passed).
+- SRC-03 spacing: the search-only excerpt paragraph preserves runs of spaces.
+- BLOCKED, owner decision: search-only excerpts still show a line break as a space. The 1.1 LibraryResult excerpt pattern bans control characters, so a line break can't be carried without changing that contract. Owner to decide whether an excerpt may carry line breaks.
+- BLOCKED (carried): document filename on model-backed citations, as recorded under DOC-04 earlier today.
+
+## UC-L26 shows completed sources too (23 Dec 2026, R30)
+- A saved answer's coverage lists completed sources ("fully checked") with the incomplete ones, so a partial answer says what was read in full (mail 2 of 2 included). Test: test_r20_review_link.py (59 chat/ask tests passed, 1 xfailed).
+- Still open, owner-decided: DOC-04 filename and SRC-03 line breaks, both awaiting the decision recorded earlier today.
+
+## DOC-02 owner upload control on Settings (23 Dec 2026)
+- The existing raw-body /upload route had no owner-facing control. Settings now has "Add a document": a multipart form posting to /documents/upload. It uses the same rules as /upload: allowed type, at most 20 MB, a new name, and the chosen folder only. An existing file is never replaced. The result is shown on Settings.
+- Tests: test_web_r11.py (3 new): a valid upload lands and is reported; a bad type is refused and an existing file is kept; Settings offers the control. 44 website tests passed, 4 xfailed.
+- Mypy: 20 errors across the website files, the same count as before this change.
+
+## UC-035 bulk preview shows before and after (23 Dec 2026)
+- The bulk preview lists each affected record's title with its exact before and after value, up to 20, then says how many more there are and how many selected records are left alone. Nothing runs until the owner presses Run. An empty change says so.
+- Tests: test_web_r11.py (2 new), test_bulk.py, test_web_review_items.py, test_website_regressions_r10.py: 66 passed, 4 xfailed.
+
+## SRC-03 line breaks in search excerpts (23 Dec 2026, owner-approved)
+- The owner approved local display of exact multiline excerpts. The 1.1 LibraryResult excerpt pattern now allows line breaks and tabs (other control characters stay banned). The search-only excerpt keeps its line breaks and tabs (service `_literal`). Pattern change made under the owner's explicit one-command permission; no guard test was changed.
+- Tests: test_r20_review_link.py (1 new), library, search and contract tests: 285 passed.
+- DOC-04 filename on model-backed citations is NOT done: it needs a change to the contract guard's allowlist, which was not approved. Still open.
+- test_source_coverage_matrix.py expected whitespace-collapsed excerpts; it now expects the literal passage (stricter), matching the approved behaviour.
+
+## UC-L15 integrity-only and restore-verified are shown separately (23 Dec 2026)
+- BackupStatus (1.1) gained `recovery` (none, integrity_only, restore_verified) and `restore_verified_at`. restore_verified needs a restore drill within 90 days of the same newest backup (matched by manifest digest); a drill needs the recovery phrase. Settings shows one Backups card; no redesign.
+- Not claimed: a restore on real hardware.
+- Tests: 1 new in test_backup_schedule.py, 1 new in test_web_r11.py; web, backup and maintenance tests 219 passed, 1 skipped, 4 xfailed.
+
+## Website Memory page (23 Dec 2026, UC-006, UC-007)
+- The website had no memory screen. Added /memory (linked from Settings, no redesign): search, remember, correct with retained history, why-believed line (origin, source, location, times, version, confidence) and Show the source. It uses only the Core's owner-only memory routes; search words and facts travel in POST bodies.
+- A finished Ask answer shows the owner's saved facts that bear on the question, so a correction that disagrees with a document is disclosed. The Core returns these for published answers only; search-only results do not show them.
+- Deleting and expiring memories are not on the page (deletion needs the approval flow). UC-028 is not claimed by this change.
+- Tests: test_web_memory.py (3, over a real Core with a scripted model).
+
+## R36: saved corrections on a normal Ask, and Why / show source (23 Dec 2026, UC-006, UC-007, DOC-04)
+- The Home Ask now requests only the sources the owner has connected (from consent state). The Core's permission checks are unchanged; the earlier all-sources request hid saved facts when any source was not connected.
+- The saved-fact card shows the correction and the earlier value, and says "Unresolved conflict" when the answer states the earlier value. Atlas does not change the source.
+- Each citation has "Why / show source": file name, location, version, date, reason and the exact passage. The file name comes from the existing owner-only reveal-file route; the folder path is not shown. No contract or guard change.
+- The Memory page now requires a topic, so a saved fact can match later questions.
+- Not covered: search-only results do not show saved facts; the Home Remember form does not create a source-backed fact from a citation.
+- Tests: test_web_memory.py; web and chat tests 117 passed, 1 skipped, 4 xfailed.
+
+## Priority batch 2: ten website workflows (23 Dec 2026)
+- SRC-07, UC-001: the owner picks one reviewed document on Home and compares it with Finance. The wording about which source is authoritative (Finance for what was paid, the document for what was agreed) is website text, not a Core result. Limits: one file of at most 12,000 bytes; exact figures only when a quote holds one amount with a decimal point; the comparison is held in memory, not saved; the Finance detail shows the cited quote, not the whole record.
+- SRC-08: optional date, size and place filters on the Home question. Only photos can apply them; documents and mail are shown as skipped with the reason. A filtered search writes no model answer.
+- UC-028, UC-051: Memory page categories, expiry and two-step approved deletion with the deletion audit. Limits: the approval binds the memory ID, not its version (the website refuses a changed fact; the Core does not); the page lists the first 30 facts.
+- UC-L23: the owner confirms or takes back a duplicate; all records are kept and the repeat is counted once. An original with confirmed repeats cannot be removed. Candidates are same-day look-alikes only; the list is capped at 100.
+- UC-004, UC-030, UC-L10, PRD-4-14: a goal page over the signed preview and action plan routes, limited to calendar.create and notes.create. Limits: conflicting quotes are flagged only when both carry the same invoice or order number and come from different sources; task terms are shown for goal-preview tasks only.
+- No existing test or guard was changed. New tests use a scripted model and synthetic data; no real model and no browser run.
+
+## R38: the three remaining batch 2 rows (24 Dec 2026, UC-001, SRC-08, UC-051)
+- UC-001: the reviewed-domain reply now carries per-source counts (records total and searched, complete; the one reviewed document). The page shows them and states that authority is not established; the earlier authority wording was website text and was removed.
+- SRC-08: a "Search only" button runs the same search without filters and lists every source with its status and counts.
+- UC-051: the Memory page has "Older facts" (the Core's signed next cursor), and delete and history lookups read every page.
+
+## Batch 3 track C: letters and project status on the website (24 Dec 2026, UC-025, WRK-01)
+- UC-025: a Read a letter page reuses the Core's official-letter parser; the only write is the signed `admin.create`, after the owner confirms. Nothing is sent. Pasted text only.
+- WRK-01: Home shows the signed project snapshot; no new Core route.
+
+## Batch 3 track A: search, what changed, history, capabilities (24 Dec 2026, DOC-03, SRC-02, UC-005, UC-031, UC-032)
+- Deleting a past question has no undo, so it is PRD section 4.4 category 3. It now runs only as the `conversation.erase` action with a single-use approval bound to the task id; before this the Core deleted immediately. Pin and archive stay prompt-free.
+- DOC-03: only the direct Search only path reads files at search time; index-based paths keep the encrypted index. This is a stated scope difference, not a waiver.
+
+## Batch 3 track B: finance notice, portfolio panel, booking preview (24 Dec 2026, FIN-02, FIN-05, TRV-02)
+- FIN-05: `PortfolioPreviewResponse` in API 1.1 has an optional `accounts` list (each account and currency kept apart, computed by the Core). API 1.0 is unchanged.
+- TRV-02: the website reads one quoted offer and has no booking or payment control.
+
+## UC-025: saved letters and a persisted renewal (24 Dec 2026, R40)
+- The admin record gains `renewal_from`, `renewal_every_months` and `renewal_on` (dates and a bounded number, no free text). Reusing `due_on` was rejected: it would drop a still-open deadline from the briefing.
+- The briefing and the paperwork deadlines read `renewal_on` as well as `due_on`.
+
+## R41: five rows repaired and a malformed-row check (24 Dec 2026)
+- An edit script had put a file path in the wrong column of DOC-03, SRC-02, UC-005, UC-031 and UC-032. DOC-03 and SRC-02 then had six cells and were silently left out of the counts (206 shown instead of 208).
+- `requirements_status.py` now fails on a requirement row that does not have seven cells.
+
+## Batch 4 track A: briefing, notifications and watched sources on the website (24 Dec 2026, UC-014, UC-029, EXP-01, UC-L25, UC-038)
+- The website's Core link gains the owner's existing briefing, notification, watcher and library-search routes, and a confirmed Disconnect that withdraws the source's grant. It only reduces what the Core may read; the Core's checks are unchanged.
+- The two network briefing areas are not offered on the website.
+
+## Batch 4 track B: approval queue, exact calculation, invoice recommendation (24 Dec 2026, PRD-4-01, PRD-Q10, PRD-P09)
+- The website's approval queue re-reads the draft, compares its digest, approves through the signed route and proposes exactly that payload once.
+- The invoice recommendation is built in the website from the Core's re-verified citation and the current file. A new Core route was rejected because it would need the frozen free-text guard lists changed.
+
+## Batch 4 track C: missing evidence and every cut stated (24 Dec 2026, PRD-Q02, PRD-Q09)
+- Website pages now say what was cut or left out; over-long owner entries are refused, not shortened. API 1.1 `ConversationList` gains an optional `omitted` count.
+- Open: the Core still reports an Ask's coverage as complete when it hits the 8-passage limit (the retriever has no `result_limit`). Wiring it changes an existing first-use test expectation, so it was not changed; the website states the limit under every cited answer.
+
+## R43: UC-L25 review links and PRD-Q09 stated limits (24 Dec 2026)
+- An Ask that hits the passage limit now reports that source as partial with no total, and the answer is marked partial work. The first-use test expects this stricter value.
+- An over-long voice transcript is refused and shown in full; none of it is used.
+- Storage notices open a read-only storage card and duplicate notices open a read-only page with both records. Neither page changes anything.
+
+## PRD-Q09: the reviewed-domain Ask states its search limit (24 Dec 2026)
+- API 1.1 replies gain an optional `search_limit_reached`; Finance coverage is then not complete and the compare page says other matching records may exist. API 1.0 is unchanged.
+
+## Batch 5 track A: home energy, thermostat and schedule on the website (24 Dec 2026, HOM-01, UC-019, UC-052)
+- The website may send one home change, `home.set_heating_target` with the previewed fields, through the Action Gateway, and arm or stop the heating schedule. The change is reversible ordinary device control (PRD section 4.4), so it does not prompt.
+- The tariff is typed on the page and not stored.
+
+## Batch 5 track C: availability, memory pause, storage caches (24 Dec 2026, UC-L07, UC-L24, UC-044, PRD-Q05)
+- Home offers the existing owner-only public lookup when the Internet switch is on; `IndexStatus.paused` (API 1.1) also reports `memory_pressure`.
+- PRD-Q05 moves from Built to Partly built: the Core indexes allowed sources in the background and Ask depends on that index, which the requirement excludes. The earlier row note said no index is created; that was wrong for the current Core.
+
+## Batch 5 track B: purchases, balances and separate Finance and Health Ask (24 Dec 2026, UC-023, UC-017, PRD-O02)
+- The website's Core link also sends the existing `/v1/domain/ask` and `inventory.create`; the Core's grant and action checks are unchanged.
+- The Purchases page calls the Core's `purchase_compare` function directly; no new route.
+
+## R46: saved schedule slot and readings over time (24 Dec 2026, HOM-01, UC-052)
+- The heating schedule status (API 1.1) returns the saved zone and slot, built from enums, patterns and integers only; the page shows weekday, time, zone and target after reload.
+- The Energy page lists each device's completed measured days and recent indoor readings with time, quality and what was not shown.
+
+## R47: owner rebuild control on the storage card (24 Dec 2026, UC-044)
+- The website may send the existing signed `/v1/storage/rebuild-index` for one source, from an explicit button; the Core's checks are unchanged and originals are not touched.
+
+## R47: cited cash flow and Ask over owner-picked stored records (24 Dec 2026, UC-017, PRD-O02)
+- `/v1/domain/ask` (API 1.1) takes pasted lines or 1 to 8 record ids, never both. Picked records are read only under that domain's grant and platform permission, rechecked at delivery, and cited by record id.
+- Limit: only the latest health reading per measure and shown medication entries can be picked.
+
+## R47: no file or mail index until the owner asks (24 Dec 2026, PRD-Q05)
+- Fresh start, allowing a source and maintenance no longer list or index documents, photos or mail. Index now or a saved running watcher opts in, kept per current grant. PRD-Q05 returns to Built.
+- Without opting in, Home chat finds no document evidence; the website offers one-file Ask (one file up to 12,000 bytes) and Search only. Existing installs stop refreshing their index until Index now is pressed once.
+- Record sources (calendar, finance and others) are not files or mail and are still indexed automatically.
+- Existing tests gained only an explicit opt-in step.
+
+## Owner: reuse the existing external photo index first (24 Dec 2026; PHO-01 to PHO-04, UC-026, PRD-Q05, PRD-P10, UC-L18)
+The reviewer relayed this in PR #8 comment 8026022492; the owner confirmed it in the working session the same day.
+- The owner has a photo index on an external drive from an older Atlas installation. Reuse it first; do not re-index by default.
+- Inspect only an index the owner explicitly selects: version, schema, location and compatibility. If compatible, reuse it without copying originals.
+- If migration is needed, keep the old index and its read key, migrate non-destructively and verify counts and comparable synthetic query results.
+- If incompatible, say why and offer an opt-in resumable rebuild. No automatic full rescan.
+- Keep a small encrypted catalogue apart from the originals; handle new, changed and deleted items when connected; pause while the drive is absent, resume on reconnect and show it as unavailable. Foreground Ask stays responsive; media is not duplicated.
+- Tests use a small synthetic legacy index with simulated disconnect and reconnect. This approves the direction only: no real migration or scan of the owner's drive yet. Nothing of this is built.
+
+## Owner: import the reviewer's sign-offs (24 Dec 2026)
+- The owner approved copying the reviewer's entries whose fingerprints still match into `CLOSURE_SIGNOFFS.json`. Only entries the reviewer published are copied; none is written here.
+
+## Batch 6 track C and PRD-Q05 fixes (24 Dec 2026, SCR-01, SCR-05, SCR-06, SCR-07, PRD-Q05, PRD-Q06, UC-L01)
+- The Settings storage card offers a cache rebuild only for a source chosen for indexing.
+- On-screen and launcher wording now matches the code: no Health or Finance from exported files without the Core. The refusal is kept (safest, as since R8/R10).
+- Fixed launcher paths with spaces, narrow-width form overflow and missing focus marks; first-use consent states when indexing happens.
+
+## Batch 6 tracks A and B (24 Dec 2026, MAIL-01, MAIL-02, UC-047, SCR-01, MAIL-03, PRD-O04, PRD-Q05)
+- A Home Ask sends words from the question to Gmail only when the owner ticks "Also look in my Gmail" (unticked by default), because questions can hold health or money words. Ticked and with nothing indexed, it reads the documents folder once and at most the returned messages, and builds no index.
+- One selected mail attachment can be reviewed on the website through the existing signed routes; no mailbox-wide attachment reading.
+
+## SCR-06 is Partly built until the owner chooses (24 Dec 2026, SCR-06; reviewer R53)
+The row says exported files are shown when the Core is not running; R8-HLT-01 and R10 refuse them because no grant can be checked. Recommended: keep the refusal and reword the row. The alternative is a separately granted, dated read-only export. The wording is the owner's, so it is not changed here.
+
+## Owner: Health and Finance are unavailable without the Core (24 Dec 2026; SCR-01, SCR-05, SCR-06)
+The owner confirmed it in the working session the same day. Health and Finance show as unavailable until the local Core reconnects, with no saved offline figures; typed Travel comparisons stay available. This replaces the 21 December wording about exported files and closes the choice recorded just above.
+
+## SCR-06 reconnect proof (24 Dec 2026)
+- SCR-06 returns to Built: the same Core coming back restores live figures on reload. The consent page now separates files, mail and photos (indexed only when asked) from finance and health records (indexed once turned on).
+
+## Batch 6: locators, cited lookup without an index, stored sender (24 Dec 2026, MAIL-03, PRD-O04, PRD-Q05, UC-047)
+- The launcher does not turn on selected-attachment review: the gate asserts an independent qualification (G-O18) that has not been done. The gate is kept.
+- Selected-attachment matches say CSV row and cell, DOCX paragraph, sheet and cell, or slide.
+- An unticked Home Ask with no file or mail indexed reads the permitted documents folder within 200 files and 40 MB, sends only matching lines to the existing picked-text route and shows exact quotes; nothing is stored.
+- The stored From header is appended after a fixed marker to the code-built summary of a checked mail citation, so anyone allowed to read that passage sees it; no contract field was added.
+
+## SCR-01 wording follows the one-chat decision (24 Dec 2026)
+SCR-01 no longer lists a Documents screen or Home links with recent documents: the 22 December decisions made Home the one chat and SCR-02 is Dropped. No code changed.
+
+## 24 Dec 2026 — Gmail search button removed; rows of this batch
+
+Owner decision in session: remove the Search Gmail button and build its rules into the chat box; MAIL-01 and MAIL-02 are met through the chat box. Owner direction: use the local model the best way. Not built: the model turning free wording into search rules, and a model-written answer over looked-up mail. The first needs a new free-text contract field and the second needs the website's Gmail connection moved into the Core. Verified on synthetic data only.
+
+## 24 Dec 2026 — Browser rows set to Partly built; emergency packet writer
+
+BRW-01 to BRW-04 were marked Built although the running app never calls the sign-in, pass or profile code, so they are Partly built (recommended option: report what runs). UC-045 gains a command that writes the packet after the owner reviews the exact text; the writer had only existed in the removed Mac app.
+
+## 24 Dec 2026 — MAIL-03 to MAIL-06 set to Partly built
+
+The running website never connects the mail source that the attachment, draft and send pages need, so these rows are Partly built (recommended option: report what runs). Connecting them is open work.
+
+## 24 Dec 2026 — UC-037 Partly built; sign-offs on demoted rows removed
+
+UC-037 has only a module, so it is Partly built. Sign-offs for rows moved from Built to Partly built were removed from CLOSURE_SIGNOFFS.json because they cannot count (recommended option); the reviewer's receipts remain on PR #8. Removed: MAIL-05.
+
+## 24 Dec 2026 — Website disconnect and revoke controls
+
+The website can now disconnect a connected app and revoke a device through the existing signed owner routes (recommended option: UC-027 requires owner revocation).
+
+## 24 Dec 2026 — Photo catalogue import held
+
+The import from commit 533ba7ad is removed (recommended option: the guard on database opens is not widened without review). The benchmark stays.
+
+## 24 Dec 2026 — Model tool request built, not wired
+
+The planning route needs new free-text contract fields, which were not added (recommended option: the contract guard is unchanged until reviewed).
+
+## 24 Dec 2026 — Drafts connected to the website
+
+MAIL-05 is Built again: the normally launched website saves, lists, opens and deletes encrypted drafts. Sending stays unconnected: the Gmail permission is read only.
+
+## 24 Dec 2026 — Browser limits tightened; sample comparison in chat
+
+Plain https is held to port 443 unless a port is named (tighten only). The chat comparison reads two local sample pages; no real site.
+
+## 24 Dec 2026 — Answer about one picked email
+
+Uses the Core's existing provider-mail path with its own read-only sign-in; no new scope or contract field. Real use needs a Google desktop client ID and a working local model.
+
+## 24 Dec 2026 — Model-made step plans and conversation memory
+
+Per the reviewer's direction the owner confirmed: the local model may propose a plan of closed step types; reversible steps run without a prompt (PRD 4.4), sends wait for exact approval. Saved preference facts always apply; other facts need their topic in the question. New 1.1 fields are ids, a flag, versions and closed step values only.
+
+## 24 Dec 2026 — Per-reply Details block
+
+Per the reviewer's direction (PR #8 comment 8034270837): numbers only, unavailable when not reported. llama_cpp is added to the contract's runtime list because a GGUF answer would otherwise fail validation. No model switch or header yet.
+
+## 24 Dec 2026 — Site sign-in wired; on-demand lookups go further
+
+BRW-01 to BRW-04 return to Built: the reason they were Partly built (no running caller) no longer holds. Sign-in stays off by default. Known limits: closing the window early can show Signed in, and second-host sites do not work. Lookups take up to 5 Gmail searches in 12 s and up to 2,000 files or 200 MB in 5 more seconds, and say when they stopped.
+
+## 24 Dec 2026 — Website chat page, Dashboard and logo
+
+Per the owner's feedback in the session and the reviewer's direction (PR #8 comment 8034315998): Home is a chat (question bubble, plain reply, earlier turns, one Sources and one Details fold); Dashboard (/today) holds the panels that were on Home; the sidebar lists every section. Failed checks, disagreements and missing sources stay in the open. Questions for the on-screen thread are held only in the website process memory. The website may now read travel, projects and commitments records through its allowed list; the Core still applies the owner's grants.
+## Owner-directed requirements amendment and native-client addendum (24 Dec 2026)
+
+Owner made independent reviewer responsible for requirement definitions, amendments and acceptance. Claude implements, reports exact ordinary workflow evidence and maintains trace without silently dropping scope or declaring partial work Built. The user approved local cloud-style functional experience, proactive help, adaptable not hard-coded natural-language workflows, life learning and meaningful interactive dashboard. Concept video is a synthetic illustration, not implementation/design sign-off.
+
+- Authoritative reviewer-authored wording and acceptance plans: PR #8 comments 8031931944 and 8031995140, baseline `903801b7621c2e87102eb76a2b460dbeefdc3d2c`. New UC-056–064: future decision simulator, life rewind, mental-load autopilot/radar, temporary conversation, local voice conversation, owner-controlled browser and desktop tasks, living dashboard, personal rehearsal. Synthetic examples are acceptance plans only. Existing requirements refined in REQUIREMENTS.md; no automatic signoff on a broadened row.
+- Latest owner requests real native Mac/iPhone/iPad apps, not website wrappers; always-on home Mac mini is the authoritative private Core. Restored DSK-01/02, PRD-4-21, PRD-3-02/04; revised PRD-3-03/05, UC-033, and updated trace for UC-L16/UC-040/PRD-3-06. This specifically supersedes earlier statements rejecting native app restoration. No silent reinstatement of unrelated Apple adapters or sports workspace. No live device access, signing credentials, network provisioning, paid operations or cloud inference authorized. Native target installation, voice, OS permissions, host boot/recovery and remote connectivity require actual qualification. Existing FileVault and owner-login limitations remain; report explicit unavailable until resolved under owner-approved secure architecture.
+- Initial amendment superseded by the single canonical owner baseline below. Preserve unchanged historical sign-off records/scopes; do not approve changed requirements or native workflows from older component tests.
+
+## 24 Dec 2026 — Single current owner baseline, purpose-led pages and hybrid isolation
+
+This update is the single normative requirements baseline, prepared from exact c45302f and owner instructions. Previous detached handoffs are integrated; previous decisions superseded where explicitly stated. No new approval, source implementation, release or native qualification is implied. The owner approved full-chat Home, Today including Plans, direct visual domain pages (Photos, Documents, Health, Travel, Finance, Home and Energy), compact Activity and easy Settings, no duplicate Library search. Restore UC-026 as functional photo manager; add UC-065 and UC-066 for genuinely distinct nutrition/fitness and household workspace scope. Previously dropped sports-specific standalone statistics remains dropped; itinerary sports events and evidence-driven opportunities are covered by travel/proactive requirements. Preserve and explicitly reopen prior broadened scopes; historical independent receipts remain immutable. The local shared agent service starts after owner setup/host login, selects meaningful follow-ups and adaptive schedules automatically under owner-approved boundaries. User intervenes for material/consequential changes; no blanket actual external authority. Owner approved hybrid isolation and private-data invariant (PR #8 8037102059, 8037378431). Latest [purpose and domain contract](PURPOSE_LED_UI_AUDIT.md), [UX contract](UX_REVAMP_CONTRACT.md), [acceptance test matrix](ACCEPTANCE_TEST_MATRIX.md) and [hybrid isolation decision](ADR-HYBRID-ISOLATION.md) cross-reference REQUIREMENTS.md and USE_CASE_REGISTER.md. Implementation and actual test receipt remain required.
+
+## 24 Dec 2026 — One live status view
+
+Only [CLOSURE_REGISTER.md](CLOSURE_REGISTER.md) reports live independent requirement and feature acceptance counts. Historical receipts are retained in the previous Git revision and linked from the current receipt file; retired rows and stale receipts do not appear in the live acceptance view. Claude does not maintain a parallel count.
+
+## 24 Dec 2026 — One visual system for every website page
+
+The owner asked for every page to be reviewed and redrawn, not only Home. Recommended option taken: redraw the shared stylesheet and shell that every page already uses, and change page markup only where the layout needed it. Each part of life has its own colour (`TERRITORIES` in `core/tools/atlas_style.py`), readable at 4.5:1 in both themes; Home, Today, Activity and Settings keep the brand teal. Home leads with the question box; attach, camera and microphone sit in it, and the last two stay disabled with their reason. No route, form field, Core contract or consent step changed. There is still no model selector, because no Core contract supports one. This is implementation evidence only; acceptance stays with the independent reviewer.
+
+## 24 Dec 2026 — Finance review: Atlas prepares the exceptions, the owner decides (UC-017, SCR-04)
+
+`/finance/review` lists possible repeats, unusual charges, statements that do not add up, unpaid bills, and receipts, invoices and contracts without a payment, each with its records and the document's own lines. Recommended options taken, each the safest one:
+
+- Code matches a document to a payment only when payee, amount, currency and date fit exactly one of each. Anything less is offered with its difference for the owner to choose. Nothing is merged or deleted.
+- A document counts only when it states one labelled amount and one unambiguous date. The others are listed by name, not guessed. `$` is not read as a currency because it names several.
+- A decision is bound to a digest of what was shown. If a record, document or permission changed since, it is refused and the current list is shown. A confirmed link whose document or payment later changes is reopened.
+- Documents are read only under the Documents permission, checked again before the answer leaves the Core. Finance permission alone still gives every record-based exception.
+- A balance is only what a statement says, on its date. Without one it stays unknown, also in a scenario.
+- A scenario starts from the middle recorded whole month (a real month, not an average) and the farthest other month as its range. Low and high cases are the ends of the owner's own ranges. Assumptions are not saved.
+## Photo manager choices (24 Dec 2026, UC-026)
+- The photos page starts from a saved, sealed catalogue in the photos folder (`.atlas-cache/catalogue.json`): one row per file, reused while its size and time are unchanged, whatever the drive's mount point. Opening the page reads at most 200 new photos; the owner starts a scan for the rest (no default full scan).
+- Move, copy, rename and trash run only from a single-use review of the exact files and places. A taken name gets a number, or that photo stays; nothing is replaced. On a volume without hard links, or another volume, the original goes only after a copy is read back and matches.
+- The record that undoes a change is plain JSON in `.atlas-trash/history.json`, like the trash list, so it works without the key and after a restart. Undoing a copy moves it to the trash: Atlas deletes no photo.
+- Look-alikes are found by a fixed calculation (64 shape points and a 4 x 4 colour reduction), not a model. None is ticked in advance.
+- Tests: `core/tests/test_photo_manager.py`, 23 passed. Not built: a map, and reading the older Atlas installation's index (its format is not in this repository).
+## 24 Dec 2026 — A question with no literal hit is planned; Sources name the file (CHAT-01, PRD-Q05, UC-L09)
+
+Reviewer decision (PR #8 comments 8041263694 and 8043497968): no literal hit is not proof of no evidence. An ordinary Home question from the owner is now planned by the local model even when its own words found nothing, but only while a source is permitted and a model the task's mode may use is imported and verifies; otherwise no model is called. The plan is checked against the permitted sources, and when nothing is found the answer stays the fixed no-source text. Saved facts and earlier turns behave as before. Sources show the cited document's real name and place. The name comes from the existing owner-only reveal of exactly the cited version, not from a new field on the answer: `core/tests/test_document_reveal.py` requires that an answer carries no file name, and that rule stands. A paired device still learns no file names.
+
+## 24 Dec 2026 — Mail pages connected in the launcher; one Connections page (MAIL-03, MAIL-04, MAIL-06, CON-01, UC-027)
+
+- The launched website's Mail page searches the connected Gmail when the owner presses Search (recommended option: the page keeps its filters; nothing is sent when it opens). Attachment text stays off in the product: `ATTACHMENT_TEXT_QUALIFIED` is False, has no option, and may be set only by the independent G-O18 qualification. When on, the text is kept encrypted with its own Keychain key, and disconnecting Gmail deletes it.
+- Sending stays unavailable: no send permission is asked for, and tests use a fake sender.
+- Connecting a service needs the owner's tick for each scope; none is ticked beforehand. The Core keeps the choice and refuses the rest, a write before any approval is asked for (tighten only: a link made without a choice keeps every catalogue scope, as before).
+- Connected apps and devices moved from the capability page to `/connections`, so there is one place for them.
+
+## 24 Dec 2026 — Goals, facts proposed from feedback, and the temporary chat proof (UC-051, PRD-P05, UC-059)
+
+- **A goal is a saved fact of the category "goal".** Its words, correction history, expiry and approval-gated deletion therefore keep the rules saved facts already have. Its priority and milestones are kept beside it and are erased with it.
+- **Progress is counted by code, never by the model.** A milestone is done only when the owner marks it. A linked source counts as evidence only while its permission and its exact version are current; otherwise the page says the source has changed or is no longer allowed.
+- **What matters most is a fixed rule:** the owner's priority, then the date, then the plan order. The page shows the reason.
+- **"Prepare the next step" is one ordinary question to the local model over allowed sources.** It changes nothing. The owner links a source from the answer or adds a milestone.
+- **A fact is proposed only when the owner sends feedback on an ordinary answer.** The proposal must be an exact quote of the owner's words; without a usable model reply the owner's own words are shown and labelled so. It is held in memory only for 30 minutes, ends at a restart, can be used once, and is saved only after the owner accepts it. It can correct only a fact that the answer used.
+- **A temporary chat is refused as a base for anything saved:** facts, proposals, goal evidence and prepared steps. It still shows the allowed sources it read.
+
+## 24 Dec 2026 — A file attached to a question is not a folder permission, and is not kept
+
+DOC-02, UC-048. Recommended option taken: choosing one file for one question is the owner's own act, so it needs no Documents permission, is held only in the website's memory for at most 30 minutes, and is dropped once the question is answered. Save to Documents is a separate button and never replaces a file. Files already in the documents folder are still read only while Documents are allowed. The original behind an unpaid invoice on Today is named by the Core from its source id and version (`POST /v1/evidence/attention-source`), never by the file name in the line; when the Core cannot confirm it, the page says the source is unavailable.
+
+## 25 Dec 2026 — A connection card names its service and an account fingerprint, never the account name (CON-01, UC-027, R85 item 7)
+
+CON-01, UC-027. Recommended option taken: the card must show which service and which provider account a link is for, and the safest form keeps the account name off the page (it is the owner's own data, and the existing test forbids showing it). The service is shown as host and path only, without the token, userinfo or query. The account is shown as the first 12 hex characters of the digest the Core already compares for UC-043, labelled as a fingerprint. Home already has one search: the question box with its filters, and the mail page searches mail only; no change there. Attachment and send stay unavailable until qualified (`SENDER` is None, `ATTACHMENT_TEXT_QUALIFIED` is False). Gmail's own card does not yet show an account identity; that needs a Google-side identity read and is not added here.
+## 25 Dec 2026 — A completed milestone whose wording changes is open again for review
+
+R85 item 5, UC-051. Recommended option taken: a correction changes what a milestone means, so the old proof must not stand as current. Editing the wording or due date of a done milestone keeps the prior version in its earlier list (title, due, state, replaced time and a count of its evidence links; the raw evidence is not kept there, so it cannot bypass the source permission), returns the milestone to open with no evidence, and clears a prepared step that was prepared for it. Other milestones and goal-level prepared steps are untouched. Focus selection is unchanged: the reopened milestone re-enters it by the existing priority, date and plan-order rules. Regression: test_correcting_a_completed_milestone_reopens_it_and_drops_its_old_proof_and_prepared_step (failed before the change, passes after; test_web_goals_feedback.py, test_goal_workflow.py, test_web_goal.py and test_memory_lifecycle.py: 32 passed). UC-051 traceability: goals.py added to its code list.
+## 25 Dec 2026 — Feedback correction binds to the answer's fact version; a stale answer is refused (R85 item 6, PRD-P05)
+- **Binding:** the proposal reads the version the answer used (`used_context.facts[].version`), not the current version. Before, a fact corrected after the answer was offered at its newer version, so accepting a correction silently overwrote the owner's newer correction.
+- **Stale answer:** when a fact the answer used has since been corrected, feedback on that answer is refused as `conflict`. Nothing is proposed; the page says the answer is stale and to ask the question again to re-review it. Reason: the answer was made from the older fact, so feedback on it cannot be bound to a correct version. Deleted or expired facts are still skipped, as before.
+- **No clipping:** when the quoted words joined together exceed 2000 characters, they are not cut short. The owner's own words are offered instead, with `chosen_by: your_words`.
+- **Retention disclosed:** the proposal page shows the time until which the proposal is held in Core memory and that it is used for no answer.
+- **Provenance:** a correction still records `owner_correction` as the current provenance; the prior value, its provenance and `from_feedback` remain in the version history. No contract schema changed.
+- Regression: core/tests/test_web_goals_feedback.py, 3 new tests (stale refusal, correction after proposal not overwritten, no clipping): 10 passed. Affected: test_memory.py, test_memory_exact_binding.py, test_memory_lifecycle.py, test_web_conversation.py, test_web_memory.py, test_web_goals_feedback.py: 70 passed; test_architecture.py, test_web_limits.py, test_contracts_v11.py: 260 passed. ruff check and ruff format --check: clean.
+## R85 item 8 (UC-026): catalogue scan, historical rows, sealed change history, filter overflow (25 Dec 2026)
+
+- Scan with no key: the catalogue is read at most `LOCKED_READ_LIMIT` (200) new photos per view or scan, and a scan stops between files when its job is stopped (`catalogued(..., cancel=)`). Previously a locked scan read every photo and could not be stopped. Recommended and safest option: keep the bound and the stop without writing anything in clear.
+- Earlier catalogue formats: a saved file is no longer discarded as a whole when its version differs. Each row is reused only with exactly this version's fields (`_usable`); any other row is read again within the same bound and shown as waiting. No silent full reindex.
+- Change history and trash manifest (`history.json`, `manifest.json`) are sealed at rest with the website key (SEC-06). Without the key, reading or writing them and starting any change or undo is refused before any file moves, with a plain sentence. A plain file from before is read once and sealed by the next reviewed change.
+- Filter overflow: names past 40 are one disclosure away (`<details>`, no script), so none is out of reach.
+- Tests: the seven regression tests added to `core/tests/test_photo_manager.py` (`test_a_scan_with_no_key...`, `test_a_cancelled_scan...`, `test_a_catalogue_from_an_earlier_format...`, `test_the_change_history_and_trash_record...`, `test_a_change_is_refused_without_the_key...`, `test_a_plain_history_from_before...`, `test_a_filter_with_more_names...`) fail on the prior code and pass now. Photo suites: 94 passed, 1 skipped (test_photo_manager, test_atlas_photos, test_photos_r11, test_photo_folder, test_photo_index, test_r16_photo_maintenance, test_pho02_ask_photos, test_photo_timeline, test_photo_timeline_index).
+- Requirement status is not changed here (the reviewer owns status). The UC-026 notes still say history protection needs an owner decision; that note is for the reviewer to update.
+## 25 Dec 2026 — The owner chooses Auto or one eligible local model; an explicit choice is never substituted (PRD-4-06, UC-L09, R85 item 2)
+
+Recommended option taken: the owner's choice is `auto` (the default, as on every start) or one model id the Core lists as eligible now: imported, verified against the signed manifest, able to write text, and the deep tier only in Research mode. The choice is in memory, starts at `auto` on each start, and is recorded with each task when it is asked, like the mode, so a task keeps it and a later choice applies to the next task. An explicit choice is the whole route: a missing, unverified, incapable or out-of-mode model, or one that fails, is refused (`model_not_selectable` or `no_model`) and no other model answers in its place. The answer's Details show "Auto" or "You chose this model" (`activity.model_selection`). The choice is kept out of the `model` descriptor because the frozen answer assertions compare that object exactly. Evidence: core/tests/test_model_choice.py (11 passed here); the owner's Home picker is `/model-choice` in core/tools/atlas_web.py. Not claimed: measured speed or quality on the owner's Mac, and no real model was loaded.
+
+## 25 Dec 2026 — The prepared next step uses the owner's permitted linked evidence (R85 item 13, UC-051 / UC-058)
+R85 item 13. Recommended option taken: the local model's next-step question is built from the owner's own goal words and from the passages the owner has linked to the chosen milestone, so the answer rests on evidence and not on the fixed priority alone. Only links whose source is still allowed and unchanged (state `current`) contribute words; a link whose permission was withdrawn or whose source changed contributes nothing. The added words are capped at 160 characters and the whole question stays within the chat's 500-character limit, because a longer question is refused, not cut. Focus selection (priority, date, plan order) is unchanged, so the choice of which milestone is prepared still follows the existing rules. Opportunity selection beyond those rules is still open and stays recorded on UC-051.
+Regression: test_the_prepared_step_question_carries_the_words_of_an_allowed_linked_source and test_the_question_uses_only_current_linked_words_and_stays_within_the_question_limit (both failed on the prior `goals.py`, pass now); test_a_source_the_owner_no_longer_allows_is_never_put_in_the_prepared_question passes before and after as a guard. test_web_goals_feedback.py: 14 passed; with test_goal_workflow.py, test_web_goal.py, test_memory.py and test_memory_lifecycle.py: 78 passed (Python 3.11, this tree).
+Gates on this tree: ruff check passes on the two changed Python files. `doc_gate.py --check`, `code_map.py --check` and `requirements_status.py --check` still fail on items that predate this change and are not in its scope: duplicate UC-065 and UC-066 rows, a stale `docs/genesis/CLOSURE_REGISTER.md` and `docs/CODE_MAP.md`, and unrecorded hashes for `core/tests/test_household_workspace.py` and `core/tools/atlas_web.py`.
+
+## 25 Dec 2026 — The dossier states its coverage and names every selection it leaves out (R85 item 10, UC-018 / SCR-03)
+
+R85 item 10. Recommended option taken: the dossier never drops a ticked item silently. Each reading in it keeps its record ID and exact stored value. The dossier now opens with a coverage list: measures included out of those selected, with each left-out measure named and its reason (over the six-measure limit, could not be read, or no longer in the records); appointments and medication entries included out of those selected, with a named reason when the calendar or medication log cannot be read. A dossier with an unreadable source or measure cannot be saved, as before, and the form no longer says "None recorded" for a log that could not be read. The per-measure note now says only the newest N readings are listed and how many older ones are not in the dossier. Regressions: test_seven_selected_measures_show_which_six_are_included_and_which_is_left_out and test_an_unreadable_source_or_measure_is_named_in_the_dossier_and_nothing_is_saved (both failed before the change; test_health_history.py 22 passed; all test_health*.py and test_architecture.py 115 passed).
+
+## 25 Dec 2026 — A replaced week is kept, and a kept week can be reopened (R85 item 18b, UC-065)
+
+R85 item 18b. Recommended option taken: a new plan no longer drops the week it replaces. The replaced week's meals, eaten marks and shopping are kept in the saved week state, and `reopen` makes a kept week the current plan again, moving the week it replaces into the kept list, so each week's plan exists exactly once. Adherence is not copied: records are kept by date, so they return with the reopened week. The kept list has no cap, so no retention count is disclosed for it; the existing caps (activity log, eaten-meal count, older weeks hidden) stay disclosed. The page cannot yet open a kept week: the 1.1 contract's `WeekPlanChange` has no `reopen` operation and `WeekPlan` has no list of kept weeks. Those two contract fields are needed before the page can show them; no schema was edited in this change. Regression: test_a_replaced_week_is_kept_with_its_adherence_and_can_be_reopened_without_loss (failed before, passes after; test_household_workspace.py and test_architecture.py 41 passed).
+
+## 25 Dec 2026 — The Gmail last successful check is kept as history across a restart, and no connection is implied (UC-027 Settings lifecycle, R99 item e)
+
+R99 item e. Recommended option taken: the Gmail link stays in memory by design, so after a restart the card shows Not connected. The time of the last successful provider answer is stored (owner and time only, never a token) in the owner's documents folder as `.atlas-mail-checks.json`, and it is shown only as history: "before restart; not connected since restart" while no link exists. Reason: the stored time is an honest record of when Google last answered, and showing it does not restore or imply a current connection. Disconnecting in the same run forgets the time, because the owner ended that sign-in. A damaged or unwritable history file shows no time rather than a guessed one.
+Device side (R99 items a to c): a paired device's last accepted request is shown after a restart; revoking a device clears its last-check time (it keeps none), and the revoked card and receipt say so. A device never checked reads "none recorded yet", not "since Atlas started".
+Regression: test_gmail_last_check_history.py (7 tests), test_device_last_check.py and test_web_connector_revocation.py cover the new behaviour; the revoked device's list row is validated against DeviceList 1.1 through the signed owner endpoint.
+## 25 Dec 2026 — UC-051: the focus is the local model's choice, or the fixed rule says why not; a prepared step is bound to its basis (R95 items 1-2, UC-051)
+
+Recommended option taken, per the owner's standing rule. (1) A prepared next step records the goal text version, a plan revision (a hash of the priority and of each milestone's wording, date, state and exact linked proof) and the exact source version of every link on its milestone. It is shown only while that basis matches the goal now, so any link, unlink, completion, reopening, wording or date change, priority change, new milestone, goal text correction or source change makes it stale. (2) The focus is chosen by the local model from a closed set of candidate ids: each open milestone (its linked evidence words are in the candidate line) and each goal with no counted milestone. The model must quote exactly one candidate id. Invalid, unknown or no answer, more than 8 candidates, a candidate list over 1,400 characters, or no model falls back to the fixed rule, and the reply names the fallback reason (`fallback`, `selected_by: fixed_rule`). The runtime has no structured focus output yet, so the choice reuses the picked-text quote path, which checks each quote against the passage it came from. The last model choice is kept per candidate text, so an unchanged list is not asked again. Regression: test_goal_focus_binding.py (13 of 16 fail before the change; the three that pass before guard existing behaviour); test_web_goals_feedback.py, test_web_goal.py, test_goal_workflow.py, test_contracts*.py and test_api_v11.py 336 passed in total with the new file.
+## 25 Dec 2026 — The Home model switch keeps the draft and the picture's words; the attachment answer shows the normal Details; selected and effective model are separate (PRD-4-06, R95)
+
+R95 items 1 to 4 (PRD-4-06 agent). Recommended option taken: the attachment answer keeps the file's own exact-quote path (no conversation is created, nothing is saved), but its reply now carries the same content-free model record and measured counts as an ordinary answer (`model`, `activity` with `sources`, `selected_model` only for an owner choice), so it shows the same Details block. This adds optional fields to the 1.1 `DirectMailEvidence` and moves the 1.1 `activity` object into one shared definition, `AnswerActivity`, which also gains the optional `selected_model`. The 1.0 contract is unchanged. The Details show the owner's choice ("You chose this model" or "Auto: Atlas chose this model") and the model that ran as two rows; tool and search evidence is the per-source count of passages and citations, never query words, and says "no source record is available" when none was kept. Token and timing numbers the runtime does not report stay "unavailable". A model switch keeps the question box as the owner last left it (an empty box stays empty) and the OCR correction of a picture, which are written to the held file before the switch. A follow-up keeps its conversation through a switch (test on the Core, signed API). Regressions: test_model_choice_home.py (the Home web, real-browser and attachment Details cases failed before the change and pass after; the Core follow-up case passed before and guards the conversation). Run after the change: model, Home, chat, attachment, contract, API 1.1, requirements and gateway suites 550 passed; web, architecture and mail suites 507 passed, 1 skipped, 4 xfailed.
+## 25 Dec 2026 — An imported Health reading keeps a locator, and its original opens only while the source still matches (UC-018 / SCR-03, R95)
+
+Recommended option taken: the locator is kept beside the record, not inside its fields, so record ids, the duplicate check and what the model reads of Health records are unchanged. The `record_origins` table is written in the same transaction as the import. A locator is the file (its path, SHA-256 and the zip member), the index of the Record element among the file's top-level Record elements, and a digest of that element's attributes. A duplicate import keeps the locator it was first imported with. A reading imported before this change has no locator and opens as `not_recorded`; it is not guessed from the record. A CSV reading opens as `csv_not_kept` because the pasted text is not stored. An owner entry opens as `no_source_file`. Opening re-hashes the file and re-reads the element; a changed or unparseable file gives `changed` and nothing from it is shown. A withdrawn Health grant answers `denied`, the same state as the other Health reads. The path is never returned: the response names the file's base name only. Contract: `HealthOriginalRequest` and `HealthOriginal` added by the 1.1 delta, and `/v1/health/original` added to `openapi-1.1.yaml`; the 1.1 schema is regenerated with `build_1_1`. Evidence and dossier entries open the same Health page evidence for the reading. Regressions: test_health_original.py (13 Core cases) and test_health_original_page.py (2 page cases) (new; they fail before, since the route does not exist).

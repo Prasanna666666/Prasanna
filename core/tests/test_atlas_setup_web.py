@@ -1,0 +1,64 @@
+"""The Folders page (owner decision, 22 Dec 2026): paths typed into fields are checked, remembered and used. Synthetic folders only."""
+
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+
+import atlas_setup_web as setup_web
+
+
+def _site(tmp_path):
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    return SimpleNamespace(docs=docs, photos=docs)
+
+
+def test_a_typed_folder_is_saved_and_used_for_documents_and_photos(tmp_path):
+    site = _site(tmp_path)
+    photos = tmp_path / "photos"
+    photos.mkdir()
+    ok, notice = setup_web.save_folders(site, {"docs": str(site.docs), "photos": f'"{photos}"'}, tmp_path)
+    assert ok and "chat now use" in notice
+    assert (tmp_path / setup_web.DOCS_FILE).read_text() == str(site.docs)
+    assert (tmp_path / setup_web.PHOTOS_FILE).read_text() == str(photos)
+    assert site.docs == site.docs and site.photos == photos
+
+
+def test_an_empty_photo_field_means_the_documents_folder(tmp_path):
+    site = _site(tmp_path)
+    ok, _ = setup_web.save_folders(site, {"docs": str(site.docs), "photos": ""}, tmp_path)
+    assert ok
+    assert (tmp_path / setup_web.PHOTOS_FILE).read_text() == ""
+    assert site.photos == site.docs
+
+
+def test_a_folder_that_does_not_exist_is_refused_and_nothing_is_saved(tmp_path):
+    site = _site(tmp_path)
+    ok, notice = setup_web.save_folders(site, {"docs": str(tmp_path / "missing")}, tmp_path)
+    assert not ok and "does not exist" in notice
+    assert not (tmp_path / setup_web.DOCS_FILE).exists()
+
+
+def test_a_relative_path_and_the_whole_disk_are_refused(tmp_path):
+    assert "full path" in setup_web.check_folder("Documents/Atlas")
+    assert "whole disk" in setup_web.check_folder("/")
+
+
+def test_an_empty_documents_field_is_refused(tmp_path):
+    ok, notice = setup_web.save_folders(_site(tmp_path), {"docs": "   "}, tmp_path)
+    assert not ok and "Type the documents folder" in notice
+
+
+@pytest.mark.parametrize("raw,expected", [("  'a b'  ", "a b"), ('"/x/y"', "/x/y"), ("", "")])
+def test_typed_text_is_cleaned(raw, expected):
+    assert setup_web.clean_path(raw) == expected
+
+
+def test_the_page_prefills_the_current_folders(tmp_path):
+    site = _site(tmp_path)
+    page = setup_web.settings_page(site).decode()
+    assert "name='docs'" in page and str(site.docs) in page and "action='/setup/save'" in page and "Public lookups" in page

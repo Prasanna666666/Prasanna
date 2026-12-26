@@ -1,25 +1,53 @@
 # Atlas
 
-One private, offline app for everything personal: **Documents, Mails, Pictures, Travel and Finance** (Health next), with one chat and one Update button. Nothing in it talks to a cloud service while it runs; everything stays on this computer, encrypted.
+Atlas (Project Genesis) is a local-first personal assistant with one place to ask
+questions, find private information, and manage everyday work. Personal-data
+processing and model inference stay local. Optional provider lookups and public
+research have separate permissions; neither sends personal data to a cloud
+model.
+
+The [first-use design](docs/genesis/PRD.md#43a-initial-approved-read-only-workflow)
+does not scan or index your files or inbox on startup. Ask uses sources you
+choose and cites the original material it actually checks. Optional connections
+and indexing are separate choices.
+
+Start with the [single live acceptance register](docs/genesis/CLOSURE_REGISTER.md) for all current requirement and feature approvals, and the [canonical product and design documentation](docs/genesis/README.md) for scope. The repository includes development code and tests, not a verified native installer. Historical review notes are not current status.
+
+## Run the website
+
+**Mac, simplest:** double-click `scripts/start_atlas.command` in Finder. The first time it sets itself up (a few minutes, needs internet once) and asks for your documents folder; after that it starts the site directly. Close its Terminal window to stop.
+
+**Limit on a Mac (22 Dec 2026):** the on-Mac model and document-reading workers are refused until a least-privilege sandbox profile is verified on a Mac. Until then, chat answers that use the local model and document extraction are unavailable on a Mac; the site, search of already-indexed material and the settings still work. This is a fail-closed safety step, not a finished feature.
+
+**Terminal, same app:** from the repository root:
 
 ```
-./up.sh        # start everything (rebuilds only if the code changed)
-./update.sh    # get the newest version and start it: one command
-./down.sh      # stop (nothing is deleted)
+python3 -m venv .venv
+.venv/bin/pip install -e ./kit[secure] -e ./core[dev]
+.venv/bin/python3 core/tools/atlas_web.py --docs /path/to/your/documents
 ```
-Then open http://atlas.localhost:8000 and press Read new files.
 
-**Start by itself at every login** (once): `./scripts/install-autostart.sh`. It starts Docker, Ollama and Atlas when you log in, and puts an **Atlas** app in `~/Applications` that opens http://atlas.localhost:8000 (drag it to the Dock). Undo with `./scripts/uninstall-autostart.sh`.
+It serves on 127.0.0.1 only and prints a sign-in link; open it once. The home page (`/home`) has one chat box that answers from your documents and photos. No file or mail is indexed until you press Index now or turn on a watcher; without that, use "Ask about one file" or Search only. Sidebar links open Photos (`/photos`), Mail (`/mail`),
+Health, Finance, Travel and Settings (`/settings`, your folders and the Internet switch). Your documents stay in the folder you name; the site never uploads them.
+The launch above starts the chat, photos and the portal only. Health, Finance and Travel read the Core through its signed link
+(`core/tools/atlas_core_link.py`) and show a not-connected screen until it is set up; Mail needs a connected mail source. The launch does
+not set up either link yet (see `docs/genesis/DECISIONS.md`, finding 3, 21 Dec 2026).
 
-Needs Docker Desktop and Ollama on the Mac. Without Apple Mail: `ATLAS_NO_MAIL=1 ./up.sh`.
+On a Mac the site also keeps owner labels and saved photo data encrypted with a key in the Keychain. Elsewhere it prints that these are
+off and runs without them. The Tasks and Spaces screens were removed by owner decision (21 Dec 2026).
+
+## Features and status
+
+The finalized features (photos, documents, finance, health, travel, and the mail and browser connectors) and their status are listed in [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md), the single source of truth.
+
+The earlier Docker/Ollama stack (`atlas/`, `library/`, `finance/`) and the Mac app (`app/`, `ios/`, `images/`) have been removed. Do not use them as an installation procedure.
 
 ## How it is built (for developers)
 | Folder | What it is |
 |---|---|
-| `atlas/` | The front door: one address, one menu, one chat and one Update button over everything below. See `atlas/README.md` |
-| `library/` | Documents, Mails, Pictures and Travel: the one reader and store for every file, mail and picture. See `library/README.md` |
-| `finance/` | The money part: income, expenses, savings, investments, net worth. See `finance/README.md` |
-| `images/` | Everything that understands a picture, in one place; `library/` runs it. See `images/README.md` |
+| `core/` | Atlas service, permissions, local data, contracts and automated checks. See [Atlas Core](core/README.md). |
+| `scripts/` | Repository tools: requirements status, code map, import and migration helpers |
 | `kit/` | What every part shares: encrypted database, local model client, no-network guard, retrieval |
 
-Decisions and architecture: `docs/decisions.md`, `docs/architecture.md`. Work happens on the `atlas` branch.
+Current decisions and architecture are in [Genesis](docs/genesis/README.md).
+The shared review is [PR #8](https://github.com/Prasanna666666/Prasanna/pull/8).
