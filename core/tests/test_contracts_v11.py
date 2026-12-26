@@ -1143,6 +1143,12 @@ def test_optional_model_route_explanation_is_a_closed_field():
     bad("ModelDescriptor", {**descriptor, "route_reason": "a raw exception containing paths"})
 
 
+def test_the_model_descriptor_without_a_version_is_still_the_valid_old_shape():
+    descriptor = {"model_id": "tfb", "role": "text_fallback", "runtime": "mlx"}
+    ok("ModelDescriptor", descriptor)
+    ok("ModelDescriptor", {**descriptor, "route_reason": "memory_fallback"})
+
+
 def test_model_version_is_a_closed_optional_field():
     descriptor = {"model_id": "tfb", "role": "text_fallback", "runtime": "mlx"}
     ok("ModelDescriptor", {**descriptor, "version": "rev-2026.07"})
