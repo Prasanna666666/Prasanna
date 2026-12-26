@@ -179,6 +179,7 @@ LAYER = {
     "review": 5,
     "research_settings": 6,
     "browser": 5,
+    "browser_task": 6,  # UC-061: a natural-language browser task over the browser gate and the Action Gateway
     "web": 6,
     "wikipedia_workflow": 5,  # fixed public read and a query-free action receipt
     "watchers": 1,
