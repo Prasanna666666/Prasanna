@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
+import atlas_briefing_web as briefing
 import atlas_decision_evidence as evidence
 import atlas_decision_web as decision
 import atlas_emergency_web as emergency
@@ -34,7 +35,10 @@ def get(handler: Any, path: str, query: dict[str, list[str]]) -> bool:
         selection = evidence.SelectedCitation.from_fields(query.get("task", [""])[0], query.get("n", [""])[0], query.get("version", [""])[0])
         supplied = any(key in query for key in ("task", "n", "version"))
         catalogue = evidence.selected(handler.site.core_link, selection) if supplied else evidence.Catalogue(())
-        handler._send(200, decision.page(evidence=catalogue.evidence, notice=catalogue.notice, picked_keys=catalogue.picked_keys))
+        draft, note = None, ""
+        if "prepare" in query and not supplied:  # UC-063: the comparison Today's lead offers, from the record as it is now
+            draft, note = briefing.prepared_decision(handler.site.core_link, query["prepare"][0][:32], datetime.now().astimezone().date())
+        handler._send(200, decision.page(draft or None, evidence=catalogue.evidence, notice=catalogue.notice, picked_keys=catalogue.picked_keys, prepared=note))
     elif path == emergency.ROUTE:
         reply = emergency.page()
         handler._send(reply.status, reply.body, reply.kind, reply.headers)
