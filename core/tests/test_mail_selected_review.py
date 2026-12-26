@@ -881,3 +881,64 @@ def test_mailbox_attachment_ask_uses_only_exact_local_evidence_and_never_deliver
     finally:
         index.close()
         world.store.close()
+
+
+@pytest.mark.parametrize("kind", ["quote_not_in_attachment", "evidence_of_another_source"])
+def test_a_mailbox_attachment_answer_with_an_unverifiable_citation_withholds_citations_and_text(tmp_path, kind):
+    """ATTACHMENT_FORMAT_SPEC section 3: a citation that does not match the stored attachment text is withheld, with the answer it supported."""
+    from atlas_core.attachment_answer import answer_attachment_question
+    from atlas_core.gate import ModelAnswer
+    from atlas_core.values import LanguageIn
+
+    fixture = FixtureMailbox()
+    index = MailIndex(tmp_path / "mail.db", KEY, fixture, "mail", access=FixtureAccess())
+    world = World(tmp_path, [])
+    owner = Harness(world)
+
+    class ForgedCitationModel:
+        def generate(self, context):
+            context.revalidate()
+            (cited,) = context.passages
+            evidence = dict(cited["evidence"])
+            if kind == "quote_not_in_attachment":
+                quote = "Invoice total 999.00."
+            else:
+                evidence["source_id"] = "another-source-entirely"
+                quote = cited["text"]
+            return ModelAnswer("Invoice total 470.50.", ({"evidence": evidence, "quote": quote},), LanguageIn(detected="en", requested="en", confidence=0.95))
+
+    grants = {"mail": "body-one", "mail_attachment": "attachment-one"}
+    port = SelectedMailReviewPort(
+        index,
+        "mail",
+        "mail_attachment",
+        grants.get,
+        lambda observed: {scope for scope, token in observed.items() if grants.get(scope) == token},
+        answer=lambda item, question, current: answer_attachment_question(item, question, current, ForgedCitationModel(), world.clock),
+    )
+    owner.api._selected_attachments = port
+    base = "/v1/mail/attachments/mailbox-search/"
+    try:
+        index.scan()
+        index.run()
+        code, scope = owner.json("POST", base + "begin", {"query": "invoice", "confirm_indexed_mailbox": True}, version="1.1")
+        assert code == 200
+        code, page = owner.json("POST", base + "page", {"ticket": scope["ticket"], "offset": 0, "query": "invoice"}, version="1.1")
+        assert code == 200
+        (item,) = page["messages"]
+        ask = {
+            "ticket": scope["ticket"],
+            "source_id": item["source_id"],
+            "body_version": item["body_version"],
+            "message_sha256": item["message_sha256"],
+            "path": item["parts"][0]["path"],
+            "question": "What is the invoice total?",
+        }
+        code, result = owner.json("POST", base + "ask", ask, version="1.1")
+        assert code == 200
+        assert result["answer"]["citations"] == []
+        assert result["answer"]["verification"]["status"] != "verified"
+        assert "470.50" not in result["answer"]["answer"] and "couldn’t verify" in result["answer"]["answer"]
+    finally:
+        index.close()
+        world.store.close()

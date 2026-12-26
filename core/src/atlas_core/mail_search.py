@@ -19,35 +19,40 @@ import email
 import email.policy
 import email.utils
 import hashlib
-import io
 import json
 import os
 import re
 import secrets
 import tempfile
-import zipfile
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, date, timedelta
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from defusedxml import ElementTree
+
+from .document_formats import EXTRACTORS, ExtractionError
 
 MAX_QUERY_CHARS = 300
-MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
-MAX_DOCX_XML_BYTES = 50 * 1024 * 1024
+MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024  # a mail-level cap; a file between the cap and the extractor limit is 'oversized' from the registry
 MAX_LINES_PER_ATTACHMENT = 2000
 MAX_HITS = 200
 KEY_BYTES = 32
 NONCE_BYTES = 12
 MAGIC = b"ATMX1"
 SORTS = ("date", "sender", "subject")
-TEXT_TYPES = ("text/plain", "text/csv", "text/markdown")
-DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-PDF_TYPE = "application/pdf"
+# A declared type that names its format wins; any other type is read by the attachment's file extension (never guessed from the bytes).
+_DECLARED_SUFFIX = {
+    "text/plain": ".txt",
+    "text/markdown": ".md",
+    "text/csv": ".csv",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx",
+    "application/pdf": ".pdf",
+}
+_DECLARED_TEXT = ("text/plain", "text/markdown", "text/csv")
+_REASON_CODE = {"unsupported_format": "format_not_supported"}  # registry reason codes that the mail index reports under its older names
 
 
 class MailSearchError(Exception):
@@ -383,34 +388,23 @@ class Attachment:
     lines: list[str] = field(default_factory=list)
 
 
-def _docx_lines(payload: bytes) -> list[str]:
-    with zipfile.ZipFile(io.BytesIO(payload)) as archive:
-        info = archive.getinfo("word/document.xml")
-        if info.file_size > MAX_DOCX_XML_BYTES:
-            raise MailSearchError("too_large_inside")
-        root = ElementTree.fromstring(archive.read("word/document.xml"))
-    ns = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
-    out = []
-    for para in root.iter(f"{ns}p"):
-        text = "".join(node.text or "" for node in para.iter(f"{ns}t"))
-        if text.strip():
-            out.append(text.strip())
-    return out
-
-
-def _pdf_lines(payload: bytes) -> list[str]:
+def _document_lines(suffix: str, payload: bytes) -> tuple[list[str], str]:
+    """The text lines of one attachment, read by the shared format registry (document_formats.EXTRACTORS) with the same refusal, limit and
+    OCR-needed states as the document index. Returns the lines and a partial reason ('' when all of it was read)."""
+    extractor = EXTRACTORS.get(suffix)
+    if extractor is None:
+        raise MailSearchError("pdf_parser_not_installed" if suffix == ".pdf" else "format_not_supported")
     try:
-        import pypdf
-    except ImportError:
-        raise MailSearchError("pdf_parser_not_installed") from None
-    try:
-        reader = pypdf.PdfReader(io.BytesIO(payload))
-        out: list[str] = []
-        for page in reader.pages:
-            out.extend(line for line in (page.extract_text() or "").splitlines() if line.strip())
-    except Exception:  # noqa: BLE001  (a broken or hostile PDF is reported as unreadable; its error text is never returned)
-        raise MailSearchError("unreadable") from None
-    return out
+        result = extractor.extract(payload)
+    except ExtractionError as error:
+        raise MailSearchError(_REASON_CODE.get(error.reason, error.reason)) from None
+    if result.review_pages:
+        partial = "ocr_required"  # some pages have no readable text: they are named as not read, never guessed
+    elif result.unread_document_parts:
+        partial = "unread_document_parts"
+    else:
+        partial = ""
+    return [line for line in result.text.splitlines() if line.strip()], partial
 
 
 def extract(raw: bytes) -> list[Attachment]:
@@ -430,28 +424,23 @@ def extract(raw: bytes) -> list[Attachment]:
         if len(payload) > MAX_ATTACHMENT_BYTES:
             result.append(Attachment(name, "not_searched", "too_large"))
             continue
-        try:
-            if ctype in TEXT_TYPES:
-                text = payload.decode(part.get_content_charset() or "utf-8", errors="strict")
-                lines = [line for line in text.splitlines() if line.strip()]
-            elif ctype == DOCX_TYPE:
-                lines = _docx_lines(payload)
-            elif ctype == PDF_TYPE:
-                lines = _pdf_lines(payload)
-            else:
-                result.append(Attachment(name, "not_searched", "format_not_supported"))
+        if ctype in _DECLARED_TEXT:
+            # The declared charset is honoured once here; the registry then reads UTF-8 only. An unknown or undecodable charset is unreadable.
+            try:
+                payload = payload.decode(part.get_content_charset() or "utf-8", errors="strict").encode("utf-8")
+            except (UnicodeDecodeError, LookupError):
+                result.append(Attachment(name, "not_searched", "unreadable"))
                 continue
+        suffix = _DECLARED_SUFFIX.get(ctype) or PurePosixPath(name).suffix.lower()
+        try:
+            lines, partial = _document_lines(suffix, payload)
         except MailSearchError as error:
             result.append(Attachment(name, "not_searched", error.code))
             continue
-        except (UnicodeDecodeError, LookupError, zipfile.BadZipFile, KeyError, ValueError, ElementTree.ParseError):  # LookupError: an unknown charset
-            result.append(Attachment(name, "not_searched", "unreadable"))
-            continue
         if len(lines) > MAX_LINES_PER_ATTACHMENT:
-            lines = lines[:MAX_LINES_PER_ATTACHMENT]
-            result.append(Attachment(name, "searched", "first_lines_only", lines))
+            result.append(Attachment(name, "searched", "first_lines_only", lines[:MAX_LINES_PER_ATTACHMENT]))
         else:
-            result.append(Attachment(name, "searched", "", lines))
+            result.append(Attachment(name, "searched", partial, lines))
     return result
 
 
