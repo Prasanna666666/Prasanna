@@ -1433,6 +1433,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._recommendation_post()
         if parts.path == "/chat/stop":
             return self._chat_stop()
+        if parts.path in ("/chat/reply", "/chat/run"):
+            return self._chat_run(parts.path == "/chat/reply")
         if parts.path in (compare_web.STOP_PATH, compare_web.DRAFT_PATH):
             return self._browsing_post(parts.path)
         if parts.path in compare_web.SITES_POSTS:
@@ -1551,6 +1553,14 @@ class Handler(BaseHTTPRequestHandler):
         if chat_web.stop(self.site.core_link, task_id):
             return self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"task": task_id})})
         self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"notice": "The Core did not stop the task."})})
+
+    def _chat_run(self, reply: bool) -> None:
+        """UC-030: the owner answers a waiting run's question, or pauses or resumes a run, then returns to the run's block."""
+        form = read_form(self)
+        task_id = str(form.get("task", ""))
+        done = chat_web.control_run(self.site.core_link, task_id, "reply" if reply else str(form.get("action", "")), str(form.get("q", ""))[:400])
+        where = {"task": task_id} if done else {"notice": "The Core did not take that."}
+        self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode(where)})
 
     def _browsing_post(self, path: str) -> None:
         """BRW-03: stop the sample comparison, or show a review-only draft of one option. Neither sends anything anywhere."""

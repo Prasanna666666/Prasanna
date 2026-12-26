@@ -19,7 +19,6 @@ from typing import Any, Protocol
 
 from . import ask_workforce, chat_plan, goal_workflow, occasions, skill_calls, skill_registry, task_outcome
 from .answer import (
-    ESSENTIAL_QUESTION,
     NO_EVIDENCE_TEXT,
     AnswerInput,
     build_envelope,
@@ -633,6 +632,7 @@ class _StepCrashed(Exception):
 
 AGENT_PREFIX = goal_workflow.AGENT_PREFIX  # the API edge reads it from here
 too_vague = goal_workflow.too_vague  # and UC-004's one-essential-question rule
+REPLY_WINDOW = timedelta(hours=24)  # UC-030: how long a run waits for the owner's reply before it expires
 AGENT_SECONDS = 600  # an agent run (owner or background) keeps its time across a restart of the Core
 STEP_POLL_SECONDS = 0.02  # how often a running agent step is checked against the task's deadline and the owner's Stop
 # exceptions an agent step raises that the task path already turns into an honest end of its own (or, for SimulatedCrash, that model a process death)
@@ -1071,6 +1071,8 @@ class TaskService:
             return d.store.record(task_id)
         self._revalidate(task_id, record["source_scope"], decision, token, data, done)
         question = d.store.objective(task_id)
+        if "owner_reply" in data:
+            question = f"{question}: {data['owner_reply']}"  # UC-030: the reply completes the request the run asked about
         passages = data["passages"] if done >= STEPS.index("retrieved") else self._retrieve(task_id, token, question)
         if done < STEPS.index("drafted"):
             self._draft(task_id, token, question, passages)
@@ -1360,13 +1362,9 @@ class TaskService:
             return dict(prior["agent"])
         key = d.store.record(task_id)["idempotency_key"]
         background = goal_workflow.is_background(key)
-        previous = self._conversation_of(task_id).get("previous")
-        if previous is not None and d.store.checkpoint(previous)[1].get("essential_question"):
-            question = f"{d.store.objective(previous)}: {question}"  # the reply completes the request the run asked about
-        elif previous is None and not background and goal_workflow.too_vague(question):
-            agent = {"accepted": False, "steps": []}  # one essential question first: nothing is read, planned or changed
-            d.store.note(task_id, {"agent": agent, "essential_question": True}, d.clock())
-            return agent
+        if not background and "owner_reply" not in prior and self._conversation_of(task_id).get("previous") is None and goal_workflow.too_vague(question):
+            d.store.wait_for_owner(task_id, d.clock(), d.clock() + REPLY_WINDOW)  # one essential question: nothing is read, planned or changed
+            raise _Stop(d.store.record(task_id))
         limit = goal_workflow.MAX_BACKGROUND_STEPS if background else goal_workflow.MAX_AGENT_STEPS
         text = ""
         try:
@@ -1456,6 +1454,15 @@ class TaskService:
         record = d.store.set_paused(task_id, paused, d.clock())
         return {"task_id": task_id, "state": record["state"], "paused": d.store.is_paused(task_id)}  # the run's state only: no plan, question or source text
 
+    def reply_to_agent_run(self, task_id: str, owner: str, answer: str) -> dict[str, Any]:
+        """UC-030: the owner answers the question a waiting run asked; the run is queued again. Returns the run's state only."""
+        d = self._d
+        if d.store.creator(task_id) != owner or not d.store.record(task_id)["idempotency_key"].startswith(goal_workflow.AGENT_PREFIX):
+            raise CoreError("not_found")
+        budget = d.store.record(task_id)["budget"]["max_seconds"]
+        record = d.store.owner_replied(task_id, answer.strip(), d.clock(), d.clock() + timedelta(seconds=budget))
+        return {"task_id": task_id, "state": record["state"], "paused": d.store.is_paused(task_id)}
+
     def start_background(self, event: Any, owner: str, permitted: frozenset[str], changed: dict[str, str] | None = None) -> tuple[dict[str, Any], bool] | None:
         """UC-030: a permitted background event starts one agent run over its own source only. The same event always maps to the same task
         (its idempotency key), so a repeated event never runs twice. Returns None when the event is not admitted."""
@@ -1464,7 +1471,7 @@ class TaskService:
             return None
         request = {
             "objective": goal["question"],
-            "source_scope": [goal["source"]],
+            "source_scope": goal["scope"],
             "budget": {"max_seconds": AGENT_SECONDS, "max_retries": 1},
             "idempotency_key": goal["key"],
             "_specialist": True,
@@ -1525,10 +1532,7 @@ class TaskService:
     def _no_evidence(self, task_id: str) -> None:
         """Retrieval produced nothing usable (no match, or every item excluded by sensitivity): the model is never called. The 'draft' is a fixed plain statement with no citation
         and no source content, and the answer is marked partial and unverified, so nothing reads as an answer from sources."""
-        self._fixed_draft(task_id, NO_EVIDENCE_TEXT)
-
-    def _fixed_draft(self, task_id: str, text: str) -> None:
-        payload = {"draft": text, "citations": [], "truncated": False, "language": vars(LanguageIn()), "partial": True, "call_metrics": []}
+        payload = {"draft": NO_EVIDENCE_TEXT, "citations": [], "truncated": False, "language": vars(LanguageIn()), "partial": True, "call_metrics": []}
         self._to(task_id, "drafted", step="drafted", data=payload)
         self._d.faults.hit("after:drafted")
 
@@ -1551,8 +1555,6 @@ class TaskService:
         d = self._d
         self._boundary(task_id)
         d.faults.hit("before:drafted")
-        if d.store.checkpoint(task_id)[1].get("essential_question"):
-            return self._fixed_draft(task_id, ESSENTIAL_QUESTION)
         facts, turns, chat_record = self._chat_context(task_id, token, question)
         if not passages and not facts and not any(answer for _, answer in turns):
             return self._no_evidence(task_id)

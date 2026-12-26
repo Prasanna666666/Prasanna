@@ -34,6 +34,11 @@ _NEXT = {  # closed codes, not sentences: the contract forbids new free-text fie
 }
 
 
+WAITING = "waiting_for_owner"
+# UC-030: the one essential question a run may ask before anything is read or planned. Fixed code text: it holds no owner or source data.
+ESSENTIAL_QUESTION = "One question before I start: what result do you want from this request?"
+
+
 def outcome_of(state: str, reason: str | None = None) -> dict[str, str]:
     """The owner-facing outcome and the next concrete step for a terminal task."""
     if state not in _STATE:
@@ -45,7 +50,10 @@ def outcome_of(state: str, reason: str | None = None) -> dict[str, str]:
 
 
 def task_record_fields(record: dict[str, object], version: str) -> dict[str, object]:
-    """The TaskRecord to serve: under 1.1 a finished task also carries its outcome and closed next-step code; 1.0 is unchanged."""
+    """The TaskRecord to serve: under 1.1 a finished task also carries its outcome and closed next-step code, and a waiting run its fixed
+    question. 1.0 has no waiting state, so it sees such a run as queued."""
+    if record.get("state") == WAITING:
+        return {**record, "question": ESSENTIAL_QUESTION} if version == "1.1" else {**record, "state": "queued"}
     if version != "1.1" or record.get("state") not in _STATE:
         return record
     reason = record.get("terminal_reason")

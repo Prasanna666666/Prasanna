@@ -3,6 +3,7 @@ import Foundation
 // Existing API 1.1 projections; this package creates no second library.
 public enum TaskPhase: String, Codable, Equatable, Sendable {
     case requested, policyChecked = "policy_checked", queued, running, retrieved, drafted, verified
+    case waitingForOwner = "waiting_for_owner"
     case completed, partiallyCompleted = "partially_completed", failed, cancelled, expired
     public var terminal: Bool { [.completed, .partiallyCompleted, .failed, .cancelled, .expired].contains(self) }
     public var hasAnswer: Bool { self == .completed || self == .partiallyCompleted }

@@ -105,8 +105,8 @@ COMPUTE = "/v1/compute"  # API 1.1 only
 RESEARCH = re.compile(r"^/v1/tasks/([A-Za-z0-9_-]{8,64})/research$")  # API 1.1 only
 FOUND = re.compile(r"^/v1/tasks/([A-Za-z0-9_-]{8,64})/found$")  # API 1.1 only: what Atlas found for a task whose answer could not be written (UC-L08)
 AGENT_RUN_PAUSE = re.compile(
-    r"^/v1/agent-runs/([A-Za-z0-9_-]{8,64})/(pause|resume)$"
-)  # API 1.1 only: the owner pauses or resumes one agent run (UC-030, UC-004)
+    r"^/v1/agent-runs/([A-Za-z0-9_-]{8,64})/(pause|resume|reply)$"
+)  # API 1.1 only: the owner pauses, resumes or answers one agent run (UC-030, UC-004)
 ENROL = "/v1/enrol"  # API 1.1 only
 LIBRARY_SEARCH = "/v1/library/search"  # API 1.1 only, an enrolled client
 DIRECT_MAIL = re.compile(r"^/v1/provider-mail/(gmail|outlook)/(status|begin|disconnect|search|preview|ask|compare|ask-with-domain|attachments)$")
@@ -698,14 +698,19 @@ class CoreApi:
         return None if research is None else self._research(request, research.group(1), client, version)
 
     def _agent_run_pause(self, request: Request, task_id: str, action: str, client: str, version: str) -> Response:
-        """UC-030 / UC-004: the owner pauses or resumes an agent run. No body; the reply is the run's state only (no plan, question or source text)."""
+        """UC-030 / UC-004: the owner pauses, resumes or answers an agent run. Only the answer has a body; the reply is the run's state only."""
         if version != "1.1":
             raise CoreError("not_found")
-        if request.method != "POST" or request.body:
+        if request.method != "POST" or bool(request.body) != (action == "reply"):
             raise CoreError("invalid_request")
         if not self._active_local_owner(client):
-            raise CoreError("forbidden")  # a paired device never pauses or resumes the owner's run
-        state = self._service.set_agent_paused(task_id, client, paused=action == "pause")
+            raise CoreError("forbidden")  # a paired device never controls the owner's run
+        if action == "reply":
+            body = self._json_body(request)
+            validate("AgentRunReply", body, "1.1")
+            state = self._service.reply_to_agent_run(task_id, client, body["answer"])
+        else:
+            state = self._service.set_agent_paused(task_id, client, paused=action == "pause")
         return self._owner_reply(client, {"task_id": state["task_id"], "state": state["state"], "paused": bool(state["paused"])}, "AgentRunState")
 
     def _specialist_receipt(self, request: Request, task_id: str, client: str, version: str) -> Response:
@@ -3304,7 +3309,7 @@ class CoreApi:
         if specialists:
             request["_specialist"] = True  # injected only by the owner-only signed route, after strict validation
         record, created = self._service.submit(request, client)
-        return self._reply(201 if created else 200, record, "TaskRecord", version)
+        return self._reply(201 if created else 200, task_outcome_record(record, version), "TaskRecord", version)
 
     def _reply(self, status: int, value: dict[str, Any], contract: str, version: str = "1.0") -> Response:
         if self._check:

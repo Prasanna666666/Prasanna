@@ -449,7 +449,12 @@ def _agent_step(  # noqa: PLR0911 - one return per refusal
 # plans fewer steps and is held while an owner request waits. It has the same planner, gateway policy and approvals as an owner run.
 BACKGROUND_PREFIX = AGENT_PREFIX + "background-"
 MAX_BACKGROUND_STEPS = 3
-BACKGROUND_EVENTS = {"new_item": "a new item", "changed_item": "a changed item", "due_soon": "an item that is due soon"}
+BACKGROUND_EVENTS = {
+    "new_item": "a new item",
+    "changed_item": "a changed item",
+    "due_soon": "an item that is due soon",
+    "connection_change": "a change a connection reported",
+}
 _EVENT_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
 
@@ -476,8 +481,12 @@ def background_goal(event: Any, permitted: frozenset[str]) -> dict[str, Any] | N
         return None  # one plain line only: a title cannot carry a second line into the goal
     if not isinstance(event["id"], str) or not _EVENT_ID.fullmatch(event["id"]):
         return None
-    question = f"Review {BACKGROUND_EVENTS[event['kind']]} from {event['source']}: {event['title'].strip()}"
-    return {"question": question, "source": event["source"], "key": BACKGROUND_PREFIX + event["id"]}
+    label = BACKGROUND_EVENTS[event["kind"]]
+    if event["kind"] == "connection_change":  # the connection's own content is not a source: the run looks in the permitted local ones
+        question, scope = f"Review {label}, using my own files: {event['title'].strip()}", sorted(permitted)
+    else:
+        question, scope = f"Review {label} from {event['source']}: {event['title'].strip()}", [event["source"]]
+    return {"question": question, "source": event["source"], "scope": scope, "key": BACKGROUND_PREFIX + event["id"]}
 
 
 def agent_plan(

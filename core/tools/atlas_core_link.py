@@ -184,6 +184,7 @@ ATTACHMENT_PATHS = frozenset(
 )
 PLAN_PREVIEW, PLAN_RUN = "/v1/actions/plan/preview", "/v1/actions/plan/run"  # UC-030
 PLAN_ACTIONS = frozenset({"calendar.create", "notes.create"})  # UC-030: the only planned steps the website may send (local, reversible)
+AGENT_RUN = re.compile(r"/v1/agent-runs/[A-Za-z0-9_-]{8,64}/(?:pause|resume|reply)")  # UC-030: the owner controls one agent run
 TASK_CANCEL = re.compile(r"/v1/tasks/[A-Za-z0-9_-]{8,64}/cancel")  # UC-009: chat Stop asks the Core to stop one task
 # FIN-05: saving the reviewed portfolio snapshot names the revision it replaces and the digest of the reviewed bytes
 PORTFOLIO_SAVE = re.compile(r"/v1/finance/portfolio/saved\?revision=(?:0|[1-9][0-9]{0,8})&review=[a-f0-9]{64}")
@@ -569,7 +570,7 @@ class CoreLink:
         return value if isinstance(value, dict) else None
 
     def post(self, path: str, body: dict[str, Any]) -> dict[str, Any] | None:
-        if path not in POST_PATHS and not TASK_CANCEL.fullmatch(path) and not PORTFOLIO_SAVE.fullmatch(path):
+        if path not in POST_PATHS and not any(shape.fullmatch(path) for shape in (TASK_CANCEL, PORTFOLIO_SAVE, AGENT_RUN)):
             return None
         client = (
             self._client.with_timeout(MODEL_WAIT_SECONDS)

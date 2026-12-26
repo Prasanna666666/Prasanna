@@ -395,7 +395,9 @@ class ConnectorHub:
             self._last_ok.pop(connector_id, None)
             self._apply(connector_id, verdict)
             if self._on_link_written is not None:
-                self._on_link_written(connector_id)  # UC-052: the new identity is visible now; an A -> B -> A switch is recorded even with no watch round between
+                self._on_link_written(
+                    connector_id
+                )  # UC-052: the new identity is visible now; an A -> B -> A switch is recorded even with no watch round between
             return self._describe(entry)
 
     def protect_connection(self, connector: str, path: Path, phrase: str, *, owner_active: Callable[[], bool]) -> dict[str, object]:

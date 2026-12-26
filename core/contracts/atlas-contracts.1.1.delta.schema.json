@@ -7,7 +7,8 @@
     "Locator",
     "SafeEvent",
     "TaskRecord",
-    "TaskRequest"
+    "TaskRequest",
+    "TaskState"
   ],
   "x-additions": [
     "AnswerActivity",
@@ -350,7 +351,8 @@
     "DesktopWindowChoice",
     "DesktopSessionRequest",
     "DesktopSessionStatus",
-    "DesktopWindowList"
+    "DesktopWindowList",
+    "AgentRunReply"
   ],
   "$defs": {
     "WeekPlanChange": {
@@ -20351,6 +20353,10 @@
           "type": "integer",
           "minimum": 1,
           "description": "Changed records beyond the draft limit that got no review draft; present only when some were left out."
+        },
+        "background_runs": {
+          "type": "boolean",
+          "description": "UC-030: owner opt-in. A change this watcher finds starts at most one local agent run a day. Off unless the owner turns it on."
         }
       },
       "description": "One watcher over a local source (UC-038): its state, how often it looks (cadence) and how many looks a day it may make (budget). A source that is not permitted stops its watcher before any further read."
@@ -20416,6 +20422,10 @@
               "type": "null"
             }
           ]
+        },
+        "background_runs": {
+          "type": "boolean",
+          "description": "UC-030: owner opt-in. A change this watcher finds starts at most one local agent run a day. Off unless the owner turns it on."
         }
       },
       "description": "One owner-only source watcher. Set its cadence, daily budget, pause state, alert rule, or explicit stop time."
@@ -21862,6 +21872,10 @@
         },
         "temporary": {
           "type": "boolean"
+        },
+        "question": {
+          "const": "One question before I start: what result do you want from this request?",
+          "description": "UC-030: the fixed question a waiting run asks; present only while it waits."
         }
       }
     },
@@ -25464,6 +25478,41 @@
           ]
         }
       }
+    },
+    "TaskState": {
+      "type": "string",
+      "enum": [
+        "requested",
+        "policy_checked",
+        "queued",
+        "running",
+        "retrieved",
+        "drafted",
+        "verified",
+        "waiting_for_owner",
+        "completed",
+        "partially_completed",
+        "failed",
+        "cancelled",
+        "expired"
+      ],
+      "description": "1.1: waiting_for_owner is an agent run that asked one question before planning and waits for the owner's reply; a 1.0 client sees it as queued."
+    },
+    "AgentRunReply": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "answer"
+      ],
+      "properties": {
+        "answer": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400,
+          "pattern": "\\S"
+        }
+      },
+      "description": "UC-030: the owner's reply to the one question a waiting agent run asked. Content: the owner's own words, never logged."
     }
   }
 }

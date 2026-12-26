@@ -47,7 +47,8 @@ TRANSITIONS: dict[str, frozenset[str]] = {
     "requested": frozenset({"policy_checked"} | _ANY_END),
     "policy_checked": frozenset({"queued"} | _ANY_END),
     "queued": frozenset({"running"} | _ANY_END),
-    "running": frozenset({"retrieved", "queued"} | _ANY_END),
+    "running": frozenset({"retrieved", "queued", "waiting_for_owner"} | _ANY_END),
+    "waiting_for_owner": frozenset({"queued"} | _ANY_END),  # UC-030: an agent run asked one question; only the owner's reply queues it again
     "retrieved": frozenset({"drafted", "queued"} | _ANY_END),
     "drafted": frozenset({"verified", "queued"} | _ANY_END),
     "verified": frozenset({"completed", "partially_completed", "queued"} | _ANY_END),
@@ -162,6 +163,7 @@ def scrub(data: dict[str, Any], only: str | None = None) -> dict[str, Any]:
         out["agent"] = agent_scrubbed(out["agent"])  # no query or payload outlives the task
     if only is None:
         out.pop("draft", None)
+        out.pop("owner_reply", None)  # UC-030: the reply was for planning only
     else:
         out.pop("conflicts", None)  # stored conflicting figures may contain information from this withdrawn source
     passages = [{"evidence": p["evidence"]} if only is None or p["evidence"]["source_type"] == only else p for p in out.get("passages", [])]
@@ -267,7 +269,7 @@ class TaskStore:
             "source_scope": json.loads(row["source_scope"]), "budget": json.loads(row["budget"]), "idempotency_key": row["idempotency_key"],
             "checkpoint_step": row["checkpoint_step"], "terminal_reason": row["terminal_reason"], "policy_decision": json.loads(row["policy_decision"]),
         }  # fmt: skip
-        validate("TaskRecord", out)
+        validate("TaskRecord", out, "1.1" if out["state"] == "waiting_for_owner" else "1.0")  # 1.0 has no waiting state
         return out
 
     def objective(self, task_id: str) -> str:
@@ -490,6 +492,33 @@ class TaskStore:
                 self._conn.execute("ROLLBACK")
                 raise
 
+    def wait_for_owner(self, task_id: str, now: datetime, until: datetime) -> dict[str, Any]:
+        """UC-030: hold a running agent run for the owner's reply until `until`, after which it expires like any unfinished task. No stream
+        event: the 1.0 event vocabulary has no such state."""
+        return self._move_with_deadline(task_id, "waiting_for_owner", now, until, {}, [])
+
+    def owner_replied(self, task_id: str, reply: str, now: datetime, deadline: datetime) -> dict[str, Any]:
+        """Queue a waiting run again with the owner's reply, under a new deadline. A run that is not waiting is a conflict."""
+        return self._move_with_deadline(task_id, "queued", now, deadline, {"owner_reply": reply}, [_state("queued")], only="waiting_for_owner")
+
+    def _move_with_deadline(
+        self, task_id: str, to: str, now: datetime, deadline: datetime, data: dict[str, Any], events: list[dict[str, Any]], *, only: str | None = None
+    ) -> dict[str, Any]:
+        with self._lock:
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                if only is not None and self._row(task_id)["state"] != only:
+                    raise CoreError("conflict")
+                self._apply(task_id, to, now, None, data, None)
+                self._conn.execute("UPDATE tasks SET deadline=? WHERE task_id=?", (_iso(deadline), task_id))
+                for event in events:
+                    self._append_in_txn(task_id, event)
+                self._conn.execute("COMMIT")
+            except BaseException:
+                self._conn.execute("ROLLBACK")
+                raise
+            return self.record(task_id)
+
     def request_cancel(self, task_id: str, now: datetime) -> dict[str, Any]:
         """Ask for cancellation: immediate if the task is not running yet, otherwise honoured at the next step boundary. Safe to repeat."""
         with self._lock:
@@ -498,7 +527,7 @@ class TaskStore:
                 row = self._row(task_id)
                 if row["state"] not in TERMINAL:
                     self._conn.execute("UPDATE tasks SET cancel_requested=1, updated_at=? WHERE task_id=?", (_iso(now), task_id))
-                    if row["state"] in ("requested", "policy_checked", "queued"):
+                    if row["state"] in ("requested", "policy_checked", "queued", "waiting_for_owner"):
                         self._apply(task_id, "cancelled", now, None, None, "cancelled")
                         self._fire("after_state")
                         self._append_in_txn(task_id, {"type": "state", "state": "cancelled"})

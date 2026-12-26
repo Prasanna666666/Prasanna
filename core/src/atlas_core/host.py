@@ -82,7 +82,6 @@ class HostOptions:
     gmail_desktop_client: str | None = None
     outlook_desktop_client: str | None = None
     allow_metered_x_reads: bool = False
-    background_sources: frozenset[str] = frozenset()  # UC-030, off unless named at start
     photos: tuple[str, Path] | None = None  # (source type name, the photos folder)
 
 
@@ -468,7 +467,6 @@ def build_config(data_dir: Path, socket_path: Path, bootstrap_code: str | None, 
         drafts_key=hmac.new(
             keys["memory-store"].encode(), b"atlas occasion drafts v1", hashlib.sha256
         ).digest(),  # UC-024 drafts: encrypted in Atlas, never sent
-        background_sources=options.background_sources,
         require_restore_drill=True,  # Finance and Health wait for a passed restore drill (G-O05)
         bootstrap_code=bootstrap_code,
         updates=_updates(options),
