@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from datetime import UTC, datetime, timedelta
 
@@ -1258,3 +1259,32 @@ def test_a_revoked_owner_client_cannot_grant_a_pending_step_on_another_clients_b
     )
     assert outbox.sent == []
     assert gateway.grant(pending.approval_id, by_owner=True) is True  # an active owner client can still grant it
+
+
+def test_a_second_owner_client_sees_approves_and_stops_a_task_created_by_the_first(rig):
+    """UC-033: the approval and the Stop are gateway state, not client state. A second active owner client can see the pending
+    preview of a task the first client created, grant it once, and stop a running workflow; a revoked client can do none of these."""
+    gateway, _, outbox, _ = rig
+    payload = {"to": "guest@example.invalid", "event": "e3", "when": "2026-10-22T09:00:00+00:00"}
+    created = own(gateway, "calendar.send_invitation", payload, "task-x")  # client A
+    assert created.status == "needs_approval"
+    seen = gateway.pending_approval(created.approval_id)  # client B reads the same preview
+    assert seen is not None and seen.approval_id == created.approval_id
+    assert gateway.grant(created.approval_id, by_owner=True, owner_active=lambda: False) is False  # revoked client B cannot grant
+    assert gateway.grant(created.approval_id, by_owner=True, owner_active=lambda: True) is True  # active client B grants it
+    sent = gateway.propose("calendar.send_invitation", payload, origin="owner_request", idempotency_key="task-x", approval_id=created.approval_id)
+    assert sent.status == "done" and outbox.sent == [payload]
+
+    observed, ran_after = [], []
+    stop_key = hashlib.sha256(b"stop-x").hexdigest()  # the gateway tracks running workflows by this hash, as run_workflow does
+
+    def long_step(_payload):
+        observed.append(gateway.stop_running_workflow(stop_key, owner_active=lambda: False))  # revoked client B: refused
+        observed.append(gateway.stop_running_workflow(stop_key, owner_active=lambda: True))  # active client B: requested
+        return {}
+
+    gateway.register(ActionSpec("fixture.long", frozenset({"read"}), long_step))
+    gateway.register(ActionSpec("fixture.after", frozenset({"read"}), lambda _p: ran_after.append(True) or {}))
+    report = run_workflow(gateway, [("fixture.long", {}), ("fixture.after", {})], key="stop-x", owner_active=lambda: True)
+    assert observed == ["unconfirmed", "requested"]
+    assert ran_after == [] and report.status == "cancelled"
