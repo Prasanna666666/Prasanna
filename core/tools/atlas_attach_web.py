@@ -328,7 +328,7 @@ def chip(token: str, item: Attached, can_save: bool) -> str:
         note += f"<p role='status'>Attaching this file let Atlas drop {_e(', '.join(item.displaced))}. {_e(RETENTION)}</p>"
     note += f"<p><small>{_e(RETENTION)}</small></p>"
     save = (
-        "<button type='submit' form='home-ask' formaction='/attach/save'>Save to Documents</button>"
+        f"<button type='submit' form='home-ask' formaction='/attach/save' aria-label='Save {_e(item.name)} to Documents'>Save to Documents</button>"
         if can_save and not item.saved and not item.from_folder
         else ""
     )
