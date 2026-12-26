@@ -217,3 +217,67 @@ def test_finance_summary_with_no_currency_claims_no_coverage():
     assert snapshot.state == "unavailable" and snapshot.observations == ()
     assert "no transactions read" in snapshot.notice
     assert link.calls == [FINANCE_SUMMARY]
+
+
+class EndlessTravel(Link):
+    def fetch(self, path):
+        if path.startswith(TRAVEL):
+            self.calls.append(path)
+            n = len(self.calls)
+            record = {"id": f"trip{n}", "title": f"Trip {n}", "version": 1, "fields": {"starts": "2026-02-01T10:00:00+01:00"}}
+            return {"records": [record], "next_cursor": f"{n}:{n:020x}"}
+        return super().fetch(path)
+
+
+class RepeatingTravel(Link):
+    def fetch(self, path):
+        if path.startswith(TRAVEL):
+            self.calls.append(path)
+            return {"records": [], "next_cursor": "1:" + "a" * 20}
+        return super().fetch(path)
+
+
+class EndlessPhotos(Link):
+    def fetch(self, path):
+        if path.startswith(PHOTOS):
+            self.calls.append(path)
+            n = len(self.calls)
+            row = {"id": f"p{n:024x}", "kind": "photo", "taken_at": "2026-01-03T10:00:00+00:00", "date_source": "exif", "size": "1x1", "favourite": False}
+            # Each page holds one row whose cursor prefix equals the rows seen so far, and the total never runs out.
+            return {"state": "metadata_snapshot", "total_in_snapshot": 100, "latest": [row], "next_cursor": f"{n}:{n:064x}"}
+        return super().fetch(path)
+
+
+class EndlessFinance(Link):
+    def post(self, path, body):
+        self.calls.append((path, body))
+        n = sum(isinstance(call, tuple) for call in self.calls)
+        return {"state": "ready", "currency": "EUR", "month": body["month"], "rows": [], "next": f"{n}:{n:064x}"}
+
+
+def test_travel_pagination_stops_at_its_page_budget_and_says_partial():
+    link = EndlessTravel()
+    snapshot = load(link, ("travel",), A, B)[0]
+    assert snapshot.state == "partial" and len(link.calls) == 4
+    assert len(snapshot.observations) == 4 and "At most 4 pages" in snapshot.notice
+
+
+def test_travel_repeating_cursor_is_unavailable_with_no_partial_records():
+    link = RepeatingTravel()
+    snapshot = load(link, ("travel",), A, B)[0]
+    assert snapshot.state == "unavailable" and snapshot.observations == () and len(link.calls) == 2
+
+
+def test_photo_pagination_stops_at_its_page_budget_and_never_claims_complete_coverage():
+    link = EndlessPhotos()
+    link.photos_allowed = True
+    snapshot = load(link, ("photos",), A, B)[0]
+    assert snapshot.state == "partial" and len(link.calls) == 4
+    assert len(snapshot.observations) == 4 and "At most 4 saved metadata pages" in snapshot.notice
+
+
+def test_finance_window_reads_stop_at_the_shared_page_budget_and_say_so():
+    link = EndlessFinance()
+    snapshot = load(link, ("finance",), A, B)[0]
+    assert snapshot.state == "partial" and sum(isinstance(call, tuple) for call in link.calls) == 12
+    assert snapshot.observations == () and "Reached the 12-page budget" in snapshot.notice
