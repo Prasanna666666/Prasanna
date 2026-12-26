@@ -46,6 +46,25 @@ PALETTE_ITEMS = (
 )
 
 
+def _palette_groups() -> str:
+    """Quick find grouped (PRD-Q06, SCR-01 owner direction): My life first, then Today and Home, Activity and settings, and the rest."""
+    named = (("My life", MY_LIFE), ("Today and Home", TOP), ("Activity and settings", QUIET))
+    placed = {path for _key, _label, path, _icon in (*MY_LIFE, *TOP, *QUIET)}
+    rest = tuple((label, path) for label, path in PALETTE_ITEMS if path not in placed)
+    sections = []
+    for number, (title, rows) in enumerate(named):
+        links = "".join(f"<li><a href='{path}'>{escape(label)}</a></li>" for _key, label, path, _icon in rows)
+        sections.append(_group(number, title, links))
+    if rest:
+        links = "".join(f"<li><a href='{path}'>{escape(label)}</a></li>" for label, path in rest)
+        sections.append(_group(len(named), "More", links))
+    return "".join(sections)
+
+
+def _group(number: int, title: str, links: str) -> str:
+    return f"<section class='pal-group' aria-labelledby='pal-group-{number}'><h3 id='pal-group-{number}'>{escape(title)}</h3><ul>{links}</ul></section>"
+
+
 def _icon(d: str) -> str:
     return f'<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="{d}"/></svg>'
 
@@ -102,7 +121,7 @@ def open_shell(active: str) -> str:
 
 def close_shell() -> str:
     """The end of <main>, the phone bottom bar, the quick-find dialog and the script."""
-    items = "".join(f"<li><a href='{path}'>{escape(label)}</a></li>" for label, path in PALETTE_ITEMS)
+    groups = _palette_groups()
     bar = [f"<a href='{path}' aria-label='{escape(label)}'>{_icon(icon)}<span>{escape(label)}</span></a>" for _key, label, path, icon in (*TOP, *QUIET)]
     # Review finding 6: on phones the side panel is hidden, so this button opens the quick-find list: My life first in reach, then every destination.
     bar.insert(
@@ -116,7 +135,7 @@ def close_shell() -> str:
         "<dialog id='palette' aria-labelledby='palette-title'>"
         "<form method='dialog' class='pal-head'><h2 id='palette-title'>Quick find</h2>"
         "<input id='pal-input' type='search' placeholder='Go to a section…' aria-label='Go to a section' autocomplete='off'></form>"
-        f"<ul class='pal-list' id='pal-list'>{items}</ul>"
+        f"<div class='pal-list' id='pal-list'>{groups}</div>"
         "<p class='pal-hint'>Enter to open · Esc to close · / also opens this</p>"
         "</dialog>"
         f"<script>{SCRIPT}</script>"
@@ -137,10 +156,10 @@ SCRIPT = """
   if(here){var tab=document.querySelector('.tabbar a[href="'+here.getAttribute('href')+'"]');if(tab)tab.setAttribute('aria-current','page');}
   var dlg=document.getElementById('palette'),input=document.getElementById('pal-input'),list=document.getElementById('pal-list');
   function openPalette(){if(!dlg)return;if(dlg.showModal)dlg.showModal();else dlg.setAttribute('open','');input.value='';filter();input.focus();}
-  function filter(){var q=input.value.trim().toLowerCase();Array.prototype.forEach.call(list.children,function(li){li.hidden=q!==''&&li.textContent.toLowerCase().indexOf(q)<0;});}
+  function filter(){var q=input.value.trim().toLowerCase();Array.prototype.forEach.call(list.querySelectorAll('li'),function(li){li.hidden=q!==''&&li.textContent.toLowerCase().indexOf(q)<0;});Array.prototype.forEach.call(list.querySelectorAll('.pal-group'),function(sec){sec.hidden=!sec.querySelector('li:not([hidden])');});}
   var open=document.getElementById('palette-open');if(open)open.onclick=openPalette;
   var more=document.getElementById('palette-open-small');if(more)more.onclick=openPalette;
-  if(input){input.oninput=filter;input.onkeydown=function(e){if(e.key==='Enter'){var first=Array.prototype.find.call(list.children,function(li){return !li.hidden;});if(first){location.href=first.firstChild.getAttribute('href');}}};}
+  if(input){input.oninput=filter;input.onkeydown=function(e){if(e.key==='Enter'){var first=Array.prototype.find.call(list.querySelectorAll('li'),function(li){return !li.hidden;});if(first){location.href=first.firstChild.getAttribute('href');}}};}
   document.addEventListener('keydown',function(e){
     var typing=/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
     if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();openPalette();}
