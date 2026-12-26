@@ -1475,3 +1475,8 @@ Test: `core/tests/test_uc057_original_scope.py` (2 tests): the source adapters c
 
 Recommended option taken (owner rule). Quote extraction reads explicitly labelled English lines only (for example `Total: EUR 1200.00`). A label or amount in another language, or a currency symbol, gives no figure. Nothing is translated, guessed or converted. Recorded as an accepted limitation; the row stays Partly built with this named part.
 Test: `core/tests/test_uc066_labelled_quotes.py` (4 tests): an English quote gives its total and supplier; foreign labels give no figure; a foreign label next to an English one is not merged; a symbol or foreign amount format is not read.
+
+## 26 Dec 2026 — PRD-P05: an earlier source stays with the earlier value, and ordinary forms keep the owner's spacing (recommended option taken)
+
+Recommended option taken (owner rule). A corrected fact keeps its history, and a source behind an earlier value is shown as that value's source ("for the earlier value, not the current one"), with a button that opens it. It is never offered as the source of the correction. The Memory and Goals forms no longer collapse spacing inside the owner's words. Spaces at the start and end are still trimmed, as the Core's memory store and goal titles already do (the feedback flow keeps its stricter refusal). A tab or a line break cannot be stored by the Core, so it is refused and named rather than turned into a space. The Goals page shows headings with ordinary browser spacing; the stored value and the edit boxes are exact.
+Test: `core/tests/test_memory_corrected_source_and_spacing.py`.

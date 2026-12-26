@@ -276,8 +276,10 @@ def today_line(link: Any) -> str:
 
 
 def _save(form: dict[str, str], link: Any) -> str:
-    text = " ".join(form.get("text", "").split())
-    titles = [line for line in (" ".join(line.split()) for line in form.get("milestones", "").splitlines()) if line]
+    text = form.get("text", "").strip()  # the owner's spacing is kept; only the ends are trimmed
+    titles = [line for line in (line.strip() for line in form.get("milestones", "").splitlines()) if line]
+    if broken := atlas_memory_web._broken(("goal", text), *(("milestone", title) for title in titles)):
+        return f"Nothing was saved: {broken}"
     if long := next((title for title in titles if len(title) > MAX_TITLE), None):
         return f"Nothing was saved: a milestone is {len(long)} characters and the limit is {MAX_TITLE}."
     body: dict[str, Any] = {"text": text, "priority": form.get("priority", "medium"), "milestones": [{"title": title} for title in titles]}
@@ -291,11 +293,13 @@ def _save(form: dict[str, str], link: Any) -> str:
 
 def _change(form: dict[str, str], link: Any) -> str:
     body: dict[str, Any] = {"goal_id": form.get("goal_id", ""), "expected_version": int(form["version"]), "change": form.get("change", "")}
+    if broken := atlas_memory_web._broken(("milestone", form.get("title", "").strip())):
+        return f"Nothing changed: {broken}"
     for name in ("priority", "milestone_id", "due"):
         if form.get(name):
             body[name] = form[name]
     if form.get("title"):
-        body["title"] = " ".join(form["title"].split())
+        body["title"] = form["title"].strip()
     if form.get("evidence_index", "").isdigit():
         body["evidence_index"] = int(form["evidence_index"])
     return "Saved." if link.post(CHANGE, body) else CHANGED
@@ -340,7 +344,9 @@ def _memory_change(path: str, form: dict[str, str], link: Any) -> str:
     """The goal's own words and expiry: the same Core routes as any saved fact, so its history and rules are the same."""
     body: dict[str, Any] = {"memory_id": form.get("memory_id", ""), "expected_version": int(form["version"])}
     if path == "/goals/correct":
-        text = " ".join(form.get("text", "").split())
+        text = form.get("text", "").strip()
+        if broken := atlas_memory_web._broken(("goal", text)):
+            return f"Nothing changed: {broken}"
         return "Correction saved." if text and link.post(atlas_memory_web.CORRECT, {**body, "text": text}) else CHANGED
     expires = None if form.get("clear") else atlas_memory_web._expiry(form.get("expires", ""))
     if expires is None and not form.get("clear"):

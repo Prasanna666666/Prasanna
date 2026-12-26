@@ -47,6 +47,7 @@ def _e(value: object) -> str:
     return html.escape("" if value is None else str(value), quote=True)
 
 
+FIRST_PRINTABLE = 0x20  # the Core refuses the control characters below a space
 MAX_PAGES = 1000
 TEXT_LIMIT, TOPIC_LIMIT, QUERY_LIMIT = 2000, 120, 200  # the form fields' own limits
 FACTS_SHOWN = 5  # saved facts shown beside one answer; the rest are counted and linked
@@ -71,15 +72,42 @@ def _why(provenance: dict[str, Any]) -> str:
     return " ".join([reason, *[part for part in where if part]])
 
 
+KEPT = "white-space: pre-wrap"  # the owner's spacing is shown as written, not collapsed by the browser
+
+
+def _exact(value: object) -> str:
+    """The owner's own words, escaped, with their spacing kept on screen."""
+    return f"<span style='{KEPT}'>{_e(value)}</span>"
+
+
 def _history(entries: list[dict[str, Any]]) -> str:
     if not entries:
         return ""
     rows = "".join(
-        f"<li>Version {_e(old.get('version'))}: {_e(old.get('text'))} <span class='muted'>(replaced {_e(old.get('replaced_at'))}). "
+        f"<li>Version {_e(old.get('version'))}: {_exact(old.get('text'))} <span class='muted'>(replaced {_e(old.get('replaced_at'))}). "
         f"{_why(old.get('provenance') or {})}</span></li>"
         for old in entries
     )
     return f"<details><summary>Earlier values</summary><ol>{rows}</ol></details>"
+
+
+def _earlier_sources(memory_id: object, history: list[dict[str, Any]]) -> str:
+    """PRD-P05: a source behind an earlier value stays in view, named as that value's source. It is never offered as the source of the current value."""
+    rows = []
+    for old in history:
+        provenance = old.get("provenance") or {}
+        if provenance.get("kind") != "source":
+            continue
+        where = f" Source: {_e(provenance.get('source_id'))}." + (f" Location: {_e(provenance['location'])}." if provenance.get("location") else "")
+        button = ""
+        if provenance.get("evidence"):
+            hidden = _hidden(memory_id=memory_id, version=old.get("version"))
+            button = f"<form method='post' action='/memory/source'>{hidden}<button class='btn ghost' type='submit'>Show the source of this earlier value</button></form>"
+        rows.append(
+            f"<p class='muted'>The earlier value {_exact(old.get('text'))} (version {_e(old.get('version'))}) came from one of your sources.{where} "
+            f"That source is for the earlier value, not the current one.</p>{button}"
+        )
+    return "".join(rows)
 
 
 def _options(values: tuple[str, ...], chosen: str, blank: str = "") -> str:
@@ -109,11 +137,11 @@ def _record(item: dict[str, Any]) -> str:
         source = f"<form method='post' action='/memory/source'>{hidden}<button class='btn ghost' type='submit'>Show the source</button></form>"
     topic = f"<p class='muted'>Topic: {_e(item['topic'])}</p>" if item.get("topic") else ""
     return (
-        f"<section class='card'><p><strong>{_e(item.get('text'))}</strong></p>{topic}"
+        f"<section class='card'><p><strong>{_exact(item.get('text'))}</strong></p>{topic}"
         f"<p class='muted'>Category: {_e(category)}. {'Expires ' + _e(expires) if expires else 'No expiry'}.</p>"
         f"<p class='muted'>Why Atlas believes this: {_why(provenance)} Confidence: {_e(item.get('confidence'))}. "
         f"Version {_e(item.get('version'))}, saved {_e(item.get('created_at'))}, last changed {_e(item.get('updated_at'))}.</p>"
-        f"{source}{_history(item.get('history') or [])}"
+        f"{source}{_earlier_sources(item.get('memory_id'), item.get('history') or [])}{_history(item.get('history') or [])}"
         f"<form method='post' action='/memory/correct'>{hidden}"
         f"<p><label>Correct this<br><input name='text' size='60' maxlength='2000' required value='{_e(item.get('text'))}'></label></p>"
         "<p><button class='btn' type='submit'>Save correction</button></p></form>"
@@ -127,12 +155,12 @@ def _record(item: dict[str, Any]) -> str:
 def _confirmation(item: dict[str, Any], approval: str) -> str:
     """Exactly what one approval would delete: the current value and every earlier value. Nothing is deleted until the owner presses approve."""
     hidden = _hidden(memory_id=item.get("memory_id"), version=item.get("version"), approval_id=approval)
-    earlier = "".join(f"<li>Version {_e(old.get('version'))}: {_e(old.get('text'))}</li>" for old in item.get("history") or [])
+    earlier = "".join(f"<li>Version {_e(old.get('version'))}: {_exact(old.get('text'))}</li>" for old in item.get("history") or [])
     topic = f"<p>Topic: {_e(item['topic'])}</p>" if item.get("topic") else ""
     return (
         "<section class='card' role='alert'><h2>Approve this deletion?</h2><p>Nothing has been deleted yet. Approving deletes this fact for good, "
         "with every earlier value. It cannot be undone.</p>"
-        f"<p><strong>{_e(item.get('text'))}</strong></p>{topic}<p class='muted'>Version {_e(item.get('version'))}.</p>"
+        f"<p><strong>{_exact(item.get('text'))}</strong></p>{topic}<p class='muted'>Version {_e(item.get('version'))}.</p>"
         f"{'<p>Earlier values that are deleted too:</p><ul>' + earlier + '</ul>' if earlier else ''}"
         f"<form method='post' action='/memory/delete/approve'>{hidden}<p><button class='btn' type='submit'>Approve and delete</button></p></form>"
         f"<form method='post' action='/memory/delete/keep'>{hidden}<p><button class='btn ghost' type='submit'>Keep it</button></p></form></section>"
@@ -154,12 +182,12 @@ def _audit(fetch: Any) -> str:
     return f"<details class='card'><summary>Deletion audit</summary><ul>{rows}</ul>{older}</details>"
 
 
-def _preview(preview: dict[str, Any]) -> str:
+def _preview(preview: dict[str, Any], of: str = "") -> str:
     where = preview.get("location") or {}
     spot = ", ".join(f"{_e(key)} {_e(value)}" for key, value in where.items() if value not in (None, ""))
     cut = " (shortened)" if preview.get("truncated") else ""
     return (
-        f"<section class='card' role='status'><h2>The source</h2><p class='muted'>{spot}{cut}</p>"
+        f"<section class='card' role='status'><h2>{'The source of an earlier value' if of else 'The source'}</h2>{of}<p class='muted'>{spot}{cut}</p>"
         f"<p style='white-space: pre-wrap'>{_e(preview.get('text'))}</p></section>"
     )
 
@@ -174,6 +202,7 @@ def page(  # noqa: PLR0913 - one page, each optional argument is one thing it ca
     preview: dict[str, Any] | None = None,
     confirm: str = "",
     cursor: str = "",
+    preview_of: str = "",
 ) -> bytes:
     """The page: a search box, the matching facts, and a form to remember a new one. `confirm` is the card for one held deletion."""
     search = {"query": query, "settings_page": True, **({"category": category} if category in CATEGORIES else {})}
@@ -201,7 +230,7 @@ def page(  # noqa: PLR0913 - one page, each optional argument is one thing it ca
     alert = f"<p class='card' role='status'><strong>{_e(notice)}</strong></p>" if notice else ""
     body = (
         "<div class='content-head'><h1>Memory</h1><p class='lead'>What Atlas remembers, why, and how to correct it.</p></div>"
-        f"{alert}{confirm}{_preview(preview) if preview else ''}"
+        f"{alert}{confirm}{_preview(preview, preview_of) if preview else ''}"
         "<form method='post' action='/memory/search' class='card'><p><label>Find a saved fact "
         f"<input name='query' size='40' value='{_e(query)}'></label> <label>Category <select name='category'>{_options(CATEGORIES, category, 'all')}</select></label> "
         "<button class='btn ghost' type='submit'>Search</button></p></form>"
@@ -301,10 +330,20 @@ def _too_long(*fields: tuple[str, str, int]) -> str:
     return ""
 
 
+def _broken(*fields: tuple[str, str]) -> str:
+    """A tab or a line break cannot be saved. It is refused and named, never silently turned into a space."""
+    for name, value in fields:
+        if any(ord(char) < FIRST_PRINTABLE for char in value):
+            return f"the {name} has a tab or a line break, which cannot be saved. Remove it and try again."
+    return ""
+
+
 def _remember(form: dict[str, str], post: Any, fetch: Any) -> bytes:
-    text = " ".join(form.get("text", "").split())
+    text = form.get("text", "").strip()  # the owner's spacing is kept; only the ends are trimmed, as the Core does
     body = {"text": text}
-    topic = " ".join(form.get("topic", "").split())
+    topic = form.get("topic", "").strip()
+    if broken := _broken(("fact", text), ("topic", topic)):
+        return page(post, fetch, notice=f"Nothing was saved: {broken}")
     if long := _too_long(("fact", text, TEXT_LIMIT), ("topic", topic, TOPIC_LIMIT)):
         return page(post, fetch, notice=f"Nothing was saved: {long}")
     if topic:
@@ -369,9 +408,9 @@ def _decide_delete(memory_id: str, version: int, approval: str, post: Any, fetch
 
 
 def _correct(form: dict[str, str], version: int, post: Any, fetch: Any) -> bytes:
-    text = " ".join(form.get("text", "").split())
-    if long := _too_long(("fact", text, TEXT_LIMIT)):
-        return page(post, fetch, notice=f"Nothing changed: {long}")
+    text = form.get("text", "").strip()
+    if refused := _broken(("fact", text)) or _too_long(("fact", text, TEXT_LIMIT)):
+        return page(post, fetch, notice=f"Nothing changed: {refused}")
     changed = post(CORRECT, {"memory_id": form.get("memory_id", ""), "expected_version": version, "text": text}) if text else None
     return page(post, fetch, notice="Correction saved." if changed else "Nothing changed: the value was the same or the fact has changed since you opened it.")
 
@@ -449,7 +488,7 @@ def _decide_feedback(form: dict[str, str], post: Any, fetch: Any, *, accept: boo
     if form.get("corrects"):
         body["corrects"] = form["corrects"]
     else:
-        topic = " ".join(form.get("topic", "").split())
+        topic = form.get("topic", "").strip()
         body |= {"topic": topic} if topic else {}
         body |= {"category": form["category"]} if form.get("category") in CATEGORIES else {}
         expires = _expiry(form["expires"]) if form.get("expires") else ""
@@ -472,7 +511,27 @@ def _on_fact(path: str, form: dict[str, str], version: int, post: Any, fetch: An
     if path in ("/memory/delete/approve", "/memory/delete/keep"):
         return _decide_delete(memory_id, version, form.get("approval_id", ""), post, fetch, approve=path.endswith("approve"))
     preview = post(SOURCE, {"memory_id": memory_id, "version": version})
-    return page(post, fetch, preview=preview, notice="" if preview else "The source could not be shown: it changed or is no longer allowed.")
+    return page(
+        post,
+        fetch,
+        preview=preview,
+        preview_of=_source_of(post, memory_id, version) if preview else "",
+        notice="" if preview else "The source could not be shown: it changed or is no longer allowed.",
+    )
+
+
+def _source_of(post: Any, memory_id: str, version: int) -> str:
+    """Which earlier value a shown source belongs to. Empty when it is the current value's own source."""
+    item = _find(post, memory_id)
+    if item is None or item.get("version") == version:
+        return ""
+    old = next((entry for entry in item.get("history") or [] if entry.get("version") == version), None)
+    if old is None:
+        return ""
+    return (
+        f"<p>This is the source of the earlier value {_exact(old.get('text'))} (version {_e(version)}). It is not the source of the current value "
+        f"{_exact(item.get('text'))} (version {_e(item.get('version'))}).</p>"
+    )
 
 
 def handle(path: str, form: dict[str, str], post: Any, fetch: Any = None) -> bytes:
