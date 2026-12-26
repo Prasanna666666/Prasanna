@@ -85,6 +85,13 @@ class SilentEngine(EchoEngine):
         yield "never"
 
 
+class OversizeEngine(EchoEngine):
+    """One piece larger than the parent's worker frame cap, so the parent must refuse it instead of buffering it."""
+
+    def stream(self, prompt, max_tokens):
+        yield "a" * 1_200_000
+
+
 class CrashEngine(EchoEngine):
     def stream(self, prompt, max_tokens):
         os._exit(7)

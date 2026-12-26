@@ -211,6 +211,18 @@ def test_a_silent_worker_is_cut_off_after_the_silence_limit():
         e.close()
 
 
+def test_an_oversized_worker_frame_is_refused_not_buffered():
+    e = engine("OversizeEngine")
+    try:
+        e.load("/tmp")
+        began = time.monotonic()
+        with pytest.raises(RuntimeFailure, match="worker_confused"):
+            list(e.stream("x", 10))
+        assert time.monotonic() - began < 30 and e._proc is None and len(e._buffer) <= 1_048_576 + 65536
+    finally:
+        e.close()
+
+
 def test_a_load_error_in_the_worker_is_a_content_free_failure():
     e = engine("EchoEngine")
     try:
