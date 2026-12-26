@@ -2093,7 +2093,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--docs", default="atlas-docs", help="folder for your documents (created if missing)")
     parser.add_argument("--no-index", action="store_true", help="do not save visual and text-in-picture data (every search reads the photos again)")
-    parser.add_argument("--records", help="the folder of exported Health and Finance files (plain-records, from scripts/export_local_records.py)")
+    parser.add_argument("--records", help="the folder of sealed Health and Finance exports (plain-records, from scripts/export_local_records.py)")
     parser.add_argument("--core-socket", help="the Core's local socket: Health, Finance and Travel read the Core through it (needs --core-key)")
     parser.add_argument("--core-key", help="the owner's private key file for the Core (mode 600; created when the owner enrols this website)")
     parser.add_argument("--open", action="store_true", help="open the sign-in link in the browser when the site starts")

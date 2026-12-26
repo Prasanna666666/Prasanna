@@ -1490,3 +1490,8 @@ Test: `core/tests/test_energy_link_generation.py`.
 
 Recommended option taken (owner rule). While the website's Gmail sign-in is not connected, the last-check line adds "made for <address>" from the stored record, escaped, for the signed-in website owner only; it is history and claims no connection. While connected, the card's existing Account line names the address. A check with no named address shows none. Clearing the history removes it.
 Tests: `core/tests/test_web_launcher_mail.py`, `core/tests/test_gmail_last_check_history.py`.
+
+## 26 Dec 2026 — PRD-O02: the website's Finance and Health export copies are sealed (recommended option taken; closes the open conflict above)
+
+Recommended option taken (owner rule: the safest choice that keeps the behaviour). `scripts/export_local_records.py` now seals `money.json` and `health.json` with AES-256-GCM under the website's Keychain key (the SEC-06 cache key, each file bound to its own name). Without the key it exports nothing and opens no store. The website reads a sealed file only with that key, and on start seals any plain `money.json` or `health.json` an earlier export left (Health is still never shown by the website: R8-HLT-01). The website's pages behave as before. The folder keeps its `plain-records` name so the `--records` command does not change. A plain file left in a folder the website is never started with stays in clear until the export is run again with `--replace`.
+Tests: `core/tests/test_sealed_record_exports.py`, `core/tests/test_export_local_records.py` (its content checks now open the sealed file with a synthetic key).
