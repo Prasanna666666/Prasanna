@@ -431,12 +431,15 @@ class _MeasuredReleaseRuntime(MlxRuntime):
         self._release_engine = engine
         self._expected_model = expected_model
 
-    def complete(self, model_id: str, context: ModelContext, max_context: int, should_stop: Callable[[], bool] = lambda: False) -> ModelAnswer:
+    def complete(
+        self, model_id: str, context: ModelContext, max_context: int, should_stop: Callable[[], bool] = lambda: False, max_new_tokens: int | None = None
+    ) -> ModelAnswer:
         if self._expected_model is not None and model_id != self._expected_model:
             raise RuntimeFailure("release_answer_model_changed")
         engine = self._release_engine
         previous = engine.completed_streams
-        answer = super().complete(model_id, context, max_context, should_stop)
+        budget = {} if max_new_tokens is None else {"max_new_tokens": max_new_tokens}
+        answer = super().complete(model_id, context, max_context, should_stop, **budget)
         if engine.network_denied != "launcher":
             raise RuntimeFailure("release_isolation_unavailable")
         if engine.completed_streams != previous + 1:

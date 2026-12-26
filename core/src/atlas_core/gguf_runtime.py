@@ -119,7 +119,11 @@ class LocalModelRuntimes:
         if self._active is not None:
             self._active.unload(model_id)
 
-    def complete(self, model_id: str, context: ModelContext, max_context: int, should_stop: Callable[[], bool] = lambda: False) -> ModelAnswer:
+    def complete(
+        self, model_id: str, context: ModelContext, max_context: int, should_stop: Callable[[], bool] = lambda: False, max_new_tokens: int | None = None
+    ) -> ModelAnswer:
         if self._active is None:
             raise RuntimeFailure("not_loaded")
-        return self._active.complete(model_id, context, max_context, should_stop)
+        if max_new_tokens is None:
+            return self._active.complete(model_id, context, max_context, should_stop)
+        return self._active.complete(model_id, context, max_context, should_stop, max_new_tokens=max_new_tokens)

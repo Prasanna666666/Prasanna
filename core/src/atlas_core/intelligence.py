@@ -25,6 +25,7 @@ ROUTE_POLICY_VERSION = "2"  # 2: Research mode starts on the primary; the deep t
 MODES = ("default", "research")
 MAX_CONCURRENCY = 2  # one interactive plus one background
 DEFAULT_CONTEXT = 32768
+RESEARCH_OUTPUT_TOKENS = 2048  # DECISIONS 8.3: Research mode first uses the primary with a larger reasoning budget (twice the reply cap, same model)
 
 
 class RuntimeFailure(Exception):
@@ -41,7 +42,9 @@ class ModelRuntime(Protocol):
     def load(self, verified: VerifiedModel) -> None: ...
     def unload(self, model_id: str) -> None: ...
     def loaded(self) -> frozenset[str]: ...
-    def complete(self, model_id: str, context: ModelContext, max_context: int, should_stop: Callable[[], bool]) -> ModelAnswer: ...
+    def complete(
+        self, model_id: str, context: ModelContext, max_context: int, should_stop: Callable[[], bool], max_new_tokens: int | None = None
+    ) -> ModelAnswer: ...  # max_new_tokens is passed only when a route sets one (Research mode)
 
 
 @dataclass(frozen=True)
@@ -59,6 +62,12 @@ class Route:
     chain: tuple[str, ...]  # model ids in order of preference
     reason: str
     policy_version: str = ROUTE_POLICY_VERSION
+    output_tokens: int = 0  # 0: the runtime's default reply cap; Research mode sets RESEARCH_OUTPUT_TOKENS
+
+
+def _output_tokens(mode: str) -> int:
+    """The reply cap a route asks for: Research mode gets the larger budget; every other mode keeps the runtime default (0)."""
+    return RESEARCH_OUTPUT_TOKENS if mode == "research" else 0
 
 
 class Router:
@@ -83,14 +92,18 @@ class Router:
         if not chain:
             raise ModelUnavailable("capability_required")
         first = self._entries[chain[0]]
-        return Route(chain, "research_deep" if first.role == "deep" else ("primary" if first.role == "primary" else "fallback_unavailable"))
+        return Route(chain, "research_deep" if first.role == "deep" else ("primary" if first.role == "primary" else "fallback_unavailable"), output_tokens=_output_tokens(signals.mode))
 
     def _explicit(self, signals: Signals, need: set[str]) -> Route:
         """The owner chose one model. It is the whole chain: no other model answers in its place. A model that is missing, unverified here, lacks a needed capability, or is the deep tier outside Research mode is refused (`model_not_selectable`), never swapped for another."""
         entry = self._entries.get(signals.choice)
         if entry is None or not need <= set(entry.capabilities) or (entry.role == "deep" and signals.mode != "research"):
             raise ModelUnavailable("model_not_selectable")
-        return Route((entry.model_id,), "research_deep" if entry.role == "deep" else "primary" if entry.role == "primary" else "fallback_unavailable")
+        return Route(
+            (entry.model_id,),
+            "research_deep" if entry.role == "deep" else "primary" if entry.role == "primary" else "fallback_unavailable",
+            output_tokens=_output_tokens(signals.mode),
+        )
 
 
 class MemoryProbe(Protocol):
@@ -357,7 +370,8 @@ class Gateway:
                 context_tokens = min(self.context_tokens, entry.context_tokens)
                 try:
                     context.revalidate()  # queue and model load can take long enough for the exact grant to change
-                    answer = self._rt.complete(model_id, context, context_tokens, self._run_stop_check(context, background))
+                    budget = {"max_new_tokens": route.output_tokens} if route.output_tokens else {}
+                    answer = self._rt.complete(model_id, context, context_tokens, self._run_stop_check(context, background), **budget)
                     context.revalidate()  # never return an answer grounded in a source that changed during inference
                 finally:
                     with self._cond:
@@ -387,6 +401,6 @@ class Gateway:
 
 
 __all__ = [
-    "DEFAULT_CONTEXT", "MAX_CONCURRENCY", "MODES", "ORDER", "ROUTE_POLICY_VERSION", "DegradationPlanner", "DegradationStep", "Gateway", "MemoryProbe",
+    "DEFAULT_CONTEXT", "RESEARCH_OUTPUT_TOKENS", "MAX_CONCURRENCY", "MODES", "ORDER", "ROUTE_POLICY_VERSION", "DegradationPlanner", "DegradationStep", "Gateway", "MemoryProbe",
     "ModelRuntime", "Preempted", "Route", "Router", "RuntimeFailure", "Scheduler", "Signals",
 ]  # fmt: skip

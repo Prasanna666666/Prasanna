@@ -23,6 +23,7 @@ class FakeRuntime:
         self.history: list[tuple[str, str]] = []
         self.max_resident = 0
         self.delay = 0.0
+        self.caps: list[int | None] = []  # the reply cap each answer was asked for (None: the runtime default)
 
     def load(self, verified) -> None:
         self.history.append(("load", verified.entry.model_id))
@@ -36,11 +37,12 @@ class FakeRuntime:
     def loaded(self) -> frozenset[str]:
         return frozenset(self._loaded)
 
-    def complete(self, model_id, context, max_context, should_stop=lambda: False):
+    def complete(self, model_id, context, max_context, should_stop=lambda: False, max_new_tokens=None):
         if self.delay:
             time.sleep(self.delay)
         if model_id in self.fail:
             raise RuntimeFailure("x")
+        self.caps.append(max_new_tokens)
         return ModelAnswer(f"from {model_id}")
 
 
@@ -113,6 +115,20 @@ def test_research_mode_starts_on_the_primary_until_an_evaluation_approves_the_de
     assert gw.generate(context()[0]).identity[0] == "prim"
     assert ("load", "deep") not in rt.history
     assert gw._router.route(Signals(mode="research", choice="deep")).chain == ("deep",)  # an explicit owner choice is still honoured
+
+
+def test_research_mode_asks_the_primary_for_the_larger_reasoning_budget_and_other_modes_keep_the_default(tmp_path):
+    from atlas_core.intelligence import RESEARCH_OUTPUT_TOKENS
+
+    gw, rt, sig, _ = world(tmp_path)
+    gw._router = Router(gw._router._entries.values())  # production default: the primary first, no deep approval
+    assert gw.generate(context()[0]).identity[0] == "prim" and rt.caps == [None]  # default mode: the runtime's ordinary reply cap
+    sig["s"] = Signals(mode="research")
+    assert gw._router.route(Signals(mode="research")).output_tokens == RESEARCH_OUTPUT_TOKENS == 2048
+    answer = gw.generate(context()[0])
+    assert answer.identity[0] == "prim" and rt.caps == [None, RESEARCH_OUTPUT_TOKENS]  # same model, larger budget, no swap
+    assert ("load", "deep") not in rt.history
+    assert gw._router.route(Signals()).output_tokens == 0
 
 
 def test_research_mode_selects_the_deep_tier_and_unloads_the_primary_first(tmp_path):
@@ -315,7 +331,7 @@ def test_a_model_is_never_unloaded_while_another_request_is_using_it(tmp_path):
     inside, release, order = threading.Event(), threading.Event(), []
     real = rt.complete
 
-    def slow(model_id, ctx, n, should_stop=lambda: False):
+    def slow(model_id, ctx, n, should_stop=lambda: False, max_new_tokens=None):
         order.append(("start", model_id))
         if model_id == "prim":
             inside.set()
@@ -402,7 +418,7 @@ class Stoppable(FakeRuntime):
         self.stopped_early: list[str] = []
         self.finished: list[str] = []
 
-    def complete(self, model_id, context, max_context, should_stop=lambda: False):
+    def complete(self, model_id, context, max_context, should_stop=lambda: False, max_new_tokens=None):
         if model_id == "prim" and getattr(threading.current_thread(), "slow", False):
             self.started.set()
             for _ in range(150):  # up to 3 s if nobody stops it
@@ -560,7 +576,7 @@ def test_policy_is_checked_after_load_before_fallback_and_before_returning(tmp_p
         if phase == "load":
             owner_grant["revoked"] = True
 
-    def complete(model_id, context, max_context, should_stop):
+    def complete(model_id, context, max_context, should_stop, max_new_tokens=None):
         completed.append(model_id)
         owner_grant["revoked"] = True
         if phase == "failed_primary":
@@ -598,7 +614,7 @@ def test_foreground_model_stops_at_its_policy_lease_when_a_source_is_revoked(tmp
     assert token is not None
     ctx = ContextBuilder(labels()).build(token, "q", [passage(CORPUS[0], 0, 10)], T0)
 
-    def complete(_model_id, _context, _max_context, should_stop):
+    def complete(_model_id, _context, _max_context, should_stop, max_new_tokens=None):
         owner_grant["revoked"] = True
         assert should_stop() is True
         raise Preempted
