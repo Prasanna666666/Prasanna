@@ -51,7 +51,7 @@ def _signal() -> Signal:
 
 
 def _monitor(tmp_path: Path, clock_now: datetime, ask) -> FollowUpMonitor:
-    plan = FollowUpMonitor.build_plan("plan-1", "grant-1", Preferences(), {}, 30, "UTC", NOW + timedelta(days=90), False)
+    plan = FollowUpMonitor.build_plan("plan-1", "grant-1", Preferences(), {}, 30, "UTC", NOW + timedelta(days=90), paused=False)
     return FollowUpMonitor(
         tmp_path / "ledger.json",
         plan,
@@ -60,10 +60,10 @@ def _monitor(tmp_path: Path, clock_now: datetime, ask) -> FollowUpMonitor:
         lambda *_: True,
         lambda: True,
         dict,
-        lambda _: None,
-        lambda: clock_now,
-        lambda: (),
-        ask,
+        read=lambda _: None,
+        clock=lambda: clock_now,
+        goals=lambda: (),
+        ask_model=ask,
     )
 
 

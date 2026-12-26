@@ -64,7 +64,7 @@ class Remote:
         assert hashlib.sha256(key).hexdigest() == self.fingerprint
         nonce = headers["x-atlas-nonce"]
         Ed25519PublicKey.from_public_bytes(key).verify(
-            base64.b64decode(reply[SIGNATURE]), canonical_reply(method, target, self.id, nonce, body, status, "1.1", content)
+            base64.b64decode(reply[SIGNATURE]), canonical_reply(method, target, self.id, nonce, body, status, "1.1", response=content)
         )
         return status, json.loads(content)
 

@@ -207,6 +207,7 @@ class Gateway:
         memory: MemoryProbe | None = None,
         signals: Callable[[], Signals] | None = None,
         evict: Callable[[], None] | None = None,
+        *,
         log: SafeLog | None = None,
         kv_bytes_per_token: int = 0,
         foreground_waiting: Callable[[], bool] = lambda: False,

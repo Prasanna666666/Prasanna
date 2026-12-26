@@ -31,6 +31,7 @@ def canonical_reply(  # noqa: PLR0913 - the exact wire binding requires each ind
     request: bytes,
     status: int,
     version: str,
+    *,
     response: bytes,
 ) -> bytes:
     return "\n".join(

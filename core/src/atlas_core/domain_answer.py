@@ -125,7 +125,7 @@ def answer_domain_question(
             domain,
             query,
             passages,
-            clock,
+            clock=clock,
         )
         envelope = build_envelope(
             AnswerInput(

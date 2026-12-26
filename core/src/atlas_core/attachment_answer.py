@@ -149,7 +149,7 @@ def answer_attachment_question(
             kind,
             query,
             _passages(source, query),
-            clock,
+            clock=clock,
         )
         envelope = build_envelope(
             AnswerInput(
@@ -209,6 +209,7 @@ def answer_picked_text(  # noqa: PLR0913 - explicit short-lived text, authority,
     authority: Callable[[], bool],
     model: ModelGateway,
     clock: Callable[[], datetime],
+    *,
     choice: str | None = None,
     turns: tuple[tuple[str, str], ...] = (),
 ) -> dict[str, Any]:
@@ -314,8 +315,8 @@ def _snapshot_quotes(  # noqa: PLR0913 - one bounded snapshot and its explicit p
             kind,
             query,
             _passages(source, query),
-            clock,
-            turns,
+            clock=clock,
+            turns=turns,
         )
         envelope = build_envelope(
             AnswerInput(
@@ -370,6 +371,7 @@ def compare_provider_and_picked_text(  # noqa: PLR0913 - explicit independent or
     question: str,
     authority: Callable[[], bool],
     model: ModelGateway,
+    *,
     clock: Callable[[], datetime],
 ) -> dict[str, Any]:
     """Verify two separately picked snapshots through the existing policy and local model. Never search or send the file through the connector."""
@@ -385,7 +387,7 @@ def compare_provider_and_picked_text(  # noqa: PLR0913 - explicit independent or
     left = _pair_part(document, "file-" + document_digest[:32], kinds[0], authority, rules)
     right = _pair_part(message, "email-" + mail_digest[:32], kinds[1], authority, rules)
     pair = _PrivatePair(left, right)
-    return _compare_quotes(pair, query, kinds, {"document_sha256": document_digest, "mail_sha256": mail_digest}, authority, model, clock, rules)
+    return _compare_quotes(pair, query, kinds, {"document_sha256": document_digest, "mail_sha256": mail_digest}, authority, model, clock, rules=rules)
 
 
 def _pair_part(text: str, source_id: str, kind: str, authority: Callable[[], bool], rules: Rules) -> _PrivateAttachment:
@@ -402,11 +404,12 @@ def _compare_quotes(  # noqa: PLR0913 - explicit proof dependencies
     authority: Callable[[], bool],
     model: ModelGateway,
     clock: Callable[[], datetime],
+    *,
     rules: Rules,
 ) -> dict[str, Any]:
     passages = [*_passages(pair.document.source, question)[:2], *_passages(pair.message.source, question)[:2]]
     try:
-        draft, context = answer_ephemeral_sources(model, SourceLabels(pair, rules), PolicyEngine(pair, rules), rules, kinds, question, passages, clock)
+        draft, context = answer_ephemeral_sources(model, SourceLabels(pair, rules), PolicyEngine(pair, rules), rules, kinds, question, passages, clock=clock)
         proof = build_envelope(
             AnswerInput(
                 uuid.uuid4().hex,

@@ -226,6 +226,7 @@ def sign_in_interactively(  # noqa: PLR0913  (each is a separate owner-facing ch
     key: bytes,
     schemes: Iterable[str] = ("https",),
     executable: str | None = None,
+    *,
     headless: bool = False,
     no_sandbox: bool = False,
     done: Callable[[Any], None] | None = None,
@@ -387,12 +388,12 @@ class SignedSites:
                     key,
                     profile.schemes,
                     self._executable,
-                    self._headless,
-                    self._no_sandbox,
-                    self._done,
-                    port,
-                    paths,
-                    address,
+                    headless=self._headless,
+                    no_sandbox=self._no_sandbox,
+                    done=self._done,
+                    port=port,
+                    paths=paths,
+                    address=address,
                 )
                 self.last = (host, "signed_in" if saved else "sign_in_not_finished")
             except SessionError as refused:

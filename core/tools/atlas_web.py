@@ -589,7 +589,21 @@ class Handler(BaseHTTPRequestHandler):
         notice = " ".join(part for part in (query.get("notice", [""])[0][:200], trouble) if part)
         ticked = ticked or bool(query.get("temporary"))
         self._send(
-            200, home_web.home_page(self.site, notice, core_html, internet, panel, draft, filters, follow, temporary, attached, ticked, model_choice=model)
+            200,
+            home_web.home_page(
+                self.site,
+                notice,
+                core_html,
+                internet,
+                panel,
+                draft,
+                filters,
+                follow=follow,
+                temporary=temporary,
+                attached=attached,
+                tick_temporary=ticked,
+                model_choice=model,
+            ),
         )
 
     def _where_left(self, query: dict) -> dict:
@@ -2281,6 +2295,13 @@ def _existing_host_plan(options, docs: Path, photos: Path | None) -> atlas_host_
     return atlas_host_plan.HostPlan(Path(sys.executable).absolute(), socket.parent, Path(__file__).resolve(), docs, photos)
 
 
+def _open_sign_in_link(options, link: str) -> None:
+    if options.open:  # the Mac launcher opens the site in the browser, so the owner does not copy the link
+        import webbrowser
+
+        webbrowser.open(link.replace("/?token=", "/settings?token=") if options.setup else link)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--docs", default="atlas-docs", help="folder for your documents (created if missing)")
@@ -2324,10 +2345,7 @@ def main() -> int:
     server = ThreadingHTTPServer((HOST, PORT), Handler)
     link = f"http://{HOST}:{PORT}/?token={site.token}"
     print(f"Atlas is running. Open this link once:  {link}\nYour documents folder: {docs}\nStop with Ctrl-C.")
-    if options.open:  # the Mac launcher opens the site in the browser, so the owner does not copy the link
-        import webbrowser
-
-        webbrowser.open(link.replace("/?token=", "/settings?token=") if options.setup else link)
+    _open_sign_in_link(options, link)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

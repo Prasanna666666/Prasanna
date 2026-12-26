@@ -223,6 +223,7 @@ def _observe_frozen_case(  # noqa: PLR0913 - keep full synthetic run evidence ty
     envelope: dict[str, Any],
     failures: list[str],
     elapsed_ms: float,
+    *,
     delivered_in: int,
     observe: Callable[[dict[str, Any]], None] | None,
 ) -> None:
@@ -279,7 +280,7 @@ def _run_frozen_case(
         envelope = service.answer(record["task_id"])
         delivered_in = time.perf_counter_ns() - accepted_at
         failures = _check(case, envelope, model, retriever, names)
-        _observe_frozen_case(case, data, names, model, envelope, failures, elapsed_ms, delivered_in, observe)
+        _observe_frozen_case(case, data, names, model, envelope, failures, elapsed_ms, delivered_in=delivered_in, observe=observe)
         return (
             {
                 "id": case["id"],

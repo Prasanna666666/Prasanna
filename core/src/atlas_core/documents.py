@@ -1080,7 +1080,7 @@ class DocumentIndex(IndexStore):
             pages = extracted.pages if extracted is not None else ()
             blocks = len(extracted.blocks) if extracted is not None else 0
             details = json.dumps(document_details(PurePosixPath(rel_path).suffix.lower(), raw, text, pages, blocks), sort_keys=True)
-        self._transaction(lambda: self._store(rel_path, status, reason, data, extracted, review_pages, candidates, details))
+        self._transaction(lambda: self._store(rel_path, status, reason, data, extracted, review_pages, candidates, details=details))
         self._hit("doc:after_commit")
 
     def _prepare_ocr(
@@ -1123,6 +1123,7 @@ class DocumentIndex(IndexStore):
         extracted: Extracted | None,
         review_pages: tuple[int, ...] = (),
         ocr_candidates: dict[str, list[dict[str, Any]]] | None = None,
+        *,
         details: str | None = None,
     ) -> None:
         text = json_blocks = created = pages = None

@@ -203,14 +203,14 @@ def run_browser_workflow(  # noqa: PLR0913 - the caller's seams are keyword-only
             act_text = None
         elif kind == "open":
             count += 1
-            stopped = _open_step(browser, session, result, first, count, suggestions, gateway, checkpoint, is_public, schemes)
+            stopped = _open_step(browser, session, result, first, count, suggestions, gateway, checkpoint=checkpoint, is_public=is_public, schemes=schemes)
             if stopped is not None:
                 return stopped
         elif kind == "fill":
             browser.fill(first, second)
             session.fields[first] = second
         else:
-            stopped, act_text = _act_step(gateway, session, kind, first, index, approvals, result, key_prefix)
+            stopped, act_text = _act_step(gateway, session, kind, first, index, approvals, result, key_prefix=key_prefix)
             if stopped is not None:
                 return stopped
     return result
@@ -224,6 +224,7 @@ def _open_step(  # noqa: PLR0913 - each collaborator the step needs is passed ex
     count: int,
     suggestions: Callable[[Page], list[tuple[str, dict[str, Any]]]],
     gateway: ActionGateway,
+    *,
     checkpoint: Callable[[], None],
     is_public: Callable[[str], bool],
     schemes: frozenset[str],
@@ -253,6 +254,7 @@ def _act_step(  # noqa: PLR0913 - each collaborator the step needs is passed exp
     index: int,
     approvals: Mapping[int, str],
     result: WorkflowResult,
+    *,
     key_prefix: str,
 ) -> tuple[WorkflowResult | None, str | None]:
     """One approved press or sign-in. Returns the stop (if any) and the page text the act returned, for the expect step after it."""

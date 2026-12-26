@@ -374,11 +374,12 @@ def answer_ephemeral_source(  # noqa: PLR0913 - explicit short-lived source, pol
     source_type: str,
     question: str,
     passages: Sequence[dict[str, Any]],
+    *,
     clock: Callable[[], datetime],
     turns: tuple[tuple[str, str], ...] = (),
 ) -> tuple[ModelAnswer, ModelContext]:
     """One bounded verified-source answer through the same gate, without creating a durable task."""
-    return answer_ephemeral_sources(model, labels, policy, rules, (source_type,), question, passages, clock, turns)
+    return answer_ephemeral_sources(model, labels, policy, rules, (source_type,), question, passages, clock=clock, turns=turns)
 
 
 def answer_ephemeral_sources(  # noqa: PLR0913 - explicit short-lived sources, policy, budget and clock
@@ -389,6 +390,7 @@ def answer_ephemeral_sources(  # noqa: PLR0913 - explicit short-lived sources, p
     source_types: tuple[str, ...],
     question: str,
     passages: Sequence[dict[str, Any]],
+    *,
     clock: Callable[[], datetime],
     turns: tuple[tuple[str, str], ...] = (),
 ) -> tuple[ModelAnswer, ModelContext]:

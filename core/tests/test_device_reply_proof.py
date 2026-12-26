@@ -24,7 +24,9 @@ def _request(world, method="GET", path=PATH, data=b"", *, wants=True):
 
 
 def _message(request, reply):
-    return canonical_reply(request.method, request.target, PHONE, request.headers[H_NONCE], request.body, reply.status, reply.headers[H_VERSION], reply.body)
+    return canonical_reply(
+        request.method, request.target, PHONE, request.headers[H_NONCE], request.body, reply.status, reply.headers[H_VERSION], response=reply.body
+    )
 
 
 def test_device_response_binds_exact_request_and_response_and_verifies_against_core_identity(tmp_path):
@@ -39,9 +41,9 @@ def test_device_response_binds_exact_request_and_response_and_verifies_against_c
         public = Ed25519PublicKey.from_public_bytes(key)
         public.verify(proof, _message(request, reply))
         with pytest.raises(InvalidSignature):
-            public.verify(proof, canonical_reply("GET", PATH, PHONE, "another-nonce", b"", 200, "1.1", reply.body))
+            public.verify(proof, canonical_reply("GET", PATH, PHONE, "another-nonce", b"", 200, "1.1", response=reply.body))
         with pytest.raises(InvalidSignature):
-            public.verify(proof, canonical_reply("GET", PATH, PHONE, request.headers[H_NONCE], b"", 200, "1.1", b"{}"))
+            public.verify(proof, canonical_reply("GET", PATH, PHONE, request.headers[H_NONCE], b"", 200, "1.1", response=b"{}"))
         after = core.api.handle(_request(world, wants=False))
         assert SIGNATURE not in after.headers and PUBLIC_KEY not in after.headers
     finally:

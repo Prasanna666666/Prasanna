@@ -514,10 +514,10 @@ class Core:
                 document_index.fingerprints,
                 document_index.get,
                 c.clock,
-                self._goal_steps,  # UC-058: the owner's own dated goal steps, when the reviewed plan includes them
+                goals=self._goal_steps,  # UC-058: the owner's own dated goal steps, when the reviewed plan includes them
                 # UC-058: the follow-up plan is the local model's choice from a closed list; a waiting owner request always goes first
-                lambda text, digest, question, current: answer_picked_text(text, digest, question, current, self.gateway, self.clock),
-                self._recorded_payments,  # read only under the current Finance grant, and only when the reviewed plan asks for it
+                ask_model=lambda text, digest, question, current: answer_picked_text(text, digest, question, current, self.gateway, self.clock),
+                payments=self._recorded_payments,  # read only under the current Finance grant, and only when the reviewed plan asks for it
             )
         )
         self.gateway = Gateway(
@@ -660,7 +660,7 @@ class Core:
             ProviderMailConnect(mail_sessions),
             answer=lambda text, snap, question, current: answer_provider_message(text, snap, question, current, self.gateway, self.clock),
             compare=lambda mail, mail_sha, doc, doc_sha, question, current: compare_provider_and_picked_text(
-                mail, mail_sha, doc, doc_sha, question, current, self.gateway, self.clock
+                mail, mail_sha, doc, doc_sha, question, current, self.gateway, clock=self.clock
             ),
             domain=self._answer_mail_domain,
         )

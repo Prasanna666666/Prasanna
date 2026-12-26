@@ -165,6 +165,7 @@ class FollowUpMonitor:
         current: Callable[[str, str, str], bool],
         owner_active: Callable[[], bool],
         fingerprints: Callable[[], Mapping[str, tuple[str, str | None]] | None],
+        *,
         read: Callable[[str], StoredSource | None],
         clock: Callable[[], datetime],
         goals: Callable[[], tuple[GoalStep, ...]],
@@ -181,7 +182,7 @@ class FollowUpMonitor:
 
     @staticmethod
     def build_plan(  # noqa: PLR0913 - one reviewed plan from its reviewed settings
-        identity: str, grant: str, preferences: Preferences, priorities: Mapping[str, int], horizon: int, zone: str, stop_after: datetime, paused: bool
+        identity: str, grant: str, preferences: Preferences, priorities: Mapping[str, int], horizon: int, zone: str, stop_after: datetime, *, paused: bool
     ) -> Plan:
         ranked = DEFAULT_PRIORITY | dict(priorities)
         currency = preferences.currency

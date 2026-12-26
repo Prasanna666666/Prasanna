@@ -618,7 +618,7 @@ class EgressGateway:
             break
         else:
             raise self._refuse("too_many_redirects", host, purpose)
-        return self._finish_public_response(response, current, host, purpose, size, limit, feed, still_allowed, outline)
+        return self._finish_public_response(response, current, host, purpose, size, limit, feed, still_allowed=still_allowed, outline=outline)
 
     def _finish_public_response(  # noqa: PLR0913 - keep the checked address, budget and final authority explicit
         self,
@@ -629,6 +629,7 @@ class EgressGateway:
         size: int,
         limit: int,
         feed: bool,
+        *,
         still_allowed: Callable[[], None] | None,
         outline: bool,
     ) -> WebDocument:

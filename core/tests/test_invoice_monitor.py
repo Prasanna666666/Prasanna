@@ -77,7 +77,7 @@ class World:
         return plan, token
 
     def restart(self, plan, token):
-        return InvoiceMonitor(self.path, plan, token, self.watches.preparation_current, lambda: True, self.index.fingerprints, self.read, self.env.clock)
+        return InvoiceMonitor(self.path, plan, token, self.watches.preparation_current, lambda: True, self.index.fingerprints, self.read, clock=self.env.clock)
 
 
 def test_real_sourcewatch_callback_actual_index_durable_receipt_and_dedup(tmp_path):

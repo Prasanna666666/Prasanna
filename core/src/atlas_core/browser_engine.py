@@ -123,6 +123,7 @@ class PlaywrightBrowser:
         pins: dict[str, str] | None = None,
         session_state: dict[str, Any] | None = None,
         port: int | None = None,
+        *,
         paths: Iterable[str] | None = None,
     ) -> None:
         from playwright.sync_api import sync_playwright

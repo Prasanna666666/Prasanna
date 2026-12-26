@@ -96,6 +96,7 @@ class InvoiceMonitor:
         owner_active: Callable[[], bool],
         fingerprints: Callable[[], Mapping[str, tuple[str, str | None]] | None],
         read: Callable[[str], StoredSource | None],
+        *,
         clock: Callable[[], datetime],
     ) -> None:
         if len(plan.scopes) != 1 or plan.scopes[0].source != SOURCE or len(plan.rules) != 1:

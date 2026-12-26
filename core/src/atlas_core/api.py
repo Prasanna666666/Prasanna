@@ -549,7 +549,7 @@ class CoreApi:
         if self._devices is None:
             return
         client, nonce = proof
-        message = canonical_reply(request.method, request.target, client, nonce, request.body, response.status, version, response.body)
+        message = canonical_reply(request.method, request.target, client, nonce, request.body, response.status, version, response=response.body)
         signed = self._devices.authenticate_reply(message)
         if signed is not None:
             response.headers[PUBLIC_KEY], response.headers[SIGNATURE] = signed

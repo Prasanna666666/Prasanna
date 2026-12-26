@@ -48,7 +48,7 @@ def main(confinement: Callable[[str | None], str] | None = None) -> int:
         config.get("pins") or None,
         config.get("session_state"),
         config.get("port"),
-        config.get("paths"),
+        paths=config.get("paths"),
     )
 
     def state() -> dict[str, Any]:

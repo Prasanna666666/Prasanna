@@ -8,7 +8,7 @@ from atlas_core.browser_engine import BrowserBlocked
 
 
 class FakeEngine:
-    def __init__(self, *args):
+    def __init__(self, *args, **kwargs):
         self.closed = False
 
     def open(self, url):

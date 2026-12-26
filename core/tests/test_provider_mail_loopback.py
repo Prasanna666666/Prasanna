@@ -496,7 +496,7 @@ def test_compare_two_explicit_sources_keeps_the_file_local_and_requires_both_exa
         sessions,
         ProviderMailConnect(sessions),
         compare=lambda mail, mail_sha, doc, doc_sha, question, current: compare_provider_and_picked_text(
-            mail, mail_sha, doc, doc_sha, question, current, model, h.w.clock
+            mail, mail_sha, doc, doc_sha, question, current, model, clock=h.w.clock
         ),
     )
     path = "/v1/provider-mail/gmail/"

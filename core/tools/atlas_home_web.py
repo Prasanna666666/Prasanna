@@ -399,6 +399,7 @@ def home_page(  # noqa: PLR0913 - one page, its optional parts and the two conve
     panel: str = "",
     draft: str = "",
     filters: dict[str, str] | None = None,
+    *,
     follow: str = "",
     temporary: bool = False,
     attached: str = "",

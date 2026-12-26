@@ -622,7 +622,7 @@ def _from_records(link: Any, today: date, notes: list[str], offers: dict[Entry, 
             day = _day(fields.get(field) or (row.get("date") if field == "starts" else ""))
             renewal = _day(fields.get("renewal_on")) if kind == "admin" else None
             if renewal is not None:
-                _add_renewal(renewal, today, title, href, fields, now, coming, offers)
+                _add_renewal(renewal, today, title, href, fields, now, coming, offers=offers)
                 if day in (None, renewal):
                     continue
             if day is None:
@@ -643,7 +643,7 @@ def _from_records(link: Any, today: date, notes: list[str], offers: dict[Entry, 
 
 
 def _add_renewal(  # noqa: PLR0913 - one entry, the lists it joins and what it was read from
-    day: date, today: date, title: str, href: str, fields: dict[str, Any], now: list[Entry], coming: list[Entry], offers: dict[Entry, Offer]
+    day: date, today: date, title: str, href: str, fields: dict[str, Any], now: list[Entry], coming: list[Entry], *, offers: dict[Entry, Offer]
 ) -> None:
     """A saved renewal date: a decision to make, with the record's own repeat period as the comparison's horizon."""
     away = (day - today).days

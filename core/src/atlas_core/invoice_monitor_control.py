@@ -36,6 +36,7 @@ class InvoiceMonitorControl:
         fingerprints: Callable[[], Mapping[str, tuple[str, str | None]] | None],
         read: Callable[[str], StoredSource | None],
         clock: Callable[[], datetime],
+        *,
         goals: Callable[[], tuple[GoalStep, ...]] = tuple,
         ask_model: Callable[[str, str, str, Callable[[], bool]], Mapping[str, Any]] | None = None,
         payments: Callable[[], list[Tx] | None] = lambda: None,
@@ -84,7 +85,7 @@ class InvoiceMonitorControl:
             lambda: self._active(raw["identity"], raw["owner"]),
             self._fingerprints,
             self._read,
-            self._clock,
+            clock=self._clock,
         )
 
     def _make_follow_up(self, raw: dict[str, Any]) -> FollowUpMonitor:
@@ -100,7 +101,7 @@ class InvoiceMonitorControl:
             raw["horizon_days"],
             raw["zone"],
             datetime.fromisoformat(raw["stop_after"]),
-            raw.get("paused", False) is True,
+            paused=raw.get("paused", False) is True,
         )
         return FollowUpMonitor(
             self._statefile,
@@ -110,11 +111,11 @@ class InvoiceMonitorControl:
             self._watch_current,
             lambda: self._active(raw["identity"], raw["owner"]),
             self._fingerprints,
-            self._read,
-            self._clock,
-            self._goals,
-            self._ask_model,
-            self._payments,
+            read=self._read,
+            clock=self._clock,
+            goals=self._goals,
+            ask_model=self._ask_model,
+            payments=self._payments,
         )
 
     def _restore(self) -> None:
