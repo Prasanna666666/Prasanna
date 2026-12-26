@@ -534,3 +534,30 @@ def test_changed_receipt_settlement_does_not_release_same_day_payment_to_another
     assert not reopened["settled"]
     states = {i["document"]["source_id"]: i for i in reopened["exceptions"]}
     assert states["first"]["reason"] == "evidence_changed" and states["second"]["reason"] == "several_possible_payments"
+
+
+def test_a_signed_finance_review_ends_at_the_owner_disconnect_and_reads_no_finance_record_afterwards(bench, monkeypatch):
+    """PRD-O02 (25 Dec 2026 signed synthetic fixture): the owner reviews Finance through the signed Core link, then disconnects Finance. The
+    disconnect ends access at once: the signed review returns nothing, the page shows no record or amount, and the review does not read the
+    Finance store again (no `finance_ledger` call after the disconnect)."""
+    reads: list[str] = []
+    real_ledger = StoredRecords.finance_ledger
+
+    def counted_ledger(self):
+        reads.append(self.domain)
+        return real_ledger(self)
+
+    monkeypatch.setattr(StoredRecords, "finance_ledger", counted_ledger)
+    assert "Synthetic Market" in bench.web.call("GET", "/finance/review")  # reviewed while connected
+    assert bench.link.post("/v1/finance/review", {}) is not None
+    assert reads  # the review read the Finance store while enabled
+    grant = next(g["grant_id"] for g in bench.link.fetch("/v1/consent")["grants"] if g["source_type"] == "finance")
+
+    bench.core.designation.withdraw("finance", "disconnect-review-finance-fixture")
+    reads.clear()
+
+    assert bench.link.post("/v1/finance/review", {}) is None  # the signed review no longer answers
+    page = bench.web.call("GET", "/finance/review")
+    assert "Finance review is not available" in page and "Synthetic Market" not in page and "Synthetic Desks" not in page
+    assert "987.65" not in page and grant not in page
+    assert reads == []  # the Finance store is not read after the disconnect
