@@ -750,7 +750,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/health":
             return self._health_page(query=query)
         if path == "/travel":
-            return travel_web.overview(self.site.core_fetch if self.site.core_post is not None else None, trip)
+            return travel_web.overview(self.site.core_fetch if self.site.core_post is not None else None, trip, post=self.site.core_post)
         if path == finance_review_web.ROUTE:  # SCR-04: exceptions, sources and scenarios
             return finance_review_web.handle(path, {}, self.site.core_post, datetime.now().astimezone().date())
         return finance_web.finance_screen(

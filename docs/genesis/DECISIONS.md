@@ -1586,3 +1586,12 @@ Recommended option taken: the "equivalent verified worker boundary" of SEC-04 is
 Recommended option taken (owner rule). "Agent-prepared exception review" is met by the Core preparing candidates, uncertainties and exceptions from the owner's records and documents, shown on the Finance page itself without any entry by the owner, with the existing watcher notices. The local model takes no part in matching or figures: exact numbers and dates are computed by code, and the reconciliation behaviour in `PURPOSE_LED_UI_AUDIT.md` (candidates, uncertainties, exceptions only) needs no model. Free questions over chosen Finance records stay with the existing Ask.
 Also: liabilities are the owner's recorded debt records, labelled historical and never a live balance. The Core builds the 1.1 contract before it says READY, so the first page after a start is not timed out.
 Tests: `core/tests/test_finance_review.py`, `core/tests/test_finance_liabilities.py`.
+
+## 26 Dec 2026 — SCR-05: offline coordinate map, straight-line check, and the owner's documents as sources (recommended options taken)
+
+Recommended options taken (owner rule), each the safest one that keeps every gate:
+- The map is drawn from coordinates the owner types: no tiles, no route, nothing fetched. A conflict is also raised when the straight-line distance cannot be covered in the gap at the owner's assumed speed. A straight line is a lower bound, so it never claims a route or a live travel time.
+- Reorder is drag and drop or "Put after" (same form): the stop starts when the chosen stop ends plus its own buffer.
+- Cost and refund comparisons and booking evidence come from the owner's own travel quotes and booking confirmations in Documents (`/v1/travel/evidence`, 1.1 delta), read from labelled lines only. Travellers and a cancellation day are editable and nothing is saved. A figure the document does not state stays unknown; currencies are never converted or added. A stop keeps a booking document by id and exact version; a changed document's lines are not shown.
+- The typed comparison form stays, closed, below the documents.
+Tests: `core/tests/test_travel_workspace_screen.py`.

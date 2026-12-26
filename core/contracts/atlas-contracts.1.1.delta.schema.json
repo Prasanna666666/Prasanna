@@ -352,7 +352,9 @@
     "DesktopSessionStatus",
     "DesktopWindowList",
     "ChatPlanRequest",
-    "ChatPlanResult"
+    "ChatPlanResult",
+    "TravelEvidenceRequest",
+    "TravelEvidence"
   ],
   "$defs": {
     "WeekPlanChange": {
@@ -25560,6 +25562,215 @@
               }
             }
           }
+        }
+      }
+    },
+    "TravelEvidenceRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "travellers"
+      ],
+      "properties": {
+        "travellers": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20
+        },
+        "cancel_on": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        }
+      }
+    },
+    "TravelEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "travellers",
+        "quotes",
+        "unread",
+        "lowest_ids",
+        "computed_by_code"
+      ],
+      "properties": {
+        "state": {
+          "enum": [
+            "off",
+            "partial",
+            "ready"
+          ]
+        },
+        "travellers": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20
+        },
+        "quotes": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source_id",
+              "version",
+              "name",
+              "kind",
+              "provider",
+              "reference",
+              "currency",
+              "stated",
+              "per_person",
+              "total",
+              "refund_until",
+              "cancellation",
+              "refund",
+              "loss",
+              "lines"
+            ],
+            "properties": {
+              "source_id": {
+                "type": "string",
+                "maxLength": 64,
+                "pattern": "^[A-Za-z0-9_-]{1,64}$"
+              },
+              "version": {
+                "type": "string",
+                "maxLength": 64,
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 120
+              },
+              "kind": {
+                "enum": [
+                  "quote",
+                  "booking"
+                ]
+              },
+              "provider": {
+                "type": "string",
+                "maxLength": 120
+              },
+              "reference": {
+                "type": "string",
+                "maxLength": 120
+              },
+              "currency": {
+                "type": "string",
+                "maxLength": 3,
+                "pattern": "^[A-Z]{3}$"
+              },
+              "stated": {
+                "type": "string",
+                "maxLength": 40,
+                "pattern": "^-?[0-9]{1,24}(\\.[0-9]{1,12})?$"
+              },
+              "per_person": {
+                "type": "boolean"
+              },
+              "total": {
+                "type": "string",
+                "maxLength": 40,
+                "pattern": "^-?[0-9]{1,24}(\\.[0-9]{1,12})?$"
+              },
+              "refund_until": {
+                "type": "string",
+                "maxLength": 10
+              },
+              "cancellation": {
+                "enum": [
+                  "not_asked",
+                  "nonrefundable",
+                  "window_passed",
+                  "refundable",
+                  "unknown"
+                ]
+              },
+              "refund": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 40
+              },
+              "loss": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 40
+              },
+              "lines": {
+                "type": "array",
+                "maxItems": 8,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "number",
+                    "text"
+                  ],
+                  "properties": {
+                    "number": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "text": {
+                      "type": "string",
+                      "maxLength": 200
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "unread": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source_id",
+              "name",
+              "kind"
+            ],
+            "properties": {
+              "source_id": {
+                "type": "string",
+                "maxLength": 64,
+                "pattern": "^[A-Za-z0-9_-]{1,64}$"
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 120
+              },
+              "kind": {
+                "enum": [
+                  "quote",
+                  "booking"
+                ]
+              }
+            }
+          }
+        },
+        "lowest_ids": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9_-]{1,64}$"
+          }
+        },
+        "computed_by_code": {
+          "const": true
         }
       }
     }

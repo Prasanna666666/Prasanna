@@ -125,6 +125,7 @@ from .sync import SyncService
 from .tasks import SCHEMA_VERSION as tasks_schema
 from .tasks import TaskStore
 from .transport import PrivateSocketUnavailable, UnixServer, serve_unix
+from .travel_itinerary import MAX_TRAVEL_PAPERS, TRAVEL_PAPER_WORDS, travel_evidence
 from .updater import UpdateOperations
 from .watchers import Notification, NotificationCenter, storage_pressure
 from .web import EngineFactory, WebReader
@@ -828,6 +829,7 @@ class Core:
             photo_timeline=self._photo_timeline,
             finance_entry=self._finance_entry,
             finance_review=self._finance_review,
+            travel_evidence=self._travel_evidence,
             bank_statement_import=self._import_bank_statement,
             saved_portfolio=self._saved_portfolio,
             connected_portfolio=self._connected_portfolio,
@@ -1140,6 +1142,33 @@ class Core:
             return receipt
         today = self.clock().astimezone(self.config.timezone).date()
         return owner_finance_entry(source[0], body, today=today, commit_if_permitted=can_commit)
+
+    def _travel_evidence(self, body: dict[str, Any]) -> tuple[dict[str, Any], Callable[[], bool]]:
+        """SCR-05: the owner's travel quotes and booking documents, read only under the current Documents grant."""
+        sources, state, current = self._paper_sources(TRAVEL_PAPER_WORDS, MAX_TRAVEL_PAPERS)
+        result = travel_evidence(sources, body["travellers"], body.get("cancel_on"))
+        return {"state": state} | result, current
+
+    def _paper_sources(self, words: tuple[str, ...], limit: int) -> tuple[list[tuple[str, str, str, str]], str, Callable[[], bool]]:
+        """(documents holding any of these words, off/partial/ready, whether the grant and each version still stand)."""
+        kind = load_rules().document_index_source
+        index, grant = self.indexes.get(kind), self.access.grant_id(kind)
+        if index is None or grant is None:
+            return [], "off", lambda: True  # no document was read, so nothing here depends on that permission
+        idents, more = index.with_words(words, limit)
+        sources = [(ident, source.version_sha256, source.title or "", source.text) for ident in idents if (source := index.get(ident)) is not None]
+        state = "ready" if not more and len(sources) == len(idents) and bool(index.coverage()["complete"]) else "partial"
+
+        def current() -> bool:
+            return (
+                kind in self.access.retain_granted({kind: grant})
+                and all((fresh := index.get(ident)) is not None and fresh.version_sha256 == version for ident, version, _, _ in sources)
+                and kind in self.access.retain_granted({kind: grant})
+            )
+
+        if kind not in self.access.retain_granted({kind: grant}):
+            return [], "off", lambda: True
+        return sources, state, current
 
     def _money_papers(self) -> tuple[Papers, Callable[[], bool]]:
         """The owner's receipts, invoices and contracts, read only under the current Documents grant, and whether that grant still stands."""
