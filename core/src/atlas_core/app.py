@@ -88,7 +88,7 @@ from .mail import Mailbox, MailError, MailIndex
 from .mail_compose import DraftStore
 from .memory import SCHEMA_VERSION as memory_schema
 from .memory import MemoryStore
-from .models import EVERYDAY_ROLES, Manifest, ModelRejected, ModelStore
+from .models import EVERYDAY_ROLES, Manifest, ModelRejected, ModelStore, auto_roles
 from .native_calendar_block import LocalCalendarPort, NativeCalendarBlocks
 from .operations import DeviceOperations, Operations
 from .photo_index import PhotoIndex
@@ -1425,7 +1425,7 @@ class Core:
 
     def _model_eligible(self, mode: str | None) -> bool:
         """Whether a local text model that a task in `mode` may use is imported and verifies right now (CHAT-01): the deep tier counts only in Research mode."""
-        roles = ("deep", *EVERYDAY_ROLES) if (mode or self.mode.get()) == "research" else EVERYDAY_ROLES
+        roles = auto_roles(mode or self.mode.get())
         for entry in self.config.manifest.entries():
             if entry.role not in roles or "text" not in entry.capabilities:
                 continue
@@ -1452,19 +1452,12 @@ class Core:
         return out
 
     def _mode_ready(self, mode: str) -> bool:
-        """Whether `mode` can be selected now (UC-L09): `default` always can (it is the primary and its fallbacks, checked again at every load); `research` only while a deep-tier model
-        of the signed manifest is imported and its files verify against it right now. An unverified model is never selected, and nothing falls back to the primary in silence."""
+        """Whether `mode` can be selected now (UC-L09): `default` always can (it is the primary and its fallbacks, checked again at every load); `research` starts on the
+        verified primary (DECISIONS 8.3), so it is ready while an everyday text model of the signed manifest is imported and verifies right now. The deep tier is never required
+        for it. An unverified model is never selected, and nothing falls back to the primary in silence."""
         if mode != "research":
             return True
-        for entry in self.config.manifest.entries():
-            if entry.role != "deep":
-                continue
-            try:
-                self.models.verify_for_load(entry.model_id)
-            except (ModelRejected, OSError):
-                continue
-            return True
-        return False
+        return self._model_eligible("research")
 
     def _open_scope(self) -> list[str]:
         """The source types a question may use right now: a current grant and the platform's permission, and never a restricted domain (Finance and Health have their own summaries)."""

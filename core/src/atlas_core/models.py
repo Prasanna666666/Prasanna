@@ -32,6 +32,18 @@ from .state_file import save_json_state
 MANIFEST_VERSION = 1
 EVERYDAY_ROLES = ("primary", "multimodal_fallback", "text_fallback")
 ROLES = (*EVERYDAY_ROLES, "deep")
+
+
+def auto_roles(mode: str, deep_approved: bool = False) -> tuple[str, ...]:
+    """The roles an automatic (not owner-chosen) answer may use, in preference order (DECISIONS 8.2 and 8.3).
+
+    Research mode starts on the resident primary, like every mode. The deep tier joins the automatic chain only in Research mode and only when a
+    pre-registered blinded evaluation has shown a material gain (`deep_approved`). No such evaluation result exists yet, so by default the deep tier is an
+    explicit owner choice only.
+    """
+    return ("deep", *EVERYDAY_ROLES) if mode == "research" and deep_approved else EVERYDAY_ROLES
+
+
 RUNTIMES = ("mlx", "llama_cpp", "stub")
 CAPABILITIES = ("text", "image", "audio")
 ALLOWED_SUFFIXES = (
