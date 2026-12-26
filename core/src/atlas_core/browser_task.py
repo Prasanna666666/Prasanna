@@ -56,15 +56,15 @@ def _short(value: Any, limit: int = MAX_LABEL_CHARS) -> bool:
     return isinstance(value, str) and bool(value.strip()) and len(value) <= limit and "\n" not in value
 
 
-def _planned_url(url: Any, task: str) -> bool:
-    """A query or fragment could carry data out, so the model may not invent one: it must be a URL the owner wrote in the task."""
+def _planned_url(url: Any, task: str, owner_urls: frozenset[str]) -> bool:
+    """A query or fragment could carry data out, so the model may not invent one: it must be a URL the owner gave."""
     if not isinstance(url, str):
         return False
     try:
         parts = urlsplit(url)
     except ValueError:
         return False
-    return not (parts.query or parts.fragment) or url in task.split()
+    return not (parts.query or parts.fragment) or url in owner_urls or url in task.split()
 
 
 def _constraint(item: Any, task: str) -> bool:
@@ -78,7 +78,7 @@ def _constraint(item: Any, task: str) -> bool:
     return isinstance(bound, int | float) and not isinstance(bound, bool) and Decimal(str(bound)) in said
 
 
-def check_plan(text: str, task: str) -> dict[str, Any] | None:  # noqa: PLR0911 - one return per refusal
+def check_plan(text: str, task: str, owner_urls: frozenset[str] = frozenset()) -> dict[str, Any] | None:  # noqa: PLR0911 - one return per refusal
     """The model's plan, or None when any part of it is not allowed (the whole plan is refused, never trimmed)."""
     try:
         plan = json.loads(text)
@@ -87,7 +87,7 @@ def check_plan(text: str, task: str) -> dict[str, Any] | None:  # noqa: PLR0911 
     if not _keys(plan, {"sources"}, frozenset({"terms", "constraints", "form"})):
         return None
     sources, terms, limits = plan["sources"], plan.get("terms", []), plan.get("constraints", [])
-    if not isinstance(sources, list) or not 1 <= len(sources) <= MAX_SOURCES or not all(_planned_url(u, task) for u in sources):
+    if not isinstance(sources, list) or not 1 <= len(sources) <= MAX_SOURCES or not all(_planned_url(u, task, owner_urls) for u in sources):
         return None
     if len(set(sources)) != len(sources) or not isinstance(terms, list) or not isinstance(limits, list):
         return None
@@ -95,7 +95,7 @@ def check_plan(text: str, task: str) -> dict[str, Any] | None:  # noqa: PLR0911 
         return None
     form = plan.get("form")
     if form is not None:
-        if not _keys(form, {"url", "control", "fields"}) or not _planned_url(form["url"], task) or not _short(form["control"]):
+        if not _keys(form, {"url", "control", "fields"}) or not _planned_url(form["url"], task, owner_urls) or not _short(form["control"]):
             return None
         fields = form["fields"]
         if not isinstance(fields, dict) or not 1 <= len(fields) <= MAX_FIELDS:
@@ -147,6 +147,8 @@ class BrowserTask:
         facts: Mapping[str, str] | None = None,
         connector_for: Callable[[str], str | None] = lambda task: None,
         is_public: Callable[[str], bool] = lambda host: True,
+        owner_urls: frozenset[str] = frozenset(),
+        schemes: frozenset[str] = frozenset({"https"}),
     ) -> None:
         if not isinstance(task, str) or not task.strip() or len(task) > MAX_TASK_CHARS:
             raise ValueError("a task is 1 to 1000 characters")
@@ -154,6 +156,7 @@ class BrowserTask:
         self._planner, self._browser, self._gateway, self._session = planner, browser, gateway, session
         self._hosts, self._enabled, self._connector_for, self._is_public = allowed_hosts, enabled, connector_for, is_public
         self._facts = dict(facts or {})
+        self._owner_urls, self._schemes = owner_urls, schemes
         self._key = f"browser-task-{uuid.uuid4().hex}"
         self._plan: dict[str, Any] | None = None
         self._steps: list[tuple[str, ...]] = []  # the draft's browser steps, kept for send_draft
@@ -208,6 +211,14 @@ class BrowserTask:
         self.progress.append({"step": step, "outcome": outcome})
 
     def _end(self, state: str, code: str = "") -> dict[str, Any]:
+        """Record where the run got to. A cancel or takeover made while a page was loading is kept; a send that happened is always recorded."""
+        if self.state == "cancelled" and state != "submitted":
+            if self.draft is not None:
+                self._gateway.decline(self.draft["approval_id"], by_owner=True)
+            return self.status()
+        if self.state == "owner_control" and state == "review":
+            self._resume_to, self.code = "review", code
+            return self.status()
         self.state, self.code = state, code
         return self.status()
 
@@ -241,7 +252,7 @@ class BrowserTask:
         except Exception:  # noqa: BLE001 - the model port's failure is a code; its text could carry content
             return self._end("unavailable", "model_unavailable")
         self._checkpoint()
-        self._plan = check_plan(text, self.task)
+        self._plan = check_plan(text, self.task, self._owner_urls)
         if self._plan is None:
             return self._end("failed", "bad_plan")
         self._note("plan", "checked")
@@ -258,6 +269,7 @@ class BrowserTask:
                 gateway=self._gateway,
                 is_public=self._is_public,
                 checkpoint=self._checkpoint,
+                schemes=self._schemes,
             )
         except _Stopped:
             raise
@@ -317,6 +329,7 @@ class BrowserTask:
                 session=self._session,
                 approvals={press: approval_id} if approval_id else {},
                 key_prefix=self._key,
+                schemes=self._schemes,
             )
         except _Stopped:
             raise

@@ -13,6 +13,10 @@ This README describes the current repository layout; it is not an acceptance sta
 - docs/: technical contracts, provider/runtime evidence, acceptance records, developer reports and historical package snapshots.
 - bench/ and evals/: synthetic overhead/ingestion measurements and proposed evaluation thresholds. These are not target-Mac model performance results.
 
+## Web and app tasks (UC-061, UC-062)
+
+The local website's `/do` page runs a task in the local browser or in one TextEdit or Notes window. Both are off by default. Start the website with `ATLAS_BROWSER_TASKS=1` and, with the Core connected and the Internet switch on, the owner can start a browser task; `ATLAS_DESKTOP_TASKS=1` turns on desktop tasks. Sending a form and every desktop click or type waits for the owner's approval of the exact payload. The plan comes from fixed rules over the owner's form fields; the website has no route to the Core's local model, so model planning is used only where a local model port is set on the website.
+
 ## Important current boundaries
 
 - API 1.0 remains frozen/default; API 1.1 is served additively when explicitly negotiated.
