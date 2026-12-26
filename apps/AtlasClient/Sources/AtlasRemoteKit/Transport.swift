@@ -1,3 +1,4 @@
+import CryptoKit
 import Darwin
 import Foundation
 
@@ -93,8 +94,11 @@ public struct RemoteHTTP: HTTPTransport {
     public var timeout: TimeInterval = 20
     private static let maxReply = 4_000_000
     private static let maxRequest = 64 * 1024
+    /// When set, the server must present exactly this certificate (Atlas's own relay certificate, pinned from the invite).
+    private let certificate: String?
 
-    public init?(address: String) {
+    public init?(address: String, certificate: String? = nil) {
+        self.certificate = certificate
         guard let parts = URLComponents(string: address), let url = parts.url,
               let scheme = parts.scheme?.lowercased(), let host = parts.host, !host.isEmpty,
               parts.user == nil, parts.password == nil, parts.query == nil, parts.fragment == nil,
@@ -112,7 +116,22 @@ public struct RemoteHTTP: HTTPTransport {
         var response: HTTPURLResponse?
         var failure: Error?
         var tooLarge = false
-        init(limit: Int) { self.limit = limit }
+        let certificate: String?
+        init(limit: Int, certificate: String?) { self.limit = limit; self.certificate = certificate }
+
+        func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge, completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+            guard let certificate, challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust else {
+                completionHandler(.performDefaultHandling, nil)
+                return
+            }
+            guard let trust = challenge.protectionSpace.serverTrust, let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate], let leaf = chain.first,
+                  SHA256.hash(data: SecCertificateCopyData(leaf) as Data).map({ String(format: "%02x", $0) }).joined() == certificate
+            else {
+                completionHandler(.cancelAuthenticationChallenge, nil)
+                return
+            }
+            completionHandler(.useCredential, URLCredential(trust: trust))
+        }
 
         func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) { completionHandler(nil) }
 
@@ -161,7 +180,7 @@ public struct RemoteHTTP: HTTPTransport {
         request.httpShouldHandleCookies = false
         for (key, value) in headers { request.setValue(value, forHTTPHeaderField: key) }
         if !body.isEmpty { request.httpBody = body }
-        let collector = Collector(limit: Self.maxReply)
+        let collector = Collector(limit: Self.maxReply, certificate: certificate)
         let configuration = URLSessionConfiguration.ephemeral
         let wait = min(60, max(1, timeout))
         configuration.timeoutIntervalForRequest = wait

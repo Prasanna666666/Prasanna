@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import importlib
+import ipaddress
 import os
 import re
 import signal
@@ -19,7 +20,7 @@ from pathlib import Path
 
 from .app import Core, CoreAlreadyRunning, CoreConfig, acquire_data_dir
 from .host import HostOptions, HostUnavailable, KeychainLocked, LocalRuntimeUnavailable, NotKeyOwner
-from .relay import Relay, RelayRefused, relay_tls
+from .relay import Relay, RelayRefused, own_certificate, permitted_bind, relay_tls
 from .transport import PrivateSocketUnavailable
 
 CODE_SHAPE = re.compile(r"[A-Za-z0-9_-]{16,64}\Z")
@@ -96,17 +97,22 @@ def _stop_on_signal_or_orphaning() -> threading.Event:
     return stop
 
 
-def _start_relay(bind: str | None, socket_path: Path, certificate: str | None = None, key: str | None = None) -> Relay | None:
+def _start_relay(bind: str | None, socket_path: Path, certificate: str | None = None, key: str | None = None, identity_dir: Path | None = None) -> Relay | None:
     """The optional remote channel. A bind address that is not private is refused and the Core runs without it."""
     if not bind or (certificate is None) != (key is None):
         return None
     host, _, port = bind.rpartition(":")
     try:
+        pinned = None
+        if certificate is None and identity_dir is not None and permitted_bind(host) and not ipaddress.IPv4Address(host).is_loopback:
+            made, made_key, pinned = own_certificate(identity_dir, host)  # never plaintext off this machine
+            certificate, key = str(made), str(made_key)
         if certificate is not None and key is not None:
             context = relay_tls(Path(certificate), Path(key))
             relay = Relay(host, int(port), socket_path, tls=context)
         else:
             relay = Relay(host, int(port), socket_path)
+        relay.pinned_sha256 = pinned
     except (RelayRefused, ValueError, OSError):
         return None
     relay.start()
@@ -158,7 +164,9 @@ def _run_server(args: argparse.Namespace) -> int:
         core.start()
     except PrivateSocketUnavailable:
         return EXIT_PRIVATE_SOCKET_UNAVAILABLE if core.close() else EXIT_SHUTDOWN_INCOMPLETE
-    relay = _start_relay(args.relay_bind, Path(args.socket), args.relay_tls_certificate, args.relay_tls_key)
+    relay = _start_relay(args.relay_bind, Path(args.socket), args.relay_tls_certificate, args.relay_tls_key, Path(args.data_dir))
+    if relay is not None and relay.pinned_sha256 is not None and core.device_operations is not None:
+        core.device_operations.relay_certificate_sha256 = relay.pinned_sha256  # carried in each pairing offer
     if args.relay_bind and relay is None:
         print("Private relay unavailable; local Atlas is still available.", file=sys.stderr, flush=True)
     stop = _stop_on_signal_or_orphaning()
@@ -194,10 +202,11 @@ def main(argv: list[str] | None = None) -> int:
 
     parser.add_argument(
         "--relay-bind",
-        help="HOST:PORT on a private or VPN address where a paired phone may reach the Core (off by default; a public address is refused; a non-loopback address needs --relay-tls-certificate and --relay-tls-key)",
+        help="HOST:PORT on a private or VPN address where a paired phone may reach the Core (off by default; a public address is refused; a non-loopback address is TLS only)",
     )
     parser.add_argument(
-        "--relay-tls-certificate", help="owner-provided PEM certificate chain for the private relay (required for any non-loopback --relay-bind)"
+        "--relay-tls-certificate",
+        help="owner-provided PEM certificate chain for the private relay (without it, a non-loopback --relay-bind uses Atlas's own certificate, pinned at pairing)",
     )
     parser.add_argument("--relay-tls-key", help="owner-only PEM private key for the private relay; must accompany the certificate")
     parser.add_argument(

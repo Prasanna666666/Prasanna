@@ -39,7 +39,7 @@ for access away from home. Never forward a router port to the relay.
        launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/app.atlas.core.plist
 
    `SERVE_OPTIONS` are `atlas_core.serve` options such as `--documents-source documents=FOLDER`, `--manifest-pubkey FILE`, `--relay-tls-certificate`, `--relay-tls-key`.
-4. In the Mac app press Connect. Under Devices make an invite with `http://100.x.y.z:8765` and paste it into the phone.
+4. In the Mac app press Connect. Under Devices make an invite with `https://100.x.y.z:8765` and paste it into the phone.
 
 ## Limits
 - **Sign-in:** this is a LaunchAgent. After a restart or power cut the Core runs only once the owner's session is open (the Keychain is locked before that). Unattended
@@ -48,4 +48,4 @@ for access away from home. Never forward a router port to the relay.
 - **Updates:** the service runs whatever code is installed at the path written in the plist.
 - **Website:** `core/tools/atlas_core_setup.py` starts its own Core. It cannot share a data folder with this service, and on a folder where the website is already the
   owner the Mac app can only join as a paired device.
-- **Confidentiality:** replies are signed, not encrypted, on plain HTTP. Use the VPN or the relay's TLS options.
+- **Confidentiality:** off this Mac the relay is TLS only. Without your own certificate it makes one, and the pairing invite pins it.

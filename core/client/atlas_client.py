@@ -10,9 +10,12 @@ from __future__ import annotations
 
 import base64
 import copy
+import hashlib
+import hmac
 import http.client
 import json
 import socket
+import ssl
 import time
 import uuid
 from collections.abc import Callable, Iterator
@@ -53,12 +56,38 @@ class _Unix(http.client.HTTPConnection):
         self.sock.connect(self._path)
 
 
+class _PinnedTls(http.client.HTTPSConnection):
+    """TLS to the relay that trusts exactly the certificate pinned from the pairing invite, checked before any byte of the request is sent."""
+
+    def __init__(self, host: str, port: int, certificate_sha256: str, timeout: float) -> None:
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
+        context.check_hostname = False  # trust is the pinned digest below, not a certificate authority or a name
+        context.verify_mode = ssl.CERT_NONE
+        super().__init__(host, port, timeout=timeout, context=context)
+        self._pin = certificate_sha256
+
+    def connect(self) -> None:
+        super().connect()
+        presented = self.sock.getpeercert(binary_form=True)
+        if presented is None or not hmac.compare_digest(hashlib.sha256(presented).hexdigest(), self._pin):
+            self.close()
+            raise OSError("relay certificate is not the pinned one")
+
+
 class AtlasClient:
     def __init__(
         self, socket_path: str, key: Ed25519PrivateKey, client_id: str, version: str = "1.1", clock: Callable[[], datetime] | None = None, timeout: float = 10.0
     ) -> None:
         self._path, self._key, self._id, self.version, self._timeout = socket_path, key, client_id, version, timeout
         self._clock = clock or (lambda: datetime.now(UTC))
+        self._relay: tuple[str, int, str] | None = None
+
+    def over_relay(self, host: str, port: int, certificate_sha256: str) -> AtlasClient:
+        """The same signed client reaching the Core over the private relay, trusting only the pinned certificate."""
+        remote = copy.copy(self)
+        remote._relay = (host, port, certificate_sha256)
+        return remote
 
     # -- transport -------------------------------------------------------------------------------------------------------------------------
     def _call(
@@ -77,7 +106,7 @@ class AtlasClient:
         headers = (
             sign_request(self._key, self._id, method, target, raw, self._clock(), nonce, version=applied) if signed else {"x-atlas-api-version": applied}
         )  # a caller's nonce is the one signed: it is never sent in a header that the signature does not cover
-        connection = _Unix(self._path, self._timeout)
+        connection = _Unix(self._path, self._timeout) if self._relay is None else _PinnedTls(*self._relay, self._timeout)
         try:
             connection.request(method, target, body=raw or None, headers={**headers, **(extra or {}), "content-type": "application/json"})
             response = connection.getresponse()

@@ -7,14 +7,18 @@ public struct PairingInvite: Equatable {
     public let code: String
     public let fingerprint: String
     public let address: String
+    /// SHA-256 of the relay's own certificate; present when Atlas made the certificate, and then the only one this device accepts.
+    public let certificate: String?
 
-    public init(code: String, fingerprint: String, address: String) { self.code = code; self.fingerprint = fingerprint; self.address = address }
+    public init(code: String, fingerprint: String, address: String, certificate: String? = nil) {
+        self.code = code; self.fingerprint = fingerprint; self.address = address; self.certificate = certificate
+    }
 
     /// The invite the Mac shows: the Core's offer (a single-use code that lives five minutes and the Core's key fingerprint) plus the address the owner's phone will reach the Mac at.
     public static func make(offer: [String: Any], address: String) -> PairingInvite? {
         guard let code = offer["code"] as? String, let fingerprint = offer["core_fingerprint"] as? String else { return nil }
         let trimmed = address.trimmingCharacters(in: .whitespacesAndNewlines)
-        let invite = PairingInvite(code: code, fingerprint: fingerprint, address: trimmed)
+        let invite = PairingInvite(code: code, fingerprint: fingerprint, address: trimmed, certificate: offer["tls_certificate_sha256"] as? String)
         return PairingInvite.parse(invite.text) == nil ? nil : invite  // only an invite a phone would accept is shown
     }
 
@@ -27,8 +31,10 @@ public struct PairingInvite: Equatable {
         guard let code = items["code"], let fp = items["fp"], let addr = items["addr"] else { return nil }
         let codeOK = code.range(of: "^[A-Za-z0-9_-]{8,64}$", options: .regularExpression) != nil
         let fpOK = fp.range(of: "^[0-9a-f]{64}$", options: .regularExpression) != nil
-        guard codeOK, fpOK, RemoteHTTP(address: addr) != nil else { return nil }
-        return PairingInvite(code: code, fingerprint: fp, address: addr)
+        let tls = items["tls"]
+        let tlsOK = tls.map { $0.range(of: "^[0-9a-f]{64}$", options: .regularExpression) != nil && addr.lowercased().hasPrefix("https://") } ?? true
+        guard codeOK, fpOK, tlsOK, RemoteHTTP(address: addr) != nil else { return nil }
+        return PairingInvite(code: code, fingerprint: fp, address: addr, certificate: tls)
     }
 
     public var text: String {
@@ -36,6 +42,7 @@ public struct PairingInvite: Equatable {
         components.scheme = "atlas"
         components.host = "pair"
         components.queryItems = [URLQueryItem(name: "code", value: code), URLQueryItem(name: "fp", value: fingerprint), URLQueryItem(name: "addr", value: address)]
+        if let certificate { components.queryItems?.append(URLQueryItem(name: "tls", value: certificate)) }
         return components.string ?? ""
     }
 }

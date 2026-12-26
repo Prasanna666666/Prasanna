@@ -1480,3 +1480,8 @@ Test: `core/tests/test_uc066_labelled_quotes.py` (4 tests): an English quote giv
 
 Recommended option taken (owner rule). The "equivalent verified boundary" of the requirement and ADR-HYBRID-ISOLATION.md is Landlock plus seccomp on Linux and a deny-by-default sandbox profile on macOS. No container or VM. Reason: no paid or heavy dependency, no image to update, no second thing to start, and it keeps Keychain and Metal for the native Core and model. The public fetch moved out of Core into `fetch_worker` (typed request: checked URL, checked address, limits). A worker that cannot confine itself refuses; Core never does the work instead. On Linux this now needs Landlock ABI 4 for public reading. macOS profiles stay unqualified until a Mac runs them.
 Test: `core/tests/test_worker_boundaries.py`.
+
+## 26 Dec 2026 — PRD-3-05: the relay makes its own certificate and the invite pins it (recommended option taken)
+
+Recommended option taken (owner rule). Off this machine the relay stays TLS only. When the owner supplies no certificate, the launcher makes an ECDSA P-256 certificate for that private address (key mode 0600, 820 days, reused across restarts). Its SHA-256 goes into each pairing offer (`DeviceOffer.tls_certificate_sha256`, API 1.1 delta) and into the invite; a device accepts only that certificate. A certificate the owner supplies is not pinned, so its normal renewal does not cut devices off. Reason: the owner needs no certificate authority or extra step, and no address is ever served in plaintext. A changed address or a renewal makes a new certificate and needs re-pairing.
+Test: `core/tests/test_relay_remote_address.py` (a real private address in its own network namespace, with a synthetic device).
