@@ -188,3 +188,112 @@ def test_unavailable_browser_control_does_not_offer_playback():
     assert "unavailable" in unavailable and "Hear answer" not in unavailable
     html = playback_controls(True, CONVERSATION, ANSWER)
     assert "Hear answer" in html and "Stop playback" in html and "autoplay" not in html
+
+
+# UC-060 renderer wiring: host-qualified profiles only; synthetic fake engines, no real speech output.
+from atlas_core import speech_playback as sp  # noqa: E402
+import atlas_speech_playback_web as playback_web  # noqa: E402
+
+
+class FakeEngine:
+    def __init__(self, raw=None, error=None):
+        self.raw, self.error, self.texts = raw if raw is not None else silent_fixture(), error, []
+
+    def render(self, text, stopped):
+        self.texts.append(text)
+        if self.error:
+            raise self.error
+        return self.raw
+
+
+def _profile(platform="darwin", *, installed=True, on_device=True, offline=True, engine=None, probe=None):
+    return sp.RendererProfile(
+        "synthetic-engine",
+        platform,
+        probe or (lambda: installed),
+        engine or FakeEngine(),
+        on_device=on_device,
+        verified_offline=offline,
+    )
+
+
+def _broken_probe():
+    raise OSError("path detail /private/model")
+
+
+def _resolver(answer=True):
+    def resolve(owner, conversation, answer_id):
+        if not answer or owner != OWNER or conversation != CONVERSATION or answer_id != ANSWER:
+            return None
+        return SpeechAnswer(CONVERSATION, ANSWER, TEXT)
+
+    return resolve
+
+
+def test_portable_and_linux_without_qualified_renderer_are_honestly_unavailable():
+    engine = FakeEngine()
+    for platform in ("linux", "win32", "darwin"):
+        playback, reason = sp.qualify(sp.PROFILES, platform, _resolver())
+        assert playback is None and reason == sp.UNAVAILABLE_REASON
+    playback, reason = sp.qualify((_profile("linux", engine=engine),), "darwin", _resolver())
+    assert playback is None and "no qualified offline" in reason and engine.texts == []
+
+
+@pytest.mark.parametrize(
+    "profile",
+    [
+        _profile(installed=False),
+        _profile(on_device=False),
+        _profile(offline=False),
+        _profile(probe=_broken_probe),
+        sp.RendererProfile("", "darwin", lambda: True, FakeEngine(), on_device=True, verified_offline=True),
+    ],
+)
+def test_untrusted_or_uninstalled_profile_never_enables_playback(profile):
+    playback, reason = sp.qualify((profile,), "darwin", _resolver())
+    assert playback is None and reason == sp.UNAVAILABLE_REASON
+    assert "/private/model" not in reason
+
+
+def test_qualified_installed_offline_profile_prepares_only_the_selected_answer():
+    engine = FakeEngine()
+    playback, reason = sp.qualify((_profile(engine=engine),), "darwin", _resolver())
+    assert reason == "" and playback is not None and playback.available
+    clip = playback.prepare(OWNER, REQUEST, lambda: True)
+    assert clip.audio.startswith(b"RIFF") and clip.current()
+    assert engine.texts == [TEXT]
+    assert playback.status(OWNER, lambda: True) == "ready"
+
+
+def test_renderer_failure_is_typed_and_does_not_reveal_text():
+    engine = FakeEngine(error=RuntimeError("secret answer text " + TEXT))
+    playback, _ = sp.qualify((_profile(engine=engine),), "darwin", _resolver())
+    with pytest.raises(CoreError) as error:
+        playback.prepare(OWNER, REQUEST, lambda: True)
+    assert error.value.code == "model_unavailable"
+    assert playback.status(OWNER, lambda: True) == "idle"
+
+
+def test_answer_not_current_is_refused_before_rendering():
+    engine = FakeEngine()
+    playback, _ = sp.qualify((_profile(engine=engine),), "darwin", _resolver(answer=False))
+    with pytest.raises(CoreError) as error:
+        playback.prepare(OWNER, REQUEST, lambda: True)
+    assert error.value.code == "not_found" and engine.texts == []
+
+
+def test_hear_control_is_disabled_without_qualified_renderer_and_enabled_with_one():
+    answer = {"answer_id": ANSWER, "answer": TEXT}
+    disabled = playback_web.answer_control(None, CONVERSATION, answer)
+    assert "disabled" in disabled and "Local speech playback is unavailable" in disabled
+    assert "/voice/playback" not in disabled and "atlas-playback" not in disabled
+    playback, _ = sp.qualify((_profile(),), "darwin", _resolver())
+    enabled = playback_web.answer_control(playback, CONVERSATION, answer)
+    assert "atlas-playback" in enabled and "<button type='button' class='play-answer'>Hear answer</button>" in enabled
+
+
+def test_no_playback_endpoint_work_without_renderer():
+    status, body, _ = playback_web.prepare_response(None, {"conversation_id": CONVERSATION, "answer_id": ANSWER, "operation_id": "operation-123"})
+    assert status == 503 and b"model_unavailable" in body
+    status, body, _ = playback_web.stop_response(None, {"operation_id": "operation-123"})
+    assert status == 200 and b"idle" in body

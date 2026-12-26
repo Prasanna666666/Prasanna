@@ -106,6 +106,7 @@ from atlas_core.provider_mail_search import ProviderMailSearch  # noqa: E402
 from atlas_core.provider_mail_session import ProviderMailSession  # noqa: E402
 from atlas_core.speech import SpeechInput  # noqa: E402
 from atlas_core.speech_mac import MacSpeechRecogniser  # noqa: E402
+from atlas_core import speech_playback  # noqa: E402
 from atlas_core.speech_playback import SpeechPlayback  # noqa: E402
 
 sys.path[:0] = [str(ROOT / "src"), str(ROOT.parent / "kit" / "src"), str(ROOT / "client"), str(ROOT / "tests")]
@@ -2271,6 +2272,8 @@ def main() -> int:
         photos.mkdir(parents=True, exist_ok=True)
     site = Site(docs, save_topics=not options.no_index, photos=photos)
     site.speech = _mac_speech()
+    # UC-060: playback only from a host-qualified installed offline renderer for this platform; otherwise None and Hear stays disabled
+    site.playback, _ = speech_playback.qualify(speech_playback.PROFILES, sys.platform, playback_web.answer_resolver(lambda: site.core_link))
     try:  # SEC-06: saved photo data and owner labels are sealed with a key from the Keychain; without it they stay off
         atlas_cache_box.activate(atlas_cache_box.key_from_keychain())
     except (KeychainError, OSError, ValueError):
