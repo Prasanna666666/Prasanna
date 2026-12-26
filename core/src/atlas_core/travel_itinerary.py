@@ -61,3 +61,49 @@ def conflicts(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
             elif j == 0 and arrival < end + timedelta(minutes=following["buffer_minutes"]):
                 found.append({"first": current["id"], "second": following["id"], "kind": "transfer_buffer"})
     return found
+
+
+MOVE_MINUTES = (-60, -15, 15, 60)  # the owner's drag-free moves: one button per step, duration kept
+
+
+def _stop(rows: list[dict[str, Any]], ident: str) -> dict[str, Any]:
+    found = next((row for row in rows if row["id"] == ident), None)
+    if found is None:
+        raise ValueError("no such stop")
+    return found
+
+
+def moved(rows: list[dict[str, Any]], ident: str, minutes: int) -> list[dict[str, Any]]:
+    """The stop moved earlier or later by a listed step; its duration and offset are kept. Range checks run in validate_wire."""
+    if type(minutes) is not int or minutes not in MOVE_MINUTES:
+        raise ValueError("invalid move")
+    target = _stop(rows, ident)
+    shift = timedelta(minutes=minutes)
+    result = [dict(row) for row in rows]
+    for row in result:
+        if row["id"] == ident:
+            row["starts"] = (instant(target["starts"]) + shift).isoformat()
+            row["ends"] = (instant(target["ends"]) + shift).isoformat()
+    return result
+
+
+def placed_after_previous(rows: list[dict[str, Any]], ident: str) -> list[dict[str, Any]]:
+    """Collision resolution: the stop starts after the stop before it ends plus its own transfer buffer, keeping its duration."""
+    ordered = sorted(rows, key=lambda row: (instant(row["starts"]), row["id"]))
+    position = next((index for index, row in enumerate(ordered) if row["id"] == ident), None)
+    if position is None:
+        raise ValueError("no such stop")
+    if position == 0:
+        raise ValueError("no earlier stop to follow")
+    target = ordered[position]
+    before = ordered[position - 1]
+    start = instant(before["ends"]) + timedelta(minutes=target["buffer_minutes"])
+    shift = start - instant(target["starts"])
+    if shift <= timedelta(0):
+        raise ValueError("no collision to resolve")
+    result = [dict(row) for row in rows]
+    for row in result:
+        if row["id"] == ident:
+            row["starts"] = (instant(row["starts"]) + shift).isoformat()
+            row["ends"] = (instant(row["ends"]) + shift).isoformat()
+    return result
