@@ -571,7 +571,10 @@ def test_worker_establishes_confinement_before_creating_the_reader_thread_or_eng
     monkeypatch.setattr(worker, "_engine", initialize)
     monkeypatch.setattr(worker.sandbox, "install_network_deny", confined)
     monkeypatch.setattr(worker.sandbox, "install_filesystem_deny", lambda **_kw: "fixture")
+    bounds = []  # also stubbed: the real limits would cap the test runner's own file writes
+    monkeypatch.setattr(worker.sandbox, "install_resource_bounds", lambda: bounds.append(True))
     assert worker.main([]) == 0 and events == ["confinement", "reader", "engine", "ready"]
+    assert bounds == ([True] if sys.platform.startswith("linux") else [])
 
     def denied(**_kwargs):
         raise sandbox.SandboxUnavailable("fixture")
