@@ -245,7 +245,7 @@ def test_a_picked_message_is_answered_with_exact_quotes_and_its_instructions_cha
 
     # disconnecting drops both sign-ins and the pick
     status, _, _ = browser.call("/mail/disconnect", {})
-    assert status == 303 and atlas_web.Handler.site.core_link.mail("status", {}) == {"status": "not_connected"}
+    assert status == 303 and atlas_web.Handler.site.core_link.mail("status", {}) == {"status": "not_connected", "last_check": None, "account": None}
     assert "no longer selected" in browser.page("/mail/gmail/ask", form_of(path))
 
 

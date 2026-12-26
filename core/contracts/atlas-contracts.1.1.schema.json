@@ -5683,6 +5683,32 @@
             "waiting",
             "connected"
           ]
+        },
+        "last_check": {
+          "description": "UC-027: the time of the owner's last successful Gmail check. Optional; null when there is none. While status is not connected it is history from before a restart, never a live link.",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "format": "date-time"
+            }
+          ]
+        },
+        "account": {
+          "description": "UC-027: the Gmail address the provider named for the current sign-in. Optional; null when the provider did not name one or there is no sign-in.",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "minLength": 3,
+              "maxLength": 254,
+              "pattern": "^[^\\s@/]+@[^\\s@/]+$"
+            }
+          ]
         }
       }
     },
