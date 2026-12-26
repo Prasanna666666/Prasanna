@@ -100,6 +100,8 @@
     "HandoffTask",
     "HandoffShared",
     "HandoffRevoked",
+    "HandoffControl",
+    "HandoffControlResult",
     "HandoffList",
     "HandoffRead",
     "NewsDeskRequest",
@@ -353,6 +355,138 @@
     "DesktopWindowList"
   ],
   "$defs": {
+    "HandoffControl": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "task_id",
+        "operation"
+      ],
+      "properties": {
+        "task_id": {
+          "$ref": "#/$defs/Opaque"
+        },
+        "operation": {
+          "enum": [
+            "status",
+            "stop",
+            "pause",
+            "resume",
+            "review",
+            "approve",
+            "decline"
+          ]
+        },
+        "approval_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{16}$"
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "description": "UC-033: one operation by the chosen paired device on the one task the owner shared with control."
+    },
+    "HandoffControlResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "task_id",
+        "state",
+        "paused",
+        "steps"
+      ],
+      "properties": {
+        "task_id": {
+          "$ref": "#/$defs/Opaque"
+        },
+        "state": {
+          "$ref": "#/$defs/TaskState"
+        },
+        "paused": {
+          "type": "boolean"
+        },
+        "steps": {
+          "type": "array",
+          "maxItems": 6,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "tool",
+              "state"
+            ],
+            "properties": {
+              "tool": {
+                "enum": [
+                  "search",
+                  "calendar.create",
+                  "notes.create",
+                  "calendar.send_invitation",
+                  "desktop.click",
+                  "desktop.type"
+                ]
+              },
+              "source": {
+                "$ref": "#/$defs/SourceType"
+              },
+              "state": {
+                "enum": [
+                  "planned",
+                  "running",
+                  "done",
+                  "held",
+                  "declined",
+                  "expired",
+                  "failed",
+                  "not_run"
+                ]
+              },
+              "approval_id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{1,64}$"
+              },
+              "action_id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{1,64}$"
+              }
+            }
+          }
+        },
+        "review": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "action",
+            "outcome"
+          ],
+          "properties": {
+            "action": {
+              "type": "string",
+              "pattern": "^[a-z_.]{1,64}$"
+            },
+            "outcome": {
+              "$ref": "#/$defs/ActionOutcome"
+            }
+          }
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "granted": {
+          "type": "boolean"
+        },
+        "declined": {
+          "type": "boolean"
+        },
+        "outcome": {
+          "$ref": "#/$defs/ActionOutcome"
+        }
+      },
+      "description": "UC-033: the shared task's state and steps; with review, the exact payload awaiting decision, shown only to the device the owner gave control of this task."
+    },
     "WeekPlanChange": {
       "description": "UC-065: one owner change to the weekly plan, made from the named revision. Owner client only; never logged. Activity is stored only with the owner's explicit approval.",
       "oneOf": [
@@ -10890,6 +11024,9 @@
               "state"
             ],
             "properties": {
+              "control": {
+                "const": true
+              },
               "task_id": {
                 "$ref": "#/$defs/Opaque"
               },
@@ -10959,6 +11096,10 @@
         "device_id"
       ],
       "properties": {
+        "control": {
+          "type": "boolean",
+          "description": "UC-033: also let this device stop, pause, resume, continue and decide the held steps of this one task, until the share expires or is revoked. Off when absent."
+        },
         "task_id": {
           "$ref": "#/$defs/Opaque"
         },

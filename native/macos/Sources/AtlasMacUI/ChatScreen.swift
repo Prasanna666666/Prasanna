@@ -71,7 +71,7 @@ struct ChatScreen: View {
                     Spacer()
                     Button("Done") { share = nil }.keyboardShortcut(.cancelAction)
                 }
-                Text("Choose a device. The Core checks this task and the device grant. The share is read-only and expires; it cannot start another question or approve anything.")
+                Text("Choose a device. The Core checks this task and the device grant. A read-only share cannot start another question or approve anything. With control, that device can also stop, pause, resume, continue and decide the held steps of this task only. Either share expires.")
                     .foregroundStyle(.secondary)
                 if let devices = model.devices {
                     let active = devices.devices.filter { !$0.isRevoked }
@@ -80,10 +80,12 @@ struct ChatScreen: View {
                         HStack {
                             VStack(alignment: .leading) {
                                 Text(device.label).font(.headline)
-                                Text("Device · " + String(device.deviceId.suffix(4))).font(.caption).foregroundStyle(.secondary)
+                                Text("Device · " + String(device.deviceId.suffix(4)) + " · " + device.connection).font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
                             Button("Share read-only") { Task { await model.shareTask(selected.id, device: device); share = nil } }
+                                .disabled(model.handoffBusy)
+                            Button("Share with control") { Task { await model.shareTask(selected.id, device: device, control: true); share = nil } }
                                 .disabled(model.handoffBusy)
                         }
                     }

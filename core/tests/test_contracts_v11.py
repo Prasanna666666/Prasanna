@@ -877,6 +877,7 @@ NEW_PATHS = {
     "/v1/handoffs/share",
     "/v1/handoffs/revoke",
     "/v1/handoffs/read",
+    "/v1/handoffs/control",  # UC-033: the chosen paired device's operations on one task shared with control
     "/v1/storage/rebuild-index",
     "/v1/changes",
     "/v1/changes/page",

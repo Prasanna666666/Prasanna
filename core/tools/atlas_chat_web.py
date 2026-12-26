@@ -349,7 +349,14 @@ def block(link: Any, task_id: str, *, page: str) -> str:
     """The chat block for one task: a refresh and a stop control while it runs, then the answer, the found passages, or the reason it ended."""
     record = link.task(task_id, "") if link is not None else None
     if record is None:
-        return "<p role='alert'>The Core did not answer.</p>"
+        state = getattr(link, "connection", None)
+        if state == "reconnecting":
+            return (
+                f"<meta http-equiv='refresh' content='{REFRESH_SECONDS};url={quote(page, safe='/?=&')}'>"
+                "<p role='status'>Reconnecting to the Core. Nothing is sent again; this page checks the same task.</p>"
+            )
+        said = "Disconnected from the Core. " if state == "disconnected" else ""
+        return f"<p role='alert'>{said}The Core did not answer.</p>"
     asked, earlier = _asked(task_id, record), _earlier(link, task_id)
     if record.get("state") not in TERMINAL:
         return (

@@ -1519,3 +1519,13 @@ Recommended options taken (owner rule).
 - The goal page offers "Work through it", which hands the same words to the local planner; the fixed checklist stays only as the read-only preview.
 
 Outside this repository: the installed local model, which must turn varied real goals into plans. Tests: `core/tests/test_goal_owner_controls.py`.
+
+## 26 Dec 2026 - UC-033: control of one shared task from a paired device, and what "reconnecting" means
+
+Recommended option taken (owner rule): the safest one that meets the requirement and keeps every gate.
+- A paired device gets no approval, stop or follow-up right by being paired. The owner may share one task to one device **with control** (`HandoffShare.control`, off when absent). It lasts as long as the share (15 minutes), and ends on revocation of the share or the device or a change of the source grants.
+- With control the device may, on that task only, use `POST /v1/handoffs/control`: read state and steps, stop, pause, resume, and review, approve or decline a step still held. Approval is bound to the digest of the exact payload shown, is single-use, and the step runs under the key it was planned with, so a repeat or a second client runs nothing again. The owner-only `/v1/actions/*` routes stay owner-only.
+- With control the device may continue that task's conversation with an ordinary question over its own permitted sources. It is given only the shared turn, nothing older. The owner may continue from the device's question.
+- **Reconnecting** is a client state: a verified link was lost and reads are being retried (five tries), after which it is **disconnected**. Only reads are retried; nothing is re-sent. The website, the Mac client and the iOS client show it. This settles the open meaning recorded in the device-state entry above.
+
+Outside this repository: the Mac client and the iPhone/iPad client must be built, signed and run on real devices with Xcode. Tests: `core/tests/test_cross_client_control.py`.

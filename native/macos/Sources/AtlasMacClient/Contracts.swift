@@ -142,6 +142,7 @@ public struct ApprovalResult: Decodable, Sendable { public let granted: Bool; pu
 
 public struct HandoffList: Decodable, Sendable {
     public struct Entry: Decodable, Identifiable, Sendable {
+        public let control: Bool?
         public let taskId: String
         public let expiresAt: String
         public let question: String
@@ -170,6 +171,17 @@ public struct DeviceList: Decodable, Sendable {
         public let revoked: Bool?
         public let revokedAt: String?
         public let lastOkAt: String?
+        /// UC-033: not_seen, online, offline or revoked as the Core reports it; absent from an older Core.
+        public let state: String?
+        public var connection: String {
+            switch state {
+            case "online": return "Online"
+            case "offline": return "Offline"
+            case "not_seen": return "Not seen yet"
+            case "revoked": return "Revoked"
+            default: return "Connection not reported"
+            }
+        }
         public var id: String { deviceId }
         public var isRevoked: Bool { revoked == true || revokedAt != nil }
     }
@@ -191,3 +203,13 @@ public struct DesktopWindowList: Decodable, Sendable {
     public let error: String?
 }
 public struct AgentRunState: Decodable, Sendable { public let taskId: String; public let state: TaskPhase; public let paused: Bool }
+/// UC-033: a task shared with control: its state and steps, and for a review the exact reply to show the person.
+public struct HandoffControlResult: Decodable, Sendable {
+    public struct Step: Decodable, Sendable { public let tool: String; public let state: String; public let approvalId: String? }
+    public let taskId: String
+    public let state: TaskPhase
+    public let paused: Bool
+    public let steps: [Step]
+    public let digest: String?
+    public var reviewText: String?
+}

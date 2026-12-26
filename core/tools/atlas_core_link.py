@@ -239,6 +239,7 @@ def load_owner_key(path: Path) -> Ed25519PrivateKey:
 
 
 MAX_CITATION = 9999
+RECONNECT_TRIES = 5  # UC-033: failed reads shown as reconnecting before the link is called disconnected
 
 
 class CoreLink:
@@ -246,6 +247,14 @@ class CoreLink:
 
     def __init__(self, client: AtlasClient) -> None:
         self._client = client
+        self._verified, self._lost = False, 0
+
+    @property
+    def connection(self) -> str:
+        """UC-033: connected, reconnecting (a verified link was lost and reads are being tried again) or disconnected. It follows task reads."""
+        if not self._verified or self._lost > RECONNECT_TRIES:
+            return "disconnected"
+        return "reconnecting" if self._lost else "connected"
 
     def task(self, task_id: str, part: str) -> dict[str, Any] | None:
         """The owner's own task: its record ("" part), its answer ("answer"), what was found without a model ("found") or an agent run's steps
@@ -254,8 +263,11 @@ class CoreLink:
             return None
         try:
             value = self._client.get(f"/v1/tasks/{task_id}" + (f"/{part}" if part else ""))
-        except ClientError:
+        except ClientError as error:
+            if error.code == "connection":
+                self._lost += 1
             return None
+        self._verified, self._lost = True, 0
         return value if isinstance(value, dict) else None
 
     def agent_pause(self, task_id: str, action: str) -> bool:

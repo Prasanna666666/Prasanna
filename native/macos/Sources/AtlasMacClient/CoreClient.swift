@@ -206,18 +206,31 @@ public struct NativeCoreClient: Sendable {
         }
         return result
     }
+    /// UC-033: one operation on a task the owner shared with control. `digest` names exactly the reviewed payload.
+    public func controlShared(_ taskID: String, _ operation: String, approvalID: String? = nil, digest: String? = nil) async throws -> HandoffControlResult {
+        try pairedOnly()
+        let id = try opaque(taskID)
+        guard ["status", "stop", "pause", "resume", "review", "approve", "decline"].contains(operation) else { throw NativeCoreError.invalidInput }
+        struct Request: Encodable { let taskId: String; let operation: String; let approvalId: String?; let digest: String? }
+        let raw = try await wire("POST", "/v1/handoffs/control", body: encode(Request(taskId: id, operation: operation, approvalId: approvalID, digest: digest)))
+        var result = try decode(HandoffControlResult.self, raw)
+        guard result.taskId == id else { throw NativeCoreError.invalidResponse }
+        if operation == "review" { result.reviewText = String(data: raw, encoding: .utf8) }
+        return result
+    }
     public func devices() async throws -> DeviceList {
         try ownerOnly(); return try await get(DeviceList.self, "/v1/devices")
     }
     /// Owner selects the specific enrolled paired device. Existing Core
     /// decides whether the task can be shared and for how long.
-    public func shareHandoff(taskID: String, deviceID: String) async throws -> HandoffShared {
+    public func shareHandoff(taskID: String, deviceID: String, control: Bool = false) async throws -> HandoffShared {
         try ownerOnly()
         let id = try opaque(taskID)
         guard deviceID.range(of: "^[A-Za-z0-9._-]{8,120}$", options: .regularExpression) != nil else {
             throw NativeCoreError.invalidInput
         }
-        let result = try await post(HandoffShared.self, "/v1/handoffs/share", ["task_id": id, "device_id": deviceID])
+        struct Share: Encodable { let taskId: String; let deviceId: String; let control: Bool }
+        let result = try await post(HandoffShared.self, "/v1/handoffs/share", Share(taskId: id, deviceId: deviceID, control: control))
         guard result.taskId == id, timestamp(result.expiresAt) != nil else { throw NativeCoreError.invalidResponse }
         return result
     }

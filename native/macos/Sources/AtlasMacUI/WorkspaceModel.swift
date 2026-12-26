@@ -285,18 +285,18 @@ final class WorkspaceModel: ObservableObject {
         handoffBusy = true; defer { handoffBusy = false }; devices = nil
         do { devices = try await core.devices() } catch { describe(error) }
     }
-    func shareTask(_ taskID: String, device: DeviceList.Device) async {
+    func shareTask(_ taskID: String, device: DeviceList.Device, control: Bool = false) async {
         guard let core, !handoffBusy, devices?.devices.contains(where: { $0.deviceId == device.deviceId && !$0.isRevoked }) == true else { return }
         handoffBusy = true; defer { handoffBusy = false }
         do {
-            let shared = try await core.shareHandoff(taskID: taskID, deviceID: device.deviceId)
-            message = "\(device.label) can read this task until \(shared.expiresAt). No new question was run."
+            let shared = try await core.shareHandoff(taskID: taskID, deviceID: device.deviceId, control: control)
+            message = "\(device.label) can \(control ? "read and control" : "read") this task until \(shared.expiresAt). No new question was run."
         } catch { describe(error) }
     }
     func revokeTaskHandoff(_ taskID: String) async {
         guard let core, !handoffBusy else { return }
         handoffBusy = true; defer { handoffBusy = false }
-        do { try await core.revokeHandoff(taskID); message = "The Core removed read-only device access to this task." }
+        do { try await core.revokeHandoff(taskID); message = "The Core removed device access to this task." }
         catch { describe(error) }
     }
 
