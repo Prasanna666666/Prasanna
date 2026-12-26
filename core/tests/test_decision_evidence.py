@@ -255,3 +255,38 @@ def test_amountless_or_unavailable_citation_remains_until_explicit_removal():
     cleared = remove_from_fields({**form, REMOVE_FIELD: PICK.key()})
     assert cleared["monthly1"] == "900" and not cleared["monthly1_source"]
     assert not from_fields(link, cleared).picked_keys and len(link.calls) == calls
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Your monthly rent is EUR 1100.00 per month.",
+        "The rent: about EUR 1100 a month, depending on season",
+        "Monthly rent (estimate): EUR 1100.00",
+    ],
+)
+def test_prose_without_an_exact_supported_label_is_never_extracted(text):
+    catalogue = selected(Reader(text), PICK)
+    assert not catalogue.evidence and catalogue.unavailable == 1 and catalogue.picked_keys == (PICK.key(),)
+
+
+@pytest.mark.parametrize("line", ["Monthly rent: EUR 1100.005", "Monthly rent: EUR 1100.00..1200.005", "Monthly rent: EUR 10000000.00"])
+def test_more_than_two_decimals_or_over_limit_amounts_are_not_read(line):
+    catalogue = selected(Reader(line), PICK)
+    assert not catalogue.evidence and catalogue.unavailable == 1
+
+
+@pytest.mark.parametrize("line", ["Hours per month: 90 minutes", "Monthly time: 8 minutes", "Hours per month: 8 hours and 30 minutes"])
+def test_minutes_or_compound_durations_are_not_read_as_hours(line):
+    catalogue = selected(Reader(line), PICK)
+    assert not catalogue.evidence and catalogue.unavailable == 1
+
+
+def test_explicit_hour_units_and_hour_ranges_are_read_exactly():
+    for line, expected in [
+        ("Hours per month: 8 hours", Interval(800, 800)),
+        ("Hours per month: 8..10 h", Interval(800, 1000)),
+        ("Monthly time: 1.50 h", Interval(150, 150)),
+    ]:
+        catalogue = selected(Reader(line), PICK)
+        assert [item.interval for item in catalogue.evidence] == [expected] and catalogue.unavailable == 0
