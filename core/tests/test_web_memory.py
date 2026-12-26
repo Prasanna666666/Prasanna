@@ -130,7 +130,6 @@ def test_a_source_conflict_is_shown_only_for_a_source_backed_earlier_value_and_a
         assert item["provenance"]["kind"] == "source" and item["text"] == OLD
         form = {"memory_id": item["memory_id"], "version": str(item["version"]), "text": NEW}
         assert "Correction saved." in atlas_memory_web.handle("/memory/correct", form, link.post).decode()
-        answer = link.task(task["task_id"], "answer")["answer"]
         panel = atlas_memory_web.saved_facts(link, task["task_id"])
         # The owner-edited value is shown as stored, with its owner-correction provenance. The earlier value came from the source, but this list cannot
         # tell which version an answer was given, so it claims no conflict (the used-context panel decides that).

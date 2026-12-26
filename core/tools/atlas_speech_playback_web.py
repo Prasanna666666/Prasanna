@@ -35,9 +35,7 @@ def prepare_response(playback: SpeechPlayback | None, form: dict[str, str]) -> t
     """Render the owner-selected current answer as a transient WAV, or refuse with a typed code. No renderer means no lookup."""
     if playback is None or not playback.available:
         return _json(503, {"status": "unavailable", "code": "model_unavailable"})
-    request = PlaybackRequest(
-        str(form.get("conversation_id", ""))[:64], str(form.get("answer_id", ""))[:64], str(form.get("operation_id", ""))[:64]
-    )
+    request = PlaybackRequest(str(form.get("conversation_id", ""))[:64], str(form.get("answer_id", ""))[:64], str(form.get("operation_id", ""))[:64])
     try:
         clip = playback.prepare(OWNER, request, lambda: True)
         if not clip.current():

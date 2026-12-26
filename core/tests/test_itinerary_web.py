@@ -73,7 +73,7 @@ def test_a_stop_saved_with_a_source_label_keeps_that_label_in_the_trip(monkeypat
     link = FakeLink()
     answer = workspace.edit(link, trip(), stop(source="Synthetic guide, page 4"))
     assert answer == "Trip stop saved. Undo from Actions."
-    (name, payload, key), = link.calls
+    ((name, payload, key),) = link.calls
     assert name == "travel_edit" and key == "travel-stop-" + NONCE
     saved = validate_wire(payload["fields"]["itinerary_plan"], START, END)
     assert saved[0]["source"] == "Synthetic guide, page 4"

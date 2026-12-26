@@ -7,7 +7,7 @@ from test_model_choice import _ask, _start, owner  # the Core helpers of the cho
 from test_model_choice_home import _follow_up, world  # noqa: F401  (the two-model Core fixture)
 
 
-def _record(world):
+def _record(world):  # noqa: F811
     """Wrap the scripted runtime so every model call records the model id and the context it was given."""
     calls: list[tuple[str, object]] = []
     original = world.runtime.complete
@@ -20,7 +20,7 @@ def _record(world):
     return calls
 
 
-def test_a_follow_up_after_a_model_switch_is_given_the_earlier_turn_and_its_answer(world):
+def test_a_follow_up_after_a_model_switch_is_given_the_earlier_turn_and_its_answer(world):  # noqa: F811
     core = _start(world)
     owner(world).set_mode("research")
     owner(world).set_model_choice("deep-1")

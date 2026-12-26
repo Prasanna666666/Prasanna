@@ -269,7 +269,13 @@ def test_explicit_host_runs_signed_ask_through_local_fallback_with_verified_cita
         result = ask("GET", f"/v1/tasks/{ident}/answer")
         assert result.status == 200
         envelope = json.loads(result.body)
-        assert envelope["model"] == {"model_id": "alternate", "role": "text_fallback", "runtime": "llama_cpp", "route_reason": "fallback_model", "version": "r1"}  # PRD-4-06: the manifest revision that ran
+        assert envelope["model"] == {
+            "model_id": "alternate",
+            "role": "text_fallback",
+            "runtime": "llama_cpp",
+            "route_reason": "fallback_model",
+            "version": "r1",
+        }  # PRD-4-06: the manifest revision that ran
         assert envelope["verification"]["status"] == "verified"
         assert envelope["answer"] == "Due 1250.50"
         assert envelope["citations"] and worker.roots[0][1:] == (4096, ("local.gguf",))

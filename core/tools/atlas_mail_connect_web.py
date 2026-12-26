@@ -33,9 +33,7 @@ DISCONNECTED = (
     "Gmail is disconnected. Atlas dropped the sign-in and its search results. To reconnect, type your client ID again. "
     "To remove the access at Google as well, use your Google Account's security page."
 )
-REVOKE_NOT_CONFIRMED = (
-    "Google did not confirm that the access ended, so it may still be listed there. Remove it on your Google Account's security page."
-)
+REVOKE_NOT_CONFIRMED = "Google did not confirm that the access ended, so it may still be listed there. Remove it on your Google Account's security page."
 HISTORY_NOT_CLEARED = (
     "The last successful check could not be cleared: the protected storage on this computer did not accept the change, so it is still recorded."
 )

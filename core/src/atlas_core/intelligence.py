@@ -92,7 +92,11 @@ class Router:
         if not chain:
             raise ModelUnavailable("capability_required")
         first = self._entries[chain[0]]
-        return Route(chain, "research_deep" if first.role == "deep" else ("primary" if first.role == "primary" else "fallback_unavailable"), output_tokens=_output_tokens(signals.mode))
+        return Route(
+            chain,
+            "research_deep" if first.role == "deep" else ("primary" if first.role == "primary" else "fallback_unavailable"),
+            output_tokens=_output_tokens(signals.mode),
+        )
 
     def _explicit(self, signals: Signals, need: set[str]) -> Route:
         """The owner chose one model. It is the whole chain: no other model answers in its place. A model that is missing, unverified here, lacks a needed capability, or is the deep tier outside Research mode is refused (`model_not_selectable`), never swapped for another."""
@@ -401,6 +405,21 @@ class Gateway:
 
 
 __all__ = [
-    "DEFAULT_CONTEXT", "RESEARCH_OUTPUT_TOKENS", "MAX_CONCURRENCY", "MODES", "ORDER", "ROUTE_POLICY_VERSION", "DegradationPlanner", "DegradationStep", "Gateway", "MemoryProbe",
-    "ModelRuntime", "Preempted", "Route", "Router", "RuntimeFailure", "Scheduler", "Signals",
+    "DEFAULT_CONTEXT",
+    "MAX_CONCURRENCY",
+    "MODES",
+    "ORDER",
+    "RESEARCH_OUTPUT_TOKENS",
+    "ROUTE_POLICY_VERSION",
+    "DegradationPlanner",
+    "DegradationStep",
+    "Gateway",
+    "MemoryProbe",
+    "ModelRuntime",
+    "Preempted",
+    "Route",
+    "Router",
+    "RuntimeFailure",
+    "Scheduler",
+    "Signals",
 ]  # fmt: skip

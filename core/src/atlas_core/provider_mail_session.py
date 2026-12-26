@@ -78,7 +78,9 @@ class ProviderMailSession:
         self._last_ok: dict[str, datetime] = {}  # UC-027: when the provider last answered the current link
         self._accounts: dict[str, str] = {}  # UC-027: the address the provider named for the current link, in memory only
         self._history: HistoryStore | None = FileHistory(history) if isinstance(history, Path) else history
-        self._stored: dict[str, tuple[str, datetime, str | None]] = self._load()  # provider -> (owner, time of the last successful answer, the address that answer was for)
+        self._stored: dict[str, tuple[str, datetime, str | None]] = (
+            self._load()
+        )  # provider -> (owner, time of the last successful answer, the address that answer was for)
         self._loaded: set[str] = set(self._stored)  # the stored times that were not refreshed since this start
         self._lock = threading.Lock()
 

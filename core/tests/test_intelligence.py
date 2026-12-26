@@ -671,9 +671,11 @@ def test_the_answer_names_the_manifest_revision_that_ran_as_its_version(tmp_path
 def test_a_manifest_revision_outside_the_closed_form_is_not_named_and_nothing_is_trimmed(tmp_path):
     (tmp_path / "prim").mkdir()
     (tmp_path / "prim" / "w.safetensors").write_bytes(b"prim")
-    manifest = signed([entry_dict("prim", {"w.safetensors": b"prim"}, role="primary", capabilities=["text", "image", "audio"], upstream_revision="/private/weights")])
+    manifest = signed(
+        [entry_dict("prim", {"w.safetensors": b"prim"}, role="primary", capabilities=["text", "image", "audio"], upstream_revision="/private/weights")]
+    )
     store = ModelStore(tmp_path, manifest, RECORD_KEY)
     store.import_model("prim")
-    gw = Gateway(store, Router(manifest.entries()), FakeRuntime(), signals=lambda: Signals())
+    gw = Gateway(store, Router(manifest.entries()), FakeRuntime(), signals=Signals)
     answer = gw.generate(context()[0])
     assert answer.identity[0] == "prim" and answer.version is None

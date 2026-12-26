@@ -22,7 +22,7 @@ from test_site_sessions import CHROMIUM, HAVE_PLAYWRIGHT
 pytestmark = pytest.mark.skipif(not (HAVE_PLAYWRIGHT and CHROMIUM), reason="playwright or chromium is not installed")
 
 
-def test_the_file_on_the_question_has_its_own_named_save_and_remove_control(home):
+def test_the_file_on_the_question_has_its_own_named_save_and_remove_control(home):  # noqa: F811
     _, _, web = home
     _, page = attached(web, "repair.txt", LETTER.encode())
     assert "aria-label='Save repair.txt to Documents'" in page and "aria-label='Remove repair.txt'" in page
@@ -32,7 +32,7 @@ def test_the_file_on_the_question_has_its_own_named_save_and_remove_control(home
     assert page.count("aria-label='Ask a question'") == 1 and "aria-label='Attach a file, screenshot or photo'" in page
 
 
-def test_a_picture_is_previewed_removed_with_the_words_kept_and_asked_about_in_a_real_browser(home, tmp_path, monkeypatch):
+def test_a_picture_is_previewed_removed_with_the_words_kept_and_asked_about_in_a_real_browser(home, tmp_path, monkeypatch):  # noqa: F811
     playwright = pytest.importorskip("playwright.sync_api")
     world, core, web = home
     monkeypatch.setattr(atlas_photos, "ocr_words", lambda data: [(TOTAL, 0.99)])
@@ -84,7 +84,7 @@ def test_a_picture_is_previewed_removed_with_the_words_kept_and_asked_about_in_a
     assert set(world.docs.iterdir()) - before == {world.docs / "repair.txt"}
 
 
-def test_a_fourth_file_lets_the_oldest_go_and_keeps_the_question_being_typed(home):
+def test_a_fourth_file_lets_the_oldest_go_and_keeps_the_question_being_typed(home):  # noqa: F811
     _, _, web = home
     for n in range(3):
         attached(web, f"file{n}.txt", LETTER.encode())

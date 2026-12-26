@@ -65,10 +65,10 @@ import atlas_next_workspaces  # noqa: E402
 import atlas_occasions_web  # noqa: E402
 import atlas_photo_curator  # noqa: E402
 import atlas_photos  # noqa: E402
-import atlas_recovery_web  # noqa: E402
-import atlas_rehearsal_web  # noqa: E402
 import atlas_practice_web  # noqa: E402
 import atlas_radar_web  # noqa: E402
+import atlas_recovery_web  # noqa: E402
+import atlas_rehearsal_web  # noqa: E402
 import atlas_setup_web  # noqa: E402
 import atlas_source_web  # noqa: E402
 import atlas_speech_playback_web as playback_web  # noqa: E402
@@ -1197,7 +1197,7 @@ class Handler(BaseHTTPRequestHandler):
         status, body = travel_web.booking(self.site.core_post, {key: str(value) for key, value in form.items()})
         self._send(status, body)
 
-    def _get(self) -> None:  # noqa: C901, PLR0911, PLR0912  (one return per route; each is a refusal or a page)
+    def _get(self) -> None:  # noqa: C901, PLR0911, PLR0912, PLR0915  (one return per route; each is a refusal or a page)
         if not self._host_ok():
             return self._send(403, b"Forbidden", "text/plain")
         parts = urlsplit(self.path)

@@ -15,9 +15,9 @@ TOOLS = Path(__file__).resolve().parents[1] / "tools"
 if str(TOOLS) not in sys.path:
     sys.path.insert(0, str(TOOLS))
 
+import atlas_life_rewind_sources as sources  # noqa: E402
 from test_life_rewind_sources import PHOTOS, Link  # noqa: E402
 
-import atlas_life_rewind_sources as sources  # noqa: E402
 from atlas_core.life_rewind import Interval  # noqa: E402
 
 A = Interval(date(2026, 1, 1), date(2026, 1, 31))

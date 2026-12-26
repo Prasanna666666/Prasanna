@@ -42,7 +42,13 @@ def validate_wire(raw: str, trip_start: str, trip_end: str) -> list[dict[str, An
     lower, upper = instant(trip_start), instant(trip_end) if trip_end else None
     keys = set()
     for row in rows:
-        if not isinstance(row, dict) or not FIELDS <= set(row) <= FIELDS | OPTIONAL_FIELDS or not isinstance(row["id"], str) or not IDENT.fullmatch(row["id"]) or row["id"] in keys:
+        if (
+            not isinstance(row, dict)
+            or not FIELDS <= set(row) <= FIELDS | OPTIONAL_FIELDS
+            or not isinstance(row["id"], str)
+            or not IDENT.fullmatch(row["id"])
+            or row["id"] in keys
+        ):
             raise ValueError("invalid entry")
         keys.add(row["id"])
         for name, cap in (("title", MAX_TITLE), ("place", MAX_PLACE)):
