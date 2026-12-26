@@ -223,9 +223,12 @@ def lookup_block(link: Any, query: str) -> str:
         )
     text = str(page.get("text", ""))
     cut = " The page is longer than shown." if page.get("truncated") or len(text) > LOOKUP_EXCERPT else ""
+    published = page.get("published_at")
+    dated = f"Page reports published {_e(published)}." if published else "Page reports no publication date."  # dated source, or said plainly as unknown
     return (
         f"<section role='status'><h2>Public lookup result</h2><p style='white-space: pre-wrap'>{_e(text[:LOOKUP_EXCERPT])}</p>"
-        f"<p><small>From {_e(page.get('domain'))}, read {_e(page.get('retrieved_at'))}. Public web text: not verified and not part of your answer.{cut}</small></p></section>"
+        f"<p><small>From {_e(page.get('domain'))}, read {_e(page.get('retrieved_at'))}. {dated} "
+        f"Public web text: not verified and not part of your answer.{cut}</small></p></section>"
     )
 
 
