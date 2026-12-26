@@ -558,6 +558,7 @@ class Core:
                 stop_watch=self.source_watch.disconnect_external,
                 clock=c.clock,
                 owner_is_active=self.clients.is_owner,
+                generation_path=c.data_dir / "connector-generations.json",
             )
         )
         mail_sessions = ProviderMailSession(ProviderMailSearch())
@@ -776,7 +777,7 @@ class Core:
         self._energy_rooms = (
             EnergyRooms(
                 self.edits,
-                lambda: self._watcher_binding(EXTERNAL_PREFIX + "home"),
+                lambda: self.connectors.link_identity("home"),
                 self.connectors.home_energy,
                 lambda: self.clock().astimezone(c.timezone).date(),
             )

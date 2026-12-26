@@ -1480,3 +1480,8 @@ Test: `core/tests/test_uc066_labelled_quotes.py` (4 tests): an English quote giv
 
 Recommended option taken (owner rule). A corrected fact keeps its history, and a source behind an earlier value is shown as that value's source ("for the earlier value, not the current one"), with a button that opens it. It is never offered as the source of the correction. The Memory and Goals forms no longer collapse spacing inside the owner's words. Spaces at the start and end are still trimmed, as the Core's memory store and goal titles already do (the feedback flow keeps its stricter refusal). A tab or a line break cannot be stored by the Core, so it is refused and named rather than turned into a space. The Goals page shows headings with ordinary browser spacing; the stored value and the edit boxes are exact.
 Test: `core/tests/test_memory_corrected_source_and_spacing.py`.
+
+## 26 Dec 2026 — UC-052: a persisted link generation makes any later bridge link need review (recommended option taken)
+
+Recommended option taken (owner rule: the safest choice). The connector hub counts every saved link in `connector-generations.json` in the Core data folder (counts only; no address or credential, and kept outside the secret store so a disconnect still leaves that empty). The energy room labels are bound to the watcher binding with this count, so a switch that starts and ends between two watch rounds, or an earlier link record that comes back byte for byte, needs review. A link saved before this change keeps its plain binding until the next link, so existing labels are not held by the upgrade. A damaged count file never matches earlier labels.
+Test: `core/tests/test_energy_link_generation.py`.

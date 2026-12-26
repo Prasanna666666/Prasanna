@@ -37,6 +37,7 @@ from .github_issues import GitHubIssuesAdapter
 from .home_energy import EnergyReportError, bridge_energy
 from .macos import KeychainError
 from .purchase_quote import purchase_preview
+from .state_file import save_json_state
 from .work_projects import project_snapshot
 
 EFFECT = {"reversible": "local_reversible", "send": "external_send", "spend": "spend", "unlock": "physical_security"}  # the catalogue's words and the gateway's
@@ -179,8 +180,10 @@ class ConnectorHub:
         stop_watch: Callable[[str], None] | None = None,
         clock: Callable[[], datetime] | None = None,
         owner_is_active: Callable[[str], bool] = lambda _: False,
+        generation_path: Path | None = None,
     ) -> None:
         self._gateway, self._secrets = gateway, secrets
+        self._generation_path, self._memory_generations = generation_path, {}
         self._stop_watch = stop_watch
         self._owner_is_active = owner_is_active
         self._clock = clock or (lambda: datetime.now(UTC))
@@ -227,6 +230,41 @@ class ConnectorHub:
         if not isinstance(data, dict) or "_revoked" in data or "_account_changed" in data:  # a tombstone left by a failed delete (CON-02), or the UC-043 notice
             return None
         return ({name: str(data.get(name, "")) for name, _ in FIELDS}, str(data.get("_link", "")))
+
+    def _generations(self) -> dict[str, int] | None:
+        """UC-052: how many links have been saved for each connector, kept across restarts and disconnects. It holds counts only, never a credential or
+        address, and so is kept outside the secret store, which a disconnect leaves empty. None when the kept file cannot be read."""
+        if self._generation_path is None:
+            return self._memory_generations
+        try:
+            stored = json.loads(self._generation_path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return {}
+        except (OSError, ValueError):
+            return None
+        if not isinstance(stored, dict) or not all(type(count) is int and count >= 0 for count in stored.values()):
+            return None
+        return stored
+
+    def _count_link(self, connector_id: str) -> None:
+        counts = dict(self._generations() or {})
+        counts[connector_id] = counts.get(connector_id, 0) + 1
+        if self._generation_path is None:
+            self._memory_generations = counts
+        else:
+            save_json_state(self._generation_path, counts, durable=True)
+
+    def link_identity(self, connector_id: str) -> str | None:
+        """UC-052: the watcher binding with the link generation. Any saved link since the labels were reviewed gives a different identity, even one
+        that started and ended between two watch rounds. A link saved before generations were counted keeps its plain binding."""
+        binding = self.watcher_binding(connector_id)
+        if binding is None:
+            return None
+        counts = self._generations()
+        if counts is None:
+            return f"{binding}#unreadable"  # a damaged count never matches earlier reviewed labels
+        generation = counts.get(connector_id, 0)
+        return f"{binding}#{generation}" if generation else binding
 
     def _checked_at(self, connector_id: str) -> str | None:
         """UC-027: when the current link last answered a check, kept across a restart. The moment is bound to the link it was made for, so an
@@ -387,6 +425,7 @@ class ConnectorHub:
             self._gateway.revoke_connector(connector_id)
             self._invalidate_reads(connector_id)
             record = credentials | {"_link": uuid.uuid4().hex} | ({"_account": account} if account is not None else {}) | limits
+            self._count_link(connector_id)  # UC-052: counted before the record is kept, so a record that comes back byte for byte is still a later link
             self._secrets.set(f"connector-{connector_id}", json.dumps(record))
             self._revoked.discard(connector_id)
             self._account_changed.discard(connector_id)
