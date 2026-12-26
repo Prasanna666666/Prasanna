@@ -287,6 +287,17 @@ def test_a_receipt_dated_another_day_is_a_candidate_for_review_and_never_an_exac
     assert found["candidates"] and found["candidates"][0]["record_id"] == "desk"  # offered for the owner to review
 
 
+def test_a_receipt_with_two_same_day_same_amount_expenses_is_ambiguous_open_and_neither_is_matched():
+    receipt = PAPERS["desk.txt"]
+    twice = ledger(money("desk", "2026-11-20", "987.65", "Synthetic Desks"), money("desk-2", "2026-11-20", "987.65", "Synthetic Desks"))
+    view = workspace(twice, papers(receipt), {}, "g", TODAY)
+    validate("FinanceReview", view, "1.1")
+    (found,) = [i for i in view["exceptions"] if i["kind"] == "receipt"]  # the expenses also raise a separate "looks_repeated" item
+    assert found["state"] == "open" and found["reason"] == "several_possible_payments"  # never "matched_exactly" on a guess
+    assert not found.get("records")  # no record is attached until the owner confirms one
+    assert {c["record_id"] for c in found["candidates"]} == {"desk", "desk-2"} and "link" in found["actions"]
+
+
 def test_only_whole_finished_months_give_a_starting_figure():
     rows = [money(f"m{n}", f"2026-{n}-10", f"{n}.00", "Shop") for n in ("09", "10", "11", "12")]
     base = lambda **dates: workspace(ledger(*rows), Papers(), dates, "g", TODAY)["baselines"][0]  # noqa: E731
