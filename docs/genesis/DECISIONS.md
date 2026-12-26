@@ -1387,3 +1387,31 @@ Recommended option taken: the locator is kept beside the record, not inside its 
 ### 26 Dec 2026 - UC-066 room move needs a reviewed confirmation
 
 Recommended option taken (owner rule: take the recommended option without asking). A room move is shown as a review first: the page shows the exact item, the from-room and the to-room, and says nothing changes until the owner confirms. Only the confirmed move saves, through the existing `inventory.edit` path with its expected version. The `move` route refuses any request that does not carry the reviewed confirmation (`confirmed=yes`), so a bare move saves nothing. A move to the room the item is already in changes nothing. Reason: the owner reviews every change before it is saved, and the existing room, shopping and care controls are reused with no new automatic action. Regressions: `core/tests/test_household_workspace.py` (move through review and confirm, stale refusal), `core/tests/test_household_quote_evidence.py` (review-then-confirm, bare move changes nothing, local-model grouping and maintenance review). Core count: 89 passed across the five listed test files. This is not a row closure; UC-066 stays Partly built until the installed-model qualification is done.
+
+## 26 Dec 2026: owner-direction decisions recorded by coordinator
+
+These follow the standing rule to take the recommended option, record it, and continue. Each stays open to reversal by the owner.
+
+- **UC-L17 launcher `git pull` (SCR-07):** keep the ordinary launcher's `git pull --ff-only` as SCR-07 requires. The signed-update path remains the path for installing releases. Reason: the owner asked for the pull; removing it needs a signed release channel that is outside this repository. The row's Notes gap is recorded as an accepted limitation, not closed.
+- **UC-058 sports statistics:** keep sports statistics dropped for this workspace. The fixture needs no sports rule. Reason: the owner's dropped-scope direction stands; no sports workspace was requested.
+- **UC-042 Research routing:** keep the primary-first automatic chain already in code, which matches docs/genesis/INTELLIGENCE_AND_PERFORMANCE.md. Reason: the docs are the governing text, and the code now agrees with them.
+- **PRD-P04 retention:** accept delete-only retention (CONVERSATION_RETENTION = kept_until_deleted) as sufficient for the synthetic scope. Reason: the owner-controlled delete path already satisfies the owner-inspect-and-control-retention item; a separate retention setting is not required by the row text.
+
+## 26 Dec 2026: recommended paths taken for frozen-contract items (coordinator)
+
+These keep every gate. Each stays open to reversal by the owner or reviewer.
+
+- **UC-027 Core identity on the Gmail status reply:** do not change the frozen DirectMailState 1.1 shape. The not-connected last_check added in worktree commit 0a18ca88 breaks that frozen shape and is not merged into rows-batch. The Core's time and account identity remain open until a reviewer-approved delta exists. Reason: the frozen contract and its validator are the authority; a shape-breaking reply must not reach production.
+- **UC-033 wire-level device-list state:** no delta now. The row stays open for the delta procedure, which needs reviewer approval. Reason: the 1.1 contract is frozen; changing it outside the delta procedure is not allowed.
+- **UC-004 owner-facing pause route:** no contract change now. Pause stays available through the existing session stop. The owner-facing route stays open for the delta procedure. Reason: the route list in tests/test_contracts_v11.py is frozen.
+
+## 26 Dec 2026: strict recording rule for batch work
+
+- Every agent result is written into its requirement row's Notes (dated, with branch, commit sha, test names and counts, and what is not built) before the next agent for that row is started. Status is changed only on a coordinator rerun with exact counts, per the status rules.
+- Each row keeps one dated Notes entry per batch, so a later pass reads the entry and does not repeat the work.
+- Regenerate counts with `python3 scripts/requirements_status.py --update` after each batch, then `--check`.
+- Reason: repeated agent work on the same rows happened because results were not recorded.
+
+## 26 Dec 2026: launcher unsigned update kept (UC-L17)
+
+- scripts/start_atlas.command keeps `git pull --ff-only` on each start (SCR-07 requirement). Accepted limitation until the signed-update path is qualified on the owner's Mac. Reason: changing it now would break the current launcher, and no signed-update channel exists yet.
