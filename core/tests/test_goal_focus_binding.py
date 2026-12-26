@@ -132,6 +132,16 @@ def test_too_many_open_milestones_are_not_sent_to_the_model_and_the_fixed_rule_s
     assert focus["milestone_id"] == ids(goal)[0] and world.focus_asked == []
 
 
+def test_a_candidate_list_longer_than_the_focus_limit_is_not_sent_to_the_model_and_the_fixed_rule_says_so(world, monkeypatch):
+    goal = world.save()
+    monkeypatch.setattr("atlas_core.goals.FOCUS_TEXT_LIMIT", 20)  # the real limit is 1,400 characters: a shorter one makes the same branch reachable here
+    world.choice = goal["goal_id"]
+    world.focus_asked.clear()  # the saving listing above asked the model too
+    focus = world.listing()["focus"]
+    assert focus["selected_by"] == "fixed_rule" and focus["fallback"] == "too_long"
+    assert focus["milestone_id"] == ids(goal)[0] and world.focus_asked == []
+
+
 def test_a_goal_without_milestones_is_a_candidate_the_model_can_choose(world):
     goal = world.save(milestones=())
     world.choice = goal["goal_id"]
