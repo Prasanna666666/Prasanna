@@ -1,5 +1,7 @@
 """Private relay contract tests use bounded in-memory requests, no active listeners."""
 
+from pathlib import Path
+
 import pytest
 
 from atlas_core.relay import MAX_HEAD_BYTES, RelayRefused, _declared, _read_request, permitted_bind
@@ -143,3 +145,91 @@ def test_relay_reserves_worker_capacity_before_dispatching(tmp_path, monkeypatch
         new.process_request_thread(first, ("127.0.0.1", 1))
         new.process_request(second, ("127.0.0.1", 3))
         assert started == [first, second]
+
+
+@pytest.mark.parametrize("host", ["10.1.2.3", "172.16.0.9", "192.168.1.20", "100.64.0.1"])
+def test_a_private_or_vpn_address_is_never_served_in_plaintext(host, tmp_path):
+    from atlas_core import serve
+    from atlas_core.relay import Relay
+
+    with pytest.raises(RelayRefused) as refused:
+        Relay(host, 0, tmp_path / "s.sock")  # refused before any socket is opened
+    assert refused.value.code == "tls_required"
+    assert serve._start_relay(f"{host}:8443", tmp_path / "s", None, None) is None
+    cert, _key = _fixture_certificate(tmp_path)
+    assert serve._start_relay(f"{host}:8443", tmp_path / "s", str(cert), None) is None
+
+
+def test_loopback_stays_plain_for_the_macs_own_clients(tmp_path):
+    from atlas_core.relay import Relay
+
+    relay = Relay("127.0.0.1", 0, tmp_path / "s.sock")
+    try:
+        assert relay.tls is None
+    finally:
+        relay.server_close()
+
+
+def test_a_tls_relay_on_loopback_forwards_over_tls_and_gives_plaintext_clients_nothing(tmp_path):
+    import shutil
+    import socket
+    import ssl
+    import tempfile
+    import threading
+
+    from atlas_core.relay import Relay, relay_tls
+
+    work = Path(tempfile.mkdtemp(prefix="atr-", dir="/tmp"))  # short path: AF_UNIX limit
+    try:
+        cert, key = _fixture_certificate(tmp_path)
+        upstream_path = work / "core.sock"
+        reply = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"
+        upstream = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        upstream.bind(str(upstream_path))
+        upstream.listen(4)
+
+        def core() -> None:
+            while True:
+                try:
+                    conn, _ = upstream.accept()
+                except OSError:
+                    return
+                with conn:
+                    data = b""
+                    while b"\r\n\r\n" not in data:
+                        chunk = conn.recv(4096)
+                        if not chunk:
+                            break
+                        data += chunk
+                    conn.sendall(reply)
+
+        threading.Thread(target=core, daemon=True).start()
+        relay = Relay("127.0.0.1", 0, upstream_path, tls=relay_tls(cert, key))
+        relay.start()
+        port = relay.server_address[1]
+        request = b"GET /v1/version HTTP/1.1\r\nHost: atlas\r\n\r\n"
+        try:
+            context = ssl.create_default_context(cafile=str(cert))
+            context.set_alpn_protocols(["http/1.1"])
+            with socket.create_connection(("127.0.0.1", port), timeout=10) as raw:
+                with context.wrap_socket(raw, server_hostname="127.0.0.1") as channel:
+                    channel.sendall(request)
+                    answer = b""
+                    while chunk := channel.recv(4096):
+                        answer += chunk
+            assert answer == reply
+            with socket.create_connection(("127.0.0.1", port), timeout=10) as plain:
+                plain.sendall(request)
+                plain.shutdown(socket.SHUT_WR)
+                leaked = b""
+                try:
+                    while chunk := plain.recv(4096):
+                        leaked += chunk
+                except OSError:
+                    pass
+            assert b"HTTP/" not in leaked and b"/v1/version" not in leaked
+        finally:
+            relay.close()
+            upstream.close()
+    finally:
+        shutil.rmtree(work, ignore_errors=True)

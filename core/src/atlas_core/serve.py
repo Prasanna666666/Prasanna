@@ -193,9 +193,9 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     parser.add_argument(
-        "--relay-bind", help="HOST:PORT on a private or VPN address where a paired phone may reach the Core (off by default; a public address is refused)"
+        "--relay-bind", help="HOST:PORT on a private or VPN address where a paired phone may reach the Core (off by default; a public address is refused; a non-loopback address needs --relay-tls-certificate and --relay-tls-key)"
     )
-    parser.add_argument("--relay-tls-certificate", help="optional owner-provided PEM certificate chain for the private relay")
+    parser.add_argument("--relay-tls-certificate", help="owner-provided PEM certificate chain for the private relay (required for any non-loopback --relay-bind)")
     parser.add_argument("--relay-tls-key", help="owner-only PEM private key for the private relay; must accompany the certificate")
     parser.add_argument(
         "--public-search-url", help="explicit credential-free HTTPS endpoint with exactly one query parameter containing {query}; off by default"
