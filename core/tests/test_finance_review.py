@@ -572,3 +572,21 @@ def test_a_signed_finance_review_ends_at_the_owner_disconnect_and_reads_no_finan
     assert "Finance review is not available" in page and "Synthetic Market" not in page and "Synthetic Desks" not in page
     assert "987.65" not in page and grant not in page
     assert reads == []  # the Finance store is not read after the disconnect
+
+
+def test_the_finance_store_is_encrypted_at_rest_and_a_wrong_key_is_refused(tmp_path):
+    """PRD-O02 (docs/genesis/DECISIONS.md, 26 Dec 2026): the Finance record store is an app-level encrypted store named in ADR-HYBRID-ISOLATION.md.
+    The file on disk holds no readable record text, and only the right key opens it. SYNTHETIC data only."""
+    from kit.db import EncryptionError
+
+    path = tmp_path / "finance-at-rest.sqlite"
+    store = RecordStore(path, KEY + "review", frozenset({"finance"}))
+    store.create(money("rest-1", "2026-11-02", "77.70", "Synthetic Atrest Merchant"))
+    store.close()
+    raw = path.read_bytes()
+    assert b"Synthetic Atrest Merchant" not in raw and b"77.70" not in raw and b"SQLite format 3" not in raw
+    with pytest.raises(EncryptionError):
+        RecordStore(path, KEY + "wrong", frozenset({"finance"}))
+    again = RecordStore(path, KEY + "review", frozenset({"finance"}))
+    assert [s.record.record_id for s in again.in_domain("finance")] == ["rest-1"]
+    again.close()

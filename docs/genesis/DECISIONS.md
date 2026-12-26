@@ -1450,3 +1450,28 @@ Recommended option taken (owner rule: take the recommended option without asking
 ### 26 Dec 2026 - PRD-3-06: the host registers no dropped Apple driver
 
 Recommended option taken (owner rule: take the recommended option without asking). `build_config` in `core/src/atlas_core/host.py` passed `apple_driver=MacDriver()`, which registered the Reminders and Notes actions (APL-01, Dropped 22 Dec 2026) in the live Mac host. The owner's 24 Dec 2026 native-client amendment restored PRD-3-02/04 only and said no unrelated Apple adapter is restored. The host now passes `apple_driver=None`, so no Apple action is registered; `apple_sources.py` and `apple_actions.py` stay in the tree, traced to APL-01, unwired from the host. The guard is `core/tests/test_prd_3_06_scope.py`.
+## 26 Dec 2026 — PRD-O02: at-rest encryption applies to the stores named in ADR-HYBRID-ISOLATION.md (owner decision, recommended option taken)
+
+Recommended option taken (owner rule). App-level encryption applies to the stores that `ADR-HYBRID-ISOLATION.md` section 2 names: the Core data folder's SQLCipher-encrypted stores, which include Finance and Health records. This is the 24 Dec 2026 owner scope. The 21 Dec 2026 entry "Health, Finance and Travel stores: no app-level encryption" is superseded for those named stores. Travel is not named in the ADR table, so it keeps the 21 Dec position: no app-level encryption, and it stores no records. Reason: the 24 Dec acceptance and the ADR are the later, written scope, and the safest choice keeps every gate.
+Test: `core/tests/test_finance_review.py::test_the_finance_store_is_encrypted_at_rest_and_a_wrong_key_is_refused` (the record store file holds no readable record text, a wrong key is refused, the right key reads the record).
+Open conflict, not closed here: `scripts/export_local_records.py` writes plain `plain-records/money.json` and `health.json` copies of the Finance and Health records for the website. Those copies sit outside the encrypted store. They need sealing under the website cache key or a scope decision by the reviewer; this entry does not change the export.
+
+## 26 Dec 2026 — PRD-Q14: first-batch bound kept, and disclosed (recommended option taken)
+
+Recommended option taken (owner rule). The design-size Ask keeps its bound of 200 files and 40 MB per first batch. Files beyond it are read only inside the time budget. The page discloses every file it did not read and never reports a miss as a complete search. Recorded as an accepted bounded partial answer, not a full scan. Reason: the bound protects the owner's latency, and the disclosure keeps the answer honest.
+Test: `core/tests/test_q14_design_size_ask.py` (2 tests, cherry-picked from commit 1f819a8e): a full-budget Ask finds the line in the first document; a first-batch Ask misses it, says 1200 file(s) were not read, and does not report no match as complete.
+
+## 26 Dec 2026 — SCR-05: an itinerary source link is a stored source label, with no new fetch (recommended option taken)
+
+Recommended option taken (owner rule). An itinerary stop may carry an optional `source` field. It holds the label of the supplied quote (text only, at most 120 characters, printable). An address (`://` or `www.`) is refused, so nothing is opened or fetched. Reason: no new network path is added and the label stays the owner's own text.
+Test: `core/tests/test_itinerary_web.py` (13 tests): a label is saved and read back, an entry saved before the field still validates, an address, empty, control-character or over-long label is refused, the edit calls only `travel_edit`, and the page shows the label escaped.
+
+## 26 Dec 2026 — UC-057: full original evidence is out of scope for synthetic acceptance (accepted limitation)
+
+Recommended option taken (owner rule). Life Rewind keeps originals out of scope: it reads signed metadata and record views, plus the one excerpt the owner selected. Original photo and video bytes and external document files are not opened. Recorded as an accepted limitation; the row stays Partly built with this named part.
+Test: `core/tests/test_uc057_original_scope.py` (2 tests): the source adapters contain no file access, and a photo original asks only the metadata route and says its bytes were not opened.
+
+## 26 Dec 2026 — UC-066: multilingual quote extraction is out of scope; labelled English quotes only (accepted limitation)
+
+Recommended option taken (owner rule). Quote extraction reads explicitly labelled English lines only (for example `Total: EUR 1200.00`). A label or amount in another language, or a currency symbol, gives no figure. Nothing is translated, guessed or converted. Recorded as an accepted limitation; the row stays Partly built with this named part.
+Test: `core/tests/test_uc066_labelled_quotes.py` (4 tests): an English quote gives its total and supplier; foreign labels give no figure; a foreign label next to an English one is not merged; a symbol or foreign amount format is not read.
