@@ -547,3 +547,64 @@ def saved_facts(link: Any, task_id: str, answer: str = "") -> str:
         least = "At least " if (found or {}).get("truncated") else ""
         more = f"<p>{least}{hidden} more saved facts match and are not shown beside this answer. Search them on the Memory page.</p>"
     return f"<aside class='card'><p><strong>Your saved facts about this</strong></p><ul>{rows}</ul>{more}<p><a href='/memory'>Review or correct</a></p></aside>"
+
+
+def _used_version_row(item: dict[str, Any], entry: dict[str, Any], answer: str) -> str:
+    """PRD-P05: a saved fact beside an answer, judged only against the fact versions the answer was really given (its used context). A conflict is
+    claimed only when the answer used an older version whose stored value came from a source and the answer states words of that value."""
+    used, now = entry.get("version"), item.get("version")
+    provenance = item.get("provenance") or {}
+    head = f"<li>Your saved fact: <strong>{_e(item.get('text'))}</strong> <span class='muted'>(version {_e(now)}, {_used_label(provenance)})</span><br>"
+    if used == now:
+        return head + f"<span class='muted'>This answer used this version.</span><br><span class='muted'>Why: {_why(provenance)}</span></li>"
+    old = next((entry_ for entry_ in item.get("history") or [] if entry_.get("version") == used), None)
+    if old is None:
+        return head + (
+            f"<span class='muted'>This answer used version {_e(used)}, which is not shown here. It is now version {_e(now)}.</span>"
+            f"<br><span class='muted'>Why: {_why(provenance)}</span></li>"
+        )
+    old_provenance = old.get("provenance") or {}
+    row = head + f"<span class='muted'>This answer used version {_e(used)}; it is now version {_e(now)}.</span><br>Value the answer used: {_e(old.get('text'))}"
+    if (_words(old.get("text")) - _words(item.get("text"))) & _words(answer):
+        if old_provenance.get("kind") == "source" and old_provenance.get("source_id"):
+            row += (
+                "<br><strong>Unresolved conflict:</strong> the answer above states the value it used, which was taken from your source. "
+                "Atlas has not changed your source."
+            )
+        else:
+            row += "<br><span class='muted'>The answer above may state the earlier value you gave. This is your correction, not a source conflict.</span>"
+    row += f"<br><span class='muted'>Why: {_why(provenance)}</span><br><span class='muted'>Why the value used: {_why(old_provenance)}</span>"
+    return row + "</li>"
+
+
+def _used_facts_row(item: dict[str, Any], answer: str, used: list[dict[str, Any]]) -> str:
+    """One current match of the question. The answer's own used context decides what it was given; a fact it did not use is said so."""
+    entry = next((fact for fact in used if str(fact.get("memory_id")) == str(item.get("memory_id"))), None)
+    if entry is None:
+        provenance = item.get("provenance") or {}
+        return (
+            f"<li>Your saved fact: <strong>{_e(item.get('text'))}</strong> <span class='muted'>(version {_e(item.get('version'))})</span><br>"
+            f"<span class='muted'>This answer did not use this fact.</span><br><span class='muted'>Why: {_why(provenance)}</span></li>"
+        )
+    return _used_version_row(item, entry, answer)
+
+
+def saved_facts_for_answer(link: Any, task_id: str, answer: str, used: list[dict[str, Any]]) -> str:
+    """PRD-P05: the panel beside an ordinary answer. Its rows are the current matches of the question; whether the answer was given a fact, and which
+    version, comes only from the answer's used context, never from the words of the answer alone."""
+    post = getattr(link, "post", None)
+    found = post(SEARCH, {"query": "", "current_only": True, "context_preview": True, "task_id": task_id}) if post is not None else None
+    items = (found or {}).get("items") or []
+    if not items:
+        return ""
+    rows = "".join(_used_facts_row(_with_history(post, item), answer, used) for item in items[:FACTS_SHOWN])
+    hidden = len(items) - FACTS_SHOWN
+    more = ""
+    if hidden > 0:
+        least = "At least " if (found or {}).get("truncated") else ""
+        more = f"<p>{least}{hidden} more saved facts match and are not shown beside this answer. Search them on the Memory page.</p>"
+    return (
+        "<aside class='card'><p><strong>Your saved facts about this</strong></p>"
+        "<p class='muted'>These facts match your question. Which of them the answer was given, and which version, is stated for each.</p>"
+        f"<ul>{rows}</ul>{more}<p><a href='/memory'>Review or correct</a></p></aside>"
+    )
