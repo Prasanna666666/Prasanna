@@ -156,3 +156,38 @@ def test_a_session_error_from_the_query_is_a_code_not_a_crash():
     session = desktop_bridge.DesktopSession(failing, clock=_Clock())
     session.enable([{"app": "Notes", "window": "Shopping list"}], ttl=300)
     assert DesktopBridge(lister=failing, session=session).windows()["error"] == "permission_needed"
+
+
+def test_the_owner_can_pause_the_session_and_reads_stop_until_resumed():
+    clock = _Clock()
+    lister, calls = _counting_lister(ROWS)
+    session = desktop_bridge.DesktopSession(lister, clock=clock)
+    session.enable([{"app": "Notes", "window": "Shopping list"}], ttl=300)
+    session.pause()
+    reply = DesktopBridge(lister=lister, session=session).windows()
+    assert reply["windows"] == [] and reply["state"] == "paused" and calls == []
+    assert session.allows("Notes", "Shopping list") is False
+    session.resume()
+    reply = DesktopBridge(lister=lister, session=session).windows()
+    assert reply["windows"] == [{"app": "Notes", "title": "Shopping list"}] and reply["state"] == "on"
+
+
+def test_a_pause_does_not_extend_the_time_limit_and_expiry_still_applies():
+    clock = _Clock()
+    session = desktop_bridge.DesktopSession(list, clock=clock)
+    session.enable([{"app": "Notes", "window": "Shopping list"}], ttl=60)
+    session.pause()
+    clock.now += 60
+    assert session.status()["state"] == "expired"
+    session.resume()
+    assert session.status()["state"] == "expired"
+
+
+def test_pause_and_resume_do_nothing_when_the_session_is_off_or_stopped():
+    session = desktop_bridge.DesktopSession(list, clock=_Clock())
+    session.pause()
+    assert session.status()["state"] == "off"
+    session.enable([{"app": "Notes", "window": "Shopping list"}], ttl=300)
+    session.stop()
+    session.resume()
+    assert session.status()["state"] == "off"
