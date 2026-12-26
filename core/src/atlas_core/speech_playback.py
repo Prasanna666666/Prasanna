@@ -291,3 +291,49 @@ class SpeechPlayback:
         except CoreError:
             self._drop_failed(owner, run)
             raise
+
+
+@dataclass(frozen=True)
+class RendererProfile:
+    """A host-registered offline engine. Only profiles the host itself lists are ever considered; nothing from a request is."""
+
+    engine_id: str
+    platform: str  # "darwin", "linux", "win32" ...: the platform it is qualified for
+    probe: Callable[[], bool] = field(repr=False)  # local check that the engine is installed; an error counts as not installed
+    renderer: LocalSpeechRenderer = field(repr=False)
+    on_device: bool = False
+    verified_offline: bool = False
+
+
+UNAVAILABLE_REASON = "Local speech playback is unavailable: no qualified offline speech renderer is installed on this computer."
+
+# The host's qualified engines. None is shipped or qualified for Linux or other portable platforms yet, so those
+# platforms report UNAVAILABLE_REASON and never enable Hear. Adding an entry is a qualification decision, not a code default.
+PROFILES: tuple[RendererProfile, ...] = ()
+
+
+def _installed(profile: RendererProfile) -> bool:
+    try:
+        return profile.probe() is True
+    except Exception:  # noqa: BLE001 - a broken probe means the engine is not installed, and its details stay private
+        return False
+
+
+def qualify(
+    profiles: tuple[RendererProfile, ...],
+    platform: str,
+    resolve_answer: AnswerResolver,
+    *,
+    clock: Callable[[], float] = monotonic,
+) -> tuple[SpeechPlayback | None, str]:
+    """Return a SpeechPlayback for the first host-trusted installed offline profile on this platform, else (None, reason).
+
+    The reason is for the disclosure line on the page; it never names a model file or path.
+    """
+    for profile in profiles:
+        if profile.platform != platform or not profile.engine_id:
+            continue
+        voice = QualifiedVoice(profile.engine_id, _installed(profile), profile.on_device, profile.verified_offline)
+        if voice.available:
+            return SpeechPlayback(profile.renderer, voice, resolve_answer, clock=clock), ""
+    return None, UNAVAILABLE_REASON
