@@ -405,6 +405,8 @@ def _watcher_card(row: dict[str, Any]) -> str:
         facts += "<p>The last read was a catch-up: it came late, and the reads missed before it were not replayed.</p>"
     if row.get("catch_up_due"):
         facts += "<p>A read is overdue. The next one is a single catch-up read.</p>"
+    if state != "stopped":  # PRD-P06: no 24/7 claim; the watch reads only while the Core is up, and says so while it is off
+        facts += "<p>Atlas reads this source only while this Core is running. While it is off, nothing is read and nothing is claimed for that time.</p>"
     if state == "stopped":
         return f"<h2>{_e(_source_name(key))}</h2>{facts}"
     paused = state == "paused"
