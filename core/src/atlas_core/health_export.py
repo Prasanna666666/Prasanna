@@ -163,6 +163,11 @@ def _source_identity(info: os.stat_result) -> tuple[int, int, int, int, int]:
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
 
+def _content_identity(info: os.stat_result) -> tuple[int, int, int, int]:
+    """What a write changes. Replacing the path by rename leaves the checked inode's content and mtime alone, so the checked copy still stands."""
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
+
+
 def _export_member(archive: zipfile.ZipFile) -> zipfile.ZipInfo:
     members = archive.infolist()
     candidates = [entry for entry in members if PurePosixPath(entry.filename).name == "export.xml"]
@@ -250,10 +255,17 @@ def _unavailable(reason: str) -> dict[str, Any]:
 
 
 def _imported_row(handle: IO[bytes], origin: dict[str, Any], permitted: Callable[[], bool]) -> dict[str, str] | None:
-    """The Record element the import came from, when this file is still the file it came from; None when the file has changed."""
-    if os.fstat(handle.fileno()).st_size > MAX_BYTES or _file_digest(_PermittedReader(handle, permitted)) != origin["sha256"]:
+    """The Record element the import came from, when this file is still the file it came from; None when the file has changed, before or
+    during the read (any write or replacement of the checked inode after this check counts as a change)."""
+    info = os.fstat(handle.fileno())
+    if info.st_size > MAX_BYTES or _file_digest(_PermittedReader(handle, permitted)) != origin["sha256"]:
         return None
     handle.seek(0)
+    found = _row_in_member(handle, origin, permitted)
+    return found if _content_identity(os.fstat(handle.fileno())) == _content_identity(info) else None
+
+
+def _row_in_member(handle: IO[bytes], origin: dict[str, Any], permitted: Callable[[], bool]) -> dict[str, str] | None:
     if origin.get("member") is None:
         return _row_at(handle, origin["row"], permitted)
     with zipfile.ZipFile(handle) as archive:

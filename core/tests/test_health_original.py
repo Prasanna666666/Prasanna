@@ -342,3 +342,23 @@ def test_concurrent_reads_of_one_original_each_see_the_checked_file_or_say_it_ch
         results = [reply.result() for reply in replies]
     assert all(result == expected or result == {"state": "changed"} for result in results)
     assert "5.26" not in json.dumps(results)
+
+
+def test_a_file_changed_outside_the_reading_after_its_row_was_read_is_changed_and_nothing_is_shown(imported, monkeypatch):
+    """SCR-03 (b): a write after the row was read, outside that row, still means the file that was read is no longer the file on disk. The
+    identity is re-checked after the read, so the reply never names the checked file's hash for a file that has since changed."""
+    world, core, source, target = imported
+    record_id = _reading_id(source, "Blood glucose")
+    from atlas_core import health_export
+
+    real = health_export._row_at
+
+    def read_then_change_elsewhere(handle, index, permitted):
+        found = real(handle, index, permitted)
+        target.write_text(XML.replace("<Me />", "<Me />\n  <!-- added later -->"), encoding="utf-8")  # same inode, rewritten after the read
+        return found
+
+    monkeypatch.setattr(health_export, "_row_at", read_then_change_elsewhere)
+    status, result = _original(world, core, record_id)
+    assert (status, result) == (200, {"state": "changed"})
+    assert "attributes" not in result and "file_sha256" not in result

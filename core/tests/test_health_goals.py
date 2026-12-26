@@ -169,3 +169,22 @@ def test_the_goal_review_measures_by_code_asks_the_local_model_and_keeps_only_wo
     world.runtime.scripts["synthetic-goals"] = script | {"answer": json.dumps({"suggestions": [{"goal": 1, "text": "Lose 6 kg this week."}]})}
     reply = world.client().post_json("/v1/health/goals", {"action": "review"})
     assert reply["review"] == {"state": "nothing_to_suggest", "suggestions": []} and reply["revision"] == 2  # a figure is refused; nothing changed
+
+
+def test_the_goal_review_page_says_when_no_model_or_nothing_to_suggest_and_keeps_the_progress(site):
+    """SCR-03 (d): the agent workflow on the page. Without a ready local model, or when the model suggests only figures, the page says so in
+    plain words and still shows each goal's progress; no suggestion line is invented."""
+    world, core, web = site
+    world.enable(core, "health")
+    add(web)
+    script = {"mode": "honest_all", "lang": "en", "quote": ""}
+    assert "Review my goals" in web.call("GET", "/health")  # the button that starts the review is on the page
+    world.runtime.fail = True
+    page = web.call("POST", health_web.GOAL_REVIEW, {"revision": "1"})
+    assert health_web._REVIEW_WORDS["model_unavailable"] in page and "Suggested next step" not in page
+    assert "6.0 kg to go" in page and "Body weight: latest reading at most 70 kg" in page
+    world.runtime.fail, world.runtime.current = False, "synthetic-goals-page"
+    world.runtime.scripts["synthetic-goals-page"] = script | {"answer": json.dumps({"suggestions": [{"goal": 1, "text": "Lose 6 kg this week."}]})}
+    page = web.call("POST", health_web.GOAL_REVIEW, {"revision": "1"})
+    assert health_web._REVIEW_WORDS["nothing_to_suggest"] in page and "Suggested next step" not in page
+    assert "6.0 kg to go" in page

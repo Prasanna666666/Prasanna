@@ -405,7 +405,7 @@ def goals_section(summary: dict[str, Any] | None, held: dict[str, Any] | None, s
         "<label>Direction <select name='direction'><option value='at_least'>At least</option><option value='at_most'>At most</option></select></label> "
         "<label>Target <input name='target' required inputmode='decimal' maxlength='20'></label> <button type='submit'>Save goal</button></form></details>"
     )
-    return f"{head}{notice}{rows or '<p>No goals yet.</p>'}{form}<p class='note'>The targets are your own. Atlas gives no advice on what they should be.</p></section>"
+    return f"{head}{notice}{rows or '<p>No goals yet.</p>'}{asked}{form}<p class='note'>The targets are your own. Atlas gives no advice on what they should be.</p></section>"
 
 
 def health_page(
