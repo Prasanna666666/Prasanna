@@ -1778,3 +1778,9 @@ Test: `core/tests/test_memory_corrected_source_and_spacing.py::test_the_goals_pa
 - **No contract change.** No API route or contract field was added, so no 1.1 delta was needed. A web route for declare, verify and approve is not built; it is a separate contract change if the owner wants it on screen.
 - **Row ownership.** `core/src/atlas_core/mcp_connector.py` is traced to PRD-4-22, not to CON-01's code list. `test_frozen_gate_scripted_runtime.py` is not yet in UC-042's evidence list. The reviewer adds both in the canonical register; this change does not edit `docs/REQUIREMENTS.md` or the audit file.
 - **Outside inputs.** UC-042: cold and warm latency, memory and quality on the target machine with the installed model (owner's Mac). CON-01: a live Google account check of the qualified scope (live service).
+
+## PRD-4-16 verdict review (row-prd416-f1)
+
+- **Verdict recommended: Built.** Every reviewer acceptance item is met by tests that run here with synthetic seams: ordinary browser task lifecycle (`test_web_task.py`, `test_web_task_executor.py`, `test_browser_outcome.py`, `test_browser_task.py`), local desktop task lifecycle with per-step approval, stop, take over, hand back and session expiry (`test_desktop_task.py`), source and result display and observable partial or failure (`test_web_tasks.py`), and the owner web routes (`test_web_tasks.py`). Run: 132 passed, 0 failed across the ten files named in the row's Evidence and the desktop/browser task tests.
+- **Mac check is not an acceptance item here.** The real macOS `osascript` window query and click/type through Accessibility is the final-app check the owner reserved for the Mac. The acceptance wording does not name it, so it is not a reason to keep the row Blocked. The reviewer decides the final verdict.
+- **No code change in this batch.** The existing code covers the buildable remainder; no gap was found in the acceptance items.
