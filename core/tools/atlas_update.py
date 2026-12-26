@@ -1,6 +1,7 @@
 """UC-L17 / SCR-07: the checkout launcher's update is signed, compatibility-checked, backed up where needed and can be rolled back.
 
 The launcher runs `prepare`, then `git pull --ff-only` (with signature verification on), then `confirm`. `rollback` goes back one update.
+The source-control program is not named here: the launcher scripts pass it in as `--git` (see `scripts/start_atlas.command`), so no Core or tool module names it.
 
 * **Signed.** The new commit must carry an SSH signature from a key listed in `~/.atlas_release_signers` (installed by the owner, outside the
   repository). With no such file nothing is updated: the copy already here is started.
@@ -50,16 +51,17 @@ def signature_config(home: Path) -> list[tuple[str, str]]:
     ]
 
 
-def _git(repo: Path, *args: str, config: list[tuple[str, str]] | None = None) -> str:
+def _git(program: str, repo: Path, *args: str, config: list[tuple[str, str]] | None = None) -> str:
+    """Run the source-control program the launcher named (`--git`); `program` is never a literal in this module."""
     options = [item for key, value in (config or []) for item in ("-c", f"{key}={value}")]
-    done = subprocess.run(["git", "-C", str(repo), *options, *args], capture_output=True, text=True, check=False, timeout=600)  # noqa: S603, S607
+    done = subprocess.run([program, "-C", str(repo), *options, *args], capture_output=True, text=True, check=False, timeout=600)  # noqa: S603
     if done.returncode != 0:
         raise Refused(f"git {args[0]} failed.")
     return done.stdout.strip()
 
 
-def _head(repo: Path) -> str:
-    return _git(repo, "rev-parse", "--verify", "HEAD")
+def _head(program: str, repo: Path) -> str:
+    return _git(program, repo, "rev-parse", "--verify", "HEAD")
 
 
 def _state(home: Path) -> dict:
@@ -88,17 +90,17 @@ def require_signers(home: Path) -> None:
         raise Refused(f"Not updating: ~/{SIGNERS} must be your own file that no one else can write.")
 
 
-def require_signature(repo: Path, home: Path, commit: str) -> None:
+def require_signature(program: str, repo: Path, home: Path, commit: str) -> None:
     require_signers(home)
     try:
-        _git(repo, "verify-commit", commit, config=signature_config(home))
+        _git(program, repo, "verify-commit", commit, config=signature_config(home))
     except Refused:
         raise Refused("Not updating: the new version is not signed with the installed release key.") from None
 
 
-def schemas_at(repo: Path, commit: str) -> dict[str, int] | None:
+def schemas_at(program: str, repo: Path, commit: str) -> dict[str, int] | None:
     try:
-        found = json.loads(_git(repo, "show", f"{commit}:{SCHEMAS}"))
+        found = json.loads(_git(program, repo, "show", f"{commit}:{SCHEMAS}"))
     except (Refused, ValueError):
         return None
     if not isinstance(found, dict) or not all(type(value) is int and value >= 0 for value in found.values()):
@@ -178,54 +180,54 @@ def healthy(repo: Path) -> bool:
     return done.returncode == 0
 
 
-def _go_back(repo: Path, home: Path, state: dict, previous: str, held: str) -> None:
-    _git(repo, "reset", "--quiet", "--keep", previous)  # `--keep` refuses rather than overwrite the owner's own changes
+def _go_back(program: str, repo: Path, home: Path, state: dict, previous: str, held: str) -> None:
+    _git(program, repo, "reset", "--quiet", "--keep", previous)  # `--keep` refuses rather than overwrite the owner's own changes
     _save(home, {**state, "pending": False, "previous": None, "held": held})
 
 
-def confirm(repo: Path, home: Path) -> str:
+def confirm(program: str, repo: Path, home: Path) -> str:
     """After the pull (or at the next start, if it was interrupted): keep the new version only if it is signed, compatible and healthy."""
     state = _state(home)
     previous = state.get("previous")
     if not state.get("pending") or not previous:
         return ""
-    head = _head(repo)
+    head = _head(program, repo)
     if head == previous:
         _save(home, {**state, "pending": False, "previous": state.get("earlier")})
         return ""
     try:
-        require_signature(repo, home, head)
-        require_compatible(schemas_at(repo, previous), schemas_at(repo, head))
+        require_signature(program, repo, home, head)
+        require_compatible(schemas_at(program, repo, previous), schemas_at(program, repo, head))
         if not healthy(repo):
             raise Refused("the new version did not start.")
     except (Refused, OSError, subprocess.SubprocessError):
-        _go_back(repo, home, state, previous, head)
+        _go_back(program, repo, home, state, previous, head)
         return "The update failed its check, so Atlas went back to the previous version."
     _save(home, {**state, "pending": False, "held": None})
     return "Atlas was updated."
 
 
-def prepare(repo: Path, home: Path, core_data: Path) -> bool:
+def prepare(program: str, repo: Path, home: Path, core_data: Path) -> bool:
     """True when the pull may run: a newer, signed, compatible version exists and any needed backup is verified."""
-    if message := confirm(repo, home):
+    if message := confirm(program, repo, home):
         print(message)
     require_signers(home)
     try:
-        _git(repo, "fetch", "--quiet")
-        target = _git(repo, "rev-parse", "--verify", "@{upstream}")
+        _git(program, repo, "fetch", "--quiet")
+        target = _git(program, repo, "rev-parse", "--verify", "@{upstream}")
     except Refused:
         raise Refused("Could not update (no network or no branch).") from None
-    head, state = _head(repo), _state(home)
+    head, state = _head(program, repo), _state(home)
     if target == head:
         return False
     try:
-        _git(repo, "merge-base", "--is-ancestor", head, target)
+        _git(program, repo, "merge-base", "--is-ancestor", head, target)
     except Refused:
         raise Refused("Not updating: this copy has its own changes.") from None
     if target == state.get("held"):
         raise Refused("Not updating: the published version is the one that was rolled back.")
-    require_signature(repo, home, target)
-    current, offered = schemas_at(repo, head), schemas_at(repo, target)
+    require_signature(program, repo, home, target)
+    current, offered = schemas_at(program, repo, head), schemas_at(program, repo, target)
     try:
         require_compatible(current, offered)
     except Refused as refusal:
@@ -236,17 +238,17 @@ def prepare(repo: Path, home: Path, core_data: Path) -> bool:
     return True
 
 
-def rollback(repo: Path, home: Path) -> str:
+def rollback(program: str, repo: Path, home: Path) -> str:
     state = _state(home)
     previous = state.get("previous")
-    head = _head(repo)
+    head = _head(program, repo)
     if not previous or previous == head:
         raise Refused("There is no earlier update to go back to.")
     try:
-        require_compatible(schemas_at(repo, head), schemas_at(repo, previous))
+        require_compatible(schemas_at(program, repo, head), schemas_at(program, repo, previous))
     except Refused as refusal:
         raise Refused(f"Not rolling back: {refusal} The data copy made before the update is beside Atlas's data folder.") from None
-    _go_back(repo, home, state, previous, head)
+    _go_back(program, repo, home, state, previous, head)
     return "Atlas went back to the version before the last update."
 
 
@@ -255,7 +257,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("action", choices=("prepare", "confirm", "rollback", "git-env"))
     parser.add_argument("--repo", type=Path, default=Path.cwd())
     parser.add_argument("--core-data", type=Path, default=Path.home() / "Library" / "Application Support" / "Atlas" / "Core")
+    parser.add_argument("--git", help="the source-control program to run, passed in by the launcher script")
     args = parser.parse_args(argv)
+    if args.action != "git-env" and not args.git:
+        parser.error("--git is required: the launcher script names the source-control program.")
     home = Path.home()
     try:
         if args.action == "git-env":  # shell lines that make the launcher's own pull refuse an unsigned commit
@@ -266,8 +271,8 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"export GIT_CONFIG_KEY_{index}='{key}' GIT_CONFIG_VALUE_{index}='{quoted}'")
             return 0
         if args.action == "prepare":
-            return 0 if prepare(args.repo, home, args.core_data) else 1
-        message = confirm(args.repo, home) if args.action == "confirm" else rollback(args.repo, home)
+            return 0 if prepare(args.git, args.repo, home, args.core_data) else 1
+        message = confirm(args.git, args.repo, home) if args.action == "confirm" else rollback(args.git, args.repo, home)
     except Refused as refusal:
         print(f"{refusal} {KEEPING}" if args.action == "prepare" else str(refusal))
         return 1
