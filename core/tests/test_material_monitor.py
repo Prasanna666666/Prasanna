@@ -217,3 +217,45 @@ def test_daily_interruptions_are_independently_limited_and_restorable():
     tomorrow = NOW + timedelta(days=1)
     resumed = run(p, restored, tomorrow)
     assert len(resumed.signals) == 1 and resumed.state.signals_today == 1
+
+
+def test_owner_priority_change_reorders_signals_without_new_source_claim():
+    reordered = tuple(replace(rule, priority={"event": 5, "bill": 4, "commit": 1}[rule.identity]) for rule in RULES)
+    result = run(replace(plan(), rules=reordered))
+    assert result.status == "material"
+    assert [s.rule for s in result.signals] == ["event", "bill", "commit"]
+    assert result.signals[0].evidence == (event().evidence,)
+
+
+@pytest.mark.parametrize("state_name, expected", [("paused", "paused"), ("stopped", "stopped")])
+def test_owner_pause_and_stop_hold_before_any_read(state_name, expected):
+    p = replace(plan(), state=state_name)
+    state = State(p.identity)
+    outcome = run(p, state, supplied=())
+    assert outcome.status == expected and outcome.state == state and outcome.signals == ()
+    with pytest.raises(MonitorError, match="snapshot_not_due"):
+        run(p, state)
+
+
+def test_offer_without_reviewed_budget_makes_no_price_claim():
+    p = replace(plan(), rules=(Rule("tour", "sport", "offer", 2, 30),))
+    result = run(p, supplied=snapshots(docs=(), work=(event(),)))
+    assert [s.rule for s in result.signals] == ["tour"]
+    reason = result.signals[0].reason
+    assert "no price claim" in reason and "unverified" in reason
+    assert not any(word in reason.lower() for word in ("good deal", "cheap", "bargain", "best price"))
+
+
+def test_offer_over_reviewed_budget_is_not_reported_as_a_deal():
+    result = run(supplied=snapshots(docs=(), work=(event(amount=7000),)))
+    assert result.status == "no_material"
+    assert result.signals == ()
+
+
+def test_every_signal_reason_states_its_dated_source_and_uncertainty():
+    result = run()
+    assert [s.rule for s in result.signals] == ["commit", "bill", "event"]
+    for signal in result.signals:
+        assert f"Source dated {TODAY.isoformat()}" in signal.reason
+        assert "not verified" in signal.reason or "unverified" in signal.reason
+    assert result.signals[1].reason.startswith("Reported bill changed by 1500")

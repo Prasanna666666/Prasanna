@@ -400,7 +400,8 @@ def _signal(rule: Rule, scope: Scope, item: Candidate, today: date) -> Signal | 
     if words is None:
         return None
     refs = (item.evidence,) if item.previous_evidence is None or item.kind != "bill" else (item.evidence, item.previous_evidence)
-    return Signal(_marker(rule, scope, item), rule.identity, rule.priority, scope.source, item.title, *words, refs, item.deadline)
+    reason = f"{words[0]} Source dated {item.evidence.dated.isoformat()}; figures as reported, not verified."
+    return Signal(_marker(rule, scope, item), rule.identity, rule.priority, scope.source, item.title, reason, words[1], refs, item.deadline)
 
 
 def _snapshots(plan: Plan, supplied: tuple[Snapshot, ...], now: datetime) -> tuple[dict[str, Snapshot], tuple[tuple[str, str], ...]]:
