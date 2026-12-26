@@ -590,3 +590,45 @@ def test_the_finance_store_is_encrypted_at_rest_and_a_wrong_key_is_refused(tmp_p
     again = RecordStore(path, KEY + "review", frozenset({"finance"}))
     assert [s.record.record_id for s in again.in_domain("finance")] == ["rest-1"]
     again.close()
+
+
+def test_the_finance_page_shows_the_prepared_exceptions_without_an_entry_form_open(bench):
+    page = bench.web.call("GET", "/finance")
+    view = bench.view()
+    assert f"Prepared for you to check ({view['exception_count']})" in page
+    panel = re.search(r"<section id='exceptions'>.*?</section>", page, re.S).group(0)
+    assert "Synthetic Desks" in panel or "Synthetic Market" in panel
+    assert "Open the sources and decide" in panel and "<form" not in panel
+    assert "<details open" not in page and "Record an entry" in page.split("<summary>Add, correct or import records</summary>")[1]
+    ahead = view["exception_count"]
+    bench.press(bench.web.call("GET", "/finance/review"), "Same purchase: count once", "Possible repeat")
+    assert f"Prepared for you to check ({ahead - 1})" in bench.web.call("GET", "/finance")
+
+
+def test_the_core_has_built_the_1_1_contract_before_it_says_it_is_ready(monkeypatch, capsys):
+    import argparse
+    import io
+    import threading
+
+    from atlas_core import serve
+
+    order: list[str] = []
+
+    class Quiet:
+        def start(self) -> None:
+            order.append("start")
+
+        def close(self) -> bool:
+            return True
+
+    done = threading.Event()
+    done.set()
+    monkeypatch.setattr(serve, "type_names", lambda version: order.append(f"contract {version}"))
+    monkeypatch.setattr(serve, "_open_core", lambda *_: Quiet())
+    monkeypatch.setattr(serve, "_options", lambda _args: None)
+    monkeypatch.setattr(serve, "_stop_on_signal_or_orphaning", lambda: done)
+    monkeypatch.setattr(serve, "read_code", lambda _stream: "synthetic")
+    monkeypatch.setattr(serve.sys, "stdin", io.StringIO())
+    args = argparse.Namespace(relay_bind=None, socket="unused", data_dir="unused", relay_tls_certificate=None, relay_tls_key=None)
+    assert serve._run_server(args) == 0
+    assert order == ["contract 1.1", "start"] and "READY" in capsys.readouterr().out

@@ -49,6 +49,7 @@ import atlas_goals_web  # noqa: E402
 import atlas_health_dossier_web as health_dossier_web  # noqa: E402
 import atlas_health_history_web as health_history_web  # noqa: E402
 import atlas_health_web as health_web  # noqa: E402
+import atlas_home_keep  # noqa: E402
 import atlas_home_web as home_web  # noqa: E402
 import atlas_host_plan  # noqa: E402
 import atlas_host_web  # noqa: E402
@@ -167,6 +168,7 @@ class Site:
             self._pin()  # pinned at start, so a later move of the path cannot change which folder receives uploads
         self.photos = photos or docs  # the photo folder (may hold sub-folders); the documents folder when none is given
         self.token = secrets.token_urlsafe(16)
+        self.home_kept = atlas_home_keep.Kept(docs)  # SCR-01: the open conversation and unsent words
         self.scan = ScanJob()
         self.browsing = compare_web.Comparisons()  # BRW-03: the sample product comparison, in memory only
         self.sites = compare_web.signed_sites(docs)  # BRW-01..04: owner sign-in to sites; off unless ATLAS_SITE_SIGN_IN=1
@@ -549,6 +551,7 @@ class Handler(BaseHTTPRequestHandler):
             core_html = self._kept_lookup(task_id) + core_html + (block or "")
         chosen = query.get("file", [""])[0]
         attached, ticked, held_draft, trouble = self._attachment(query.get("attached", [""])[0], chosen)
+        self.site.home_kept.attached = query.get("attached", [""])[0] if attached else ""
         compare = query.get("compare", [""])[0]
         if compare:  # BRW-03: the sample comparison's progress and result
             core_html = self.site.browsing.block(compare[:40])
@@ -574,11 +577,26 @@ class Handler(BaseHTTPRequestHandler):
             draft = query["draft"][0][:2000] if "draft" in query else held_draft
         record = link.task(task_id, "") if link is not None and chat_web.TASK_ID.fullmatch(task_id) else None
         follow, temporary = (task_id, bool(record.get("temporary"))) if record is not None else ("", False)
+        if follow:
+            self.site.home_kept.keep(task="" if temporary else follow)
         notice = " ".join(part for part in (query.get("notice", [""])[0][:200], trouble) if part)
         ticked = ticked or bool(query.get("temporary"))
         self._send(
             200, home_web.home_page(self.site, notice, core_html, internet, panel, draft, filters, follow, temporary, attached, ticked, model_choice=model)
         )
+
+    def _where_left(self, query: dict) -> dict:
+        """SCR-01: a plain visit to Home returns to the conversation and unsent words left there; New chat lets them go."""
+        kept = self.site.home_kept
+        if "new" in query:
+            kept.clear()
+            return {key: value for key, value in query.items() if key != "new"}
+        if query:
+            return query
+        state = {key: [value] for key, value in kept.get().items()}
+        if kept.attached and self.site.staged.get(kept.attached) is not None:
+            state["attached"] = [kept.attached]
+        return state
 
     def _attachment(self, token: str, name: str) -> tuple[str, bool, str, str]:
         """DOC-02: the file on the question as (its place in the composer, its kept Temporary tick, its kept draft, a problem to show)."""
@@ -750,10 +768,12 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/health":
             return self._health_page(query=query)
         if path == "/travel":
-            return travel_web.overview(self.site.core_fetch if self.site.core_post is not None else None, trip)
+            return travel_web.overview(self.site.core_fetch if self.site.core_post is not None else None, trip, post=self.site.core_post)
         if path == finance_review_web.ROUTE:  # SCR-04: exceptions, sources and scenarios
             return finance_review_web.handle(path, {}, self.site.core_post, datetime.now().astimezone().date())
-        return finance_web.finance_screen(self.site.core_fetch, can_write=self.site.core_post is not None, panels=self.site.core_fetch)
+        return finance_web.finance_screen(
+            self.site.core_fetch, can_write=self.site.core_post is not None, panels=self.site.core_fetch, post=self.site.core_post
+        )
 
     def _fetch(self) -> Callable[[str], dict | None]:
         """The signed Core read, or a read that answers nothing when the website is not signed in."""
@@ -785,6 +805,15 @@ class Handler(BaseHTTPRequestHandler):
         where = {"task": task_id} if task_id else {"notice": "The Core did not take the request."}
         self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode(where)})
 
+    def _keep_draft(self) -> None:
+        """SCR-01: the unsent words on Home, sent by the page as the owner types or leaves."""
+        try:
+            form = read_form(self, 16 * 1024, keep_blank=True)
+        except ValueError:
+            return self._send(400, b"The draft is too large or not valid.", "text/plain")
+        self.site.home_kept.keep(draft=str(form.get("draft", "")))
+        self._send(204, b"", "text/plain")
+
     def _chat_post(self) -> None:  # noqa: PLR0911, PLR0912  (one branch per way of asking)
         try:
             # keep_blank: an emptied words box is submitted as attached_text= and must clear the saved correction, not vanish as an absent field (PRD-4-06)
@@ -792,6 +821,7 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             return self._send(400, b"The question is too large or not valid.", "text/plain")
         question = str(form.get("q", ""))
+        self.site.home_kept.keep(draft="")  # sent: the words are no longer unsent
         too_long = chat_web.length_notice(question)
         if too_long:
             return self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"notice": too_long})})
@@ -1330,7 +1360,7 @@ class Handler(BaseHTTPRequestHandler):
         if parts.path in ("/health", "/finance", "/travel", finance_review_web.ROUTE):
             return self._send(200, self._domain_page(parts.path, query.get("trip", [""])[0][:120], query))
         if parts.path == "/home":
-            return self._home(query)
+            return self._home(self._where_left(query))
         if parts.path == atlas_briefing_web.TODAY_PATH:
             return self._today(query.get("step", [""])[0][:64])
         if parts.path == atlas_briefing_web.TODAY_SOURCE:
@@ -1557,6 +1587,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._internet_post(parts.path == "/internet/connect")
         if parts.path == "/chat":
             return self._chat_post()
+        if parts.path == "/home/draft":
+            return self._keep_draft()
         if parts.path == "/lookup":
             return self._lookup_post()
         if parts.path == "/file/ask" and self.site.docs is not None:

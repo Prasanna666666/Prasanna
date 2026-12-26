@@ -184,6 +184,10 @@ fieldset{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,210
 fieldset>:is(p,label:has(textarea)),fieldset>small{grid-column:1/-1;margin:0}
 fieldset input:not([type=checkbox],[type=radio]),fieldset select{width:100%;min-width:0}
 fieldset>br{display:none}
+.option-bars{list-style:none;padding:0;margin:14px 0;display:grid;gap:8px}
+.option-bars li{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,3fr) auto;gap:12px;align-items:center;overflow-wrap:anywhere}
+.option-bars meter{width:100%;height:16px}
+details.compare>summary{min-height:44px;cursor:pointer;display:flex;align-items:center;gap:8px}
 fieldset>button{justify-self:start}
 legend{float:left;grid-column:1/-1;padding:0;color:var(--ink);font-size:1.05rem;font-weight:650;letter-spacing:-.01em}
 .card>fieldset,fieldset fieldset{border:0;box-shadow:none;padding:0;margin:0}

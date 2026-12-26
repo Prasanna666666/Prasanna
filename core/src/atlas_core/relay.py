@@ -7,11 +7,12 @@ no authority: every request must carry the device's own signature, which the Cor
   or anything it cannot classify is refused before a socket is opened.
 * **Only the contract.** Only `/v1/` paths are forwarded, never the first-owner enrolment (`/v1/enrol`, which is local to the Core). A malformed, chunked, oversized or slow request is refused or dropped.
 * **Bounded.** A fixed number of simultaneous connections, a deadline for each, a cap on the head and on the body, one request per connection.
-* **Confidentiality.** Every listener that is not on loopback must be TLS (1.2 or later, owner-supplied certificate and key); a private or VPN address without TLS is refused, because signed requests and replies carry health and finance data. Loopback stays plain for the Mac's own clients. TLS configuration failures never start a plain listener in its place.
+* **Confidentiality.** Every listener that is not on loopback must be TLS (1.2 or later; the owner's certificate and key, or else one Atlas makes for that address, pinned by the pairing invite); a private or VPN address without TLS is refused, because signed requests and replies carry health and finance data. Loopback stays plain for the Mac's own clients. TLS configuration failures never start a plain listener in its place.
 """
 
 from __future__ import annotations
 
+import hashlib
 import ipaddress
 import os
 import re
@@ -22,8 +23,16 @@ import stat
 import tempfile
 import threading
 import time
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from urllib.parse import unquote
+
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
+
+from .identity import write_durably
 
 MAX_BODY_BYTES = 64 * 1024  # the API's own cap (a test keeps them equal)
 MAX_HEAD_BYTES = 16 * 1024
@@ -92,6 +101,50 @@ def relay_tls(certificate: Path, key: Path) -> ssl.SSLContext:
             return context
     except (OSError, ValueError):
         raise RelayRefused("invalid_tls_material") from None
+
+
+_CERTIFICATE_DAYS = 820  # within the 825 days Apple platforms accept for a TLS server certificate
+_CERTIFICATE_RENEW = timedelta(days=30)
+
+
+def _reusable(certificate: Path, key: Path, address: ipaddress.IPv4Address) -> str | None:
+    try:
+        cert = x509.load_pem_x509_certificate(_tls_material(certificate, private=False))
+        _tls_material(key, private=True)
+        names = cert.extensions.get_extension_for_class(x509.SubjectAlternativeName).value.get_values_for_type(x509.IPAddress)
+        if address in names and cert.not_valid_after_utc - _CERTIFICATE_RENEW > datetime.now(UTC):
+            return hashlib.sha256(cert.public_bytes(serialization.Encoding.DER)).hexdigest()
+    except (RelayRefused, OSError, ValueError, x509.ExtensionNotFound):
+        pass
+    return None
+
+
+def own_certificate(folder: Path, host: str) -> tuple[Path, Path, str]:
+    """Atlas's own TLS certificate for the relay's private address: (certificate file, key file, SHA-256 of the certificate). Kept in the Core's folder
+    with mode 0600 and reused until it is close to expiry or the address changes. A device trusts it only through the digest pinned from the pairing invite."""
+    address = ipaddress.IPv4Address(host)
+    certificate, key = folder / "relay-certificate.pem", folder / "relay-key.pem"
+    if (digest := _reusable(certificate, key, address)) is not None:
+        return certificate, key, digest
+    private = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Atlas private relay")])
+    now = datetime.now(UTC)
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(name)
+        .issuer_name(name)
+        .public_key(private.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - timedelta(days=1))
+        .not_valid_after(now + timedelta(days=_CERTIFICATE_DAYS))
+        .add_extension(x509.SubjectAlternativeName([x509.IPAddress(address)]), critical=False)
+        .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
+        .sign(private, hashes.SHA256())
+    )
+    pem = private.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
+    write_durably(key, pem.decode("ascii"))
+    write_durably(certificate, cert.public_bytes(serialization.Encoding.PEM).decode("ascii"))
+    return certificate, key, hashlib.sha256(cert.public_bytes(serialization.Encoding.DER)).hexdigest()
 
 
 def permitted_bind(host: str) -> bool:
@@ -252,6 +305,7 @@ class Relay(socketserver.ThreadingTCPServer):
         if tls is None and not ipaddress.IPv4Address(host).is_loopback:
             raise RelayRefused("tls_required")  # a private or VPN address is never served in plaintext
         self.socket_path, self.tls = socket_path, tls
+        self.pinned_sha256: str | None = None  # set when the listener uses Atlas's own certificate, which a device pins at pairing
         self.slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
         super().__init__((host, port), _Handler)
 

@@ -773,6 +773,27 @@ def historical_documents(records: Iterable[Record]) -> dict[str, Any]:
     return _bounded_archive(records, "document_amounts")
 
 
+LIABILITY_KIND = "debt"
+
+
+def liability_totals(rows: Iterable[Mapping[str, Any]], *, complete: bool) -> list[dict[str, Any]]:
+    """The legacy debt records (kind `debt`) per currency, by code in exact decimals. The owed amount is the recorded amount of each
+    historical record, not a live balance. A currency total is given only when every archived record is in `rows` (`complete`), so a
+    total is never a partial sum; currencies are never added together."""
+    by_currency: dict[str, list[Decimal]] = defaultdict(list)
+    for row in rows:
+        if row.get("kind") == LIABILITY_KIND:
+            by_currency[str(row["currency"])].append(recorded_money(row["amount"]))
+    return [
+        {
+            "currency": currency,
+            "count": len(amounts),
+            "total": str(_decimal_sum(amounts)) if complete else None,
+        }
+        for currency, amounts in sorted(by_currency.items())
+    ]
+
+
 def finance_archive_page(records: Iterable[Record], archive: str, grant: str, cursor: str | None) -> dict[str, Any]:
     """Page through the exact owner-authorized archive; never mix different grant or record snapshots."""
     try:

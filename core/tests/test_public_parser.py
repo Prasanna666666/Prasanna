@@ -7,12 +7,13 @@ import json
 import os
 import subprocess
 import sys
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
-from atlas_core import document_worker, egress, public_parser
+from atlas_core import document_worker, egress, fetch_worker, public_parser
 from atlas_core.egress import Denied, EgressGateway, Response, TaintSet
 from atlas_core.public_parser import ParserUnavailable, parse_feed, parse_page
 
@@ -88,7 +89,7 @@ def test_the_worker_denies_itself_network_sockets():
     probe = "from atlas_core import public_parser as p; import socket\nprint(p._confine())\ntry:\n socket.socket()\nexcept PermissionError:\n print('denied')"
     env = {"PYTHONPATH": os.pathsep.join(public_parser._import_paths())}
     done = subprocess.run([sys.executable, "-P", "-c", probe], env=env, cwd="/", capture_output=True, check=True)
-    assert done.stdout.decode().split() == ["seccomp", "denied"]
+    assert done.stdout.decode().split() == ["seccomp+landlock", "denied"]
 
 
 def _reply(value):
@@ -99,9 +100,9 @@ def _reply(value):
     "reply",
     [
         {"confined": "none", "result": {"text": "x", "publication": None, "forms": None}},
-        {"confined": "seccomp", "result": {"text": "x", "publication": None, "forms": None, "path": "/etc/passwd"}},
-        {"confined": "seccomp", "result": {"text": "x" * 10_000, "publication": None, "forms": None}},
-        {"confined": "seccomp", "result": {"text": "x", "publication": None, "forms": {"forms": [], "partial": "no"}}},
+        {"confined": "seccomp+landlock", "result": {"text": "x", "publication": None, "forms": None, "path": "/etc/passwd"}},
+        {"confined": "seccomp+landlock", "result": {"text": "x" * 10_000, "publication": None, "forms": None}},
+        {"confined": "seccomp+landlock", "result": {"text": "x", "publication": None, "forms": {"forms": [], "partial": "no"}}},
     ],
 )
 def test_a_reply_outside_the_typed_shape_is_refused(monkeypatch, reply):
@@ -177,7 +178,7 @@ def test_the_fetch_worker_confines_its_files_before_it_connects(tmp_path):
     secret = tmp_path / "core.key"
     secret.write_text("synthetic key", encoding="utf-8")
     probe = (
-        "import sys; from atlas_core import egress\negress._confine_fetch()\n"
+        "import sys; from atlas_core import fetch_worker\nfetch_worker.confine()\n"
         "try:\n open(sys.argv[1]); print('opened')\nexcept PermissionError:\n print('denied')\n"
         "import socket, ssl; socket.socket().close(); ssl.create_default_context(); print('network')"
     )
@@ -198,42 +199,43 @@ class _Canned:
         return egress.Response(200, "text/plain", b"public words\n", None)
 
 
-@pytest.mark.parametrize(("answer", "sent"), [(b"go\n", 1), (b"", 0)])
+@pytest.mark.parametrize(("answer", "sent"), [(b"GO\n", 1), (b"", 0)])
 def test_the_fetch_worker_sends_nothing_until_the_core_says_go(monkeypatch, answer, sent):
-    monkeypatch.setattr(egress, "_confine_fetch", lambda: None)
     request = json.dumps({"url": "https://example.org/a", "max_bytes": 100, "address": "93.184.216.34", "seconds": 5}).encode()
     out, server = io.BytesIO(), _Canned()
-    egress.serve_fetch(io.BytesIO(request + b"\n" + answer), out, server)
+    monkeypatch.setattr(fetch_worker, "confine", lambda: "test")
+    monkeypatch.setattr(fetch_worker, "UrllibTransport", lambda: server)
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(request + b"\n" + answer)))
+    monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(out))
+    if sent:
+        assert fetch_worker.main() == 0
+    else:
+        with pytest.raises(OSError, match="not allowed"):
+            fetch_worker.main()
     assert len(server.sent) == sent
-    assert out.getvalue().startswith(b"ready\n") and (b'"length": 13}\npublic words\n' in out.getvalue()) == bool(sent)
+    assert out.getvalue().startswith(b"READY\n") and (b'"length": 13}\npublic words\n' in out.getvalue()) == bool(sent)
 
 
 def test_a_fetch_worker_that_refuses_an_address_is_an_os_error_and_no_request_is_allowed():
     asked = []
-    with pytest.raises(OSError, match="public read failed"):
-        egress.IsolatedTransport().get(
-            "https://example.org/", 100, address="127.0.0.1", deadline=egress.monotonic() + 20, still_allowed=lambda: asked.append(1)
+    with pytest.raises(OSError, match="fetch worker"):
+        fetch_worker.IsolatedTransport().get(
+            "https://example.org/", 100, address="127.0.0.1", deadline=time.monotonic() + 20, still_allowed=lambda: asked.append(1)
         )
     assert asked == []
 
 
-def test_the_core_reads_the_reply_and_checks_permission_between_connect_and_send(monkeypatch):
-    real = subprocess.Popen
+def test_the_core_reads_the_reply_and_checks_permission_between_connect_and_send():
     script = (
-        "import io, sys\nsys.path[:0] = sys.argv[1:]\nfrom atlas_core import egress\nfrom test_public_parser import _Canned\n"
-        "egress._confine_fetch = lambda: None\negress.serve_fetch(sys.stdin.buffer, sys.stdout.buffer, _Canned())"
+        "import sys\nsys.path[:0] = sys.argv[1:]\nfrom atlas_core import fetch_worker as w\nfrom test_public_parser import _Canned\n"
+        "w.confine = w._expected_confinement\nw.UrllibTransport = _Canned\nraise SystemExit(w.main())"
     )
-    here = os.path.dirname(__file__)
-
-    def fake(command, **options):
-        options["env"] = {"PYTHONPATH": os.pathsep.join([*sys.path, here])}
-        return real([command[0], "-c", script], **options)
-
-    monkeypatch.setattr(egress.subprocess, "Popen", fake)
     asked = []
 
     def get(check):
-        return egress.IsolatedTransport().get("https://example.org/a", 100, address="93.184.216.34", deadline=egress.monotonic() + 20, still_allowed=check)
+        transport = fetch_worker.IsolatedTransport()
+        transport.command = (sys.executable, "-c", script, *sys.path, os.path.dirname(__file__))
+        return transport.get("https://example.org/a", 100, address="93.184.216.34", deadline=time.monotonic() + 20, still_allowed=check)
 
     assert get(lambda: asked.append(1)) == egress.Response(200, "text/plain", b"public words\n", None) and asked == [1]
 

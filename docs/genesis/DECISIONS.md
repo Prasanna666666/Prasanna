@@ -1581,6 +1581,46 @@ Recommended option taken (owner rule: take the recommended option without asking
 
 Recommended option taken: the "equivalent verified worker boundary" of SEC-04 is an operating-system sandbox per worker, not a container or VM (no paid product, no image to update; ADR-HYBRID-ISOLATION section 1). `egress.IsolatedTransport` runs `UrllibTransport` in a fresh process with no Core environment, key or store; the Core still decides after the connection and before the request is sent whether the read is allowed. On Linux the fetch, public parser and document workers apply the Landlock allow-list before touching the network or untrusted bytes, and fail closed without it. On macOS these stay separate processes with no verified profile, as before; no unverified profile is applied silently. Not claimed: any macOS qualification, browser-worker file confinement, or that the Linux bounds say anything about the target Mac. Tests: `core/tests/test_public_parser.py`.
 
+## 26 Dec 2026 — PRD-4-17: the internet-facing and untrusted-input boundary is the kernel sandbox, not a container (recommended option taken)
+
+Recommended option taken (owner rule). The "equivalent verified boundary" of the requirement and ADR-HYBRID-ISOLATION.md is Landlock plus seccomp on Linux and a deny-by-default sandbox profile on macOS. No container or VM. Reason: no paid or heavy dependency, no image to update, no second thing to start, and it keeps Keychain and Metal for the native Core and model. The public fetch moved out of Core into `fetch_worker` (typed request: checked URL, checked address, limits). A worker that cannot confine itself refuses; Core never does the work instead. On Linux this now needs Landlock ABI 4 for public reading. macOS profiles stay unqualified until a Mac runs them.
+Test: `core/tests/test_worker_boundaries.py`.
+
+## 26 Dec 2026 — PRD-3-05: the relay makes its own certificate and the invite pins it (recommended option taken)
+
+Recommended option taken (owner rule). Off this machine the relay stays TLS only. When the owner supplies no certificate, the launcher makes an ECDSA P-256 certificate for that private address (key mode 0600, 820 days, reused across restarts). Its SHA-256 goes into each pairing offer (`DeviceOffer.tls_certificate_sha256`, API 1.1 delta) and into the invite; a device accepts only that certificate. A certificate the owner supplies is not pinned, so its normal renewal does not cut devices off. Reason: the owner needs no certificate authority or extra step, and no address is ever served in plaintext. A changed address or a renewal makes a new certificate and needs re-pairing.
+Test: `core/tests/test_relay_remote_address.py` (a real private address in its own network namespace, with a synthetic device).
+
+## 26 Dec 2026 — SCR-01: Home keeps the open conversation and unsent words on the server, and daily pages are not form walls (recommended option taken)
+
+Recommended option taken (owner rule). A plain visit to Home returns to the conversation, unsent words and waiting file left there (UX_REVAMP_CONTRACT §§1 and 3; test matrix "Home UX"). The website holds them; on disk only the conversation id and words, sealed under the website cache key (SEC-06), so without the key nothing survives a restart. A temporary chat is not kept; New chat clears it. Scroll position stays in the tab. No private text goes into browser storage.
+Travel asks for amounts in the currency, keeps the comparison folded and draws totals as bars (requests in whole cents still work). Photos shows the pictures first and the bulk tools under them. Reason: SCR-01 forbids a generic form page.
+Test: `core/tests/test_scr01_home_kept.py`, `core/tests/test_scr01_workspace_layouts.py`.
+
+## 26 Dec 2026: one public fetch worker (merge of row-close-c, PRD-4-17 and SEC-04)
+
+Recommended option taken (owner rule). Both lines of work built an isolated public fetch. Only `fetch_worker.IsolatedTransport` is kept and `egress.IsolatedTransport` is removed: it applies the same file boundary and also limits TCP to port 443, allows IPv4/IPv6 sockets only, and Core refuses a reply that does not report that confinement. This supersedes the `egress.IsolatedTransport` name in the SEC-04 entry above. The SEC-04 guard tests in `core/tests/test_public_parser.py` now run against it.
+## 26 Dec 2026 — SCR-04: the agent that prepares Finance exceptions is the Core's deterministic reviewer (recommended option taken)
+
+Recommended option taken (owner rule). "Agent-prepared exception review" is met by the Core preparing candidates, uncertainties and exceptions from the owner's records and documents, shown on the Finance page itself without any entry by the owner, with the existing watcher notices. The local model takes no part in matching or figures: exact numbers and dates are computed by code, and the reconciliation behaviour in `PURPOSE_LED_UI_AUDIT.md` (candidates, uncertainties, exceptions only) needs no model. Free questions over chosen Finance records stay with the existing Ask.
+Also: liabilities are the owner's recorded debt records, labelled historical and never a live balance. The Core builds the 1.1 contract before it says READY, so the first page after a start is not timed out.
+Tests: `core/tests/test_finance_review.py`, `core/tests/test_finance_liabilities.py`.
+
+## 26 Dec 2026 — SCR-05: offline coordinate map, straight-line check, and the owner's documents as sources (recommended options taken)
+
+Recommended options taken (owner rule), each the safest one that keeps every gate:
+- The map is drawn from coordinates the owner types: no tiles, no route, nothing fetched. A conflict is also raised when the straight-line distance cannot be covered in the gap at the owner's assumed speed. A straight line is a lower bound, so it never claims a route or a live travel time.
+- Reorder is drag and drop or "Put after" (same form): the stop starts when the chosen stop ends plus its own buffer.
+- Cost and refund comparisons and booking evidence come from the owner's own travel quotes and booking confirmations in Documents (`/v1/travel/evidence`, 1.1 delta), read from labelled lines only. Travellers and a cancellation day are editable and nothing is saved. A figure the document does not state stays unknown; currencies are never converted or added. A stop keeps a booking document by id and exact version; a changed document's lines are not shown.
+- The typed comparison form stays, closed, below the documents.
+Tests: `core/tests/test_travel_workspace_screen.py`.
+
+## 26 Dec 2026 — SCR-07: the native update control names a release folder; the Core verifies and switches (recommended option taken)
+
+Recommended options taken (owner rule). The native Mac app has an Updates screen over the existing owner routes (`/v1/app/updates`, `install`, `rollback`): the owner picks a release folder, the Core checks the signature, takes a verified backup and switches, and can go back. No new update channel or network path. The portable launcher's update and rollback are UC-L17's work and are not changed here.
+The Swift sources are not compiled here (no Swift toolchain or Apple SDK). The native app is still given no owner Core connection, has no first-run host set-up and no packaged one-click bundle; these need a Mac.
+Tests: `core/tests/test_native_candidates.py`, `core/tests/test_update_keeps_choices.py`.
+
 
 ## 26 Dec 2026 — UC-030: the background-run switch is a watcher setting, an asking run waits in `waiting_for_owner`, and connections and due dates start runs
 

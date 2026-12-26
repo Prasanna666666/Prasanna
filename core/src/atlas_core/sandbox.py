@@ -313,16 +313,7 @@ def filter_program(arch: int, socket_nr: int, *, allow_unix: bool = True) -> byt
     )
 
 
-def install_network_deny(*, allow_unix: bool = True) -> str:
-    """Apply the filter to THIS process (and everything it starts). Returns the mechanism name, or raises SandboxUnavailable. Linux only; macOS uses `launch_prefix`."""
-    if sys.platform == "darwin":
-        return verify_launcher_sandbox()  # the confinement was applied from outside by `sandbox-exec`; this process asks the OS instead of believing anyone
-    if not sys.platform.startswith("linux"):
-        raise SandboxUnavailable("platform")
-    known = ARCHES.get(platform.machine())
-    if known is None:
-        raise SandboxUnavailable("architecture")
-    program = filter_program(*known, allow_unix=allow_unix)
+def _load_seccomp(program: bytes) -> None:
     libc = ctypes.CDLL(None, use_errno=True)
     if libc.prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0:
         raise SandboxUnavailable("no_new_privs")
@@ -334,6 +325,18 @@ def install_network_deny(*, allow_unix: bool = True) -> str:
     fprog = Fprog(len(program) // 8, ctypes.cast(buffer, ctypes.c_void_p))
     if libc.prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, ctypes.byref(fprog), 0, 0) != 0:
         raise SandboxUnavailable("seccomp")
+
+
+def install_network_deny(*, allow_unix: bool = True) -> str:
+    """Apply the filter to THIS process (and everything it starts). Returns the mechanism name, or raises SandboxUnavailable. Linux only; macOS uses `launch_prefix`."""
+    if sys.platform == "darwin":
+        return verify_launcher_sandbox()  # the confinement was applied from outside by `sandbox-exec`; this process asks the OS instead of believing anyone
+    if not sys.platform.startswith("linux"):
+        raise SandboxUnavailable("platform")
+    known = ARCHES.get(platform.machine())
+    if known is None:
+        raise SandboxUnavailable("architecture")
+    _load_seccomp(filter_program(*known, allow_unix=allow_unix))
     return "seccomp"
 
 
@@ -384,9 +387,10 @@ def filesystem_rules(read_roots: Sequence[str], module_roots: Sequence[str]) -> 
     return rules
 
 
-def install_filesystem_deny(read_roots: Sequence[str] = (), module_roots: Sequence[str] = ()) -> str:
+def install_filesystem_deny(read_roots: Sequence[str] = (), module_roots: Sequence[str] = (), write_roots: Sequence[str] = ()) -> str:
     """Apply the Landlock filesystem allow-list to THIS process (and every thread and child it starts). Returns "landlock", or raises SandboxUnavailable (fail closed).
-    Linux only. The filter is irrevocable and inherited, like the seccomp filter; call it before reading any input the worker does not already need."""
+    Linux only. The filter is irrevocable and inherited, like the seccomp filter; call it before reading any input the worker does not already need.
+    `write_roots` are granted every filesystem right; only the browser worker's own temporary home (and shared memory) is passed there."""
     if not sys.platform.startswith("linux"):
         raise SandboxUnavailable("platform")
     if landlock_abi() < 1:
@@ -398,7 +402,7 @@ def install_filesystem_deny(read_roots: Sequence[str] = (), module_roots: Sequen
     if ruleset < 0:
         raise SandboxUnavailable("landlock_ruleset")
     try:
-        for path, granted in filesystem_rules(read_roots, module_roots):
+        for path, granted in (*filesystem_rules(read_roots, module_roots), *((os.path.realpath(p), LANDLOCK_ACCESS_FS_V1_ALL) for p in write_roots)):
             if not os.path.exists(path):
                 continue  # a runtime folder that this system does not have grants nothing
             rights = granted if os.path.isdir(path) else granted & LANDLOCK_FILE_RIGHTS  # directory-only rights are invalid on a file
@@ -416,6 +420,99 @@ def install_filesystem_deny(read_roots: Sequence[str] = (), module_roots: Sequen
     finally:
         os.close(ruleset)
     return "landlock"
+
+
+# Landlock ABI 4 adds TCP rules. A separate ruleset handles only TCP bind and connect, so it composes with the filesystem one.
+LANDLOCK_RULE_NET_PORT = 2
+LANDLOCK_ACCESS_NET_BIND_TCP = 1 << 0
+LANDLOCK_ACCESS_NET_CONNECT_TCP = 1 << 1
+LANDLOCK_NET_ABI = 4
+DOMAIN_IPV4, DOMAIN_IPV6 = 2, 10
+
+
+class _LandlockNetAttr(ctypes.Structure):
+    _fields_ = [("handled_access_fs", ctypes.c_uint64), ("handled_access_net", ctypes.c_uint64)]
+
+
+class _LandlockNetPort(ctypes.Structure):
+    _fields_ = [("allowed_access", ctypes.c_uint64), ("port", ctypes.c_uint64)]
+
+
+def restrict_outbound_tcp(ports: Sequence[int]) -> str:
+    """THIS process may afterwards connect TCP only to `ports` and may bind (listen on) none. Needs Landlock ABI 4; fails closed without it."""
+    if landlock_abi() < LANDLOCK_NET_ABI:
+        raise SandboxUnavailable("landlock_network_unavailable")
+    libc = ctypes.CDLL(None, use_errno=True)
+    libc.syscall.restype = ctypes.c_long
+    attr = _LandlockNetAttr(0, LANDLOCK_ACCESS_NET_BIND_TCP | LANDLOCK_ACCESS_NET_CONNECT_TCP)
+    ruleset = libc.syscall(SYS_LANDLOCK_CREATE_RULESET, ctypes.byref(attr), ctypes.sizeof(attr), 0)
+    if ruleset < 0:
+        raise SandboxUnavailable("landlock_ruleset")
+    try:
+        for port in ports:
+            rule = _LandlockNetPort(LANDLOCK_ACCESS_NET_CONNECT_TCP, port)
+            if libc.syscall(SYS_LANDLOCK_ADD_RULE, ruleset, LANDLOCK_RULE_NET_PORT, ctypes.byref(rule), 0) != 0:
+                raise SandboxUnavailable("landlock_rule")
+        if libc.prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0:
+            raise SandboxUnavailable("no_new_privs")
+        if libc.syscall(SYS_LANDLOCK_RESTRICT_SELF, ruleset, 0) != 0:
+            raise SandboxUnavailable("landlock_restrict")
+    finally:
+        os.close(ruleset)
+    return "landlock_tcp"
+
+
+def install_internet_only_sockets() -> str:
+    """seccomp for the public fetch worker: `socket()` only for IPv4 and IPv6, so it cannot open a local (AF_UNIX) socket to the Core or any other service; io_uring is refused."""
+    if not sys.platform.startswith("linux"):
+        raise SandboxUnavailable("platform")
+    known = ARCHES.get(platform.machine())
+    if known is None:
+        raise SandboxUnavailable("architecture")
+    arch, socket_nr = known
+    ld, jeq, ret = 0x20, 0x15, 0x06
+    refuse, allow = _ins(ret, 0, 0, SECCOMP_RET_ERRNO | EPERM), _ins(ret, 0, 0, SECCOMP_RET_ALLOW)
+    program = b"".join(
+        [
+            _ins(ld, 0, 0, 4),
+            _ins(jeq, 1, 0, arch),
+            _ins(ret, 0, 0, SECCOMP_RET_KILL_PROCESS),
+            _ins(ld, 0, 0, 0),
+            _ins(jeq, 0, 1, IO_URING_SETUP),
+            refuse,
+            _ins(jeq, 1, 0, socket_nr),
+            allow,
+            _ins(ld, 0, 0, 16),  # the socket domain
+            _ins(jeq, 2, 0, DOMAIN_IPV4),
+            _ins(jeq, 1, 0, DOMAIN_IPV6),
+            refuse,
+            allow,
+        ]
+    )
+    _load_seccomp(program)
+    return "seccomp_inet"
+
+
+def mac_worker_candidate_profile(read_roots: Sequence[str], *, python: str, remote_https: bool) -> str:
+    """macOS deny-by-default candidate for the internet-facing (`remote_https`) and untrusted-input workers. No private path is readable, nothing is
+    writable but /dev/null, and only the fetch worker may connect out, to port 443. NOT qualified and not launched by default: a Mac must run it first."""
+    runtime = tuple(sorted({*map(_real, (sys.prefix, sys.base_prefix, *read_roots)), "/System/Library", "/usr/lib", "/private/var/db/dyld"}))
+    if "/" in runtime:
+        raise SandboxUnavailable("unbounded_strict_worker_scope")
+    network = '(allow network-outbound (remote tcp "*:443"))(allow file-read-data (subpath "/private/etc/ssl"))' if remote_https else ""
+    return "".join(
+        (
+            "(version 1)(deny default)",
+            "(allow file-read-metadata)",
+            "(allow file-read-data " + _paths(runtime) + ")",
+            "(allow file-map-executable " + _paths(runtime) + ")",
+            '(allow file-read-data (literal "/dev/null")(literal "/dev/random")(literal "/dev/urandom"))',
+            '(allow file-write-data (literal "/dev/null"))',
+            "(allow process-exec* " + "".join(f"(literal {json.dumps(p)})" for p in _python_executables(python)) + ")",
+            '(allow sysctl-read (sysctl-name "hw.ncpu")(sysctl-name "hw.pagesize")(sysctl-name "kern.osrelease")(sysctl-name "hw.machine")(sysctl-name "kern.osproductversion"))',
+            network,
+        )
+    )
 
 
 # Linux worker resource bounds (SEC-04 "bounded access/resource"). The worker writes only to /dev/null, so a zero file-size limit and

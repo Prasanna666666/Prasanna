@@ -13,8 +13,10 @@ public struct Enrolment: Codable, Equatable, Sendable {
     public let socketPath: String?
     public let address: String?
     public let fingerprint: String?
+    public let certificate: String?
 
-    public init(clientID: String, keyBytes: Data, role: ClientRole, socketPath: String? = nil, address: String? = nil, fingerprint: String? = nil) {
+    public init(clientID: String, keyBytes: Data, role: ClientRole, socketPath: String? = nil, address: String? = nil, fingerprint: String? = nil, certificate: String? = nil) {
+        self.certificate = certificate
         self.clientID = clientID; self.keyBytes = keyBytes; self.role = role
         self.socketPath = socketPath; self.address = address; self.fingerprint = fingerprint
     }
@@ -22,7 +24,7 @@ public struct Enrolment: Codable, Equatable, Sendable {
     public func client() -> CoreClient? {
         guard let signer = try? Curve25519.Signing.PrivateKey(rawRepresentation: keyBytes) else { return nil }
         if role == .owner, let socketPath { return CoreClient(transport: UnixHTTP(path: socketPath), signer: signer, clientID: clientID) }
-        guard let address, let fingerprint, let remote = RemoteHTTP(address: address) else { return nil }
+        guard let address, let fingerprint, let remote = RemoteHTTP(address: address, certificate: certificate) else { return nil }
         return CoreClient(transport: AuthenticatedCoreReplies(upstream: remote, fingerprint: fingerprint), signer: signer, clientID: clientID)
     }
 }
@@ -60,13 +62,13 @@ public struct KeychainEnrolmentStore {
 public enum DevicePairing {
     /// Pair over the address in the invite. Nothing is kept unless the Core proves it holds the key the invite pinned.
     public static func pair(inviteText: String, label: String) throws -> Enrolment {
-        guard let invite = PairingInvite.parse(inviteText), let remote = RemoteHTTP(address: invite.address) else { throw AtlasError.local("invite") }
+        guard let invite = PairingInvite.parse(inviteText), let remote = RemoteHTTP(address: invite.address, certificate: invite.certificate) else { throw AtlasError.local("invite") }
         let identity = DeviceIdentity.generate()
         let nonce = PairingExchange.nonce()
         let client = CoreClient(transport: remote, signer: identity.signer, clientID: identity.id)
         let response = try client.pairDevice(PairingExchange.request(invite: invite, label: label, identity: identity, nonce: nonce))
         guard PairingExchange.verifyCore(invite: invite, identity: identity, nonce: nonce, response: response) else { throw AtlasError.local("reply_unverified") }
         return Enrolment(clientID: identity.id, keyBytes: identity.signer.rawRepresentation, role: .member,
-                         address: invite.address, fingerprint: invite.fingerprint)
+                         address: invite.address, fingerprint: invite.fingerprint, certificate: invite.certificate)
     }
 }

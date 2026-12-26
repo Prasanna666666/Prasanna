@@ -41,6 +41,7 @@ final class AppModel: ObservableObject {
 
     var isOwner: Bool { enrolment?.role == .owner }
     var ownTasks: [ClientState.OwnTask] { state.ownTasks }
+    var awaitingSend: Bool { state.pendingQuestion != nil }  // a second question is not accepted until this one is confirmed
 
     init() {
         state = file.load()
@@ -323,7 +324,7 @@ final class AppModel: ObservableObject {
         invite = nil
         guard let offer: [String: String] = await run({ try $0.deviceOffer().compactMapValues { $0 as? String } }) else { return }
         invite = PairingInvite.make(offer: offer, address: address)?.text
-        if invite == nil { notice = "Use a private network address such as http://100.64.0.1:8765, or HTTPS." }
+        if invite == nil { notice = "Use your private network address, such as https://100.64.0.1:8765." }
     }
 
     func revoke(_ deviceID: String) async {

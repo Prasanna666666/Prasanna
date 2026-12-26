@@ -32,7 +32,8 @@ from .app import CoreConfig
 from .backup import BackupError
 from .backup_schedule import KeyedBackups
 from .document_worker import NativeDocumentOCR
-from .egress import EgressGateway, IsolatedTransport, PublicRequestBudget, public_search_template
+from .egress import EgressGateway, PublicRequestBudget, public_search_template
+from .fetch_worker import IsolatedTransport
 from .finance_calc import MONEY_DOMAIN
 from .gguf_runtime import GgufRuntime, LocalModelRuntimes
 from .health_calc import HEALTH_DOMAIN

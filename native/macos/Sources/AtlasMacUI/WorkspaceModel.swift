@@ -4,7 +4,7 @@ import SwiftUI
 @MainActor
 final class WorkspaceModel: ObservableObject {
     enum Destination: String, CaseIterable, Identifiable, Hashable {
-        case home = "Home", today = "Today", history = "Past chats", review = "Activity"
+        case home = "Home", today = "Today", history = "Past chats", review = "Activity", updates = "Updates"
         var id: String { rawValue }
         var icon: String {
             switch self {
@@ -12,6 +12,7 @@ final class WorkspaceModel: ObservableObject {
             case .today: return "sparkle"
             case .history: return "clock"
             case .review: return "checklist"
+            case .updates: return "arrow.down.circle"
             }
         }
     }
@@ -44,6 +45,8 @@ final class WorkspaceModel: ObservableObject {
     @Published private(set) var handoffBusy = false
     @Published var approvalReview: ApprovalReview?
     @Published var passage: Passage?
+    @Published private(set) var update: UpdateStatus?
+    @Published private(set) var updateBusy = false
     @Published private(set) var reviewBusy = false
     @Published private(set) var refreshing = false
     @Published var query = ""
@@ -203,6 +206,30 @@ final class WorkspaceModel: ObservableObject {
         } catch { describe(error) }
     }
 
+    func refreshUpdate() async {
+        guard let core else { return }
+        do { update = try await core.updateStatus() } catch { update = nil; describe(error) }
+    }
+    func installUpdate(from folder: URL) async {
+        await switchVersion { try await $0.installUpdate(folder: folder.path) }
+    }
+    func rollBackUpdate() async {
+        await switchVersion { try await $0.rollBackUpdate() }
+    }
+    private func switchVersion(_ operation: (NativeCoreClient) async throws -> UpdateResult) async {
+        guard let core, !updateBusy else { return }
+        updateBusy = true
+        defer { updateBusy = false }
+        do {
+            let result = try await operation(core)
+            if let code = result.refused {
+                message = "Nothing was changed: \(code.replacingOccurrences(of: "_", with: " "))."
+            } else {
+                message = "Version \(result.installed ?? "unknown") is selected. Quit and open Atlas again."
+            }
+        } catch { describe(error) }
+        await refreshUpdate()
+    }
     func refreshToday() async {
         guard let core else { return }; briefing = nil
         do { briefing = try await core.briefing() } catch { describe(error) }

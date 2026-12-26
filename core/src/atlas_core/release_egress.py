@@ -17,7 +17,8 @@ from .access import FakeOSPermissions
 from .api import Request
 from .app import Core, CoreConfig
 from .designation import InMemoryAnchor
-from .egress import AuditRecord, EgressGateway, IsolatedTransport, Response, UrllibTransport
+from .egress import AuditRecord, EgressGateway, Response, UrllibTransport
+from .fetch_worker import IsolatedTransport
 from .identity import ClientRegistry, sign_request
 from .intelligence import RuntimeFailure
 from .isolated import IsolatedEngine

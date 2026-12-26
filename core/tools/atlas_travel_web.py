@@ -30,6 +30,9 @@ MIN_OPTIONS = 2
 DIGITS = re.compile(r"[0-9]+")
 CURRENCY_LENGTH = 3
 FIELDS = ("route_minor", "stay_minor", "other_minor")
+# What the page asks for, in the currency itself: (form name, the older whole-minor-unit name, label).
+COSTS = (("route", "route_minor", "Getting there"), ("stay", "stay_minor", "Stay"), ("other", "other_minor", "Other costs"))
+MAJOR = re.compile(r"[0-9]{1,7}(\.[0-9]{1,2})?")
 CHECKS = ("not_checked", "reviewed", "concern")  # the Core's entry, diet and access values (TripCompareRequest in the 1.1 contract)
 BOOKING_PATH = "/travel/booking-preview"
 TRIPS_PATH, CALENDAR_PATH = "/v1/records/travel", "/v1/records/calendar"
@@ -39,8 +42,11 @@ MAX_DAYS = 31
 CHECKLIST = (("route_checked", "Route"), ("stay_checked", "Stay"), ("documents_checked", "Documents"), ("budget_checked", "Budget"))
 CORE_BOOKING_PATH = "/v1/travel/booking-preview"
 QUOTE_ID = re.compile(r"[A-Za-z0-9._-]{1,80}")
+CORE_EVIDENCE_PATH = "/v1/travel/evidence"
+ASSUME_PATH = "/travel/assumptions"  # the owner's travellers and cancellation day; recomputes, saves nothing
+MAX_TRAVELLERS = 20
 TICK_PATH, UNDO_PATH = "/travel/tick", "/travel/undo"  # the owner's own ticks on a saved trip, each one reviewable and undoable
-ACTION_PATHS = frozenset({TICK_PATH, UNDO_PATH}) | trip_plan.POSTS
+ACTION_PATHS = frozenset({TICK_PATH, UNDO_PATH, ASSUME_PATH}) | trip_plan.POSTS
 TRIP_ID = re.compile(r"[A-Za-z0-9._-]{1,120}")
 VERSION = re.compile(r"[0-9]{1,9}")
 NONCE = re.compile(r"[0-9a-f]{32}")
@@ -79,6 +85,22 @@ def _minor(raw: str) -> int | None:
     return int(raw) if int(raw) <= MAX_MINOR else -1
 
 
+def _major(raw: str, currency: str) -> int | None:
+    """An amount typed in the currency itself, as exact whole minor units; -1 when it is not an amount this currency can hold exactly."""
+    raw = raw.strip()
+    if raw == "":
+        return None
+    if currency not in TWO_DECIMALS or not MAJOR.fullmatch(raw) or not raw.isascii():
+        return -1
+    minor = int(Decimal(raw).scaleb(2))
+    return minor if minor <= MAX_MINOR else -1
+
+
+def _value(form: dict[str, str], name: str, minor_name: str, currency: str) -> int | None:
+    """The amount field as minor units: the whole-minor-unit name when the request used it, otherwise the amount in the currency."""
+    return _minor(form[minor_name]) if minor_name in form else _major(form.get(name, ""), currency)
+
+
 def _check(raw: str) -> str | None:
     """A form value must be one of the Core's check values; a blank one means not checked (review finding 2)."""
     value = raw.strip() or "not_checked"
@@ -88,13 +110,13 @@ def _check(raw: str) -> str | None:
 def request_from_form(form: dict[str, str]) -> dict[str, Any] | None:
     """The Core's TripCompareRequest, or None when the form is not a valid comparison (fewer than two options, or a bad amount)."""
     currency = form.get("currency", "").strip().upper()
-    budget = _minor(form.get("budget_minor", ""))
+    budget = _value(form, "budget", "budget_minor", currency)
     options = []
     for index in range(1, OPTIONS + 1):
         option_id = form.get(f"id{index}", "").strip()
         if not option_id:
             continue
-        values = {field: _minor(form.get(f"{field}{index}", "")) for field in FIELDS}
+        values = {minor: _value(form, f"{name}{index}", f"{minor}{index}", currency) for name, minor, _label in COSTS}
         checks = {
             "entry": _check(form.get(f"entry{index}", "")),
             "diet": _check(form.get(f"diet{index}", "")),
@@ -117,28 +139,55 @@ def request_from_form(form: dict[str, str]) -> dict[str, Any] | None:
 
 
 def _form(values: dict[str, str]) -> str:
+    # A request that carried whole minor units is shown again as it was typed; otherwise the owner types amounts in the currency.
+    minor = any(key == "budget_minor" or "_minor" in key for key in values)
+    currency = values.get("currency", "EUR").strip().upper() or "EUR"
+    unit = f"in cents of {currency}" if minor else currency
+
+    def field(label: str, name: str, decimal: bool = True) -> str:
+        mode = " inputmode='decimal'" if decimal else ""
+        return f"<label>{_text(label)} <input name='{name}' value='{_text(values.get(name, ''))}' maxlength='32'{mode}></label> "
+
     rows = []
     for index in range(1, OPTIONS + 1):
-        cells = "".join(
-            f"<label>{_text(name)} <input name='{name}{index}' value='{_text(values.get(name + str(index), ''))}' maxlength='32'></label> "
-            for name in ("id", "route_minor", "stay_minor", "other_minor")
-        ) + "".join(
+        cells = field("Name", f"id{index}", False) + "".join(
+            field(f"{label} ({unit})", f"{short_minor if minor else name}{index}") for name, short_minor, label in COSTS
+        )
+        cells += "".join(
             f"<label>{label} <select name='{name}{index}'>"
             + "".join(
                 f"<option value='{choice}'{' selected' if values.get(name + str(index), 'not_checked') == choice else ''}>{choice.replace('_', ' ')}</option>"
                 for choice in CHECKS
             )
             + "</select></label> "
-            for name, label in (("entry", "Entry"), ("diet", "Diet"), ("access", "Access"))
+            for name, label in (("entry", "Entry rules"), ("diet", "Diet"), ("access", "Access"))
         )
         rows.append(f"<fieldset><legend>Option {index}</legend>{cells}</fieldset>")
     return (
         "<form method='post' action='/travel/compare'>"
         f"<label>Currency <input name='currency' value='{_text(values.get('currency', 'EUR'))}' maxlength='3'></label> "
-        f"<label>Budget (minor units) <input name='budget_minor' value='{_text(values.get('budget_minor', ''))}'></label>"
+        + field(f"Budget ({unit})", "budget_minor" if minor else "budget")
         + "".join(rows)
         + "<button type='submit'>Compare</button></form>"
     )
+
+
+def _bars(result: dict[str, Any], currency: str) -> str:
+    """Each option's total as a bar against the largest total, so the difference is seen before the table is read."""
+    totals = [(o["id"], o["total_minor"]) for o in result.get("options", []) if type(o.get("total_minor")) is int]
+    top = max((total for _id, total in totals), default=0)
+    if top <= 0:
+        return ""
+    rows = "".join(
+        f"<li><span>{_text(name)}</span> <meter min='0' max='{top}' value='{total}' aria-label='Total for {_text(name)}: {_text(_amount(total, currency))}'></meter> "
+        f"<strong>{_text(_amount(total, currency))}</strong></li>"
+        for name, total in totals
+    )
+    return f"<ul class='option-bars' aria-label='Totals compared'>{rows}</ul>"
+
+
+def _compare_fold(values: dict[str, str], opened: bool) -> str:
+    return f"<details class='compare'{' open' if opened else ''}><summary>Compare options by cost</summary>{_form(values)}</details>"
 
 
 def _amount(minor: object, currency: object) -> str:
@@ -227,7 +276,74 @@ def _timeline(fields: dict[str, Any], events: list[dict[str, Any]] | None, event
     return f"<h3>Itinerary</h3>{missing}{capped}<ol class='itinerary'>{''.join(days)}</ol>{more}"
 
 
-def trips_section(listing: dict[str, Any] | None, events: dict[str, Any] | None = None, selected: str = "", *, today: date | None = None) -> str:
+def assumptions(form: dict[str, str]) -> dict[str, Any]:
+    """The request for the Core's evidence figures; an unreadable value falls back to one traveller and no cancellation day."""
+    asked: dict[str, Any] = {"travellers": 1}
+    raw = form.get("travellers", "")
+    if DIGITS.fullmatch(raw) and 1 <= int(raw) <= MAX_TRAVELLERS:
+        asked["travellers"] = int(raw)
+    day = _day(form.get("cancel_on", ""))
+    if day is not None and day.isoformat() == form.get("cancel_on"):
+        asked["cancel_on"] = day.isoformat()
+    return asked
+
+
+_CANCEL = {
+    "nonrefundable": "the document says it cannot be refunded",
+    "window_passed": "the stated refund window has passed; what is refunded after it is not stated",
+    "unknown": "the document does not say what is refunded",
+}
+
+
+def evidence_section(evidence: dict[str, Any] | None, asked: dict[str, Any], trip_id: str = "") -> str:
+    """SCR-05: what the owner's own quotes and bookings cost and refund, under editable assumptions, each with its document lines."""
+    head = "<section id='evidence'><h2>Quotes and bookings in your documents</h2>"
+    if evidence is None:
+        return head + "<p role='status'>The Core did not return them.</p></section>"
+    if evidence.get("state") == "off":
+        return head + "<p>Atlas may not read your documents, so none are shown. <a href='/consent'>Change what Atlas may read</a>.</p></section>"
+    form = (
+        f"<form method='post' action='{ASSUME_PATH}'><input type='hidden' name='trip' value='{_text(trip_id)}'>"
+        f"<label>Travellers <input name='travellers' type='number' min='1' max='{MAX_TRAVELLERS}' value='{_text(asked.get('travellers', 1))}' required></label>"
+        f"<label>If cancelled on <input name='cancel_on' type='date' value='{_text(asked.get('cancel_on', ''))}'></label>"
+        "<button type='submit'>Recalculate</button></form>"
+    )
+    rows = []
+    for quote in evidence.get("quotes") or []:
+        unit = quote["currency"]
+        basis = f"{quote['stated']} {unit} per person x {evidence['travellers']}" if quote["per_person"] else "one stated total"
+        refund = ""
+        if quote["cancellation"] == "refundable":
+            refund = f"Refund {quote['refund']} {unit}, you lose {quote['loss']} {unit}"
+        elif quote["cancellation"] == "nonrefundable":
+            refund = f"You lose {quote['loss']} {unit}: {_CANCEL['nonrefundable']}"
+        elif quote["cancellation"] in _CANCEL:
+            refund = f"Refund unknown: {_CANCEL[quote['cancellation']]}"
+        lines = "".join(f"<li>Line {_text(line['number'])}: {_text(line['text'])}</li>" for line in quote["lines"])
+        lowest = " <strong>Lowest quote in this currency</strong>" if quote["source_id"] in evidence.get("lowest_ids", []) else ""
+        rows.append(
+            f"<li class='card'><h3>{_text(quote['provider'] or quote['name'])}</h3><p>{_text(quote['kind'])}: <b>{_text(quote['total'])} {_text(unit)}</b> "
+            f"({_text(basis)}){lowest}</p>"
+            + (f"<p>{_text(refund)}</p>" if refund else "")
+            + f"<details><summary>Source: {_text(quote['name'])}</summary><ul>{lines}</ul></details></li>"
+        )
+    unread = "".join(f"<li>{_text(p['name'])} ({_text(p['kind'])})</li>" for p in evidence.get("unread") or [])
+    body = f"<ul>{''.join(rows)}</ul>" if rows else "<p>No travel quote or booking confirmation with one clear price was found.</p>"
+    if unread:
+        body += f"<p>Not read clearly, so no figure is shown:</p><ul>{unread}</ul>"
+    if evidence.get("state") == "partial":
+        body += "<p>Some documents are still being read, so this list may be incomplete.</p>"
+    return head + "<p>Figures are computed by code from the lines shown. Currencies are not converted or added.</p>" + form + body + "</section>"
+
+
+def trips_section(
+    listing: dict[str, Any] | None,
+    events: dict[str, Any] | None = None,
+    selected: str = "",
+    *,
+    today: date | None = None,
+    evidence: dict[str, Any] | None = None,
+) -> str:
     """Trip cards from the owner's own travel records; the chosen card opens its day-by-day itinerary and checklist. Read only."""
     head = "<h2>Your trips</h2>"
     if listing is None:
@@ -267,7 +383,7 @@ def trips_section(listing: dict[str, Any] | None, events: dict[str, Any] | None 
             events is not None and bool(events.get("next_cursor")),  # the Core's next page exists: the list was cut at its page limit
         )
         + f"<p><a class='btn' href='/travel/packet?trip={_text(chosen.get('id'))}'>Prepare private offline trip packet</a></p>"
-        + trip_plan.panel(chosen)
+        + trip_plan.panel(chosen, [q for q in (evidence or {}).get("quotes", []) if q["kind"] == "booking"])
         + _checklist(data, str(chosen.get("id") or ""), str(chosen.get("version", "")))
         + "</section>"
     )
@@ -323,12 +439,9 @@ def travel_page(
     if not connected:
         body = NOT_CONNECTED
     elif result is None:
-        body = (
-            "<p>Enter at least two options with whole amounts in minor units (cents), then compare. "
-            "Each Entry, Diet and Access must be not checked, reviewed or concern.</p>"
-            if result is None and values.get("id1") is not None and values.get("route_minor1") is not None
-            else "<p>Enter at least two options with whole amounts in minor units (cents), then compare.</p>"
-        ) + _form(values)
+        tried = bool(values.get("id1") or values.get("id2"))
+        hint = "Give at least two options a different name and an amount. Each Entry rules, Diet and Access is not checked, reviewed or concern."
+        body = (f"<p role='status'>{hint}</p>" if tried else "") + _compare_fold(values, tried)
     else:
         lowest = ", ".join(_text(i) for i in result.get("lowest_cost_ids", [])) or "none"
         currency = result.get("currency") or values.get("currency", "").strip().upper()
@@ -340,8 +453,8 @@ def travel_page(
         )
         body = (
             f"<p>Lowest cost: {lowest}. Status: {_text(result.get('status', ''))}. Totals are computed by code on this computer from the amounts you entered.</p>"
-            f"<table><thead><tr><th>Option</th><th>Total</th><th>Left in budget</th><th>Total, exact</th><th>Left, exact</th><th>Missing</th></tr></thead><tbody>{rows}</tbody></table>"
-            + _form(values)
+            f"{_bars(result, str(currency))}<table><thead><tr><th>Option</th><th>Total</th><th>Left in budget</th><th>Total, exact</th><th>Left, exact</th><th>Missing</th></tr></thead><tbody>{rows}</tbody></table>"
+            + _compare_fold(values, True)
         )
     if connected:
         body += _booking_section(quote_id, preview, booking_notice)
@@ -370,13 +483,22 @@ def compare(post: Post | None, form: dict[str, str]) -> tuple[dict[str, str], di
     return form, reply
 
 
-def overview(fetch: Callable[[str], dict[str, Any] | None] | None, selected: str = "", notice: str = "") -> bytes:
+def overview(
+    fetch: Callable[[str], dict[str, Any] | None] | None,
+    selected: str = "",
+    notice: str = "",
+    post: Post | None = None,
+    asked: dict[str, Any] | None = None,
+) -> bytes:
     """The Travel page as first opened: the owner's recorded trips, then the comparison and booking preview. `notice` is shown above the trips."""
     if fetch is None:
         return travel_page({}, None, connected=False)
     listing = fetch(TRIPS_PATH)
     events = fetch(CALENDAR_PATH) if listing and listing.get("records") else None
-    return travel_page({}, None, True, trips=notice + trips_section(listing, events, selected))
+    asked = asked or {"travellers": 1}
+    evidence = post(CORE_EVIDENCE_PATH, asked) if post is not None else None
+    shown = evidence_section(evidence, asked, selected) if post is not None else ""
+    return travel_page({}, None, True, trips=notice + trips_section(listing, events, selected, evidence=evidence) + shown)
 
 
 def _notice(text: str, extra: str = "") -> str:
@@ -457,7 +579,7 @@ def tick(link: Any, form: dict[str, str]) -> tuple[int, bytes]:
     trip_id, version, item, nonce = (form.get(name, "") for name in ("trip", "version", "item", "nonce"))
     shown = trip_id if TRIP_ID.fullmatch(trip_id) else ""
     notice, extra = _tick_result(link, trip_id, version, item, nonce)
-    return 200, overview(link.fetch, shown, _notice(notice, extra))
+    return 200, overview(link.fetch, shown, _notice(notice, extra), getattr(link, "post", None))
 
 
 def undo(link: Any, form: dict[str, str]) -> tuple[int, bytes]:
@@ -467,13 +589,13 @@ def undo(link: Any, form: dict[str, str]) -> tuple[int, bytes]:
     trip_id, action_id = form.get("trip", ""), form.get("action_id", "")
     shown = trip_id if TRIP_ID.fullmatch(trip_id) else ""
     if not ACTION_ID.fullmatch(action_id):
-        return 200, overview(link.fetch, shown, _notice("That undo is not valid, so nothing was changed."))
+        return 200, overview(link.fetch, shown, _notice("That undo is not valid, so nothing was changed."), getattr(link, "post", None))
     result = link.undo(action_id)
     if isinstance(result, dict) and result.get("status") == "done" and result.get("code") == "undone":
         notice = "Undone: the tick is back as it was."
     else:
         notice = "Nothing was undone: this change can no longer be undone here. Check the Actions page."
-    return 200, overview(link.fetch, shown, _notice(notice))
+    return 200, overview(link.fetch, shown, _notice(notice), getattr(link, "post", None))
 
 
 def booking(post: Post | None, form: dict[str, str]) -> tuple[int, bytes]:
@@ -492,10 +614,18 @@ def booking(post: Post | None, form: dict[str, str]) -> tuple[int, bytes]:
 def trip_action(link: Any, path: str, form: dict[str, str]) -> tuple[int, bytes]:
     if link is None:
         return 200, travel_page({}, None, connected=False)
+    post = getattr(link, "post", None)
+    if path == ASSUME_PATH:
+        shown = form.get("trip", "") if TRIP_ID.fullmatch(form.get("trip", "")) else ""
+        return 200, overview(link.fetch, shown, "", post, assumptions(form))
     if path == trip_plan.CREATE:
         trip_id, notice = trip_plan.create(link, form)
     else:
         trip_id = form.get("trip", "")
         record = _trip(link.fetch, trip_id) if TRIP_ID.fullmatch(trip_id) else None
-        notice = trip_plan.edit(link, record, form) if record is not None else "Trip not available. Nothing changed."
-    return 200, overview(link.fetch, trip_id, _notice(notice))
+        bookings = []
+        if record is not None and post is not None and form.get("evidence") not in (None, "", "keep"):
+            found = post(CORE_EVIDENCE_PATH, {"travellers": 1}) or {}
+            bookings = [q for q in found.get("quotes", []) if q["kind"] == "booking"]
+        notice = trip_plan.edit(link, record, form, bookings) if record is not None else "Trip not available. Nothing changed."
+    return 200, overview(link.fetch, trip_id, _notice(notice), post)
