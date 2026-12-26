@@ -29,7 +29,6 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from . import access_history_backup, device_backup, keyrestore
 from .access import GRANTED, PermissionEvidence
 from .app import CoreConfig
-from .apple_actions import MacDriver
 from .backup import BackupError
 from .backup_schedule import KeyedBackups
 from .document_worker import NativeDocumentOCR
@@ -459,7 +458,7 @@ def build_config(data_dir: Path, socket_path: Path, bootstrap_code: str | None, 
         runtime=runtime,
         documents=options.documents,
         documents_folder_file=None if options.documents is None else Path.home() / ".atlas_docs_folder",  # Settings page writes this file; the index follows it
-        apple_driver=MacDriver(),  # APL-01: Reminders and Notes create and edit through the gateway (this builder runs only on macOS)
+        apple_driver=None,  # APL-01 is Dropped (22 Dec 2026): no Apple Reminders or Notes driver is registered by the host (PRD-3-06, no unrelated Apple adapter restored)
         mailbox=None if options.mail is None else (options.mail[0], EmlxMailbox(options.mail[1])),
         automatic_document_ocr=_automatic_document_ocr(options.document_ocr_helper),
         qualified_mail_attachment_review=_mail_review_qualified(options.request_qualified_mail_review),
