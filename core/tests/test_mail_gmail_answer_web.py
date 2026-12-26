@@ -53,9 +53,15 @@ class Gmail:
         self.messages = {"idA": original("Other", "The boiler visit is booked."), "idB": original("Deposit", f"{SENTENCE}\n{HOSTILE}\n")}
         self.requests: list[tuple[str, str]] = []
         self.tokens: list[dict] = []
+        self.revoked: list[bytes] = []
 
     def search(self, method, path, headers, body, *, require_public, before_send):
-        assert require_public and before_send() and method == "GET" and body is None
+        assert require_public and before_send()
+        if method == "POST":  # only the grant revocation on disconnect, to Google's revoke address, with the token in the form body
+            assert path == "https://oauth2.googleapis.com/revoke" and body and body.startswith(b"token=")
+            self.revoked.append(body)
+            return 200, b""
+        assert method == "GET" and body is None
         self.requests.append((method, path))
         if path.endswith("/users/me/profile"):  # the address Google names for this sign-in (learned once at sign-in)
             return 200, json.dumps({"emailAddress": "owner@example.invalid"}).encode()

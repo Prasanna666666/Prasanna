@@ -27,6 +27,7 @@ from .connector_transport import request
 _GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me/messages"
 _MAX_ADDRESS = 254  # RFC 5321 limit for an address
 _GMAIL_PROFILE = "https://gmail.googleapis.com/gmail/v1/users/me/profile"  # UC-027: the address Google names for this sign-in
+_GMAIL_REVOKE = "https://oauth2.googleapis.com/revoke"  # ends the grant at Google; the local sign-in is dropped either way
 _OUTLOOK = "https://graph.microsoft.com/v1.0/me/messages"
 _READ_SCOPES = {"gmail": "https://www.googleapis.com/auth/gmail.readonly", "outlook": "Mail.Read"}
 _MESSAGE_ID = re.compile(r"[A-Za-z0-9_+=-]{1,512}")
@@ -115,6 +116,23 @@ class ProviderMailSearch:
         except OSError:
             return None
         return address if isinstance(address, str) and "@" in address and len(address) <= _MAX_ADDRESS else None
+
+    def revoke(self, provider: str, token: str) -> bool:
+        """Ask the provider to end the grant behind this token. True only when Google confirms; never raises."""
+        if provider != "gmail" or not _TOKEN.fullmatch(token):
+            return False
+        try:
+            status, _ = self._transport(
+                "POST",
+                _GMAIL_REVOKE,
+                {"Content-Type": "application/x-www-form-urlencoded"},
+                urlencode({"token": token}).encode(),
+                require_public=True,
+                before_send=lambda: True,  # the owner ended this sign-in: the request is sent whatever the fence says now
+            )
+        except OSError:
+            return False
+        return status == _OK
 
     @staticmethod
     def _check_link(provider: str, scope: str, generation: str) -> None:

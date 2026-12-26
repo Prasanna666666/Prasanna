@@ -122,6 +122,13 @@ class ProviderMailConnect:
 
     def disconnect(self, owner: str, provider: str) -> bool:
         """Ends the sign-in and any sign-in still waiting. False when the stored last-check time could not be cleared durably."""
+        return self.disconnect_revoking(owner, provider)[0]
+
+    def disconnect_revoking(self, owner: str, provider: str) -> tuple[bool, bool]:
+        """Asks the provider to end the grant (best effort, before local cleanup), then drops the local sign-in either way.
+        Returns (cleared, revoked): revoked is False only when the grant existed and Google did not confirm its end."""
+        token = self._sessions.grant_token(owner, provider)
+        revoked = token is None or self._sessions.revoke_at_provider(provider, token)
         with self._lock:
             pending = self._active
             if pending is None or (pending.owner, pending.provider) != (owner, provider):
@@ -132,7 +139,7 @@ class ProviderMailConnect:
         if pending is not None:
             pending.callback.close()
             pending.oauth.cancel(owner)
-        return cleared
+        return cleared, revoked
 
     def close(self) -> None:
         with self._lock:
