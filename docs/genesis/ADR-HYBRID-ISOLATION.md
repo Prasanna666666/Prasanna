@@ -58,7 +58,7 @@ Hosts without Keychain (Linux development, synthetic data) take the database key
 | Document parser | None intended; bytes in, checked result out | Denied on Linux; refused on macOS until verified | Pipe |
 | Public-content parser | None intended (section 5) | Denied on Linux; **not denied on macOS** | Pipe |
 | Browser worker | None intended; scrubbed environment, empty temporary home | Yes, restricted by the browser engine's host list and pinned addresses, not by the OS | Pipe |
-| Public fetch (`UrllibTransport`) | **Runs inside Core** | Public HTTPS to checked, pinned addresses | None |
+| Public fetch (`IsolatedTransport`) | None; on Linux no file outside the interpreter and package folders (Landlock) | Public HTTPS to the address the Core checked; the Core allows the send after the connection | Pipe |
 
 ## 4. Failure and recovery
 
@@ -74,21 +74,21 @@ Hosts without Keychain (Linux development, synthetic data) take the database key
 
 - Environment: `PYTHONPATH` (the package and `defusedxml` only), `PYTHONNOUSERSITE`, `PYTHONDONTWRITEBYTECODE`. Working folder `/`, no inherited descriptors, no shell.
 - Channel: one fixed JSON header and the bytes in; one JSON reply out, size-bounded and checked field by field.
-- Linux: the worker denies itself all sockets, and caps memory, CPU, file writes and core dumps before reading.
+- Linux: the worker denies itself all sockets and every file outside the interpreter and package folders (Landlock), and caps memory, CPU, file writes and core dumps before reading.
 - Tests: `core/tests/test_public_parser.py` (run on Linux).
 
 ## 6. Not isolated, not verified
 
-- **File reads are not confined.** The parser, browser and Linux document workers run as the same user as Core. Code execution in one of them could read any file that user can read, including key files and encrypted stores. A scrubbed environment is not a filesystem boundary.
+- **File reads.** On Linux the model, public parser, document and public fetch workers apply a Landlock allow-list and cannot read the Core's stores or keys (26 Dec 2026). The browser worker is not confined, and on macOS no worker has a verified file boundary: code execution in one of those could read any file that user can read.
 - **No container or VM exists yet.**
 - **macOS:** the public-content parser is only a separate process with a scrubbed environment: no network denial and no file restriction. This keeps public reading working and is no weaker than the in-Core parsing it replaces. The model and document workers remain refused until a least-privilege profile is verified on a Mac. Nothing here has been run on the owner's Mac.
-- **Still inside Core:** the HTTPS client, TLS and HTTP parsing, redirect handling, decoding of JSON and plain text from web and connector providers, mail parsing, and the other parsers not listed in section 5.
+- **Still inside Core:** redirect handling, decoding of JSON and plain text from web and connector providers, mail parsing, and the other parsers not listed in section 5.
 - **Browser worker:** Chromium's own sandbox and the engine's host checks are relied on; there is no Atlas OS boundary around it, and it can be started with `no_sandbox`.
 - **Output is still untrusted.** A compromised parser can return false text within the typed shape. It gains no authority, but the text may be wrong.
 - No adversarial testing or independent review of this boundary has been done.
 
 ## 7. Next steps
 
-1. Filesystem confinement for the parser and browser workers (Linux: Landlock or a container with no private mounts; macOS: a verified deny-by-default profile or a VM).
-2. Move the public fetch into that boundary behind a typed request that carries only a checked URL and address.
+1. Filesystem confinement for the browser worker, and on macOS for every worker (a verified deny-by-default profile or a VM).
+2. Done 26 Dec 2026: the public fetch runs in its own process behind a typed request that carries only a checked URL and address.
 3. Qualify on the target Mac with synthetic data: keys, worker profiles, failure and recovery.

@@ -93,3 +93,29 @@ def test_a_verified_request_still_completes_under_the_bound_with_the_stored_time
     per_request = (time.perf_counter() - started) / 20
 
     assert per_request < 0.25, f"a verified request took {per_request:.3f}s on average"
+
+
+def test_uc027_the_stored_time_is_kept_until_revocation_and_is_not_aged_out(tmp_path):
+    """UC-027 retention: the last accepted request is kept for the life of the pairing, across restarts, with no age-based pruning.
+    Only revocation or a fresh accepted request changes it."""
+    path = tmp_path / "clients.json"
+    key = _enrol(path)
+    old = NOW - timedelta(days=400)
+    _accept(path, key, "device-1", old)
+
+    for _ in range(3):
+        assert ClientRegistry(path=path).last_ok("device-1") == old
+
+
+def test_uc027_a_device_paired_again_under_the_same_id_inherits_no_earlier_time(tmp_path):
+    """UC-027 retention: a revoked pairing's time is not carried to a new pairing that reuses the device id."""
+    path = tmp_path / "clients.json"
+    key = _enrol(path)
+    _accept(path, key, "device-1", NOW + timedelta(minutes=5))
+    registry = ClientRegistry(path=path)
+    registry.revoke("device-1")
+
+    new_key = Ed25519PrivateKey.generate()
+    registry.register("device-1", new_key.public_key())
+
+    assert ClientRegistry(path=path).last_ok("device-1") is None

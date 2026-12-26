@@ -8,16 +8,19 @@ import re
 import uuid
 from bisect import bisect_right
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from difflib import SequenceMatcher
 from typing import Any
 
+from . import chat_plan
 from .answer import AnswerInput, build_envelope
 from .attachment_review import REVIEW_DISPLAY_CHARS, ReviewedAttachment
 from .errors import CoreError
 from .evidence import StoredSource
 from .gate import (
+    ContextBuilder,
+    GatedModel,
     ModelGateway,
     ModelUnavailable,
     SourceLabels,
@@ -519,3 +522,67 @@ def answer_confirmed_ocr(
             "corrected_parts": list(confirmed.corrected_parts),
         }
     }
+
+
+_PLAN_POLICY_SOURCE = {"web": "public_web"}  # the plan's name for a source whose policy name differs
+
+
+@dataclass(frozen=True)
+class _PlanSources:
+    """The source names one Ask permits, granted only while the owner is still active. It holds no source: a planning call reads nothing."""
+
+    names: tuple[str, ...]
+    authority: Callable[[], bool]
+    grant_id: str
+    rules: Rules
+
+    def get(self, _source_id: str) -> None:
+        return None
+
+    def grants_for(self, source_type: str) -> list[dict[str, Any]]:
+        if source_type not in self.names or not self.authority():
+            return []
+        return [
+            {"grant_id": self.grant_id, "purpose": PURPOSE, "expires_at": None, "revoked": False, "max_sensitivity": self.rules.sensitivity_of(source_type)}
+        ]
+
+
+def plan_lookups(
+    question: str,
+    sources: tuple[str, ...],
+    authority: Callable[[], bool],
+    model: ModelGateway,
+    clock: Callable[[], datetime],
+    choice: str | None = None,
+) -> dict[str, Any]:
+    """CHAT-01: the local model proposes one lookup per source the Ask permits, from the question and the source names only (no passages),
+    with the Core's planning instructions; chat_plan checks the reply. An unaccepted plan is reported with its reason code and no lookup."""
+    query = question.strip()
+    if not 1 <= len(query) <= MAX_QUESTION or not query.isprintable():
+        raise CoreError("invalid_request")
+    if not authority():
+        raise CoreError("source_denied")
+    base = load_rules()
+    rules = Rules(dict(base.raw) | {"limits": dict(base.raw["limits"]) | {"token_seconds": _MODEL_BUDGET_SECONDS}})
+    policy_names = tuple(_PLAN_POLICY_SOURCE.get(name, name) for name in sources)
+    held = _PlanSources(policy_names, authority, uuid.uuid4().hex, rules)
+    labels, policy = SourceLabels(held, rules), PolicyEngine(held, rules)
+    try:
+        now = clock()
+        _, token = policy.decide(policy_names, now)
+        if token is None or token.permitted != frozenset(policy_names):
+            raise CoreError("source_denied")
+        context = ContextBuilder(labels, rules).build(token, query, [], now, purpose="plan")
+        context = replace(context, sources=tuple(sorted(sources)))  # the planner and chat_plan name the sources as the Ask does
+        with task_mode(None, choice=choice):
+            reply = GatedModel(model, labels, policy, clock).plan(token, context, clock())
+    except PolicyViolation:
+        raise CoreError("source_denied") from None
+    except ModelUnavailable:
+        raise CoreError("model_unavailable") from None
+    if not authority():
+        raise CoreError("source_denied")
+    plan = chat_plan.validate(reply.text, sources, query)
+    if not plan.proposed:
+        return {"status": "not_planned", "reason": plan.reason, "lookups": []}
+    return {"status": "planned", "reason": plan.reason, "lookups": [{"source": name, "query": plan.queries[name]} for name in sources]}

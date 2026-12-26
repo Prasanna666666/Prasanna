@@ -5,6 +5,7 @@ import json
 import re
 import sys
 import threading
+import time
 from email.message import EmailMessage
 from email.utils import formatdate
 from http.client import HTTPConnection
@@ -465,13 +466,18 @@ def test_the_indexed_home_answer_shows_the_stored_sender_apart_from_quoted_earli
     try:
         world.enable(core, "mail")
         world.wait_indexed(core, "mail")
-        link = atlas_core_link.CoreLink(world.client())
+        # The Core takes a task only after its own work; under parallel load that can exceed the default 10 s client wait, so this test's
+        # client waits longer (the same patient wait the Core link uses for model-backed calls). A refused task fails here with a clear message.
+        link = atlas_core_link.CoreLink(world.client().with_timeout(120))
         web = Website(world.docs, link)
         task_id = atlas_chat_web.start(link, "synthetic boiler deposit?")
-        for _ in range(600):
+        assert task_id is not None, "the Core did not take the question"
+        deadline = time.monotonic() + 120
+        while time.monotonic() < deadline:
             if link.task(task_id, "")["state"] in atlas_chat_web.TERMINAL:
                 break
             threading.Event().wait(0.05)
+        assert link.task(task_id, "")["state"] in atlas_chat_web.TERMINAL, "the task did not finish in time"
         page = web.call("GET", "/home?task=" + task_id)
         assert "Stored sender (From header): Amy Synthetic &lt;amy@example.invalid&gt;" in page
         assert "Quoted or forwarded earlier email (Atlas does not say who wrote it)" in page and "Zed &lt;" not in page
@@ -541,9 +547,81 @@ def test_a_natural_question_runs_the_models_checked_lookups_and_cites_each_sourc
         assert "The local model planned one read-only lookup for each source" in page and "Fallback: fixed search rules" not in page
         assert "Sent to Gmail: boiler</p>" in page and "q=boiler&" in paths[0]
         cited = page.split("Cited by your local model")
+        assert len(cited) == 2  # one answer over both sources, not one per source
         assert "The boiler service is booked.</span> <small>Gmail message ID idA1 (Boiler service), line 1</small>" in cited[1]
         assert "Pay the boiler deposit" not in cited[1].split("</ul>")[0]  # quoted earlier mail is never offered to the model as evidence
-        assert "The deposit for the boiler was EUR 40.</span> <small>boiler.txt" in cited[2]
+        assert "The deposit for the boiler was EUR 40.</span> <small>boiler.txt" in cited[1]
+    finally:
+        web.close()
+
+
+class Withdrawing(Quoting):
+    """The documents consent is withdrawn by the Core while it answers: the answer is refused, and no document text is shown or named."""
+
+    def __init__(self, needle: str) -> None:
+        super().__init__(needle)
+        self.granted = True
+
+    def fetch(self, path: str) -> dict | None:
+        if path == atlas_core_link.CONSENT_PATH and not self.granted:
+            return {"grants": [], "sources": []}
+        return super().fetch(path)
+
+    def post(self, path: str, body: dict) -> dict | None:
+        self.granted = False
+        return super().post(path, body)
+
+
+def test_a_source_withdrawn_during_the_question_refuses_the_whole_answer(tmp_path):
+    paths: list[str] = []
+    web = three(tmp_path, paths)
+    web.site.core_link = Withdrawing("boiler")
+    (web.site.docs / "boiler.txt").write_text("The deposit for the boiler was EUR 40.\n", encoding="utf-8")
+    scripted(web, BOILER)
+    try:
+        page = web.call("/chat", {"q": "What did the boiler cost?", "also_gmail": "1"})
+        assert "withdrawn or changed while Atlas was looking, so no answer is shown" in page
+        # the Home file picker lists boiler.txt by name; the answer, its citations and the looked-up sections must not show it
+        assert "Cited by your local model" not in page and "<small>boiler.txt" not in page and "The deposit for the boiler" not in page
+        assert "Gmail, looked up for your question" not in page and "Documents, read from your folder just now" not in page
+        assert "The boiler service is booked." not in page  # the whole answer is refused, including the mail that was read
+    finally:
+        web.close()
+
+
+class WithOtherRecords(Quoting):
+    """The owner also allowed Finance, and records are saved in the Core's index."""
+
+    def __init__(self, needle: str) -> None:
+        super().__init__(needle)
+        self.asked: list[str] = []
+
+    def fetch(self, path: str) -> dict | None:
+        if path == atlas_core_link.CONSENT_PATH:
+            state = super().fetch(path)
+            state["grants"].append({"source_type": "finance", "grant_id": "g2", "revoked": False})
+            state["sources"].append({"source_type": "finance", "os_access": "granted"})
+            return state
+        if path == "/v1/index/status":
+            return {"indexed": 3, "sources": [{"source_type": "finance", "indexed": 3}]}
+        return None
+
+    def post(self, path: str, body: dict) -> dict | None:
+        if path == "/v1/tasks":
+            self.asked.append(body["objective"])
+            return {"task_id": "task-1"}
+        return super().post(path, body)
+
+
+def test_a_planned_lookup_names_what_it_did_not_search_and_still_asks_the_saved_records(tmp_path):
+    web = three(tmp_path, [])
+    web.site.core_link = link = WithOtherRecords("boiler")
+    (web.site.docs / "boiler.txt").write_text("The deposit for the boiler was EUR 40.\n", encoding="utf-8")
+    scripted(web, {"lookups": [{"source": "documents", "query": "boiler"}]})
+    try:
+        page = web.call("/chat", {"q": "What did the boiler cost?"})
+        assert "Not searched for this answer: finance, Gmail (not ticked for this question)." in page
+        assert "href='/home?task=task-1'" in page and link.asked == ["What did the boiler cost?"]
     finally:
         web.close()
 

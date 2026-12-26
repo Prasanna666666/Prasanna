@@ -952,18 +952,34 @@ def documents_grant(link: Any) -> str:
     return _grant_of(link.fetch(CONSENT_PATH), "documents") if link is not None else ""
 
 
-def on_demand_documents(link: Any, site: Any, words: list[str], question: str) -> str:
+@dataclass(frozen=True)
+class DocumentsRead:
+    """One documents lookup of an Ask. `hits` are the matching lines read now (empty when nothing was read). `heading` and `body` are the
+    section's own HTML, without any model answer; when nothing was read, `body` holds the labelled reason."""
+
+    words: list[str]
+    hits: list[Any]
+    read: bool  # False when nothing was read: the body is the labelled reason
+    heading: str
+    body: str
+    permitted: Callable[[], bool]  # still true while the owner's documents consent and the chosen folder stand
+
+
+def read_documents(link: Any, site: Any, words: list[str]) -> DocumentsRead:
     """PRD-Q05: the documents shortlist of an Ask with nothing indexed. The folder is read now, within stated bounds; nothing is indexed or
-    saved. When a Core is connected, only the matching lines go to its local model, and only exact quotes from them are shown."""
-    if site.docs is None or not words:
-        return ""
+    saved. Nothing is read unless the documents consent and the chosen folder stand, and they are checked again by `permitted`."""
+
+    def permitted() -> bool:
+        return _documents_allowed(link) and site.folder_unchanged()
+
     heading = "<h3>Documents, read from your folder just now</h3>"
-    off = f"{heading}<p role='status'>Documents: not read, you have not allowed this source.</p>"
-    if not _documents_allowed(link):
-        return off
-    if not site.folder_unchanged():
-        return f"{heading}<p role='alert'>The documents folder is no longer the folder you chose. Nothing was read.</p>"
     words = [word.casefold() for word in words]
+    if not _documents_allowed(link):
+        return DocumentsRead(words, [], False, heading, "<p role='status'>Documents: not read, you have not allowed this source.</p>", permitted)
+    if not site.folder_unchanged():
+        return DocumentsRead(
+            words, [], False, heading, "<p role='alert'>The documents folder is no longer the folder you chose. Nothing was read.</p>", permitted
+        )
     result = direct_search(
         site.docs,
         " OR ".join(words),
@@ -976,9 +992,6 @@ def on_demand_documents(link: Any, site: Any, words: list[str], question: str) -
     )
     tests = [compile_query(word) for word in words]
     result.hits.sort(key=lambda hit: -sum(test(hit.excerpt) for test in tests))  # lines holding more of the words are shown first
-    answer = _model_answer(link, question.strip(), words, result.hits)
-    if not _documents_allowed(link) or not site.folder_unchanged():  # withdrawn or replaced while reading or answering: show nothing
-        return off
     bounds = (
         f"<p><small>One look lists at most {SHORTLIST_ENTRIES} files and folders, files named like your question first, then the newest. "
         f"A first batch reads at most {SHORTLIST_FILES} files and {SHORTLIST_BYTES // (1024 * 1024)} MB; further files are read for up to "
@@ -987,7 +1000,20 @@ def on_demand_documents(link: Any, site: Any, words: list[str], question: str) -
         f"Not supported here and not read: {result.unsupported} file(s) in other formats{' among those listed' if result.listing_limit else ''}. "
         "To ask about a particular file, use Ask about one file.</small></p>"
     )
-    return heading + answer + _listing(result) + bounds
+    return DocumentsRead(words, list(result.hits), True, heading, _listing(result) + bounds, permitted)
+
+
+def on_demand_documents(link: Any, site: Any, words: list[str], question: str) -> str:
+    """PRD-Q05: the documents shortlist of an Ask with nothing indexed, with the local model's cited answer over its matching lines."""
+    if site.docs is None or not words:
+        return ""
+    read = read_documents(link, site, words)
+    if not read.read:  # not read: the labelled reason, nothing to answer over
+        return f"{read.heading}{read.body}"
+    answer = _model_answer(link, question.strip(), read.words, read.hits)
+    if not read.permitted():  # withdrawn or replaced while reading or answering: show nothing
+        return f"{read.heading}<p role='status'>Documents: not read, you have not allowed this source.</p>"
+    return f"{read.heading}{answer}{read.body}"
 
 
 def _model_quotes(link: Any, question: str, words: list[str], hits: list[Any]) -> tuple[list[tuple[Any, str]], int, str]:

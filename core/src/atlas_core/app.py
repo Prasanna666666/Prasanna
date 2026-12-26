@@ -12,6 +12,7 @@ import base64
 import binascii
 import contextlib
 import hashlib
+import hmac
 import inspect
 import os
 import shutil
@@ -39,7 +40,14 @@ from .actions import (
 )
 from .api import CoreApi
 from .apple_actions import AppleDriver, register_apple_actions
-from .attachment_answer import answer_attachment_question, answer_offline_sample, answer_picked_text, answer_provider_message, compare_provider_and_picked_text
+from .attachment_answer import (
+    answer_attachment_question,
+    answer_offline_sample,
+    answer_picked_text,
+    answer_provider_message,
+    compare_provider_and_picked_text,
+    plan_lookups,
+)
 from .attachment_review import MailAttachmentAuthority, SelectedMailReviewPort
 from .backup import drill_passed
 from .backup_schedule import BackupEngine, BackupSchedule
@@ -99,7 +107,7 @@ from .photo_timeline import timeline as photos_timeline
 from .policy import PermissionRevoked, PolicyEngine
 from .provider_mail_connect import DesktopMailPort, ProviderMailConnect
 from .provider_mail_search import ProviderMailSearch
-from .provider_mail_session import ProviderMailSession
+from .provider_mail_session import ProviderMailSession, SealedFileHistory
 from .record_actions import register_conversation_erase, register_record_actions
 from .records import LOCAL_EDIT_DOMAINS, Record
 from .recordstore import SCHEMA_VERSION as records_schema
@@ -565,7 +573,9 @@ class Core:
                 generation_path=c.data_dir / "connector-generations.json",
             )
         )
-        mail_sessions = ProviderMailSession(ProviderMailSearch())
+        # UC-027: the Core's own last-check time is sealed in the data folder, keyed from the mail index key (its own derived label)
+        check_key = hmac.new(c.mail_key.encode(), b"atlas mail check history v1", hashlib.sha256).digest()
+        mail_sessions = ProviderMailSession(ProviderMailSearch(), history=SealedFileHistory(c.data_dir / "core-mail-checks.sealed", check_key))
         self.direct_mail = DesktopMailPort(
             c.mail_public_clients,
             mail_sessions,
@@ -809,6 +819,7 @@ class Core:
                 text, snap, question, current, self.gateway, self.clock, choice=self.model_choice.get()
             ),  # PRD-4-06: the owner's choice is named in the reply
             offline_sample=lambda current: answer_offline_sample(current, self.gateway, self.clock),
+            chat_plan=lambda question, sources, current: plan_lookups(question, sources, current, self.gateway, self.clock, choice=self.model_choice.get()),
             reviewed_domain_ask=self._answer_reviewed_domain,
             restricted_domain_answer=self._answer_restricted_domain,
             **self._public_read_api_ports(),

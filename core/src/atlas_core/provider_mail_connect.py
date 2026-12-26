@@ -123,6 +123,9 @@ class ProviderMailConnect:
         identity, raw, _ = self._sessions.original(owner, provider, ticket, position, owner_current=owner_current)
         return identity, raw, lambda: self._sessions.may_deliver(owner, provider, ticket) and owner_current()
 
+    def history_saved(self) -> bool:
+        return self._sessions.history_saved()
+
     def forget_history(self, owner: str, provider: str) -> bool:
         """UC-027: clear the stored last-check time while no sign-in is connected. False while connected (nothing changed); OSError when not durable."""
         return self._sessions.forget_history(owner, provider)
@@ -179,10 +182,13 @@ class DesktopMailPort:
     def _check_fields(self, owner: str, provider: str) -> dict[str, Any]:
         """UC-027: the Core's own last check time and account for the status reply (both null when unknown). The account is sent only when it has the address shape the contract allows."""
         when, _history = self._sessions.last_check(owner, provider)
-        account = self._sessions.account(owner, provider)
+        account = self._sessions.last_check_account(owner, provider)  # after a restart, the address the stored check was made for
         if account is not None and (not _ADDRESS_MIN <= len(account) <= _ADDRESS_MAX or not _ADDRESS.fullmatch(account)):
             account = None
-        return {"last_check": when.isoformat() if when is not None else None, "account": account}
+        fields: dict[str, Any] = {"last_check": when.isoformat() if when is not None else None, "account": account}
+        if not self._sessions.history_saved():
+            fields["last_check_saved"] = False  # the time will not survive a restart; the owner is told
+        return fields
 
     def request(
         self,

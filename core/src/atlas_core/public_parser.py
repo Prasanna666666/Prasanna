@@ -2,9 +2,9 @@
 
 HTML pages and RSS/Atom feeds are attacker-controlled. The Core sends one request (a fixed JSON header line and the bytes) over a private pipe
 to a fresh worker and accepts only a reply of the exact shape checked here. The worker gets no environment of the Core's, no path, credential,
-store or grant; its working folder is "/". On Linux it also denies itself network sockets (seccomp) and caps memory, CPU and file writes before
-reading; the Core refuses a Linux reply that does not report that. It does NOT confine file reads, and on macOS the worker is only a separate
-process with no operating-system confinement. A failure is a refusal: the Core never falls back to parsing in its own process.
+store or grant; its working folder is "/". On Linux it also denies itself network sockets (seccomp) and every file outside the interpreter
+and package folders (Landlock), and caps memory, CPU and file writes before reading; the Core refuses a Linux reply that does not report that.
+On macOS the worker is only a separate process with no operating-system confinement. A failure is a refusal: the Core never falls back to parsing in its own process.
 """
 
 from __future__ import annotations
@@ -184,6 +184,7 @@ def _confine() -> str:
     if not sys.platform.startswith("linux"):
         return "process_only"  # macOS: no verified profile yet; the ADR records this
     _limit(resource.RLIMIT_AS, _MEMORY)
+    sandbox.install_filesystem_deny(module_roots=_import_paths())  # SEC-04: the Core's stores and keys are not readable from here
     return sandbox.install_network_deny(allow_unix=False)
 
 

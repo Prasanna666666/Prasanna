@@ -6310,6 +6310,37 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
+  /v1/chat/plan:
+    post:
+      operationId: planChatLookups
+      summary: Ask the local model for one checked lookup per permitted source; no source content is sent or read
+      x-atlas-status: served by the Core only to the signed Mac owner; private relay denied
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/ChatPlanRequest
+      responses:
+        '200':
+          description: The requested session result, never credentials
+          headers:
+            X-Atlas-Api-Version:
+              $ref: '#/components/headers/ApiVersionEcho'
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/ChatPlanResult
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '409':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/picked-text/ask:
     post:
       operationId: askPickedText
