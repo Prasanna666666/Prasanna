@@ -733,6 +733,7 @@ def _other_finance_currencies(txs: list[Any], others: list[str]) -> list[dict[st
     return totals
 
 
+too_vague = goal_workflow.too_vague  # UC-004: the API edge asks the same question the agent run does
 MAX_TURNS, MAX_TURN_QUESTION, MAX_TURN_ANSWER, MAX_FACT_CHARS = 4, 500, 800, 500  # PRD-P04: bounded evidence, never the whole history
 
 
@@ -1346,6 +1347,10 @@ class TaskService:
         _, prior = d.store.checkpoint(task_id)
         if "agent" in prior:
             return dict(prior["agent"])
+        if goal_workflow.too_vague(question) and "previous" not in self._conversation_of(task_id):
+            agent: dict[str, Any] = {"accepted": False, "steps": []}  # UC-004: ask what result is wanted; nothing is planned or read
+            d.store.note(task_id, {"agent": agent, "recommendation": goal_workflow.recommendation(agent, [])}, d.clock())
+            return agent
         limit = goal_workflow.MAX_BACKGROUND_STEPS if goal_workflow.is_background(d.store.record(task_id)["idempotency_key"]) else goal_workflow.MAX_AGENT_STEPS
         text = ""
         try:

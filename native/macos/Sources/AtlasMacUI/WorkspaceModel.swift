@@ -110,10 +110,12 @@ final class WorkspaceModel: ObservableObject {
         destination = .home; message = nil
     }
 
-    func ask() async {
+    /// UC-004 / DSK-02: `agent` asks the local model to work through the request in approved steps.
+    func ask(agent: Bool = false) async {
         guard canAsk else { return }
+        agentRun = agent; agentPaused = false
         request = TaskRequest(objective: draft, sourceScope: selectedSources.sorted(),
-                              followUpOf: lastConversationTask, temporary: temporary)
+                              followUpOf: lastConversationTask, temporary: temporary, agent: agent)
         await sendPending()
     }
 
@@ -194,6 +196,13 @@ final class WorkspaceModel: ObservableObject {
             message = current.phase?.terminal == true ? (current.phase?.title ?? "Stopped") : "Cancellation requested; waiting for the Core."
             watch(id)
         } catch { apply(await continuity.snapshot()); describe(error) }
+    }
+
+    @Published private(set) var agentPaused = false
+    @Published private(set) var agentRun = false
+    func setAgentPaused(_ paused: Bool) async {
+        guard let core, let id = activeTaskID else { return }
+        do { agentPaused = try await core.setAgentPaused(id, paused: paused).paused } catch { describe(error) }
     }
 
     func openSource(taskID: String, index: Int, citation: AnswerEnvelope.Citation) async {

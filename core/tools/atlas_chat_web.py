@@ -317,6 +317,12 @@ def steps_block(link: Any, task_id: str, record: dict[str, Any]) -> str:
         return ""
     report = link.task(task_id, "specialists")
     steps = (report or {}).get("steps")
+    if not steps and ((report or {}).get("recommendation") or {}).get("next") == "refine_goal":
+        return (
+            "<form method='post' action='/chat'><p role='status'><strong>One question first: what result do you want?</strong> Nothing was read or changed.</p>"
+            f"<input type='hidden' name='follow' value='{_e(task_id)}'><input type='hidden' name='agent' value='1'>"
+            "<p><label>The result you want<br><input name='q' size='60' maxlength='400' required></label></p><p><button type='submit'>Work through it</button></p></form>"
+        )
     if not steps:
         return "<p><small>Steps: not planned yet or not available.</small></p>"
     rows = []
@@ -328,7 +334,15 @@ def steps_block(link: Any, task_id: str, record: dict[str, Any]) -> str:
         undo = " · <a href='/actions'>Receipt and undo</a>" if step.get("action_id") else ""
         session = " · <a href='/desktop'>Session and results</a>" if str(step.get("tool")).startswith("desktop.") else ""
         rows.append(f"<li>{_e(name + source)}: {_e(state)}{review}{undo}{session}</li>")
-    return f"<h2>Steps</h2><ol class='steps'>{''.join(rows)}</ol>"
+    held = ""
+    if record.get("state") not in TERMINAL:  # UC-004: the owner pauses or resumes the run at its next step
+        action, label = ("resume", "Resume") if (report or {}).get("paused") else ("pause", "Pause after the current step")
+        said = "<p role='status'>Paused. Nothing new starts until you resume.</p>" if action == "resume" else ""
+        held = (
+            f"{said}<form method='post' action='/chat/{action}'><input type='hidden' name='task' value='{_e(task_id)}'>"
+            f"<button type='submit'>{label}</button></form>"
+        )
+    return f"<h2>Steps</h2><ol class='steps'>{''.join(rows)}</ol>{held}"
 
 
 def block(link: Any, task_id: str, *, page: str) -> str:

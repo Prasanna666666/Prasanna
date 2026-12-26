@@ -1436,6 +1436,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._desktop_post()
         if parts.path == "/chat/stop":
             return self._chat_stop()
+        if parts.path in ("/chat/pause", "/chat/resume"):  # UC-004
+            return self._chat_hold(parts.path.removeprefix("/chat/"))
         if parts.path in (compare_web.STOP_PATH, compare_web.DRAFT_PATH):
             return self._browsing_post(parts.path)
         if parts.path in compare_web.SITES_POSTS:
@@ -1553,6 +1555,14 @@ class Handler(BaseHTTPRequestHandler):
         notice = atlas_desktop_web.change(self.site.core_link, read_form(self))
         where = atlas_desktop_web.ROUTE + ("?" + urlencode({"notice": notice}) if notice else "")
         self._send(303, b"", "text/plain", {"Location": where})
+
+    def _chat_hold(self, action: str) -> None:
+        """UC-004: pause or resume an agent run, then return to its block."""
+        task_id = read_form(self).get("task", "")
+        link = self.site.core_link
+        if link is not None and link.agent_pause(task_id, action):
+            return self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"task": task_id})})
+        self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"notice": f"The Core did not {action} the task."})})
 
     def _chat_stop(self) -> None:
         """UC-009: ask the Core to stop a task at its next safe boundary, then return to the task's block."""

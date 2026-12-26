@@ -116,6 +116,17 @@ public struct NativeCoreClient: Sendable {
         guard result.taskId == requested else { throw NativeCoreError.invalidResponse }
         return result
     }
+    /// UC-004: pause or resume the owner's own agent run at its next step. The route takes no body.
+    public func setAgentPaused(_ id: String, paused: Bool) async throws -> AgentRunState {
+        try ownerOnly()
+        let requested = try opaque(id)
+        let reply: Data
+        if paused { reply = try await wire("POST", "/v1/agent-runs/\(requested)/pause") }
+        else { reply = try await wire("POST", "/v1/agent-runs/\(requested)/resume") }
+        let result = try decode(AgentRunState.self, reply)
+        guard result.taskId == requested else { throw NativeCoreError.invalidResponse }
+        return result
+    }
     public func answer(_ id: String) async throws -> AnswerEnvelope {
         let requested = try opaque(id)
         let answer = try await get(AnswerEnvelope.self, "/v1/tasks/\(requested)/answer")

@@ -1510,3 +1510,12 @@ Recommended option taken (owner rule). This closes the "needs its own approval d
 - Surfaces: the website page `/desktop` (choose windows, state, steps and results, pause, resume, stop) and a panel on the Mac client's Activity screen.
 
 Outside this repository: a real Mac with the Accessibility and Automation permissions and a real app, and the installed local model that turns the owner's words into a plan. Tests: `core/tests/test_desktop_workflow.py`.
+
+## 26 Dec 2026 - UC-004: owner surfaces for a planned goal
+
+Recommended options taken (owner rule).
+- A natural-language agent run whose goal has fewer than two words that name something, and that does not continue a conversation, plans and reads nothing and asks one question ("what result do you want?"). The answer continues the same conversation. This applies the goal preview's existing rule to agent runs.
+- Pause and resume use the existing `/v1/agent-runs/{task_id}/pause|resume` routes from the website chat block and the Mac client. The Mac client also starts an agent run ("Work through it").
+- The goal page offers "Work through it", which hands the same words to the local planner; the fixed checklist stays only as the read-only preview.
+
+Outside this repository: the installed local model, which must turn varied real goals into plans. Tests: `core/tests/test_goal_owner_controls.py`.

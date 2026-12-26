@@ -122,6 +122,11 @@ struct ChatScreen: View {
                 if model.running {
                     Button("Resume status") { model.resumeStatus() }
                     Button("Stop") { Task { await model.cancelTask() } }
+                    if model.agentRun {
+                        Button(model.agentPaused ? "Resume work" : "Pause after this step") { Task { await model.setAgentPaused(!model.agentPaused) } }
+                    }
+                } else {
+                    Button("Work through it") { Task { await model.ask(agent: true) } }.disabled(!model.canAsk)
                 }
             }
             if model.waitingForRetry {

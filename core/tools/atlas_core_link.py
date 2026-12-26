@@ -258,6 +258,16 @@ class CoreLink:
             return None
         return value if isinstance(value, dict) else None
 
+    def agent_pause(self, task_id: str, action: str) -> bool:
+        """UC-004: pause or resume the owner's own agent run at its next step boundary. The route takes no body."""
+        if action not in ("pause", "resume") or not TASK_ID.fullmatch(task_id):
+            return False
+        try:
+            self._client.post_json(f"/v1/agent-runs/{task_id}/{action}", None)
+        except ClientError:
+            return False
+        return True
+
     def citation(self, task_id: str, index: int) -> dict[str, Any] | None:
         """UC-007: one cited passage of the owner's own finished answer. Signed GET only."""
         if not TASK_ID.fullmatch(task_id) or not 0 <= index <= MAX_CITATION:

@@ -10,15 +10,22 @@ public enum TaskPhase: String, Codable, Equatable, Sendable {
 }
 
 public struct TaskRequest: Encodable, Sendable {
-    public struct Budget: Encodable, Sendable { public let maxSeconds = 120; public let maxRetries = 1 }
+    public struct Budget: Encodable, Sendable {
+        public let maxSeconds: Int; public let maxRetries: Int
+        public static let ask = Budget(maxSeconds: 120, maxRetries: 1)
+        /// UC-004: a planned agent run keeps its time across a restart of the Core.
+        public static let agent = Budget(maxSeconds: 600, maxRetries: 2)
+    }
     public let objective: String
     public let sourceScope: [String]
     public let idempotencyKey: String
-    public let budget = Budget()
+    public let budget: Budget
     public let followUpOf: String?
     public let temporary: Bool
-    public init(objective: String, sourceScope: [String], idempotencyKey: String = UUID().uuidString, followUpOf: String? = nil, temporary: Bool = false) {
-        self.objective = objective; self.sourceScope = sourceScope; self.idempotencyKey = idempotencyKey
+    public init(objective: String, sourceScope: [String], idempotencyKey: String = UUID().uuidString, followUpOf: String? = nil, temporary: Bool = false, agent: Bool = false) {
+        self.objective = objective; self.sourceScope = sourceScope
+        self.idempotencyKey = agent ? "agent-\(UUID().uuidString)" : idempotencyKey
+        self.budget = agent ? .agent : .ask
         self.followUpOf = followUpOf; self.temporary = temporary
     }
 }
@@ -183,3 +190,4 @@ public struct DesktopWindowList: Decodable, Sendable {
     public let windows: [Window]
     public let error: String?
 }
+public struct AgentRunState: Decodable, Sendable { public let taskId: String; public let state: TaskPhase; public let paused: Bool }

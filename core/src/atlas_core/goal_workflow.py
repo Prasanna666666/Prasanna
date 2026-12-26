@@ -67,12 +67,20 @@ PLAN_STEPS = {
     ],
 }
 _SOURCE_CAP = 5
+_MIN_GOAL_WORDS = 2
+_MIN_WORD_LETTERS = 2
 _EXCERPT_BOUND = 2_000
 _CASES = {
     "travel": {"trip", "flight", "holiday", "hotel", "travel"},
     "project": {"deadline", "project", "deliverable", "application", "job"},
     "ownership": {"buy", "repair", "sell", "replace", "purchase"},
 }
+
+
+def too_vague(goal: str) -> bool:
+    """UC-004: a goal with fewer than two words of two or more letters names no outcome to plan for."""
+    words = sum(1 for word in goal.split() if sum(ch.isalpha() for ch in word) >= _MIN_WORD_LETTERS)
+    return words < _MIN_GOAL_WORDS
 
 
 def category(goal: str) -> str:

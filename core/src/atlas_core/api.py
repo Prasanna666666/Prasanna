@@ -61,6 +61,7 @@ from .service import (
     XTimelinePort,
     format_passage_location,
     task_outcome_record,
+    too_vague,
 )
 
 JSON = "application/json"
@@ -68,16 +69,6 @@ SSE = "text/event-stream"
 MAX_MEMORY_LOCATION = 120
 MAX_BODY_BYTES = 64 * 1024
 MAX_PICKED_TEXT_BODY = 80_000
-
-
-_MIN_GOAL_WORDS = 2
-_MIN_WORD_LETTERS = 2
-
-
-def _too_vague(goal: str) -> bool:
-    """UC-004: a goal with fewer than two words of two or more letters names no outcome to plan for."""
-    words = sum(1 for word in goal.split() if sum(ch.isalpha() for ch in word) >= _MIN_WORD_LETTERS)
-    return words < _MIN_GOAL_WORDS
 
 
 MAX_RESTRICTED_DOMAIN_BODY = 80_000
@@ -2014,7 +2005,7 @@ class CoreApi:
             return self._active_local_owner(client)
 
         self._check_current_read(current)
-        if _too_vague(goal) and "document_text" not in body:
+        if too_vague(goal) and "document_text" not in body:
             # UC-004: ask one essential question before any source is read; nothing is planned or read
             reply = self._reply(
                 200,
