@@ -368,6 +368,7 @@ def page(
     *,
     picked_keys: tuple[str, ...] | None = None,
     figures: bool = True,
+    prepared: str = "",
 ) -> bytes:
     """Contextual Today comparison, not another navigation destination."""
     from atlas_shell import close_shell, open_shell
@@ -380,6 +381,7 @@ def page(
         + "</style></head><body>"
         + open_shell("today")
         + "<p><a href='/today'>Back to Today</a></p>"
+        + prepared  # the escaped evidence line of a comparison Today prepared
         + (f"<p role='alert'>{_e(notice)}</p>" if notice else "")
         + section(form, evidence, allow_save=not bool(notice), picked_keys=picked_keys, figures=figures)
         + close_shell()

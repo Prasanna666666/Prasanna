@@ -12,6 +12,7 @@ Automation): that prompt has not been verified on the owner's Mac. Where osascri
 
 from __future__ import annotations
 
+import re
 import secrets
 import subprocess  # nosec B404 - subprocess or XML import: every call uses a fixed argument list, no shell
 import threading
@@ -68,6 +69,7 @@ MAX_SESSION_SECONDS = 3600
 MAX_SESSION_WINDOWS = 10
 MAX_SESSION_NAME_CHARS = 200
 MAX_SESSION_STEPS = 20
+CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
 
 
 class DesktopSession:
@@ -82,9 +84,14 @@ class DesktopSession:
         self._expired = False
         self._paused = False
         self._steps: list[dict[str, str]] = []
+        self._lock = threading.RLock()  # the owner's API thread and a step's check may run at once
 
     def enable(self, windows: list[dict[str, str]], ttl: float = 300.0) -> None:
         """Turn the session on for the chosen app windows only, for at most `ttl` seconds. A new session starts an empty step log."""
+        with self._lock:
+            self._enable(windows, ttl)
+
+    def _enable(self, windows: list[dict[str, str]], ttl: float) -> None:
         self._expired = False
         self._paused = False
         self._steps = []
@@ -102,21 +109,24 @@ class DesktopSession:
         self._until = self._clock() + ttl
 
     def stop(self) -> None:
-        self._chosen = []
-        self._until = 0.0
-        self._expired = False
-        self._paused = False
+        with self._lock:
+            self._chosen = []
+            self._until = 0.0
+            self._expired = False
+            self._paused = False
 
     def pause(self) -> None:
         """Return control to the owner for now: no reads and no desktop steps until `resume`. The chosen windows and the time limit are kept,
         so the deadline still applies while paused. Nothing happens when the session is not on."""
-        if self._state() == "on":
-            self._paused = True
+        with self._lock:
+            if self._state() == "on":
+                self._paused = True
 
     def resume(self) -> None:
         """Turn a paused session back on for the same chosen windows, if its time limit has not run out."""
-        if self._state() == "paused":
-            self._paused = False
+        with self._lock:
+            if self._state() == "paused":
+                self._paused = False
 
     def _state(self) -> str:
         if self._chosen and self._clock() >= self._until:
@@ -131,21 +141,26 @@ class DesktopSession:
     def record_step(self, action: str, app: str, window: str, outcome: str) -> None:
         """Show the owner what a desktop step did: the action, its window and the outcome code (`done` or the reason it did not run).
         Typed text is never logged, only its length, so the log cannot leak what was typed."""
-        self._steps = [*self._steps, {"action": action, "app": app, "window": window, "outcome": outcome}][-MAX_SESSION_STEPS:]
+        # A step's names come from its approved payload, which may hold a line break; the log keeps them within the contract's name bound.
+        app, window = (CONTROL_CHARS.sub(" ", name)[:MAX_SESSION_NAME_CHARS] for name in (app, window))
+        with self._lock:
+            self._steps = [*self._steps, {"action": action, "app": app, "window": window, "outcome": outcome}][-MAX_SESSION_STEPS:]
 
     def status(self) -> dict:
-        state = self._state()
-        remaining = max(0, int(self._until - self._clock())) if state in ("on", "paused") else 0
-        return {
-            "state": state,
-            "expires_in": remaining,
-            "chosen": [{"app": a, "window": w} for a, w in self._chosen],
-            "steps": list(self._steps),
-        }
+        with self._lock:
+            state = self._state()
+            remaining = max(0, int(self._until - self._clock())) if state in ("on", "paused") else 0
+            return {
+                "state": state,
+                "expires_in": remaining,
+                "chosen": [{"app": a, "window": w} for a, w in self._chosen],
+                "steps": list(self._steps),
+            }
 
     def allows(self, app: str, window: str) -> bool:
         """Whether the session is on and this app window is one the owner chose. Used before any desktop step."""
-        return self._state() == "on" and (app, window) in self._chosen
+        with self._lock:
+            return self._state() == "on" and (app, window) in self._chosen
 
     def windows(self) -> dict:
         """The chosen windows that are open now. Nothing is listed while the session is off or expired."""
@@ -156,9 +171,42 @@ class DesktopSession:
             rows = self._lister()
         except DesktopError as error:
             return {"windows": [], "truncated": False, "error": error.code, **state}
-        chosen = set(self._chosen)
+        with self._lock:
+            chosen = set(self._chosen)
         shown = [{"app": r["app"], "title": r["title"]} for r in rows if (r.get("app"), r.get("title")) in chosen]
         return {"windows": shown[:MAX_WINDOWS], "truncated": len(shown) > MAX_WINDOWS, **state}
+
+
+WINDOW_NAME = re.compile(r"^[^\x00-\x1f\x7f]{1,200}$")  # the same bound the API 1.1 contract puts on an app or window name
+
+
+class DesktopPort:
+    """DSK-01: what the owner's API routes call. The owner lists the open windows (titles only, on request, nothing kept), then
+    enables the session for chosen windows, reads its visible state, or stops it. It never reads window contents."""
+
+    def __init__(self, session: DesktopSession, lister: Callable[[], list[dict[str, str]]] = mac_windows) -> None:
+        self.session = session
+        self.lister = lister
+
+    def status(self) -> dict:
+        return self.session.status()
+
+    def enable(self, windows: list[dict[str, str]], ttl_seconds: float) -> dict:
+        self.session.enable(windows, ttl=float(ttl_seconds))
+        return self.session.status()
+
+    def stop(self) -> dict:
+        self.session.stop()
+        return self.session.status()
+
+    def open_windows(self) -> dict:
+        """The open app windows, for the owner to choose from. A title that does not fit the contract is left out, not shown."""
+        try:
+            rows = self.lister()
+        except DesktopError as error:
+            return {"windows": [], "truncated": False, "error": error.code}
+        shown = [{"app": r["app"], "title": r["title"]} for r in rows if WINDOW_NAME.match(r.get("app", "")) and WINDOW_NAME.match(r.get("title", ""))]
+        return {"windows": shown[:MAX_WINDOWS], "truncated": len(shown) > MAX_WINDOWS}
 
 
 class DesktopBridge:

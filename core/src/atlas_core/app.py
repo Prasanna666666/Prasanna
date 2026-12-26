@@ -57,6 +57,7 @@ from .connectors import Adapter, ConnectorHub, SecretStore, catalogue
 from .consent import ConsentService, IndexingChoice
 from .designation import SCHEMA_VERSION as designation_schema
 from .designation import DesignationStore, RollbackAnchor
+from .desktop_bridge import DesktopPort, DesktopSession, mac_windows
 from .device_backup import PUBLIC_CORE
 from .devices import CoreIdentity, DeviceDirectory
 from .documents import ARRIVAL_BATCH, BackgroundYield, DocumentIndex, OCRWorker
@@ -605,6 +606,9 @@ class Core:
         self._remaining_closers: list[Callable[[], None]] | None = None
 
     def _build_owner_services(self, c: CoreConfig) -> None:
+        self.desktop = DesktopPort(
+            DesktopSession(mac_windows), mac_windows
+        )  # DSK-01: off until the owner enables it; the owner routes are the only way to turn it on
         self.changes = None if self.edits is None else ChangeLog(self.edits, self.indexes, c.clock, self.access)
         mail = next((index for index in self.indexes.values() if isinstance(index, MailIndex)), None)
         self.priority_briefing_mail = (
@@ -832,6 +836,7 @@ class Core:
             attention_source=self._attention_document,
             diagnostics=lambda: status_payload(self, c.disk_usage),
             host_pressure=self._set_host_pressure,
+            desktop=self.desktop,
             reconcile_statement=self._reconcile_statement,
             notifications=self.notifications,
             capabilities=self.capabilities,

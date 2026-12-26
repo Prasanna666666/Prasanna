@@ -729,8 +729,12 @@ OPENAPI_10 = yaml.safe_load((DIR / "openapi.yaml").read_text())
 OPENAPI_11_PATH = DIR / "openapi-1.1.yaml"
 OPENAPI_11 = yaml.safe_load(OPENAPI_11_PATH.read_text())
 NEW_PATHS = {
+    "/v1/desktop/session",  # DSK-01: the owner's bounded desktop session, state and change (owner only)
+    "/v1/desktop/windows",  # DSK-01: open window titles for the owner to choose from (owner only)
     "/v1/health/original",  # UC-018: one imported reading's original, owner only, opened only while its source matches
     "/v1/practice",  # UC-064: signed owner-only transient rehearsal
+    "/v1/agent-runs/{task_id}/pause",  # UC-004 / UC-030: owner-only pause of one agent run, API 1.1
+    "/v1/agent-runs/{task_id}/resume",  # UC-004 / UC-030: owner-only resume of one paused agent run, API 1.1
     "/v1/location-triggers",  # UC-037: owner-only place reminders
     "/v1/location-triggers/settings",
     "/v1/location-triggers/fix",
@@ -1155,3 +1159,42 @@ def test_model_version_is_a_closed_optional_field():
     bad("ModelDescriptor", {**descriptor, "version": "/private/path/to/weights"})
     bad("ModelDescriptor", {**descriptor, "version": "x" * 65})
     bad("ModelDescriptor", {**descriptor, "version": ""})
+
+
+def test_uc033_device_state_is_optional_so_a_payload_without_it_still_parses():
+    # Old clients and old Core replies carry no state field: it must stay optional, and only the four named values may appear.
+    row = {"device_id": "phone-0001", "label": "Phone", "paired_at": T, "revoked": False, "revoked_at": None, "last_ok_at": None}
+    ok("DeviceList", {"devices": [row]}, "1.1")
+    for state in ("not_seen", "online", "offline", "revoked"):
+        ok("DeviceList", {"devices": [{**row, "state": state}]}, "1.1")
+    bad("DeviceList", {"devices": [{**row, "state": "reconnecting"}]}, "1.1")  # the owner's meaning is undecided: not a value yet
+    bad("DeviceList", {"devices": [{**row, "state": None}]}, "1.1")
+
+
+# ---- UC-027: DirectMailState carries the Core's own last check time and account; the old status-only shape stays valid -------------------------------
+def test_direct_mail_state_old_status_only_shape_is_still_valid_in_1_1():
+    for status in ("unavailable", "not_configured", "not_connected", "waiting", "connected"):
+        ok("DirectMailState", {"status": status})
+
+
+def test_direct_mail_state_accepts_the_last_check_and_account_and_null_for_both():
+    ok("DirectMailState", {"status": "connected", "last_check": T, "account": "owner@example.test"})
+    ok("DirectMailState", {"status": "not_connected", "last_check": T, "account": None})
+    ok("DirectMailState", {"status": "not_configured", "last_check": None, "account": None})
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        {"status": "connected", "account": "owner example@example.test"},
+        {"status": "connected", "account": "no-at-sign"},
+        {"status": "connected", "account": "a@b/c"},
+        {"status": "connected", "account": "ab"},
+        {"status": "connected", "account": "x@" + "y" * 260},
+        {"status": "connected", "account": 42},
+        {"status": "connected", "last_check": 1234},
+        {"status": "connected", "message_body": "private text"},
+    ],
+)
+def test_direct_mail_state_refuses_free_text_and_wrong_types_in_the_new_fields(value):
+    bad("DirectMailState", value)

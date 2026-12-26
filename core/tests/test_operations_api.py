@@ -701,3 +701,30 @@ def test_a_damaged_action_journal_means_the_core_serves_no_actions(tmp_path):
         assert e.value.code == "not_found"
     finally:
         world.close()
+
+
+def test_uc033_the_owner_sees_each_devices_state_on_the_wire_and_it_follows_the_device(world):
+    # UC-033: the DeviceList state field is served on the signed owner route, validates against 1.1, and moves not_seen -> online -> offline -> revoked.
+    import base64
+
+    from atlas_core import contracts
+
+    owner = world.client()
+    offer = owner.open_pairing_offer()
+    new_key = Ed25519PrivateKey.generate()
+    newcomer = atlas_client.AtlasClient(str(world.sock), new_key, "new-phone-0001", clock=world.clock)
+    public = base64.b64encode(new_key.public_key().public_bytes_raw()).decode()
+    newcomer.pair_device(offer["code"], "new-phone-0001", "Phone", public, "nonce-abcdefgh")
+
+    def state_on_wire() -> str:
+        listed = owner._json("GET", "/v1/devices")
+        contracts.validate("DeviceList", listed, "1.1")
+        return next(row for row in listed["devices"] if row["device_id"] == "new-phone-0001")["state"]
+
+    assert state_on_wire() == "not_seen"
+    newcomer._json("GET", "/v1/index/status")  # a signed request the Core accepts
+    assert state_on_wire() == "online"
+    world.clock.advance(11 * 60)
+    assert state_on_wire() == "offline"
+    assert owner.revoke_device("new-phone-0001") is True
+    assert state_on_wire() == "revoked"

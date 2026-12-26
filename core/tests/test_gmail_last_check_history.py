@@ -396,3 +396,60 @@ def test_clearing_the_history_also_clears_the_address_it_was_made_for(tmp_path):
     cleared = _mailbox_session(path)
     assert cleared.last_check("owner", "gmail") == (None, False)
     assert cleared.last_check_account("owner", "gmail") is None
+
+
+class _Connect:
+    """Fake sign-in coordinator: only the status answer and close are used."""
+
+    def __init__(self, state="connected"):
+        self.state = state
+
+    def status(self, owner, provider, *, owner_current):
+        return self.state
+
+    def close(self):
+        pass
+
+
+def test_the_status_reply_carries_the_core_last_check_time_and_account_and_still_validates(tmp_path):
+    from atlas_core import contracts
+    from atlas_core.provider_mail_connect import DesktopMailPort
+
+    session = _session(tmp_path / "mail-checks.json")
+    session.install("owner", _credentials(), owner_current=lambda: True)
+    session.learn_account("owner", "gmail", owner_current=lambda: True)
+    port = DesktopMailPort({"gmail": "fixture-client"}, session, _Connect("connected"))
+
+    body, _ = port.request("owner", "gmail", "status", {}, lambda: True)
+
+    assert body == {"status": "connected", "last_check": WHEN.isoformat(), "account": "owner@example.test"}
+    contracts.validate("DirectMailState", body, "1.1")
+
+
+def test_the_status_reply_after_a_restart_is_history_with_no_account_and_the_old_shape_still_validates(tmp_path):
+    from atlas_core import contracts
+    from atlas_core.provider_mail_connect import DesktopMailPort
+
+    path = tmp_path / "mail-checks.json"
+    session = _session(path)
+    session.install("owner", _credentials(), owner_current=lambda: True)
+    restarted = _session(path)
+    port = DesktopMailPort({"gmail": "fixture-client"}, restarted, _Connect("not_connected"))
+
+    body, _ = port.request("owner", "gmail", "status", {}, lambda: True)
+
+    assert body == {"status": "not_connected", "last_check": WHEN.isoformat(), "account": None}
+    contracts.validate("DirectMailState", body, "1.1")
+    contracts.validate("DirectMailState", {"status": "not_connected"}, "1.1")
+
+
+def test_the_status_reply_never_carries_an_account_the_contract_would_refuse(tmp_path):
+    from atlas_core.provider_mail_connect import DesktopMailPort
+
+    session = _session(tmp_path / "mail-checks.json")
+    port = DesktopMailPort({"gmail": "fixture-client"}, session, _Connect("waiting"))
+    session.account = lambda owner, provider: "not an address"  # a provider answer that breaks the shape is dropped, not echoed
+
+    body, _ = port.request("owner", "gmail", "status", {}, lambda: True)
+
+    assert body["account"] is None and body["last_check"] is None

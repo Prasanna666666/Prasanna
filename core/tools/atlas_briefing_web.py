@@ -6,6 +6,7 @@ is shown as a link to a local page for the owner to look at: nothing on these pa
 
 from __future__ import annotations
 
+import hashlib
 import re
 import sys
 from collections import Counter
@@ -14,7 +15,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 from html import escape
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 from urllib.parse import urlencode
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
@@ -24,6 +25,7 @@ from atlas_shell import MARK, close_shell, open_shell
 from atlas_style import CSS as _CSS
 
 from atlas_core.briefing_inputs import Obligation, extract
+from atlas_core.decision_workspace import CURRENCIES
 from atlas_core.watchers import notification_id
 
 BRIEFING = "/v1/briefing"
@@ -517,6 +519,27 @@ _FLAGS = {
     "unpaid_invoice": "Invoice with no recorded payment",
 }
 
+CHANGES_SHOWN = 10  # rows of the What changed timeline
+CHANGE_FILTERS = (("all", "All"), ("added", "Added"), ("edited", "Edited"), ("removed", "Removed"))
+_PLAIN_AMOUNT = re.compile(r"[0-9]{1,7}(?:\.[0-9]{1,2})?")  # what the comparison page accepts; anything else offers no comparison
+
+
+class Offer(NamedTuple):
+    """A payment one Today line stands for, with the record behind it: what a comparison can be prepared from."""
+
+    what: str
+    amount: str
+    currency: str
+    due: str
+    source: str
+    basis: str
+
+    @property
+    def ref(self) -> str:
+        """Bound to the figures shown, so a record that changed since the page was made prepares nothing."""
+        return hashlib.sha256("\x00".join((self.what, self.amount, self.currency, self.due, self.basis)).encode()).hexdigest()[:32]
+
+
 # (rank, date, title, why, link, action words): the lowest rank and then the earliest date come first
 Entry = tuple[int, date, str, str, str, str]
 
@@ -585,7 +608,7 @@ def _from_records(link: Any, today: date, notes: list[str]) -> tuple[list[Entry]
     return now, coming
 
 
-def _from_money(link: Any, today: date, notes: list[str]) -> tuple[list[Entry], list[Entry]]:
+def _from_money(link: Any, today: date, notes: list[str], offers: dict[Entry, Offer]) -> tuple[list[Entry], list[Entry]]:
     summary = link.fetch("/v1/finance/summary")
     if summary is None or summary.get("state") == "denied":
         notes.append("Money: not connected or not allowed, so no bill is shown.")
@@ -602,6 +625,7 @@ def _from_money(link: Any, today: date, notes: list[str]) -> tuple[list[Entry], 
         away = (day - today).days
         why = f"Planned bill of {bill.get('amount')} {bill.get('currency')} due {day.isoformat()}; no payment is confirmed."
         entry = (0 if away < 0 else 2, day, str(bill.get("description")), why, "/finance", "Open Money records")
+        offers[entry] = Offer(str(bill.get("description")), str(bill.get("amount")), str(bill.get("currency")), day.isoformat(), "/finance", "planned bill")
         if away >= 0:
             coming.append(entry)
         if away <= SOON_DAYS:
@@ -609,7 +633,7 @@ def _from_money(link: Any, today: date, notes: list[str]) -> tuple[list[Entry], 
     return now, coming
 
 
-def _from_core_notices(link: Any, today: date, notes: list[str]) -> list[Entry]:
+def _from_core_notices(link: Any, today: date, notes: list[str], offers: dict[Entry, Offer]) -> list[Entry]:
     """Approvals waiting for the owner, and the Core's own conflicts and duplicates."""
     out: list[Entry] = []
     pending = link.fetch("/v1/actions/pending")
@@ -632,7 +656,11 @@ def _from_core_notices(link: Any, today: date, notes: list[str]) -> list[Entry]:
         if kind == "unpaid_invoice":  # the Core's line is the evidence: payee, amount, due date and source file; the day is the invoice's own due date
             why = str(row.get("title"))
             due = _day(row.get("due_on")) or date.min
-            out.append((0 if row.get("priority") == "urgent" else 2, due, _FLAGS[kind], why, _source_link("documents", ident), "See evidence"))
+            entry = (0 if row.get("priority") == "urgent" else 2, due, _FLAGS[kind], why, _source_link("documents", ident), "See evidence")
+            line = _INVOICE_LINE.fullmatch(why)
+            if line is not None:
+                offers[entry] = Offer(line["payee"], line["amount"], line["currency"], line["due"], entry[4], "unpaid invoice")
+            out.append(entry)
             continue
         rank = 0 if row.get("priority") == "urgent" else 2
         out.append((rank, today, _FLAGS.get(kind, kind), str(row.get("title") or ident), href, "Open"))
@@ -646,22 +674,31 @@ def _changed(link: Any) -> str:
         return "<p role='status'>Changes could not be read.</p>"
     if summary.get("state") == "no_baseline":
         return "<p>Nothing to compare with yet. <a href='/changes'>Mark what you have seen</a> to start.</p>"
-    rows = ""
-    for row in _rows(summary.get("records"))[:UPCOMING_SHOWN]:
+    rows, shown = "", Counter()
+    known = [row for row in _rows(summary.get("records")) if str(row.get("domain")) in COMMITMENTS]
+    for row in sorted(known, key=lambda r: (str(r.get("at")), str(r.get("id"))), reverse=True)[:CHANGES_SHOWN]:
         kind, change = str(row.get("domain")), str(row.get("change"))
-        if kind not in COMMITMENTS:
-            continue
         href = "/changes" if change == "removed" else _source_link(kind, str(row.get("id")))
+        day = _day(row.get("at"))
+        shown[change] += 1
         rows += (
-            f"<li><span class='badge'>{_e(change.capitalize())}</span><div><a href='{_e(href)}'>{_e(row.get('title'))}</a>"
-            f"<small>{_e(COMMITMENTS[kind][0])}</small></div></li>"
+            f"<li data-change='{_e(change)}'><span class='badge'>{_e(change.capitalize())}</span><div><a href='{_e(href)}'>{_e(row.get('title'))}</a>"
+            f"<small>{_e(COMMITMENTS[kind][0])}{f' · {day.isoformat()}' if day else ''}</small></div></li>"
         )
     counts = summary.get("counts") or {}
     head = (
         f"<p class='muted'>Since {_e(str(summary.get('since'))[:10])}: {_e(counts.get('added', 0))} added, "
         f"{_e(counts.get('edited', 0))} edited, {_e(counts.get('removed', 0))} removed. <a href='/changes'>All changes</a></p>"
     )
-    return head + (f"<ul class='plan'>{rows}</ul>" if rows else "")
+    if not rows:
+        return head
+    total = sum(shown.values())
+    filters = "".join(
+        f"<button type='button' data-change-filter='{key}' aria-pressed='{'true' if key == 'all' else 'false'}'"
+        f"{'' if key == 'all' or shown[key] else ' disabled'}>{label} ({total if key == 'all' else shown[key]})</button>"
+        for key, label in CHANGE_FILTERS
+    )
+    return head + f"<div class='change-filters' role='group' aria-label='Filter what changed'>{filters}</div><ul class='plan' id='timeline'>{rows}</ul>"
 
 
 def _badge(rank: int, on: date) -> str:
@@ -718,9 +755,10 @@ def _summary(entries: list[Entry], today: date) -> str:
 
 def _today_body(link: Any, today: date) -> str:
     notes: list[str] = []
+    offers: dict[Entry, Offer] = {}
     now, coming = _from_records(link, today, notes)
-    bills_now, bills_coming = _from_money(link, today, notes)
-    now = sorted(now + bills_now + _from_core_notices(link, today, notes))
+    bills_now, bills_coming = _from_money(link, today, notes, offers)
+    now = sorted(now + bills_now + _from_core_notices(link, today, notes, offers))
     lead = now[0] if now else None
     coming = sorted(entry for entry in coming + bills_coming if entry != lead)
     waiting = [entry for entry in now[1:] if entry not in coming]
@@ -732,7 +770,7 @@ def _today_body(link: Any, today: date) -> str:
         kind = {0: "Overdue", 1: "Your approval", 3: "High priority"}.get(rank, "Due today" if on == today else "Coming due")
         first = (
             f"<section class='lead-item' aria-label='Needs you now'><span class='kind'>{kind}</span>"
-            f"<p class='value'>{_e(title)}</p><p>{_e(why)}</p><a class='btn' href='{_e(href)}'>{_e(words)}</a></section>"
+            f"<p class='value'>{_e(title)}</p><p>{_e(why)}</p><a class='btn' href='{_e(href)}'>{_e(words)}</a>{_compare_link(offers.get(lead))}</section>"
         )
     else:
         quiet = "Nothing was found in what could be read." if notes else "Nothing needs attention."
@@ -742,12 +780,66 @@ def _today_body(link: Any, today: date) -> str:
     none = "Nothing else is coming up." if lead is not None else "No coming commitment was found."
     listed = _lines(shown, today) if shown else f"<p class='muted'>{none}</p>"
     glance = _summary(waiting + shown, today)
+    changed = _changed(link)
     status = "<p class='showing' role='status' hidden><span></span> <button type='button' data-filter='all'>Show all</button></p>" if glance else ""
     return (
         f"<div class='today-grid{'' if glance else ' single'}'><div class='today-lead'>{first}</div>{glance}"
         f"<div class='today-list'>{status}<div id='plans'>{also}<h2>Coming up</h2>{listed}</div>"
-        f"<h2>What changed</h2>{_changed(link)}{gaps}</div></div>{f'<script>{TODAY_SCRIPT}</script>' if glance else ''}"
+        f"<h2>What changed</h2>{changed}{gaps}</div></div>{f'<script>{TODAY_SCRIPT}</script>' if glance else ''}"
+        f"{f'<script>{CHANGE_SCRIPT}</script>' if 'data-change-filter' in changed else ''}"
     )
+
+
+def _preparable(offer: Offer) -> bool:
+    return offer.currency in CURRENCIES and _PLAIN_AMOUNT.fullmatch(offer.amount) is not None
+
+
+def _compare_link(offer: Offer | None) -> str:
+    if offer is None or not _preparable(offer):
+        return ""
+    return f" <a href='/today/decision?prepare={offer.ref}'>Compare options</a>"
+
+
+def prepared_decision(link: Any, ref: str, today: date) -> tuple[dict[str, str], str]:
+    """(draft comparison, its evidence line) for one payment Today lists, read again now; nothing is filled when that payment is not listed now.
+
+    Only the recorded amount is filled. No alternative, saving or hours are made up: those are the owner's to enter."""
+    offers: dict[Entry, Offer] = {}
+    if link is not None:
+        _from_money(link, today, [], offers)
+        _from_core_notices(link, today, [], offers)
+    offer = next((o for o in offers.values() if o.ref == ref and _preparable(o)), None)
+    if offer is None:
+        return {}, "<p role='status'>That payment is not listed with these figures now, so nothing is filled in.</p>"
+    draft = {
+        "title": f"{offer.what}: due {offer.due}"[:120],
+        "months": "1",
+        "currency": offer.currency,
+        "priority": "cost",
+        "name1": "Pay as recorded",
+        "upfront1": offer.amount,
+        "monthly1": "0",
+        "name2": "Another way (your figures)",
+    }
+    note = (
+        f"<p role='status'>Prepared from your {_e(offer.basis)}, read just now: {_e(offer.what)}, {_e(offer.amount)} {_e(offer.currency)}, "
+        f"due {_e(offer.due)}. <a href='{_e(offer.source)}'>Show source</a>. The one-month horizon, no monthly cost and the priority are "
+        "assumptions you can edit. Add the other option's figures, then compare. Nothing is saved, paid or sent.</p>"
+    )
+    return draft, note
+
+
+# Narrows the What changed timeline to one kind of change. Without script every change is shown.
+CHANGE_SCRIPT = """
+(function(){
+  var buttons=document.querySelectorAll('.today [data-change-filter]');
+  Array.prototype.forEach.call(buttons,function(button){button.onclick=function(){
+    var wanted=button.getAttribute('data-change-filter');
+    Array.prototype.forEach.call(document.querySelectorAll('#timeline li'),function(li){li.hidden=wanted!=='all'&&li.getAttribute('data-change')!==wanted;});
+    Array.prototype.forEach.call(buttons,function(other){other.setAttribute('aria-pressed',other===button?'true':'false');});
+  };});
+})();
+"""
 
 
 # Narrows the listed entries to one tile or one day. Without script every entry is shown.

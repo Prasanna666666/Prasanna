@@ -344,7 +344,13 @@
     "EnergyRoomsChange",
     "HouseholdQuoteEvidence",
     "FinancePaperSourceRequest",
-    "FinancePaperSource"
+    "FinancePaperSource",
+    "AgentRunState",
+    "DesktopWindowName",
+    "DesktopWindowChoice",
+    "DesktopSessionRequest",
+    "DesktopSessionStatus",
+    "DesktopWindowList"
   ],
   "$defs": {
     "WeekPlanChange": {
@@ -7259,6 +7265,16 @@
                   }
                 ],
                 "description": "When a signed request of this device was last accepted in this run of the Core, or null."
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "not_seen",
+                  "online",
+                  "offline",
+                  "revoked"
+                ],
+                "description": "Optional (absent from payloads before this field existed). revoked: the device's access is withdrawn; not_seen: no signed request accepted in this run yet; online: last accepted request is within the online window; offline: it is older than that window."
               }
             }
           }
@@ -20702,6 +20718,32 @@
             "waiting",
             "connected"
           ]
+        },
+        "last_check": {
+          "description": "UC-027: the time of the owner's last successful Gmail check. Optional; null when there is none. While status is not connected it is history from before a restart, never a live link.",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "format": "date-time"
+            }
+          ]
+        },
+        "account": {
+          "description": "UC-027: the Gmail address the provider named for the current sign-in. Optional; null when the provider did not name one or there is no sign-in.",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "minLength": 3,
+              "maxLength": 254,
+              "pattern": "^[^\\s@/]+@[^\\s@/]+$"
+            }
+          ]
         }
       }
     },
@@ -25243,6 +25285,185 @@
         }
       },
       "description": "Exact extracted or owner-reviewed lines used in the Finance review, only while the original file's current bytes match the index; locator relative to the granted document folder. Not a native file rendering."
+    },
+    "AgentRunState": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "task_id",
+        "state",
+        "paused"
+      ],
+      "properties": {
+        "task_id": {
+          "$ref": "#/$defs/Opaque"
+        },
+        "state": {
+          "$ref": "#/$defs/TaskState"
+        },
+        "paused": {
+          "type": "boolean"
+        }
+      },
+      "description": "UC-030 owner pause of one agent run: the run's state after the owner pauses or resumes it. Its plan and progress are kept; a paused run is held before its next step and is not picked up as queued work. Owner only; the reply carries no question, answer, plan or source text."
+    },
+    "DesktopWindowName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "pattern": "^[^\\x00-\\x1f\\x7f]{1,200}$"
+    },
+    "DesktopWindowChoice": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "app",
+        "window"
+      ],
+      "properties": {
+        "app": {
+          "$ref": "#/$defs/DesktopWindowName"
+        },
+        "window": {
+          "$ref": "#/$defs/DesktopWindowName"
+        }
+      }
+    },
+    "DesktopSessionRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "action"
+      ],
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "enable",
+            "stop"
+          ]
+        },
+        "windows": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 10,
+          "items": {
+            "$ref": "#/$defs/DesktopWindowChoice"
+          }
+        },
+        "ttl_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3600
+        }
+      }
+    },
+    "DesktopSessionStatus": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "expires_in",
+        "chosen",
+        "steps"
+      ],
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "off",
+            "on",
+            "paused",
+            "expired"
+          ]
+        },
+        "expires_in": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3600
+        },
+        "chosen": {
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "$ref": "#/$defs/DesktopWindowChoice"
+          }
+        },
+        "steps": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "action",
+              "app",
+              "window",
+              "outcome"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "desktop.click",
+                  "desktop.type"
+                ]
+              },
+              "app": {
+                "$ref": "#/$defs/DesktopWindowName"
+              },
+              "window": {
+                "$ref": "#/$defs/DesktopWindowName"
+              },
+              "outcome": {
+                "type": "string",
+                "pattern": "^[a-z0-9_]{1,64}$"
+              }
+            }
+          }
+        }
+      }
+    },
+    "DesktopWindowList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "windows",
+        "truncated"
+      ],
+      "properties": {
+        "windows": {
+          "type": "array",
+          "maxItems": 500,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "app",
+              "title"
+            ],
+            "properties": {
+              "app": {
+                "$ref": "#/$defs/DesktopWindowName"
+              },
+              "title": {
+                "$ref": "#/$defs/DesktopWindowName"
+              }
+            }
+          }
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "error": {
+          "type": "string",
+          "enum": [
+            "permission_needed",
+            "not_on_a_mac",
+            "query_timed_out"
+          ]
+        }
+      }
     }
   }
 }

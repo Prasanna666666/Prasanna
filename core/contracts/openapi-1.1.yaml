@@ -2127,6 +2127,66 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '504':
           $ref: '#/components/responses/ErrorVersioned'
+  /v1/agent-runs/{task_id}/pause:
+    post:
+      operationId: pauseAgentRun
+      summary: The owner pauses one agent run (UC-030). It is held before its next step, keeps its plan and progress, and is not picked up as queued work. No request body.
+      x-atlas-status: served by the Core for the owner client only (UC-004, API 1.1 additive); a finished run cannot be paused
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      - name: task_id
+        in: path
+        required: true
+        schema:
+          $ref: ./atlas-contracts.1.1.schema.json#/$defs/Opaque
+      responses:
+        '200':
+          description: The run state after the pause
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/AgentRunState
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '409':
+          $ref: '#/components/responses/ErrorVersioned'
+  /v1/agent-runs/{task_id}/resume:
+    post:
+      operationId: resumeAgentRun
+      summary: The owner resumes a paused agent run (UC-030). It continues from the same step; each step runs once. No request body.
+      x-atlas-status: served by the Core for the owner client only (UC-004, API 1.1 additive); a finished run cannot be resumed
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      - name: task_id
+        in: path
+        required: true
+        schema:
+          $ref: ./atlas-contracts.1.1.schema.json#/$defs/Opaque
+      responses:
+        '200':
+          description: The run state after the resume
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/AgentRunState
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '409':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/actions:
     post:
       operationId: proposeAction
@@ -2839,6 +2899,76 @@ paths:
             application/json:
               schema:
                 $ref: ./atlas-contracts.1.1.schema.json#/$defs/StorageStatus
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
+  /v1/desktop/session:
+    get:
+      operationId: desktopSessionStatus
+      summary: The owner's bounded desktop session (DSK-01) - off, on for the chosen windows with its time left, or expired. Reads nothing.
+      x-atlas-status: served by the Core when it has the desktop port; API 1.1 additive; an enrolled owner client only
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      responses:
+        '200':
+          description: The session's visible state.
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/DesktopSessionStatus
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
+    post:
+      operationId: changeDesktopSession
+      summary: Owner turns the desktop session on for chosen app windows for a time limit, or stops it. Titles only; no contents, no clicks.
+      x-atlas-status: served by the Core when it has the desktop port; API 1.1 additive; an enrolled owner client only
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/DesktopSessionRequest
+      responses:
+        '200':
+          description: The session's visible state after the change.
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/DesktopSessionStatus
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
+  /v1/desktop/windows:
+    get:
+      operationId: listDesktopWindows
+      summary: The open app windows (app name and title only) for the owner to choose from. Listed on request only; nothing is kept.
+      x-atlas-status: served by the Core when it has the desktop port; API 1.1 additive; an enrolled owner client only
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      responses:
+        '200':
+          description: The open windows, or a code when the query could not run.
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/DesktopWindowList
         '401':
           $ref: '#/components/responses/ErrorVersioned'
         '403':
