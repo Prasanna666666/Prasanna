@@ -77,7 +77,14 @@ from .gate import ModelUnavailable, plan_for_names, task_mode
 from .goals import GoalBook
 from .health import status_payload
 from .health_calc import HEALTH_DOMAIN
-from .health_entry import import_owner_health_csv, import_owner_health_export, owner_medication_log, owner_wellness_plan, save_owner_health_reading
+from .health_entry import (
+    import_owner_health_csv,
+    import_owner_health_export,
+    owner_health_goals,
+    owner_medication_log,
+    owner_wellness_plan,
+    save_owner_health_reading,
+)
 from .health_export import health_original as open_health_original
 from .heating_schedule import HeatingSchedule
 from .household import Household, owner_goals, owner_preferences
@@ -1274,6 +1281,15 @@ class Core:
 
             return permitted() and self.designation.commit_if_current(HEALTH_DOMAIN, grant, active_commit)
 
+        if "goals" in body:
+            return owner_health_goals(
+                configured[0],
+                body["goals"],
+                today=config.clock().astimezone(UTC).date(),
+                permitted=permitted,
+                commit_if_permitted=commit_if_permitted,
+                suggest=lambda facts: self.service.goal_suggestions(facts, self.model_choice.get()),
+            )
         if "wellness_plan" in body:
             return owner_wellness_plan(configured[0], body["wellness_plan"], permitted=permitted, commit_if_permitted=commit_if_permitted)
         if "medication_log" in body:

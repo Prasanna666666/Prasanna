@@ -7,6 +7,7 @@ import hashlib
 import io
 import json
 import re
+import secrets
 from collections.abc import Callable
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -16,6 +17,7 @@ from .contracts import validate
 from .errors import CoreError
 from .health_calc import HEALTH_DOMAIN
 from .health_export import load_export
+from .health_history import MAX_GOALS, can_total, goal_status, goal_target
 from .records import Record
 from .recordstore import StoredRecords, StoreError
 
@@ -25,6 +27,7 @@ DECIMAL = re.compile(r"-?[0-9]{1,9}(?:\.[0-9]{1,6})?\Z")
 CSV_FIELDS = ("observed_at", "measure", "unit", "value", "basis")
 MAX_IMPORT_ROWS = 250
 MAX_IMPORT_BYTES = 16_384
+_SUGGESTION = re.compile(r"[^\x00-\x1f0-9]{1,200}")  # words only: every number on the page is computed by code
 MAX_WELLNESS_FIELD_BYTES = 8_192
 
 
@@ -188,3 +191,68 @@ def owner_wellness_plan(
     if not permitted():
         raise CoreError("source_denied")
     return result
+
+
+def owner_health_goals(
+    store: StoredRecords,
+    body: dict[str, Any] | None,
+    *,
+    today: date,
+    permitted: Callable[[], bool],
+    commit_if_permitted: Callable[[Callable[[], None]], bool],
+    suggest: Callable[[list[str]], tuple[str, list[str]]],
+) -> dict[str, Any]:
+    """SCR-03: the owner's goals with progress by code. `add` and `remove` change them; `review` is the goal workflow: code measures every
+    goal, the local model words one next step for each goal not met (`suggest`), and code keeps only steps that carry no number."""
+    if not permitted():
+        raise CoreError("source_denied")
+    records = list(store.records.values())
+    revision, goals = store.health_goals()
+    action = None if body is None else body["action"]
+    if body is not None and action in ("add", "remove"):
+        if body["revision"] != revision:
+            raise CoreError("conflict")
+        if action == "add":
+            goals = [*goals, _new_goal(body, records, goals, today)]
+        else:
+            if all(goal["id"] != body["id"] for goal in goals):
+                raise CoreError("not_found")
+            goals = [goal for goal in goals if goal["id"] != body["id"]]
+        try:
+            revision = store.save_health_goals(revision, goals, commit_if_permitted)
+        except StoreError as error:
+            raise CoreError("source_denied" if error.code == "source_denied" else "conflict") from None
+    statuses = [goal_status(goal, records, today) for goal in goals]
+    result: dict[str, Any] = {"revision": revision, "goals": statuses}
+    if action == "review":
+        result["review"] = _review(statuses, suggest)
+    if not permitted():
+        raise CoreError("source_denied")
+    return result
+
+
+def _new_goal(body: dict[str, Any], records: list[Record], goals: list[dict[str, str]], today: date) -> dict[str, str]:
+    measure, unit = body["measure"], body["unit"]
+    target = goal_target(body["target"])
+    known = any(record.fields["measure"] == measure and record.fields["unit"] == unit for record in records)
+    if target is None or not known or (body["kind"] == "daily" and not can_total(measure, unit)):
+        raise CoreError("invalid_request")
+    if len(goals) >= MAX_GOALS:
+        raise CoreError("conflict")
+    kept = {"measure": measure, "unit": unit, "kind": body["kind"], "direction": body["direction"]}
+    return {"id": secrets.token_hex(8), **kept, "target": format(target, "f"), "set_on": today.isoformat()}
+
+
+def _review(statuses: list[dict[str, Any]], suggest: Callable[[list[str]], tuple[str, list[str]]]) -> dict[str, Any]:
+    open_goals = [status for status in statuses if status["finding"] != "met"]
+    if not open_goals:
+        return {"state": "nothing_to_suggest", "suggestions": []}
+    facts = []
+    for status in open_goals:
+        goal = status["goal"]
+        words = "latest reading" if goal["kind"] == "latest" else "each day's total"
+        finding = "no recent readings" if status["finding"] == "no_recent_readings" else "not met yet"
+        facts.append(f"{goal['measure']} ({goal['unit']}): {words} {goal['direction'].replace('_', ' ')} the target; {finding}")
+    state, texts = suggest(facts)
+    steps = [{"id": status["goal"]["id"], "text": text} for status, text in zip(open_goals, texts, strict=False) if _SUGGESTION.fullmatch(text)]
+    return {"state": state if state != "suggested" or steps else "nothing_to_suggest", "suggestions": steps}

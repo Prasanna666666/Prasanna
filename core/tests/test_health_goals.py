@@ -8,7 +8,7 @@ import json
 import re
 from datetime import UTC, date, datetime, timedelta
 
-import atlas_cache_box
+import atlas_client
 import atlas_core_link
 import atlas_health_web as health_web
 import pytest
@@ -82,7 +82,6 @@ def records():
 
 @pytest.fixture
 def site(tmp_path):
-    atlas_cache_box.activate(b"g" * 32)
     store = RecordStore(tmp_path / "health.sqlite", KEY + "h", frozenset({"health"}))
     source = StoredRecords(store, "health")
     readings = records()
@@ -98,57 +97,75 @@ def site(tmp_path):
         web.close()
         world.close()
         store.close()
-        atlas_cache_box.deactivate()
 
 
 def add(web, measure="Body weight", unit="kg", kind="latest", direction="at_most", target="70"):
+    revision = re.search(r"name='revision' value='([0-9]+)'", web.call("GET", "/health"))
     form = {"metric": json.dumps([measure, unit]), "kind": kind, "direction": direction, "target": target}
-    return web.call("POST", health_web.GOAL_ADD, form)
+    return web.call("POST", health_web.GOAL_ADD, form | {"revision": revision.group(1) if revision else "0"})
 
 
-def test_the_owner_sets_sees_and_removes_a_goal_and_the_file_is_sealed(site):
+def test_the_owner_sets_sees_and_removes_a_goal_and_the_core_keeps_it_encrypted(site, tmp_path):
     world, core, web = site
     world.enable(core, "health")
     assert "Nutrition and fitness goals" in web.call("GET", "/health")
     page = add(web, target="70")
     assert "Goal saved." in page and "Body weight: latest reading at most 70 kg" in page
     assert f"Latest 76.0 kg on {days_ago(2)}" in page and "6.0 kg to go" in page
-    saved = (world.docs / health_web.GOALS_FILE).read_bytes()
-    assert b"Body weight" not in saved and b'"ct"' in saved
+    held = world.client().get("/v1/health/goals")
+    assert held["goals"][0]["goal"]["measure"] == "Body weight" and held["goals"][0]["finding"] == "behind"
+    assert all(b"Body weight" not in path.read_bytes() for path in tmp_path.glob("health.sqlite*"))
+    reopened = RecordStore(tmp_path / "health.sqlite", KEY + "h", frozenset({"health"}))
+    try:
+        # the goals are in the Health store file itself, which the encrypted backup copies whole (backup.DB_FILES)
+        assert StoredRecords(reopened, "health").health_goals()[1] == [held["goals"][0]["goal"]]
+    finally:
+        reopened.close()
     daily = add(web, measure="Protein", unit="g", kind="daily", direction="at_least", target="60")
     assert "1 of 1</strong> recorded days met" in daily and "no reading" in daily
     ident = re.search(r"name='id' value='([0-9a-f]{16})'", daily).group(1)
-    removed = web.call("POST", health_web.GOAL_REMOVE, {"id": ident})
+    stale = web.call("POST", health_web.GOAL_REMOVE, {"id": ident, "revision": "1"})
+    assert "Nothing was changed" in stale and "Body weight: latest reading" in stale
+    removed = web.call("POST", health_web.GOAL_REMOVE, {"id": ident, "revision": "2"})
     assert "Goal removed." in removed and "Body weight: latest reading" not in removed and "Protein: each day" in removed
 
 
 def test_refusals_save_nothing_and_a_withdrawn_grant_hides_the_goals(site):
     world, core, web = site
     assert "Nutrition and fitness goals" not in web.call("GET", "/health")
-    assert "Nothing was saved" not in add(web) and not (world.docs / health_web.GOALS_FILE).exists()
+    assert "Nothing was saved" not in add(web)
+    with pytest.raises(atlas_client.ClientError):
+        world.client().get("/v1/health/goals")
     world.enable(core, "health")
     assert "cannot be added up over a day" in add(web, kind="daily")
     assert "positive target number" in add(web, measure="Height", unit="cm")
     assert "positive target number" in add(web, target="-4")
-    assert not (world.docs / health_web.GOALS_FILE).exists()
+    goal = {"action": "add", "revision": 0, "measure": "Height", "unit": "cm", "kind": "latest", "direction": "at_most", "target": "70"}
+    with pytest.raises(atlas_client.ClientError):
+        world.client().post_json("/v1/health/goals", goal)  # the Core refuses a measure it holds no reading of
+    with pytest.raises(atlas_client.ClientError):
+        world.device().get("/v1/health/goals")  # a paired device may not read the owner's goals
+    assert world.client().get("/v1/health/goals") == {"revision": 0, "goals": []}
     add(web)
     core.designation.withdraw("health", "withdraw-goals")
     hidden = web.call("GET", "/health")
     assert "Nutrition and fitness goals" not in hidden and "76.0" not in hidden
 
 
-def test_without_the_keychain_key_nothing_is_written_and_a_file_of_another_key_is_not_overwritten(tmp_path):
-    summary = {"state": "ready", "measures": [{"measure": "Body weight", "unit": "kg"}]}
-    form = {"metric": json.dumps(["Body weight", "kg"]), "kind": "latest", "direction": "at_most", "target": "70"}
-    atlas_cache_box.deactivate()
-    assert health_web.change_goal(health_web.GOAL_ADD, form, tmp_path, summary, TODAY) == "locked"
-    assert not (tmp_path / health_web.GOALS_FILE).exists()
-    try:
-        atlas_cache_box.activate(b"a" * 32)
-        assert health_web.change_goal(health_web.GOAL_ADD, form, tmp_path, summary, TODAY) == "saved"
-        before = (tmp_path / health_web.GOALS_FILE).read_bytes()
-        atlas_cache_box.activate(b"b" * 32)
-        assert health_web.change_goal(health_web.GOAL_ADD, form, tmp_path, summary, TODAY) == "unreadable"
-        assert (tmp_path / health_web.GOALS_FILE).read_bytes() == before
-    finally:
-        atlas_cache_box.deactivate()
+def test_the_goal_review_measures_by_code_asks_the_local_model_and_keeps_only_words(site):
+    world, core, web = site
+    world.enable(core, "health")
+    add(web)
+    add(web, measure="Protein", unit="g", kind="daily", direction="at_least", target="60")  # met
+    world.runtime.fail = True  # the local model cannot run: progress is still served
+    reply = world.client().post_json("/v1/health/goals", {"action": "review"})
+    assert reply["review"] == {"state": "model_unavailable", "suggestions": []} and reply["goals"][0]["finding"] == "behind"
+    world.runtime.fail, world.runtime.current = False, "synthetic-goals"
+    script = {"mode": "honest_all", "lang": "en", "quote": ""}
+    world.runtime.scripts["synthetic-goals"] = script | {"answer": json.dumps({"suggestions": [{"goal": 1, "text": "Take a short walk after dinner."}]})}
+    page = web.call("POST", health_web.GOAL_REVIEW, {"revision": "2"})
+    assert "Suggested next step (local model, not medical advice): Take a short walk after dinner." in page
+    assert page.count("Suggested next step") == 1  # only the goal that is not met
+    world.runtime.scripts["synthetic-goals"] = script | {"answer": json.dumps({"suggestions": [{"goal": 1, "text": "Lose 6 kg this week."}]})}
+    reply = world.client().post_json("/v1/health/goals", {"action": "review"})
+    assert reply["review"] == {"state": "nothing_to_suggest", "suggestions": []} and reply["revision"] == 2  # a figure is refused; nothing changed

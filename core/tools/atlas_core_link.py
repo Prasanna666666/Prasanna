@@ -52,6 +52,7 @@ FETCH_PATHS = frozenset(
         "/v1/index/status",  # UC-039 / UC-L04: index progress for the Home page
         "/v1/index/unreadable",  # UC-039 / UC-L04: each unreadable file and its reason code
         "/v1/health/medication-log",  # UC-018: the owner's own medication entries (owner grant applies in the Core)
+        "/v1/health/goals",  # SCR-03: the owner's goals with progress computed by the Core
         "/v1/records/calendar",  # CAL-01: the owner's calendar records, first page
         "/v1/records/travel",  # Today: the owner's own trips, projects and commitments, first page (the owner's grants apply)
         "/v1/records/projects",
@@ -153,6 +154,7 @@ POST_PATHS = frozenset(
         "/v1/actions/decisions",  # PRD-4-01: the searchable approval decision history
         "/v1/actions/approve",  # UC-024: owner grants the approval a one-off close asked for, then the close is retried
         "/v1/occasions/draft/edit",
+        "/v1/health/goals",  # SCR-03: set, remove or review the owner's goals
         "/v1/health/history",  # UC-018 / SCR-03: one measure's dated readings, read only
         "/v1/health/original",  # UC-018 / SCR-03: one imported reading's original, read only while its source still matches
         "/v1/health/import-csv",  # HLT-02: owner CSV import

@@ -10910,6 +10910,22 @@
               "type": "integer",
               "minimum": 0,
               "description": "How many other rows of the same export carry this same reading; the row shown is the first of them. Absent for a locator kept before repeats were counted: the number is then unknown."
+            },
+            "file_sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$",
+              "description": "The digest of the whole file as imported and as read now."
+            },
+            "row_sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$",
+              "description": "The digest of the Record element's attributes."
+            },
+            "other_files": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20,
+              "description": "How many other imported files (by content) carried this same reading."
             }
           },
           "description": "The owner's own file still matches what was imported: this is the Record element it came from, as its own attributes."
@@ -25833,6 +25849,330 @@
             "version_sha256": {
               "type": "string",
               "pattern": "^[0-9a-f]{64}$"
+            }
+          }
+        }
+      ]
+    },
+    "HealthGoal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "measure",
+        "unit",
+        "kind",
+        "direction",
+        "target",
+        "set_on"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{16}$"
+        },
+        "measure": {
+          "type": "string",
+          "pattern": "^[^\\u0000-\\u001f]{1,80}$"
+        },
+        "unit": {
+          "type": "string",
+          "pattern": "^[^\\u0000-\\u001f]{1,20}$"
+        },
+        "kind": {
+          "enum": [
+            "latest",
+            "daily"
+          ]
+        },
+        "direction": {
+          "enum": [
+            "at_least",
+            "at_most"
+          ]
+        },
+        "target": {
+          "type": "string",
+          "pattern": "^-?[0-9]{1,14}(?:\\.[0-9]{1,8})?$"
+        },
+        "set_on": {
+          "type": "string",
+          "format": "date"
+        }
+      },
+      "description": "SCR-03: one nutrition or fitness target the owner set on a stored measure. Restricted Health data."
+    },
+    "HealthGoalProgress": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "left_out",
+        "computed_by_code"
+      ],
+      "properties": {
+        "state": {
+          "enum": [
+            "no_readings",
+            "measured",
+            "daily"
+          ]
+        },
+        "left_out": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "computed_by_code": {
+          "const": true
+        },
+        "latest": {
+          "type": "string",
+          "pattern": "^-?[0-9]{1,14}(?:\\.[0-9]{1,8})?$"
+        },
+        "latest_date": {
+          "type": "string",
+          "format": "date"
+        },
+        "met": {
+          "type": "boolean"
+        },
+        "remaining": {
+          "type": "string",
+          "pattern": "^-?[0-9]{1,14}(?:\\.[0-9]{1,8})?$"
+        },
+        "start": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "pattern": "^-?[0-9]{1,14}(?:\\.[0-9]{1,8})?$"
+            }
+          ]
+        },
+        "start_date": {
+          "type": "string",
+          "format": "date"
+        },
+        "change": {
+          "type": "string",
+          "pattern": "^-?[0-9]{1,14}(?:\\.[0-9]{1,8})?$"
+        },
+        "percent": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "days": {
+          "type": "array",
+          "maxItems": 7,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "date",
+              "total"
+            ],
+            "properties": {
+              "date": {
+                "type": "string",
+                "format": "date"
+              },
+              "total": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^-?[0-9]{1,14}(?:\\.[0-9]{1,8})?$"
+                  }
+                ]
+              },
+              "met": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "recorded": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "met_days": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        }
+      }
+    },
+    "HealthGoals": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "revision",
+        "goals"
+      ],
+      "properties": {
+        "revision": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000000
+        },
+        "goals": {
+          "type": "array",
+          "maxItems": 12,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "goal",
+              "progress",
+              "finding"
+            ],
+            "properties": {
+              "goal": {
+                "$ref": "#/$defs/HealthGoal"
+              },
+              "progress": {
+                "$ref": "#/$defs/HealthGoalProgress"
+              },
+              "finding": {
+                "enum": [
+                  "met",
+                  "behind",
+                  "no_recent_readings"
+                ]
+              }
+            }
+          }
+        },
+        "review": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "state",
+            "suggestions"
+          ],
+          "properties": {
+            "state": {
+              "enum": [
+                "suggested",
+                "model_unavailable",
+                "nothing_to_suggest"
+              ]
+            },
+            "suggestions": {
+              "type": "array",
+              "maxItems": 12,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "id",
+                  "text"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{16}$"
+                  },
+                  "text": {
+                    "type": "string",
+                    "pattern": "^[^\\u0000-\\u001f0-9]{1,200}$"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "description": "The owner's goals with progress computed by code. review is present after a review: the local model words one next step for each goal not met; nothing is changed."
+    },
+    "HealthGoalsRequest": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "action",
+            "revision",
+            "measure",
+            "unit",
+            "kind",
+            "direction",
+            "target"
+          ],
+          "properties": {
+            "action": {
+              "const": "add"
+            },
+            "revision": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000000
+            },
+            "measure": {
+              "type": "string",
+              "pattern": "^[^\\u0000-\\u001f]{1,80}$"
+            },
+            "unit": {
+              "type": "string",
+              "pattern": "^[^\\u0000-\\u001f]{1,20}$"
+            },
+            "kind": {
+              "enum": [
+                "latest",
+                "daily"
+              ]
+            },
+            "direction": {
+              "enum": [
+                "at_least",
+                "at_most"
+              ]
+            },
+            "target": {
+              "type": "string",
+              "pattern": "^-?[0-9]{1,14}(?:\\.[0-9]{1,8})?$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "action",
+            "revision",
+            "id"
+          ],
+          "properties": {
+            "action": {
+              "const": "remove"
+            },
+            "revision": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000000
+            },
+            "id": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{16}$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "action"
+          ],
+          "properties": {
+            "action": {
+              "const": "review"
             }
           }
         }

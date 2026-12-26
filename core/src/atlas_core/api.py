@@ -152,6 +152,7 @@ CONVERSATIONS_SEARCH = "/v1/conversations/search"  # API 1.1 only, an enrolled O
 CONVERSATIONS_CHANGE = "/v1/conversations/change"  # API 1.1 only, an enrolled OWNER client only: pin, unpin, archive, unarchive or delete one
 INGREDIENT_CHECK = "/v1/health/ingredient-check"  # API 1.1, owner-input-only, no persistence
 HEALTH_SUMMARY = "/v1/health/summary"  # API 1.1 only, an enrolled OWNER client, and only when the Core has a Health source
+HEALTH_GOALS = "/v1/health/goals"  # API 1.1, owner only: nutrition and fitness goals with progress (SCR-03)
 HEALTH_HISTORY = "/v1/health/history"  # API 1.1, owner only: one measure\'s dated readings, page by page (UC-018)
 HEALTH_ORIGINAL = "/v1/health/original"  # API 1.1, owner only: one imported reading's original, only while its source still matches (UC-018)
 PORTFOLIO_SAVED = "/v1/finance/portfolio/saved"
@@ -579,6 +580,7 @@ class CoreApi:
             HEALTH_EXPORT: lambda: self._owner_health_export(request, client),
             HEALTH_IMPORT: lambda: self._owner_health_entry(request, client, csv_import=True),
             WELLNESS_PLAN: lambda: self._wellness_plan(request, client),
+            HEALTH_GOALS: lambda: self._health_goals(request, client),
             MEDICATION_LOG: lambda: self._medication_log(request, client, remove=False),
             MEDICATION_REMOVE: lambda: self._medication_log(request, client, remove=True),
             MEMORY_PRIVACY: lambda: self._memory_privacy_preview(request, client),
@@ -1397,6 +1399,17 @@ class CoreApi:
             draft = self._json_body(request)
             validate("OwnerWellnessPlan", draft, "1.1")
         return self._health_entry_reply(client, {"wellness_plan": draft}, "OwnerWellnessPlan")
+
+    def _health_goals(self, request: Request, client: str) -> Response:
+        if not self._registry.is_owner(client):
+            raise CoreError("forbidden")
+        if request.method not in {"GET", "POST"} or urlsplit(request.target).query:
+            raise CoreError("invalid_request")
+        body = None
+        if request.method == "POST":
+            body = self._json_body(request)
+            validate("HealthGoalsRequest", body, "1.1")
+        return self._health_entry_reply(client, {"goals": body}, "HealthGoals")
 
     def _medication_log(self, request: Request, client: str, *, remove: bool) -> Response:
         if not self._registry.is_owner(client):

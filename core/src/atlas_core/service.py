@@ -74,6 +74,7 @@ from .gate import (
     Retrieved,
     Retriever,
     SourceLabels,
+    goal_step_texts,
     task_mode,
     usage_numbers,
 )
@@ -2472,6 +2473,23 @@ class TaskService:
         if len(grouped) > limit:
             result["omitted_groups"] = len(grouped) - limit
         return result
+
+    def goal_suggestions(self, facts: list[str], choice: str | None = None) -> tuple[str, list[str]]:
+        """SCR-03: one call to the local model over the code-written goal lines, under a current grant for exactly the Health domain (G-021),
+        checked before the call and again before the words are used. No passage is read and nothing is stored."""
+        d = self._d
+        token = self._summary_permit(HEALTH_DOMAIN, None)
+        if token is None:
+            raise CoreError("source_denied")
+        context = self._builder.build(token, "Suggest one next step for each goal.", [], d.clock(), purpose="goal_step", facts=tuple(facts))
+        try:
+            with task_mode(None, choice=choice):
+                reply = self._model.plan(token, context, d.clock()).text
+        except (ModelUnavailable, RuntimeFailure):
+            return "model_unavailable", []
+        if HEALTH_DOMAIN not in d.policy.revalidate(token, d.clock())[0]:
+            raise CoreError("source_denied")
+        return "suggested", goal_step_texts(reply, len(facts))
 
     def health_history(self, request: dict[str, Any]) -> dict[str, Any]:
         """UC-018 / SCR-03: one page of one measure's readings, under a current grant for exactly the Health domain. The grant is checked before the read and again immediately before delivery."""

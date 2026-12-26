@@ -6,11 +6,15 @@ explicit state, and nothing from the file is shown in those cases. Re-importing 
 
 from __future__ import annotations
 
+import hashlib
+import io
 import json
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime
 from zipfile import ZipFile
 
 import pytest
+from defusedxml import ElementTree
 from test_health_csv import CLIENT, health, medication, send  # noqa: F401
 
 from atlas_core.health_export import _row_digest
@@ -46,6 +50,14 @@ def _original(world, core, record_id, client=CLIENT):
     return medication(world, core, ORIGINAL, {"record_id": record_id}, client=client)
 
 
+def _identity_of(path):
+    """The content identity of the glucose row in a file that was imported once."""
+    row = {**SHOWN, "type": "HKQuantityTypeIdentifierBloodGlucose"}
+    element = next(found for found in ElementTree.parse(io.StringIO(XML)).getroot() if found.get("type") == row["type"])
+    digest = hashlib.sha256(json.dumps(sorted(element.attrib.items()), ensure_ascii=False).encode()).hexdigest()
+    return {"file_sha256": hashlib.sha256(path.read_bytes()).hexdigest(), "row_sha256": digest, "other_files": 0}
+
+
 @pytest.fixture
 def imported(health, tmp_path):  # noqa: F811
     world, core, source, _store_path, _store_key = health
@@ -60,7 +72,10 @@ def imported(health, tmp_path):  # noqa: F811
 def test_an_imported_reading_opens_its_own_row_of_the_unchanged_file_end_to_end(imported):
     world, core, source, target = imported
     record_id = _reading_id(source, "Blood glucose")
-    assert _original(world, core, record_id) == (200, {"state": "ready", "file": "export.xml", "row": 2, "attributes": SHOWN, "duplicates": 0})
+    assert _original(world, core, record_id) == (
+        200,
+        {"state": "ready", "file": "export.xml", "row": 2, "attributes": SHOWN, "duplicates": 0, **_identity_of(target)},
+    )
     status, result = _original(world, core, record_id)
     assert status == 200 and "startDate" in result["attributes"] and "sourceName" not in result["attributes"]
     assert str(target) not in json.dumps(result)  # the stored path is never shown
@@ -157,7 +172,10 @@ def test_a_zip_export_opens_the_member_it_came_from(health, tmp_path):  # noqa: 
     world.enable(core, "health")
     assert _import(world, core, target)[1]["imported"] == 2
     record_id = _reading_id(source, "Blood glucose")
-    assert _original(world, core, record_id) == (200, {"state": "ready", "file": "selected.zip", "row": 2, "attributes": SHOWN, "duplicates": 0})
+    assert _original(world, core, record_id) == (
+        200,
+        {"state": "ready", "file": "selected.zip", "row": 2, "attributes": SHOWN, "duplicates": 0, **_identity_of(target)},
+    )
     target.write_bytes(target.read_bytes()[:-1] + b"x")
     assert _original(world, core, record_id) == (200, {"state": "changed"})
 
@@ -274,6 +292,8 @@ def test_a_file_replaced_by_rename_after_it_was_checked_still_shows_only_the_che
     monkeypatch.setattr(health_export, "_row_at", read_after_rename)
     status, result = _original(world, core, record_id)
     assert status == 200
+    identity = {key: result.pop(key) for key in ("file_sha256", "row_sha256", "other_files")}
+    assert identity["file_sha256"] == hashlib.sha256(XML.encode()).hexdigest() and identity["other_files"] == 0
     assert result == {"state": "ready", "file": "export.xml", "row": 2, "attributes": SHOWN, "duplicates": 0}
     assert "5.26" not in json.dumps(result)
 
@@ -293,3 +313,32 @@ def test_a_file_rewritten_in_place_after_it_was_checked_is_changed_and_nothing_i
     status, result = _original(world, core, record_id)
     assert (status, result) == (200, {"state": "changed"})
     assert "5.26" not in json.dumps(result) and "attributes" not in result
+
+
+def test_the_identity_names_the_file_and_row_and_counts_other_files_that_carried_the_reading(imported, tmp_path):
+    world, core, source, target = imported
+    record_id = _reading_id(source, "Blood glucose")
+    _, first = _original(world, core, record_id)
+    assert first["file_sha256"] == hashlib.sha256(target.read_bytes()).hexdigest() and len(first["row_sha256"]) == 64 and first["other_files"] == 0
+    second = tmp_path / "later-export.xml"
+    second.write_text(XML.replace("12:30:00", "13:30:00"), encoding="utf-8")  # another export that carries the same readings
+    for _ in range(2):  # importing the same other file again is not another source
+        assert _import(world, core, second)[1]["imported"] == 0
+    _, later = _original(world, core, record_id)
+    assert later == {**first, "other_files": 1}
+
+
+def test_concurrent_reads_of_one_original_each_see_the_checked_file_or_say_it_changed(imported):
+    _world, core, source, target = imported
+    record_id = _reading_id(source, "Blood glucose")
+    expected = core.service.health_original(record_id)
+    with ThreadPoolExecutor(8) as pool:
+        assert list(pool.map(lambda _n: core.service.health_original(record_id), range(32))) == [expected] * 32
+    replacement = target.with_name("replacement.xml")
+    replacement.write_text(XML.replace("5.25", "5.26"), encoding="utf-8")
+    with ThreadPoolExecutor(8) as pool:
+        replies = [pool.submit(core.service.health_original, record_id) for _ in range(16)]
+        replacement.replace(target)
+        results = [reply.result() for reply in replies]
+    assert all(result == expected or result == {"state": "changed"} for result in results)
+    assert "5.26" not in json.dumps(results)

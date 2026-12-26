@@ -157,6 +157,30 @@ def goal_progress(goal: dict[str, str], readings: list[dict[str, Any]], today: d
     return {**out, "left_out": left_out, "computed_by_code": True}
 
 
+MAX_GOALS = 12
+
+
+def goal_readings(records: Iterable[Record], measure: str, unit: str) -> list[dict[str, Any]]:
+    """Every reading of one measure, oldest first, with the same quality mark the history page shows."""
+    every, _undated = _rows(records, measure, unit)
+    known = limits_for(measure, unit)
+    compared = known is not None and known.steady and len(every) >= MIN_COMPARED
+    middle = Decimal(median(row.value for row in every)) if compared else None
+    marked = ((row, quality_mark(known, row.value, middle)) for row in every)
+    return [{"observed_at": row.when, "value": format(row.value, "f"), **({"quality": mark} if mark else {})} for row, mark in marked]
+
+
+def goal_status(goal: dict[str, str], records: Iterable[Record], today: date) -> dict[str, Any]:
+    """One goal with its progress and what that progress amounts to, all by code."""
+    progress = goal_progress(goal, goal_readings(records, goal["measure"], goal["unit"]), today)
+    if progress["state"] == "no_readings":
+        finding = "no_recent_readings"
+    else:
+        met = progress["met_days"] == progress["recorded"] if goal["kind"] == "daily" else progress["met"]
+        finding = "met" if met else "behind"
+    return {"goal": goal, "progress": progress, "finding": finding}
+
+
 def limits_for(measure: str, unit: str) -> Limits | None:
     """The entry for a measure the owner may have qualified, such as "Weight, morning"."""
     return KNOWN.get(_plain_name(measure), {}).get(unit.strip().casefold())
