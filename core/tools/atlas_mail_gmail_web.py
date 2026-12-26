@@ -14,6 +14,7 @@ and the Core's message is used only when its original bytes are the ones the own
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import time
 from collections.abc import Callable
@@ -544,6 +545,47 @@ def question_words(question: str) -> list[str]:
     """The words of a question worth looking up: no short or filler words, each once, at most MAX_QUESTION_WORDS."""
     found = [w for w in re.findall(r"[^\W_]+", question.casefold()) if len(w) >= 3 and w not in _QUESTION_WORDS]  # noqa: PLR2004
     return _fitting(list(dict.fromkeys(found))[:MAX_QUESTION_WORDS], " OR ")[1]
+
+
+MODEL_CHOICE = "/v1/model-choice"
+_ALLOWED_LINE = re.compile(r"^Sources the owner allows: (.+)$", re.MULTILINE)
+
+
+def local_tool_model(link: Any) -> Callable[[str, str], str] | None:
+    """CHAT-01 / MAIL-09: the installed local model as the chat's lookup chooser, or None when the Core lists no eligible model.
+
+    The model is the Core's own, reached by its picked-text route, which returns only exact quotes. Code writes the candidate lookups from the
+    question's words; the model quotes the ones needed; the reply is the plan shape that chat_plan.validate checks before anything is read."""
+    state = None if link is None else link.fetch(MODEL_CHOICE)
+    if not isinstance(state, dict) or not state.get("eligible"):
+        return None
+
+    def choose(question: str, prompt: str) -> str:
+        named = _ALLOWED_LINE.search(prompt)
+        words = question_words(question)
+        if named is None or not words:
+            return ""
+        lines = {}
+        for source in named.group(1).split(", "):
+            for query in dict.fromkeys([" ".join(words), *words]):
+                lines[f"lookup in {source}: {query}"] = (source, query)
+        text = "\n".join(lines)
+        asked = f"Which of these lines are the lookups needed to answer: {' '.join(question.split())}"[: chat_web.COMPARE_QUESTION]
+        if len(text.encode("utf-8")) > chat_web.COMPARE_BYTES or not asked.isprintable():
+            return ""
+        digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+        reply = link.post(chat_web.FILE_ASK, {"text": text, "original_sha256": digest, "question": asked})
+        if not isinstance(reply, dict) or reply.get("status") != "verified_quotes" or reply.get("original_sha256") != digest:
+            return ""
+        chosen: dict[str, str] = {}
+        for quoted in reply.get("quotes") or []:
+            for line in str(quoted).split("\n"):
+                if line.strip() in lines:
+                    source, query = lines[line.strip()]
+                    chosen.setdefault(source, query)
+        return json.dumps({"lookups": [{"source": source, "query": query} for source, query in chosen.items()]}) if chosen else ""
+
+    return choose
 
 
 def on_demand(connect: object, words: list[str]) -> str:

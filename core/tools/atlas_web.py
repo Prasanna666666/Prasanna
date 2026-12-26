@@ -180,7 +180,7 @@ class Site:
         )
         self.core_post: Callable[[str, dict], dict | None] | None = None  # the signed Core API for sending a Travel comparison; None until signed in
         self.core_link: atlas_core_link.CoreLink | None = None  # the signed link for the consent page; None until the owner signs this website in
-        # CHAT-01: (question, tool catalogue) -> the local model's reply; None (no Core route gives this yet) leaves the fixed rules
+        # CHAT-01: (question, tool catalogue) -> the local model's reply; main() sets it when the Core lists an installed model; None leaves the fixed rules
         self.tool_model: Callable[[str, str], str] | None = None
         self.host_contact = atlas_host_web.HostContact()
         self.host_plan: atlas_host_plan.HostPlan | None = None
@@ -2135,6 +2135,7 @@ def main() -> int:
             parser.error(str(error))
         site.core_fetch, site.core_post, site.core_link = link.fetch, link.post, link
         site.host_plan = _existing_host_plan(options, docs, photos)
+        site.tool_model = mail_gmail_web.local_tool_model(link)  # CHAT-01 / MAIL-09: the installed local model, when the Core lists one
     Handler.site = site
     server = ThreadingHTTPServer((HOST, PORT), Handler)
     link = f"http://{HOST}:{PORT}/?token={site.token}"
