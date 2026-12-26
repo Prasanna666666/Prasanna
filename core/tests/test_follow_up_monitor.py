@@ -12,7 +12,7 @@ import test_domains
 from atlas_client import ClientError
 from atlas_invoice_monitor_web import change, settings
 from conftest import KEY
-from test_domains import DomainWorld
+from test_domains import DomainWorld, fin
 from test_web_invoice_monitor import SignedClient, poll
 
 from atlas_core import app as core_app
@@ -255,3 +255,17 @@ def test_the_website_forms_drive_the_same_plan(w):
     assert change(link, {"enabled": "change", "op": "dismiss", "item": item}) == "Saved."
     assert "Show this again" in settings(w.view())
     assert change(link, {"enabled": "change", "op": "preferences", "interests": "x", "budget": "1.234"}) == "Not saved: check the numbers."
+
+
+def test_a_recorded_payment_settles_an_invoice_only_under_the_finance_grant_and_the_reviewed_choice(w):
+    w.invoice("paid.txt", "0.30", payee="Synthetic Grocer", due=1)
+    poll(w.world, w.core)
+    w.world.sources["finance"].put(fin("paid-1", w.day(), "0.30", "food", merchant="Synthetic Grocer"))
+    w.approve(review={"payments": True})
+    titles = lambda: [r["title"] for r in w.wake()["receipts"]]  # noqa: E731 - one short local reading
+    assert len(titles()) == 1  # Finance is not allowed: nothing is read and no payment is claimed
+    w.world.enable(w.core, "finance")
+    w.later(hours=2)
+    w.wake()
+    row = next(iter(w.rows().values()))
+    assert row["status"] == "resolved" and "recorded payment" in row["reason"] and w.view()["receipts"] == []

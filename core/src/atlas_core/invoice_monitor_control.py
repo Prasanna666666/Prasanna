@@ -16,6 +16,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .errors import CoreError
 from .evidence import StoredSource
+from .finance_calc import Tx
 from .follow_up import DEFAULT_PRIORITY, FollowUpMonitor, GoalStep, Preferences
 from .invoice_monitor import SOURCE, TOPIC, InvoiceMonitor
 from .material_monitor import MonitorError, Plan, Rule, Scope
@@ -36,8 +37,9 @@ class InvoiceMonitorControl:
         clock: Callable[[], datetime],
         goals: Callable[[], tuple[GoalStep, ...]] = tuple,
         ask_model: Callable[[str, str, str, Callable[[], bool]], Mapping[str, Any]] | None = None,
+        payments: Callable[[], list[Tx] | None] = lambda: None,
     ) -> None:
-        self._goals, self._ask_model = goals, ask_model
+        self._goals, self._ask_model, self._payments = goals, ask_model, payments
         self._file, self._statefile = folder / "invoice-monitor-plan.json", folder / "invoice-monitor-state.json"
         self._binding, self._watch_current, self._owner_current = binding, watch_current, owner_current
         self._fingerprints, self._read, self._clock = fingerprints, read, clock
@@ -111,6 +113,7 @@ class InvoiceMonitorControl:
             self._clock,
             self._goals,
             self._ask_model,
+            self._payments,
         )
 
     def _restore(self) -> None:

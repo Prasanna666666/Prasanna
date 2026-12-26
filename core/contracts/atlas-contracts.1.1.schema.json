@@ -9345,6 +9345,9 @@
         },
         "goals": {
           "type": "boolean"
+        },
+        "payments": {
+          "type": "boolean"
         }
       }
     },

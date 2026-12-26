@@ -477,6 +477,7 @@ class Core:
                 self._goal_steps,  # UC-058: the owner's own dated goal steps, when the reviewed plan includes them
                 # UC-058: the follow-up plan is the local model's choice from a closed list; a waiting owner request always goes first
                 lambda text, digest, question, current: answer_picked_text(text, digest, question, current, self.gateway, self.clock),
+                self._recorded_payments,  # read only under the current Finance grant, and only when the reviewed plan asks for it
             )
         )
         self.gateway = Gateway(

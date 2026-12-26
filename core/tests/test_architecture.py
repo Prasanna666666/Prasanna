@@ -104,6 +104,7 @@ LAYER = {
     "material_monitor": 1,  # pure reviewed material criteria and bounded cadence, no retrieval or action
     "invoice_monitor": 5,  # existing invoice extraction plus current watched snapshot and content-free ledger
     "invoice_monitor_control": 5,  # owner plan lifecycle over the same read-only watcher and metadata state
+    "follow_up": 5,  # UC-058 reviewed follow-up plan over watched documents and goal steps; no action port
     "memory": 1,
     "goals": 2,  # UC-051: goals and milestones over the memory store; its reads of citations and grants are passed in
     "fact_proposals": 2,  # PRD-P05: a fact proposed from feedback, held in memory until the owner accepts it

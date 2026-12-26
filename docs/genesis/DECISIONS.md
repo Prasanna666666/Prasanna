@@ -1497,3 +1497,7 @@ Recommended options taken.
 - **Stored state** holds ids, hashes, markers and times only; titles and amounts are read again from the current source on every view.
 - **Dated evidence, no deal claim.** An earlier reported price is shown with its date; no saving is claimed.
 Tests: `core/tests/test_follow_up_monitor.py` (8), with `test_material_monitor.py`, `test_invoice_monitor.py`, `test_web_invoice_monitor.py`. Scripted model only. Sports statistics stay dropped (earlier decision). Not claimed: the installed model's choices, load on the target machine, live price, job or event sources.
+
+## 26 Dec 2026 - UC-058: a recorded payment settles a due invoice
+
+Recommended option taken (`ACCEPTANCE_TEST_MATRIX.md`, automatic proactive work: "matches paid record"). The follow-up review gains `payments`: with it, and only while Finance is allowed, a due invoice settled by a recorded payment of the same payee, amount and currency is closed (the UC-038 rule). Without the grant or the choice nothing is read and no payment status is claimed. Mail and calendar are not sources of this plan: the row asks for explicitly granted sources within the agreed scope and names neither. Tests: `core/tests/test_follow_up_monitor.py` (9).

@@ -46,6 +46,8 @@ def _preference_fields(saved: dict) -> str:
         f"<label>Offer budget (optional) <input name='budget' inputmode='decimal' value='{money}'></label>"
         f"<label>Smallest bill change to show <input name='bill_change' inputmode='decimal' value='{saved.get('bill_change_minor', 1) / 100:.2f}'></label>"
         f"<label><input type='checkbox' name='goals' value='yes'{' checked' if saved.get('goals', True) else ''}> Include my dated goal steps</label>"
+        f"<label><input type='checkbox' name='payments' value='yes'{' checked' if saved.get('payments', True) else ''}> "
+        "Stop an invoice that my recorded payments already settle (only while Finance is allowed)</label>"
     )
 
 
@@ -95,7 +97,7 @@ def settings(reply: dict | None, notice: str = "") -> str:
         "<p>Use only changed documents from your existing approved document review watcher. "
         "Check once per hour when the host is free, at most eight checks and five material receipts per day, "
         "quiet hours 22:00–07:00 in the reviewed time zone. "
-        "No Finance, unpaid/payment inference, background scans, external actions or model claims.</p>"
+        "No background scans or external actions. The invoice monitor alone reads no Finance and infers no payment.</p>"
     )
     if reply.get("enabled"):
         plan = reply.get("plan") or {}
@@ -144,6 +146,7 @@ def _review(form: dict[str, str]) -> dict[str, object]:
         "interests": list(dict.fromkeys(word.strip() for word in form.get("interests", "").split(",") if word.strip())),
         "currency": (form.get("currency") or "EUR").strip().upper(),
         "goals": form.get("goals") == "yes",
+        "payments": form.get("payments") == "yes",
         "bill_change_minor": _minor(form.get("bill_change") or "0.01"),
     }
     return out | ({"budget_minor": _minor(form["budget"])} if form.get("budget", "").strip() else {})

@@ -21,11 +21,11 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from .briefing_inputs import MAX_SCANNED, extract
+from .briefing_inputs import MAX_SCANNED, Obligation, extract, unpaid
 from .errors import CoreError
 from .evidence import StoredSource
 from .exact import ExactError, parse_date
-from .finance_calc import CalcError, recorded_money
+from .finance_calc import CalcError, Tx, recorded_money
 from .material_monitor import Candidate, Evidence, MonitorError, Outcome, Plan, Rule, Scope, Signal, Snapshot, State, eligible, evaluate
 from .rules import load_rules
 from .state_file import save_json_state
@@ -71,6 +71,7 @@ class Preferences:
     budget_minor: int | None = None
     bill_change_minor: int = 1
     goals: bool = True
+    payments: bool = False  # match due invoices against the owner's recorded payments, only while Finance is allowed
 
     def serialise(self) -> dict[str, Any]:
         out: dict[str, Any] = {
@@ -78,22 +79,28 @@ class Preferences:
             "currency": self.currency,
             "bill_change_minor": self.bill_change_minor,
             "goals": self.goals,
+            "payments": self.payments,
         }
         return out if self.budget_minor is None else out | {"budget_minor": self.budget_minor}
 
     @classmethod
     def restore(cls, raw: Any) -> Preferences:
-        if not isinstance(raw, dict) or not set(raw) <= {"interests", "currency", "budget_minor", "bill_change_minor", "goals"}:
+        if not isinstance(raw, dict) or not set(raw) <= {"interests", "currency", "budget_minor", "bill_change_minor", "goals", "payments"}:
             raise MonitorError("invalid_preferences")
         interests = raw.get("interests", [])
         currency, budget, change = raw.get("currency", "EUR"), raw.get("budget_minor"), raw.get("bill_change_minor", 1)
         if not isinstance(interests, list) or len(interests) > 8 or not all(isinstance(w, str) and 0 < len(w.strip()) <= 40 for w in interests):  # noqa: PLR2004
             raise MonitorError("invalid_preferences")
-        if not isinstance(currency, str) or not re.fullmatch(r"[A-Z]{3}", currency) or type(raw.get("goals", True)) is not bool:
+        if (
+            not isinstance(currency, str)
+            or not re.fullmatch(r"[A-Z]{3}", currency)
+            or type(raw.get("goals", True)) is not bool
+            or type(raw.get("payments", False)) is not bool
+        ):
             raise MonitorError("invalid_preferences")
         if (budget is not None and (type(budget) is not int or not 0 <= budget <= 10**12)) or type(change) is not int or not 1 <= change <= 10**12:
             raise MonitorError("invalid_preferences")
-        return cls(tuple(w.strip() for w in interests), currency, budget, change, raw.get("goals", True))
+        return cls(tuple(w.strip() for w in interests), currency, budget, change, raw.get("goals", True), raw.get("payments", False))
 
 
 def _words(text: str) -> set[str]:
@@ -162,11 +169,12 @@ class FollowUpMonitor:
         clock: Callable[[], datetime],
         goals: Callable[[], tuple[GoalStep, ...]],
         ask_model: Callable[[str, str, str, Callable[[], bool]], Mapping[str, Any]] | None,
+        payments: Callable[[], list[Tx] | None] = lambda: None,
     ) -> None:
         self.path, self.plan, self.rule, self.preferences = path, plan, watch_rule, preferences
         self.current, self.owner_active = current, owner_active
         self.fingerprints, self.read, self.clock = fingerprints, read, clock
-        self.goals, self.ask_model = goals, ask_model
+        self.goals, self.ask_model, self.payments = goals, ask_model, payments
         self._lock = threading.RLock()
         self._grant = next(scope.binding for scope in plan.scopes if scope.source == DOCUMENTS)
         self._binding = hashlib.sha256(f"{plan.identity}:{self._grant}:{watch_rule}".encode()).hexdigest()
@@ -278,6 +286,7 @@ class FollowUpMonitor:
         out: dict[str, tuple[Candidate, str]] = {}
         invoices: dict[tuple[str, str], list[tuple[date, str, int, Evidence, bool]]] = {}
         offers: dict[str, list[_Offer]] = {}
+        obligations: list[tuple[str, Obligation]] = []
         for ident, source, day in documents:
             item = extract(source.text)
             if item is not None:
@@ -286,11 +295,14 @@ class FollowUpMonitor:
                 key = _key("commitment", DOCUMENTS, ident)
                 title = f"Invoice due {item.due.isoformat()}: {item.payee[:80]}"
                 out[key] = (Candidate(key, "invoice_due", title, "commitment", evidence, not closed, deadline=item.due), "")
+                if not closed:
+                    obligations.append((ident, item))
                 invoices.setdefault((item.payee.casefold(), item.currency), []).append((day, item.payee, _minor(item.amount), evidence, closed))
                 continue
             offer = _offer(source, ident, day)
             if offer is not None:
                 offers.setdefault(offer.title.casefold(), []).append(offer)
+        self._match_payments(obligations, out)
         self._bills(invoices, out)
         self._offers(offers, set().union(*(_words(s.title) for s in steps)) if steps else set(), out)
         for step in (s for s in steps if s.due is not None):
@@ -298,6 +310,18 @@ class FollowUpMonitor:
             evidence = Evidence(GOALS, step.identity, step.version_sha256, "Your own goal step and its date", step.dated)
             out[key] = (Candidate(key, "goal_step", f"Goal step: {step.title[:140]}", "commitment", evidence, step.open, deadline=step.due), "")
         return out
+
+    def _match_payments(self, obligations: list[tuple[str, Obligation]], out: dict[str, tuple[Candidate, str]]) -> None:
+        """Close an invoice that a recorded payment of the same payee, amount and currency settles. Without a current Finance permission, or without the
+        owner's review of this, nothing is read and no payment status is claimed."""
+        recorded = self.payments() if self.preferences.payments else None
+        if recorded is None:
+            return
+        still = {ident for ident, _ in unpaid(obligations, recorded)}
+        for ident, _ in obligations:
+            if ident not in still:
+                key = _key("commitment", DOCUMENTS, ident)
+                out[key] = (replace(out[key][0], open=False), " A recorded payment of the same payee, amount and currency was found near the due date.")
 
     def _bills(self, invoices: Mapping[tuple[str, str], list[Any]], out: dict[str, tuple[Candidate, str]]) -> None:
         for (payee, currency), rows in invoices.items():
