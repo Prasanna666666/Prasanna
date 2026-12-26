@@ -262,3 +262,34 @@ def test_a_stale_care_review_is_refused_and_no_model_answer_is_shown(tmp_path):
     finally:
         web.close()
         world.close()
+
+
+def test_a_room_move_is_reviewed_and_saved_only_after_confirmation(tmp_path):
+    """UC-066 room decision: the review shows the exact move and changes nothing; only the confirmed move is saved."""
+    world = OpsWorld(tmp_path)
+    core = world.build()
+    core.start()
+    link = atlas_core_link.CoreLink(world.client())
+    web = Website(world.docs, link)
+    try:
+        page = web.call("GET", "/household")
+        web.call("POST", "/household/item", form_of(page, "/household/item") | {"title": "Synthetic kettle", "room": "Kitchen", "bought_on": "2026-01-31"})
+        page = web.call("GET", "/household")
+        [row] = link.fetch("/v1/records/inventory")["records"]
+        before = link.fetch("/v1/records/inventory")["records"]
+        review = web.call("POST", "/household/move-review", {"id": row["id"], "version": str(row["version"]), "room": "Utility room"})
+        assert "Review move" in review and "from <strong>Kitchen</strong> to <strong>Utility room</strong>" in review
+        assert "Nothing is changed until you confirm." in review
+        assert link.fetch("/v1/records/inventory")["records"] == before
+        confirm = _fields(review, "move")
+        assert confirm == {"nonce": confirm["nonce"], "id": row["id"], "version": str(row["version"]), "room": "Utility room"}
+        done = web.call("POST", "/household/move", confirm)
+        assert "Moved to Utility room." in done
+        [moved] = link.fetch("/v1/records/inventory")["records"]
+        assert moved["fields"]["location"] == "Utility room"
+        same = web.call("POST", "/household/move-review", {"id": moved["id"], "version": str(moved["version"]), "room": "Utility room"})
+        assert "already in Utility room" in same and "Nothing is changed until you confirm." not in same
+        assert web.call("POST", "/household/move-review", {"id": "../x", "version": "1", "room": "Hall"}).count("Nothing was changed. Check the form") == 1
+    finally:
+        web.close()
+        world.close()
