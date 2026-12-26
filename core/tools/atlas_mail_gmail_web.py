@@ -548,29 +548,27 @@ def question_words(question: str) -> list[str]:
 
 
 MODEL_CHOICE = "/v1/model-choice"
-CHAT_PLAN, PLAN_QUESTION = "/v1/chat/plan", 2000  # the contract's bound on a planned question
+CHAT_PLAN = "/v1/chat/plan"
 _ALLOWED_LINE = re.compile(r"^Sources the owner allows: (.+)$", re.MULTILINE)
 
 
 def local_tool_model(link: Any) -> Callable[[str, str], str] | None:
     """CHAT-01 / MAIL-09: the installed local model as the chat's lookup planner, or None when the Core lists no eligible model.
 
-    The model is the Core's own, reached by POST /v1/chat/plan: it words the lookups from the question alone, and the reply is the plan
-    shape that chat_plan.validate checks again before anything is read."""
+    The Core's planning route gives the model the question and the source names only, with the Core's planning instructions, and checks the
+    reply. The accepted lookups are returned in the plan shape that the caller checks again before anything is read."""
     state = None if link is None else link.fetch(MODEL_CHOICE)
     if not isinstance(state, dict) or not state.get("eligible"):
         return None
 
     def choose(question: str, prompt: str) -> str:
         named = _ALLOWED_LINE.search(prompt)
-        if named is None:
+        if named is None or not question_words(question):
             return ""
-        asked = " ".join(question.split())[:PLAN_QUESTION]
-        reply = link.post(CHAT_PLAN, {"question": asked, "sources": named.group(1).split(", ")})
-        if not isinstance(reply, dict) or reply.get("state") != "planned":
+        reply = link.post(CHAT_PLAN, {"question": " ".join(question.split()), "sources": named.group(1).split(", ")})
+        if not isinstance(reply, dict) or reply.get("status") != "planned":
             return ""
-        planned = [{"source": item["source"], "query": " ".join(item["words"])} for item in reply.get("lookups") or [] if item.get("words")]
-        return json.dumps({"lookups": planned}) if planned else ""
+        return json.dumps({"lookups": reply["lookups"]})
 
     return choose
 
@@ -621,13 +619,24 @@ def _lines(message: dict[str, Any], patterns: list[re.Pattern[str]]) -> list[_Li
     return [row for row in own if any(p.search(row.excerpt) for p in patterns)] or own[:3]
 
 
-def tool_lookup(connect: object, request: ToolRequest, link: object, question: str) -> str:
+@dataclass(frozen=True)
+class ToolRead:
+    """One checked mail_search of an Ask. `lines` are the exact lines the local model may quote (empty when nothing was read); `html` is the
+    section without any model answer; `permitted` is still true while the Gmail connection and every selection read from stand."""
+
+    words: list[str]
+    lines: list[_Line]
+    html: str
+    permitted: Callable[[], bool]
+
+
+def tool_read(connect: object, request: ToolRequest, question: str) -> ToolRead:
     """CHAT-01 / PRD-Q05: run one checked mail_search request. The model's words go to Gmail; the sender and dates filter here by exact rules.
-    The local model then answers only with exact quotes from the returned messages, each cited by its message ID."""
+    Nothing is answered here: the caller writes one cited answer over the lines of every source."""
     heading = "<h3>Gmail, looked up for your question</h3>"
     words = _fitting(request.words, " OR ")[1]
     if not words:
-        return heading + _alert("There is no word that can be sent to Gmail. Nothing was searched.")
+        return ToolRead([], [], heading + _alert("There is no word that can be sent to Gmail. Nothing was searched."), lambda: True)
     sent = " OR ".join(words)
     filters = ms.Filters(since=request.since, until=request.until, sender=request.sender)
     try:
@@ -635,23 +644,19 @@ def tool_lookup(connect: object, request: ToolRequest, link: object, question: s
         found = _lookup(connect, sent, _narrowed(sent, operators) if operators else " ".join(words))
         held = {hit["id"] for word in words for hit in ms.run(found.messages, f'"{word}"', filters=filters)["hits"]}
     except ms.MailSearchError as error:
-        return heading + _alert(f"Mail was not looked up: {error.code.replace('_', ' ')}.")
+        return ToolRead([], [], heading + _alert(f"Mail was not looked up: {error.code.replace('_', ' ')}."), lambda: True)
     except (OSError, ValueError) as error:
-        return heading + _alert(_notice_for(error))
+        return ToolRead([], [], heading + _alert(_notice_for(error)), lambda: True)
     patterns = ms.Query((), ()).patterns(words)
     ordered = sorted((m for m in found.messages if m["id"] in held), key=lambda m: m["date"], reverse=True)
     rows = "".join(_cited(message, patterns) for message in ordered)
     listing = f"<ol class='results'>{rows}</ol>" if rows else "<p role='status'>No message Gmail returned matches.</p>"
     lines = [line for message in ordered for line in _lines(message, patterns)]
-    if not found.current():  # withdrawn before anything goes to the model
-        return heading + _alert(FAILED["mail_connection_unavailable"])
-    answer = chat_web._model_answer(link, question.strip(), words, lines, of="mail")
-    if not found.current():  # withdrawn while the model worked: nothing from the mail is shown
-        return heading + _alert(FAILED["mail_connection_unavailable"])
     narrowed = "".join(
         f" {label}: {_e(value)}." for label, value in (("Sender contains", request.sender), ("From", request.since), ("Up to", request.until)) if value
     )
-    return f"{heading}{_sent(found)}{f'<p>Filtered here.{narrowed}</p>' if narrowed else ''}{answer}{listing}{_coverage(found)}"
+    html = f"{heading}{_sent(found)}{f'<p>Filtered here.{narrowed}</p>' if narrowed else ''}{listing}{_coverage(found)}"
+    return ToolRead(words, lines, html, found.current)
 
 
 def research_lines(connect: object, request: ToolRequest) -> chat_web.Found:
@@ -689,6 +694,20 @@ def core_state(link: Any) -> str:
     """The Core's own Gmail sign-in: not_configured, not_connected, waiting or connected; empty when the Core did not say."""
     reply = None if link is None else link.mail("status", {})
     return str(reply.get("status", "")) if reply else ""
+
+
+def core_check(link: Any) -> tuple[tuple[datetime | None, bool], str, bool]:
+    """UC-027: from the Core's status reply, its own last check (time, not connected now), account, and whether the time could not be
+    stored. A missing or malformed time shows nothing rather than a guess."""
+    reply = None if link is None else link.mail("status", {})
+    if not reply:
+        return (None, False), "", False
+    account, unsaved = str(reply.get("account") or ""), reply.get("last_check_saved") is False
+    try:
+        when = datetime.fromisoformat(str(reply.get("last_check")))
+    except ValueError:
+        return (None, False), account, unsaved
+    return (when, reply.get("status") != "connected"), account, unsaved
 
 
 def core_sign_in(link: Any) -> str:

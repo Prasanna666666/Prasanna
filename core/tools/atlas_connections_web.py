@@ -60,6 +60,9 @@ class Gmail:
     attachment_text: bool = False
     can_send: bool = False
     checked_for: str | None = None  # the address the last successful check was made for, as stored; None when none was named
+    core_last_check: tuple[datetime | None, bool] = (None, False)  # UC-027: the Core's own check; True when nothing is connected now
+    core_account: str = ""  # the address the Core's sign-in is for, when the provider named it
+    history_unsaved: bool = False  # a last check time could not be written, by the website or the Core
 
 
 def _e(value: object) -> str:
@@ -83,8 +86,9 @@ def _made_for(address: str | None) -> str:
     return f", made for <strong>{_e(address)}</strong>" if address else ""
 
 
-def _checked(value: object) -> str:
-    return f"<p>Last successful check: {_e(_when(value)) if value else 'none recorded for this connection yet'}.</p>"
+def _checked(value: object, before_restart: object = False) -> str:
+    note = ", before restart; not checked since restart" if value and before_restart is True else ""
+    return f"<p>Last successful check: {_e(_when(value)) if value else 'none recorded for this connection yet'}{note}.</p>"
 
 
 def _button(action: str, fields: Mapping[str, str], label: str, quiet: bool = False) -> str:
@@ -168,7 +172,7 @@ def _service_card(app: Mapping[str, Any]) -> str:
         str(app["title"]),
         word,
         tone,
-        f"{body}{listed}{_checked(app.get('last_ok_at'))}<div class='conn-acts'>{controls}</div>{_link_form(app, 'Relink')}{_about(app)}",
+        f"{body}{listed}{_checked(app.get('last_ok_at'), app.get('last_ok_before_restart'))}<div class='conn-acts'>{controls}</div>{_link_form(app, 'Relink')}{_about(app)}",
     )
 
 
@@ -180,6 +184,20 @@ def _gmail_history(last_check: tuple[datetime | None, bool], checked_for: str | 
     if before_restart:
         return f"<p>Last successful check: {_e(_when(value))}{_made_for(checked_for)}, before restart; not connected since restart.</p>"
     return f"<p>Last successful check: {_e(_when(value))}{_made_for(checked_for)}. Not connected now.</p>"
+
+
+def _core_check(gmail: Gmail) -> str:
+    """UC-027: the Core's own account and last successful check, kept apart from the website's."""
+    value, not_connected = gmail.core_last_check
+    who = f" Core account: {_e(gmail.core_account)}." if gmail.core_account else ""
+    if value is None:
+        return who + " The Core makes its own checks, and this page does not record them, so no time is shown for it."
+    note = "stored; not connected now" if not_connected else "its own check"
+    return who + f" Core's last successful check: {_e(_when(value))} ({note})."
+
+
+def _unsaved(gmail: Gmail) -> str:
+    return "<p role='alert'>The last check time could not be stored, so it will not be shown after a restart.</p>" if gmail.history_unsaved else ""
 
 
 _GMAIL_STATES = {
@@ -218,7 +236,7 @@ def _gmail_card(gmail: Gmail) -> str:
             relink = "<a href='/mail/connect'>Connect Gmail on this website</a>"
         parts += (
             f"<p><small>Core sign-in for answers: {_e(_CORE_WORDS.get(core, 'not reported by the Core'))}. "
-            + ("The Core makes its own checks, and this page does not record them, so no time is shown for it." if core in ("connected", "waiting") else "")
+            + (_core_check(gmail) if core in ("connected", "waiting") or gmail.core_last_check[0] is not None else "")
             + "</small></p>"
         )
         core_only = _button(GMAIL_CORE_DISCONNECT, {}, "Disconnect the Core's Gmail sign-in only") if core in ("connected", "waiting") else ""
@@ -227,13 +245,15 @@ def _gmail_card(gmail: Gmail) -> str:
         clear = _button(GMAIL_FORGET, {}, "Clear last check history", quiet=True) if gmail.last_check[0] is not None else ""
         parts += (
             _gmail_history(gmail.last_check, gmail.checked_for)
-            + f"<p><small>Core sign-in for answers: {_e(_CORE_WORDS.get(core, 'not reported by the Core'))}.</small></p>"
+            + f"<p><small>Core sign-in for answers: {_e(_CORE_WORDS.get(core, 'not reported by the Core'))}."
+            + (_core_check(gmail) if gmail.core_last_check[0] is not None else "")
+            + "</small></p>"
             + "<p>Read only. It needs your own Google client ID, and you sign in on Google's page.</p>"
             + f"<div class='conn-acts'><a class='btn' href='/mail/connect'>Connect Gmail</a>{clear}</div>"
         )
     else:
         parts += "<p>Gmail sign-in is not available right now.</p>"
-    return _card("gmail", "Gmail", word, tone, parts)
+    return _card("gmail", "Gmail", word, tone, parts + _unsaved(gmail))
 
 
 def _device_card(device: Mapping[str, Any]) -> str:

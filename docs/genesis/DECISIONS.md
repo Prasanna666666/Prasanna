@@ -1564,6 +1564,23 @@ Regressions: `core/tests/test_home_research_ask.py`.
 
 Recommended option taken (owner rule). The held-out paraphrases and the lines they must cite are `core/evals/q14_heldout_v1.json`, pinned by SHA-256 in its test and not used to tune code. `core/evals/q14_heldout.py` asks them cold and warm through the normal Home Ask over 1,400 documents, both in the test (scripted model, 26,000-item stand-in mailbox, no index) and, with `--url` and `--token`, against a running Atlas with its installed model on the target computer. The routing mismatch named in the acceptance is closed by the two UC-042 entries above (primary first; the deep tier only after a passed evaluation). What is left is the measurement on the target computer with the installed model; nothing here claims its speed or planning quality.
 Regressions: `core/tests/test_q14_heldout_end_to_end.py`.
+## 26 Dec 2026 — The website's lookup planner is a Core route with the Core's planning instructions (CHAT-01, MAIL-09)
+
+Recommended option taken; this replaces the picked-text chooser recorded above for the launched website. `POST /v1/chat/plan` (1.1 delta `ChatPlanRequest`, `ChatPlanResult`; signed local owner only, refused on the private relay) takes the question and the permitted source names (`documents`, `mail`) and no source content. The installed model is asked through the same gate with no passages and `PLAN_INSTRUCTIONS`, under the owner's model choice; `chat_plan.validate` checks the reply in the Core and again in the website. Reason: the requirement asks for local-model natural-language planning, and choosing among code-written word lines was not that and discarded the planning instructions. After a planned live lookup the page names every permitted source it did not read and, when records are saved in the Core's index, also submits the ordinary Core task and links it, so a model plan never hides Finance, Health or other saved records. Tested with scripted runtimes; no installed model or real Google sign-in was run.
+
+### 26 Dec 2026 - UC-027: Core check history, retention of protected history and the restart label
+
+Recommended option taken (owner rule: take the recommended option without asking). This closes the items the two earlier entries left to a contract or owner decision.
+
+- The Core keeps its Gmail last-check time and account sealed (AES-256-GCM, a key derived from the mail index key) in `core-mail-checks.sealed` in its data folder. After a Core restart the status reply carries both, and the Gmail card shows them as stored, not connected.
+- Retention: the stored time (Gmail website, Gmail Core, connector links, paired devices) is kept until the owner disconnects, clears or revokes it, or a newer successful check replaces it. There is no age pruning and only the latest value is kept. Reason: it is one timestamp and address per link, it answers "when did this last work" however long ago, and every path that ends the link already removes it.
+- A write that fails is reported: `DirectMailState.last_check_saved` is false and the card says the time will not be shown after a restart.
+- `ConnectorState.last_ok_before_restart` (additive 1.1 field) labels a stored time on a connector card. 1.1 delta changes are built through `contracts.build_1_1`; they are not an outside blocker, so the "needs a contract decision" wording above no longer applies.
+
+### 26 Dec 2026 - SEC-04: the public fetch leaves the Core process; untrusted workers lose file access on Linux
+
+Recommended option taken: the "equivalent verified worker boundary" of SEC-04 is an operating-system sandbox per worker, not a container or VM (no paid product, no image to update; ADR-HYBRID-ISOLATION section 1). `egress.IsolatedTransport` runs `UrllibTransport` in a fresh process with no Core environment, key or store; the Core still decides after the connection and before the request is sent whether the read is allowed. On Linux the fetch, public parser and document workers apply the Landlock allow-list before touching the network or untrusted bytes, and fail closed without it. On macOS these stay separate processes with no verified profile, as before; no unverified profile is applied silently. Not claimed: any macOS qualification, browser-worker file confinement, or that the Linux bounds say anything about the target Mac. Tests: `core/tests/test_public_parser.py`.
+
 
 ## 26 Dec 2026 — UC-030: the background-run switch is a watcher setting, an asking run waits in `waiting_for_owner`, and connections and due dates start runs
 
@@ -1584,3 +1601,7 @@ Recommended option taken. Goals (`HealthGoal`) live in the encrypted Health stor
 ## 26 Dec 2026 — UC-057: Mail, Notes and Contacts join Life Rewind
 
 Recommended option taken. Notes and Contacts are compared from their signed record reads; they have no date field of their own, so each is placed on its record date and labelled "Record date". Mail enters as one checked cited message (as Documents do), placed on the day it was sent; no date is read from its words and the mailbox is not searched.
+
+## 26 Dec 2026 — MAIL-09 / CHAT-01: one planning route
+
+Recommended option taken. Two branches built `POST /v1/chat/plan`. The one already merged into rows-batch (CHAT-01, `ChatPlanResult`) is kept; the second implementation (`ChatPlan`, word lists) is removed at the merge, so there is one route and one contract definition. The entry above that describes word lists is superseded.

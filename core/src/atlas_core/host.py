@@ -32,7 +32,7 @@ from .app import CoreConfig
 from .backup import BackupError
 from .backup_schedule import KeyedBackups
 from .document_worker import NativeDocumentOCR
-from .egress import EgressGateway, PublicRequestBudget, UrllibTransport, public_search_template
+from .egress import EgressGateway, IsolatedTransport, PublicRequestBudget, public_search_template
 from .finance_calc import MONEY_DOMAIN
 from .gguf_runtime import GgufRuntime, LocalModelRuntimes
 from .health_calc import HEALTH_DOMAIN
@@ -471,7 +471,7 @@ def build_config(data_dir: Path, socket_path: Path, bootstrap_code: str | None, 
         bootstrap_code=bootstrap_code,
         updates=_updates(options),
         backups=_backups(data_dir, keys, record_key, items),
-        egress=None if search_url is None else EgressGateway(UrllibTransport(), search_url=search_url, lock_search_host=True, budget=web_budget),
+        egress=None if search_url is None else EgressGateway(IsolatedTransport(), search_url=search_url, lock_search_host=True, budget=web_budget),
         live_network=search_url is not None,
-        web_public_pages=EgressGateway(UrllibTransport(), budget=web_budget),  # no network until the owner explicitly allows a site or requests one page
+        web_public_pages=EgressGateway(IsolatedTransport(), budget=web_budget),  # no network until the owner explicitly allows a site or requests one page
     )

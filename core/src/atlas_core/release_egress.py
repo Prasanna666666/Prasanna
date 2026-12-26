@@ -17,7 +17,7 @@ from .access import FakeOSPermissions
 from .api import Request
 from .app import Core, CoreConfig
 from .designation import InMemoryAnchor
-from .egress import AuditRecord, EgressGateway, Response, UrllibTransport
+from .egress import AuditRecord, EgressGateway, IsolatedTransport, Response, UrllibTransport
 from .identity import ClientRegistry, sign_request
 from .intelligence import RuntimeFailure
 from .isolated import IsolatedEngine
@@ -33,7 +33,7 @@ _HOSTS = "/v1/web/hosts"
 
 
 class _OneAllowedRead:
-    def __init__(self, transport: UrllibTransport) -> None:
+    def __init__(self, transport: UrllibTransport | IsolatedTransport) -> None:
         self.transport = transport
         self.count = 0
 
@@ -60,11 +60,11 @@ def _signed(
 
 def verify_packaged_public_egress(
     *,
-    transport: UrllibTransport | None = None,
+    transport: UrllibTransport | IsolatedTransport | None = None,
     resolve: Callable[[str], Iterable[str]] | None = None,
 ) -> None:
     """Check deny, allow exactly one, and revoke using a temporary signed-owner Core."""
-    counted = _OneAllowedRead(transport or UrllibTransport())
+    counted = _OneAllowedRead(transport or IsolatedTransport())
     audit: list[AuditRecord] = []
     gateway = EgressGateway(counted, resolve=resolve, audit=audit.append) if resolve is not None else EgressGateway(counted, audit=audit.append)
     owner = Ed25519PrivateKey.from_private_bytes(secrets.token_bytes(32))

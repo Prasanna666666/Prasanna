@@ -2269,35 +2269,6 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
-  /v1/chat/plan:
-    post:
-      operationId: planChatLookups
-      summary: The local model words one read-only lookup per named source for the owner's question (CHAT-01, MAIL-09). Nothing is read or saved.
-      x-atlas-status: served by the Core for the owner client only (API 1.1 additive)
-      parameters:
-      - $ref: '#/components/parameters/ApiVersion'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: ./atlas-contracts.1.1.schema.json#/$defs/ChatPlanRequest
-      responses:
-        '200':
-          description: The checked plan, or why there is none
-          headers: *id001
-          content:
-            application/json:
-              schema:
-                $ref: ./atlas-contracts.1.1.schema.json#/$defs/ChatPlan
-        '400':
-          $ref: '#/components/responses/ErrorVersioned'
-        '401':
-          $ref: '#/components/responses/ErrorVersioned'
-        '403':
-          $ref: '#/components/responses/ErrorVersioned'
-        '404':
-          $ref: '#/components/responses/ErrorVersioned'
   /v1/agent-runs/{task_id}/reply:
     post:
       operationId: replyToAgentRun
@@ -6454,6 +6425,37 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '503':
+          $ref: '#/components/responses/ErrorVersioned'
+        '409':
+          $ref: '#/components/responses/ErrorVersioned'
+  /v1/chat/plan:
+    post:
+      operationId: planChatLookups
+      summary: Ask the local model for one checked lookup per permitted source; no source content is sent or read
+      x-atlas-status: served by the Core only to the signed Mac owner; private relay denied
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/ChatPlanRequest
+      responses:
+        '200':
+          description: The requested session result, never credentials
+          headers:
+            X-Atlas-Api-Version:
+              $ref: '#/components/headers/ApiVersionEcho'
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/ChatPlanResult
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
           $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'

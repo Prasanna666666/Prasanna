@@ -94,3 +94,18 @@ def test_a_new_link_never_inherits_the_check_of_an_earlier_link():
 
     assert _last_ok(_hub(secrets, adapter, clock)) is None  # the new link has never answered
     assert _last_ok(relinked) is None
+
+
+def test_a_stored_check_is_labelled_as_from_before_the_restart_until_checked_again():
+    from atlas_connections_web import _checked
+
+    secrets, adapter, clock = MemorySecrets(), Adapter(), Clock(T1)
+    first = _hub(secrets, adapter, clock)
+    assert first.link("work", {"address": ADDRESS, "token": TOKEN})["last_ok_before_restart"] is False
+    restarted = _hub(secrets, adapter, Clock(T2))
+    shown = next(row for row in restarted.listing()["connectors"] if row["id"] == "work")
+    assert shown["last_ok_before_restart"] is True
+    assert "before restart; not checked since restart" in _checked(shown["last_ok_at"], shown["last_ok_before_restart"])
+    again = restarted.check("work")
+    assert again["last_ok_before_restart"] is False and "restart" not in _checked(again["last_ok_at"], again["last_ok_before_restart"])
+    assert contracts.validate("ConnectorList", restarted.listing(), "1.1") is None

@@ -4539,6 +4539,10 @@
             }
           },
           "description": "Which service and which provider account the current link is for (CON-01)."
+        },
+        "last_ok_before_restart": {
+          "type": "boolean",
+          "description": "True when last_ok_at is the stored time from before this Core start; nothing was checked since."
         }
       },
       "description": "One connector as the owner sees it: what it can read, what it can change and whether each change asks the owner, how it behaves offline, what is kept and how a failure is reported. Credentials are never part of it."
@@ -5709,6 +5713,10 @@
               "pattern": "^[^\\s@/]+@[^\\s@/]+$"
             }
           ]
+        },
+        "last_check_saved": {
+          "type": "boolean",
+          "description": "False when the last check time could not be written durably."
         }
       }
     },
@@ -25655,6 +25663,94 @@
         }
       }
     },
+    "ChatPlanRequest": {
+      "description": "CHAT-01: one Home question and the source names this Ask permits; no source content. Signed local owner only.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "question",
+        "sources"
+      ],
+      "properties": {
+        "question": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+        },
+        "sources": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 3,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "documents",
+              "mail",
+              "web"
+            ]
+          }
+        }
+      }
+    },
+    "ChatPlanResult": {
+      "description": "CHAT-01: the local model's checked lookup plan, one query per permitted source, or not_planned with the failed check's code. Never logged.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "reason",
+        "lookups"
+      ],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "planned",
+            "not_planned"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "accepted",
+            "not_a_plan",
+            "bad_count",
+            "bad_entry",
+            "source_not_permitted",
+            "duplicate_source",
+            "bad_query"
+          ]
+        },
+        "lookups": {
+          "type": "array",
+          "maxItems": 3,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source",
+              "query"
+            ],
+            "properties": {
+              "source": {
+                "type": "string",
+                "enum": [
+                  "documents",
+                  "mail",
+                  "web"
+                ]
+              },
+              "query": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 400
+              }
+            }
+          }
+        }
+      }
+    },
     "AgentRunReply": {
       "type": "object",
       "additionalProperties": false,
@@ -25670,189 +25766,6 @@
         }
       },
       "description": "UC-030: the owner's reply to the one question a waiting agent run asked. Content: the owner's own words, never logged."
-    },
-    "ChatPlan": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "state",
-        "lookups"
-      ],
-      "properties": {
-        "state": {
-          "enum": [
-            "planned",
-            "not_planned",
-            "model_unavailable"
-          ]
-        },
-        "lookups": {
-          "type": "array",
-          "maxItems": 4,
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "source",
-              "words"
-            ],
-            "properties": {
-              "source": {
-                "$ref": "#/$defs/SourceType"
-              },
-              "words": {
-                "type": "array",
-                "maxItems": 6,
-                "items": {
-                  "type": "string",
-                  "maxLength": 200,
-                  "pattern": "^[^\\W_]+$"
-                }
-              }
-            }
-          }
-        }
-      },
-      "description": "The checked plan. lookups is empty unless state is planned; a planned source the model did not word is read with the question. Content: query words, never logged."
-    },
-    "ChatPlanRequest": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "question",
-        "sources"
-      ],
-      "properties": {
-        "question": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 2000,
-          "pattern": "\\S"
-        },
-        "sources": {
-          "type": "array",
-          "minItems": 1,
-          "maxItems": 4,
-          "uniqueItems": true,
-          "items": {
-            "$ref": "#/$defs/SourceType"
-          }
-        }
-      },
-      "description": "CHAT-01 / MAIL-09: the owner's question and the source names one Ask permits. The local model proposes one lookup per source; nothing is read or saved. Content: the question, never logged."
-    },
-    "RecordDocumentRequest": {
-      "oneOf": [
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "action",
-            "domain",
-            "record_id",
-            "task_id",
-            "citation_index",
-            "expected_version"
-          ],
-          "properties": {
-            "action": {
-              "const": "attach"
-            },
-            "domain": {
-              "enum": [
-                "finance",
-                "travel"
-              ]
-            },
-            "record_id": {
-              "type": "string",
-              "pattern": "^[A-Za-z0-9._-]{1,120}$"
-            },
-            "task_id": {
-              "$ref": "#/$defs/Opaque"
-            },
-            "citation_index": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 9999
-            },
-            "expected_version": {
-              "type": "string",
-              "pattern": "^[0-9a-f]{64}$"
-            }
-          }
-        },
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "action",
-            "domain",
-            "record_id"
-          ],
-          "properties": {
-            "action": {
-              "enum": [
-                "open",
-                "remove"
-              ]
-            },
-            "domain": {
-              "enum": [
-                "finance",
-                "travel"
-              ]
-            },
-            "record_id": {
-              "type": "string",
-              "pattern": "^[A-Za-z0-9._-]{1,120}$"
-            }
-          }
-        }
-      ],
-      "description": "UC-057, owner only: attach the document behind one checked citation to a Finance transaction or trip, remove it, or open it."
-    },
-    "RecordDocumentResult": {
-      "oneOf": [
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "state"
-          ],
-          "properties": {
-            "state": {
-              "enum": [
-                "attached",
-                "removed",
-                "none"
-              ]
-            }
-          }
-        },
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "state",
-            "path",
-            "version_sha256"
-          ],
-          "properties": {
-            "state": {
-              "const": "open"
-            },
-            "path": {
-              "type": "string",
-              "pattern": "^/[^\\u0000-\\u001f\\u007f]{1,4095}$"
-            },
-            "version_sha256": {
-              "type": "string",
-              "pattern": "^[0-9a-f]{64}$"
-            }
-          }
-        }
-      ]
     },
     "HealthGoal": {
       "type": "object",
@@ -26173,6 +26086,119 @@
           "properties": {
             "action": {
               "const": "review"
+            }
+          }
+        }
+      ]
+    },
+    "RecordDocumentRequest": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "action",
+            "domain",
+            "record_id",
+            "task_id",
+            "citation_index",
+            "expected_version"
+          ],
+          "properties": {
+            "action": {
+              "const": "attach"
+            },
+            "domain": {
+              "enum": [
+                "finance",
+                "travel"
+              ]
+            },
+            "record_id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,120}$"
+            },
+            "task_id": {
+              "$ref": "#/$defs/Opaque"
+            },
+            "citation_index": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9999
+            },
+            "expected_version": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "action",
+            "domain",
+            "record_id"
+          ],
+          "properties": {
+            "action": {
+              "enum": [
+                "open",
+                "remove"
+              ]
+            },
+            "domain": {
+              "enum": [
+                "finance",
+                "travel"
+              ]
+            },
+            "record_id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,120}$"
+            }
+          }
+        }
+      ],
+      "description": "UC-057, owner only: attach the document behind one checked citation to a Finance transaction or trip, remove it, or open it."
+    },
+    "RecordDocumentResult": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "state"
+          ],
+          "properties": {
+            "state": {
+              "enum": [
+                "attached",
+                "removed",
+                "none"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "state",
+            "path",
+            "version_sha256"
+          ],
+          "properties": {
+            "state": {
+              "const": "open"
+            },
+            "path": {
+              "type": "string",
+              "pattern": "^/[^\\u0000-\\u001f\\u007f]{1,4095}$"
+            },
+            "version_sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
             }
           }
         }

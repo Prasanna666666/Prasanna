@@ -318,13 +318,6 @@ def goal_step_texts(reply: str, count: int) -> list[str]:
     return [rows.get(number, "") for number in range(1, count + 1)]
 
 
-def plan_for_names(model: ModelGateway, question: str, names: Sequence[str]) -> str:
-    """CHAT-01 / MAIL-09: one planning call over source NAMES only. The context carries no passage, fact or earlier turn, so no grant is
-    used and nothing is read; the reply is a proposal the caller must check (chat_plan.validate)."""
-    context = ModelContext(question, (), False, "", _CONTEXT_MINT, purpose="plan", sources=tuple(sorted(names)))
-    return model.generate(context).text
-
-
 class GatedModel:
     """The one door to a model. It re-checks the token, and (with a policy) the grants as they are now, so a model is never called under an expired, missing or revoked permission."""
 

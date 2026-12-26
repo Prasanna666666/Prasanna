@@ -595,6 +595,8 @@ ALLOWED_FREE_TEXT = {
     "PreparationWorkflowRequest/properties/note",  # explicit owner local note, not logged or echoed
     "TravelWorkflowCalendar/properties/title",
     "TripPackingImportRequest/properties/place",  # private trip selector, never echoed
+    "ChatPlanRequest/properties/question",  # CHAT-01: the owner's own question, owner-only local route, never logged or stored
+    "ChatPlanResult/properties/lookups/items/properties/query",  # CHAT-01: the planned search words for that question, never logged or stored
     "TripPackingImportRequest/properties/key",  # signed local owner-only request, write-only and never logged or stored
     "TripPackingImportRequest/properties/vault_passphrase",  # signed local owner-only vault unlock, write-only and never logged or stored
     "TripPackingImportPreview/properties/checklist",  # exactly one selected offline list, returned only to an active owner
@@ -732,7 +734,6 @@ NEW_PATHS = {
     "/v1/health/goals",  # SCR-03: owner-only goals with progress, and the goal review
     "/v1/record-document",  # UC-057: owner-only attach, remove or open of a record's stored original document
     "/v1/agent-runs/{task_id}/reply",  # UC-030: owner-only answer to a waiting run's one question
-    "/v1/chat/plan",  # CHAT-01 / MAIL-09: owner-only lookup plan over source names; reads nothing
     "/v1/desktop/session",  # DSK-01: the owner's bounded desktop session, state and change (owner only)
     "/v1/desktop/windows",  # DSK-01: open window titles for the owner to choose from (owner only)
     "/v1/health/original",  # UC-018: one imported reading's original, owner only, opened only while its source matches
@@ -765,6 +766,7 @@ NEW_PATHS = {
     "/v1/provider-mail/{provider}/ask-with-domain",
     "/v1/provider-mail/{provider}/compare",
     "/v1/provider-mail/{provider}/attachments",
+    "/v1/chat/plan",  # CHAT-01: the local model's checked lookup plan for one Ask (owner only)
     "/v1/picked-text/ask",
     "/v1/ask/offline-sample",
     "/v1/picked-text/ask-with-domain",
