@@ -67,8 +67,9 @@ def _body(link: Any, task_id: str, index: int) -> str:
     if why.get("checked") is True and selection is not None:
         query = urlencode({"task": task_id, "n": index, "version": selection.version})
         decision = f"<p><a href='/today/decision?{_e(query)}'>Use this source in a decision comparison</a><br><small>Already comparing? Copy this link into Add another checked source.</small></p>"
-        if (detail.get("evidence") or {}).get("source_type") == "documents":
-            decision += f"<p><a href='/today/rewind?{_e(query)}'>Use this checked document in Life Rewind</a></p>"
+        cited = (detail.get("evidence") or {}).get("source_type")
+        if cited in ("documents", "mail"):
+            decision += f"<p><a href='/today/rewind?{_e(query)}'>Use this checked {'document' if cited == 'documents' else 'message'} in Life Rewind</a></p>"
     return (
         "<section class='card'>"
         + (f"<p><strong>Stored sender (From header):</strong> {_e(sender)}</p>" if sender else "")

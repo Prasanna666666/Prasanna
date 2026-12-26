@@ -145,6 +145,18 @@ def _key(name: str) -> str:
     return _NAME.sub("_", name.lower()).strip("_") or "tag"
 
 
+def _content_sha256(path: Path) -> str:
+    """The digest of the file's bytes (UC-057: a stored file is the photo only while its bytes are these), or "" when it cannot be read."""
+    digest = hashlib.sha256()
+    try:
+        with path.open("rb") as handle:
+            while block := handle.read(1 << 20):
+                digest.update(block)
+    except OSError:
+        return ""
+    return digest.hexdigest()
+
+
 def file_details(path: Path, kind: str, relative: str) -> dict[str, str]:
     """Every detail the file holds, as text. Never raises: a file that cannot be read gives the facts it can."""
     details: dict[str, str] = {}
@@ -167,6 +179,9 @@ def file_details(path: Path, kind: str, relative: str) -> dict[str, str]:
             details["created"] = datetime.fromtimestamp(birth, UTC).replace(microsecond=0).isoformat()
     except OSError:
         return details
+    digest = _content_sha256(path)
+    if digest:
+        details["content_sha256"] = digest
     if kind == "photo" and Image is not None:
         details.update(_image_details(path))
     return details

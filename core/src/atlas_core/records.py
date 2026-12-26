@@ -27,6 +27,8 @@ from .travel_itinerary import validate_wire
 # One boundary defines the owner's common local workspaces, routes and reversible actions.
 LOCAL_EDIT_DOMAINS = frozenset({"calendar", "contacts", "notes", "travel", "inventory", "admin", "projects", "commitments", "groceries"})
 
+DOCUMENT_REF = "document_ref"  # UC-057: "<document source id>:<its version>", the stored original the owner attached to this record
+DOCUMENT_REF = "document_ref"  # UC-057: "<document source id>:<its version>", the stored original the owner attached to this record
 _MONEY = re.compile(r"-?[0-9]{1,20}\.[0-9]{2,6}\Z")
 _ID = re.compile(r"[A-Za-z0-9._-]{1,120}\Z")
 _DAY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}\Z")

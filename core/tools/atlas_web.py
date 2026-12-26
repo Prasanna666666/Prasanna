@@ -782,7 +782,7 @@ class Handler(BaseHTTPRequestHandler):
         """The signed Core read, or a read that answers nothing when the website is not signed in."""
         return self.site.core_fetch or (lambda _path: None)
 
-    def _health_page(self, receipt: dict | None = None, asked: str = "", query: dict | None = None, goal_said: str = "") -> bytes:
+    def _health_page(self, receipt: dict | None = None, asked: str = "", query: dict | None = None, goal_said: str = "", review: dict | None = None) -> bytes:
         """HLT-02 / UC-018: the Health page. Forms are shown only when the website is signed in to the Core (writes need it)."""
         fetch, post = self._fetch(), self.site.core_post
         summary, log, history = health_web.health_summary(fetch), fetch(health_history_web.MEDICATIONS), ""
@@ -792,7 +792,7 @@ class Handler(BaseHTTPRequestHandler):
             if choice is not None and read is not None:
                 original = health_history_web.original_for(post, read, choice)  # UC-018: the chosen reading's original, checked now
                 history = health_history_web.section(read, choice, summary["measures"], log, health_history_web.calendar_records(fetch), original)
-        goals = health_web.goals_section(self.site.docs, summary, post, datetime.now(UTC).date(), goal_said)  # SCR-03
+        goals = health_web.goals_section(summary, fetch(health_web.GOALS), goal_said, review)  # SCR-03
         writable = self.site.core_link is not None
         return health_web.health_page(summary, medications=log, receipt=receipt, writable=writable, asked=asked, history=history, goals=goals)
 
@@ -1564,6 +1564,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._chat_stop()
         if parts.path in ("/chat/pause", "/chat/resume"):  # UC-004
             return self._chat_hold(parts.path.removeprefix("/chat/"))
+        if parts.path == "/chat/reply":
+            return self._chat_reply()
         if parts.path in (compare_web.STOP_PATH, compare_web.DRAFT_PATH):
             return self._browsing_post(parts.path)
         if parts.path in compare_web.SITES_POSTS:
@@ -1698,6 +1700,14 @@ class Handler(BaseHTTPRequestHandler):
         if chat_web.stop(self.site.core_link, task_id):
             return self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"task": task_id})})
         self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"notice": "The Core did not stop the task."})})
+
+    def _chat_reply(self) -> None:
+        """UC-030: the owner answers a waiting run's question, then returns to the run's block."""
+        form = read_form(self)
+        task_id = str(form.get("task", ""))
+        done = chat_web.reply(self.site.core_link, task_id, str(form.get("q", ""))[:400])
+        where = {"task": task_id} if done else {"notice": "The Core did not take that."}
+        self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode(where)})
 
     def _browsing_post(self, path: str) -> None:
         """BRW-03: stop the sample comparison, or show a review-only draft of one option. Neither sends anything anywhere."""
@@ -1936,11 +1946,10 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, self._health_page({"status": "not_confirmed"} if answer is None else answer))
 
     def _health_goal(self, path: str, form: dict[str, str]) -> None:
-        """SCR-03: save or remove one nutrition or fitness goal in this website's own sealed file. Nothing is written to the Core."""
+        """SCR-03: save, remove or review nutrition and fitness goals; the Core holds them."""
         summary = health_web.health_summary(self.site.core_fetch)
-        with self.site.lock:
-            said = health_web.change_goal(path, form, self.site.docs, summary, datetime.now(UTC).date())
-        self._send(200, self._health_page(goal_said=said))
+        said, review = health_web.change_goal(path, form, self.site.core_link, summary)
+        self._send(200, self._health_page(goal_said=said, review=review))
 
     def _health_form(self, path: str) -> dict[str, str]:
         if path != "/health/import-csv":

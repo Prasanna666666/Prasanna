@@ -98,7 +98,14 @@ from .follow_up import GoalStep
 from .goals import MAX_GOALS, GoalBook
 from .health import status_payload
 from .health_calc import HEALTH_DOMAIN
-from .health_entry import import_owner_health_csv, import_owner_health_export, owner_medication_log, owner_wellness_plan, save_owner_health_reading
+from .health_entry import (
+    import_owner_health_csv,
+    import_owner_health_export,
+    owner_health_goals,
+    owner_medication_log,
+    owner_wellness_plan,
+    save_owner_health_reading,
+)
 from .health_export import health_original as open_health_original
 from .heating_schedule import HeatingSchedule
 from .household import Household, owner_goals, owner_preferences
@@ -123,7 +130,7 @@ from .provider_mail_connect import DesktopMailPort, ProviderMailConnect
 from .provider_mail_search import ProviderMailSearch
 from .provider_mail_session import ProviderMailSession, SealedFileHistory
 from .record_actions import register_conversation_erase, register_record_actions
-from .records import LOCAL_EDIT_DOMAINS, Record
+from .records import DOCUMENT_REF, LOCAL_EDIT_DOMAINS, Record
 from .recordstore import SCHEMA_VERSION as records_schema
 from .recordstore import RecordStore, StoredRecords, StoreError
 from .research_settings import ResearchSettings
@@ -150,6 +157,7 @@ MAX_FINANCE_SOURCE_PATH = 1024
 LOW_DISK_INDEX_SLICE = 4
 CLOSE_DRAIN_SECONDS = 10.0  # how long close() waits for requests in flight before it closes the stores
 WATCH_SECONDS = 60  # how often the watchers look for what needs the owner's attention
+DUE_SOON = timedelta(days=3)  # UC-030: how far ahead a due date starts the run the owner turned on
 MEMORY_ERASE = "memory.erase"  # owner memory deletion: PRD 4.4 category 3 (local_irreversible), approval bound to the exact ids and payload
 
 
@@ -213,7 +221,6 @@ class CoreConfig:
         None  # makes and verifies backups of this data folder (it holds the keys and the recovery passphrase); None: no scheduled backups and no update installs
     )
     closers: tuple[Callable[[], None], ...] = ()  # what the host opened for the Core (its own stores): closed with the Core
-    background_sources: frozenset[str] = frozenset()  # UC-030: watched sources whose changes start a run; none unless the owner names them
     require_restore_drill: bool = False  # when True, Finance and Health cannot be designated until a restore drill has passed in the last 90 days (G-O05: restore is verified before sensitive-domain indexing)
     live_network: bool = False  # the explicit live-network gate: even with a gateway configured, no public search is made unless this is True (off by default)
     notify: Callable[[dict[str, str]], None] | None = (
@@ -483,7 +490,10 @@ class Core:
         )  # UC-038: one watcher per local source, its cadence and budget; a source that is not permitted is not looked at
         self.obligations = Obligations(
             c.data_dir,
-            lambda grant: self.source_watch.preparing(load_rules().document_index_source, grant),
+            lambda grant: (
+                self.source_watch.preparing(load_rules().document_index_source, grant)
+                or self.source_watch.runs_in_background(load_rules().document_index_source, grant)
+            ),
             self._read_obligation_source,
             self._recorded_payments,
             lambda: c.clock().astimezone(c.timezone).date(),
@@ -904,6 +914,7 @@ class Core:
             native_calendar_targets=None if self.native_calendar_blocks is None else self.native_calendar_blocks.targets,
             reveal_source=self._reveal_document,
             attention_source=self._attention_document,
+            record_document=self._record_document,
             diagnostics=lambda: status_payload(self, c.disk_usage),
             host_pressure=self._set_host_pressure,
             desktop=self.desktop,
@@ -955,6 +966,58 @@ class Core:
         if self.service.passage(task_id, index)["evidence"] != cited or kind not in self.access.retain_granted({kind: grant}):
             raise CoreError("source_denied")
         return path
+
+    def _record_document(self, body: dict[str, Any], owner_active: Callable[[], bool]) -> dict[str, str]:  # noqa: PLR0912 - one branch per domain and action
+        """UC-057: the stored original of one Finance transaction or trip. Attaching takes the document behind a checked citation (never a
+        typed path); opening it needs the record's own permission and the current Documents permission, at the version that was attached."""
+        domain, record_id = body["domain"], body["record_id"]
+        kind = load_rules().document_index_source
+        if domain == MONEY_DOMAIN:
+            configured, grant = self.config.records.get(MONEY_DOMAIN), self.access.grant_id(MONEY_DOMAIN)
+            if configured is None or not isinstance(configured[0], StoredRecords):
+                raise CoreError("not_found")
+            if grant is None:
+                raise CoreError("source_denied")
+            money, can_commit = configured[0], self._money_commit(grant, owner_active)
+            read, write = (lambda: money.document_ref(record_id)), (lambda ref: money.set_document_ref(record_id, ref, can_commit))
+        else:
+            edits = self.edits
+            if edits is None:
+                raise CoreError("not_found")
+
+            def can_commit(commit: Callable[[], None]) -> bool:
+                if not owner_active():
+                    return False
+                commit()
+                return True
+
+            read = lambda: edits.get(record_id, domain=domain).record.fields.get(DOCUMENT_REF, "")  # noqa: E731
+            write = lambda ref: edits.set_document_ref(record_id, domain, ref, can_commit)  # noqa: E731
+        try:
+            if body["action"] == "attach":
+                self._reveal_document(body["task_id"], body["citation_index"], body["expected_version"])  # permitted, current and on disk
+                cited = self.service.passage(body["task_id"], body["citation_index"])["evidence"]
+                write(f"{cited['source_id']}:{body['expected_version']}")
+                return {"state": "attached"}
+            if body["action"] == "remove":
+                write("")
+                return {"state": "removed"}
+            source_id, _, version = read().partition(":")
+        except StoreError as error:
+            raise CoreError(error.code if error.code in ("source_denied", "not_found") else "conflict") from None
+        if not source_id:
+            return {"state": "none"}
+        index, held = self.indexes.get(kind), self.access.grant_id(kind)
+        if not isinstance(index, DocumentIndex):
+            raise CoreError("not_found")
+        if held is None:
+            raise CoreError("source_denied")
+        path = index.reveal_path(source_id, version)
+        if path is None:
+            raise CoreError("conflict")  # changed or removed since it was attached
+        if kind not in self.access.retain_granted({kind: held}):
+            raise CoreError("source_denied")
+        return {"state": "open", "path": path, "version_sha256": version}
 
     def _attention_document(self, record_id: str, key: str) -> dict[str, str]:
         """The original of one listed invoice, by the Core's source id and version; a changed, removed or unlisted version is a conflict."""
@@ -1310,6 +1373,15 @@ class Core:
 
             return permitted() and self.designation.commit_if_current(HEALTH_DOMAIN, grant, active_commit)
 
+        if "goals" in body:
+            return owner_health_goals(
+                configured[0],
+                body["goals"],
+                today=config.clock().astimezone(UTC).date(),
+                permitted=permitted,
+                commit_if_permitted=commit_if_permitted,
+                suggest=lambda facts: self.service.goal_suggestions(facts, self.model_choice.get()),
+            )
         if "wellness_plan" in body:
             return owner_wellness_plan(configured[0], body["wellness_plan"], permitted=permitted, commit_if_permitted=commit_if_permitted)
         if "medication_log" in body:
@@ -1793,6 +1865,8 @@ class Core:
         if self.heating_schedule is not None and self._host_pressure == "normal" and not self._foreground_requested():
             with contextlib.suppress(OSError):
                 self.heating_schedule.tick()
+        if self._host_pressure == "normal" and not self._foreground_requested():
+            self._start_due_soon()
         if self.memory is not None:
             self.memory.purge_expired()
         if self.operations is not None:
@@ -1808,25 +1882,48 @@ class Core:
         self.service.enqueue_watch_review(source, grant, rule, raw_refs, day)
 
     def _background_event(self, source: str, grant: str, items: dict[str, str], new: bool) -> None:
-        """UC-030: a watched source the owner turned background runs on for starts one run a day. The event's words are fixed here; a
-        file name or a message subject never reaches the planner."""
-        if source not in self.config.background_sources or source not in self.indexes:
-            return
-        owner = self.clients.active_owner()
-        _, permit = PolicyEngine(self.access).decide([source], self.clock())
-        if owner is None or permit is None or permit.grants[source][0] != grant:
+        """UC-030: a watched source or connection the owner turned background runs on for starts one run a day. The event's words are
+        fixed here; a file name or a message subject never reaches the planner."""
+        if self._watcher_binding(source) != grant:
             return
         day = self.clock().astimezone(self.config.timezone).date()
-        event = {
-            "id": f"{day:%Y%m%d}-{hashlib.sha256(source.encode()).hexdigest()[:24]}",
-            "kind": "new_item" if new else "changed_item",
-            "source": source,
-            "title": f"noticed on {day.isoformat()}",
-        }
+        ident = f"{day:%Y%m%d}-{hashlib.sha256(source.encode()).hexdigest()[:24]}"
+        if source.startswith(EXTERNAL_PREFIX):  # a connection is not a policy source: the run reads the permitted local ones only
+            rules = load_rules()
+            wanted = [name for name in (rules.document_index_source, rules.mail_index_source) if name in self.indexes]
+            title = f"{source.removeprefix(EXTERNAL_PREFIX).replace('_', ' ')} on {day.isoformat()}"
+            self._start_event(ident, "connection_change", wanted, title, None)
+        elif source in self.indexes:
+            if source == load_rules().document_index_source:
+                self.obligations.note(grant, items)  # so a stated due date can start its own run (due_soon)
+            self._start_event(ident, "new_item" if new else "changed_item", [source], f"noticed on {day.isoformat()}", items)
+
+    def _start_event(self, ident: str, kind: str, sources: list[str], title: str, items: dict[str, str] | None) -> None:
+        owner = self.clients.active_owner()
+        engine = PolicyEngine(self.access)
+        permitted = frozenset(name for name in sources if engine.decide([name], self.clock())[1] is not None)
+        if owner is None or not permitted:
+            return
+        event = {"id": ident, "kind": kind, "source": min(permitted), "title": title}
         try:
-            self.service.start_background(event, owner, permit.permitted, items)
+            self.service.start_background(event, owner, permitted, items)
         except CoreError:
-            return  # this source already had its run today, or the owner deleted it: the watcher's own notice still stands
+            return  # this event already had its run, or the owner deleted it: the watcher's own notice still stands
+
+    def _start_due_soon(self) -> None:
+        """UC-030 due_soon: an unpaid invoice the documents watcher noted, due within DUE_SOON days or overdue, starts one run for that
+        version of the document, where the owner turned background runs on for documents."""
+        source = load_rules().document_index_source
+        grant = self._watcher_binding(source)
+        if grant is None or not self.source_watch.runs_in_background(source, grant):
+            return
+        limit = (self.clock().astimezone(self.config.timezone).date() + DUE_SOON).isoformat()
+        prints = self._watch_fingerprints(source) or {}
+        for item in self.obligations.items():
+            ident, version = item["record_id"], prints.get(item["record_id"], (None, None))[0]
+            if item["due_on"] <= limit and version is not None:
+                key = f"due-{hashlib.sha256(item['key'].encode()).hexdigest()[:40]}"
+                self._start_event(key, "due_soon", [source], f"due on {item['due_on']}", {ident: version})
 
     def _read_obligation_source(self, ident: str, sha: str) -> tuple[str, str] | None:
         index = self.indexes.get(load_rules().document_index_source)

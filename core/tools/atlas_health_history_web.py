@@ -553,6 +553,15 @@ def _same_again(original: dict[str, Any]) -> str:
     return f" The same reading also appears in {count} other row{'s' if count != 1 else ''} of this export; the row shown is the first of them."
 
 
+def _identity(original: dict[str, Any]) -> str:
+    """UC-018: which file and row these are, by content, and whether other imported files carried the reading too."""
+    if "file_sha256" not in original:
+        return ""
+    others = int(original.get("other_files", 0))
+    also = f" {others} other imported file{'s' if others != 1 else ''} carried this reading too." if others else ""
+    return f"<p class='meta'>File digest {text(original['file_sha256'])}<br>Row digest {text(original['row_sha256'])}.{also}</p>"
+
+
 def _original(original: dict[str, Any] | None) -> str:
     """The original of the chosen reading: its own row as the file holds it when the file still matches, otherwise the state and why."""
     if original is None:
@@ -561,7 +570,7 @@ def _original(original: dict[str, Any] | None) -> str:
         facts = "".join(f"<dt>{text(ORIGINAL_LABELS.get(key, key))}</dt><dd>{text(value)}</dd>" for key, value in original["attributes"].items())
         return (
             f"<section class='original' id='original'><h4>Original record</h4><p>Record {text(original['row'])} in {text(original['file'])}, "
-            f"unchanged since Atlas imported it. This is the row as the file holds it.{_same_again(original)}</p><dl>{facts}</dl></section>"
+            f"unchanged since Atlas imported it. This is the row as the file holds it.{_same_again(original)}</p><dl>{facts}</dl>{_identity(original)}</section>"
         )
     words = ORIGINAL_WORDS.get(str(original.get("reason") or original.get("state")), ORIGINAL_WORDS["no_answer"])
     return f"<section class='original' id='original'><h4>Original record</h4><p>{text(words)}</p></section>"

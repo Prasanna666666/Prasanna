@@ -4,13 +4,17 @@ SYNTHETIC data only. The record tests use a fake link; the file tests use the re
 
 from __future__ import annotations
 
+import hashlib
 import io
+import json
 import os
 from datetime import UTC, date, datetime
 from html import unescape
 from urllib.parse import parse_qs, urlencode, urlsplit
 
+import atlas_client
 import atlas_core_link
+import pytest
 from atlas_life_rewind_sources import load, read
 from conftest import KEY
 from conftest import request as task_request
@@ -21,6 +25,8 @@ from test_web_independent_workspaces import LocalSite
 from test_web_invoice_monitor import SignedClient
 
 from atlas_core.life_rewind import DOMAINS, Interval
+from atlas_core.records import Record
+from atlas_core.recordstore import RecordStore, StoredRecords
 
 A = Interval(date(2026, 1, 1), date(2026, 1, 31))
 B = Interval(date(2026, 2, 1), date(2026, 2, 28))
@@ -84,7 +90,21 @@ def test_health_is_off_until_ticked_and_every_domain_has_a_label():
 
     body = page({}, lambda *args: ()).decode()
     assert "name='health' value='1'>" in body and "name='calendar' value='1' checked>" in body
-    assert set(DOMAINS) == {"finance", "travel", "documents", "photos", "calendar", "inventory", "admin", "projects", "commitments", "health"}
+    assert set(DOMAINS) == {
+        "finance",
+        "travel",
+        "documents",
+        "photos",
+        "calendar",
+        "inventory",
+        "admin",
+        "projects",
+        "commitments",
+        "health",
+        "notes",
+        "contacts",
+        "mail",
+    }
 
 
 def _photo(folder, name, when):
@@ -156,3 +176,129 @@ def test_the_stored_photo_and_document_open_only_while_they_match_the_record(tmp
     finally:
         local.close()
         world.close()
+
+
+def test_an_attached_document_is_the_stored_original_of_a_transaction_and_a_trip(tmp_path):
+    store = RecordStore(tmp_path / "money.db", KEY + "attached-money", frozenset({"finance"}))
+    money = StoredRecords(store, "finance")
+    entry = Record("manual-fin-1", "finance", "2026-01-12", "Kettle shop", {"amount": "25.00", "currency": "GBP", "kind": "expense", "merchant": "Kettle shop"})
+    world = OpsWorld(tmp_path, records={"finance": (money, KEY + "money-index")})
+    receipt = world.docs / "receipt.txt"
+    receipt.write_text(TEXT)
+    core = world.build()
+    client = SignedClient(world, core)
+    local = LocalSite(world.docs)
+    link = atlas_core_link.CoreLink(client)
+    local.site.core_link, local.site.core_fetch, local.site.core_post = link, link.fetch, link.post
+    try:
+        world.enable(core, "documents", "finance", index=False)
+        assert money.add_owner_finance(entry, lambda commit: (commit(), True)[1]) == 1
+        core.edits.create(Record("trip-1", "travel", "2026-01-15", "Lisbon", {"starts": "2026-01-15T09:00:00Z"}))
+        index = core.indexes["documents"]
+        index.scan()
+        while index.run(20)["pending"]:
+            pass
+        world.runtime.current = "synthetic-rewind"
+        world.runtime.scripts["synthetic-rewind"] = {
+            "mode": "honest_all",
+            "lang": "en",
+            "answer": "Synthetic milestone Orchid",
+            "quotes": ["Synthetic milestone Orchid"],
+        }
+        task = client.post_json("/v1/tasks", task_request(objective="Find synthetic milestone Orchid"))["task_id"]
+        assert core.service.run(task)["state"] == "completed"
+        start = _url(local.call("GET", f"/source?task={task}&n=0")[1].decode(), "/today/rewind?")
+        form = {k: v[0] for k, v in parse_qs(urlsplit(start).query).items()}
+        form |= {
+            "compare": "1",
+            "a_from": "2026-01-01",
+            "a_to": "2026-01-31",
+            "b_from": "2026-10-01",
+            "b_to": "2026-10-31",
+            "documents": "1",
+            "finance": "1",
+            "travel": "1",
+        }
+        for domain, record_id, marker in (("finance", "manual-fin-1", "Kettle shop"), ("travel", "trip-1", "Lisbon (recorded trip start)")):
+            html = local.call("GET", "/today/rewind?" + urlencode(form))[1].decode()
+            opened = local.call("GET", _url(html[html.index(marker) :], "/today/rewind/source?"))[1].decode()
+            assert "Attach the cited document to this record" in opened
+            file_link = unescape(_url(opened, "/today/rewind/file?"))
+            assert b"not available" in local.call("GET", file_link)[1]  # nothing attached yet
+            cited = {k: form[k] for k in ("task", "n", "version")}
+            done = local.call("POST", "/today/rewind/document", {"action": "attach", "domain": domain, "record_id": record_id, **cited})[1]
+            assert b"is attached" in done
+            # The trip's record view has a new version after the change, so it is opened again from the comparison.
+            html = local.call("GET", "/today/rewind?" + urlencode(form))[1].decode()
+            opened = local.call("GET", _url(html[html.index(marker) :], "/today/rewind/source?"))[1].decode()
+            file_link = unescape(_url(opened, "/today/rewind/file?"))
+            status, body, headers = local.call("GET", file_link)
+            assert status == 200 and body == TEXT.encode() and headers["Content-Disposition"].startswith("attachment; filename=")
+        assert money.add_owner_finance(entry, lambda commit: (commit(), True)[1]) == 0  # the same source row is still a duplicate, not a conflict
+        request = {"action": "open", "domain": "finance", "record_id": "manual-fin-1"}
+        assert client.post_json("/v1/record-document", request)["state"] == "open"
+        with pytest.raises(atlas_client.ClientError):
+            world.device().post_json("/v1/record-document", request)  # a paired device may not open the owner's originals
+        receipt.write_text(TEXT + "changed\n")
+        assert b"not available" in local.call("GET", file_link)[1]
+        receipt.write_text(TEXT)
+        removed = local.call("POST", "/today/rewind/document", {"action": "remove", "domain": "finance", "record_id": "manual-fin-1"})[1]
+        assert b"no attached document" in removed
+        assert client.post_json("/v1/record-document", request) == {"state": "none"}
+        assert money.records["manual-fin-1"] == entry
+    finally:
+        local.close()
+        world.close()
+        store.close()
+
+
+def test_a_photo_replaced_by_other_content_with_the_same_details_is_not_the_stored_photo(tmp_path):
+    from types import SimpleNamespace
+
+    from atlas_independent_web import _photo_file
+
+    from atlas_core.photo_folder import read_entries
+    from atlas_core.photo_index import file_record
+    from atlas_core.photo_timeline import timeline
+
+    path = _photo(tmp_path, "beach.jpg", "2026-01-09T10:00:00")
+    stamp = os.stat(path).st_mtime
+
+    def chosen():
+        [entry] = read_entries(tmp_path)
+        [row] = timeline([file_record(entry, "photos")], "photos", datetime.now(UTC), {})["latest"]
+        return SimpleNamespace(source_id=row["id"], version=hashlib.sha256(json.dumps(row, ensure_ascii=True, sort_keys=True).encode()).hexdigest()), row
+
+    ref, row = chosen()
+    assert row["content_sha256"] == hashlib.sha256(path.read_bytes()).hexdigest()
+    assert _photo_file(tmp_path, ref) == (path, row["content_sha256"])
+    Image.new("RGB", (4, 4), (10, 10, 200)).save(path, "JPEG")
+    os.utime(path, (stamp, stamp))  # same name, date, kind and pixel size
+    assert chosen()[1]["content_sha256"] != row["content_sha256"] and _photo_file(tmp_path, ref) is None
+
+
+def test_notes_and_contacts_appear_on_their_record_date_and_a_cited_message_on_the_day_it_was_sent():
+    from atlas_decision_evidence import SelectedCitation
+
+    version = "a" * 64
+
+    class Cited(Records):
+        def citation(self, task_id, index):
+            return {
+                "citation_index": index,
+                "evidence": {"source_type": "mail", "source_id": "m1", "version_sha256": version},
+                "version": {"version_sha256": version, "dated_kind": "message_date", "dated": "2026-02-03T10:00:00+00:00"},
+                "why": {"checked": True},
+                "location": {"kind": "message_text"},
+                "text": "Event date: 2026-01-01",
+            }
+
+    link = Cited({"notes": [rec("n1", "Moved in", {"text": "Keys."}, "2026-01-05")], "contacts": [rec("c1", "Sam", {"name": "Sam"}, "2026-02-07")]})
+    selected = SelectedCitation("t" * 32, 0, version)
+    notes, contacts, mail = load(link, ("notes", "contacts", "mail"), A, B, document=selected)
+    assert [(o.title, str(o.day)) for o in notes.observations] == [("Moved in · Record date", "2026-01-05")]
+    assert [(o.title, str(o.day)) for o in contacts.observations] == [("Sam · Record date", "2026-02-07")]
+    assert mail.state == "partial" and [str(o.day) for o in mail.observations] == ["2026-02-03"]  # the sent date, not a date in the words
+    assert read(link, mail.observations[0].evidence, document=selected).excerpt == "Event date: 2026-01-01"
+    assert load(link, ("documents",), A, B, document=selected)[0].state == "unavailable"
+    assert load(link, ("mail",), A, B)[0].state == "unavailable"

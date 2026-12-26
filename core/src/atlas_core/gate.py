@@ -6,6 +6,7 @@ the token allows, and only a context built here can be given to a model.
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -118,7 +119,7 @@ def usage_numbers(value: Any) -> dict[str, float]:
     return out
 
 
-PLANNING = ("plan", "agent_plan")  # contexts that propose work and never see a passage
+PLANNING = ("plan", "agent_plan", "goal_step")  # contexts that propose work and never see a passage
 
 
 class ModelGateway(Protocol):
@@ -308,6 +309,16 @@ class ContextBuilder:
             today=today,
             windows=tuple(windows) if purpose == "agent_plan" else (),
         )
+
+
+def goal_step_texts(reply: str, count: int) -> list[str]:
+    """The model's next steps in goal order, "" where it gave none. The reply is a proposal: the caller checks every text."""
+    try:
+        data = json.loads(reply[reply.index("{") : reply.rindex("}") + 1])
+        rows = {row["goal"]: " ".join(row["text"].split()) for row in data["suggestions"] if isinstance(row.get("text"), str)}
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return [""] * count
+    return [rows.get(number, "") for number in range(1, count + 1)]
 
 
 class GatedModel:

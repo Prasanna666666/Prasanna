@@ -70,6 +70,7 @@ SSE = "text/event-stream"
 MAX_MEMORY_LOCATION = 120
 MAX_BODY_BYTES = 64 * 1024
 MAX_PICKED_TEXT_BODY = 80_000
+CHAT_PLAN, MAX_CHAT_PLAN_BODY = "/v1/chat/plan", 20_000  # CHAT-01: owner only, API 1.1; plans lookups, reads nothing
 
 
 MAX_RESTRICTED_DOMAIN_BODY = 80_000
@@ -106,8 +107,8 @@ COMPUTE = "/v1/compute"  # API 1.1 only
 RESEARCH = re.compile(r"^/v1/tasks/([A-Za-z0-9_-]{8,64})/research$")  # API 1.1 only
 FOUND = re.compile(r"^/v1/tasks/([A-Za-z0-9_-]{8,64})/found$")  # API 1.1 only: what Atlas found for a task whose answer could not be written (UC-L08)
 AGENT_RUN_PAUSE = re.compile(
-    r"^/v1/agent-runs/([A-Za-z0-9_-]{8,64})/(pause|resume)$"
-)  # API 1.1 only: the owner pauses or resumes one agent run (UC-030, UC-004)
+    r"^/v1/agent-runs/([A-Za-z0-9_-]{8,64})/(pause|resume|reply)$"
+)  # API 1.1 only: the owner pauses, resumes or answers one agent run (UC-030, UC-004)
 ENROL = "/v1/enrol"  # API 1.1 only
 LIBRARY_SEARCH = "/v1/library/search"  # API 1.1 only, an enrolled client
 DIRECT_MAIL = re.compile(r"^/v1/provider-mail/(gmail|outlook)/(status|begin|disconnect|search|preview|ask|compare|ask-with-domain|attachments)$")
@@ -119,6 +120,7 @@ GOAL_PREVIEW = "/v1/goals/preview"
 _MAX_GOAL_PREVIEW_BYTES = 80_000
 CALENDAR_PLAN = "/v1/calendar/windows/preview"
 REVEAL_FILE = "/v1/evidence/reveal-file"
+RECORD_DOCUMENT = "/v1/record-document"  # UC-057, API 1.1, owner only: the stored original of a Finance transaction or trip
 ATTENTION_SOURCE = "/v1/evidence/attention-source"  # API 1.1, owner only: the original behind one listed invoice, by source id and version
 HOME_SCHEDULE = "/v1/home/heating-schedule"
 HOME_SCHEDULE_STOP = "/v1/home/heating-schedule/stop"
@@ -151,6 +153,7 @@ CONVERSATIONS_SEARCH = "/v1/conversations/search"  # API 1.1 only, an enrolled O
 CONVERSATIONS_CHANGE = "/v1/conversations/change"  # API 1.1 only, an enrolled OWNER client only: pin, unpin, archive, unarchive or delete one
 INGREDIENT_CHECK = "/v1/health/ingredient-check"  # API 1.1, owner-input-only, no persistence
 HEALTH_SUMMARY = "/v1/health/summary"  # API 1.1 only, an enrolled OWNER client, and only when the Core has a Health source
+HEALTH_GOALS = "/v1/health/goals"  # API 1.1, owner only: nutrition and fitness goals with progress (SCR-03)
 HEALTH_HISTORY = "/v1/health/history"  # API 1.1, owner only: one measure\'s dated readings, page by page (UC-018)
 HEALTH_ORIGINAL = "/v1/health/original"  # API 1.1, owner only: one imported reading's original, only while its source still matches (UC-018)
 PORTFOLIO_SAVED = "/v1/finance/portfolio/saved"
@@ -412,6 +415,7 @@ class _ApiPorts(TypedDict, total=False):
     native_calendar_targets: Callable[[Callable[[], bool]], dict[str, object]] | None
     reveal_source: Callable[[str, int, str], str] | None
     attention_source: Callable[[str, str], dict[str, str]] | None
+    record_document: Callable[[dict[str, Any], Callable[[], bool]], dict[str, str]] | None
     host_pressure: Callable[[str], dict[str, Any]] | None
     desktop: Any | None  # DSK-01: a DesktopPort (desktop_bridge.py); None means the desktop routes are not served
     reconcile_statement: Callable[[bytes, date], dict[str, Any]] | None
@@ -479,6 +483,7 @@ class CoreApi:
         self._native_calendar_targets = ports.get("native_calendar_targets")
         self._reveal_source = ports.get("reveal_source")
         self._attention_source = ports.get("attention_source")
+        self._record_document = ports.get("record_document")
         self._statement_reconcile = ports.get("reconcile_statement")
         self._account_review_port = ports.get("account_review")
         self._research_settings_port = ports.get("research_settings")
@@ -582,6 +587,7 @@ class CoreApi:
             HEALTH_EXPORT: lambda: self._owner_health_export(request, client),
             HEALTH_IMPORT: lambda: self._owner_health_entry(request, client, csv_import=True),
             WELLNESS_PLAN: lambda: self._wellness_plan(request, client),
+            HEALTH_GOALS: lambda: self._health_goals(request, client),
             MEDICATION_LOG: lambda: self._medication_log(request, client, remove=False),
             MEDICATION_REMOVE: lambda: self._medication_log(request, client, remove=True),
             MEMORY_PRIVACY: lambda: self._memory_privacy_preview(request, client),
@@ -662,6 +668,7 @@ class CoreApi:
             CALENDAR_PLAN: lambda: self._calendar_windows(request, client),
             REVEAL_FILE: lambda: self._reveal_file(request, client),
             ATTENTION_SOURCE: lambda: self._attention_original(request, client),
+            RECORD_DOCUMENT: lambda: self._record_document_route(request, client),
             TRAVEL_WORKFLOW_PREVIEW: lambda: self._travel_workflow(request, client, apply=False),
             TRAVEL_WORKFLOW_APPLY: lambda: self._travel_workflow(request, client, apply=True),
             PLAN_PREVIEW: lambda: self._plan_route(request, client, run=False),
@@ -710,14 +717,19 @@ class CoreApi:
         return None if research is None else self._research(request, research.group(1), client, version)
 
     def _agent_run_pause(self, request: Request, task_id: str, action: str, client: str, version: str) -> Response:
-        """UC-030 / UC-004: the owner pauses or resumes an agent run. No body; the reply is the run's state only (no plan, question or source text)."""
+        """UC-030 / UC-004: the owner pauses, resumes or answers an agent run. Only the answer has a body; the reply is the run's state only."""
         if version != "1.1":
             raise CoreError("not_found")
-        if request.method != "POST" or request.body:
+        if request.method != "POST" or bool(request.body) != (action == "reply"):
             raise CoreError("invalid_request")
         if not self._active_local_owner(client):
-            raise CoreError("forbidden")  # a paired device never pauses or resumes the owner's run
-        state = self._service.set_agent_paused(task_id, client, paused=action == "pause")
+            raise CoreError("forbidden")  # a paired device never controls the owner's run
+        if action == "reply":
+            body = self._json_body(request)
+            validate("AgentRunReply", body, "1.1")
+            state = self._service.reply_to_agent_run(task_id, client, body["answer"])
+        else:
+            state = self._service.set_agent_paused(task_id, client, paused=action == "pause")
         return self._owner_reply(client, {"task_id": state["task_id"], "state": state["state"], "paused": bool(state["paused"])}, "AgentRunState")
 
     def _specialist_receipt(self, request: Request, task_id: str, client: str, version: str) -> Response:
@@ -1418,6 +1430,17 @@ class CoreApi:
             validate("OwnerWellnessPlan", draft, "1.1")
         return self._health_entry_reply(client, {"wellness_plan": draft}, "OwnerWellnessPlan")
 
+    def _health_goals(self, request: Request, client: str) -> Response:
+        if not self._registry.is_owner(client):
+            raise CoreError("forbidden")
+        if request.method not in {"GET", "POST"} or urlsplit(request.target).query:
+            raise CoreError("invalid_request")
+        body = None
+        if request.method == "POST":
+            body = self._json_body(request)
+            validate("HealthGoalsRequest", body, "1.1")
+        return self._health_entry_reply(client, {"goals": body}, "HealthGoals")
+
     def _medication_log(self, request: Request, client: str, *, remove: bool) -> Response:
         if not self._registry.is_owner(client):
             raise CoreError("forbidden")
@@ -1953,6 +1976,20 @@ class CoreApi:
         body = self._json_body(request)
         validate("AttentionSourceRequest", body, "1.1")
         return self._owner_reply(client, self._attention_source(body["record_id"], body["key"]), "AttentionSourceResult")
+
+    def _record_document_route(self, request: Request, client: str) -> Response:
+        def owner_active() -> bool:
+            return self._active_local_owner(client)
+
+        if not owner_active():
+            raise CoreError("forbidden")
+        if request.method != "POST" or urlsplit(request.target).query:
+            raise CoreError("invalid_request")
+        if self._record_document is None:
+            raise CoreError("not_found")
+        body = self._json_body(request)
+        validate("RecordDocumentRequest", body, "1.1")
+        return self._owner_reply(client, self._record_document(body, owner_active), "RecordDocumentResult")
 
     def _local_calendar_targets(self, request: Request, client: str) -> Response:
         def owner_active() -> bool:
@@ -3408,7 +3445,7 @@ class CoreApi:
         if specialists:
             request["_specialist"] = True  # injected only by the owner-only signed route, after strict validation
         record, created = self._service.submit(request, client)
-        return self._reply(201 if created else 200, record, "TaskRecord", version)
+        return self._reply(201 if created else 200, task_outcome_record(record, version), "TaskRecord", version)
 
     def _reply(self, status: int, value: dict[str, Any], contract: str, version: str = "1.0") -> Response:
         if self._check:

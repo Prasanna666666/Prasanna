@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Mapping
 from datetime import date
 from html import escape
-from urllib.parse import urlencode
+from urllib.parse import parse_qsl, urlencode
 
 from atlas_decision_evidence import SelectedCitation
 from atlas_shell import close_shell, open_shell
@@ -33,6 +33,8 @@ ROUTE = "/today/rewind"
 SOURCE_ROUTE = f"{ROUTE}/source"
 FILE_ROUTE = f"{ROUTE}/file"  # the stored original file behind one selected item
 FILE_DOMAINS = ("documents", "photos")
+ATTACHED_DOMAINS = ("finance", "travel")  # UC-057: records whose stored original is a document the owner attached
+ATTACH_ROUTE = f"{ROUTE}/document"
 DEFAULT_OFF = ("health",)  # sensitive: read only when the owner ticks it
 SOURCE_KEY_LENGTH = 64
 LABELS = DOMAIN_LABELS
@@ -232,6 +234,36 @@ def page(values: Mapping[str, str], loader: SourceLoader) -> bytes:
     return _shell(head + controls + _result(report, values))
 
 
+def _attached(ref: EvidenceRef, file_query: str) -> str:
+    """Open or remove the record's attached document, and attach the one behind the answer citation this page was reached with."""
+    values = dict(parse_qsl(file_query))
+
+    def button(action: str, label: str) -> str:
+        fields = {"action": action, "domain": ref.domain, "record_id": ref.source_id}
+        if action == "attach":
+            fields |= {"task": values["task"], "n": values["n"], "version": values["version"]}
+        hidden = "".join(f"<input type='hidden' name='{_e(name)}' value='{_e(value)}'>" for name, value in fields.items())
+        return f"<form method='post' action='{ATTACH_ROUTE}' class='inline'>{hidden}<button type='submit'>{label}</button></form>"
+
+    attach = button("attach", "Attach the cited document to this record") if all(values.get(name) for name in ("task", "n", "version")) else ""
+    how = "" if attach else "<br><small>To attach a document, ask about it and open Life Rewind from that answer's citation.</small>"
+    return (
+        f"<p><a class='btn' href='{_e(f'{FILE_ROUTE}?{file_query}')}'>Open the attached document</a></p>"
+        + attach
+        + button("remove", "Remove the attached document")
+        + how
+    )
+
+
+def attach_result(state: str | None) -> bytes:
+    words = {
+        "attached": "The document is attached to this record.",
+        "removed": "The record has no attached document now.",
+    }.get(state or "", "Nothing was changed: the document or the record changed, or is not permitted now.")
+    head = f"<div class='content-head'><p><a href='{ROUTE}'>Life Rewind</a></p><h1>Attached document</h1></div>"
+    return _shell(head + f"<p role='status'>{words}</p>", "Attached document")
+
+
 def source_page(snapshots: Iterable[Snapshot], key: str, reader: Callable[[EvidenceRef], OriginalEvidence | None], *, file_query: str = "") -> bytes:
     """Open exact original evidence only from the host's currently authorised selection."""
     head = f"<div class='content-head'><p><a href='{ROUTE}'>Life Rewind</a></p><h1>Original evidence</h1></div>"
@@ -253,6 +285,8 @@ def source_page(snapshots: Iterable[Snapshot], key: str, reader: Callable[[Evide
     if file_query and ref.domain in FILE_DOMAINS:
         link = _e(f"{FILE_ROUTE}?{file_query}")
         head += f"<p><a class='btn' href='{link}'>Open the stored file</a><br><small>The file is checked against this record before it is opened.</small></p>"
+    if file_query and ref.domain in ATTACHED_DOMAINS:
+        head += _attached(ref, file_query)
     return _shell(
         head + f"<section class='card'><h2>{_e(original.title)}</h2><p>{LABELS[ref.domain]} · {label} {_e(ref.version)} · {_e(ref.locator)}</p>"
         f"<p class='quote' style='white-space:pre-wrap'>{_e(original.excerpt)}</p></section>",

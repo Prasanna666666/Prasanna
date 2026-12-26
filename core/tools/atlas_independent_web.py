@@ -28,6 +28,7 @@ from atlas_core.photo_timeline import timeline as photo_timeline
 
 MAX_ORIGINAL_BYTES = 64 * 1024 * 1024
 REVEAL = "/v1/evidence/reveal-file"
+RECORD_DOCUMENT = "/v1/record-document"
 INLINE_TYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".gif": "image/gif", ".webp": "image/webp"}
 
 
@@ -55,8 +56,8 @@ def _bytes_of(path: Path) -> bytes | None:
     return data if len(data) <= MAX_ORIGINAL_BYTES else None
 
 
-def _photo_file(folder: Path, ref: Any) -> Path | None:
-    """The file in the website's photo folder whose saved-metadata row is exactly the record the owner chose (same place, date and kind)."""
+def _photo_file(folder: Path, ref: Any) -> tuple[Path, str] | None:
+    """The file in the website's photo folder whose saved-metadata row is exactly the record the owner chose (same place, date, kind and content), with its content digest."""
     for entry in read_entries(folder):
         if "p" + hashlib.sha256(entry.record.record_id.encode()).hexdigest()[:24] != ref.source_id:
             continue
@@ -64,16 +65,44 @@ def _photo_file(folder: Path, ref: Any) -> Path | None:
         rows = [] if record is None else photo_timeline([record], PHOTO_DOMAIN, datetime.now(UTC), {})["latest"]
         row = rows[0] if rows else None
         if row and hashlib.sha256(json.dumps(row, ensure_ascii=True, sort_keys=True).encode()).hexdigest() == ref.version:
-            return entry.path
+            return entry.path, record.fields.get("content_sha256", "")
     return None
+
+
+def _attached_original(site: Any, ref: Any) -> tuple[str, bytes] | None:
+    """The document the owner attached to a transaction or trip, only while its bytes are the version that was attached."""
+    if site.core_link is None:
+        return None
+    found = site.core_link.post(RECORD_DOCUMENT, {"action": "open", "domain": ref.domain, "record_id": ref.source_id})
+    if not found or found.get("state") != "open":
+        return None
+    path = Path(str(found.get("path")))
+    data = _bytes_of(path)
+    return None if data is None or hashlib.sha256(data).hexdigest() != found.get("version_sha256") else (path.name, data)
+
+
+def _attach(site: Any, form: dict[str, Any]) -> bytes:
+    body: dict[str, Any] = {name: str(form.get(name, ""))[:128] for name in ("action", "domain", "record_id")}
+    if body["action"] == "attach":
+        citation = evidence.SelectedCitation.from_fields(str(form.get("task", "")), str(form.get("n", "")), str(form.get("version", "")))
+        if citation is None:
+            return rewind.attach_result(None)
+        body |= {"task_id": citation.task_id, "citation_index": citation.index, "expected_version": citation.version}
+    found = None if site.core_link is None else site.core_link.post(RECORD_DOCUMENT, body)
+    return rewind.attach_result(str(found.get("state")) if found else None)
 
 
 def _stored_original(site: Any, ref: Any, document: Any) -> tuple[str, bytes] | None:
     """(file name, bytes) of the original behind one permitted item: a document only while its bytes are the cited version."""
     if ref.domain == "photos":
-        path = _photo_file(site.photos, ref)
-        data = None if path is None else _bytes_of(path)
-        return None if path is None or data is None else (path.name, data)
+        found = _photo_file(site.photos, ref)
+        if found is None:
+            return None
+        path, digest = found
+        data = _bytes_of(path)
+        return None if data is None or hashlib.sha256(data).hexdigest() != digest else (path.name, data)
+    if ref.domain in rewind.ATTACHED_DOMAINS:
+        return _attached_original(site, ref)
     if ref.domain != "documents" or document is None or site.core_link is None:
         return None
     found = site.core_link.post(REVEAL, {"task_id": document.task_id, "citation_index": document.index, "expected_version": document.version})
@@ -151,6 +180,14 @@ def _today_post(handler: Any, path: str, read_form) -> bool:
 def post(handler: Any, path: str, read_form) -> bool:  # noqa: PLR0911, PLR0912 - one explicit bounded workspace route per branch
     if path in (briefing.CHOICE_PATH, briefing.STEP_PATH):
         return _today_post(handler, path, read_form)
+    if path == rewind.ATTACH_ROUTE:
+        try:
+            form = read_form(handler, 4 * 1024)
+        except ValueError:
+            handler._send(400, b"The attach form is not valid.", "text/plain")
+            return True
+        handler._send(200, _attach(handler.site, form))
+        return True
     if path in travel_research.POSTS:
         try:
             form = read_form(handler, 16 * 1024)

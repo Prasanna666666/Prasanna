@@ -208,6 +208,13 @@ final class WorkspaceModel: ObservableObject {
         do { agentPaused = try await core.setAgentPaused(id, paused: paused).paused } catch { describe(error) }
     }
 
+    @Published var reply = ""
+    var waitingForReply: Bool { turns.contains { $0.taskID == activeTaskID && $0.state == .waitingForOwner } }
+    func replyToAgentRun() async {
+        guard let core, let id = activeTaskID, !reply.isEmpty else { return }
+        do { try await core.replyToAgentRun(id, answer: reply); reply = ""; watch(id) } catch { describe(error) }
+    }
+
     func openSource(taskID: String, index: Int, citation: AnswerEnvelope.Citation) async {
         guard let core else { return }
         passage = nil

@@ -127,6 +127,13 @@ public struct NativeCoreClient: Sendable {
         guard result.taskId == requested else { throw NativeCoreError.invalidResponse }
         return result
     }
+    /// UC-030: answer the one question a waiting agent run asked; the same run is queued again.
+    public func replyToAgentRun(_ id: String, answer: String) async throws {
+        try ownerOnly()
+        let requested = try opaque(id)
+        let body = try JSONEncoder().encode(["answer": answer])
+        _ = try await wire("POST", "/v1/agent-runs/\(requested)/reply", body)
+    }
     public func answer(_ id: String) async throws -> AnswerEnvelope {
         let requested = try opaque(id)
         let answer = try await get(AnswerEnvelope.self, "/v1/tasks/\(requested)/answer")

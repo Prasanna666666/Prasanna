@@ -131,6 +131,13 @@ struct ChatScreen: View {
                     Button("Work through it") { Task { await model.ask(agent: true) } }.disabled(!model.canAsk)
                 }
             }
+            if model.waitingForReply {
+                Text("One question before I start: what result do you want from this request?").font(.callout)
+                HStack {
+                    TextField("Your answer", text: $model.reply).textFieldStyle(.roundedBorder).accessibilityLabel("Your answer")
+                    Button("Continue") { Task { await model.replyToAgentRun() } }.disabled(model.reply.isEmpty)
+                }
+            }
             if model.waitingForRetry {
                 Text("The submission result is unknown. Retry the same request or check Past chats.").font(.callout).foregroundStyle(.secondary)
                 HStack {

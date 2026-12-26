@@ -11,19 +11,13 @@ as if it were known. With the readings themselves (`history`, from `atlas_health
 from __future__ import annotations
 
 import json
-import secrets
 from collections.abc import Callable
-from datetime import date, timedelta
 from decimal import Decimal
 from html import escape
-from pathlib import Path
 from typing import Any
 
-import atlas_cache_box
 from atlas_finance_web import ask_form, stored_picker
 from atlas_health_history_web import CSS as _HISTORY_CSS
-from atlas_health_history_web import Choice, Post
-from atlas_health_history_web import read as read_history
 from atlas_shell import close_shell, empty_state, open_shell
 from atlas_style import CSS as _CSS  # one stylesheet for every page
 
@@ -32,7 +26,6 @@ from atlas_core.health_history import (
     GOAL_DIRECTIONS,
     GOAL_KINDS,
     can_total,
-    goal_progress,
     goal_target,
     limits_for,
     quality_mark,
@@ -41,20 +34,23 @@ from atlas_core.health_history import (
 Fetch = Callable[[str], dict[str, Any] | None]  # path -> the Core's JSON reply, or None when the Core cannot answer
 
 GOAL_ADD, GOAL_REMOVE = "/health/goals/add", "/health/goals/remove"
-GOAL_PATHS = frozenset({GOAL_ADD, GOAL_REMOVE})
-GOALS_FILE = ".atlas-health-goals.json"  # sealed with the website's Keychain key; a dot name, so no document search reads it
+GOAL_REVIEW = "/health/goals/review"
+GOAL_PATHS = frozenset({GOAL_ADD, GOAL_REMOVE, GOAL_REVIEW})
+GOALS = "/v1/health/goals"  # the Core holds the goals (SCR-03)
+_REVIEW_WORDS = {
+    "model_unavailable": "No local model is ready, so no next step is suggested. The progress above is computed without it.",
+    "nothing_to_suggest": "There is nothing to suggest just now.",
+}
 MAX_GOALS = 12
-GOAL_PAGES = 8  # pages of 500 readings read for one goal
 _DIRECTION_WORDS = {"at_least": "at least", "at_most": "at most"}
 _KIND_WORDS = {"latest": "latest reading", "daily": "each day's total"}
 GOAL_WORDS = {
+    "changed": "Nothing was changed. The goals changed meanwhile or the Core refused; check the list and try again.",
     "saved": "Goal saved.",
     "removed": "Goal removed.",
     "invalid": "Nothing was saved. Choose a measure you record and a positive target number.",
     "not_summed": "Nothing was saved. Readings of this measure cannot be added up over a day, so use the latest reading.",
     "full": f"Nothing was saved. There are already {MAX_GOALS} goals.",
-    "locked": "Nothing was saved. The website's Keychain key is not available, so goals cannot be stored.",
-    "unreadable": "Nothing was changed. The saved goals could not be read with this computer's key.",
     "denied": "Nothing was saved. Your health records are not readable now.",
 }
 
@@ -306,31 +302,30 @@ def _source(latest: dict[str, Any]) -> str:
     return f", from {latest['source']}" if latest.get("source") else ""
 
 
-def load_goals(docs: Path) -> list[dict[str, str]] | None:
-    """The owner's saved goals; None when they cannot be read (no key, or a damaged file), so that file is never overwritten."""
-    path = docs / GOALS_FILE
-    if atlas_cache_box.locked():
-        return None
-    if not path.exists():
-        return []
-    rows = atlas_cache_box.load_json(path, GOALS_FILE)
-    fields = {"id", "measure", "unit", "kind", "direction", "target", "set_on"}
-    if not isinstance(rows, list):
-        return None
-    good = all(
-        isinstance(row, dict)
-        and set(row) == fields
-        and all(isinstance(value, str) for value in row.values())
-        and row["kind"] in GOAL_KINDS
-        and row["direction"] in GOAL_DIRECTIONS
-        and goal_target(row["target"]) is not None
-        for row in rows
-    )
-    return rows if good else None
+def change_goal(path: str, form: dict[str, str], link: Any, summary: dict[str, Any] | None) -> tuple[str, dict[str, Any] | None]:
+    """Save, remove or review goals through the Core. Returns a key of GOAL_WORDS and, after a review, the Core's reply."""
+    held = None if link is None else link.fetch(GOALS)
+    if held is None or summary is None or summary.get("state") not in {"ready", "empty"}:
+        return "denied", None
+    if path == GOAL_REVIEW:
+        reply = link.post(GOALS, {"action": "review"})
+        return ("changed" if reply is None else ""), reply
+    try:
+        revision = int(form.get("revision", ""))
+    except ValueError:
+        return "changed", None
+    if path == GOAL_REMOVE:
+        reply = link.post(GOALS, {"action": "remove", "revision": revision, "id": form.get("id", "")})
+        return ("changed" if reply is None else "removed"), None
+    body = _new_goal(form, summary)
+    if isinstance(body, str) or len(held["goals"]) >= MAX_GOALS:
+        return (body if isinstance(body, str) else "full"), None
+    reply = link.post(GOALS, {"action": "add", "revision": revision, **body})
+    return ("changed" if reply is None else "saved"), None
 
 
-def _new_goal(form: dict[str, str], summary: dict[str, Any], today: date) -> dict[str, str] | str:
-    """The goal one form describes, or the key of GOAL_WORDS that says why not."""
+def _new_goal(form: dict[str, str], summary: dict[str, Any]) -> dict[str, str] | str:
+    """The goal one form describes, or the key of GOAL_WORDS that says why not. The Core checks it again."""
     try:
         measure, unit = json.loads(form.get("metric", ""))
     except (ValueError, TypeError):
@@ -342,39 +337,12 @@ def _new_goal(form: dict[str, str], summary: dict[str, Any], today: date) -> dic
         return "invalid"
     if kind == "daily" and not can_total(measure, unit):
         return "not_summed"
-    goal = {"id": secrets.token_hex(8), "measure": measure, "unit": unit, "kind": kind, "direction": direction}
-    return {**goal, "target": format(target, "f"), "set_on": today.isoformat()}
+    return {"measure": measure, "unit": unit, "kind": kind, "direction": direction, "target": format(target, "f")}
 
 
-def change_goal(path: str, form: dict[str, str], docs: Path, summary: dict[str, Any] | None, today: date) -> str:
-    """Save or remove one goal, returning a key of GOAL_WORDS. A goal is set only for a measure and unit the Core's summary holds now."""
-    goals = load_goals(docs)
-    refused = None
-    if summary is None or summary.get("state") not in {"ready", "empty"}:
-        refused = "denied"
-    elif goals is None:
-        refused = "locked" if atlas_cache_box.locked() else "unreadable"
-    if refused is not None:
-        return refused
-    if path == GOAL_REMOVE:
-        atlas_cache_box.save_json(docs / GOALS_FILE, GOALS_FILE, [goal for goal in goals if goal["id"] != form.get("id")])
-        return "removed"
-    goal = _new_goal(form, summary, today)
-    if isinstance(goal, str) or len(goals) >= MAX_GOALS:
-        return goal if isinstance(goal, str) else "full"
-    atlas_cache_box.save_json(docs / GOALS_FILE, GOALS_FILE, [*goals, goal])
-    return "saved"
-
-
-def _goal_body(goal: dict[str, str], post: Post | None, today: date) -> str:
-    """Read the goal's readings through the signed, granted history route and say how far they are from the target."""
+def _goal_body(goal: dict[str, str], progress: dict[str, Any]) -> str:
+    """How far the readings are from the target, as the Core computed it."""
     daily = goal["kind"] == "daily"
-    first = (today - timedelta(days=GOAL_DAYS - 1)).isoformat() if daily else ""
-    choice = Choice(goal["measure"], goal["unit"], "custom" if daily else "all", first, today.isoformat() if daily else "")
-    history = read_history(post, choice, GOAL_PAGES)
-    if history is None or history.get("state") not in {"ready", "empty"}:
-        return "<p>Progress was not read just now.</p>"
-    progress = goal_progress(goal, history.get("readings", []), today, complete=not history.get("next_cursor"))
     unit = _text(goal["unit"])
     left = f" <small>Readings that need checking, left out: {progress['left_out']}.</small>" if progress["left_out"] else ""
     if progress["state"] == "no_readings":
@@ -387,9 +355,8 @@ def _goal_body(goal: dict[str, str], post: Post | None, today: date) -> str:
             + "</li>"
             for row in progress["days"]
         )
-        short = " Some readings for these days were not read." if history.get("next_cursor") else ""
         return (
-            f"<p><strong>{progress['met_days']} of {progress['recorded']}</strong> recorded days met, in the last {GOAL_DAYS} days.{left}{short}</p>"
+            f"<p><strong>{progress['met_days']} of {progress['recorded']}</strong> recorded days met, in the last {GOAL_DAYS} days.{left}</p>"
             f"<progress max='{GOAL_DAYS}' value='{progress['met_days']}' aria-label='Days met'></progress><ul>{rows}</ul>"
             "<p class='note'>A day's total adds every reading of that day. Two devices recording the same activity are both counted.</p>"
         )
@@ -406,32 +373,37 @@ def _goal_body(goal: dict[str, str], post: Post | None, today: date) -> str:
     return f"{said}{left}</p>{bar}"
 
 
-def goals_section(docs: Path, summary: dict[str, Any] | None, post: Post | None, today: date, said: str = "") -> str:
+def goals_section(summary: dict[str, Any] | None, held: dict[str, Any] | None, said: str = "", review: dict[str, Any] | None = None) -> str:
     """SCR-03: the owner's nutrition and fitness goals, each with progress from their stored readings. Empty without a readable summary."""
     if summary is None or summary.get("state") not in {"ready", "empty"}:
         return ""
     head = "<section class='card' id='goals'><h2>Nutrition and fitness goals</h2>"
     notice = f"<p class='notice' role='status'>{GOAL_WORDS[said]}</p>" if said in GOAL_WORDS else ""
-    goals = load_goals(docs)
-    if goals is None:
-        return f"{head}{notice}<p>Goals are not available: the website's Keychain key cannot read them on this computer.</p></section>"
+    if held is None:
+        return f"{head}{notice}<p>Goals were not read just now.</p></section>"
+    revision = f"<input type='hidden' name='revision' value='{int(held['revision'])}'>"
+    steps = {row["id"]: row["text"] for row in ((review or {}).get("review") or {}).get("suggestions", [])}
+    state = ((review or {}).get("review") or {}).get("state", "")
     rows = "".join(
         f"<article class='goal'><h3>{_text(goal['measure'])}: {_KIND_WORDS[goal['kind']]} {_DIRECTION_WORDS[goal['direction']]} "
-        f"{_text(goal['target'])} {_text(goal['unit'])}</h3><p class='meta'>Set on {_text(goal['set_on'])}.</p>{_goal_body(goal, post, today)}"
-        f"<form method='post' action='{GOAL_REMOVE}'><input type='hidden' name='id' value='{_text(goal['id'])}'><button type='submit'>Remove goal</button></form></article>"
-        for goal in goals
+        f"{_text(goal['target'])} {_text(goal['unit'])}</h3><p class='meta'>Set on {_text(goal['set_on'])}.</p>{_goal_body(goal, row['progress'])}"
+        + (f"<p class='note'>Suggested next step (local model, not medical advice): {_text(steps[goal['id']])}</p>" if goal["id"] in steps else "")
+        + f"<form method='post' action='{GOAL_REMOVE}'>{revision}<input type='hidden' name='id' value='{_text(goal['id'])}'><button type='submit'>Remove goal</button></form></article>"
+        for row in held["goals"]
+        for goal in [row["goal"]]
     )
     options = "".join(
         f"<option value='{_text(json.dumps([item['measure'], item['unit']]))}'>{_text(item['measure'])} ({_text(item['unit'])})</option>"
         for item in summary.get("measures", [])
     )
+    asked = f"<form method='post' action='{GOAL_REVIEW}'>{revision}<button type='submit'>Review my goals</button></form>" if held["goals"] else ""
+    if state in _REVIEW_WORDS:
+        asked += f"<p role='status'>{_REVIEW_WORDS[state]}</p>"
     form = (
-        f"<details class='fold'><summary>Set a goal</summary><form method='post' action='{GOAL_ADD}'><label>Measure <select name='metric'>{options}</select></label> "
+        f"<details class='fold'><summary>Set a goal</summary><form method='post' action='{GOAL_ADD}'>{revision}<label>Measure <select name='metric'>{options}</select></label> "
         "<label>Compare <select name='kind'><option value='latest'>The latest reading</option><option value='daily'>Each day's total</option></select></label> "
         "<label>Direction <select name='direction'><option value='at_least'>At least</option><option value='at_most'>At most</option></select></label> "
         "<label>Target <input name='target' required inputmode='decimal' maxlength='20'></label> <button type='submit'>Save goal</button></form></details>"
-        if options
-        else "<p>Add a reading (for example weight, steps or protein) to set a goal for it.</p>"
     )
     return f"{head}{notice}{rows or '<p>No goals yet.</p>'}{form}<p class='note'>The targets are your own. Atlas gives no advice on what they should be.</p></section>"
 

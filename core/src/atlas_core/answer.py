@@ -26,8 +26,6 @@ SAFE_TEXT = "I could not check this answer against your sources, so I am not giv
 WITHHELD_TEXT = "This answer is no longer available because permission to one or more of the sources it was built from was revoked."
 STOPPED_TEXT = "The task was stopped because permission to one or more sources changed after it had started. No answer was delivered."
 NO_EVIDENCE_TEXT = "No usable source was found for this question, so no answer was produced."
-# UC-030: the one essential question a run may ask before anything is read or planned. Fixed code text: it holds no owner or source data.
-ESSENTIAL_QUESTION = "One question before I start: what result do you want from this request?"
 DENIED_TEXT = "Nothing was searched: Atlas is not allowed to search the kinds of source that were asked for."
 # UC-L02: the denied answer says in plain words which source was not searched and why, from fixed text only (never a source's content).
 _REASON_WORDS = {
@@ -589,7 +587,7 @@ def _withhold_unverified_restricted(envelope: dict[str, Any]) -> dict[str, Any]:
     """Never publish an unchecked Finance or Health draft or echo its invented figures as diagnostics."""
     proof = envelope["verification"]
     status = proof["status"]
-    if status == "failed" or envelope["answer"] in {NO_EVIDENCE_TEXT, _RESTRICTED_WITHHELD, ESSENTIAL_QUESTION}:
+    if status == "failed" or envelope["answer"] in {NO_EVIDENCE_TEXT, _RESTRICTED_WITHHELD}:
         return envelope
     if status == "verified" and not proof["unproven_figures"] and not proof["unproven_dates"] and "partial_work" not in envelope["limitations"]:
         return envelope

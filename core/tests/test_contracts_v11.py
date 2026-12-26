@@ -748,6 +748,9 @@ OPENAPI_10 = yaml.safe_load((DIR / "openapi.yaml").read_text())
 OPENAPI_11_PATH = DIR / "openapi-1.1.yaml"
 OPENAPI_11 = yaml.safe_load(OPENAPI_11_PATH.read_text())
 NEW_PATHS = {
+    "/v1/health/goals",  # SCR-03: owner-only goals with progress, and the goal review
+    "/v1/record-document",  # UC-057: owner-only attach, remove or open of a record's stored original document
+    "/v1/agent-runs/{task_id}/reply",  # UC-030: owner-only answer to a waiting run's one question
     "/v1/desktop/session",  # DSK-01: the owner's bounded desktop session, state and change (owner only)
     "/v1/desktop/windows",  # DSK-01: open window titles for the owner to choose from (owner only)
     "/v1/health/original",  # UC-018: one imported reading's original, owner only, opened only while its source matches

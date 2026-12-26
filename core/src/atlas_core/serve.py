@@ -79,7 +79,6 @@ def _options(args: argparse.Namespace) -> HostOptions:
         gmail_desktop_client=args.gmail_desktop_client,
         outlook_desktop_client=args.outlook_desktop_client,
         photos=_source(args.photos_source),
-        background_sources=frozenset(args.background_runs or ()),
     )
 
 
@@ -180,7 +179,7 @@ def _run_server(args: argparse.Namespace) -> int:
     return 0 if core.close() else EXIT_SHUTDOWN_INCOMPLETE
 
 
-def _parser() -> argparse.ArgumentParser:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--data-dir", required=True)
     parser.add_argument("--socket", required=True)
@@ -189,12 +188,6 @@ def _parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--mail-source", help="NAME=FOLDER: the Apple Mail folder for the mail source type")
     parser.add_argument("--photos-source", help="NAME=FOLDER: the photos folder (metadata index only)")
-    parser.add_argument(
-        "--background-runs",
-        action="append",
-        metavar="NAME",
-        help="a documents or mail source type whose new or changed items start one local run a day (off unless given)",
-    )
     parser.add_argument("--manifest-pubkey", help="the installed public key (32 raw bytes) that signed the model manifest")
     parser.add_argument("--update-root", help="the folder that holds the app's own versions (versions/, current, previous)")
     parser.add_argument("--update-pubkey", help="the installed public key (32 raw bytes) that signs releases")
@@ -223,11 +216,7 @@ def _parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--config-factory", default="host")
     parser.add_argument("--allow-custom-factory", action="store_true")
-    return parser
-
-
-def main(argv: list[str] | None = None) -> int:
-    return _run_server(_parser().parse_args(argv))
+    return _run_server(parser.parse_args(argv))
 
 
 if __name__ == "__main__":

@@ -339,6 +339,7 @@ def test_a_slow_mail_provider_does_not_hold_up_an_ordinary_local_question(tmp_pa
 
 def test_allowing_a_source_indexes_nothing_until_the_owner_asks(tmp_path):
     world = World(tmp_path, mail=True)
+    world.extra["disk_usage"] = Disk()  # a healthy disk: the rounds below must not depend on how full this machine is
     core = _start(world, manual=True)
     looked: list[str] = []
     try:

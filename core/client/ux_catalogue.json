@@ -10,6 +10,7 @@
   "retrieved": "Found the relevant passages.",
   "drafted": "Wrote a draft answer.",
   "verified": "Checked the answer against your sources.",
+  "waiting_for_owner": "Atlas asked you one question and is waiting for your answer.",
   "completed": "Done.",
   "partially_completed": "Done, with limits you should read.",
   "failed": "This could not be finished.",

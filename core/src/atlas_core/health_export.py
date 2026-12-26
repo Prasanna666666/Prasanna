@@ -304,6 +304,7 @@ def health_original(store: Any, record_id: str, permitted: Callable[[], bool]) -
     shown = {key: attributes[key] for key in SHOWN_ATTRIBUTES if key in attributes and SHOWN_TEXT.fullmatch(attributes[key])}
     file = name if re.fullmatch(r"[^\x00-\x1f/\\]{1,255}", name) else "Apple Health export"
     response = {"state": "ready", "file": file, "row": origin["row"] + 1, "attributes": shown}
+    response |= {"file_sha256": origin["sha256"], "row_sha256": origin["digest"], "other_files": len(origin.get("other_files", ()))}
     if "duplicates" in origin:  # absent for a locator kept before repeats were counted: the number is then unknown, never zero
         response["duplicates"] = int(origin["duplicates"])
     return response

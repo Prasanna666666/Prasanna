@@ -1703,3 +1703,36 @@ Recommended option taken (owner rule): the safest one that meets the requirement
 - **Reconnecting** is a client state: a verified link was lost and reads are being retried (five tries), after which it is **disconnected**. Only reads are retried; nothing is re-sent. The website, the Mac client and the iOS client show it. This settles the open meaning recorded in the device-state entry above.
 
 Outside this repository: the Mac client and the iPhone/iPad client must be built, signed and run on real devices with Xcode. Tests: `core/tests/test_cross_client_control.py`.
+
+
+## 26 Dec 2026 — UC-030: the background-run switch is a watcher setting, an asking run waits in `waiting_for_owner`, and connections and due dates start runs
+
+Recommended option taken; this replaces the two interim parts of the earlier 26 Dec 2026 UC-030 entry (the `--background-runs` start flag and the question given as a partial answer). Contract changes go through the 1.1 delta: `WatcherSettings` and `Watcher` gain `background_runs` (off by default, cleared on revocation or disconnect, switched on the Watched sources page); `TaskState` gains `waiting_for_owner`; `TaskRecord` gains the fixed `question`; `POST /v1/agent-runs/{task_id}/reply` takes the owner's answer. A waiting run reads and plans nothing, can be stopped, and expires after 24 hours; a 1.0 client sees it as queued. Pause and resume are offered on the chat page. A connection watcher's change starts a run over the permitted documents and mail only, because a connection's own content is not a policy source. The `due_soon` producer is the noted unpaid invoice: due within three days or overdue, one run for that document version, only while background runs are on for documents and payments can be checked.
+
+## 26 Dec 2026 — MAIL-09 / CHAT-01: `POST /v1/chat/plan` words the lookups; this replaces the picked-text candidate lines
+
+Recommended option taken. The website sends the question and the source names one Ask permits to the new owner-only 1.1 route (`ChatPlanRequest`, `ChatPlan`). The Core's local model gets the planning context only (no passage, fact or earlier turn, so no grant is used and nothing is read), words one lookup per source, and `chat_plan.validate` checks the reply; only plain word tokens come back (`chat_plan.search_words`), and the website checks them again before Gmail or a document is read. With no eligible model the labelled fixed rules answer, as before.
+
+## 26 Dec 2026 — UC-057: a record's stored original is an attached document version; a photo's is matched by its content digest
+
+Recommended option taken. A Finance transaction or trip holds `document_ref` (`<document id>:<version>`, owner-only, never indexed). It is attached through the new owner-only 1.1 route `/v1/record-document` from a checked citation (no typed path), opens only under the record's permission and the current Documents permission while the file is still that version, and can be removed. `receipt_ref` and `booking` stay the owner's free text. Photos now record `content_sha256` (read once per new or changed file; older index rows are read again once), the 1.1 timeline carries it, and the website serves a stored photo only when its bytes match.
+
+## 26 Dec 2026 — SCR-03: the Core holds the goals; the goal review; what identifies an imported reading
+
+Recommended option taken. Goals (`HealthGoal`) live in the encrypted Health store (so the encrypted backup carries them) and are read and changed through `/v1/health/goals`, owner only and under the Health grant; progress is computed by code. This replaces the website's own sealed goals file. The goal review is the workflow: code measures every goal, the local model (G-021, Health grant checked before and after) words one next step for each goal not met, code drops any step that carries a number, and nothing is changed. Without a model the progress is served and the review says no model is ready. An opened original now names its identity (file digest and row digest) and counts other imported files, by content, that carried the same reading; concurrent reads see the checked file or `changed`.
+
+## 26 Dec 2026 — UC-057: Mail, Notes and Contacts join Life Rewind
+
+Recommended option taken. Notes and Contacts are compared from their signed record reads; they have no date field of their own, so each is placed on its record date and labelled "Record date". Mail enters as one checked cited message (as Documents do), placed on the day it was sent; no date is read from its words and the mailbox is not searched.
+
+## 26 Dec 2026 — MAIL-09 / CHAT-01: one planning route
+
+Recommended option taken. Two branches built `POST /v1/chat/plan`. The one already merged into rows-batch (CHAT-01, `ChatPlanResult`) is kept; the second implementation (`ChatPlan`, word lists) is removed at the merge, so there is one route and one contract definition. The entry above that describes word lists is superseded.
+
+## 26 Dec 2026 — UC-004 / UC-030: one essential-question path at the merge
+
+Recommended option taken. Two branches built the question a vague goal gets: one finished the task with the question as its answer and continued in a follow-up task; the other holds the same run in `waiting_for_owner` and takes the answer at `/v1/agent-runs/{task_id}/reply`. The waiting state is kept (it is the missing item UC-030 names) and the first path is removed; its tests now assert the same behaviour on the waiting run, and the Mac chat screen gains the answer box. Pause and resume keep the run block's existing controls (`/chat/pause`, `/chat/resume`); the second pair of buttons is removed.
+
+## 26 Dec 2026 — UC-004 / UC-030: one essential-question path at the merge
+
+Recommended option taken. Two branches built the question a vague goal gets: one finished the task with the question as its answer and continued in a follow-up task; the other holds the same run in `waiting_for_owner` and takes the answer at `/v1/agent-runs/{task_id}/reply`. The waiting state is kept (it is the missing item UC-030 names) and the first path is removed; its tests now assert the same behaviour on the waiting run, and the Mac chat screen gains the answer box (Swift not compiled here). Pause and resume keep the run block's existing controls (`/chat/pause`, `/chat/resume`); the second pair of buttons is removed.

@@ -56,6 +56,7 @@ FETCH_PATHS = frozenset(
         "/v1/index/status",  # UC-039 / UC-L04: index progress for the Home page
         "/v1/index/unreadable",  # UC-039 / UC-L04: each unreadable file and its reason code
         "/v1/health/medication-log",  # UC-018: the owner's own medication entries (owner grant applies in the Core)
+        "/v1/health/goals",  # SCR-03: the owner's goals with progress computed by the Core
         "/v1/records/calendar",  # CAL-01: the owner's calendar records, first page
         "/v1/records/travel",  # Today: the owner's own trips, projects and commitments, first page (the owner's grants apply)
         "/v1/records/projects",
@@ -128,6 +129,7 @@ POST_PATHS = frozenset(
         "/v1/memory/expiry",  # UC-028 / UC-051: set or clear when a fact expires
         "/v1/memory/delete",  # UC-028: held for the owner's approval; deletes only with that approval
         "/v1/actions/pending/review",  # UC-028: what one pending approval would do, checked before the owner's approval is sent
+        "/v1/record-document",  # UC-057: attach, remove or open the stored original of a transaction or trip
         "/v1/evidence/attention-source",  # Today: the original behind one listed invoice, by the Core's source id and version
         "/v1/evidence/reveal-file",  # DOC-04: the cited document's path; the website shows only its file name
         "/v1/index/run",
@@ -159,6 +161,7 @@ POST_PATHS = frozenset(
         "/v1/actions/decisions",  # PRD-4-01: the searchable approval decision history
         "/v1/actions/approve",  # UC-024: owner grants the approval a one-off close asked for, then the close is retried
         "/v1/occasions/draft/edit",
+        "/v1/health/goals",  # SCR-03: set, remove or review the owner's goals
         "/v1/health/history",  # UC-018 / SCR-03: one measure's dated readings, read only
         "/v1/health/original",  # UC-018 / SCR-03: one imported reading's original, read only while its source still matches
         "/v1/health/import-csv",  # HLT-02: owner CSV import
@@ -193,6 +196,7 @@ ATTACHMENT_PATHS = frozenset(
 )
 PLAN_PREVIEW, PLAN_RUN = "/v1/actions/plan/preview", "/v1/actions/plan/run"  # UC-030
 PLAN_ACTIONS = frozenset({"calendar.create", "notes.create"})  # UC-030: the only planned steps the website may send (local, reversible)
+AGENT_RUN = re.compile(r"/v1/agent-runs/[A-Za-z0-9_-]{8,64}/(?:pause|resume|reply)")  # UC-030: the owner controls one agent run
 TASK_CANCEL = re.compile(r"/v1/tasks/[A-Za-z0-9_-]{8,64}/cancel")  # UC-009: chat Stop asks the Core to stop one task
 # FIN-05: saving the reviewed portfolio snapshot names the revision it replaces and the digest of the reviewed bytes
 PORTFOLIO_SAVE = re.compile(r"/v1/finance/portfolio/saved\?revision=(?:0|[1-9][0-9]{0,8})&review=[a-f0-9]{64}")
@@ -610,7 +614,7 @@ class CoreLink:
         return value if isinstance(value, dict) else None
 
     def post(self, path: str, body: dict[str, Any]) -> dict[str, Any] | None:
-        if path not in POST_PATHS and not TASK_CANCEL.fullmatch(path) and not PORTFOLIO_SAVE.fullmatch(path):
+        if path not in POST_PATHS and not any(shape.fullmatch(path) for shape in (TASK_CANCEL, PORTFOLIO_SAVE, AGENT_RUN)):
             return None
         client = (
             self._client.with_timeout(MODEL_WAIT_SECONDS)

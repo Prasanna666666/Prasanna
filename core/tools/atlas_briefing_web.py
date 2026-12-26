@@ -422,6 +422,14 @@ def _watcher_card(row: dict[str, Any]) -> str:
             f"<p>Review drafts are {'on' if on else 'off'}: when records change, Atlas prepares at most one review a day on this computer, citing "
             "the changed records. It sends and changes nothing. <a href='/history'>Reviews are listed under Past questions</a>.</p>"
         ) + _button("/watchers/settings", "Turn off review drafts" if on else "Turn on review drafts", watcher_id=key, prepare_review="no" if on else "yes")
+    if "background_runs" in row:  # UC-030: off until the owner turns it on
+        on = row["background_runs"] is True
+        controls += (
+            f"<p>Background runs are {'on' if on else 'off'}: a change here starts at most one run a day on this computer. It reads only allowed "
+            "sources, and a step that needs approval waits for you.</p>"
+        ) + _button(
+            "/watchers/settings", "Turn off background runs" if on else "Turn on background runs", watcher_id=key, background_runs="no" if on else "yes"
+        )
     if not key.startswith(_EXTERNAL):
         controls += (
             "<form method='post' action='/watchers/disconnect'>"
@@ -450,8 +458,9 @@ def _change_watcher(form: dict[str, str], link: Any) -> str:
     body: dict[str, Any] = {"watcher_id": form.get("watcher_id", "")}
     if form.get("paused") in ("yes", "no"):
         body["paused"] = form["paused"] == "yes"
-    if form.get("prepare_review") in ("yes", "no"):
-        body["prepare_review"] = form["prepare_review"] == "yes"
+    for flag in ("prepare_review", "background_runs"):
+        if form.get(flag) in ("yes", "no"):
+            body[flag] = form[flag] == "yes"
     for key in ("cadence_minutes", "daily_budget"):
         if key in form:
             if not re.fullmatch(r"[0-9]{1,4}", form[key]):

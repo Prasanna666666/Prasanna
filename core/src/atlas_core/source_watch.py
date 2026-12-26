@@ -88,6 +88,7 @@ def _fresh() -> dict[str, Any]:
         "alert_mode": "any_change",
         "stop_after": None,
         "prepare_token": None,  # nosec B105 - a field name or a state marker, not a credential
+        "background_runs": False,  # UC-030: the owner turned runs on for this watcher's changes
         "prepare_left_out": 0,  # changed records beyond MAX_PREPARED_ITEMS that got no draft (shown to the owner, never silent)
         "pending_notification": None,
     }
@@ -147,6 +148,7 @@ class SourceWatchers:
                 continue
             self._restore_entry(candidate, raw, self._clock(), external=source_type.startswith(EXTERNAL_PREFIX))
             candidate["pending_notification"] = self._saved_notice(raw.get("pending_notification"))
+            candidate["background_runs"] = raw.get("background_runs") is True
             saved_token = raw.get("prepare_token")
             if source_type in self._prepare_sources and isinstance(saved_token, str) and _DIGEST.fullmatch(saved_token):
                 candidate["prepare_token"] = saved_token
@@ -259,6 +261,8 @@ class SourceWatchers:
             entry["stopped"] = stopped
             if reason == "source_revoked" and entry["baseline"] is not None:
                 entry["baseline"], changed = None, True
+            if reason == "source_revoked" and entry["background_runs"]:
+                entry["background_runs"], changed = False, True
             if reason == "source_revoked" and entry["prepare_token"] is not None:
                 entry["prepare_token"], changed = None, True
             if reason == "source_revoked" and entry["pending_notification"] is not None:
@@ -302,6 +306,12 @@ class SourceWatchers:
         with self._lock:
             entry = self._state.get(source)
             return entry is not None and entry["prepare_token"] is not None and self.permits_notification(source, grant)
+
+    def runs_in_background(self, source: str, grant: str) -> bool:
+        """UC-030: the owner's opt-in to background runs is on now, the watcher is not paused and still holds that grant."""
+        with self._lock:
+            entry = self._state.get(source)
+            return entry is not None and entry["background_runs"] and self.permits_notification(source, grant)
 
     def preparation_current(self, source: str, grant: str, rule: str) -> bool:
         with self._lock:
@@ -455,8 +465,9 @@ class SourceWatchers:
     def _report_changes(
         self, source: str, grant: str | None, prints: Mapping[str, tuple[str, str | None]], matched: list[str], previous: Mapping[str, str]
     ) -> None:
-        """UC-030: the items this look found new or changed (a removed item is not one), newest first, and whether all of them are new."""
-        if self._on_change is None or not grant or not matched:
+        """UC-030: where the owner turned runs on, the items this look found new or changed (a removed item is not one), newest first, and whether all of them are new."""
+        entry = self._state.get(source)
+        if self._on_change is None or entry is None or not entry["background_runs"] or not grant or not matched:
             return
         selected = set(matched)
         ordered = sorted(((date or "", ident, sha) for ident, (sha, date) in prints.items() if _key(ident) in selected), reverse=True)
@@ -518,6 +529,7 @@ class SourceWatchers:
                 next_at = None
         return {
             "watcher_id": source_type,
+            "background_runs": entry["background_runs"],
             "state": state,
             "stop_reason": stopped,
             "cadence_minutes": entry["cadence_minutes"],
@@ -553,6 +565,8 @@ class SourceWatchers:
             type(body["prepare_review"]) is not bool or source not in self._prepare_sources or (body["prepare_review"] and not self._permitted(source))
         ):
             raise CoreError("invalid_request")
+        if "background_runs" in body and (type(body["background_runs"]) is not bool or (body["background_runs"] and not self._permitted(source))):
+            raise CoreError("invalid_request")
         requested_mode = body.get("alert_mode", entry["alert_mode"])
         if requested_mode not in ALERT_MODES or (source.startswith(EXTERNAL_PREFIX) and requested_mode != "any_change"):
             raise CoreError("invalid_request")
@@ -583,6 +597,8 @@ class SourceWatchers:
             if "prepare_review" in body or entry["prepare_token"] is not None:
                 enabled = body.get("prepare_review", entry["prepare_token"] is not None)
                 entry["prepare_token"] = secrets.token_hex(16) if enabled else None
+            if "background_runs" in body:
+                entry["background_runs"] = body["background_runs"]
             if "paused" in body:
                 entry["paused"] = body["paused"]
             for key in ("cadence_minutes", "daily_budget"):

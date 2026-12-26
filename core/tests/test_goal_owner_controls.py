@@ -14,6 +14,7 @@ import atlas_goal_web
 from test_agent_run import GOALS, ask, page, records, states, world  # noqa: F401 - the shared agent-run world fixture
 
 from atlas_core.contracts import validate
+from atlas_core.task_outcome import ESSENTIAL_QUESTION
 
 
 def test_a_goal_that_names_no_outcome_gets_one_question_and_nothing_is_planned_or_read(world):  # noqa: F811
@@ -26,18 +27,19 @@ def test_a_goal_that_names_no_outcome_gets_one_question_and_nothing_is_planned_o
     assert world.planned == [] and records(core, "notes") == []
     validate("SpecialistReceipt", report, "1.1")
     shown = page(link, task_id)
-    assert shown.count("One question first: what result do you want?") == 1 and "name='follow'" in shown
+    assert shown.count(ESSENTIAL_QUESTION) == 1 and "action='/chat/reply'" in shown
+    assert core.tasks.record(task_id)["state"] == "waiting_for_owner"
 
 
-def test_the_answer_to_that_question_runs_in_the_same_conversation(world):  # noqa: F811
+def test_the_answer_to_that_question_continues_the_same_run(world):  # noqa: F811
     core = world.open()
     question, plan, answer, quote = GOALS["rent"]
     world.script(core, plan, answer, quote)
     link, first = ask(world, "Help")
     core.service.run(first)
-    second = chat_web.start(link, question, follow=first, agent=True)
-    core.service.run(second)
-    assert [state for _, state in states(link, second)] == ["done", "done"] and records(core, "notes") == ["Pay rent"]
+    assert chat_web.reply(link, first, question)
+    core.service.run(first)
+    assert [state for _, state in states(link, first)] == ["done", "done"] and records(core, "notes") == ["Pay rent"]
 
 
 def test_the_owner_pauses_and_resumes_a_run_from_its_block(world):  # noqa: F811
@@ -78,4 +80,4 @@ def test_the_native_mac_client_can_start_pause_and_resume_a_run():
     assert '"agent-\\(UUID().uuidString)"' in (native / "AtlasMacClient" / "Contracts.swift").read_text()
     assert "/v1/agent-runs/" in (native / "AtlasMacClient" / "CoreClient.swift").read_text()
     screen = (native / "AtlasMacUI" / "ChatScreen.swift").read_text()
-    assert "ask(agent: true)" in screen and "setAgentPaused" in screen
+    assert "ask(agent: true)" in screen and "setAgentPaused" in screen and "replyToAgentRun" in screen

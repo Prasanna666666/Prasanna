@@ -30,7 +30,7 @@ from .errors import CoreError
 from .finance_calc import DUPLICATE_OF, MONEY_DOMAIN, CalcError, all_transactions, planned_bills, transactions
 from .health_calc import HEALTH_DOMAIN
 from .mail import Listed, ListPage
-from .records import Record, RecordError, as_message, check_times
+from .records import DOCUMENT_REF, Record, RecordError, as_message, check_times
 
 SCHEMA_VERSION = 4  # encrypted action-intent anchor; older builds must not bypass it on rollback
 MAX_PROJECT_DEPENDENCY_DEPTH = 500
@@ -81,6 +81,8 @@ CREATE TABLE IF NOT EXISTS record_origins (record_id TEXT PRIMARY KEY, origin TE
 """
 
 DUPLICATE_ORIGIN = "owner_finance_duplicate"  # the history origin of a duplicate mark: it never makes an owner entry unremovable
+
+MAX_OTHER_FILES = 20  # other imported files remembered for one reading
 
 
 class StoreError(Exception):
@@ -640,6 +642,8 @@ class RecordStore:
                         added += 1
                         if origins is not None and record.record_id in origins:  # a new record keeps the locator it was imported with
                             self._conn.execute("INSERT INTO record_origins (record_id, origin) VALUES (?,?)", (record.record_id, origins[record.record_id]))
+                    elif origins is not None and record.record_id in origins:
+                        self._note_other_file(record.record_id, origins[record.record_id])
 
                 def commit() -> None:
                     self._conn.execute("COMMIT")
@@ -651,11 +655,24 @@ class RecordStore:
                 self._conn.execute("ROLLBACK")
                 raise
 
+    def _note_other_file(self, record_id: str, locator: str) -> None:
+        """UC-018: the same reading imported again from a file with other content. The first locator stays; the other file's digest is kept."""
+        row = self._conn.execute("SELECT origin FROM record_origins WHERE record_id=?", (record_id,)).fetchone()
+        if row is None:
+            return  # imported before locators were kept: nothing is guessed about where it first came from
+        kept, seen = json.loads(row["origin"]), json.loads(locator).get("sha256")
+        others = kept.get("other_files", [])
+        if seen and seen != kept.get("sha256") and seen not in others and len(others) < MAX_OTHER_FILES:
+            kept["other_files"] = [*others, seen]
+            self._conn.execute("UPDATE record_origins SET origin=? WHERE record_id=?", (json.dumps(kept, sort_keys=True), record_id))
+
     def _import_owner_row(self, record: Record, origin: str) -> bool:
         row = self._conn.execute("SELECT * FROM records WHERE record_id=?", (record.record_id,)).fetchone()
         if row is not None:
             current = _stored(row)
-            if _without_duplicate_mark(current.record) != record:  # the owner's duplicate mark is not a different source row (UC-L23)
+            if (
+                _without_owner_links(current.record) != record
+            ):  # the owner's duplicate mark (UC-L23) and attached document (UC-057) are not a different source row
                 raise StoreError("conflict")
             if not current.deleted:
                 return False
@@ -727,6 +744,29 @@ class RecordStore:
                     self._conn.execute("ROLLBACK")
                 raise
             return expected + 1
+
+    def save_health_goals(self, expected: int, goals: list[dict[str, str]], commit_if_permitted: Callable[[Callable[[], None]], bool]) -> int:
+        """SCR-03: replace the owner's goals in one transaction at the revision that was read, under the caller's commit gate."""
+        with self._lock:
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                row = self._conn.execute("SELECT revision FROM household_workspace WHERE name=?", ("health_goals",)).fetchone()
+                if (row["revision"] if row else 0) != expected:
+                    raise StoreError("conflict")
+                self._conn.execute(
+                    "INSERT OR REPLACE INTO household_workspace (name, revision, state) VALUES (?,?,?)",
+                    ("health_goals", expected + 1, json.dumps({"goals": goals})),
+                )
+
+                def commit() -> None:
+                    self._conn.execute("COMMIT")
+
+                if not commit_if_permitted(commit):
+                    raise StoreError("source_denied")
+                return expected + 1
+            finally:
+                if self._conn.in_transaction:
+                    self._conn.execute("ROLLBACK")
 
     def saved_portfolio(self) -> tuple[int, bytes | None]:
         with self._lock:
@@ -938,6 +978,30 @@ class RecordStore:
         self._write_rows("update", _dump(current.record), after, False, current.version + 1, DUPLICATE_ORIGIN)
         return "cleared" if original is None else "marked"
 
+    def set_document_ref(self, record_id: str, domain: str, reference: str, commit_if_permitted: Callable[[Callable[[], None]], bool]) -> None:
+        """UC-057: attach (or with "" remove) one record's stored original, in one transaction under the caller's commit gate."""
+        with self._lock:
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                current = self.get(record_id, domain=domain)
+                record = current.record
+                fields = {name: value for name, value in record.fields.items() if name != DOCUMENT_REF}
+                if reference:
+                    fields[DOCUMENT_REF] = reference
+                if fields != record.fields:
+                    after = Record(record_id, record.domain, record.date, record.title, fields)
+                    self._check(after)
+                    self._write_rows("update", _dump(record), after, False, current.version + 1, "owner_document_link")
+
+                def commit() -> None:
+                    self._conn.execute("COMMIT")
+
+                if not commit_if_permitted(commit):
+                    raise StoreError("source_denied")
+            except BaseException:
+                self._conn.execute("ROLLBACK")
+                raise
+
     def create(self, record: Record, origin: str = "owner") -> int:
         """Returns the history sequence number of the change (for undo)."""
         self._check(record)
@@ -1109,6 +1173,13 @@ class RecordStore:
             return self._write(op, row["after"], after, deleted, current.version + 1, origin, also=marks)
 
 
+def _without_owner_links(record: Record) -> Record:
+    """The record as its source gave it: without the owner's duplicate mark or attached document."""
+    bare = _without_duplicate_mark(record)
+    fields = {name: value for name, value in bare.fields.items() if name != DOCUMENT_REF}
+    return Record(bare.record_id, bare.domain, bare.date, bare.title, fields)
+
+
 def _without_duplicate_mark(record: Record) -> Record:
     fields = {name: value for name, value in record.fields.items() if name != DUPLICATE_OF}
     return Record(record.record_id, record.domain, record.date, record.title, fields)
@@ -1129,6 +1200,17 @@ class StoredRecords:
         if self.domain != HEALTH_DOMAIN:
             raise StoreError("wrong_domain")
         return self._store.wellness_plan(draft, commit_if_permitted)
+
+    def health_goals(self) -> tuple[int, list[dict[str, str]]]:
+        if self.domain != HEALTH_DOMAIN:
+            raise StoreError("wrong_domain")
+        revision, state = self._store.household("health_goals")
+        return revision, [] if state is None else state["goals"]
+
+    def save_health_goals(self, expected: int, goals: list[dict[str, str]], commit_if_permitted: Callable[[Callable[[], None]], bool]) -> int:
+        if self.domain != HEALTH_DOMAIN:
+            raise StoreError("wrong_domain")
+        return self._store.save_health_goals(expected, goals, commit_if_permitted)
 
     def owner_medication_log(self, before: str | None = None) -> dict[str, Any]:
         if self.domain != HEALTH_DOMAIN:
@@ -1215,6 +1297,12 @@ class StoredRecords:
         if self.domain != MONEY_DOMAIN:
             raise StoreError("wrong_domain")
         return self._store.change_bill_payment(request, grant, commit_if_permitted)
+
+    def document_ref(self, record_id: str) -> str:
+        return self._store.get(record_id, domain=self.domain).record.fields.get(DOCUMENT_REF, "")
+
+    def set_document_ref(self, record_id: str, reference: str, commit_if_permitted: Callable[[Callable[[], None]], bool]) -> None:
+        self._store.set_document_ref(record_id, self.domain, reference, commit_if_permitted)
 
     def mark_finance_duplicate(self, identity: str, original: str | None, commit_if_permitted: Callable[[Callable[[], None]], bool]) -> str:
         if self.domain != MONEY_DOMAIN:

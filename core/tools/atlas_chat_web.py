@@ -28,7 +28,6 @@ from atlas_search import MAX_QUERY_CHARS, _text_units
 from atlas_search import search as direct_search
 from atlas_source_web import file_name, message_provenance
 
-from atlas_core.answer import ESSENTIAL_QUESTION
 from atlas_core.document_formats import ExtractionError, TextExtractor
 from atlas_core.documents import source_id_for
 from atlas_core.evidence import StoredSource
@@ -326,8 +325,16 @@ def steps_block(link: Any, task_id: str, record: dict[str, Any]) -> str:
             f"<input type='hidden' name='follow' value='{_e(task_id)}'><input type='hidden' name='agent' value='1'>"
             "<p><label>The result you want<br><input name='q' size='60' maxlength='400' required></label></p><p><button type='submit'>Work through it</button></p></form>"
         )
+    held = ""
+    if record.get("state") not in TERMINAL:  # UC-004: the owner pauses or resumes the run at its next step
+        action, label = ("resume", "Resume") if (report or {}).get("paused") else ("pause", "Pause after the current step")
+        said = "<p role='status'>Paused. Nothing new starts until you resume.</p>" if action == "resume" else ""
+        held = (
+            f"{said}<form method='post' action='/chat/{action}'><input type='hidden' name='task' value='{_e(task_id)}'>"
+            f"<button type='submit'>{label}</button></form>"
+        )
     if not steps:
-        return "<p><small>Steps: not planned yet or not available.</small></p>"
+        return "<p><small>Steps: not planned yet or not available.</small></p>" + held
     rows = []
     for step in steps:
         name = STEP_NAMES.get(step.get("tool"), str(step.get("tool")))
@@ -337,15 +344,25 @@ def steps_block(link: Any, task_id: str, record: dict[str, Any]) -> str:
         undo = " · <a href='/actions'>Receipt and undo</a>" if step.get("action_id") else ""
         session = " · <a href='/desktop'>Session and results</a>" if str(step.get("tool")).startswith("desktop.") else ""
         rows.append(f"<li>{_e(name + source)}: {_e(state)}{review}{undo}{session}</li>")
-    held = ""
-    if record.get("state") not in TERMINAL:  # UC-004: the owner pauses or resumes the run at its next step
-        action, label = ("resume", "Resume") if (report or {}).get("paused") else ("pause", "Pause after the current step")
-        said = "<p role='status'>Paused. Nothing new starts until you resume.</p>" if action == "resume" else ""
-        held = (
-            f"{said}<form method='post' action='/chat/{action}'><input type='hidden' name='task' value='{_e(task_id)}'>"
-            f"<button type='submit'>{label}</button></form>"
-        )
     return f"<h2>Steps</h2><ol class='steps'>{''.join(rows)}</ol>{held}"
+
+
+def _waiting(link: Any, task_id: str, record: dict[str, Any]) -> str:
+    """UC-030: the one question a run asked before reading or planning anything, with a box for the answer and a way to stop it."""
+    return (
+        f"<div class='answer'><p class='reply'>{_e(record.get('question'))}</p><p><small>Nothing was read or changed.</small></p>"
+        f"<form method='post' action='/chat/reply'><input type='hidden' name='task' value='{_e(task_id)}'>"
+        "<p><label>Your answer<br><input name='q' maxlength='400' required></label></p><button type='submit'>Continue</button></form>"
+        f"<form method='post' action='/chat/stop'><input type='hidden' name='task' value='{_e(task_id)}'>"
+        "<button type='submit'>Stop this request</button></form></div>"
+    )
+
+
+def reply(link: Any, task_id: str, answer: str) -> bool:
+    """UC-030: the owner's answer to a waiting run's one question, over the signed link."""
+    if link is None or not TASK_ID.fullmatch(task_id):
+        return False
+    return link.post(f"/v1/agent-runs/{task_id}/reply", {"answer": answer}) is not None
 
 
 def block(link: Any, task_id: str, *, page: str, playback: Any = None) -> str:
@@ -361,6 +378,8 @@ def block(link: Any, task_id: str, *, page: str, playback: Any = None) -> str:
         said = "Disconnected from the Core. " if state == "disconnected" else ""
         return f"<p role='alert'>{said}The Core did not answer.</p>"
     asked, earlier = _asked(task_id, record), _earlier(link, task_id, playback)
+    if record.get("state") == "waiting_for_owner":
+        return earlier + asked + _waiting(link, task_id, record)
     if record.get("state") not in TERMINAL:
         return (
             f"{earlier}{asked}<meta http-equiv='refresh' content='{REFRESH_SECONDS};url={quote(page, safe='/?=&')}'>"
@@ -600,22 +619,10 @@ def _found_details(found: dict[str, Any], record: Mapping[str, Any]) -> str:
     )
 
 
-def _reply_form(task_id: str, record: dict[str, Any], how: str) -> str:
-    kept = "<input type='hidden' name='temporary' value='1'><input type='hidden' name='follow_temporary' value='1'>" if record.get("temporary") else ""
-    return (
-        f"<div class='answer'><p class='reply'>{_e(ESSENTIAL_QUESTION)}</p><p><small>Nothing was read or changed.</small></p>"
-        f"<form method='post' action='/chat'><input type='hidden' name='follow' value='{_e(task_id)}'><input type='hidden' name='agent' value='1'>{kept}"
-        "<p><label>Your answer<br><input name='q' maxlength='400' required></label></p><button type='submit'>Continue</button></form>"
-        f"{how}</div>"
-    )
-
-
 def _finished(link: Any, task_id: str, record: dict[str, Any], how: str = "", playback: Any = None) -> str:
     """The answer, the found passages, or the reason a finished task ended without either."""
     answer = link.task(task_id, "answer")
     if answer and answer.get("answer"):
-        if answer["answer"] == ESSENTIAL_QUESTION:  # UC-030: the run asked before reading anything; the reply continues it
-            return _reply_form(task_id, record, how)
         uncited = "" if answer.get("citations") else _unconfirmed_link(record)  # R23: no usable source may still be recognised text awaiting review
         # Answer first; disagreements and failed checks stay in the open, sources and the rest are one click away
         sources = _citations(answer, task_id, link)
