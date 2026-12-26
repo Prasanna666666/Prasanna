@@ -129,6 +129,7 @@ POST_PATHS = frozenset(
         "/v1/settings/public-research",
         "/v1/fetch",
         FILE_ASK,
+        "/v1/chat/plan",  # CHAT-01 / MAIL-09
         DOMAIN_ASK,  # SRC-07: one reviewed document compared with Finance, under the owner's existing Finance grant
         RESTRICTED_ASK,
         "/v1/tasks",
@@ -574,7 +575,7 @@ class CoreLink:
             return None
         client = (
             self._client.with_timeout(MODEL_WAIT_SECONDS)
-            if path in (FILE_ASK, DOMAIN_ASK, RESTRICTED_ASK, PROPOSE_FACT, "/v1/practice", "/v1/interests/news-brief", "/v1/travel/research")
+            if path in (FILE_ASK, "/v1/chat/plan", DOMAIN_ASK, RESTRICTED_ASK, PROPOSE_FACT, "/v1/practice", "/v1/interests/news-brief", "/v1/travel/research")
             and hasattr(self._client, "with_timeout")
             else self._client
         )

@@ -352,7 +352,9 @@
     "DesktopSessionRequest",
     "DesktopSessionStatus",
     "DesktopWindowList",
-    "AgentRunReply"
+    "AgentRunReply",
+    "ChatPlanRequest",
+    "ChatPlan"
   ],
   "$defs": {
     "WeekPlanChange": {
@@ -25513,6 +25515,76 @@
         }
       },
       "description": "UC-030: the owner's reply to the one question a waiting agent run asked. Content: the owner's own words, never logged."
+    },
+    "ChatPlanRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "question",
+        "sources"
+      ],
+      "properties": {
+        "question": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000,
+          "pattern": "\\S"
+        },
+        "sources": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/SourceType"
+          }
+        }
+      },
+      "description": "CHAT-01 / MAIL-09: the owner's question and the source names one Ask permits. The local model proposes one lookup per source; nothing is read or saved. Content: the question, never logged."
+    },
+    "ChatPlan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "lookups"
+      ],
+      "properties": {
+        "state": {
+          "enum": [
+            "planned",
+            "not_planned",
+            "model_unavailable"
+          ]
+        },
+        "lookups": {
+          "type": "array",
+          "maxItems": 4,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source",
+              "words"
+            ],
+            "properties": {
+              "source": {
+                "$ref": "#/$defs/SourceType"
+              },
+              "words": {
+                "type": "array",
+                "maxItems": 6,
+                "items": {
+                  "type": "string",
+                  "maxLength": 200,
+                  "pattern": "^[^\\W_]+$"
+                }
+              }
+            }
+          }
+        }
+      },
+      "description": "The checked plan. lookups is empty unless state is planned; a planned source the model did not word is read with the question. Content: query words, never logged."
     }
   }
 }

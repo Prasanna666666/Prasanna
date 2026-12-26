@@ -69,6 +69,7 @@ SSE = "text/event-stream"
 MAX_MEMORY_LOCATION = 120
 MAX_BODY_BYTES = 64 * 1024
 MAX_PICKED_TEXT_BODY = 80_000
+CHAT_PLAN, MAX_CHAT_PLAN_BODY = "/v1/chat/plan", 20_000  # CHAT-01: owner only, API 1.1; plans lookups, reads nothing
 
 
 MAX_RESTRICTED_DOMAIN_BODY = 80_000
@@ -370,6 +371,7 @@ class _ApiPorts(TypedDict, total=False):
     updates: UpdatesPort | None
     connectors: ConnectorsPort | None
     direct_mail: DirectMailPort | None
+    chat_plan: Callable[[dict[str, Any], Callable[[], bool]], dict[str, Any]] | None
     picked_text_answer: Callable[[str, str, str, Callable[[], bool]], dict[str, Any]] | None
     offline_sample: Callable[[Callable[[], bool]], dict[str, Any]] | None
     reviewed_domain_ask: Callable[[dict[str, Any], Callable[[], bool]], tuple[dict[str, Any], Callable[[], bool]]] | None
@@ -463,6 +465,7 @@ class CoreApi:
         self._saved_portfolio = ports.get("saved_portfolio")
         self._direct_mail = ports.get("direct_mail")
         self._picked_text_answer = ports.get("picked_text_answer")
+        self._chat_plan = ports.get("chat_plan")
         self._offline_sample = ports.get("offline_sample")
         self._reviewed_domain_ask = ports.get("reviewed_domain_ask")
         self._restricted_domain_answer = ports.get("restricted_domain_answer")
@@ -676,6 +679,8 @@ class CoreApi:
         specialist = SPECIALIST_RECEIPT.match(path)
         if specialist is not None:
             return self._specialist_receipt(request, specialist.group(1), client, version)
+        if path == CHAT_PLAN:
+            return self._chat_plan_route(request, client, version)
         if path == "/v1/picked-text/ask":
             return self._picked_text_evidence(request, client)
         if path == "/v1/picked-text/ask-with-domain":
@@ -1702,6 +1707,25 @@ class CoreApi:
             raise CoreError("invalid_request")
         validate("OfflineSampleRequest", self._json_body(request), "1.1")
         reply = self._owner_reply(client, port(current), "OfflineSampleEvidence")
+        reply.delivery_guard = lambda: self._check_current_read(current)
+        reply.delivery_guard()
+        return reply
+
+    def _chat_plan_route(self, request: Request, client: str, version: str) -> Response:
+        def current() -> bool:
+            return self._active_local_owner(client)
+
+        if version != "1.1":
+            raise CoreError("not_found")
+        self._check_current_read(current)
+        port = self._chat_plan
+        if port is None:
+            raise CoreError("not_found")
+        if request.method != "POST" or urlsplit(request.target).query or len(request.body) > MAX_CHAT_PLAN_BODY:
+            raise CoreError("invalid_request")
+        body = self._json_body(request)
+        validate("ChatPlanRequest", body, "1.1")
+        reply = self._owner_reply(client, port(body, current), "ChatPlan")
         reply.delivery_guard = lambda: self._check_current_read(current)
         reply.delivery_guard()
         return reply

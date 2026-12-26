@@ -23,7 +23,7 @@ from datetime import UTC, date, datetime, timedelta, tzinfo
 from pathlib import Path
 from typing import Any
 
-from . import apple_sources
+from . import apple_sources, chat_plan
 from .access import OSPermissionProvider, SourceAccess
 from .actions import (
     APPROVAL_SCHEMA_VERSION,
@@ -73,6 +73,7 @@ from .finance_calc import MONEY_DOMAIN, CalcError, Tx, currently_confirmed_bills
 from .finance_entry import owner_finance_entry
 from .finance_review import MAX_PAPERS, PAPER_WORDS, Papers, decide, original_lines, read_paper, read_papers, review
 from .folder_lock import take as take_folder_lock
+from .gate import ModelUnavailable, plan_for_names, task_mode
 from .goals import GoalBook
 from .health import status_payload
 from .health_calc import HEALTH_DOMAIN
@@ -81,7 +82,7 @@ from .health_export import health_original as open_health_original
 from .heating_schedule import HeatingSchedule
 from .household import Household, owner_goals, owner_preferences
 from .identity import BootstrapGate, ClientRegistry, write_durably
-from .intelligence import Gateway, ModelRuntime, Router, Signals
+from .intelligence import Gateway, ModelRuntime, Router, RuntimeFailure, Signals
 from .invoice_monitor_control import InvoiceMonitorControl
 from .location_triggers import LocationTriggers
 from .mail import SCHEMA_VERSION as mail_schema
@@ -807,6 +808,7 @@ class Core:
             updates=c.updates,
             connectors=self.connectors,
             direct_mail=self.direct_mail,
+            chat_plan=self._chat_plan,
             picked_text_answer=lambda text, snap, question, current: answer_picked_text(
                 text, snap, question, current, self.gateway, self.clock, choice=self.model_choice.get()
             ),  # PRD-4-06: the owner's choice is named in the reply
@@ -1707,6 +1709,20 @@ class Core:
         if self.operations is not None:
             self.operations.sweep_approval_previews()
         self._index_slice()
+
+    def _chat_plan(self, body: dict[str, Any], current: Callable[[], bool]) -> dict[str, Any]:
+        """POST /v1/chat/plan: the local model words one lookup per named source; the Core checks the reply. Nothing is read or saved."""
+        question, names = " ".join(body["question"].split()), body["sources"]
+        try:
+            with task_mode(None, choice=self.model_choice.get()):
+                text = plan_for_names(self.gateway, question, names)
+        except (ModelUnavailable, RuntimeFailure):
+            return {"state": "model_unavailable", "lookups": []}
+        plan = chat_plan.validate(text, names, question)
+        if not current():
+            raise CoreError("forbidden")
+        lookups = [{"source": source, "words": list(chat_plan.search_words(query))} for source, query in plan.queries.items()] if plan.proposed else []
+        return {"state": "planned" if plan.proposed else "not_planned", "lookups": lookups}
 
     def _prepare_watch_review(self, source: str, grant: str, rule: str, raw_refs: dict[str, str]) -> None:
         if source == load_rules().document_index_source:
