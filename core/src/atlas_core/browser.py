@@ -177,6 +177,7 @@ def run_browser_workflow(  # noqa: PLR0913 - the caller's seams are keyword-only
     session: BrowserSession | None = None,
     approvals: Mapping[int, str] | None = None,
     schemes: frozenset[str] = frozenset({"https"}),
+    key_prefix: str = "browser",
 ) -> WorkflowResult:
     """Steps: ("open", url), ("fill", field, value), ("press", control), ("sign_in", account), and ("expect", phrase) right after a press or sign_in:
     the page that act returned must contain the phrase, or the workflow stops with `outcome_not_verified` (the act has already run; its outcome is in `outcomes`).
@@ -209,7 +210,7 @@ def run_browser_workflow(  # noqa: PLR0913 - the caller's seams are keyword-only
             browser.fill(first, second)
             session.fields[first] = second
         else:
-            stopped, act_text = _act_step(gateway, session, kind, first, index, approvals, result)
+            stopped, act_text = _act_step(gateway, session, kind, first, index, approvals, result, key_prefix)
             if stopped is not None:
                 return stopped
     return result
@@ -244,7 +245,7 @@ def _open_step(  # noqa: PLR0913 - each collaborator the step needs is passed ex
     return None
 
 
-def _act_step(
+def _act_step(  # noqa: PLR0913 - each collaborator the step needs is passed explicitly
     gateway: ActionGateway,
     session: BrowserSession,
     kind: str,
@@ -252,6 +253,7 @@ def _act_step(
     index: int,
     approvals: Mapping[int, str],
     result: WorkflowResult,
+    key_prefix: str,
 ) -> tuple[WorkflowResult | None, str | None]:
     """One approved press or sign-in. Returns the stop (if any) and the page text the act returned, for the expect step after it."""
     if kind == "press":
@@ -275,7 +277,7 @@ def _act_step(
         name,
         payload,
         origin="owner_request",
-        idempotency_key=f"browser-step-{index}-{name}",
+        idempotency_key=f"{key_prefix}-step-{index}-{name}",  # a caller running several tasks on one gateway names each one
         approval_id=approvals.get(index),
     )
     result.outcomes.append(outcome)

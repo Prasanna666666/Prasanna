@@ -75,6 +75,7 @@ import atlas_setup_web  # noqa: E402
 import atlas_source_web  # noqa: E402
 import atlas_speech_playback_web as playback_web  # noqa: E402
 import atlas_task_activity_web  # noqa: E402
+import atlas_tasks_web  # noqa: E402
 import atlas_timeline_web as timeline_web  # noqa: E402
 import atlas_travel_web as travel_web  # noqa: E402
 import atlas_trip_packet_web  # noqa: E402
@@ -195,6 +196,7 @@ class Site:
         self.photo_reviews: dict[str, dict] = {}  # single-use reviews of a move, copy, rename or trash, in memory only
         self.photo_change = atlas_photos.ChangeJob()  # UC-026: the one reviewed photo change now running
         self.practice = atlas_practice_web.Practice()  # UC-064: the rehearsal and its notes, in memory only
+        self.tasks = atlas_tasks_web.Tasks.from_environment()  # UC-061 / UC-062: both off unless the owner switches them on
         self.lookups: dict[str, tuple[str, str]] = {}  # PRD-Q05: task id to (documents grant, what an Ask read just now), in memory only
 
     def _pin(self) -> None:
@@ -238,6 +240,7 @@ class Site:
 
     def close(self) -> None:
         self.browsing.close()
+        self.tasks.close()
         self.recovery_verification.close()
         self.trip_packet.close()
         self.emergency.close()
@@ -1231,6 +1234,13 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(400, b"The form is too large or not valid.", "text/plain")
         self._send(200, home_web.handle(path, form, self.site.core_link, self.site.docs))
 
+    def _tasks_post(self, path: str) -> None:
+        try:
+            form = read_form(self, atlas_tasks_web.MAX_FORM_BYTES)
+        except ValueError:
+            return self._send(400, self.site.tasks.page(self.site, "That form is empty or too large; nothing changed."))
+        return self._send(200, self.site.tasks.handle(path, form, self.site))
+
     def _radar_or_practice_post(self, path: str) -> None:
         """UC-058 / UC-064: one Radar or Practice form."""
         limit = atlas_practice_web.MAX_FORM_BYTES if path == "/practice/notes" else MAX_FORM_BYTES
@@ -1420,6 +1430,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, atlas_radar_web.page(self.site.core_link, self.site.docs))
         if parts.path == atlas_desktop_web.ROUTE:  # DSK-02
             return self._send(200, atlas_desktop_web.page(self.site.core_link, query.get("notice", [""])[0][:120]))
+        if parts.path == atlas_tasks_web.ROUTE:  # UC-061, UC-062
+            return self._send(200, self.site.tasks.page(self.site))
         if parts.path == atlas_practice_web.ROUTE:  # UC-064
             return self._send(200, atlas_practice_web.page(self.site.practice, self.site.core_link))
         if parts.path in atlas_briefing_web.GET_PAGES:
@@ -1542,6 +1554,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._connections_post(parts.path)
         if parts.path in atlas_rehearsal_web.POST_PATHS:
             return self._practice_post(parts.path)
+        if parts.path in atlas_tasks_web.POST_PATHS:  # UC-061, UC-062
+            return self._tasks_post(parts.path)
         if parts.path in atlas_radar_web.POST_PATHS | atlas_practice_web.POST_PATHS:
             return self._radar_or_practice_post(parts.path)
         if parts.path in home_web.POST_PATHS:

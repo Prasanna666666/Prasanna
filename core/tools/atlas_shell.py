@@ -27,6 +27,7 @@ QUIET = (
 # SCR-01 (owner direction, 21 Dec 2026): the rail holds only the domain workspaces, Activity and Settings. Radar, Practice, Mail, Dates and
 # Calendar have no rail entry; they are reached from Quick find and in-page links.
 OTHERS = (
+    ("do", "Web and app tasks", "/do", "M4 6h16v10H4zM2 20h20M10 9l4 2-4 2z"),
     ("radar", "Radar", "/radar", "M12 3a9 9 0 1 0 9 9M12 7a5 5 0 1 0 5 5M12 12l7-7"),
     ("practice", "Practice", "/practice", "M4 5h16v11H9l-5 4zM8 9h8M8 12h5"),
     ("mail", "Mail", "/mail", "M4 6h16v12H4zM4 7l8 6 8-6"),

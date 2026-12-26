@@ -628,6 +628,15 @@ class CoreLink:
             return None
         return value if isinstance(value, dict) else None
 
+    def task_plan(self, body: dict[str, Any]) -> dict[str, Any] | None:
+        """UC-061 / UC-062: the Core's checked plan from the installed local model (POST /v1/task-plan). None when the Core gives none."""
+        client = self._client.with_timeout(MODEL_WAIT_SECONDS) if hasattr(self._client, "with_timeout") else self._client
+        try:
+            value = client.post_json("/v1/task-plan", body)
+        except ClientError:
+            return None
+        return value if isinstance(value, dict) else None
+
 
 def connect(socket_path: Path, key_file: Path) -> CoreLink:
     """A link to the Core at `socket_path`, signed with the owner's key from `key_file`."""

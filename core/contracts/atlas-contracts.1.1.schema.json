@@ -26950,6 +26950,296 @@
           }
         }
       ]
+    },
+    "OwnerTaskPlanRequest": {
+      "description": "UC-061 / UC-062: what the owner asked and the only pages, labels, form and fact names the local model may choose from. Fact values are never sent. Owner client only; never logged.",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "task",
+            "pages",
+            "terms",
+            "fact_names"
+          ],
+          "properties": {
+            "kind": {
+              "const": "browser"
+            },
+            "task": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1000
+            },
+            "pages": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 6,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048
+              }
+            },
+            "terms": {
+              "type": "array",
+              "minItems": 0,
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60
+              }
+            },
+            "fact_names": {
+              "type": "array",
+              "minItems": 0,
+              "maxItems": 20,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60
+              }
+            },
+            "form": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "url",
+                "control",
+                "fields"
+              ],
+              "properties": {
+                "url": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2048
+                },
+                "control": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 60
+                },
+                "fields": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 20,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "selector",
+                      "fact"
+                    ],
+                    "properties": {
+                      "selector": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 60
+                      },
+                      "fact": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 60
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "task",
+            "app",
+            "text",
+            "button"
+          ],
+          "properties": {
+            "kind": {
+              "const": "desktop"
+            },
+            "task": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1000
+            },
+            "app": {
+              "enum": [
+                "TextEdit",
+                "Notes"
+              ]
+            },
+            "text": {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 500
+            },
+            "button": {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 200
+            }
+          }
+        }
+      ]
+    },
+    "OwnerTaskPlan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "sources",
+        "terms",
+        "constraints",
+        "form",
+        "steps"
+      ],
+      "properties": {
+        "state": {
+          "enum": [
+            "planned",
+            "not_planned",
+            "model_unavailable"
+          ]
+        },
+        "sources": {
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 6,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048
+          }
+        },
+        "terms": {
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 16,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          }
+        },
+        "constraints": {
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "label"
+            ],
+            "properties": {
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60
+              },
+              "max": {
+                "type": "number"
+              },
+              "min": {
+                "type": "number"
+              },
+              "contains": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60
+              }
+            }
+          }
+        },
+        "form": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "url",
+                "control",
+                "fields"
+              ],
+              "properties": {
+                "url": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2048
+                },
+                "control": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 60
+                },
+                "fields": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 20,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "selector",
+                      "fact"
+                    ],
+                    "properties": {
+                      "selector": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 60
+                      },
+                      "fact": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 60
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "steps": {
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "action",
+              "value"
+            ],
+            "properties": {
+              "action": {
+                "enum": [
+                  "type",
+                  "click"
+                ]
+              },
+              "value": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              }
+            }
+          }
+        }
+      },
+      "description": "UC-061 / UC-062: the local model's plan after the Core checked it, or why there is none. Nothing was read, opened or run."
     }
   }
 }

@@ -413,3 +413,9 @@ def generate_authorized_context(
 ) -> ModelAnswer:
     """Reuse an existing permit; never mint a fresh grant after evidence was read."""
     return GatedModel(model, labels, policy, clock).generate(token, context, clock())
+
+
+def plan_for_task(model: ModelGateway, purpose: str, request: str) -> str:
+    """UC-061 / UC-062: one planning call over the owner's own words and choices. No passage, source name, fact or earlier turn is carried,
+    so no grant is used and nothing is read; the reply is a proposal the caller must check."""
+    return model.generate(ModelContext(request, (), False, "", _CONTEXT_MINT, purpose=purpose)).text

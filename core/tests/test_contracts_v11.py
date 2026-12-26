@@ -491,6 +491,27 @@ def new_string_fields(node, path="", out=None):
 # News briefs are bounded public editorial copy from the bundled catalogue only; the GET route accepts no private input and returns no model-generated text.
 # None of these fields is permitted as log content. Owner object maps are enumerated separately below.
 ALLOWED_FREE_TEXT = {
+    # UC-061 / UC-062: the owner's task words and choices, and the checked plan made from them; owner only, local socket, never logged.
+    "OwnerTaskPlanRequest/oneOf/0/properties/task",
+    "OwnerTaskPlanRequest/oneOf/0/properties/pages/items",
+    "OwnerTaskPlanRequest/oneOf/0/properties/terms/items",
+    "OwnerTaskPlanRequest/oneOf/0/properties/fact_names/items",
+    "OwnerTaskPlanRequest/oneOf/0/properties/form/properties/url",
+    "OwnerTaskPlanRequest/oneOf/0/properties/form/properties/control",
+    "OwnerTaskPlanRequest/oneOf/0/properties/form/properties/fields/items/properties/selector",
+    "OwnerTaskPlanRequest/oneOf/0/properties/form/properties/fields/items/properties/fact",
+    "OwnerTaskPlanRequest/oneOf/1/properties/task",
+    "OwnerTaskPlanRequest/oneOf/1/properties/text",
+    "OwnerTaskPlanRequest/oneOf/1/properties/button",
+    "OwnerTaskPlan/properties/sources/items",
+    "OwnerTaskPlan/properties/terms/items",
+    "OwnerTaskPlan/properties/constraints/items/properties/label",
+    "OwnerTaskPlan/properties/constraints/items/properties/contains",
+    "OwnerTaskPlan/properties/form/oneOf/0/properties/url",
+    "OwnerTaskPlan/properties/form/oneOf/0/properties/control",
+    "OwnerTaskPlan/properties/form/oneOf/0/properties/fields/items/properties/selector",
+    "OwnerTaskPlan/properties/form/oneOf/0/properties/fields/items/properties/fact",
+    "OwnerTaskPlan/properties/steps/items/properties/value",
     "HouseholdQuoteEvidence/properties/lines/items/properties/excerpt",  # owner-only exact selected quote evidence, never logged
     "FinancePaperSource/properties/path",  # UC-017 selected owner document relative locator, never logged
     "FinancePaperSource/properties/lines/items/properties/text",  # exact selected source text, owner only
@@ -757,6 +778,7 @@ NEW_PATHS = {
     "/v1/practice",  # UC-064: signed owner-only transient rehearsal
     "/v1/agent-runs/{task_id}/pause",  # UC-004 / UC-030: owner-only pause of one agent run, API 1.1
     "/v1/agent-runs/{task_id}/resume",  # UC-004 / UC-030: owner-only resume of one paused agent run, API 1.1
+    "/v1/task-plan",  # UC-061 / UC-062: owner-only checked plan from the local model
     "/v1/location-triggers",  # UC-037: owner-only place reminders
     "/v1/location-triggers/settings",
     "/v1/location-triggers/fix",
