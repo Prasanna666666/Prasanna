@@ -156,7 +156,11 @@ def test_signed_desktop_api_never_exposes_tokens_or_revoked_mail_over_the_transp
     original = b"Subject: Synthetic itinerary\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nOnly synthetic text here."
 
     def mailbox(method, url, headers, body, *, require_public, before_send):
-        assert require_public and before_send() and method == "GET" and body is None
+        assert require_public and before_send()
+        if method == "POST":  # the grant revocation on disconnect: Google's revoke address only, never a search or read
+            assert url == "https://oauth2.googleapis.com/revoke" and body and body.startswith(b"token=")
+            return 200, b""
+        assert method == "GET" and body is None
         assert headers == {"Authorization": "Bearer syntheticToken"}
         seen.append(url)
         if "format=raw" in url:

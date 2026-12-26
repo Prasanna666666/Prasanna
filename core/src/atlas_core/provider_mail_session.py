@@ -226,6 +226,17 @@ class ProviderMailSession:
             self._last_ok[provider] = stamp
             self._remember(link.owner, provider, stamp, self._accounts.get(provider))
 
+    def grant_token(self, owner: str, provider: str) -> str | None:
+        """The token that ends this owner's grant at the provider (the refresh token when kept); None without a current sign-in."""
+        with self._lock:
+            link = self._links.get(provider)
+            if link is None or link.owner != owner:
+                return None
+            return link.credentials.refresh_token or link.credentials.access_token
+
+    def revoke_at_provider(self, provider: str, token: str) -> bool:
+        return self._mail.revoke(provider, token)
+
     def disconnect(self, owner: str, provider: str) -> bool:
         """Ends the owner's sign-in. The link always goes; the return is False when the stored time could not be cleared durably."""
         with self._lock:

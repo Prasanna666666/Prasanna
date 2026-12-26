@@ -48,6 +48,9 @@ def make_connect(messages: dict[str, str], *, status: int = 200) -> ProviderMail
     """A connected fake Gmail: search returns the given ids; each id's raw message is served on fetch."""
 
     def transport(method, path, headers, body, *, require_public, before_send):
+        if method == "POST":  # the grant revocation on disconnect: Google's revoke address only
+            assert path == "https://oauth2.googleapis.com/revoke"
+            return 200, b""
         if "/messages?" in path:
             return status, json.dumps({"messages": [{"id": i} for i in messages]}).encode()
         identity = path.split("/messages/")[1].split("?")[0]
@@ -160,6 +163,9 @@ def three(tmp_path, paths: list[str] | None = None) -> Home:
     """A provider that returns all three messages whatever is asked, so every narrowing seen on the page is Atlas's own."""
 
     def transport(method, path, headers, body, *, require_public, before_send):
+        if method == "POST":  # the grant revocation on disconnect: Google's revoke address only; not a Gmail call
+            assert path == "https://oauth2.googleapis.com/revoke"
+            return 200, b""
         if paths is not None:
             paths.append(path)
         if "/messages?" in path:
