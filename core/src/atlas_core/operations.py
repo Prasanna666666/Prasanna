@@ -430,6 +430,7 @@ class DeviceOperations:
                     "revoked": d["revoked"],
                     "revoked_at": d["revoked_at"],
                     "last_ok_at": d["last_ok_at"],
+                    "state": d["state"],
                 }
                 for d in self._directory.devices()
             ]

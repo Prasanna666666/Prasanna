@@ -6,12 +6,15 @@ import re
 import sys
 from datetime import UTC, date, datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
 import atlas_briefing_web
 import atlas_core_link
+import atlas_decision_web
 import atlas_home_web
+import atlas_independent_web
 import pytest
 from test_operations_api import OpsWorld
 
@@ -164,3 +167,101 @@ def test_a_conflict_held_in_quiet_hours_is_delivered_after_them_and_not_before(t
     finally:
         core.close()
         world.close()
+
+
+def lead_of(page: str) -> str:
+    start = page.index("aria-label='Needs you now'")
+    return page[start : page.index("</section>", start)]
+
+
+def test_uc063_a_new_synthetic_event_changes_the_lead_and_the_ordering(site):
+    world, link = site
+    make(world, "admin", "form-b", "Synthetic permit", status="open", due_on="2026-12-22")
+    before = today(link)
+    assert "Synthetic permit" in lead_of(before)
+    make(world, "admin", "form-a", "Synthetic visa", status="open", due_on="2026-12-09")
+    after = today(link)
+    assert "Synthetic visa" in lead_of(after) and "Synthetic permit" not in lead_of(after)
+    assert after.index("Synthetic visa") < after.index("Synthetic permit")
+    assert today(link) == after  # the same records give the same page
+
+
+BILL = {"description": "Synthetic <gym>", "due_date": "2026-12-16", "amount": "49.90", "currency": "EUR", "payment_state": "planned"}
+
+
+def money(**changes):
+    return {**EMPTY_CHANGES, "/v1/finance/summary": {"state": "ready", "planned_bills": [{**BILL, **changes}]}}
+
+
+def comparison(link, ref: str) -> str:
+    """The real GET route of the comparison page, without a socket."""
+    sent = []
+    handler = SimpleNamespace(site=SimpleNamespace(core_link=link), _send=lambda status, body, *rest: sent.append((status, body)))
+    assert atlas_independent_web.get(handler, "/today/decision", {"prepare": [ref]})
+    assert sent[0][0] == 200
+    return sent[0][1].decode()
+
+
+def test_uc063_the_leading_payment_offers_a_prepared_comparison_with_evidence_that_recomputes():
+    link = FakeLink(money())
+    lead = lead_of(atlas_briefing_web.today_page(link, TODAY).decode())
+    ref = re.search(r"/today/decision\?prepare=([0-9a-f]{32})'>Compare options", lead).group(1)
+    page = comparison(link, ref)
+    assert "value='49.90'" in page and "Synthetic &lt;gym&gt;: due 2026-12-16" in page and "<gym>" not in page
+    assert "<a href='/finance'>Show source</a>" in page and "assumptions you can edit" in page
+    draft, _ = atlas_briefing_web.prepared_decision(link, ref, TODAY)
+    assert "upfront2" not in draft  # no alternative figure is made up
+    edited = {**draft, "months": "6", "time1": "0", "upfront2": "10", "monthly2": "5", "time2": "0"}
+    first = atlas_decision_web.page(edited).decode()
+    again = atlas_decision_web.page({**edited, "monthly2": "20"}).decode()
+    for figure in ("<strong>49.90 EUR</strong>", "<strong>40.00 EUR</strong>"):
+        assert figure in first
+    assert "<strong>130.00 EUR</strong>" in again and "<strong>40.00 EUR</strong>" not in again
+
+
+def test_uc063_a_changed_or_unusable_payment_prepares_nothing():
+    lead = lead_of(atlas_briefing_web.today_page(FakeLink(money()), TODAY).decode())
+    ref = re.search(r"prepare=([0-9a-f]{32})", lead).group(1)
+    changed = comparison(FakeLink(money(amount="59.90")), ref)
+    assert "nothing is filled in" in changed and "value='59.90'" not in changed and "value='49.90'" not in changed
+    assert "nothing is filled in" in comparison(None, ref)
+    for bad in (money(currency="XXX"), money(amount="about 50")):
+        assert "Compare options" not in atlas_briefing_web.today_page(FakeLink(bad), TODAY).decode()
+
+
+def test_uc063_an_unpaid_invoice_lead_offers_its_own_figures():
+    invoice = {
+        "kind": "unpaid_invoice",
+        "record_id": "doc-1",
+        "title": "Synthetic Water: GBP 18.00 due 2026-12-15; no recorded payment found. Source: water.txt",
+        "priority": "urgent",
+        "due_on": "2026-12-15",
+    }
+    link = FakeLink({**EMPTY_CHANGES, atlas_briefing_web.ATTENTION: {"items": [invoice], "more": False}})
+    ref = re.search(r"prepare=([0-9a-f]{32})", atlas_briefing_web.today_page(link, TODAY).decode()).group(1)
+    page = comparison(link, ref)
+    assert "value='18.00'" in page and "unpaid invoice" in page and "/today/source?kind=documents&amp;id=doc-1" in page
+
+
+def test_uc063_the_change_timeline_is_dated_newest_first_and_filters_by_kind():
+    rows = [
+        {"id": "a", "domain": "admin", "change": "added", "title": "Synthetic older", "at": "2026-12-02T09:00:00+00:00"},
+        {"id": "b", "domain": "travel", "change": "edited", "title": "Synthetic newer", "at": "2026-12-12T09:00:00+00:00"},
+    ]
+    summary = {"state": "changes", "since": "2026-12-01", "counts": {"added": 1, "edited": 1, "removed": 0}, "records": rows}
+    link = FakeLink({**EMPTY_CHANGES, "/v1/changes/page": {"summary": summary}})
+    page = atlas_briefing_web.today_page(link, TODAY).decode()
+    timeline = page[page.index("<h2>What changed</h2>") :]
+    assert timeline.index("Synthetic newer") < timeline.index("Synthetic older") and "2026-12-12" in timeline
+    assert "data-change='added'" in timeline and "data-change='edited'" in timeline
+    assert "data-change-filter='added' aria-pressed='false'>Added (1)" in timeline
+    assert "data-change-filter='removed' aria-pressed='false' disabled>Removed (0)" in timeline
+    assert atlas_briefing_web.CHANGE_SCRIPT in page
+
+
+def test_uc063_a_quiet_day_shows_no_card_comparison_filter_or_chart():
+    page = atlas_briefing_web.today_page(FakeLink(EMPTY_CHANGES), TODAY).decode()
+    body = page[page.index("<div class='today'>") :]
+    for absent in ("lead-item", "Compare options", "data-change-filter", "class='strip'", "<svg class='chart'"):
+        assert absent not in body
+    assert atlas_briefing_web.TODAY_SCRIPT not in page and atlas_briefing_web.CHANGE_SCRIPT not in page

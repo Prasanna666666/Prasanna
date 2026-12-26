@@ -47,11 +47,13 @@ class EnergyRooms:
         if binding is None:
             return {"revision": revision, "state": "unavailable", "review": None, "assignments": [], "held_assignments": []}
         current = state is None or state.get("binding") == binding
+        # A recorded switch keeps the new bridge unreviewed until the owner saves a review for it.
+        ready = current and not (state or {}).get("unreviewed_switch")
         return {
             "revision": revision,
-            "state": "ready" if current else "review_required",
+            "state": "ready" if ready else "review_required",
             "review": self._review(binding, revision),
-            "assignments": (state or {}).get("assignments", []) if current else [],
+            "assignments": (state or {}).get("assignments", []) if ready else [],
             "held_assignments": [
                 {**row, "link_version": hashlib.sha256(group["binding"].encode()).hexdigest()}
                 for group in self._history(state, binding)
@@ -70,7 +72,7 @@ class EnergyRooms:
         self._store.save_household(
             WORKSPACE,
             revision,
-            {"binding": binding, "assignments": [], "held": self._history(state, binding)},
+            {"binding": binding, "assignments": [], "held": self._history(state, binding), "unreviewed_switch": True},
             lambda: self._binding() == binding,
         )
 

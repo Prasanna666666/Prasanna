@@ -59,6 +59,7 @@ class Gmail:
     last_check: tuple[datetime | None, bool] = (None, False)  # the last successful check; True when it is history from before a restart
     attachment_text: bool = False
     can_send: bool = False
+    checked_for: str | None = None  # the address the last successful check was made for, as stored; None when none was named
 
 
 def _e(value: object) -> str:
@@ -76,6 +77,10 @@ def _when(value: object) -> str:
     except ValueError:
         return str(value)
     return f"{moment.astimezone():%d %b %Y, %H:%M %Z}"
+
+
+def _made_for(address: str | None) -> str:
+    return f", made for <strong>{_e(address)}</strong>" if address else ""
 
 
 def _checked(value: object) -> str:
@@ -167,14 +172,14 @@ def _service_card(app: Mapping[str, Any]) -> str:
     )
 
 
-def _gmail_history(last_check: tuple[datetime | None, bool]) -> str:
+def _gmail_history(last_check: tuple[datetime | None, bool], checked_for: str | None = None) -> str:
     """UC-027: the website sign-in's last successful check while it is not connected. It is history only, never a connection."""
     value, before_restart = last_check
     if value is None:
         return "<p>Last successful check: none recorded for Gmail.</p>"
     if before_restart:
-        return f"<p>Last successful check: {_e(_when(value))}, before restart; not connected since restart.</p>"
-    return f"<p>Last successful check: {_e(_when(value))}. Not connected now.</p>"
+        return f"<p>Last successful check: {_e(_when(value))}{_made_for(checked_for)}, before restart; not connected since restart.</p>"
+    return f"<p>Last successful check: {_e(_when(value))}{_made_for(checked_for)}. Not connected now.</p>"
 
 
 _GMAIL_STATES = {
@@ -209,7 +214,7 @@ def _gmail_card(gmail: Gmail) -> str:
             parts += "<p>Waiting for Google to finish the website sign-in. No check is recorded until it does.</p>"
             relink = "<a href='/connections'>Check again</a>"
         else:
-            parts += _gmail_history(gmail.last_check) if gmail.last_check[0] is not None else ""
+            parts += _gmail_history(gmail.last_check, gmail.checked_for) if gmail.last_check[0] is not None else ""
             relink = "<a href='/mail/connect'>Connect Gmail on this website</a>"
         parts += (
             f"<p><small>Core sign-in for answers: {_e(_CORE_WORDS.get(core, 'not reported by the Core'))}. "
@@ -221,7 +226,7 @@ def _gmail_card(gmail: Gmail) -> str:
     elif site == "not_connected":
         clear = _button(GMAIL_FORGET, {}, "Clear last check history", quiet=True) if gmail.last_check[0] is not None else ""
         parts += (
-            _gmail_history(gmail.last_check)
+            _gmail_history(gmail.last_check, gmail.checked_for)
             + f"<p><small>Core sign-in for answers: {_e(_CORE_WORDS.get(core, 'not reported by the Core'))}.</small></p>"
             + "<p>Read only. It needs your own Google client ID, and you sign in on Google's page.</p>"
             + f"<div class='conn-acts'><a class='btn' href='/mail/connect'>Connect Gmail</a>{clear}</div>"

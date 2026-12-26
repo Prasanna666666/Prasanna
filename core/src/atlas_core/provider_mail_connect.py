@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import secrets
 import threading
 from collections.abc import Callable, Mapping
@@ -18,6 +19,8 @@ MailAnswer = Callable[[str, str, str, Callable[[], bool]], dict[str, Any]]
 MailCompare = Callable[[str, str, str, str, str, Callable[[], bool]], dict[str, Any]]
 MailDomain = Callable[[str, str, dict[str, Any], Callable[[], bool]], tuple[dict[str, Any], Callable[[], bool]]]
 MailLinkStatus = Literal["unavailable", "waiting", "connected", "not_connected"]
+_ADDRESS = re.compile(r"[^\s@/]+@[^\s@/]+")  # the same shape as the DirectMailState.account pattern
+_ADDRESS_MIN, _ADDRESS_MAX = 3, 254  # and its length bounds
 
 
 @dataclass
@@ -173,6 +176,14 @@ class DesktopMailPort:
     def close(self) -> None:
         self._connect.close()
 
+    def _check_fields(self, owner: str, provider: str) -> dict[str, Any]:
+        """UC-027: the Core's own last check time and account for the status reply (both null when unknown). The account is sent only when it has the address shape the contract allows."""
+        when, _history = self._sessions.last_check(owner, provider)
+        account = self._sessions.account(owner, provider)
+        if account is not None and (not _ADDRESS_MIN <= len(account) <= _ADDRESS_MAX or not _ADDRESS.fullmatch(account)):
+            account = None
+        return {"last_check": when.isoformat() if when is not None else None, "account": account}
+
     def request(
         self,
         owner: str,
@@ -186,7 +197,7 @@ class DesktopMailPort:
         client_id = self._client_ids.get(provider)
         if operation == "status":
             state = "not_configured" if not client_id else self._connect.status(owner, provider, owner_current=current)
-            return {"status": state}, current
+            return {"status": state, **self._check_fields(owner, provider)}, current
         if not client_id:
             raise OSError("mail_connection_unavailable")
         if operation == "begin":

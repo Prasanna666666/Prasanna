@@ -90,3 +90,45 @@ def test_a_request_missing_a_key_is_invalid_request_not_an_internal_error(missin
     with pytest.raises(CoreError) as error:
         rooms.change(body, lambda: True)
     assert error.value.code == "invalid_request"
+
+
+class _OkAdapter:
+    def check(self, _credentials):
+        return "ok"
+
+    def act(self, *_):
+        raise AssertionError("linking must not act")
+
+    def read(self, *_):
+        raise AssertionError("linking must not read")
+
+
+def test_a_link_write_records_the_bridge_switch_before_any_watch_round(tmp_path):
+    """UC-052: the connector reports each link write, so the switch is stored at once; no watch round is needed to hold A's labels."""
+    from datetime import UTC, datetime
+
+    from atlas_core.actions import ActionGateway, AuditFile
+    from atlas_core.connectors import ConnectorHub, MemorySecrets
+
+    store = Store()
+    rooms = None
+
+    def switched(connector_id):
+        if connector_id == "travel" and rooms is not None:
+            rooms.observe()
+
+    gateway = ActionGateway(lambda: datetime.now(UTC), AuditFile(tmp_path / "audit.jsonl"), [])
+    hub = ConnectorHub(gateway, MemorySecrets(), {"travel": _OkAdapter()}, on_link_written=switched)
+    rooms = EnergyRooms(store, lambda: hub.watcher_binding("travel"), report, lambda: date(2026, 12, 17))
+    hub.link("travel", {"address": "https://one.example.invalid/x", "token": "synthetic-one"})
+    current = rooms.read()
+    body = {"revision": current["revision"], "review": current["review"], "device": "living", "room": "Living", "reviewed": True, "op": "assign"}
+    first = rooms.change(body, lambda: True)
+    assert [row["room"] for row in first["assignments"]] == ["Living"]
+
+    hub.link("travel", {"address": "https://two.example.invalid/x", "token": "synthetic-two"})
+    assert store.state["assignments"] == [] and store.state["binding"] == hub.watcher_binding("travel")
+    assert [row["room"] for row in store.state["held"][0]["assignments"]] == ["Living"]
+    after = rooms.read()
+    assert after["state"] == "review_required" and after["assignments"] == []  # the new bridge stays unreviewed until saved
+    assert [row["room"] for row in after["held_assignments"]] == ["Living"]

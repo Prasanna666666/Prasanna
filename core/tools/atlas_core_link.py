@@ -29,7 +29,9 @@ ADMIN_PAGE = re.compile(r"/v1/records/admin\?cursor=(?:0|[1-9][0-9]{0,8}):[0-9a-
 DUPLICATE_PAGE = re.compile(r"/v1/records/(?:calendar|contacts)\?cursor=(?:0|[1-9][0-9]{0,8}):[0-9a-f]{20}")  # UC-L25: a later page of a pair's records
 TIMELINE_PAGE = re.compile(r"/v1/photos/timeline\?cursor=(?:0|[1-9][0-9]{0,3}):[a-f0-9]{64}")  # PHO-01: one page of the photo timeline, by its cursor
 # Today: later pages of the owner's own commitment records, as the Core issues the cursor
-RECORD_PAGE = re.compile(r"/v1/records/(?:calendar|travel|admin|projects|commitments|contacts|inventory|groceries)\?cursor=(?:0|[1-9][0-9]{0,8}):[0-9a-f]{20}")
+RECORD_PAGE = re.compile(
+    r"/v1/records/(?:calendar|travel|admin|projects|commitments|contacts|inventory|groceries|notes)\?cursor=(?:0|[1-9][0-9]{0,8}):[0-9a-f]{20}"
+)
 FETCH_PATHS = frozenset(
     {
         "/v1/interests/news",  # UC-053: local catalogue; no feed fetched
@@ -56,6 +58,7 @@ FETCH_PATHS = frozenset(
         "/v1/records/travel",  # Today: the owner's own trips, projects and commitments, first page (the owner's grants apply)
         "/v1/records/projects",
         "/v1/records/commitments",
+        "/v1/records/notes",  # UC-063: the owner's own dismiss and snooze choices on Today
         "/v1/records/inventory",  # Home & Energy: warranty, return and repair dates, first page, read only
         "/v1/records/groceries",  # UC-066: the owner's own shopping items
         "/v1/records/contacts",  # UC-L25: the two contacts of a possible-duplicate notice
@@ -293,6 +296,16 @@ class CoreLink:
         except ClientError as error:
             return {"code": error.code}
         return {"result": value} if isinstance(value, dict) else {"code": "connection"}
+
+    def today_choice(self, name: str, payload: dict[str, Any]) -> dict[str, Any] | None:
+        """UC-063: store one Today dismiss, snooze or restore. Only a notes record with a Today choice id is created or edited."""
+        if name not in ("notes.create", "notes.edit") or not re.fullmatch(r"today-[0-9a-f]{32}", str(payload.get("id"))):
+            return None
+        try:
+            value = self._client.post_json("/v1/actions", {"action": name, "payload": dict(payload), "idempotency_key": secrets.token_urlsafe(24)})
+        except ClientError:
+            return None
+        return value if isinstance(value, dict) else None
 
     def household_act(self, name: str, payload: dict[str, Any], idempotency_key: str) -> dict[str, Any] | None:
         """UC-066: one item or grocery change through the Core's Action Gateway. Only HOUSEHOLD_ACTIONS are sent."""

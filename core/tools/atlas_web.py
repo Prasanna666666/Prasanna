@@ -180,7 +180,7 @@ class Site:
         )
         self.core_post: Callable[[str, dict], dict | None] | None = None  # the signed Core API for sending a Travel comparison; None until signed in
         self.core_link: atlas_core_link.CoreLink | None = None  # the signed link for the consent page; None until the owner signs this website in
-        # CHAT-01: (question, tool catalogue) -> the local model's reply; None (no Core route gives this yet) leaves the fixed rules
+        # CHAT-01: (question, tool catalogue) -> the local model's reply; main() sets it when the Core lists an installed model; None leaves the fixed rules
         self.tool_model: Callable[[str, str], str] | None = None
         self.host_contact = atlas_host_web.HostContact()
         self.host_plan: atlas_host_plan.HostPlan | None = None
@@ -319,7 +319,7 @@ def render_index(site, notice: str = "", view: dict[str, str] | None = None) -> 
         status_html = f"<p role='status'>Scan: running · {job['metadata_done']} of {job['metadata_total']} new or changed photo metadata records read. Stop works between files.</p>"
     elif running:
         status_html += f"<p role='status'>{html.escape(time_left(job['eta_seconds']))}</p>"
-    if job["status"] == "partial":
+    if job["status"] == "partial" or (job["status"] == "stopped" and (job["remaining_known"] or not job["coverage_complete"])):
         status_html += f"<p role='status'>Scan incomplete; {job['remaining_known']} discovered photos still waiting, and unvisited entries may remain.</p>"
     if job["started"]:
         finished = f" · finished {html.escape(job['finished'])}" if job["finished"] else ""
@@ -677,7 +677,7 @@ class Handler(BaseHTTPRequestHandler):
             raise ValueError("Documents are not allowed now, so no file was read.")
         return attach_web.original_reading(self.site, path, content_sha256)
 
-    def _today(self) -> None:
+    def _today(self, step: str = "") -> None:
         """Today: what matters now from the owner's records, then the briefing and project panels, each read on this visit."""
         link = self.site.core_link
         extra = finance_web.watch_notice(self.site.core_fetch)  # FIN-02: the watcher's notice stays in the open
@@ -688,7 +688,7 @@ class Handler(BaseHTTPRequestHandler):
             extra += _fold("Daily briefing", atlas_briefing_web.panel(link.fetch(atlas_briefing_web.BRIEFING)))
         if link is not None:  # WRK-01: the connected work service's project status, read on each visit
             extra += _fold("Work projects", home_web.projects_panel(link.fetch(home_web.PROJECTS_PATH)))
-        self._send(200, atlas_briefing_web.today_page(link, datetime.now().astimezone().date(), extra))
+        self._send(200, atlas_briefing_web.today_page(link, datetime.now().astimezone().date(), extra, step))
 
     def _settings(self, query: dict) -> None:
         link = self.site.core_link
@@ -757,7 +757,7 @@ class Handler(BaseHTTPRequestHandler):
         """The signed Core read, or a read that answers nothing when the website is not signed in."""
         return self.site.core_fetch or (lambda _path: None)
 
-    def _health_page(self, receipt: dict | None = None, asked: str = "", query: dict | None = None) -> bytes:
+    def _health_page(self, receipt: dict | None = None, asked: str = "", query: dict | None = None, goal_said: str = "") -> bytes:
         """HLT-02 / UC-018: the Health page. Forms are shown only when the website is signed in to the Core (writes need it)."""
         fetch, post = self._fetch(), self.site.core_post
         summary, log, history = health_web.health_summary(fetch), fetch(health_history_web.MEDICATIONS), ""
@@ -767,7 +767,9 @@ class Handler(BaseHTTPRequestHandler):
             if choice is not None and read is not None:
                 original = health_history_web.original_for(post, read, choice)  # UC-018: the chosen reading's original, checked now
                 history = health_history_web.section(read, choice, summary["measures"], log, health_history_web.calendar_records(fetch), original)
-        return health_web.health_page(summary, medications=log, receipt=receipt, writable=self.site.core_link is not None, asked=asked, history=history)
+        goals = health_web.goals_section(self.site.docs, summary, post, datetime.now(UTC).date(), goal_said)  # SCR-03
+        writable = self.site.core_link is not None
+        return health_web.health_page(summary, medications=log, receipt=receipt, writable=writable, asked=asked, history=history, goals=goals)
 
     def _health_dossier(self, path: str, form: dict[str, str]) -> None:
         """UC-018 / SCR-03: the appointment dossier, reviewed by the owner before the browser saves it. Atlas keeps and sends nothing."""
@@ -819,14 +821,21 @@ class Handler(BaseHTTPRequestHandler):
             return self._agent_post(question, chat)
         if compare_web.wants(question):  # BRW-03: the isolated browser reads two synthetic pages; the Core and Gmail are not asked
             return self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"compare": self.site.browsing.start()})})
-        ticked = bool(form.get("also_gmail"))
-        if self._tool_ask(question, ticked=ticked) or self._fixed_rules(question, ticked=ticked, chat=chat):
+        if self._looked_up(question, form, chat):
             return None
         task_id = chat_web.start(self.site.core_link, question, **chat)
         if task_id is None:
             return self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"notice": "The Core did not take the question."})})
         self._look_in_documents(task_id, question)
         self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"task": task_id})})
+
+    def _looked_up(self, question: str, form: dict[str, str], chat: dict[str, Any]) -> bool:
+        """True when this Ask was answered by live lookups instead of a Core task."""
+        ticked = bool(form.get("also_gmail"))
+        if form.get("also_web"):  # PRD-Q05: the owner's opt-in for this one Ask only
+            self._research_ask(question, gmail=ticked)
+            return True
+        return self._tool_ask(question, ticked=ticked) or self._fixed_rules(question, ticked=ticked, chat=chat)
 
     def _fixed_rules(self, question: str, *, ticked: bool, chat: dict[str, Any]) -> bool:
         """The fallback without a model-chosen lookup. False when no fixed rule applies, so the usual Core task answers."""
@@ -843,30 +852,39 @@ class Handler(BaseHTTPRequestHandler):
                 return True
         return False
 
-    def _tool_ask(self, question: str, *, ticked: bool) -> bool:
-        """CHAT-01 / PRD-Q05: the local model plans one query per source this Ask permits (live mail, the documents folder), with the Core's
-        planning instructions; chat_plan.validate checks the reply before anything is read, exactly as the Core checks its zero-literal plan.
-        The model sees only the question and the source names, once, so nothing it reads can start another call. An unaccepted plan, no
-        model or nothing permitted: False, and the labelled fixed rules answer instead."""
-        model, link = self.site.tool_model, self.site.core_link
-        if model is None or not question.strip():
-            return False
-        offered = []
-        if ticked and mail_gmail_web.connected(self.site.mail_connect):
-            offered.append("mail")
-        if chat_web._documents_allowed(link) and self.site.folder_unchanged():
-            offered.append("documents")
-        if not offered:
-            return False
-        text = " ".join(question.split())
+    def _planned(self, text: str, offered: list[str]) -> chat_plan.Plan | None:
+        """The local model's checked plan over the offered source names, from the question alone; None without a model or an accepted plan."""
+        model = self.site.tool_model
+        if model is None or not offered:
+            return None
         names = ", ".join(offered)
         prompt = f"{PLAN_INSTRUCTIONS}\n\nSources the owner allows: {names}\n\nQUESTION: {text}\n\nJSON:"
         try:
             reply = model(text, prompt)
         except (OSError, ValueError, RuntimeError, ModelUnavailable):
-            return False
+            return None
         plan = chat_plan.validate(reply, offered, text)
-        if not plan.proposed:
+        return plan if plan.proposed else None
+
+    def _offered(self, *, gmail: bool) -> list[str]:
+        offered = []
+        if gmail and mail_gmail_web.connected(self.site.mail_connect):
+            offered.append("mail")
+        if chat_web._documents_allowed(self.site.core_link) and self.site.folder_unchanged():
+            offered.append("documents")
+        return offered
+
+    def _tool_ask(self, question: str, *, ticked: bool) -> bool:
+        """CHAT-01 / PRD-Q05: the local model plans one query per source this Ask permits (live mail, the documents folder), with the Core's
+        planning instructions; chat_plan.validate checks the reply before anything is read, exactly as the Core checks its zero-literal plan.
+        The model sees only the question and the source names, once, so nothing it reads can start another call. An unaccepted plan, no
+        model or nothing permitted: False, and the labelled fixed rules answer instead."""
+        link = self.site.core_link
+        if self.site.tool_model is None or not question.strip():
+            return False
+        offered = self._offered(gmail=ticked)
+        plan = self._planned(" ".join(question.split()), offered)
+        if plan is None:
             return False
         block = (
             "<h2>Looked up for your question</h2><p>The local model planned one read-only lookup for each source; Atlas checked the plan before "
@@ -879,6 +897,43 @@ class Handler(BaseHTTPRequestHandler):
             block += chat_web.on_demand_documents(link, self.site, list(chat_plan.search_words(plan.queries["documents"])), question)
         self._home({}, block, question)
         return True
+
+    def _research_ask(self, question: str, *, gmail: bool) -> None:
+        """PRD-Q05: the owner ticked the public web for this one Ask. The model plans the lookups from the question alone; only words of the
+        question itself can reach the public search, and only when the model planned a public lookup. One cited answer covers every source."""
+        text = " ".join(question.split())
+        if not text:
+            return self._home({}, "<p role='alert'>Nothing was looked up: type a question.</p>", question)
+        offered = [*self._offered(gmail=gmail), "web"]
+        plan = self._planned(text, offered)
+        asked = mail_gmail_web.question_words(question)
+        used: list[tuple[str, str]] = []
+        found: list[chat_web.Found] = []
+        words: list[str] = []
+
+        def planned(source: str, label: str) -> list[str]:
+            chosen = list(chat_plan.search_words(plan.queries[source])) if plan is not None else list(asked)
+            if plan is not None:
+                used.append((label, " ".join(chosen)))
+            words.extend(word for word in chosen if word not in words)
+            return chosen
+
+        if "documents" in offered:
+            found.append(chat_web.document_lines(self.site.core_link, self.site, planned("documents", "Documents")))
+        if "mail" in offered:
+            found.append(mail_gmail_web.research_lines(self.site.mail_connect, ToolRequest("mail_search", tuple(planned("mail", "Gmail")))))
+        public = []
+        if plan is not None and plan.queries["web"] != text:  # equal: the model planned no public lookup, so the question is not sent
+            own = set(chat_plan.search_words(text)) | {word.casefold() for word in re.findall(r"[^\W_]+", text)}
+            public = [word for word in chat_plan.search_words(plan.queries["web"]) if word in own]
+        if public:
+            used.append(("Public web", " ".join(public)))
+            words.extend(word for word in public if word not in words)
+            found.append(chat_web.public_lines(self.site.core_link, public))
+        else:
+            why = "no local model planned the public words" if plan is None else "no public words from your question were planned"
+            found.append(chat_web.Found("Public web", [], f"not searched: {why}, and your question is not sent as it is.", False))
+        self._home({}, chat_web.research_block(self.site.core_link, text, words, used, found), question)
 
     def _mail_request(self, question: str, request: mail_search.MailRequest, *, ticked: bool, chat: dict[str, Any]) -> None:
         """The mail page for one request. Unticked, nothing goes to Gmail; saved records can still be asked through the usual task."""
@@ -1238,7 +1293,7 @@ class Handler(BaseHTTPRequestHandler):
         if parts.path == "/home":
             return self._home(query)
         if parts.path == atlas_briefing_web.TODAY_PATH:
-            return self._today()
+            return self._today(query.get("step", [""])[0][:64])
         if parts.path == atlas_briefing_web.TODAY_SOURCE:
             return self._send(200, atlas_briefing_web.today_source(self.site.core_link, query, self._today_document, self.site.docs))
         if parts.path == "/mail":
@@ -1591,6 +1646,7 @@ class Handler(BaseHTTPRequestHandler):
             core=mail_gmail_web.core_state(self.site.core_link),
             last_check=(None, False) if connect is None else connect.last_check(owner, provider),
             account=None if connect is None else connect.account(owner, provider),
+            checked_for=None if connect is None else connect.last_check_account(owner, provider),
             attachment_text=self._attachment_index() is not None,
             can_send=mail is not None and mail.gateway is not None,
         )
@@ -1687,7 +1743,7 @@ class Handler(BaseHTTPRequestHandler):
             self._purchase_post(path)
         elif path in atlas_household_web.POSTS or path.removeprefix(atlas_week_web.ROUTE + "/") in atlas_week_web.OPS:
             self._household_post(path)
-        elif path in HEALTH_CORE_PATHS or path in health_dossier_web.PATHS:
+        elif path in HEALTH_CORE_PATHS or path in health_dossier_web.PATHS or path in health_web.GOAL_PATHS:
             self._health_post(path)
         elif path in finance_web.POST_PATHS | finance_web.DUPLICATE_PATHS | finance_web.PORTFOLIO_PATHS | finance_web.MONTH_PATHS:
             self._finance_post(path)
@@ -1775,9 +1831,18 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(400, b"The form is too large or not valid.", "text/plain")
         if path in health_dossier_web.PATHS:
             return self._health_dossier(path, form)
+        if path in health_web.GOAL_PATHS:
+            return self._health_goal(path, form)
         body = _health_body(path, form)
         answer = self.site.core_post(HEALTH_CORE_PATHS[path], body) if body is not None and self.site.core_post is not None else None
         self._send(200, self._health_page({"status": "not_confirmed"} if answer is None else answer))
+
+    def _health_goal(self, path: str, form: dict[str, str]) -> None:
+        """SCR-03: save or remove one nutrition or fitness goal in this website's own sealed file. Nothing is written to the Core."""
+        summary = health_web.health_summary(self.site.core_fetch)
+        with self.site.lock:
+            said = health_web.change_goal(path, form, self.site.docs, summary, datetime.now(UTC).date())
+        self._send(200, self._health_page(goal_said=said))
 
     def _health_form(self, path: str) -> dict[str, str]:
         if path != "/health/import-csv":
@@ -2092,7 +2157,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--docs", default="atlas-docs", help="folder for your documents (created if missing)")
     parser.add_argument("--no-index", action="store_true", help="do not save visual and text-in-picture data (every search reads the photos again)")
-    parser.add_argument("--records", help="the folder of exported Health and Finance files (plain-records, from scripts/export_local_records.py)")
+    parser.add_argument("--records", help="the folder of sealed Health and Finance exports (plain-records, from scripts/export_local_records.py)")
     parser.add_argument("--core-socket", help="the Core's local socket: Health, Finance and Travel read the Core through it (needs --core-key)")
     parser.add_argument("--core-key", help="the owner's private key file for the Core (mode 600; created when the owner enrols this website)")
     parser.add_argument("--open", action="store_true", help="open the sign-in link in the browser when the site starts")
@@ -2124,6 +2189,7 @@ def main() -> int:
             parser.error(str(error))
         site.core_fetch, site.core_post, site.core_link = link.fetch, link.post, link
         site.host_plan = _existing_host_plan(options, docs, photos)
+        site.tool_model = mail_gmail_web.local_tool_model(link)  # CHAT-01 / MAIL-09: the installed local model, when the Core lists one
     Handler.site = site
     server = ThreadingHTTPServer((HOST, PORT), Handler)
     link = f"http://{HOST}:{PORT}/?token={site.token}"

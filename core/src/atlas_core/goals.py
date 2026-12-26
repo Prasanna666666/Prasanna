@@ -346,7 +346,16 @@ class GoalBook:
             return None, "too_long"
         by_id = {_candidate_id(goal, item): (goal, item) for goal, item in candidates}
         revision = [
-            [goal["goal_id"], goal["text_version"], goal["text"], revisions[goal["goal_id"]], _candidate_id(goal, item), line]
+            [
+                goal["goal_id"],
+                goal["text_version"],
+                goal["text"],
+                revisions[goal["goal_id"]],
+                _candidate_id(goal, item),
+                line,
+                # whether each linked source still stands: a change past the shortened line must ask again
+                [link["state"] for milestone in goal["milestones"] for link in milestone["evidence"]],
+            ]
             for (goal, item), line in zip(candidates, lines, strict=True)
         ]
         key = hashlib.sha256(json.dumps(revision, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
@@ -409,6 +418,8 @@ class GoalBook:
                 self._retire(plan)  # prepared for the old wording or date: not current any more
         self._invalidate(plan, view)  # after the change too: any change to what the step was built from makes it stale
         self._memory.save_goal_plan(goal_id, version, plan, owner_active=owner_active)
+        if kind == "prepared" and "prepared" not in plan:
+            raise CoreError("conflict", body["task_id"])  # a linked source moved on: the question is kept as a retired step, and the owner is told
         return self.goal(goal_id)
 
     @staticmethod
@@ -450,7 +461,8 @@ class GoalBook:
         item = self._find(plan, milestone_id)
         for entry in [plan.get("prepared"), *plan.get("prepared_history", [])]:
             if entry is not None and entry["task_id"] == task_id:
-                if entry.get("milestone_id") != milestone_id or entry["basis"] != self._basis(plan, item, view):
+                stale = not all(self._current(link) for link in item["evidence"])  # the evidence revision now, not only the one stored
+                if entry.get("milestone_id") != milestone_id or entry["basis"] != self._basis(plan, item, view) or stale:
                     raise CoreError("conflict", task_id)
                 return
         if task_id in plan.get("prepared_tasks", []):

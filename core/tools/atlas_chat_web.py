@@ -10,7 +10,8 @@ import json
 import re
 import secrets
 import uuid
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -27,6 +28,7 @@ from atlas_search import MAX_QUERY_CHARS, _text_units
 from atlas_search import search as direct_search
 from atlas_source_web import file_name, message_provenance
 
+from atlas_core.answer import ESSENTIAL_QUESTION
 from atlas_core.document_formats import ExtractionError, TextExtractor
 from atlas_core.documents import source_id_for
 from atlas_core.evidence import StoredSource
@@ -355,10 +357,16 @@ def block(link: Any, task_id: str, *, page: str, playback: Any = None) -> str:
     return earlier + asked + _finished(link, task_id, record, playback=playback) + _outcome(record) + how
 
 
+def asked_words(task_id: str, record: dict[str, Any]) -> str:
+    """The words a task was asked, from the Core or, until it sends them, from this run of the website."""
+    words = record.get("objective") or _TURNS.get(task_id, ("", ""))[0]
+    return words if isinstance(words, str) else ""
+
+
 def _asked(task_id: str, record: dict[str, Any]) -> str:
     """The owner's own question, shown as their side of the conversation."""
-    words = record.get("objective") or _TURNS.get(task_id, ("", ""))[0]
-    return f"<p class='bubble you'>{_e(words)}</p>" if isinstance(words, str) and words.strip() else ""
+    words = asked_words(task_id, record)
+    return f"<p class='bubble you'>{_e(words)}</p>" if words.strip() else ""
 
 
 _TURNS: dict[str, tuple[str, str]] = {}  # task -> (question, the task it followed); memory only, gone on restart, never logged
@@ -569,10 +577,22 @@ def _found_details(found: dict[str, Any], record: Mapping[str, Any]) -> str:
     )
 
 
+def _reply_form(task_id: str, record: dict[str, Any], how: str) -> str:
+    kept = "<input type='hidden' name='temporary' value='1'><input type='hidden' name='follow_temporary' value='1'>" if record.get("temporary") else ""
+    return (
+        f"<div class='answer'><p class='reply'>{_e(ESSENTIAL_QUESTION)}</p><p><small>Nothing was read or changed.</small></p>"
+        f"<form method='post' action='/chat'><input type='hidden' name='follow' value='{_e(task_id)}'><input type='hidden' name='agent' value='1'>{kept}"
+        "<p><label>Your answer<br><input name='q' maxlength='400' required></label></p><button type='submit'>Continue</button></form>"
+        f"{how}</div>"
+    )
+
+
 def _finished(link: Any, task_id: str, record: dict[str, Any], how: str = "", playback: Any = None) -> str:
     """The answer, the found passages, or the reason a finished task ended without either."""
     answer = link.task(task_id, "answer")
     if answer and answer.get("answer"):
+        if answer["answer"] == ESSENTIAL_QUESTION:  # UC-030: the run asked before reading anything; the reply continues it
+            return _reply_form(task_id, record, how)
         uncited = "" if answer.get("citations") else _unconfirmed_link(record)  # R23: no usable source may still be recognised text awaiting review
         # Answer first; disagreements and failed checks stay in the open, sources and the rest are one click away
         sources = _citations(answer, task_id, link)
@@ -976,14 +996,13 @@ def on_demand_documents(link: Any, site: Any, words: list[str], question: str) -
     return heading + answer + _listing(result) + bounds
 
 
-def _model_answer(link: Any, question: str, words: list[str], hits: list[Any], of: str = "files") -> str:
-    """The matching lines, most of the question's words first, go to the Core's picked-text route. A quote is shown only as an exact part of one
-    of those lines, with that line's file and place."""
+def _model_quotes(link: Any, question: str, words: list[str], hits: list[Any]) -> tuple[list[tuple[Any, str]], int, str]:
+    """The matching lines, most of the question's words first, go to the Core's picked-text route. Returns (verified (hit, exact part) pairs, lines
+    sent, why there is no answer). A quote counts only as an exact part of one of the sent lines."""
     if link is None or not hits:
-        return ""
-    unavailable = "<p role='status'>Model answer: unavailable. {} The matching lines are below.</p>"
+        return [], 0, ""
     if not 1 <= len(question) <= COMPARE_QUESTION or not question.isprintable():
-        return unavailable.format(f"It takes a question of at most {COMPARE_QUESTION} characters on one line.")
+        return [], 0, f"It takes a question of at most {COMPARE_QUESTION} characters on one line."
     tests = [compile_query(word) for word in words]
     chosen: list[tuple[int, str, Any]] = []  # (start in the sent text, the line as sent, its hit)
     size = 0
@@ -996,12 +1015,12 @@ def _model_answer(link: Any, question: str, words: list[str], hits: list[Any], o
         chosen.append((start, line, hit))
         size += length + 1
     if not chosen:
-        return unavailable.format("No matching line is small enough to send.")
+        return [], 0, "No matching line is small enough to send."
     text = "\n".join(line for _, line, _ in chosen)
     digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
     reply = link.post(FILE_ASK, {"text": text, "original_sha256": digest, "question": question})
     if reply is None:
-        return unavailable.format("The Core did not answer: it was refused or no local model is available.")
+        return [], len(chosen), "The Core did not answer: it was refused or no local model is available."
     items = []
     if reply.get("status") == "verified_quotes" and reply.get("original_sha256") == digest:
         for quote_text in (str(q) for q in reply.get("quotes") or []):
@@ -1011,16 +1030,143 @@ def _model_answer(link: Any, question: str, words: list[str], hits: list[Any], o
             for start, line, hit in chosen:  # a quote running over several lines is shown line by line, each with its own place
                 part = line[max(0, at - start) : max(0, at + len(quote_text) - start)]
                 if part.strip():
-                    items.append(
-                        f"<li><span class='quote' style='white-space: pre-wrap'>{_e(part)}</span> "
-                        f"<small>{_e(hit.file)}, {_e(hit.where)} {hit.line}</small></li>"
-                    )
+                    items.append((hit, part))
+    return items, len(chosen), "" if items else "Atlas could not verify an exact quote from the matching lines."
+
+
+def _quote_item(hit: Any, part: str, also: str = "") -> str:
+    return f"<li><span class='quote' style='white-space: pre-wrap'>{_e(part)}</span> <small>{_e(hit.file)}, {_e(hit.where)} {hit.line}{also}</small></li>"
+
+
+def _model_answer(link: Any, question: str, words: list[str], hits: list[Any], of: str = "files") -> str:
+    """The cited answer of one source's matching lines, or why there is none."""
+    items, sent, why = _model_quotes(link, question, words, hits)
+    if why:
+        return f"<p role='status'>Model answer: unavailable. {why} The matching lines are below.</p>"
     if not items:
-        return unavailable.format("Atlas could not verify an exact quote from the matching lines.")
-    left = f" {len(hits) - len(chosen)} further matching line(s) were not sent to it." if len(hits) > len(chosen) else ""
+        return ""
+    left = f" {len(hits) - sent} further matching line(s) were not sent to it." if len(hits) > sent else ""
     return (
-        f"<h4>Cited by your local model</h4><ul class='citations'>{''.join(items)}</ul>"
-        f"<p><small>Exact quotes only, chosen from {len(chosen)} matching line(s); the model saw nothing else of your {of}.{left}</small></p>"
+        f"<h4>Cited by your local model</h4><ul class='citations'>{''.join(_quote_item(hit, part) for hit, part in items)}</ul>"
+        f"<p><small>Exact quotes only, chosen from {sent} matching line(s); the model saw nothing else of your {of}.{left}</small></p>"
+    )
+
+
+# ---- PRD-Q05: one opted-in research Ask over every permitted source, answered once with attribution --------------------------------------------
+RESEARCH_PAGE_LINES = 12  # of one public page
+_FIGURES = re.compile(r"\d+(?:[.,:/-]\d+)*")
+
+
+@dataclass
+class Found:
+    """What one planned lookup gave: its lines (excerpt, file, where, line), how complete it was, or why it was unavailable."""
+
+    name: str
+    lines: list[Any]
+    note: str
+    complete: bool = True
+    current: Callable[[], bool] = lambda: True
+
+
+@dataclass(frozen=True)
+class Line:
+    excerpt: str
+    file: str
+    where: str
+    line: int
+
+
+def document_lines(link: Any, site: Any, words: list[str]) -> Found:
+    name = "Documents"
+    if site.docs is None or not words or not _documents_allowed(link) or not site.folder_unchanged():
+        return Found(name, [], "unavailable: not read (not allowed, no folder or no word to look for).", False)
+    result = direct_search(
+        site.docs,
+        " OR ".join(words),
+        prefer=words,
+        max_files=SHORTLIST_MAX_FILES,
+        max_bytes=SHORTLIST_MAX_BYTES,
+        max_entries=SHORTLIST_ENTRIES,
+        max_seconds=SHORTLIST_SECONDS,
+        first=(SHORTLIST_FILES, SHORTLIST_BYTES),
+    )
+    if result.state == "refused":
+        return Found(name, [], f"unavailable: {result.reason}", False)
+    left = result.over_bound or result.listing_limit or result.unreadable or result.unsupported or result.unlisted
+    partial = bool(left) or result.state.startswith("partial")
+    note = f"{result.read} file(s) read just now" + (
+        "; partial: some files or matches were not read or not kept." if partial else "; complete for these words."
+    )
+    return Found(name, list(result.hits), note, not partial, lambda: _documents_allowed(link) and site.folder_unchanged())
+
+
+def public_lines(link: Any, words: list[str]) -> Found:
+    """One public lookup of `words`, which the caller has limited to words of the owner's own question. The page is dated or said to be undated."""
+    name = "Public web"
+    look = getattr(link, "public_lookup", None)
+    if look is None or not words:
+        return Found(name, [], "unavailable: nothing was sent.", False)
+    query = " ".join(words)
+    reply = look(query)
+    page = reply.get("result")
+    if not isinstance(page, dict):
+        return Found(name, [], f"unavailable: {reply.get('message') or 'the lookup did not run.'}", False)
+    published = page.get("published_at")
+    dated = f"published {published}" if published else "no publication date reported"
+    label = f"Public web, unverified: {page.get('domain')} ({dated}, read {page.get('retrieved_at')})"
+    rows = [(n, text.strip()) for n, text in enumerate(str(page.get("text", "")).splitlines(), 1) if text.strip()]
+    tests = [compile_query(word) for word in words]
+    matching = [row for row in rows if any(test(row[1]) for test in tests)]
+    lines = [Line(text, label, "line", n) for n, text in (matching or rows)[:RESEARCH_PAGE_LINES]]
+    partial = " The page was cut short." if page.get("truncated") or len(matching or rows) > RESEARCH_PAGE_LINES else ""
+    return Found(name, lines, f"sent \u201c{query}\u201d; one page, {dated}. One page is not a complete search.{partial}", False)
+
+
+def research_block(link: Any, question: str, words: list[str], plan: list[tuple[str, str]], found: list[Found]) -> str:
+    """The plan, each lookup's outcome, then one cited answer over all of them: a line held by two sources is sent once and names both."""
+    seen: dict[str, Any] = {}
+    also: dict[str, list[str]] = {}
+    for source in found:
+        if not source.current():  # withdrawn or replaced while the others were read: nothing of it goes to the model
+            source.lines, source.note, source.complete = [], "unavailable: permission or folder changed while reading.", False
+        for hit in source.lines:
+            key = " ".join(hit.excerpt.split()).casefold()
+            if key not in seen:
+                seen[key] = hit
+            elif hit.file != seen[key].file and hit.file not in also.setdefault(key, []):
+                also[key].append(hit.file)
+    items, sent, why = _model_quotes(link, question, words, list(seen.values()))
+    if not all(source.current() for source in found):
+        return "<h2>Research for your question</h2><p role='alert'>A permission or folder changed while Atlas was working, so nothing is shown.</p>"
+    steps = "".join(f"<li>{_e(name)}: {_e(query)}</li>" for name, query in plan)
+    outcomes = "".join(f"<li>{_e(source.name)}: {_e(source.note)}</li>" for source in found)
+    head = (
+        "<h2>Research for your question</h2><h3>Plan</h3>"
+        + (f"<ul>{steps}</ul>" if steps else "<p role='status'>No local model planned a lookup.</p>")
+        + f"<h3>Progress</h3><ul>{outcomes}</ul>"
+    )
+    if not items:
+        return head + f"<p role='status'>Cited answer: unavailable. {why or 'No source gave a line to cite.'}</p>"
+    quoted = "".join(
+        _quote_item(hit, part, "".join(f"; also in {_e(name)}" for name in also.get(" ".join(hit.excerpt.split()).casefold(), []))) for hit, part in items
+    )
+    figures = {hit.file: tuple(sorted(set(_FIGURES.findall(part)))) for hit, part in items if _FIGURES.search(part)}
+    differ = (
+        "<p role='status'>Possible conflict: the quoted sources give different figures or dates, and Atlas does not choose between them. "
+        + " ".join(f"{_e(file)}: {_e(', '.join(values))}." for file, values in figures.items())
+        + "</p>"
+        if len(set(figures.values())) > 1
+        else ""
+    )
+    missing = [source.name for source in found if not source.complete]
+    complete = (
+        f"<p role='status'>Uncertain: coverage is partial or unavailable for {_e(', '.join(missing))}, so this may not be the whole answer.</p>"
+        if missing
+        else "<p role='status'>Every planned lookup was complete for its words.</p>"
+    )
+    return (
+        head + f"<h3>Cited by your local model</h3><ul class='citations'>{quoted}</ul>{differ}{complete}"
+        f"<p><small>Exact quotes only, chosen from {sent} line(s) of these lookups. Nothing was indexed or saved.</small></p>"
     )
 
 

@@ -14,6 +14,7 @@ and the Core's message is used only when its original bytes are the ones the own
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import time
 from collections.abc import Callable
@@ -546,6 +547,47 @@ def question_words(question: str) -> list[str]:
     return _fitting(list(dict.fromkeys(found))[:MAX_QUESTION_WORDS], " OR ")[1]
 
 
+MODEL_CHOICE = "/v1/model-choice"
+_ALLOWED_LINE = re.compile(r"^Sources the owner allows: (.+)$", re.MULTILINE)
+
+
+def local_tool_model(link: Any) -> Callable[[str, str], str] | None:
+    """CHAT-01 / MAIL-09: the installed local model as the chat's lookup chooser, or None when the Core lists no eligible model.
+
+    The model is the Core's own, reached by its picked-text route, which returns only exact quotes. Code writes the candidate lookups from the
+    question's words; the model quotes the ones needed; the reply is the plan shape that chat_plan.validate checks before anything is read."""
+    state = None if link is None else link.fetch(MODEL_CHOICE)
+    if not isinstance(state, dict) or not state.get("eligible"):
+        return None
+
+    def choose(question: str, prompt: str) -> str:
+        named = _ALLOWED_LINE.search(prompt)
+        words = question_words(question)
+        if named is None or not words:
+            return ""
+        lines = {}
+        for source in named.group(1).split(", "):
+            for query in dict.fromkeys([" ".join(words), *words]):
+                lines[f"lookup in {source}: {query}"] = (source, query)
+        text = "\n".join(lines)
+        asked = f"Which of these lines are the lookups needed to answer: {' '.join(question.split())}"[: chat_web.COMPARE_QUESTION]
+        if len(text.encode("utf-8")) > chat_web.COMPARE_BYTES or not asked.isprintable():
+            return ""
+        digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+        reply = link.post(chat_web.FILE_ASK, {"text": text, "original_sha256": digest, "question": asked})
+        if not isinstance(reply, dict) or reply.get("status") != "verified_quotes" or reply.get("original_sha256") != digest:
+            return ""
+        chosen: dict[str, str] = {}
+        for quoted in reply.get("quotes") or []:
+            for line in str(quoted).split("\n"):
+                if line.strip() in lines:
+                    source, query = lines[line.strip()]
+                    chosen.setdefault(source, query)
+        return json.dumps({"lookups": [{"source": source, "query": query} for source, query in chosen.items()]}) if chosen else ""
+
+    return choose
+
+
 def on_demand(connect: object, words: list[str]) -> str:
     """PRD-Q05: with nothing indexed, one provider lookup for a question's words; each result holds at least one of them and is cited exactly."""
     heading = "<h3>Gmail, looked up just now</h3>"
@@ -623,6 +665,28 @@ def tool_lookup(connect: object, request: ToolRequest, link: object, question: s
         f" {label}: {_e(value)}." for label, value in (("Sender contains", request.sender), ("From", request.since), ("Up to", request.until)) if value
     )
     return f"{heading}{_sent(found)}{f'<p>Filtered here.{narrowed}</p>' if narrowed else ''}{answer}{listing}{_coverage(found)}"
+
+
+def research_lines(connect: object, request: ToolRequest) -> chat_web.Found:
+    """PRD-Q05: one checked mail lookup for a research Ask; the same words, filters and permission rules as `tool_lookup`."""
+    name = "Gmail"
+    words = _fitting(request.words, " OR ")[1]
+    if not words:
+        return chat_web.Found(name, [], "unavailable: no word could be sent to Gmail.", False)
+    sent = " OR ".join(words)
+    try:
+        found = _lookup(connect, sent, " ".join(words))
+        held = {hit["id"] for word in words for hit in ms.run(found.messages, f'"{word}"')["hits"]}
+    except ms.MailSearchError as error:
+        return chat_web.Found(name, [], f"unavailable: {error.code.replace('_', ' ')}.", False)
+    except (OSError, ValueError) as error:
+        return chat_web.Found(name, [], f"unavailable: {_notice_for(error)}", False)
+    patterns = ms.Query((), ()).patterns(words)
+    ordered = sorted((m for m in found.messages if m["id"] in held), key=lambda m: m["date"], reverse=True)
+    lines = [line for message in ordered for line in _lines(message, patterns)]
+    complete = not (found.partial or found.unread)
+    note = f"sent \u201c{sent}\u201d; {len(ordered)} message(s) matched" + ("." if complete else "; partial: Gmail may hold more.")
+    return chat_web.Found(name, lines, note, complete, found.current)
 
 
 # ---- one picked message, answered by the Core's local model ---------------------------------------------------------------------------------

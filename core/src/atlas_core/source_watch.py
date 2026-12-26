@@ -108,6 +108,7 @@ class SourceWatchers:
         current_binding: Callable[[str], str | None] | None = None,
         prepare_sources: frozenset[str] = frozenset(),
         prepare_review: Callable[[str, str, str, dict[str, str]], None] | None = None,
+        on_change: Callable[[str, str, dict[str, str], bool], None] | None = None,
         resumed: Callable[[str], None] | None = None,
     ) -> None:
         self._file, self._permitted, self._clock, self._notify, self._tz = data_dir / FILE, permitted, clock, notify, tz
@@ -116,6 +117,7 @@ class SourceWatchers:
         self._binding = current_binding
         self._resumed = resumed  # told when the owner saves a local watcher that is not paused: an explicit request to look at that source
         self._prepare_sources, self._prepare_review = prepare_sources, prepare_review
+        self._on_change = on_change
         self._types = sorted(source_types)
         self._state: dict[str, dict[str, Any]] = {
             t: (_fresh() | {"paused": True, "cadence_minutes": 60, "daily_budget": 24, "last_poll_unavailable": False})
@@ -380,6 +382,7 @@ class SourceWatchers:
             self._commit_entry(source_type, entry)
             if prints is not None:
                 self._prepare_matching_items(source_type, grant_id, entry, prints, notice_for)
+                self._report_changes(source_type, grant_id, prints, notice_for, previous or {})
         self._drain_notice(source_type)
         return len(changed)
 
@@ -448,6 +451,18 @@ class SourceWatchers:
             state["changes_seen"] += len(changed)
             state["last_change_at"] = _iso(now)
         return state
+
+    def _report_changes(
+        self, source: str, grant: str | None, prints: Mapping[str, tuple[str, str | None]], matched: list[str], previous: Mapping[str, str]
+    ) -> None:
+        """UC-030: the items this look found new or changed (a removed item is not one), newest first, and whether all of them are new."""
+        if self._on_change is None or not grant or not matched:
+            return
+        selected = set(matched)
+        ordered = sorted(((date or "", ident, sha) for ident, (sha, date) in prints.items() if _key(ident) in selected), reverse=True)
+        items = {ident: sha for _, ident, sha in ordered[:MAX_PREPARED_ITEMS]}
+        if items:
+            self._on_change(source, grant, items, all(_key(ident) not in previous for ident in items))
 
     def _prepare_matching_items(
         self,

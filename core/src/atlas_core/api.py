@@ -61,6 +61,7 @@ from .service import (
     XTimelinePort,
     format_passage_location,
     task_outcome_record,
+    too_vague,
 )
 
 JSON = "application/json"
@@ -68,16 +69,6 @@ SSE = "text/event-stream"
 MAX_MEMORY_LOCATION = 120
 MAX_BODY_BYTES = 64 * 1024
 MAX_PICKED_TEXT_BODY = 80_000
-
-
-_MIN_GOAL_WORDS = 2
-_MIN_WORD_LETTERS = 2
-
-
-def _too_vague(goal: str) -> bool:
-    """UC-004: a goal with fewer than two words of two or more letters names no outcome to plan for."""
-    words = sum(1 for word in goal.split() if sum(ch.isalpha() for ch in word) >= _MIN_WORD_LETTERS)
-    return words < _MIN_GOAL_WORDS
 
 
 MAX_RESTRICTED_DOMAIN_BODY = 80_000
@@ -113,6 +104,9 @@ WALL_TIME = "/v1/calendar/resolve-local-time"  # API 1.1, owner-only preview; ne
 COMPUTE = "/v1/compute"  # API 1.1 only
 RESEARCH = re.compile(r"^/v1/tasks/([A-Za-z0-9_-]{8,64})/research$")  # API 1.1 only
 FOUND = re.compile(r"^/v1/tasks/([A-Za-z0-9_-]{8,64})/found$")  # API 1.1 only: what Atlas found for a task whose answer could not be written (UC-L08)
+AGENT_RUN_PAUSE = re.compile(
+    r"^/v1/agent-runs/([A-Za-z0-9_-]{8,64})/(pause|resume)$"
+)  # API 1.1 only: the owner pauses or resumes one agent run (UC-030, UC-004)
 ENROL = "/v1/enrol"  # API 1.1 only
 LIBRARY_SEARCH = "/v1/library/search"  # API 1.1 only, an enrolled client
 DIRECT_MAIL = re.compile(r"^/v1/provider-mail/(gmail|outlook)/(status|begin|disconnect|search|preview|ask|compare|ask-with-domain|attachments)$")
@@ -178,6 +172,8 @@ ATTENTION_ITEMS = 50  # the contract's bound on one AttentionList
 PHOTO_TIMELINE = "/v1/photos/timeline"
 INDEX_REBUILD = "/v1/storage/rebuild-index"
 STORAGE = "/v1/storage"  # API 1.1 only, an enrolled OWNER client, and only when the Core was given its storage report
+DESKTOP_SESSION = "/v1/desktop/session"  # DSK-01: API 1.1 only, an enrolled OWNER client only, and only when the Core has the desktop port
+DESKTOP_WINDOWS = "/v1/desktop/windows"  # DSK-01: API 1.1 only, an enrolled OWNER client only; open window titles on request, nothing kept
 UPDATE_PATHS = frozenset(
     {"/v1/app/updates", "/v1/app/updates/install", "/v1/app/updates/rollback", "/v1/app/updates/locate"}
 )  # API 1.1 only, an enrolled OWNER client only, and only when the Core manages its own install
@@ -412,6 +408,7 @@ class _ApiPorts(TypedDict, total=False):
     reveal_source: Callable[[str, int, str], str] | None
     attention_source: Callable[[str, str], dict[str, str]] | None
     host_pressure: Callable[[str], dict[str, Any]] | None
+    desktop: Any | None  # DSK-01: a DesktopPort (desktop_bridge.py); None means the desktop routes are not served
     reconcile_statement: Callable[[bytes, date], dict[str, Any]] | None
     account_review: Callable[[bool | None], dict[str, bool]] | None
     research_settings: Callable[[], dict[str, Any]] | None
@@ -485,6 +482,7 @@ class CoreApi:
         self._bank_statement = ports.get("bank_statement_import")
         self._index_rebuild = ports.get("index_rebuild")
         self._photo_timeline_port = ports.get("photo_timeline")
+        self._desktop = ports.get("desktop")
 
     def handle(self, request: Request) -> Response:
         correlation, began = new_id(), time.perf_counter()
@@ -610,6 +608,8 @@ class CoreApi:
             LIBRARY_SEARCH: lambda: self._library(request, client),
             ATTENTION: lambda: self._attention(request, client),
             STORAGE: lambda: self._storage_status(request, client),
+            DESKTOP_SESSION: lambda: self._desktop_session(request, client),
+            DESKTOP_WINDOWS: lambda: self._desktop_windows(request, client),
             INDEX_REBUILD: lambda: self._queue_index_rebuild(request, client),
             PHOTO_TIMELINE: lambda: self._photo_timeline(request, client),
             ACCESS_HISTORY: lambda: self._access_history(request, client),
@@ -686,6 +686,8 @@ class CoreApi:
             return self._direct_mail_request(request, direct.group(1), direct.group(2), client)
         if operation := CONNECTION_CUSTODY.get(path):
             return self._connector_custody(request, operation, client)
+        if agent_run := AGENT_RUN_PAUSE.match(path):
+            return self._agent_run_pause(request, agent_run.group(1), agent_run.group(2), client, version)
         connector, found = CONNECTOR.match(path), FOUND.match(path)
         if found is not None:
             return self._found(request, found.group(1), client)
@@ -694,6 +696,17 @@ class CoreApi:
         if records is not None:
             return self._records(request, records.group(1), client)
         return None if research is None else self._research(request, research.group(1), client, version)
+
+    def _agent_run_pause(self, request: Request, task_id: str, action: str, client: str, version: str) -> Response:
+        """UC-030 / UC-004: the owner pauses or resumes an agent run. No body; the reply is the run's state only (no plan, question or source text)."""
+        if version != "1.1":
+            raise CoreError("not_found")
+        if request.method != "POST" or request.body:
+            raise CoreError("invalid_request")
+        if not self._active_local_owner(client):
+            raise CoreError("forbidden")  # a paired device never pauses or resumes the owner's run
+        state = self._service.set_agent_paused(task_id, client, paused=action == "pause")
+        return self._owner_reply(client, {"task_id": state["task_id"], "state": state["state"], "paused": bool(state["paused"])}, "AgentRunState")
 
     def _specialist_receipt(self, request: Request, task_id: str, client: str, version: str) -> Response:
         if not self._active_local_owner(client):
@@ -1992,7 +2005,7 @@ class CoreApi:
             return self._active_local_owner(client)
 
         self._check_current_read(current)
-        if _too_vague(goal) and "document_text" not in body:
+        if too_vague(goal) and "document_text" not in body:
             # UC-004: ask one essential question before any source is read; nothing is planned or read
             reply = self._reply(
                 200,
@@ -2452,6 +2465,39 @@ class CoreApi:
         body = self._json_body(request)
         validate("IndexRebuildRequest", body, "1.1")
         return self._reply(200, self._index_rebuild(body["source_type"]), "IndexRebuildReceipt", "1.1")
+
+    def _desktop_session(self, request: Request, client: str) -> Response:
+        """DSK-01: the owner's bounded desktop session. GET shows its state; POST turns it on for chosen windows or stops it. Owner only."""
+        if self._desktop is None:
+            raise CoreError("not_found")
+        if not self._registry.is_owner(client):
+            raise CoreError("forbidden")
+        if request.method == "GET":
+            return self._reply(200, self._desktop.status(), "DesktopSessionStatus", "1.1")
+        if request.method != "POST":
+            raise CoreError("invalid_request")
+        value = self._json_body(request)
+        validate("DesktopSessionRequest", value, "1.1")
+        try:
+            if value["action"] == "stop":
+                state = self._desktop.stop()
+            else:
+                if "windows" not in value or "ttl_seconds" not in value:
+                    raise CoreError("invalid_request")
+                state = self._desktop.enable(value["windows"], value["ttl_seconds"])
+        except ValueError:
+            raise CoreError("invalid_request") from None
+        return self._reply(200, state, "DesktopSessionStatus", "1.1")
+
+    def _desktop_windows(self, request: Request, client: str) -> Response:
+        """DSK-01: the open app windows, titles only, for the owner to choose from. Read on request; nothing is kept. Owner only."""
+        if self._desktop is None:
+            raise CoreError("not_found")
+        if not self._registry.is_owner(client):
+            raise CoreError("forbidden")
+        if request.method != "GET":
+            raise CoreError("invalid_request")
+        return self._reply(200, self._desktop.open_windows(), "DesktopWindowList", "1.1")
 
     def _storage_status(self, request: Request, client: str) -> Response:
         """What Atlas holds by category, the free space, the pressure level and what Atlas does about it (UC-044, UC-L24). Owner client only."""

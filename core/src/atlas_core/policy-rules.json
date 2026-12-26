@@ -1,6 +1,6 @@
 {
   "policy_version": "2026-11-20.1",
-  "life_rewind_domains": {"finance": "Finance", "travel": "Travel", "documents": "Documents", "photos": "Photos"},
+  "life_rewind_domains": {"finance": "Finance", "travel": "Travel", "documents": "Documents", "photos": "Photos", "calendar": "Calendar", "inventory": "Purchases and warranties", "admin": "Paperwork", "projects": "Projects", "commitments": "Commitments", "health": "Medication entries"},
   "sensitivity_order": [
     "low",
     "medium",

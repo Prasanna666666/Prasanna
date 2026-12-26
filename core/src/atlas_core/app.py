@@ -57,6 +57,7 @@ from .connectors import Adapter, ConnectorHub, SecretStore, catalogue
 from .consent import ConsentService, IndexingChoice
 from .designation import SCHEMA_VERSION as designation_schema
 from .designation import DesignationStore, RollbackAnchor
+from .desktop_bridge import DesktopPort, DesktopSession, mac_windows
 from .device_backup import PUBLIC_CORE
 from .devices import CoreIdentity, DeviceDirectory
 from .documents import ARRIVAL_BATCH, BackgroundYield, DocumentIndex, OCRWorker
@@ -188,6 +189,7 @@ class CoreConfig:
         None  # makes and verifies backups of this data folder (it holds the keys and the recovery passphrase); None: no scheduled backups and no update installs
     )
     closers: tuple[Callable[[], None], ...] = ()  # what the host opened for the Core (its own stores): closed with the Core
+    background_sources: frozenset[str] = frozenset()  # UC-030: watched sources whose changes start a run; none unless the owner names them
     require_restore_drill: bool = False  # when True, Finance and Health cannot be designated until a restore drill has passed in the last 90 days (G-O05: restore is verified before sensitive-domain indexing)
     live_network: bool = False  # the explicit live-network gate: even with a gateway configured, no public search is made unless this is True (off by default)
     notify: Callable[[dict[str, str]], None] | None = (
@@ -452,6 +454,7 @@ class Core:
             current_binding=self._watcher_binding,
             prepare_sources=frozenset({load_rules().document_index_source, load_rules().mail_index_source} & self.indexes.keys()),
             prepare_review=self._prepare_watch_review,
+            on_change=self._background_event,
             resumed=self.indexing.choose,
         )  # UC-038: one watcher per local source, its cadence and budget; a source that is not permitted is not looked at
         self.obligations = Obligations(
@@ -558,6 +561,8 @@ class Core:
                 stop_watch=self.source_watch.disconnect_external,
                 clock=c.clock,
                 owner_is_active=self.clients.is_owner,
+                on_link_written=self._record_bridge_switch,
+                generation_path=c.data_dir / "connector-generations.json",
             )
         )
         mail_sessions = ProviderMailSession(ProviderMailSearch())
@@ -605,6 +610,9 @@ class Core:
         self._remaining_closers: list[Callable[[], None]] | None = None
 
     def _build_owner_services(self, c: CoreConfig) -> None:
+        self.desktop = DesktopPort(
+            DesktopSession(mac_windows), mac_windows
+        )  # DSK-01: off until the owner enables it; the owner routes are the only way to turn it on
         self.changes = None if self.edits is None else ChangeLog(self.edits, self.indexes, c.clock, self.access)
         mail = next((index for index in self.indexes.values() if isinstance(index, MailIndex)), None)
         self.priority_briefing_mail = (
@@ -776,7 +784,7 @@ class Core:
         self._energy_rooms = (
             EnergyRooms(
                 self.edits,
-                lambda: self._watcher_binding(EXTERNAL_PREFIX + "home"),
+                lambda: self.connectors.link_identity("home"),
                 self.connectors.home_energy,
                 lambda: self.clock().astimezone(c.timezone).date(),
             )
@@ -832,6 +840,7 @@ class Core:
             attention_source=self._attention_document,
             diagnostics=lambda: status_payload(self, c.disk_usage),
             host_pressure=self._set_host_pressure,
+            desktop=self.desktop,
             reconcile_statement=self._reconcile_statement,
             notifications=self.notifications,
             capabilities=self.capabilities,
@@ -1703,6 +1712,27 @@ class Core:
         day = self.clock().astimezone(self.config.timezone).strftime("%Y%m%d")
         self.service.enqueue_watch_review(source, grant, rule, raw_refs, day)
 
+    def _background_event(self, source: str, grant: str, items: dict[str, str], new: bool) -> None:
+        """UC-030: a watched source the owner turned background runs on for starts one run a day. The event's words are fixed here; a
+        file name or a message subject never reaches the planner."""
+        if source not in self.config.background_sources or source not in self.indexes:
+            return
+        owner = self.clients.active_owner()
+        _, permit = PolicyEngine(self.access).decide([source], self.clock())
+        if owner is None or permit is None or permit.grants[source][0] != grant:
+            return
+        day = self.clock().astimezone(self.config.timezone).date()
+        event = {
+            "id": f"{day:%Y%m%d}-{hashlib.sha256(source.encode()).hexdigest()[:24]}",
+            "kind": "new_item" if new else "changed_item",
+            "source": source,
+            "title": f"noticed on {day.isoformat()}",
+        }
+        try:
+            self.service.start_background(event, owner, permit.permitted, items)
+        except CoreError:
+            return  # this source already had its run today, or the owner deleted it: the watcher's own notice still stands
+
     def _read_obligation_source(self, ident: str, sha: str) -> tuple[str, str] | None:
         index = self.indexes.get(load_rules().document_index_source)
         prints = None if index is None else index.fingerprints()
@@ -1731,6 +1761,12 @@ class Core:
         if not source.startswith(EXTERNAL_PREFIX):
             return self.access.permitted(source)
         return self.connectors is not None and self.connectors.may_watch(source.removeprefix(EXTERNAL_PREFIX))
+
+    def _record_bridge_switch(self, connector_id: str) -> None:
+        """UC-052: the owner's home bridge link changed; its room labels move to held history at once."""
+        rooms = getattr(self, "_energy_rooms", None)
+        if connector_id == "home" and rooms is not None:
+            rooms.observe()
 
     def _watcher_binding(self, source: str) -> str | None:
         if not source.startswith(EXTERNAL_PREFIX):

@@ -182,7 +182,7 @@ def test_signed_desktop_api_never_exposes_tokens_or_revoked_mail_over_the_transp
     assert h.json("POST", path + "search?unexpected=1", {"query": "itinerary"}, version="1.1")[0] == 400
     assert h.json("POST", path + "search", {"query": "itinerary", "token": "ignored"}, version="1.1")[0] == 400
     assert h.json("POST", path + "status", {}, version="1.0")[0] == 404
-    assert h.json("POST", "/v1/provider-mail/outlook/status", {}, version="1.1")[1] == {"status": "not_configured"}
+    assert h.json("POST", "/v1/provider-mail/outlook/status", {}, version="1.1")[1] == {"status": "not_configured", "last_check": None, "account": None}
     assert seen == []
     status, results = h.json("POST", path + "search", {"query": "itinerary"}, version="1.1")
     assert status == 200 and results["count"] == 1 and results["partial"] is True and "messageA" not in repr(results)
@@ -404,7 +404,7 @@ def test_real_core_composes_mac_mail_flow_without_creating_a_mail_or_document_in
         assert selected_result["status"] == "verified_quotes" and selected_result["quotes"] == ["710.25 euro"]
         assert contacts == [] and core.access.grant_id("documents") is None
         runtime.current = "invoice"
-        assert signed_call("status", {}) == {"status": "not_connected"}
+        assert signed_call("status", {}) == {"status": "not_connected", "last_check": None, "account": None}
         begin = signed_call("begin", {})["authorization_url"]
         assert contacts == []
         params = parse_qs(urlsplit(begin).query)
@@ -413,9 +413,10 @@ def test_real_core_composes_mac_mail_flow_without_creating_a_mail_or_document_in
         values = urlencode({"code": "fixture", "state": params["state"][0]})
         assert _browser(_request(back.path + "?" + values, back.netloc), back.port).startswith(b"HTTP/1.1 200")
         deadline = monotonic() + 2.0
-        while signed_call("status", {}) == {"status": "waiting"} and monotonic() < deadline:
+        while signed_call("status", {})["status"] == "waiting" and monotonic() < deadline:
             sleep(0.01)
-        assert signed_call("status", {}) == {"status": "connected"}
+        connected = signed_call("status", {})
+        assert connected == {"status": "connected", "last_check": connected["last_check"], "account": None}
         matches = signed_call("search", {"query": "invoice ORCHID"})
         assert matches["count"] == 2 and opened == []
         picked = {"ticket": matches["ticket"], "position": 2}
