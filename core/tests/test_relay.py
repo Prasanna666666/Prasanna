@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import ast
 import http.client
+import re
 import shutil
 import socket
 import tempfile
@@ -187,3 +189,79 @@ def test_a_reply_over_the_relay_cap_is_refused_in_full_never_cut_silently(tmp_pa
         relay.shutdown()
         relay.server_close()
         upstream.close()
+
+
+SERVER_CALLS = {
+    "ThreadingHTTPServer",
+    "HTTPServer",
+    "TCPServer",
+    "ThreadingTCPServer",
+    "UDPServer",
+    "ThreadingUDPServer",
+    "UnixStreamServer",
+    "ThreadingUnixStreamServer",
+    "create_server",
+}
+RELAY_MODULE = "relay"  # its bind address is checked at run time by permitted_bind (tested above), never a literal wildcard
+
+
+def _listening_modules() -> dict[str, set[str]]:
+    """Every module under core/src, core/tools and kit/src that constructs a server or calls bind, with the literal IP-like strings it holds."""
+    repo = Path(__file__).resolve().parents[2]
+    found: dict[str, set[str]] = {}
+    for root in (repo / "core" / "src", repo / "core" / "tools", repo / "kit" / "src"):
+        for path in root.rglob("*.py"):
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            listens = any(
+                (
+                    isinstance(node, ast.ClassDef)
+                    and any(
+                        isinstance(base, (ast.Name, ast.Attribute)) and getattr(base, "id", getattr(base, "attr", "")) in SERVER_CALLS for base in node.bases
+                    )
+                )
+                or (
+                    isinstance(node, ast.Call)
+                    and (
+                        (isinstance(node.func, ast.Name) and node.func.id in SERVER_CALLS)
+                        or (
+                            isinstance(node.func, ast.Attribute)
+                            and (node.func.attr in SERVER_CALLS or (node.func.attr == "bind" and node.args and isinstance(node.args[0], ast.Tuple)))
+                        )
+                    )
+                )
+                for node in ast.walk(tree)
+            )
+            if listens:
+                literals = {
+                    node.value
+                    for node in ast.walk(tree)
+                    if isinstance(node, ast.Constant)
+                    and isinstance(node.value, str)
+                    and re.fullmatch(r"\d{1,3}(\.\d{1,3}){3}|::|\[::\]|localhost|0\.0\.0\.0", node.value)
+                }
+                found[path.stem] = literals
+    return found
+
+
+def test_only_the_known_listeners_exist_and_none_binds_a_wildcard_or_public_address():
+    """SEC-03: the Core, the bridges and the website listen on loopback only; the relay is the one optional private listener and refuses any other address (permitted_bind). No new listener may appear unreviewed."""
+    found = _listening_modules()
+    assert set(found) == {
+        "local_files_bridge",
+        "desktop_bridge",
+        "mail_bridge",
+        "provider_mail_loopback",
+        "transport",
+        "atlas_web",
+        "atlas_compare_web",
+        RELAY_MODULE,
+    }, sorted(found)
+    for name, literals in found.items():
+        if name == RELAY_MODULE:
+            continue
+        for value in literals:
+            if re.fullmatch(r"\d{1,3}(\.\d{1,3}){3}", value):
+                assert value.startswith("127."), (name, value)  # only loopback literals
+            else:
+                assert value == "localhost", (name, value)  # no wildcard IPv6 or name bind
+    assert {"0.0.0.0", "::", "[::]"}.isdisjoint(set().union(*found.values()))
