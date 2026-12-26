@@ -27,7 +27,7 @@ from .events import new_id
 from .goal_workflow import agent_scrubbed
 from .rules import Rules, load_rules
 
-SCHEMA_VERSION = 3  # 2: tasks.creator (the client that created the task); 3: tasks.pinned, tasks.archived (the owner's conversation-history marks)
+SCHEMA_VERSION = 4  # 2: tasks.creator (the client that created the task); 3: tasks.pinned, tasks.archived (the owner's conversation-history marks); 4: tasks.paused (UC-030 pause)
 KEY_ENV, KEY_FILE_ENV = "ATLAS_TASK_KEY", "ATLAS_TASK_KEY_FILE"
 KEYCHAIN_ITEM = "atlas-task-key"  # the dedicated OS keychain item that supplies the key (provisioning script: not part of this stage)
 STEPS = ("none", "policy_checked", "retrieved", "drafted", "verified")
@@ -184,6 +184,8 @@ def _hash_request(request: dict[str, Any]) -> str:
     return hashlib.sha256(json.dumps(keys, sort_keys=True).encode()).hexdigest()
 
 
+# UC-030 resource priority: an agent run a permitted background event started is a lower tier than an owner request or a Core highlight
+_BACKGROUND_TIER = "(idempotency_key GLOB 'highlights-*' OR idempotency_key GLOB 'agent-background-*')"
 DDL = """
 CREATE TABLE IF NOT EXISTS tasks (
   task_id TEXT PRIMARY KEY, state TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deadline TEXT NOT NULL,
@@ -237,11 +239,11 @@ class TaskStore:
                     "ALTER TABLE tasks ADD COLUMN creator TEXT"
                 )  # additive: tasks made before this have no recorded creator, so only the owner can reach them
             columns = {r["name"] for r in self._conn.execute("PRAGMA table_info(tasks)")}
-            for mark in ("pinned", "archived"):
+            for mark in ("pinned", "archived", "paused"):
                 if mark not in columns:
                     self._conn.execute(
                         f"ALTER TABLE tasks ADD COLUMN {mark} INTEGER NOT NULL DEFAULT 0"
-                    )  # additive: every earlier task is unpinned and not archived
+                    )  # additive: every earlier task is unpinned, not archived and not paused
             self._conn.execute("PRAGMA secure_delete = ON")  # a deleted conversation's pages are overwritten, not merely unlinked
             self._conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
@@ -289,18 +291,45 @@ class TaskStore:
             return [r["task_id"] for r in self._conn.execute(f"SELECT task_id FROM tasks WHERE state IN ({marks}) ORDER BY created_at", states)]  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
 
     def next_work(self, *, foreground_only: bool = False) -> tuple[str, bool] | None:
-        """One queued request, with owner questions ahead of the Core's optional highlights."""
+        """One queued request, with owner questions ahead of background agent runs and the Core's optional highlights. A paused task is not
+        queued work until the owner resumes it."""
         with self._lock:
             row = self._conn.execute(
-                "SELECT task_id, idempotency_key GLOB 'highlights-*' AS background FROM tasks WHERE state='queued' "
-                "AND (?=0 OR idempotency_key NOT GLOB 'highlights-*') ORDER BY background, created_at, task_id LIMIT 1",
+                f"SELECT task_id, {_BACKGROUND_TIER} AS background FROM tasks WHERE state='queued' AND paused=0 "
+                f"AND (?=0 OR NOT {_BACKGROUND_TIER}) ORDER BY background, created_at, task_id LIMIT 1",  # nosec B608 - the tier is a fixed constant
                 (int(foreground_only),),
             ).fetchone()
         return None if row is None else (str(row["task_id"]), bool(row["background"]))
 
-    def has_queued(self) -> bool:
+    def has_queued(self, *, foreground: bool = False) -> bool:
         with self._lock:
-            return self._conn.execute("SELECT 1 FROM tasks WHERE state='queued' LIMIT 1").fetchone() is not None
+            return (
+                self._conn.execute(
+                    f"SELECT 1 FROM tasks WHERE state='queued' AND paused=0 AND (?=0 OR NOT {_BACKGROUND_TIER}) LIMIT 1",  # nosec B608 - fixed constant
+                    (int(foreground),),
+                ).fetchone()
+                is not None
+            )
+
+    def is_paused(self, task_id: str) -> bool:
+        with self._lock:
+            return bool(self._row(task_id)["paused"])
+
+    def set_paused(self, task_id: str, paused: bool, now: datetime) -> dict[str, Any]:
+        """UC-030: the owner pauses or resumes a task. A paused task is held at its next step boundary and never picked up as queued work;
+        its checkpoint is kept. Safe to repeat; a finished task cannot be paused."""
+        with self._lock:
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                row = self._row(task_id)
+                if row["state"] in TERMINAL:
+                    raise CoreError("conflict")
+                self._conn.execute("UPDATE tasks SET paused=?, updated_at=? WHERE task_id=?", (int(paused), _iso(now), task_id))
+                self._conn.execute("COMMIT")
+            except BaseException:
+                self._conn.execute("ROLLBACK")
+                raise
+            return self.record(task_id)
 
     # -- writing -------------------------------------------------------------------------------------------------------------------------
     def creator(self, task_id: str) -> str | None:
@@ -397,7 +426,8 @@ class TaskStore:
             self._conn.execute("DELETE FROM answers WHERE task_id=?", (task_id,))
             merged.pop("conflicts", None)
             merged.pop("conflicts_omitted", None)
-        attempt = row["attempt"] + (1 if to == "queued" and row["state"] in INTERRUPTED else 0)
+        # a pause hands the task back as queued without using a retry: the owner's pause is not a failure of the run
+        attempt = row["attempt"] + (1 if to == "queued" and row["state"] in INTERRUPTED and not row["paused"] else 0)
         self._conn.execute(
             "UPDATE tasks SET state=?, updated_at=?, attempt=?, checkpoint_step=?, checkpoint_data=?, terminal_reason=?,"
             " started_at=COALESCE(started_at, ?), finished_at=? WHERE task_id=?",
@@ -496,7 +526,7 @@ class TaskStore:
             return None  # already runnable: do not duplicate its queue event
         if state == "policy_checked" and json.loads(row["policy_decision"])["decision"] == "allow":
             return "queued", "requeued", ""  # Core checks current permission again before reading a source
-        if state in INTERRUPTED and row["attempt"] < json.loads(row["budget"])["max_retries"]:
+        if state in INTERRUPTED and (row["attempt"] < json.loads(row["budget"])["max_retries"] or row["paused"]):  # a paused run is held, not failed
             return "queued", "requeued", ""
         return "failed", "needs_attention", "needs_attention"
 

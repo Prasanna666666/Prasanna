@@ -29,6 +29,7 @@ from .answer import (
     withheld_envelope,
 )
 from .attachment_answer import _check_reviewed_text
+from .contracts import validate
 from .coverage import Provider as CoverageProvider
 from .coverage import build_coverage, required_limitations
 from .documents import RESULT_LIMIT as PER_SOURCE_RESULT_LIMIT
@@ -630,6 +631,7 @@ class _StepCrashed(Exception):
 
 
 AGENT_PREFIX = goal_workflow.AGENT_PREFIX  # the API edge reads it from here
+AGENT_SECONDS = 600  # an agent run (owner or background) keeps its time across a restart of the Core
 STEP_POLL_SECONDS = 0.02  # how often a running agent step is checked against the task's deadline and the owner's Stop
 # exceptions an agent step raises that the task path already turns into an honest end of its own (or, for SimulatedCrash, that model a process death)
 _STEP_OUTCOMES: tuple[type[BaseException], ...] = (CoreError, PermissionRevoked, PolicyViolation, ModelUnavailable, SimulatedCrash)
@@ -1337,11 +1339,13 @@ class TaskService:
         return gathered
 
     def _agent_plan(self, task_id: str, token: PermitToken, question: str) -> dict[str, Any]:
-        """The step plan, proposed once from the owner's words alone (no passages) and stored, so a restart never plans again."""
+        """The step plan, proposed once from the owner's words alone (no passages) and stored, so a restart never plans again. A background
+        run plans within its smaller step limit (UC-030 resource priority)."""
         d = self._d
         _, prior = d.store.checkpoint(task_id)
         if "agent" in prior:
             return dict(prior["agent"])
+        limit = goal_workflow.MAX_BACKGROUND_STEPS if goal_workflow.is_background(d.store.record(task_id)["idempotency_key"]) else goal_workflow.MAX_AGENT_STEPS
         text = ""
         try:
             context = self._builder.build(token, question, [], d.clock(), purpose="agent_plan")
@@ -1349,7 +1353,7 @@ class TaskService:
         except (ModelUnavailable, RuntimeFailure):
             text = ""  # no plan: only the permitted sources are read
         actions = d.agent_actions() if d.agent_actions is not None else {}
-        agent = goal_workflow.agent_plan(text, token.permitted, actions, task_id, question, d.clock().date().isoformat())
+        agent = goal_workflow.agent_plan(text, token.permitted, actions, task_id, question, d.clock().date().isoformat(), limit)
         d.store.note(task_id, {"agent": agent}, d.clock())
         return agent
 
@@ -1393,6 +1397,7 @@ class TaskService:
             ]
             data = {
                 "agent": agent,
+                "recommendation": goal_workflow.recommendation(agent, sorted(searched)),
                 "passages": passages,
                 "grant_binding": binding,
                 "agent_searched": sorted(searched),
@@ -1403,8 +1408,40 @@ class TaskService:
             self._commit_restricted(binding, searched, lambda: d.store.note(task_id, data, d.clock()))
             d.faults.hit("agent:saved")
 
-        goal_workflow.run_agent_steps(agent, search=search, act=act, boundary=lambda: self._boundary(task_id), save=save)
+        background = goal_workflow.is_background(d.store.record(task_id)["idempotency_key"])
+
+        def hold() -> bool:
+            """Paused by the owner, or a background run yielding to an owner request that is waiting (resource priority)."""
+            return d.store.is_paused(task_id) or (background and d.store.has_queued(foreground=True))
+
+        if goal_workflow.run_agent_steps(agent, search=search, act=act, boundary=lambda: self._boundary(task_id), save=save, hold=hold):
+            save()  # what is done stays; the task goes back to the queue, without using a retry, until it is resumed
+            self._to(task_id, "queued")
+            raise _Stop(d.store.record(task_id))
         return Retrieved(passages, excluded[0], tuple(sorted(searched)), tuple(sorted(capped)))
+
+    def set_agent_paused(self, task_id: str, owner: str, paused: bool) -> dict[str, Any]:
+        """UC-030: the owner pauses an agent run at its next step boundary, or resumes it. Its plan and progress are kept."""
+        d = self._d
+        if d.store.creator(task_id) != owner or not d.store.record(task_id)["idempotency_key"].startswith(goal_workflow.AGENT_PREFIX):
+            raise CoreError("not_found")
+        return d.store.set_paused(task_id, paused, d.clock())
+
+    def start_background(self, event: Any, owner: str, permitted: frozenset[str]) -> tuple[dict[str, Any], bool] | None:
+        """UC-030: a permitted background event starts one agent run over its own source only. The same event always maps to the same task
+        (its idempotency key), so a repeated event never runs twice. Returns None when the event is not admitted."""
+        goal = goal_workflow.background_goal(event, permitted)
+        if goal is None:
+            return None
+        request = {
+            "objective": goal["question"],
+            "source_scope": [goal["source"]],
+            "budget": {"max_seconds": AGENT_SECONDS, "max_retries": 1},
+            "idempotency_key": goal["key"],
+            "_specialist": True,
+        }
+        validate("TaskRequest", {k: v for k, v in request.items() if k != "_specialist"}, "1.1")
+        return self.submit(request, owner)
 
     def _agent_progress(self, agent: Mapping[str, Any]) -> list[dict[str, Any]]:
         """The steps as the owner sees them. A held step shows what has since become of its approval."""
@@ -1434,7 +1471,9 @@ class TaskService:
         current, denied = d.policy.revalidate(permit, d.clock())
         if current != permit.permitted or denied or (d.owner_client_active is not None and not d.owner_client_active(owner)):
             raise CoreError("not_found")
-        steps = {"steps": self._agent_progress(data["agent"])} if "agent" in data else {}
+        steps = {"steps": self._agent_progress(data["agent"]), "paused": d.store.is_paused(task_id)} if "agent" in data else {}
+        if "recommendation" in data:
+            steps["recommendation"] = data["recommendation"]
         return {"task_id": task_id, "state": record["state"], "specialists": rows, **steps}
 
     def _retrieval_coverage(self, token: PermitToken, types: tuple[str, ...], capped: tuple[str, ...] = ()) -> dict[str, Any]:
