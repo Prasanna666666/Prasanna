@@ -199,3 +199,120 @@ def test_the_evidence_digest_must_be_a_sha256_hex_string():
             assert error.code == "invalid_request"
         else:
             raise AssertionError(f"accepted digest {digest!r}")
+
+
+def test_local_model_groups_items_and_reviews_maintenance_without_changing_them(tmp_path):
+    """UC-066: the local model reviews the exact recorded room and care facts; it cannot move an item or change a date."""
+    world = OpsWorld(tmp_path)
+    core = world.build()
+    core.start()
+    link = atlas_core_link.CoreLink(world.client())
+    web = Website(world.docs, link)
+    try:
+        page = web.call("GET", "/household")
+        assert "No items yet" in page
+        web.call(
+            "POST",
+            "/household/item",
+            form_of(page, "/household/item")
+            | {"title": "Synthetic boiler", "room": "Kitchen", "bought_on": "2026-01-31", "maintenance_due": "2026-02-28", "maintenance_every_months": "12"},
+        )
+        page = web.call("GET", "/household")
+        web.call("POST", "/household/item", form_of(page, "/household/item") | {"title": "Synthetic lamp", "room": "Hall", "bought_on": "2026-01-31"})
+        before = link.fetch("/v1/records/inventory")["records"]
+        assert len(before) == 2
+        boiler = next(row for row in before if row["title"] == "Synthetic boiler")
+        rooms_line = f"{boiler['id']} (revision {boiler['version']}): Synthetic boiler; location=Kitchen"
+        care_line = f"{boiler['id']} (revision {boiler['version']}): Synthetic boiler; location=Kitchen; maintenance_due=2026-02-28; maintenance_last=not recorded; warranty_until=not recorded"
+
+        world.runtime.current = "rooms"
+        world.runtime.scripts["rooms"] = {"mode": "honest", "answer": rooms_line, "quote": rooms_line, "lang": "en"}
+        reviewed = web.call("POST", "/household/assist-review", {"kind": "rooms"})
+        assert "Review selected rooms facts" in reviewed and rooms_line in reviewed
+        result = web.call("POST", "/household/assist-model", _fields(reviewed, "assist-model") | {"reviewed": "yes"})
+        assert "Local model evidence · review only" in result and rooms_line in result
+
+        world.runtime.current = "care"
+        world.runtime.scripts["care"] = {"mode": "honest", "answer": care_line, "quote": care_line, "lang": "en"}
+        reviewed = web.call("POST", "/household/assist-review", {"kind": "care"})
+        assert "Review selected care facts" in reviewed and care_line in reviewed
+        result = web.call("POST", "/household/assist-model", _fields(reviewed, "assist-model") | {"reviewed": "yes"})
+        assert "Local model evidence · review only" in result and care_line in result
+
+        assert link.fetch("/v1/records/inventory")["records"] == before and world.sent == []
+    finally:
+        web.close()
+        world.close()
+
+
+def test_a_stale_care_review_is_refused_and_no_model_answer_is_shown(tmp_path):
+    world = OpsWorld(tmp_path)
+    core = world.build()
+    core.start()
+    link = atlas_core_link.CoreLink(world.client())
+    web = Website(world.docs, link)
+    try:
+        page = web.call("GET", "/household")
+        web.call("POST", "/household/item", form_of(page, "/household/item") | {"title": "Synthetic filter", "room": "Hall", "bought_on": "2026-01-31"})
+        reviewed = web.call("POST", "/household/assist-review", {"kind": "care"})
+        stale = _fields(reviewed, "assist-model") | {"reviewed": "yes", "sha256": "0" * 64}
+        result = web.call("POST", "/household/assist-model", stale)
+        assert "reviewed household records changed" in result and "Local model evidence" not in result
+        assert world.sent == []
+    finally:
+        web.close()
+        world.close()
+
+
+def test_a_room_move_is_reviewed_and_saved_only_after_confirmation(tmp_path):
+    """UC-066 room decision: the review shows the exact move and changes nothing; only the confirmed move is saved."""
+    world = OpsWorld(tmp_path)
+    core = world.build()
+    core.start()
+    link = atlas_core_link.CoreLink(world.client())
+    web = Website(world.docs, link)
+    try:
+        page = web.call("GET", "/household")
+        web.call("POST", "/household/item", form_of(page, "/household/item") | {"title": "Synthetic kettle", "room": "Kitchen", "bought_on": "2026-01-31"})
+        page = web.call("GET", "/household")
+        [row] = link.fetch("/v1/records/inventory")["records"]
+        before = link.fetch("/v1/records/inventory")["records"]
+        review = web.call("POST", "/household/move-review", {"id": row["id"], "version": str(row["version"]), "room": "Utility room"})
+        assert "Review move" in review and "from <strong>Kitchen</strong> to <strong>Utility room</strong>" in review
+        assert "Nothing is changed until you confirm." in review
+        assert link.fetch("/v1/records/inventory")["records"] == before
+        confirm = _fields(review, "move")
+        assert confirm == {"nonce": confirm["nonce"], "id": row["id"], "version": str(row["version"]), "room": "Utility room", "confirmed": "yes"}
+        done = web.call("POST", "/household/move", confirm)
+        assert "Moved to Utility room." in done
+        [moved] = link.fetch("/v1/records/inventory")["records"]
+        assert moved["fields"]["location"] == "Utility room"
+        same = web.call("POST", "/household/move-review", {"id": moved["id"], "version": str(moved["version"]), "room": "Utility room"})
+        assert "already in Utility room" in same and "Nothing is changed until you confirm." not in same
+        assert web.call("POST", "/household/move-review", {"id": "../x", "version": "1", "room": "Hall"}).count("Nothing was changed. Check the form") == 1
+    finally:
+        web.close()
+        world.close()
+
+
+def test_a_move_without_confirmation_changes_nothing(tmp_path):
+    """UC-066: a bare move request, with no reviewed confirmation, saves nothing and no review form posts it."""
+    world = OpsWorld(tmp_path)
+    core = world.build()
+    core.start()
+    link = atlas_core_link.CoreLink(world.client())
+    web = Website(world.docs, link)
+    try:
+        page = web.call("GET", "/household")
+        web.call("POST", "/household/item", form_of(page, "/household/item") | {"title": "Synthetic radio", "room": "Kitchen", "bought_on": "2026-01-31"})
+        page = web.call("GET", "/household")
+        [row] = link.fetch("/v1/records/inventory")["records"]
+        before = link.fetch("/v1/records/inventory")["records"]
+        assert "action='/household/move'" not in page
+        bare = {"id": row["id"], "version": str(row["version"]), "room": "Utility room"}
+        assert "Nothing was changed. Check the form" in web.call("POST", "/household/move", bare)
+        assert "Nothing was changed. Check the form" in web.call("POST", "/household/move", bare | {"confirmed": "no"})
+        assert link.fetch("/v1/records/inventory")["records"] == before
+    finally:
+        web.close()
+        world.close()

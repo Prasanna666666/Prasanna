@@ -215,17 +215,19 @@ def test_an_item_keeps_its_papers_and_dates_when_it_moves_and_the_move_can_be_un
     assert "Synthetic <boiler>" not in page and "aria-label='Kitchen'" in page
     assert "href='/documents?f=synthetic-receipt.pdf'" in page and "synthetic-manual.pdf <small>(not in your documents folder)" in page
     assert "(3 days ago)</strong> Maintenance due" in page and "(in 20 days)</strong> Warranty ends" in page
-    page = web.post("/household/move", **form_of(page, "/household/move"), room="Utility room")
+    review = web.post("/household/move-review", **form_of(page, "/household/move-review"), room="Utility room")
+    page = web.post("/household/move", **form_of(review, "/household/move"))
     assert "Moved to Utility room." in page and "aria-label='Utility room'" in page and "aria-label='Kitchen'" not in page
     assert "href='/documents?f=synthetic-receipt.pdf'" in page
     web.restart()
     assert "aria-label='Utility room'" in web.get("/household")
     page = web.post("/household/undo", **form_of(page, "/household/undo"))
     assert "Undone." in page and "aria-label='Kitchen'" in page
-    stale = form_of(page, "/household/move")
+    review = web.post("/household/move-review", **form_of(page, "/household/move-review"), room="Attic")
+    stale = form_of(review, "/household/move")
     page = web.post("/household/maintained", **form_of(page, "/household/maintained"), on="2026-02-28")
     assert "Next due 2027-02-28." in page
-    assert "out of date" in web.post("/household/move", **stale, room="Attic")
+    assert "out of date" in web.post("/household/move", **stale)
     [row] = web.core.edits.in_domain("inventory")
     assert row.record.fields["location"] == "Kitchen" and row.record.fields["maintenance_last"] == "2026-02-28"
     assert (web.docs / "synthetic-receipt.pdf").read_bytes() == b"synthetic original"

@@ -40,6 +40,7 @@ POSTS = frozenset(
     for name in (
         "item",
         "move",
+        "move-review",
         "papers",
         "maintained",
         "undo",
@@ -142,7 +143,7 @@ def _item(row: dict[str, Any], rooms: list[str], files: list[str], today: date, 
     here = data.get("location", "")
     places = "".join(f"<option value='{_e(r)}'></option>" for r in rooms if r != here)
     listing = f"rooms-{_e(row['id'])}"
-    move = f"<label>Move to <input name='room' maxlength='60' required list='{listing}'></label><datalist id='{listing}'>{places}</datalist><button type='submit'>Move</button>"
+    review_move = f"<label>Move to <input name='room' maxlength='60' required list='{listing}'></label><datalist id='{listing}'>{places}</datalist><button type='submit'>Review move</button>"
     papers = (
         _box("receipt_ref", "Receipt document", 200, data.get("receipt_ref", ""), " list='home-files'")
         + _box("manual_ref", "Manual document", 200, data.get("manual_ref", ""), " list='home-files'")
@@ -155,7 +156,7 @@ def _item(row: dict[str, Any], rooms: list[str], files: list[str], today: date, 
     return (
         f"<details id='item-{_e(row['id'])}'{' open' if opened == row['id'] else ''}><summary>{_e(row['title'])}</summary>"
         f"<dl>{''.join(f'<dt>{name}</dt><dd>{value}</dd>' for name, value in facts)}</dl>"
-        f"{_form('move', move, **same)}{_form('maintained', done, **same)}<details><summary>Papers and dates</summary>{_form('papers', papers, **same)}</details></details>"
+        f"{_form('move-review', review_move, **same)}{_form('maintained', done, **same)}<details><summary>Papers and dates</summary>{_form('papers', papers, **same)}</details></details>"
     )
 
 
@@ -438,8 +439,8 @@ def _record_change(name: str, form: dict[str, str], link: Any, today: date) -> t
     if name == "grocery-done":
         return "groceries.edit", {**edit, "fields": {"status": form.get("status", "")}}, "Shopping list updated."
     if name == "move":
-        if not _clean(form, "room"):
-            raise ValueError("room")
+        if form.get("confirmed") != "yes" or not _clean(form, "room"):
+            raise ValueError("confirm")  # only the reviewed confirmation form sends this; a bare move saves nothing
         return "inventory.edit", {**edit, "fields": {"location": _clean(form, "room")}}, f"Moved to {_clean(form, 'room')}."
     if name == "papers":
         return "inventory.edit", {**edit, "fields": _papers(form)}, "Papers and dates saved."
@@ -530,6 +531,26 @@ def _act(name: str, form: dict[str, str], link: Any, today: date) -> tuple[str, 
     return said, str(reply.get("action_id") or "")
 
 
+def _move_review(form: dict[str, str], link: Any) -> str | None:
+    """UC-066 room decision: the owner sees the exact move and confirms it before anything is saved. None when the form cannot be right."""
+    record, room = form.get("id", ""), _clean(form, "room")
+    if not _RECORD.fullmatch(record) or not room or not re.fullmatch(r"[1-9][0-9]{0,8}", form.get("version", "")):
+        return None
+    rows, _ = records(link, "inventory")
+    row = next((r for r in rows or [] if r["id"] == record and str(r["version"]) == form["version"]), None)
+    if row is None:
+        return None
+    here = row["fields"].get("location") or UNPLACED
+    if room == here:
+        return "<section class='card' role='status'><p>That item is already in " + _e(room) + ". Nothing was changed.</p></section>"
+    confirm = _form("move", "<button type='submit'>Confirm move</button>", id=record, version=form["version"], room=room, confirmed="yes")
+    return (
+        f"<section class='card' aria-label='Review move'><h3>Review move</h3>"
+        f"<p>{_e(row['title'])}: from <strong>{_e(here)}</strong> to <strong>{_e(room)}</strong>.</p>"
+        f"<p>Nothing is changed until you confirm.</p>{confirm}</section>"
+    )
+
+
 def handle(path: str, form: dict[str, str], link: Any, files: list[str], today: date, read: Callable[[str], Any] | None = None) -> bytes:
     name = path.removeprefix(ROUTE + "/")
     if link is None:
@@ -539,6 +560,9 @@ def handle(path: str, form: dict[str, str], link: Any, files: list[str], today: 
             return page(link, files, today, "The selected original opener is unavailable.")
         panel, notice = evidence_web.selected_quote(name, form, link, read)
         return page(link, files, today, notice, reviewed_panel=panel)
+    if name == "move-review":
+        review = _move_review(form, link)
+        return page(link, files, today, "" if review else NOT_SAVED, reviewed_panel=review or "")
     if name in {"assist-review", "assist-model"}:
         return page(link, files, today, reviewed_panel=evidence_web.assistance(name, form, link, records))
     try:
