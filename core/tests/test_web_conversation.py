@@ -32,8 +32,10 @@ OPTIONS = "1. lentil curry 2. mushroom risotto"
 class Chat:
     """A started Core, the website in front of it, and a scripted local model that records every context it is given."""
 
-    def __init__(self, tmp_path: Path) -> None:
+    def __init__(self, tmp_path: Path, extra_files: dict[str, str] | None = None) -> None:
         self.world = MemoryWorld(tmp_path)
+        for name, text in (extra_files or {}).items():
+            (self.world.docs / name).write_text(text, encoding="utf-8")
         (self.world.docs / "supper.txt").write_text("Supper ideas tonight: chicken pie, lentil curry, mushroom risotto.", encoding="utf-8")
         self.seen: list = []
         self.world.runtime.complete = self._complete

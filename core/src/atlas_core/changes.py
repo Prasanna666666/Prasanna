@@ -20,6 +20,7 @@ from typing import Any
 
 from .access import SourceAccess
 from .errors import CoreError
+from .records import TODAY_CHOICE_ID
 from .recordstore import RecordStore, StoreError
 from .rules import load_rules
 
@@ -127,6 +128,8 @@ class ChangeLog:
             change = _change(row["existed"], row["exists"])
             if change is None or row["same"]:
                 continue  # created and removed again in between, or changed and changed back: nothing differs from what the owner saw
+            if row["domain"] == "notes" and TODAY_CHOICE_ID.match(row["id"]):
+                continue  # UC-063: hiding an item on Today is not a change to report
             records.append({"id": row["id"], "domain": row["domain"], "change": change, "title": " ".join(row["title"].split())[:200], "at": row["at"]})
         sources = []
         for source_id in sorted(set(old) | set(snapshot)):

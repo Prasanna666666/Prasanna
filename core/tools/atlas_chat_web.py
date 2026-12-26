@@ -355,10 +355,16 @@ def block(link: Any, task_id: str, *, page: str) -> str:
     return earlier + asked + _finished(link, task_id, record) + _outcome(record) + how
 
 
+def asked_words(task_id: str, record: dict[str, Any]) -> str:
+    """The words a task was asked, from the Core or, until it sends them, from this run of the website."""
+    words = record.get("objective") or _TURNS.get(task_id, ("", ""))[0]
+    return words if isinstance(words, str) else ""
+
+
 def _asked(task_id: str, record: dict[str, Any]) -> str:
     """The owner's own question, shown as their side of the conversation."""
-    words = record.get("objective") or _TURNS.get(task_id, ("", ""))[0]
-    return f"<p class='bubble you'>{_e(words)}</p>" if isinstance(words, str) and words.strip() else ""
+    words = asked_words(task_id, record)
+    return f"<p class='bubble you'>{_e(words)}</p>" if words.strip() else ""
 
 
 _TURNS: dict[str, tuple[str, str]] = {}  # task -> (question, the task it followed); memory only, gone on restart, never logged

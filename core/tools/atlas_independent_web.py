@@ -8,6 +8,7 @@ import os
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlencode
 
 import atlas_briefing_web as briefing
 import atlas_decision_evidence as evidence
@@ -128,18 +129,28 @@ def get(handler: Any, path: str, query: dict[str, list[str]]) -> bool:
     return True
 
 
-def post(handler: Any, path: str, read_form) -> bool:  # noqa: PLR0911, PLR0912, PLR0915 - one explicit bounded workspace route per branch
-    if path == briefing.CHOICE_PATH:  # UC-063: dismiss, snooze or restore one Today item
-        try:
-            form = read_form(handler, 1024)
-        except ValueError:
-            handler._send(400, b"The form is not valid.", "text/plain")
-            return True
-        if briefing.choose(handler.site.core_link, form, datetime.now().astimezone().date()):
-            handler._send(303, b"", "text/plain", {"Location": briefing.TODAY_PATH})
-        else:
-            handler._send(200, briefing.choice_failed())
+def _today_post(handler: Any, path: str, read_form) -> bool:
+    """UC-063: dismiss, snooze, mute or restore on Today, or have the local model prepare one item's next step."""
+    try:
+        form = read_form(handler, 1024)
+    except ValueError:
+        handler._send(400, b"The form is not valid.", "text/plain")
         return True
+    today = datetime.now().astimezone().date()
+    where = briefing.TODAY_PATH
+    if path == briefing.STEP_PATH:
+        task_id = briefing.start_step(handler.site.core_link, form.get("ref", ""), today)
+        where += "?" + urlencode({"step": task_id}) if task_id else ""
+    elif not briefing.choose(handler.site.core_link, form, today):
+        handler._send(200, briefing.choice_failed())
+        return True
+    handler._send(303, b"", "text/plain", {"Location": where})
+    return True
+
+
+def post(handler: Any, path: str, read_form) -> bool:  # noqa: PLR0911, PLR0912 - one explicit bounded workspace route per branch
+    if path in (briefing.CHOICE_PATH, briefing.STEP_PATH):
+        return _today_post(handler, path, read_form)
     if path in travel_research.POSTS:
         try:
             form = read_form(handler, 16 * 1024)

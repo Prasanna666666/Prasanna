@@ -31,6 +31,8 @@ _MONEY = re.compile(r"-?[0-9]{1,20}\.[0-9]{2,6}\Z")
 _ID = re.compile(r"[A-Za-z0-9._-]{1,120}\Z")
 _DAY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}\Z")
 _CURRENCY = re.compile(r"[A-Z]{3}\Z")
+# UC-063: a note holding the owner's snooze, dismiss or mute on Today. A setting of that page, not something the owner wrote.
+TODAY_CHOICE_ID = re.compile(r"today-[0-9a-f]{32}\Z")
 
 
 def _schema() -> dict[str, Any]:

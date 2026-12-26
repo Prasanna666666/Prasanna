@@ -11,6 +11,7 @@ from types import SimpleNamespace
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
 import atlas_briefing_web
+import atlas_home_web
 import atlas_independent_web
 from test_today_web import EMPTY_CHANGES, TODAY, FakeLink, comparison, lead_of, make, money, site, today
 
@@ -147,8 +148,32 @@ def test_many_trivial_records_do_not_bury_the_material_one(site):
     assert "22 later dated items are not listed here." in page
 
 
-def test_the_owners_own_hide_choices_are_not_counted_as_changes():
-    row = {"id": "today-" + "a" * 32, "domain": "notes", "change": "added", "title": "Atlas Today choice", "at": "2026-12-14T10:00:00+00:00"}
-    summary = {"state": "changes", "since": "2026-12-01", "counts": {"added": 1, "edited": 0, "removed": 0}, "records": [row]}
-    page = atlas_briefing_web.today_page(FakeLink({**EMPTY_CHANGES, "/v1/changes/page": {"summary": summary}}), TODAY).decode()
-    assert "0 added, 0 edited, 0 removed" in page and "Atlas Today choice" not in page
+def test_hide_choices_do_not_show_as_changes_in_today_or_the_changes_page(site, monkeypatch):
+    world, link = site
+    at(monkeypatch, TODAY)
+    make(world, "admin", "one", "Synthetic visa", status="open", due_on="2026-12-09")
+    first = world.client().get("/v1/changes")
+    world.client().post_json("/v1/changes/seen", {"through_seq": first["through_seq"], "sources_digest": first["sources_digest"]})
+    assert post(link, "dismiss", ref_for(today(link), "Synthetic visa"))[0] == 303
+    summary = world.client().get("/v1/changes")
+    assert summary["state"] == "no_changes" and summary["counts"] == {"added": 0, "edited": 0, "removed": 0} and summary["records"] == []
+    assert "0 added, 0 edited, 0 removed" in today(link)
+    assert "Atlas Today choice" not in atlas_home_web.changes_page(link, world.docs).decode()
+
+
+def test_a_whole_kind_of_opportunity_can_be_muted_and_unmuted_but_a_passed_item_still_shows(site, monkeypatch):
+    world, link = site
+    at(monkeypatch, TODAY)
+    make(world, "inventory", "kettle", "Synthetic kettle", return_by="2026-12-19", ownership_status="owned")
+    make(world, "inventory", "lamp", "Synthetic lamp", return_by="2026-12-20", ownership_status="owned")
+    make(world, "admin", "late", "Synthetic lapsed cover", status="open", renewal_on="2026-12-01")
+    assert "Mute all return windows" in today(link)
+    assert post(link, "mute", "return")[0] == 303 and post(link, "mute", "renewal")[0] == 303
+    page = today(link)
+    assert "Synthetic lapsed cover" in lead_of(page)  # it has passed: muting its kind does not bury it
+    shown = page[: page.index("Hidden by you")]
+    assert "Synthetic kettle" not in shown and "Synthetic lamp" not in shown and "All return windows" in page
+    make(world, "inventory", "new", "Synthetic radio", return_by="2026-12-18", ownership_status="owned")
+    assert "Synthetic radio" not in today(link)[: today(link).index("Hidden by you")]  # a later one of the kind is muted too
+    assert post(link, "unmute", "return")[0] == 303 and "Synthetic radio" in today(link)[: today(link).index("Hidden by you")]
+    assert post(link, "mute", "bill")[0] == 200  # only the listed kinds can be muted

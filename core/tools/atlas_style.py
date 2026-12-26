@@ -325,6 +325,9 @@ summary:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
 .choose form{display:flex;flex-wrap:wrap;gap:8px}
 .today .choose button{min-height:44px;color:var(--ink);background:var(--surface-2)}
 .lead-item .choose summary{color:var(--rail-muted)}
+.next-step{margin-top:10px}
+.goal-ask{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin-top:24px}
+.goal-ask input{display:block;max-width:100%}
 .change-filters{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 4px}
 .today .change-filters button{min-height:44px;padding:4px 12px;color:var(--ink);background:var(--surface-2);border:1px solid transparent}
 .today .change-filters button:disabled{opacity:.55;cursor:default}

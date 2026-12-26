@@ -677,7 +677,7 @@ class Handler(BaseHTTPRequestHandler):
             raise ValueError("Documents are not allowed now, so no file was read.")
         return attach_web.original_reading(self.site, path, content_sha256)
 
-    def _today(self) -> None:
+    def _today(self, step: str = "") -> None:
         """Today: what matters now from the owner's records, then the briefing and project panels, each read on this visit."""
         link = self.site.core_link
         extra = finance_web.watch_notice(self.site.core_fetch)  # FIN-02: the watcher's notice stays in the open
@@ -688,7 +688,7 @@ class Handler(BaseHTTPRequestHandler):
             extra += _fold("Daily briefing", atlas_briefing_web.panel(link.fetch(atlas_briefing_web.BRIEFING)))
         if link is not None:  # WRK-01: the connected work service's project status, read on each visit
             extra += _fold("Work projects", home_web.projects_panel(link.fetch(home_web.PROJECTS_PATH)))
-        self._send(200, atlas_briefing_web.today_page(link, datetime.now().astimezone().date(), extra))
+        self._send(200, atlas_briefing_web.today_page(link, datetime.now().astimezone().date(), extra, step))
 
     def _settings(self, query: dict) -> None:
         link = self.site.core_link
@@ -1240,7 +1240,7 @@ class Handler(BaseHTTPRequestHandler):
         if parts.path == "/home":
             return self._home(query)
         if parts.path == atlas_briefing_web.TODAY_PATH:
-            return self._today()
+            return self._today(query.get("step", [""])[0][:64])
         if parts.path == atlas_briefing_web.TODAY_SOURCE:
             return self._send(200, atlas_briefing_web.today_source(self.site.core_link, query, self._today_document, self.site.docs))
         if parts.path == "/mail":
