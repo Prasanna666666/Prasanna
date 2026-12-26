@@ -71,6 +71,7 @@ def test_a_switch_applies_to_the_next_task_only_and_a_task_already_asked_keeps_i
         "role": "primary",
         "runtime": "stub",
         "route_reason": "primary_model",
+        "version": "r1",  # the signed manifest revision (PRD-4-06)
     }  # it kept the mode it was asked under
     _second, second_answer = _ask(world, core)
     assert second_answer["model"] == {
@@ -78,6 +79,7 @@ def test_a_switch_applies_to_the_next_task_only_and_a_task_already_asked_keeps_i
         "role": "primary",
         "runtime": "stub",
         "route_reason": "primary_model",
+        "version": "r1",  # the signed manifest revision (PRD-4-06)
     }  # Research mode starts on the verified primary (DECISIONS 8.3); the deep tier is not an automatic choice
     assert world.runtime.loaded() == frozenset({"primary-1"})  # never two models resident
     assert admin.set_mode("default") == "default"
