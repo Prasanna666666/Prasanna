@@ -667,6 +667,8 @@ class Handler(BaseHTTPRequestHandler):
         follow = form.get("follow", "")
         query = {"task": [follow]} if chat_web.TASK_ID.fullmatch(follow) else {}
         query |= {key: [form[key]] for key in ("attached", "file", "temporary") if form.get(key)}
+        if bool(form.get("temporary")) != bool(form.get("follow_temporary")):
+            follow = ""  # PRD-P05: a temporary chat and an ordinary one never continue each other
         item, block = self.site.staged.get(token) if token else None, ""
         if name and not token:
             if self.site.core_link is None:
@@ -681,7 +683,7 @@ class Handler(BaseHTTPRequestHandler):
                     block = f"<p role='alert'>{html.escape(str(error))}</p>"
         if item is None:
             return self._home(query, block or None, question)
-        block, answered = attach_web.answer(self.site.core_link, item, question, form.get("attached_text"))
+        block, answered = attach_web.answer(self.site.core_link, item, question, form.get("attached_text"), follow)
         if answered:
             self.site.staged.drop(token)
             query.pop("attached", None)

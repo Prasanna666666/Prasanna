@@ -361,9 +361,10 @@ def answer_ephemeral_source(  # noqa: PLR0913 - explicit short-lived source, pol
     question: str,
     passages: Sequence[dict[str, Any]],
     clock: Callable[[], datetime],
+    turns: tuple[tuple[str, str], ...] = (),
 ) -> tuple[ModelAnswer, ModelContext]:
     """One bounded verified-source answer through the same gate, without creating a durable task."""
-    return answer_ephemeral_sources(model, labels, policy, rules, (source_type,), question, passages, clock)
+    return answer_ephemeral_sources(model, labels, policy, rules, (source_type,), question, passages, clock, turns)
 
 
 def answer_ephemeral_sources(  # noqa: PLR0913 - explicit short-lived sources, policy, budget and clock
@@ -375,13 +376,14 @@ def answer_ephemeral_sources(  # noqa: PLR0913 - explicit short-lived sources, p
     question: str,
     passages: Sequence[dict[str, Any]],
     clock: Callable[[], datetime],
+    turns: tuple[tuple[str, str], ...] = (),
 ) -> tuple[ModelAnswer, ModelContext]:
     """Build one non-persistent context only while every explicitly selected source is eligible."""
     now = clock()
     _, token = policy.decide(source_types, now)
     if token is None or token.permitted != frozenset(source_types):
         raise PolicyViolation("passage_not_permitted")
-    context = ContextBuilder(labels, rules).build(token, question, passages, now)
+    context = ContextBuilder(labels, rules).build(token, question, passages, now, turns=turns)
     if {passage["evidence"]["source_type"] for passage in context.passages} != set(source_types):
         raise PolicyViolation("passage_not_permitted")
     return generate_authorized_context(model, labels, policy, token, context, clock), context

@@ -1646,3 +1646,29 @@ Tests: `core/tests/test_travel_workspace_screen.py`.
 Recommended options taken (owner rule). The native Mac app has an Updates screen over the existing owner routes (`/v1/app/updates`, `install`, `rollback`): the owner picks a release folder, the Core checks the signature, takes a verified backup and switches, and can go back. No new update channel or network path. The portable launcher's update and rollback are UC-L17's work and are not changed here.
 The Swift sources are not compiled here (no Swift toolchain or Apple SDK). The native app is still given no owner Core connection, has no first-run host set-up and no packaged one-click bundle; these need a Mac.
 Tests: `core/tests/test_native_candidates.py`, `core/tests/test_update_keeps_choices.py`.
+
+## 26 Dec 2026 - UC-L09: a question about an attached file keeps the shown conversation
+
+Recommended option taken. Before, a question about a file attached to a follow-up sent the model only the file's text, so the conversation was lost, and a model switch could not keep it. `PickedTextQuestion` gains an optional `follow_up_of` (1.1 delta; schema rebuilt with `build_1_1`). The Core, not the website, loads the earlier turns under the ordinary follow-up rules: the same owner client's conversation only, and an earlier answer only while its facts and sources are still permitted and unchanged. A temporary chat never continues an ordinary one. The file is still let go once answered (DOC-02 unchanged). Tests: `core/tests/test_model_switch_followup.py` (6). Not claimed: any real model or target-machine run.
+
+## 26 Dec 2026 - UC-042: held-out set, latency and memory record, and the same check before a rollback
+
+Recommended options taken.
+- **Held-out set:** `core/evals/heldout_v1.json` (14 reworded questions over the frozen synthetic documents) is pinned by SHA-256 and run beside `set_v4` on the active and the candidate model. No question is reused. It was written by the developer; independent authorship is not claimed.
+- **Latency regression:** a change is refused when the candidate's median warm call is over 5 s (the typical-completion number in `thresholds_proposed.json`) and over twice the active model's on the same machine. The existing 120 s per call and working-set memory limits stay. Cold (first call of a fresh worker) and warm p50/p95 and peak memory of both models are written to `model-qualification.json` in the data folder.
+- **Rollback:** swapping back to the previous generation also changes the default model, so it now runs the same check. If the active model cannot be run at all, the candidate must fail no case.
+Tests: `core/tests/test_heldout_qualification.py` (6). Not claimed: any real-model, target-machine number.
+
+## 26 Dec 2026 - UC-058: a reviewed follow-up plan over permitted documents and goals, with the local model choosing the next check
+
+Recommended options taken.
+- **One plan, one approval.** The existing watched-invoice approval gains an optional `review` (1.1 delta, `FollowUpReview`): interests, currency, offer budget, smallest bill change, goal steps. With it, `core/src/atlas_core/follow_up.py` covers due invoices, bill changes between two dated records of one payee, offers, jobs and events matching interests or goal words, and dated goal steps. At the first wake it reviews what the permitted watched source already holds (up to 32 documents), so the owner schedules nothing. No new source, route or external action.
+- **The model proposes only the follow-up.** Amounts, dates, eligibility and resolution are code. The local model quotes one "check" line and one "stop" line from a closed list; anything else is replaced by a fixed rule that is named. Inference runs only for new or changed items, at most three per wake, never while an owner request waits.
+- **Feedback and control.** "Not relevant" silences an item until restored; priorities, preferences and pause change the same plan and keep its history; stop removes it.
+- **Stored state** holds ids, hashes, markers and times only; titles and amounts are read again from the current source on every view.
+- **Dated evidence, no deal claim.** An earlier reported price is shown with its date; no saving is claimed.
+Tests: `core/tests/test_follow_up_monitor.py` (8), with `test_material_monitor.py`, `test_invoice_monitor.py`, `test_web_invoice_monitor.py`. Scripted model only. Sports statistics stay dropped (earlier decision). Not claimed: the installed model's choices, load on the target machine, live price, job or event sources.
+
+## 26 Dec 2026 - UC-058: a recorded payment settles a due invoice
+
+Recommended option taken (`ACCEPTANCE_TEST_MATRIX.md`, automatic proactive work: "matches paid record"). The follow-up review gains `payments`: with it, and only while Finance is allowed, a due invoice settled by a recorded payment of the same payee, amount and currency is closed (the UC-038 rule). Without the grant or the choice nothing is read and no payment status is claimed. Mail and calendar are not sources of this plan: the row asks for explicitly granted sources within the agreed scope and names neither. Tests: `core/tests/test_follow_up_monitor.py` (9).

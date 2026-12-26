@@ -371,7 +371,7 @@ class _ApiPorts(TypedDict, total=False):
     updates: UpdatesPort | None
     connectors: ConnectorsPort | None
     direct_mail: DirectMailPort | None
-    picked_text_answer: Callable[[str, str, str, Callable[[], bool]], dict[str, Any]] | None
+    picked_text_answer: Callable[..., dict[str, Any]] | None
     offline_sample: Callable[[Callable[[], bool]], dict[str, Any]] | None
     chat_plan: Callable[[str, tuple[str, ...], Callable[[], bool]], dict[str, Any]] | None
     reviewed_domain_ask: Callable[[dict[str, Any], Callable[[], bool]], tuple[dict[str, Any], Callable[[], bool]]] | None
@@ -1762,8 +1762,10 @@ class CoreApi:
             raise CoreError("invalid_request")
         body = self._json_body(request)
         validate("PickedTextQuestion", body, "1.1")
+        earlier = body.get("follow_up_of")
+        turns = () if earlier is None else self._service.conversation_turns(earlier, client)
         try:
-            result = port(body["text"], body["original_sha256"], body["question"], current)
+            result = port(body["text"], body["original_sha256"], body["question"], current, **({"turns": turns} if turns else {}))
         except UnicodeError:
             raise CoreError("invalid_request") from None
         reply = self._owner_reply(client, result, "DirectMailEvidence")

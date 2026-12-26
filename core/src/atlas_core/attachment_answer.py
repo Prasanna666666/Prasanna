@@ -202,7 +202,7 @@ def answer_provider_message(
     return _snapshot_quotes(text, original_sha256, question, authority, model, clock, provider=True)
 
 
-def answer_picked_text(
+def answer_picked_text(  # noqa: PLR0913 - explicit short-lived text, authority, model, clock, choice and turns
     text: str,
     original_sha256: str,
     question: str,
@@ -210,12 +210,13 @@ def answer_picked_text(
     model: ModelGateway,
     clock: Callable[[], datetime],
     choice: str | None = None,
+    turns: tuple[tuple[str, str], ...] = (),
 ) -> dict[str, Any]:
     """The owner-selected text is the sole evidence, not a path or a durable document designation. `choice` is the owner's model choice ("auto" or a model id)
     the question is asked under (PRD-4-06); the reply names the model that wrote the answer and what was measured, never text."""
     _check_reviewed_text(text, original_sha256)
     with task_mode(None, choice=choice):
-        return _snapshot_quotes(text, original_sha256, question, authority, model, clock, provider=False)
+        return _snapshot_quotes(text, original_sha256, question, authority, model, clock, provider=False, turns=turns)
 
 
 _ROUTE_REASONS = ("primary_model", "deep_model", "fallback_model", "memory_fallback")  # the closed gateway reasons the Details may name
@@ -281,7 +282,7 @@ def _check_reviewed_text(text: str, digest: str) -> None:
         raise CoreError("invalid_request")
 
 
-def _snapshot_quotes(
+def _snapshot_quotes(  # noqa: PLR0913 - one bounded snapshot and its explicit ports
     text: str,
     original_sha256: str,
     question: str,
@@ -290,6 +291,7 @@ def _snapshot_quotes(
     clock: Callable[[], datetime],
     *,
     provider: bool,
+    turns: tuple[tuple[str, str], ...] = (),
 ) -> dict[str, Any]:
     query = question.strip()
     if not 1 <= len(query) <= MAX_QUESTION or not query.isprintable():
@@ -313,6 +315,7 @@ def _snapshot_quotes(
             query,
             _passages(source, query),
             clock,
+            turns,
         )
         envelope = build_envelope(
             AnswerInput(

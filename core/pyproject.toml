@@ -25,7 +25,7 @@ atlas_core = ["*.json", "vocab_data/*.json", "skill_files/*.json", "skill_files/
 
 [tool.setuptools.data-files]
 "share/atlas/contracts" = ["contracts/*.json", "contracts/*.yaml"]
-"share/atlas/evals" = ["evals/set_v4.json"]
+"share/atlas/evals" = ["evals/set_v4.json", "evals/heldout_v1.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

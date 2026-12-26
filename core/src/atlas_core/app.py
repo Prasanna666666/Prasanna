@@ -93,7 +93,8 @@ from .finance_review import (
     travel_evidence,
 )
 from .folder_lock import take as take_folder_lock
-from .goals import GoalBook
+from .follow_up import GoalStep
+from .goals import MAX_GOALS, GoalBook
 from .health import status_payload
 from .health_calc import HEALTH_DOMAIN
 from .health_entry import import_owner_health_csv, import_owner_health_export, owner_medication_log, owner_wellness_plan, save_owner_health_reading
@@ -496,6 +497,10 @@ class Core:
                 document_index.fingerprints,
                 document_index.get,
                 c.clock,
+                self._goal_steps,  # UC-058: the owner's own dated goal steps, when the reviewed plan includes them
+                # UC-058: the follow-up plan is the local model's choice from a closed list; a waiting owner request always goes first
+                lambda text, digest, question, current: answer_picked_text(text, digest, question, current, self.gateway, self.clock),
+                self._recorded_payments,  # read only under the current Finance grant, and only when the reviewed plan asks for it
             )
         )
         self.gateway = Gateway(
@@ -545,6 +550,24 @@ class Core:
                 derived_read_versions={t: index.ocr_review_version for t, index in self.indexes.items() if isinstance(index, DocumentIndex)},
             )
         )
+
+    def _goal_steps(self) -> tuple[GoalStep, ...]:
+        """UC-058: every current goal's own words and its steps (not set aside), with the exact version they were read at."""
+        if self.memory is None:
+            return ()
+        steps = []
+        for record in self.memory.search("", category="goal", limit=MAX_GOALS)["items"]:
+            changed = datetime.fromisoformat(record["updated_at"]).date()
+            entries = [(record["memory_id"], record["text"], None, True)]
+            entries += [
+                (f"{record['memory_id']}:{item['milestone_id']}", item["title"], item["due"], item["state"] == "open")
+                for item in self.memory.goal_plan(record["memory_id"])[1].get("milestones", [])
+                if item["state"] != "set_aside"
+            ]
+            for identity, title, due, unfinished in entries:
+                version = hashlib.sha256(f"{record['version']}\n{title}\n{due}".encode()).hexdigest()
+                steps.append(GoalStep(identity, title, None if due is None else date.fromisoformat(due), unfinished, version, changed))
+        return tuple(steps)
 
     def _agent_actions(self) -> Mapping[str, Any]:
         return {} if self.action_gateway is None else {spec.name: spec for spec in self.action_gateway.specs()}
@@ -827,8 +850,8 @@ class Core:
             updates=c.updates,
             connectors=self.connectors,
             direct_mail=self.direct_mail,
-            picked_text_answer=lambda text, snap, question, current: answer_picked_text(
-                text, snap, question, current, self.gateway, self.clock, choice=self.model_choice.get()
+            picked_text_answer=lambda text, snap, question, current, turns=(): answer_picked_text(
+                text, snap, question, current, self.gateway, self.clock, choice=self.model_choice.get(), turns=turns
             ),  # PRD-4-06: the owner's choice is named in the reply
             offline_sample=lambda current: answer_offline_sample(current, self.gateway, self.clock),
             chat_plan=lambda question, sources, current: plan_lookups(question, sources, current, self.gateway, self.clock, choice=self.model_choice.get()),
