@@ -1591,6 +1591,7 @@ class Handler(BaseHTTPRequestHandler):
             core=mail_gmail_web.core_state(self.site.core_link),
             last_check=(None, False) if connect is None else connect.last_check(owner, provider),
             account=None if connect is None else connect.account(owner, provider),
+            checked_for=None if connect is None else connect.last_check_account(owner, provider),
             attachment_text=self._attachment_index() is not None,
             can_send=mail is not None and mail.gateway is not None,
         )

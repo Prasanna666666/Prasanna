@@ -1485,3 +1485,8 @@ Test: `core/tests/test_memory_corrected_source_and_spacing.py`.
 
 Recommended option taken (owner rule: the safest choice). The connector hub counts every saved link in `connector-generations.json` in the Core data folder (counts only; no address or credential, and kept outside the secret store so a disconnect still leaves that empty). The energy room labels are bound to the watcher binding with this count, so a switch that starts and ends between two watch rounds, or an earlier link record that comes back byte for byte, needs review. A link saved before this change keeps its plain binding until the next link, so existing labels are not held by the upgrade. A damaged count file never matches earlier labels.
 Test: `core/tests/test_energy_link_generation.py`.
+
+## 26 Dec 2026 — CON-01: the Connections card names the stored check address in the history line (recommended option taken)
+
+Recommended option taken (owner rule). While the website's Gmail sign-in is not connected, the last-check line adds "made for <address>" from the stored record, escaped, for the signed-in website owner only; it is history and claims no connection. While connected, the card's existing Account line names the address. A check with no named address shows none. Clearing the history removes it.
+Tests: `core/tests/test_web_launcher_mail.py`, `core/tests/test_gmail_last_check_history.py`.
