@@ -301,3 +301,23 @@ def test_the_website_names_a_failed_clear_and_does_not_claim_it(tmp_path, key):
     assert connect_web.forget_history(None) == "Gmail sign-in is not available right now."
     store.broken = False
     assert connect_web.forget_history(connect) == "Cleared the last successful check for Gmail."
+
+
+def test_the_production_history_lives_in_protected_application_storage():
+    """CON-01 (R105 placement): the website's last-check history is written only to the sealed file under Application Support/Atlas."""
+    store = connect_web.history_store()
+
+    assert store._path == connect_web.HISTORY_FILE
+    assert store._path.relative_to(Path.home()) == Path("Library/Application Support/Atlas/website-mail-checks.sealed.json")
+    assert isinstance(store, connect_web.SealedHistory)
+
+
+def test_the_history_folder_is_owner_only_and_the_file_is_owner_read_write(tmp_path, key):
+    store = connect_web.SealedHistory(tmp_path / "Library" / "Application Support" / "Atlas" / "website-mail-checks.sealed.json")
+
+    store.save({"gmail": {"owner": "owner", "at": WHEN.isoformat()}})
+
+    folder, file = store._path.parent, store._path
+    assert folder.stat().st_mode & 0o777 == 0o700
+    assert file.stat().st_mode & 0o777 == 0o600
+    assert store.load() == {"gmail": {"owner": "owner", "at": WHEN.isoformat()}}

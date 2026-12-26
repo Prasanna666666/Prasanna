@@ -51,8 +51,8 @@ class SealedHistory:
     def save(self, rows: dict[str, dict[str, str]]) -> None:
         try:
             sealed = cache_box.seal(HISTORY_NAME, json.dumps(rows).encode()).decode()
-            self._path.parent.mkdir(parents=True, exist_ok=True)
-            write_durably(self._path, sealed)
+            self._path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)  # private to the owner when this folder is first created
+            write_durably(self._path, sealed)  # the file itself is created at mode 0600
         except (cache_box.CacheLocked, OSError) as error:
             raise OSError("mail_history_not_cleared") from error
 
