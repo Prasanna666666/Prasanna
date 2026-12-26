@@ -5062,6 +5062,16 @@
                   }
                 ],
                 "description": "When a signed request of this device was last accepted in this run of the Core, or null."
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "not_seen",
+                  "online",
+                  "offline",
+                  "revoked"
+                ],
+                "description": "Optional (absent from payloads before this field existed). revoked: the device's access is withdrawn; not_seen: no signed request accepted in this run yet; online: last accepted request is within the online window; offline: it is older than that window."
               }
             }
           }

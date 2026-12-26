@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from atlas_core.devices import MAX_WRONG_CODES, CoreIdentity, DeviceDirectory, DeviceError, verify_core
+from atlas_core.devices import MAX_WRONG_CODES, OFFLINE_AFTER, CoreIdentity, DeviceDirectory, DeviceError, verify_core
 from atlas_core.errors import CoreError
 from atlas_core.identity import ClientRegistry, sign_request
 
@@ -311,3 +311,12 @@ def test_a_device_shows_its_connection_state_explicitly_as_not_seen_online_offli
     assert rig.directory.devices()[0]["state"] == "online"
     rig.directory.revoke("owner-mac-0001", "iphone-0001")
     assert rig.directory.devices()[0]["state"] == "revoked"
+
+
+def test_uc033_a_device_stays_online_up_to_the_offline_threshold_and_not_a_second_longer(rig):
+    _, key, _ = rig.pair()
+    rig.request("iphone-0001", key)
+    rig.now[0] += OFFLINE_AFTER
+    assert rig.directory.devices()[0]["state"] == "online"  # exactly at the threshold
+    rig.now[0] += timedelta(seconds=1)
+    assert rig.directory.devices()[0]["state"] == "offline"

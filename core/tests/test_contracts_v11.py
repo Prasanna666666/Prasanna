@@ -1159,3 +1159,13 @@ def test_model_version_is_a_closed_optional_field():
     bad("ModelDescriptor", {**descriptor, "version": "/private/path/to/weights"})
     bad("ModelDescriptor", {**descriptor, "version": "x" * 65})
     bad("ModelDescriptor", {**descriptor, "version": ""})
+
+
+def test_uc033_device_state_is_optional_so_a_payload_without_it_still_parses():
+    # Old clients and old Core replies carry no state field: it must stay optional, and only the four named values may appear.
+    row = {"device_id": "phone-0001", "label": "Phone", "paired_at": T, "revoked": False, "revoked_at": None, "last_ok_at": None}
+    ok("DeviceList", {"devices": [row]}, "1.1")
+    for state in ("not_seen", "online", "offline", "revoked"):
+        ok("DeviceList", {"devices": [{**row, "state": state}]}, "1.1")
+    bad("DeviceList", {"devices": [{**row, "state": "reconnecting"}]}, "1.1")  # the owner's meaning is undecided: not a value yet
+    bad("DeviceList", {"devices": [{**row, "state": None}]}, "1.1")
