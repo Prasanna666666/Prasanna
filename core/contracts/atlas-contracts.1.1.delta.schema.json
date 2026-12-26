@@ -335,6 +335,7 @@
     "HealthOriginal",
     "InvoiceMonitorSettings",
     "InvoiceMonitorView",
+    "FollowUpReview",
     "PracticeRequest",
     "PracticeEvidence",
     "PracticeTurn",
@@ -24416,6 +24417,90 @@
           "minLength": 1,
           "maxLength": 80,
           "pattern": "^[A-Za-z0-9._+-]+(?:/[A-Za-z0-9._+-]+)*$"
+        },
+        "review": {
+          "$ref": "#/$defs/FollowUpReview"
+        },
+        "change": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "op"
+              ],
+              "properties": {
+                "op": {
+                  "enum": [
+                    "pause",
+                    "resume"
+                  ]
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "op",
+                "item"
+              ],
+              "properties": {
+                "op": {
+                  "enum": [
+                    "dismiss",
+                    "restore"
+                  ]
+                },
+                "item": {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{64}$"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "op",
+                "kind",
+                "priority"
+              ],
+              "properties": {
+                "op": {
+                  "const": "priority"
+                },
+                "kind": {
+                  "enum": [
+                    "bill",
+                    "commitment",
+                    "offer"
+                  ]
+                },
+                "priority": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 5
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "op",
+                "review"
+              ],
+              "properties": {
+                "op": {
+                  "const": "preferences"
+                },
+                "review": {
+                  "$ref": "#/$defs/FollowUpReview"
+                }
+              }
+            }
+          ]
         }
       },
       "oneOf": [
@@ -24429,7 +24514,23 @@
             "horizon_days",
             "duration_days",
             "zone"
-          ]
+          ],
+          "not": {
+            "required": [
+              "change"
+            ]
+          }
+        },
+        {
+          "properties": {
+            "enabled": {
+              "const": true
+            }
+          },
+          "required": [
+            "change"
+          ],
+          "maxProperties": 2
         },
         {
           "properties": {
@@ -24440,7 +24541,7 @@
           "maxProperties": 1
         }
       ],
-      "description": "Explicit owner enable or disable of the already-authorized watched invoice due-date-only plan."
+      "description": "Explicit owner enable or disable of the watched invoice plan, or with `review` the follow-up plan over permitted documents and goals; `change` corrects that plan and keeps its history."
     },
     "InvoiceMonitorView": {
       "type": "object",
@@ -24468,7 +24569,9 @@
             "stopped",
             "no_receipt",
             "last_receipt",
-            "receipt_unavailable"
+            "receipt_unavailable",
+            "paused",
+            "expired"
           ]
         },
         "plan": {
@@ -24558,6 +24661,128 @@
                 "type": "string",
                 "format": "date"
               }
+            }
+          }
+        },
+        "follow_ups": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "item",
+              "status",
+              "next_check",
+              "stop_when",
+              "selected_by"
+            ],
+            "properties": {
+              "item": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              "status": {
+                "enum": [
+                  "open",
+                  "resolved",
+                  "expired",
+                  "gone",
+                  "dismissed",
+                  "outside_rule"
+                ]
+              },
+              "next_check": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "stop_when": {
+                "enum": [
+                  "stop-when-resolved",
+                  "stop-after-deadline"
+                ]
+              },
+              "selected_by": {
+                "enum": [
+                  "local_model",
+                  "fixed_rule"
+                ]
+              },
+              "fallback": {
+                "enum": [
+                  "not_asked",
+                  "invalid_choice",
+                  "model_unavailable"
+                ]
+              },
+              "kind": {
+                "enum": [
+                  "bill",
+                  "commitment",
+                  "offer"
+                ]
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 240
+              },
+              "reason": {
+                "type": "string",
+                "maxLength": 600
+              },
+              "next_step": {
+                "type": "string",
+                "maxLength": 300
+              },
+              "source": {
+                "enum": [
+                  "documents",
+                  "goals"
+                ]
+              },
+              "source_id": {
+                "type": "string",
+                "maxLength": 128
+              },
+              "version_sha256": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              "locator": {
+                "type": "string",
+                "maxLength": 180
+              },
+              "dated": {
+                "type": "string",
+                "format": "date"
+              }
+            }
+          }
+        },
+        "preferences": {
+          "$ref": "#/$defs/FollowUpReview"
+        },
+        "paused": {
+          "type": "boolean"
+        },
+        "priorities": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "bill": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5
+            },
+            "commitment": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5
+            },
+            "offer": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5
             }
           }
         }
@@ -25247,6 +25472,40 @@
         }
       },
       "description": "Exact extracted or owner-reviewed lines used in the Finance review, only while the original file's current bytes match the index; locator relative to the granted document folder. Not a native file rendering."
+    },
+    "FollowUpReview": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "UC-058: what the owner reviewed for the follow-up monitor over permitted documents and goals.",
+      "properties": {
+        "interests": {
+          "type": "array",
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          }
+        },
+        "currency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        },
+        "budget_minor": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000000000
+        },
+        "bill_change_minor": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000000000
+        },
+        "goals": {
+          "type": "boolean"
+        }
+      }
     }
   }
 }

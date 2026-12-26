@@ -502,6 +502,13 @@ ALLOWED_FREE_TEXT = {
     "InvoiceMonitorView/properties/receipts/items/properties/reason",
     "InvoiceMonitorView/properties/receipts/items/properties/next_step",
     "InvoiceMonitorView/properties/receipts/items/properties/locator",
+    # UC-058: the same owner-only exact evidence for each follow-up item, read again from the current source; never logged.
+    "InvoiceMonitorView/properties/follow_ups/items/properties/title",
+    "InvoiceMonitorView/properties/follow_ups/items/properties/reason",
+    "InvoiceMonitorView/properties/follow_ups/items/properties/next_step",
+    "InvoiceMonitorView/properties/follow_ups/items/properties/source_id",
+    "InvoiceMonitorView/properties/follow_ups/items/properties/locator",
+    "FollowUpReview/properties/interests/items",  # UC-058 owner-entered interest words of their own reviewed plan; never logged
     # UC-064: explicit bounded owner-only transient practice input and suggestion output; no logs or memory.
     "PracticeRequest/oneOf/0/properties/goal",
     "PracticeRequest/oneOf/1/properties/answer",
