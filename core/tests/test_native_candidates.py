@@ -33,3 +33,205 @@ def test_ios_native_app_xcode_scheme_references_real_project_targets():
     assert "WKWebView" not in app
     assert (ios / "Sources/AttachmentPicker.swift").is_file()
     assert (ios / "Tests/MobileStateTests.swift").is_file()
+
+
+# --- Swift client to API 1.1 parity: structural checks; the Swift sources are not compiled here. ---
+
+import json  # noqa: E402
+
+import yaml  # noqa: E402
+
+SWIFT_CLIENT = "native/macos/Sources/AtlasMacClient"
+# Routes the Swift client calls that openapi-1.1.yaml does not document. Recorded gap for the contract
+# owner: /v1/model-choice is served by core/src/atlas_core/api.py but is absent from the 1.1 document.
+# Any other undocumented route fails the tests below.
+UNDOCUMENTED_SWIFT_ROUTES = {("GET", "/v1/model-choice"), ("POST", "/v1/model-choice")}
+
+# Swift decoded or encoded type -> (schema definition, steps to its object; "[]" enters an array's items).
+DECODED_MODELS = {
+    ("TaskRecord",): ("TaskRecord", []),
+    ("AnswerEnvelope",): ("AnswerEnvelope", []),
+    ("AnswerEnvelope", "Verification"): ("AnswerEnvelope", ["verification"]),
+    ("AnswerEnvelope", "Coverage"): ("AnswerEnvelope", ["coverage"]),
+    ("AnswerEnvelope", "Citation"): ("AnswerEnvelope", ["citations", "[]"]),
+    ("AnswerEnvelope", "Citation", "Evidence"): ("AnswerEnvelope", ["citations", "[]", "evidence"]),
+    ("AnswerEnvelope", "SourceReason"): ("AnswerEnvelope", ["not_searched", "[]"]),
+    ("AnswerEnvelope", "Activity"): ("AnswerEnvelope", ["activity"]),
+    ("ConsentState",): ("ConsentState", []),
+    ("ConsentState", "Grant"): ("ConsentState", ["grants", "[]"]),
+    ("ConsentState", "Source"): ("ConsentState", ["sources", "[]"]),
+    ("ModelDescriptor",): ("ModelDescriptor", []),
+    ("ModelChoice",): ("ModelChoiceState", []),
+    ("ConversationList",): ("ConversationList", []),
+    ("ConversationList", "Entry"): ("ConversationList", ["items", "[]"]),
+    ("Briefing",): ("Briefing", []),
+    ("Briefing", "Snapshot"): ("Briefing", ["latest"]),
+    ("Briefing", "Section"): ("BriefingSection", []),
+    ("Briefing", "Item"): ("BriefingItem", []),
+    ("PendingApprovalList",): ("PendingApprovalList", []),
+    ("PendingApprovalList", "Entry"): ("PendingApprovalList", ["items", "[]"]),
+    ("ApprovalResult",): ("ApprovalResult", []),
+    ("HandoffList",): ("HandoffList", []),
+    ("HandoffList", "Entry"): ("HandoffList", ["handoffs", "[]"]),
+    ("HandoffRead",): ("HandoffRead", []),
+    ("HandoffShared",): ("HandoffShared", []),
+    ("HandoffRevoked",): ("HandoffRevoked", []),
+    ("DeviceList",): ("DeviceList", []),
+    ("DeviceList", "Device"): ("DeviceList", ["devices", "[]"]),
+    ("SourcePassage",): ("PassageText", []),
+}
+
+
+def _swift_block(text: str, start: int) -> str:
+    begin = text.index("{", start)
+    depth = 0
+    for at in range(begin, len(text)):
+        if text[at] == "{":
+            depth += 1
+        elif text[at] == "}":
+            depth -= 1
+            if depth == 0:
+                return text[begin + 1 : at]
+    raise AssertionError("unbalanced Swift braces")
+
+
+def _swift_struct_body(text: str, path: tuple[str, ...]) -> str:
+    for name in path:
+        match = re.search(rf"struct {name}\b[^{{]*", text)
+        assert match, f"Swift struct {name} not found"
+        text = _swift_block(text, match.start())
+    return text
+
+
+def _swift_stored_properties(body: str) -> list[tuple[str, str]]:
+    """Top-level 'public let/var name: Type' stored declarations; nested blocks and computed properties are skipped."""
+    level, depth = [], 0
+    for ch in body:
+        if ch == "{":
+            depth += 1
+            if depth == 1:
+                level.append("{")
+        elif ch == "}":
+            depth -= 1
+        elif depth == 0:
+            level.append(ch)
+    found = []
+    for line in "".join(level).replace(";", "\n").splitlines():
+        match = re.match(r"\s*(?:public |internal )?(?:let|var) (\w+)\s*(?::\s*([^={]+?))?\s*(?:=.*)?$", line)
+        if match and "{" not in line:
+            found.append((match.group(1), (match.group(2) or "").strip()))
+    return found
+
+
+def _snake(name: str) -> str:
+    return re.sub(r"([A-Z])", lambda m: "_" + m.group(1).lower(), name)
+
+
+def _schema_defs(root: Path) -> dict:
+    return json.loads((root / "core/contracts/atlas-contracts.1.1.schema.json").read_text())["$defs"]
+
+
+def _resolve(defs: dict, value: dict) -> dict:
+    while "$ref" in value:
+        value = defs[value["$ref"].split("/")[-1]]
+    if "oneOf" in value:
+        value = next(_resolve(defs, b) for b in value["oneOf"] if _resolve(defs, b).get("type") == "object")
+    return value
+
+
+def _schema_object(defs: dict, definition: str, steps: list[str]) -> dict:
+    node = _resolve(defs, defs[definition])
+    for step in steps:
+        node = _resolve(defs, node["items"] if step == "[]" else node["properties"][step])
+    return node
+
+
+def check_swift_decoded_models(root: Path) -> list[str]:
+    defs = _schema_defs(root)
+    swift = (root / SWIFT_CLIENT / "Contracts.swift").read_text()
+    problems = []
+    for path, (definition, steps) in DECODED_MODELS.items():
+        schema = _schema_object(defs, definition, steps)
+        required, keys = set(schema.get("required", [])), set(schema.get("properties", {}))
+        for name, typ in _swift_stored_properties(_swift_struct_body(swift, path)):
+            key = _snake(name)
+            if key not in keys:
+                problems.append(f"{'.'.join(path)}.{name} is not a property of {definition}")
+            elif not typ.endswith("?") and key not in required:
+                problems.append(f"{'.'.join(path)}.{name} is non-optional in Swift but optional in {definition}")
+    return problems
+
+
+def check_swift_task_request_encoding(root: Path) -> list[str]:
+    schema = _schema_defs(root)["TaskRequest"]
+    swift = (root / SWIFT_CLIENT / "Contracts.swift").read_text()
+    encoded = {_snake(n) for n, _ in _swift_stored_properties(_swift_struct_body(swift, ("TaskRequest",)))}
+    problems = [f"TaskRequest encodes {k}, not a schema property" for k in sorted(encoded - set(schema["properties"]))]
+    problems += [f"TaskRequest does not encode required {k}" for k in sorted(set(schema["required"]) - encoded)]
+    return problems
+
+
+def _enum_raw_values(block: str) -> set[str]:
+    raws = set()
+    for case_line in re.findall(r"^\s*case (.+)$", block, re.M):
+        for raw_item in case_line.split(","):
+            item = raw_item.strip()
+            quoted = re.search(r'=\s*"([^"]+)"', item)
+            raws.add(quoted.group(1) if quoted else item.split("=")[0].strip())
+    return raws
+
+
+def check_swift_enum_values(root: Path) -> list[str]:
+    defs = _schema_defs(root)
+    swift = (root / SWIFT_CLIENT / "Contracts.swift").read_text()
+    phase_block = swift.split("public enum TaskPhase", 1)[1].split("public var terminal", 1)[0]
+    problems = []
+    phase = _enum_raw_values(phase_block)
+    if phase != set(defs["TaskState"]["enum"]):
+        problems.append(f"TaskPhase raw values {sorted(phase)} differ from TaskState")
+    view_block = swift.split("public enum HistoryView", 1)[1].split("public var id", 1)[0]
+    views = _enum_raw_values(view_block)
+    if views != set(defs["ConversationSearch"]["properties"]["view"]["enum"]):
+        problems.append(f"HistoryView cases {sorted(views)} differ from ConversationSearch.view")
+    return problems
+
+
+def _template_matches(template: str, documented: str) -> bool:
+    pattern = "^" + re.sub(r"\\\{[^}]+\\\}", "[^/]+", re.escape(documented)) + "$"
+    return re.match(pattern, template) is not None
+
+
+def check_swift_routes(root: Path) -> list[str]:
+    paths = yaml.safe_load((root / "core/contracts/openapi-1.1.yaml").read_text())["paths"]
+    documented = [(method.upper(), path) for path, ops in paths.items() for method in ops]
+    swift = "\n".join(p.read_text() for p in (root / SWIFT_CLIENT).glob("*.swift"))
+    used = set(re.findall(r'\b(get|post)\(\w+\.self, "(/v1/[^"]*)"', swift))
+    used = {(method.upper(), literal) for method, literal in used}
+    used |= set(re.findall(r'wire\("(GET|POST)", "(/v1/[^"]*)"', swift))
+    problems = []
+    for method, literal in sorted(used):
+        template = re.sub(r"\\\((?:[^()]|\([^()]*\))*\)", "{x}", literal)
+        if (method, template) in UNDOCUMENTED_SWIFT_ROUTES:
+            continue
+        if not any(m == method and _template_matches(template, p) for m, p in documented):
+            problems.append(f"{method} {template} is called by the Swift client but not in openapi-1.1")
+    return problems
+
+
+def test_swift_decoded_models_match_api_11_schema():
+    assert check_swift_decoded_models(ROOT) == []
+
+
+def test_swift_task_request_encodes_every_required_api_11_key():
+    assert check_swift_task_request_encoding(ROOT) == []
+
+
+def test_swift_enum_raw_values_match_api_11_schema():
+    assert check_swift_enum_values(ROOT) == []
+
+
+def test_swift_client_routes_are_documented_except_the_recorded_model_choice_gap():
+    assert check_swift_routes(ROOT) == []
+    paths = yaml.safe_load((ROOT / "core/contracts/openapi-1.1.yaml").read_text())["paths"]
+    documented = {(m.upper(), p) for p, ops in paths.items() for m in ops}
+    assert not (UNDOCUMENTED_SWIFT_ROUTES & documented), "the recorded gap is closed: remove it from the exception set"
