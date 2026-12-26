@@ -181,6 +181,8 @@ ATTENTION_ITEMS = 50  # the contract's bound on one AttentionList
 PHOTO_TIMELINE = "/v1/photos/timeline"
 INDEX_REBUILD = "/v1/storage/rebuild-index"
 STORAGE = "/v1/storage"  # API 1.1 only, an enrolled OWNER client, and only when the Core was given its storage report
+DESKTOP_SESSION = "/v1/desktop/session"  # DSK-01: API 1.1 only, an enrolled OWNER client only, and only when the Core has the desktop port
+DESKTOP_WINDOWS = "/v1/desktop/windows"  # DSK-01: API 1.1 only, an enrolled OWNER client only; open window titles on request, nothing kept
 UPDATE_PATHS = frozenset(
     {"/v1/app/updates", "/v1/app/updates/install", "/v1/app/updates/rollback", "/v1/app/updates/locate"}
 )  # API 1.1 only, an enrolled OWNER client only, and only when the Core manages its own install
@@ -415,6 +417,7 @@ class _ApiPorts(TypedDict, total=False):
     reveal_source: Callable[[str, int, str], str] | None
     attention_source: Callable[[str, str], dict[str, str]] | None
     host_pressure: Callable[[str], dict[str, Any]] | None
+    desktop: Any | None  # DSK-01: a DesktopPort (desktop_bridge.py); None means the desktop routes are not served
     reconcile_statement: Callable[[bytes, date], dict[str, Any]] | None
     account_review: Callable[[bool | None], dict[str, bool]] | None
     research_settings: Callable[[], dict[str, Any]] | None
@@ -488,6 +491,7 @@ class CoreApi:
         self._bank_statement = ports.get("bank_statement_import")
         self._index_rebuild = ports.get("index_rebuild")
         self._photo_timeline_port = ports.get("photo_timeline")
+        self._desktop = ports.get("desktop")
 
     def handle(self, request: Request) -> Response:
         correlation, began = new_id(), time.perf_counter()
@@ -613,6 +617,8 @@ class CoreApi:
             LIBRARY_SEARCH: lambda: self._library(request, client),
             ATTENTION: lambda: self._attention(request, client),
             STORAGE: lambda: self._storage_status(request, client),
+            DESKTOP_SESSION: lambda: self._desktop_session(request, client),
+            DESKTOP_WINDOWS: lambda: self._desktop_windows(request, client),
             INDEX_REBUILD: lambda: self._queue_index_rebuild(request, client),
             PHOTO_TIMELINE: lambda: self._photo_timeline(request, client),
             ACCESS_HISTORY: lambda: self._access_history(request, client),
@@ -2468,6 +2474,39 @@ class CoreApi:
         body = self._json_body(request)
         validate("IndexRebuildRequest", body, "1.1")
         return self._reply(200, self._index_rebuild(body["source_type"]), "IndexRebuildReceipt", "1.1")
+
+    def _desktop_session(self, request: Request, client: str) -> Response:
+        """DSK-01: the owner's bounded desktop session. GET shows its state; POST turns it on for chosen windows or stops it. Owner only."""
+        if self._desktop is None:
+            raise CoreError("not_found")
+        if not self._registry.is_owner(client):
+            raise CoreError("forbidden")
+        if request.method == "GET":
+            return self._reply(200, self._desktop.status(), "DesktopSessionStatus", "1.1")
+        if request.method != "POST":
+            raise CoreError("invalid_request")
+        value = self._json_body(request)
+        validate("DesktopSessionRequest", value, "1.1")
+        try:
+            if value["action"] == "stop":
+                state = self._desktop.stop()
+            else:
+                if "windows" not in value or "ttl_seconds" not in value:
+                    raise CoreError("invalid_request")
+                state = self._desktop.enable(value["windows"], value["ttl_seconds"])
+        except ValueError:
+            raise CoreError("invalid_request") from None
+        return self._reply(200, state, "DesktopSessionStatus", "1.1")
+
+    def _desktop_windows(self, request: Request, client: str) -> Response:
+        """DSK-01: the open app windows, titles only, for the owner to choose from. Read on request; nothing is kept. Owner only."""
+        if self._desktop is None:
+            raise CoreError("not_found")
+        if not self._registry.is_owner(client):
+            raise CoreError("forbidden")
+        if request.method != "GET":
+            raise CoreError("invalid_request")
+        return self._reply(200, self._desktop.open_windows(), "DesktopWindowList", "1.1")
 
     def _storage_status(self, request: Request, client: str) -> Response:
         """What Atlas holds by category, the free space, the pressure level and what Atlas does about it (UC-044, UC-L24). Owner client only."""

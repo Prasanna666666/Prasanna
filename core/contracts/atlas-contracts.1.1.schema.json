@@ -25425,6 +25425,164 @@
         }
       },
       "description": "UC-030 owner pause of one agent run: the run's state after the owner pauses or resumes it. Its plan and progress are kept; a paused run is held before its next step and is not picked up as queued work. Owner only; the reply carries no question, answer, plan or source text."
+    },
+    "DesktopWindowName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "pattern": "^[^\\x00-\\x1f\\x7f]{1,200}$"
+    },
+    "DesktopWindowChoice": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "app",
+        "window"
+      ],
+      "properties": {
+        "app": {
+          "$ref": "#/$defs/DesktopWindowName"
+        },
+        "window": {
+          "$ref": "#/$defs/DesktopWindowName"
+        }
+      }
+    },
+    "DesktopSessionRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "action"
+      ],
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "enable",
+            "stop"
+          ]
+        },
+        "windows": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 10,
+          "items": {
+            "$ref": "#/$defs/DesktopWindowChoice"
+          }
+        },
+        "ttl_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3600
+        }
+      }
+    },
+    "DesktopSessionStatus": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "expires_in",
+        "chosen",
+        "steps"
+      ],
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "off",
+            "on",
+            "paused",
+            "expired"
+          ]
+        },
+        "expires_in": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3600
+        },
+        "chosen": {
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "$ref": "#/$defs/DesktopWindowChoice"
+          }
+        },
+        "steps": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "action",
+              "app",
+              "window",
+              "outcome"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "desktop.click",
+                  "desktop.type"
+                ]
+              },
+              "app": {
+                "$ref": "#/$defs/DesktopWindowName"
+              },
+              "window": {
+                "$ref": "#/$defs/DesktopWindowName"
+              },
+              "outcome": {
+                "type": "string",
+                "pattern": "^[a-z0-9_]{1,64}$"
+              }
+            }
+          }
+        }
+      }
+    },
+    "DesktopWindowList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "windows",
+        "truncated"
+      ],
+      "properties": {
+        "windows": {
+          "type": "array",
+          "maxItems": 500,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "app",
+              "title"
+            ],
+            "properties": {
+              "app": {
+                "$ref": "#/$defs/DesktopWindowName"
+              },
+              "title": {
+                "$ref": "#/$defs/DesktopWindowName"
+              }
+            }
+          }
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "error": {
+          "type": "string",
+          "enum": [
+            "permission_needed",
+            "not_on_a_mac",
+            "query_timed_out"
+          ]
+        }
+      }
     }
   }
 }

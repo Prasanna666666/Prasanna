@@ -191,3 +191,88 @@ def test_pause_and_resume_do_nothing_when_the_session_is_off_or_stopped():
     session.stop()
     session.resume()
     assert session.status()["state"] == "off"
+
+
+# DSK-01 owner routes: the state, the window picker and the enable/stop change, through the Core API. Owner only; titles only.
+
+from conftest import signed  # noqa: E402
+from test_operations_api import OpsWorld  # noqa: E402
+
+from atlas_core.api import Request  # noqa: E402
+
+OPEN = [{"app": "Notes", "title": "Shopping list"}, {"app": "Finder", "title": "Downloads"}]
+
+
+def _api(world, core, method, path, body=None, *, paired=False):
+    key, name = (world.device_key, "phone-device-0001") if paired else (world.key, "client-mac-0001")
+    data = b"" if body is None else json.dumps(body).encode()
+    response = core.api.handle(Request(method, path, signed(key, method, path, data, world.clock(), client=name, version="1.1"), data))
+    return response.status, json.loads(response.body)
+
+
+def test_the_owner_routes_are_off_by_default_then_enable_choose_and_stop(tmp_path, monkeypatch):
+    monkeypatch.setattr("atlas_core.app.mac_windows", lambda: list(OPEN))
+    world = OpsWorld(tmp_path)
+    core = world.build()
+    try:
+        assert _api(world, core, "GET", "/v1/desktop/session") == (200, {"state": "off", "expires_in": 0, "chosen": [], "steps": []})
+        assert _api(world, core, "GET", "/v1/desktop/windows") == (200, {"windows": OPEN, "truncated": False})
+        chosen = {"app": "Notes", "window": "Shopping list"}
+        status, body = _api(world, core, "POST", "/v1/desktop/session", {"action": "enable", "windows": [chosen], "ttl_seconds": 120})
+        assert status == 200 and body["state"] == "on" and body["chosen"] == [chosen] and 0 < body["expires_in"] <= 120
+        assert _api(world, core, "GET", "/v1/desktop/session")[1]["state"] == "on"
+        assert _api(world, core, "POST", "/v1/desktop/session", {"action": "stop"}) == (200, {"state": "off", "expires_in": 0, "chosen": [], "steps": []})
+        assert _api(world, core, "GET", "/v1/desktop/session")[1]["state"] == "off"
+    finally:
+        assert core.close()
+
+
+def test_a_paired_device_cannot_read_or_change_the_desktop_session(tmp_path, monkeypatch):
+    monkeypatch.setattr("atlas_core.app.mac_windows", lambda: list(OPEN))
+    world = OpsWorld(tmp_path)
+    core = world.build()
+    try:
+        assert _api(world, core, "GET", "/v1/desktop/session", paired=True)[0] == 403
+        assert _api(world, core, "GET", "/v1/desktop/windows", paired=True)[0] == 403
+        body = {"action": "enable", "windows": [{"app": "Notes", "window": "Shopping list"}], "ttl_seconds": 60}
+        assert _api(world, core, "POST", "/v1/desktop/session", body, paired=True)[0] == 403
+        assert _api(world, core, "GET", "/v1/desktop/session")[1]["state"] == "off"  # nothing was turned on
+    finally:
+        assert core.close()
+
+
+def test_a_bad_change_is_refused_and_leaves_the_session_off(tmp_path, monkeypatch):
+    monkeypatch.setattr("atlas_core.app.mac_windows", lambda: list(OPEN))
+    world = OpsWorld(tmp_path)
+    core = world.build()
+    try:
+        assert _api(world, core, "POST", "/v1/desktop/session", {"action": "enable", "windows": [], "ttl_seconds": 60})[0] == 400
+        assert (
+            _api(world, core, "POST", "/v1/desktop/session", {"action": "enable", "windows": [{"app": "Notes", "window": "x"}], "ttl_seconds": 99999})[0] == 400
+        )
+        assert _api(world, core, "POST", "/v1/desktop/session", {"action": "click"})[0] == 400
+        assert _api(world, core, "GET", "/v1/desktop/session")[1]["state"] == "off"
+    finally:
+        assert core.close()
+
+
+def test_the_window_picker_drops_titles_that_break_the_contract_and_reports_a_missing_query(tmp_path, monkeypatch):
+    monkeypatch.setattr("atlas_core.app.mac_windows", lambda: [{"app": "Notes", "title": "ok"}, {"app": "Bad", "title": "two\nlines"}])
+    world = OpsWorld(tmp_path)
+    core = world.build()
+    try:
+        assert _api(world, core, "GET", "/v1/desktop/windows")[1] == {"windows": [{"app": "Notes", "title": "ok"}], "truncated": False}
+    finally:
+        assert core.close()
+
+    def no_mac():
+        raise DesktopError("not_on_a_mac")
+
+    monkeypatch.setattr("atlas_core.app.mac_windows", no_mac)
+    (tmp_path / "again").mkdir()
+    world = OpsWorld(tmp_path / "again")
+    core = world.build()
+    try:
+        assert _api(world, core, "GET", "/v1/desktop/windows")[1] == {"windows": [], "truncated": False, "error": "not_on_a_mac"}
+    finally:
+        assert core.close()

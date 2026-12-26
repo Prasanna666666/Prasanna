@@ -729,6 +729,8 @@ OPENAPI_10 = yaml.safe_load((DIR / "openapi.yaml").read_text())
 OPENAPI_11_PATH = DIR / "openapi-1.1.yaml"
 OPENAPI_11 = yaml.safe_load(OPENAPI_11_PATH.read_text())
 NEW_PATHS = {
+    "/v1/desktop/session",  # DSK-01: the owner's bounded desktop session, state and change (owner only)
+    "/v1/desktop/windows",  # DSK-01: open window titles for the owner to choose from (owner only)
     "/v1/health/original",  # UC-018: one imported reading's original, owner only, opened only while its source matches
     "/v1/practice",  # UC-064: signed owner-only transient rehearsal
     "/v1/agent-runs/{task_id}/pause",  # UC-004 / UC-030: owner-only pause of one agent run, API 1.1
