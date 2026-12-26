@@ -42,11 +42,6 @@ import json  # noqa: E402
 import yaml  # noqa: E402
 
 SWIFT_CLIENT = "native/macos/Sources/AtlasMacClient"
-# Routes the Swift client calls that openapi-1.1.yaml does not document. Recorded gap for the contract
-# owner: /v1/model-choice is served by core/src/atlas_core/api.py but is absent from the 1.1 document.
-# Any other undocumented route fails the tests below.
-UNDOCUMENTED_SWIFT_ROUTES = {("GET", "/v1/model-choice"), ("POST", "/v1/model-choice")}
-
 # Swift decoded or encoded type -> (schema definition, steps to its object; "[]" enters an array's items).
 DECODED_MODELS = {
     ("TaskRecord",): ("TaskRecord", []),
@@ -211,8 +206,6 @@ def check_swift_routes(root: Path) -> list[str]:
     problems = []
     for method, literal in sorted(used):
         template = re.sub(r"\\\((?:[^()]|\([^()]*\))*\)", "{x}", literal)
-        if (method, template) in UNDOCUMENTED_SWIFT_ROUTES:
-            continue
         if not any(m == method and _template_matches(template, p) for m, p in documented):
             problems.append(f"{method} {template} is called by the Swift client but not in openapi-1.1")
     return problems
@@ -230,8 +223,5 @@ def test_swift_enum_raw_values_match_api_11_schema():
     assert check_swift_enum_values(ROOT) == []
 
 
-def test_swift_client_routes_are_documented_except_the_recorded_model_choice_gap():
+def test_every_swift_client_route_is_documented_in_api_11():
     assert check_swift_routes(ROOT) == []
-    paths = yaml.safe_load((ROOT / "core/contracts/openapi-1.1.yaml").read_text())["paths"]
-    documented = {(m.upper(), p) for p, ops in paths.items() for m in ops}
-    assert not (UNDOCUMENTED_SWIFT_ROUTES & documented), "the recorded gap is closed: remove it from the exception set"

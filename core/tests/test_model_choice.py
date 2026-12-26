@@ -194,3 +194,21 @@ def test_the_details_say_whether_auto_or_the_owner_chose_the_model():
     unstated = atlas_chat_web._details({"model": model, "activity": {"model_calls": 1}}, {})
     assert "You chose this model" in owner_chose and "Auto: Atlas chose this model" in auto_chose
     assert "Model choice" not in unstated  # an answer from before the choice was recorded shows no choice line
+
+
+def test_the_served_model_choice_route_matches_what_openapi_1_1_documents(world):
+    import yaml
+    from test_contracts_v11 import OPENAPI_11_PATH
+
+    from atlas_core import contracts
+
+    documented = yaml.safe_load(OPENAPI_11_PATH.read_text())["paths"]["/v1/model-choice"]
+    assert set(documented) == {"get", "post"}
+    for operation in documented.values():
+        assert operation["responses"]["200"]["content"]["application/json"]["schema"]["$ref"].endswith("/ModelChoiceState")
+    _start(world)
+    for reply in (owner(world).model_choice(), owner(world).set_model_choice("primary-1")):
+        contracts.validate("ModelChoiceState", reply, "1.1")  # the real route, through the signed client
+    with pytest.raises(atlas_client.ClientError) as refused:
+        owner(world).set_model_choice("cloud-gpt")
+    assert str({"conflict": 409}.get(refused.value.code)) in documented["post"]["responses"]
