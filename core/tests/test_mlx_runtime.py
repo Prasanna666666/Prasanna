@@ -217,3 +217,23 @@ def test_a_reply_that_reaches_the_token_cap_is_refused_not_shown_cut_short(tmp_p
         rt.complete("m1", ctx(), 32768)
     assert refused.value.args[0] == "output_too_long"
     assert MAX_NEW_TOKENS == 1024
+
+
+def test_research_budget_lets_a_longer_reply_finish_and_the_default_cap_still_refuses_it(tmp_path):
+    from atlas_core.intelligence import RESEARCH_OUTPUT_TOKENS
+    from atlas_core.mlx_runtime import MAX_NEW_TOKENS
+
+    class Long(FakeMlx):
+        def stream_generate(self, model, tokenizer, prompt, max_tokens):
+            self.runs.append((model, tokenizer, prompt, max_tokens))
+            for _ in range(1500):  # a finished reply longer than the ordinary cap, shorter than the research budget
+                yield SimpleNamespace(text="a")
+
+    fake = Long()
+    rt = runtime(fake)
+    rt.load(verified(tmp_path))
+    answer = rt.complete("m1", ctx(), 32768, max_new_tokens=RESEARCH_OUTPUT_TOKENS)
+    assert answer.text.count("a") == 1500 and fake.runs[-1][3] == RESEARCH_OUTPUT_TOKENS  # the research cap was asked of the engine
+    with pytest.raises(RuntimeFailure) as refused:
+        rt.complete("m1", ctx(), 32768)
+    assert refused.value.args[0] == "output_too_long" and MAX_NEW_TOKENS == 1024

@@ -108,7 +108,7 @@ def test_distribution_checks_database_indexed_documents_and_an_independently_sco
         "quote": f"{_MAIL_AMOUNT} EUR",
     }
 
-    def complete(model_id, context, cap, should_stop):
+    def complete(model_id, context, cap, should_stop, max_new_tokens=None):
         world.runtime.current = "release-mail" if context.question == _MAIL_QUESTION else "release-doc"
         used.append({entry["evidence"]["source_type"] for entry in context.passages})
         return original(model_id, context, cap, should_stop)

@@ -117,4 +117,9 @@ def test_only_a_deep_model_plans_in_research_mode_only(world):
     primary = core.config.manifest.entries()[0]
     deep = replace(primary, role="deep")
     core.config = replace(core.config, manifest=SimpleNamespace(entries=lambda: (deep,)))
-    assert core._model_eligible("default") is False and core._model_eligible("research") is True
+    assert (
+        core._model_eligible("default") is False and core._model_eligible("research") is False
+    )  # the deep tier alone is not an automatic choice (DECISIONS 8.3)
+    assert core._mode_ready("research") is False
+    core.config = replace(core.config, manifest=SimpleNamespace(entries=lambda: (primary,)))
+    assert core._model_eligible("research") is True and core._mode_ready("research") is True  # research starts on the verified primary

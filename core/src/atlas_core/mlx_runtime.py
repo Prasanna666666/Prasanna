@@ -251,7 +251,9 @@ class MlxRuntime:
     def loaded(self) -> frozenset[str]:
         return frozenset(self._loaded)
 
-    def complete(self, model_id: str, context: ModelContext, max_context: int, should_stop: Callable[[], bool] = lambda: False) -> ModelAnswer:
+    def complete(
+        self, model_id: str, context: ModelContext, max_context: int, should_stop: Callable[[], bool] = lambda: False, max_new_tokens: int = MAX_NEW_TOKENS
+    ) -> ModelAnswer:
         if model_id not in self._loaded:
             raise RuntimeFailure("not_loaded")
         prompt = build_prompt(context)
@@ -261,13 +263,13 @@ class MlxRuntime:
         interruptible = getattr(self._engine, "stream_interruptible", None)
         started, first = monotonic(), None
         try:
-            stream = interruptible(prompt, MAX_NEW_TOKENS, should_stop) if callable(interruptible) else self._engine.stream(prompt, MAX_NEW_TOKENS)
+            stream = interruptible(prompt, max_new_tokens, should_stop) if callable(interruptible) else self._engine.stream(prompt, max_new_tokens)
             for chunk in stream:
                 if should_stop():
                     raise Preempted
                 first = monotonic() if first is None else first
                 parts.append(chunk)
-            if len(parts) >= MAX_NEW_TOKENS:  # one chunk per token: the reply reached the cap and may be cut mid-sentence
+            if len(parts) >= max_new_tokens:  # one chunk per token: the reply reached the cap and may be cut mid-sentence
                 raise RuntimeFailure("output_too_long")  # refused, never shown as a complete answer
         except Preempted:
             self._loaded.discard(model_id)  # the isolated worker may have been replaced

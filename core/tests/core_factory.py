@@ -24,7 +24,7 @@ class StubRuntime:
     def loaded(self):
         return frozenset(self._loaded)
 
-    def complete(self, model_id, context, max_context, should_stop=lambda: False):
+    def complete(self, model_id, context, max_context, should_stop=lambda: False, max_new_tokens=None):
         raise RuntimeError("not used")
 
 

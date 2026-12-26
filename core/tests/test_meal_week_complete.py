@@ -108,7 +108,7 @@ def test_normal_week_model_preparation_and_same_week_reopening_survive_restart(w
     selected = next(goal for goal in web.week()["goals"] if goal["text"] == GOAL["text"])
     calls = []
 
-    def complete(model_id, context, max_context, should_stop=lambda: False):
+    def complete(model_id, context, max_context, should_stop=lambda: False, max_new_tokens=None):
         calls.append(context)
         for passage in context.passages:
             match = re.search(r"recipe-\d{3}", passage["text"])

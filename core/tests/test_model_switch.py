@@ -74,12 +74,12 @@ def test_a_switch_applies_to_the_next_task_only_and_a_task_already_asked_keeps_i
     }  # it kept the mode it was asked under
     _second, second_answer = _ask(world, core)
     assert second_answer["model"] == {
-        "model_id": "deep-1",
-        "role": "deep",
+        "model_id": "primary-1",
+        "role": "primary",
         "runtime": "stub",
-        "route_reason": "deep_model",
-    }  # the next task uses the newly selected model
-    assert world.runtime.loaded() == frozenset({"deep-1"})  # never two models resident: the primary was unloaded for the deep tier
+        "route_reason": "primary_model",
+    }  # Research mode starts on the verified primary (DECISIONS 8.3); the deep tier is not an automatic choice
+    assert world.runtime.loaded() == frozenset({"primary-1"})  # never two models resident
     assert admin.set_mode("default") == "default"
     _third, third_answer = _ask(world, core)
     assert third_answer["model"]["model_id"] == "primary-1"
@@ -95,34 +95,41 @@ def test_the_earlier_conversation_and_its_evidence_carry_over_a_switch(world):
     second, after = _ask(world, core)
     assert core.service.answer_v11(first) == before  # the earlier answer, its citations and the model that wrote it are unchanged
     assert core.service.passage(first, 0) == passage_before  # and its evidence still inspects exactly
-    assert before["model"]["model_id"] == "primary-1" and after["model"]["model_id"] == "deep-1"
+    assert before["model"]["model_id"] == "primary-1" and after["model"]["model_id"] == "primary-1"  # Research mode uses the primary first (DECISIONS 8.3)
     history = owner(world).conversations()
     assert {item["task_id"] for item in history["items"]} == {first, second} and all(item["answer"] == "ready" for item in history["items"])
 
 
 def test_a_mode_whose_model_is_not_verified_is_refused_and_nothing_changes(world):
     core = _start(world)
+    weights = world.tmp / "core" / "models" / "primary-1" / "w.safetensors"
+    os.chmod(weights, 0o600)
+    weights.write_bytes(b"x")  # the primary's files no longer match the signed manifest, so Research mode has no verified model to start on
+    admin = owner(world)
+    with pytest.raises(atlas_client.ClientError) as e:
+        admin.set_mode("research")
+    assert e.value.code == "conflict" and admin.mode() == "default" and core.mode.get() == "default"
+
+
+def test_an_unverified_deep_model_does_not_block_research_and_is_never_loaded(world):
+    core = _start(world)
     weights = world.tmp / "core" / "models" / "deep-1" / "w.safetensors"
     os.chmod(weights, 0o600)
     weights.write_bytes(b"x")  # the deep model's files no longer match the signed manifest
     admin = owner(world)
-    with pytest.raises(atlas_client.ClientError) as e:
-        admin.set_mode("research")
-    assert e.value.code == "conflict" and admin.mode() == "default"
+    assert admin.set_mode("research") == "research"  # Research starts on the verified primary
     _task, answer = _ask(world, core)
     assert answer["model"]["model_id"] == "primary-1" and "deep-1" not in world.runtime.loaded()  # the unverified model was never loaded
 
 
-def test_research_mode_is_refused_when_no_deep_model_is_installed(tmp_path):
+def test_research_mode_starts_on_the_primary_when_no_deep_model_is_installed(tmp_path):
     w = World(tmp_path)  # only the primary
     w.owner_key = Ed25519PrivateKey.generate()
     w.clients.register(OWNER, w.owner_key.public_key(), owner=True)
     try:
         core = w.build()
         core.start()
-        with pytest.raises(atlas_client.ClientError) as e:
-            owner(w).set_mode("research")
-        assert e.value.code == "conflict" and core.mode.get() == "default"
+        assert owner(w).set_mode("research") == "research" and core.mode.get() == "research"  # no deep model is needed (DECISIONS 8.3)
     finally:
         w.close()
 
@@ -132,7 +139,9 @@ def test_a_task_asked_in_research_mode_keeps_it_when_the_owner_switches_back_whi
     core.service._d.faults = SwitchAt("before:drafted", lambda: core.mode.set("default"))
     assert owner(world).set_mode("research") == "research"
     _task, answer = _ask(world, core)  # asked in Research mode, switched back to Default before its model call
-    assert answer["model"]["model_id"] == "deep-1"
+    assert (
+        answer["model"]["model_id"] == "primary-1" and answer["model"]["route_reason"] == "primary_model"
+    )  # Research mode uses the primary first; the mode it was asked under is kept
 
 
 def test_signed_local_mode_switch_preserves_the_actual_route_in_an_existing_answer(world):
@@ -166,7 +175,7 @@ def test_signed_local_mode_switch_preserves_the_actual_route_in_an_existing_answ
         )["task_id"]
         core.service.run(second)
         new = call("GET", f"/v1/tasks/{second}/answer")
-        assert new["model"]["route_reason"] == "deep_model"
+        assert new["model"]["route_reason"] == "primary_model"  # Research mode uses the primary first (DECISIONS 8.3)
         assert old["citations"] and new["citations"]
         assert call("GET", path)["model"] == old["model"]
     finally:
