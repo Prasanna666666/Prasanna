@@ -55,6 +55,8 @@ def load_export(folder: Path, domain: str) -> list[Record] | None:
         rows = json.loads(path.read_text(encoding="utf-8"))
         if _sealed(rows):
             rows = atlas_cache_box.load_json(path, path.name)
+        elif atlas_cache_box.locked():
+            return None  # PRD-O02: a plain copy from an earlier export is never shown in clear without the website key
         records = [Record(row["record_id"], row["domain"], row["date"], row["title"], row["fields"]) for row in rows]
     except REFUSED:
         return None

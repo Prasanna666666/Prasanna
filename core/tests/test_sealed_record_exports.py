@@ -77,3 +77,13 @@ def test_the_websites_answers_are_unchanged(tmp_path):
     site = open_exports(tmp_path)
     assert isinstance(site, ExportedRecords)
     assert site.fetch("/v1/finance/summary") is None and site.fetch("/v1/health/summary") is None  # no Core grant: still not connected
+
+
+def test_without_the_key_a_plain_earlier_export_is_not_read_and_the_page_is_not_connected(tmp_path):
+    """PRD-O02: a plain copy is shown only when the website key is active; with the key locked the Finance page is not connected."""
+    path = tmp_path / "money.json"
+    path.write_text(json.dumps([ROW]), encoding="utf-8")
+    atlas_cache_box.deactivate()
+    assert load_export(tmp_path, MONEY_DOMAIN) is None
+    assert open_exports(tmp_path).fetch("/v1/finance/summary") is None
+    assert json.loads(path.read_text(encoding="utf-8")) == [ROW]  # left as it is for the next start with the key
