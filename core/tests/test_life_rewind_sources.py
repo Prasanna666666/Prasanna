@@ -4,10 +4,11 @@ from datetime import date
 from html import unescape
 from urllib.parse import parse_qs, urlsplit
 
+from atlas_decision_evidence import MAX_PASSAGE
 from atlas_life_rewind_sources import FINANCE, FINANCE_SUMMARY, PHOTOS, TRAVEL, load, read
 from atlas_life_rewind_web import page, source_page_for_selection
 
-from atlas_core.life_rewind import Interval
+from atlas_core.life_rewind import EvidenceRef, Interval
 
 A = Interval(date(2026, 1, 1), date(2026, 1, 31))
 B = Interval(date(2026, 2, 1), date(2026, 2, 28))
@@ -281,3 +282,170 @@ def test_finance_window_reads_stop_at_the_shared_page_budget_and_say_so():
     snapshot = load(link, ("finance",), A, B)[0]
     assert snapshot.state == "partial" and sum(isinstance(call, tuple) for call in link.calls) == 12
     assert snapshot.observations == () and "Reached the 12-page budget" in snapshot.notice
+
+
+class DuplicatePhotoPage(EndlessPhotos):
+    """The second page repeats the first page's identity, so the selection is unusable."""
+
+    def fetch(self, path):
+        if path.startswith(PHOTOS):
+            self.calls.append(path)
+            row = {"id": "p" + "a" * 24, "kind": "photo", "taken_at": "2026-01-03T10:00:00+00:00", "date_source": "exif", "size": "1x1", "favourite": False}
+            cursor = "1:" + "c" * 64 if len(self.calls) == 1 else None
+            return {"state": "metadata_snapshot", "total_in_snapshot": 2, "latest": [row], "next_cursor": cursor}
+        return super().fetch(path)
+
+
+class CountChangesPhotos(Link):
+    """A second page that reports a different snapshot total is a changed selection."""
+
+    def fetch(self, path):
+        if path.startswith(PHOTOS):
+            self.calls.append(path)
+            row = {"id": "p" + "a" * 24, "kind": "photo", "taken_at": "2026-01-03T10:00:00+00:00", "date_source": "exif", "size": "1x1", "favourite": False}
+            if len(self.calls) == 1:
+                return {"state": "metadata_snapshot", "total_in_snapshot": 2, "latest": [row], "next_cursor": "1:" + "c" * 64}
+            return {"state": "metadata_snapshot", "total_in_snapshot": 3, "latest": [{**row, "id": "p" + "b" * 24}], "next_cursor": None}
+        return super().fetch(path)
+
+
+class ShortPhotoPage(Link):
+    """A page with no next cursor that holds fewer rows than the snapshot total is not complete."""
+
+    def fetch(self, path):
+        if path.startswith(PHOTOS):
+            self.calls.append(path)
+            row = {"id": "p" + "a" * 24, "kind": "photo", "taken_at": "2026-01-03T10:00:00+00:00", "date_source": "exif", "size": "1x1", "favourite": False}
+            return {"state": "metadata_snapshot", "total_in_snapshot": 2, "latest": [row], "next_cursor": None}
+        return super().fetch(path)
+
+
+def test_photo_selection_with_duplicate_or_changed_pages_is_unavailable_with_no_partial_rows():
+    for link in (DuplicatePhotoPage(), CountChangesPhotos(), ShortPhotoPage()):
+        link.photos_allowed = True
+        snapshot = load(link, ("photos",), A, B)[0]
+        assert snapshot.state == "unavailable" and snapshot.observations == ()
+        assert "no earlier versions were read" in snapshot.notice
+
+
+class MalformedTravel(Link):
+    def fetch(self, path):
+        if path == TRAVEL:
+            self.calls.append(path)
+            good = super().fetch(path)["records"][0]
+            bad = {"id": "bad1", "title": "Untyped version", "version": "1", "fields": {"starts": "2026-02-02T10:00:00+01:00"}}
+            return {"records": [good, bad], "next_cursor": None}
+        return super().fetch(path)
+
+
+class DuplicatedTravel(Link):
+    def fetch(self, path):
+        if path == TRAVEL:
+            self.calls.append(path)
+            good = super().fetch(path)["records"][0]
+            return {"records": [good, dict(good)], "next_cursor": None}
+        return super().fetch(path)
+
+
+def test_malformed_travel_row_marks_selection_partial_and_is_not_shown():
+    from atlas_core.life_rewind import compare
+
+    snapshot = load(MalformedTravel(), ("travel",), A, B)[0]
+    assert snapshot.state == "partial" and [o.event_id for o in snapshot.observations] == ["trip1"]
+    assert compare((snapshot,), A, B, domains=("travel",)).second_total == 1
+
+
+def test_duplicate_travel_record_in_one_selection_is_not_double_counted():
+    from atlas_core.life_rewind import compare
+
+    snapshot = load(DuplicatedTravel(), ("travel",), A, B)[0]
+    result = compare((snapshot,), A, B, domains=("travel",))
+    assert snapshot.state == "complete" and result.second_total == 1 and result.first_total == 0
+
+
+class LaterFinanceDenied(Link):
+    def post(self, path, body):
+        if body["month"] == "2026-02":
+            self.calls.append((path, body))
+            return {"state": "denied"}
+        return super().post(path, body)
+
+
+def test_finance_denial_in_a_later_window_withholds_the_earlier_window_reads():
+    link = LaterFinanceDenied()
+    snapshot = load(link, ("finance",), A, B)[0]
+    assert snapshot.state == "not_allowed" and snapshot.observations == ()
+    assert "earlier reads in this comparison were withheld" in snapshot.notice
+    assert [call[1]["month"] for call in link.calls if isinstance(call, tuple)] == ["2026-01", "2026-02"]
+
+
+class ChangedFinance(Link):
+    payee = "Train"
+
+    def post(self, path, body):
+        reply = super().post(path, body)
+        for row in reply["rows"]:
+            row["payee"] = self.payee
+        return reply
+
+
+def test_finance_original_rejects_a_changed_row_and_a_malformed_locator_without_reading():
+    link = ChangedFinance()
+    item = load(link, ("finance",), A, B)[0].observations[0]
+    link.payee = "Tram"
+    assert read(link, item.evidence) is None
+    calls = len(link.calls)
+    bad = EvidenceRef("finance", "expense1", item.evidence.version, "2026-01 · EURO · transaction record view", "record_view")
+    assert read(link, bad) is None and len(link.calls) == calls
+
+
+def test_travel_original_rejects_a_record_that_is_no_longer_in_the_selection():
+    from atlas_core.life_rewind import EvidenceRef as Ref
+
+    link = Link()
+    gone = Ref("travel", "trip-removed", "1", "Saved trip record", "record_view")
+    assert read(link, gone) is None
+
+
+class DocumentLinkStrict(Link):
+    def __init__(self, **changes):
+        super().__init__()
+        self.changes = changes
+
+    def citation(self, task_id, index):
+        self.calls.append((task_id, index))
+        detail = {
+            "citation_index": index,
+            "text": "Event date: 2026-01-03",
+            "evidence": {"source_type": "documents", "source_id": "doc00001", "version_sha256": "c" * 64, "span": {"start": 0, "end": 10}},
+            "version": {"version_sha256": "c" * 64},
+            "why": {"checked": True},
+            "location": {"kind": "whole_source"},
+        }
+        detail.update(self.changes)
+        return detail
+
+
+def test_selected_document_with_wrong_source_index_or_unchecked_status_is_unavailable():
+    from atlas_decision_evidence import SelectedCitation
+
+    selected = SelectedCitation("task-document-2", 0, "c" * 64)
+    cases = (
+        {"evidence": {"source_type": "email", "source_id": "m1", "version_sha256": "c" * 64, "span": {}}},
+        {"citation_index": 1},
+        {"why": {"checked": False}},
+        {"text": "x" * (MAX_PASSAGE + 1)},
+    )
+    for change in cases:
+        link = DocumentLinkStrict(**change)
+        snapshot = load(link, ("documents",), A, B, document=selected)[0]
+        assert snapshot.state == "unavailable" and snapshot.observations == (), change
+        assert read(link, EvidenceRef("documents", "doc00001", selected.version, "x", "original"), document=selected) is None
+
+
+def test_document_original_rejects_a_reference_outside_the_checked_passage():
+    from atlas_decision_evidence import SelectedCitation
+
+    selected = SelectedCitation("task-document-3", 0, "c" * 64)
+    link = DocumentLinkStrict()
+    assert read(link, EvidenceRef("documents", "doc00001", selected.version, "not in passage", "original"), document=selected) is None
