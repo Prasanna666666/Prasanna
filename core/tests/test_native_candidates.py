@@ -87,6 +87,9 @@ DECODED_MODELS = {
     ("DeviceList",): ("DeviceList", []),
     ("DeviceList", "Device"): ("DeviceList", ["devices", "[]"]),
     ("SourcePassage",): ("PassageText", []),
+    ("DeviceCacheRuling",): ("DeviceCacheDirective", []),
+    ("DeviceSyncReply",): ("SyncResult", []),
+    ("DeviceRevokeReply",): ("RevokeResult", []),
 }
 
 
@@ -238,3 +241,33 @@ def test_swift_enum_raw_values_match_api_11_schema():
 
 def test_every_swift_client_route_is_documented_in_api_11():
     assert check_swift_routes(ROOT) == []
+
+
+def test_uc_l16_native_clients_read_the_cache_ruling_and_purge_on_it():
+    """UC-L16: source text only. The Swift is not compiled here (no Xcode); the Core side is tested in test_sync.py."""
+    contracts = (ROOT / SWIFT_CLIENT / "Contracts.swift").read_text()
+    client = (ROOT / SWIFT_CLIENT / "CoreClient.swift").read_text()
+    ios = (ROOT / "native/ios/Sources/MobileState.swift").read_text()
+    tests = (ROOT / "native/macos/Tests/AtlasMacClientTests/CoreClientTests.swift").read_text()
+    # The ruling type and its single decision rule; a ruling that cannot be read as kept and unexpired purges (fail closed).
+    assert "public struct DeviceCacheRuling" in contracts
+    assert "public func outcome(now: Date = Date()) -> DeviceCacheOutcome" in contracts
+    assert 'guard let text = expiresAt, let expiry = timestamp(text) else { return .purge(reason: "unreadable") }' in contracts
+    assert "guard expiry > now else { return .purge(reason: \"expired\") }" in contracts
+    assert "if wipe { return .purge(reason: reason.isEmpty ? \"wipe\" : reason) }" in contracts
+    assert "Set(keep).intersection(DeviceCacheRuling.ownRecordDomains)" in contracts
+    # Both replies carry the ruling; a reply without one is read as no ruling.
+    assert "public struct DeviceSyncReply" in contracts and "public let cache: DeviceCacheRuling?" in contracts
+    assert "public struct DeviceRevokeReply" in contracts
+    # The routes the replies come from, by the device (sync) and by the owner (revoke).
+    assert 'post(DeviceSyncReply.self, "/v1/sync", EmptySyncQueue()).cache' in client
+    assert 'post(DeviceRevokeReply.self, "/v1/devices/revoke", DeviceRevokeRequest(deviceId: try opaque(deviceID)))' in client
+    # iOS: a refused (revoked) device purges; a reply with no ruling purges; answers are purged on every refresh.
+    assert "catch NativeCoreError.permission {\n            cacheRuling = nil" in ios
+    assert 'switch cacheRuling?.outcome() ?? .purge(reason: "no_ruling") {' in ios
+    assert "enforceCacheRuling(session)" in ios and "purgeAnswerCache()" in ios
+    assert "handoffAnswer = nil" in ios and "clearCitation()" in ios
+    # Swift unit tests exist for the rule and the client calls (not run here).
+    assert "final class DeviceCacheRulingTests" in tests
+    for name in ("testWipeExpiredAndUnreadableRulingsPurge", "testDeviceReadsItsRulingFromSyncAndIsRefusedOnceRevoked", "testOwnerRevokeReturnsTheRulingThatNowApplies"):
+        assert f"func {name}" in tests

@@ -248,3 +248,28 @@ def test_the_sync_reply_says_what_the_device_may_keep_and_the_revoke_reply_says_
         assert status == 403 and "cache" not in refused and "keep" not in refused  # a revoked device is refused and told nothing else
     finally:
         world.close()
+
+
+def test_an_authorised_sync_renews_the_cache_ttl_so_expiry_is_enforced_by_the_device_while_offline(tmp_path):
+    """UC-L16: each authorised sync reply gives a fresh seven-day expiry (the Core re-reads the device as active). A device that stays
+    offline keeps the last expires_at it was given and must enforce it on its own clock (Swift DeviceCacheRuling.outcome); the Core cannot
+    send an expiry purge for an active device that has not asked."""
+    from test_operations_api import OpsWorld
+    from test_trip_preparation import call
+
+    from atlas_core.contracts import validate
+
+    world = OpsWorld(tmp_path)
+    core = world.build()
+    try:
+        status, first = call(world, core, "POST", "/v1/sync", {"ops": []}, device=True)
+        assert status == 200 and first["cache"]["wipe"] is False
+        first_expiry = datetime.fromisoformat(first["cache"]["expires_at"])
+        world.clock.advance(6 * 24 * 3600)
+        status, renewed = call(world, core, "POST", "/v1/sync", {"ops": []}, device=True)
+        assert status == 200
+        validate("SyncResult", renewed, "1.1")
+        assert renewed["cache"]["wipe"] is False and renewed["cache"]["reason"] == ""
+        assert datetime.fromisoformat(renewed["cache"]["expires_at"]) == first_expiry + timedelta(days=6)
+    finally:
+        world.close()

@@ -199,6 +199,43 @@ public struct DeviceList: Decodable, Sendable {
     public let devices: [Device]
 }
 
+/// UC-L16: the Core's ruling on a paired device's local cache (contract DeviceCacheDirective), carried by the sync and revoke replies.
+/// The device keeps only the own-record domains named in `keep`, and only until `expiresAt`; `wipe` means purge now.
+public struct DeviceCacheRuling: Decodable, Equatable, Sendable {
+    public let keep: [String]
+    public let wipe: Bool
+    public let reason: String
+    public let expiresAt: String?
+
+    /// The one decision a device takes from a ruling at `now`. Fails closed: anything that is not a clearly kept, unexpired ruling purges.
+    public func outcome(now: Date = Date()) -> DeviceCacheOutcome {
+        if wipe { return .purge(reason: reason.isEmpty ? "wipe" : reason) }
+        guard let text = expiresAt, let expiry = timestamp(text) else { return .purge(reason: "unreadable") }
+        guard expiry > now else { return .purge(reason: "expired") }
+        let kept = Set(keep).intersection(DeviceCacheRuling.ownRecordDomains)
+        return kept.isEmpty ? .purge(reason: "nothing_kept") : .keep(kept)
+    }
+
+    /// The only domains a device may cache (Finance and Health are never cached on a device).
+    public static let ownRecordDomains: Set<String> = ["calendar", "contacts", "inventory", "notes", "travel"]
+}
+
+public enum DeviceCacheOutcome: Equatable, Sendable {
+    case keep(Set<String>)
+    case purge(reason: String)
+}
+
+/// Sync reply. `cache` is optional so that a reply without a ruling (an older Core) is read as no ruling, which purges.
+public struct DeviceSyncReply: Decodable, Sendable {
+    public let cache: DeviceCacheRuling?
+}
+
+/// Revoke reply: the ruling that now applies to the revoked device.
+public struct DeviceRevokeReply: Decodable, Sendable {
+    public let revoked: Bool
+    public let cache: DeviceCacheRuling?
+}
+
 /// DSK-01 / DSK-02: the owner's desktop session as the Core reports it.
 public struct DesktopWindowChoice: Codable, Hashable, Sendable { public let app: String; public let window: String }
 public struct DesktopSessionStatus: Decodable, Sendable {
