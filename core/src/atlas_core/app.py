@@ -113,6 +113,7 @@ from .storage import StorageReport, cache_bytes, pressure_of
 from .storage import report as storage_report
 from .storage import status as storage_status
 from .sync import SyncService
+from .task_plan import plan_owner_task
 from .tasks import SCHEMA_VERSION as tasks_schema
 from .tasks import TaskStore
 from .transport import PrivateSocketUnavailable, UnixServer, serve_unix
@@ -797,6 +798,7 @@ class Core:
             updates=c.updates,
             connectors=self.connectors,
             direct_mail=self.direct_mail,
+            task_plan=lambda body: plan_owner_task(self.gateway, body, self.model_choice.get()),
             picked_text_answer=lambda text, snap, question, current: answer_picked_text(
                 text, snap, question, current, self.gateway, self.clock, choice=self.model_choice.get()
             ),  # PRD-4-06: the owner's choice is named in the reply

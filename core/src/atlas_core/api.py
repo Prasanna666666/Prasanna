@@ -223,6 +223,7 @@ MEMORY_PATHS = frozenset(
     {"/v1/memory/remember", "/v1/memory/search", "/v1/memory/correct", "/v1/memory/expiry", "/v1/memory/delete", "/v1/memory/deletions"}
 )  # API 1.1 only, an enrolled OWNER client only, and only when the Core was given a memory store key
 PRACTICE = "/v1/practice"  # UC-064, local owner only; ephemeral
+TASK_PLAN = "/v1/task-plan"  # UC-061 / UC-062, local owner only; plans, never reads or acts
 GOALS, GOAL_SAVE, GOAL_CHANGE = "/v1/goals", "/v1/goals/save", "/v1/goals/change"  # UC-051: owner only, API 1.1, needs the memory store
 MEMORY_PROPOSE, MEMORY_PROPOSAL_DECIDE = "/v1/memory/propose", "/v1/memory/propose/decide"  # PRD-P05: owner only; nothing is saved until the owner accepts
 PURCHASE_PREVIEW = "/v1/shopping/purchase-preview"
@@ -363,6 +364,7 @@ class HeldRepairPort(Protocol):
 
 
 class _ApiPorts(TypedDict, total=False):
+    task_plan: Callable[[dict[str, Any]], dict[str, Any]] | None
     consent: ConsentPort | None
     memory_erase_fault: Callable[[], str | None] | None
     bootstrap: BootstrapGate | None
@@ -451,6 +453,7 @@ class CoreApi:
         self._erase_versions: dict[str, dict[str, int]] = {}  # approval_id -> the memory versions held for that approval
         self._occasions = ports.get("occasions")
         self._goals, self._fact_proposals = ports.get("goals"), ports.get("fact_proposals")
+        self._task_plan = ports.get("task_plan")
         self._briefing, self._watchers, self._diagnostics = ports.get("briefing"), ports.get("watchers"), ports.get("diagnostics")
         self._obligations = ports.get("obligations")
         self._invoice_monitor = ports.get("invoice_monitor")
@@ -555,6 +558,7 @@ class CoreApi:
         handlers["/v1/invoice-monitor"] = lambda: self._invoice_monitor_route(request, client)
         handlers["/v1/invoice-monitor/settings"] = lambda: self._invoice_monitor_route(request, client)
         handlers.update({p: lambda: self._place_route(request, path, client) for p in PLACE_PATHS})
+        handlers[TASK_PLAN] = lambda: self._task_plan_route(request, client)
         if path in SPACES:
             return self._space_items(request, path, client)
         if path in ATTACHMENT_REVIEW:
@@ -1927,6 +1931,24 @@ class CoreApi:
         result, valid = self._service.practice(client, body, current)
         reply = self._owner_reply(client, result, "PracticeState")
         reply.delivery_guard = lambda: self._check_current_read(lambda: current() and valid())
+        reply.delivery_guard()
+        return reply
+
+    def _task_plan_route(self, request: Request, client: str) -> Response:
+        """UC-061 / UC-062: the local model's checked plan for the owner's browser or desktop task."""
+
+        def current() -> bool:
+            return self._active_local_owner(client)
+
+        self._check_current_read(current)
+        if self._task_plan is None:
+            raise CoreError("not_found")
+        if request.method != "POST" or urlsplit(request.target).query:
+            raise CoreError("invalid_request")
+        body = self._json_body(request)
+        validate("OwnerTaskPlanRequest", body, "1.1")
+        reply = self._owner_reply(client, self._task_plan(body), "OwnerTaskPlan")
+        reply.delivery_guard = lambda: self._check_current_read(current)
         reply.delivery_guard()
         return reply
 

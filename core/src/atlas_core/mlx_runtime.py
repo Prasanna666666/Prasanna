@@ -109,7 +109,24 @@ AGENT_INSTRUCTIONS = (
 )
 
 
+TASK_PLAN_INSTRUCTIONS = {  # UC-061 / UC-062: the request is the owner's own words and choices; the Core checks the reply
+    "browser_task": (
+        "Plan a read-only research task for the owner. Reply with one JSON object only: "
+        '{"sources": [page addresses], "terms": [labels to look for], "constraints": [{"label": "...", "max": number}], '
+        '"form": {"url": "...", "control": "...", "fields": {"selector": "fact name"}}}. '
+        "Choose sources only from the request's pages and facts only from its fact names. Leave out form unless the request has one. "
+        "Set a limit only when the task states it."
+    ),
+    "desktop_task": (
+        "Plan the steps in the one window the owner chose. Reply with one JSON object only: "
+        '{"steps": [{"action": "type", "text": "..."}, {"action": "click", "button": "..."}]}. At most eight steps.'
+    ),
+}
+
+
 def build_prompt(context: ModelContext) -> str:
+    if (instructions := TASK_PLAN_INSTRUCTIONS.get(getattr(context, "purpose", "answer"))) is not None:
+        return f"{instructions}\n\nREQUEST: {' '.join(context.question.split())}\n\nJSON:"
     if getattr(context, "purpose", "answer") == "agent_plan":
         names = ", ".join(context.sources) or "none"
         request = " ".join(context.question.split())

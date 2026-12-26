@@ -5518,6 +5518,35 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '503':
           $ref: '#/components/responses/ErrorVersioned'
+  /v1/task-plan:
+    post:
+      operationId: planOwnerTask
+      summary: The local model plans a browser or desktop task from the owner's words and choices; the Core returns it only if it passes the checks. Nothing is read, opened or run.
+      x-atlas-status: served by the Core for the owner client only (API 1.1 additive)
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/OwnerTaskPlanRequest
+      responses:
+        '200':
+          description: The checked plan, or why there is none
+          headers: *id003
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/OwnerTaskPlan
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/goals:
     get:
       operationId: listGoals

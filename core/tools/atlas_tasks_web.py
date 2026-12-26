@@ -3,8 +3,8 @@
 Both are off until the owner starts Atlas with `ATLAS_BROWSER_TASKS=1` / `ATLAS_DESKTOP_TASKS=1`; the browser also needs the Core's
 public-research setting on. The page is behind the website's sign-in cookie (SameSite=Strict) and Host check, like every other page.
 
-The plan comes from the website's local model port (`Site.tool_model`) when it has one, and otherwise from labelled fixed rules over the
-fields the owner filled in. Either way the same checks apply. Sending a form and every desktop click or type waits for the owner's approval
+The plan comes from the installed local model through the Core (POST /v1/task-plan) and, when there is no model or its plan is not accepted,
+from labelled fixed rules over the fields the owner filled in. Either way the same checks apply. Sending a form and every desktop click or type waits for the owner's approval
 of the exact payload through this website's Action Gateway. Tasks are held in memory and are gone when Atlas stops."""
 
 from __future__ import annotations
@@ -41,17 +41,6 @@ RESEARCH_PATH, CONNECTORS_PATH = "/v1/settings/public-research", "/v1/connectors
 REFRESH_SECONDS = 2
 DNS_SECONDS = 5.0
 _BOUND = re.compile(r"\b(?:under|below|at most|less than|no more than)\s*[£$€]?\s*(\d[\d,]*(?:\.\d+)?)", re.IGNORECASE)
-
-BROWSER_INSTRUCTIONS = (
-    "Plan a read-only research task for the owner. Reply with one JSON object only: "
-    '{"sources": [page addresses], "terms": [labels to look for], "constraints": [{"label": "...", "max": number}], '
-    '"form": {"url": "...", "control": "...", "fields": {"selector": "owner fact name"}}}. '
-    "Use only the owner's pages and fact names. Leave out form unless the owner gave one. Set a limit only when the task states it."
-)
-DESKTOP_INSTRUCTIONS = (
-    "Plan the steps in the one window the owner chose. Reply with one JSON object only: "
-    '{"steps": [{"action": "type", "text": "..."}, {"action": "click", "button": "..."}]}. At most eight steps.'
-)
 
 
 def _e(value: object) -> str:
@@ -95,6 +84,16 @@ def fixed_browser_plan(task: str, pages: list[str], terms: list[str], form: dict
     return json.dumps(plan)
 
 
+def core_plan(link: Any, body: dict[str, Any]) -> tuple[dict[str, Any] | None, str]:
+    """The Core's checked plan from the installed model, or None; and the words that tell the owner where the plan came from."""
+    ask = getattr(link, "task_plan", None)
+    reply = ask(body) if ask is not None else None
+    state = reply.get("state") if isinstance(reply, dict) else None
+    if state == "planned":
+        return reply, "local model"
+    return None, "fixed rules (the model's plan was not accepted)" if state == "not_planned" else "fixed rules"
+
+
 def connector_named(link: Any, task: str) -> str | None:
     """A connected app with read access that the task names, from the Core's connector hub list. None when there is none."""
     reply = link.fetch(CONNECTORS_PATH) if link is not None else None
@@ -111,7 +110,7 @@ def connector_named(link: Any, task: str) -> str | None:
 class _Web:
     """One browser task and the thread that is working on it."""
 
-    def __init__(self, task: BrowserTask, browser: Browser, gateway: ActionGateway, planner: str) -> None:
+    def __init__(self, task: BrowserTask, browser: Browser, gateway: ActionGateway, planner: list[str]) -> None:
         self.task, self.browser, self.gateway, self.planner = task, browser, gateway, planner
         self.thread: threading.Thread | None = None
 
@@ -156,7 +155,7 @@ class Tasks:
         self._driver, self._lister = driver, lister
         self._lock = threading.Lock()
         self.web: _Web | None = None
-        self.desktop: tuple[DesktopTask, ActionGateway, str] | None = None
+        self.desktop: tuple[DesktopTask, ActionGateway, list[str]] | None = None
 
     @classmethod
     def from_environment(cls) -> Tasks:
@@ -226,12 +225,20 @@ class Tasks:
         if isinstance(pins, str):
             return pins
         hosts = frozenset(pins)
-        model = site.tool_model
-        if model is None:
-            planner = lambda prompt: fixed_browser_plan(task, pages, terms, draft)  # noqa: E731
-        else:
-            owner = json.dumps({"owner_pages": pages, "owner_terms": terms, "owner_form": draft})
-            planner = lambda prompt: model(task, f"{BROWSER_INSTRUCTIONS}\n\n{prompt}\n{owner}\n\nJSON:")  # noqa: E731
+        source = ["fixed rules"]
+        body: dict[str, Any] = {"kind": "browser", "task": task, "pages": pages, "terms": terms, "fact_names": sorted(facts)}
+        if draft:
+            body["form"] = {**draft, "fields": [{"selector": k, "fact": v} for k, v in draft["fields"].items()]}
+
+        def planner(_prompt: str) -> str:
+            reply, source[0] = core_plan(site.core_link, body)
+            if reply is None:
+                return fixed_browser_plan(task, pages, terms, draft)
+            plan = {key: reply[key] for key in ("sources", "terms", "constraints")}
+            if (chosen := reply.get("form")) is not None:
+                plan["form"] = {**chosen, "fields": {item["selector"]: item["fact"] for item in chosen["fields"]}}
+            return json.dumps(plan)
+
         try:
             browser = self._make_browser(hosts, pins)
         except Exception:  # noqa: BLE001 - no browser on this computer
@@ -257,7 +264,7 @@ class Tasks:
             return f"{error}; nothing was opened."
         if self.web is not None:
             self.web.close()
-        self.web = _Web(job, browser, gateway, "fixed rules" if model is None else "local model")
+        self.web = _Web(job, browser, gateway, source)
         self.web.work(job.run)
         return "Started."
 
@@ -295,16 +302,19 @@ class Tasks:
         task = " ".join(form.get("task", "").split())
         app, window = form.get("app", ""), form.get("window", "").strip()
         text, button = form.get("text", "").replace("\r\n", "\n"), form.get("button", "").strip()
-        model = site.tool_model
-        if model is None:
-            steps = [{"action": "type", "text": text}] if text.strip() else []
-            steps += [{"action": "click", "button": button}] if button else []
-            if not steps:
-                return "Give the text to type or the button to press; nothing was touched."
-            planner = lambda prompt: json.dumps({"steps": steps})  # noqa: E731
-        else:
-            owner = json.dumps({"owner_text": text, "owner_button": button})
-            planner = lambda prompt: model(task, f"{DESKTOP_INSTRUCTIONS}\n\n{prompt}\n{owner}\n\nJSON:")  # noqa: E731
+        steps = [{"action": "type", "text": text}] if text.strip() else []
+        steps += [{"action": "click", "button": button}] if button else []
+        if not steps and getattr(site.core_link, "task_plan", None) is None:
+            return "Give the text to type or the button to press; nothing was touched."
+        source = ["fixed rules"]
+
+        def planner(_prompt: str) -> str:
+            reply, source[0] = core_plan(site.core_link, {"kind": "desktop", "task": task, "app": app, "text": text, "button": button})
+            if reply is None:
+                return json.dumps({"steps": steps})
+            keys = {"type": "text", "click": "button"}
+            return json.dumps({"steps": [{"action": s["action"], keys[s["action"]]: s["value"]} for s in reply["steps"]]})
+
         session = DesktopSession(self._lister)
         try:
             minutes = int(form.get("minutes", "5"))
@@ -316,7 +326,7 @@ class Tasks:
             return f"{error}; nothing was touched."
         if self.desktop is not None:
             self.desktop[0].stop()
-        self.desktop = (job, gateway, "fixed rules" if model is None else "local model")
+        self.desktop = (job, gateway, source)
         job.run()
         return "Desktop session started."
 
@@ -393,7 +403,7 @@ class Tasks:
             )
         body = (
             f"<section class='card'><h3>{_e(web.task.task)}</h3><p>State: <strong>{_e(state)}</strong> {_e(out['code'])}</p>"
-            f"<p>Plan from: {_e(web.planner)}.</p><ol>{rows}</ol></section>{sources}"
+            f"<p>Plan from: {_e(web.planner[0])}.</p><ol>{rows}</ol></section>{sources}"
         )
         if state == "use_connector":
             body += f"<p><a href='/connections'>{_e(out['connector'])}</a> is connected and can do this, so the browser was not used.</p>"
@@ -436,14 +446,14 @@ class Tasks:
             "<p><button class='btn' type='submit'>Start session</button></p></form>"
         )
 
-    def _desktop_status(self, job: DesktopTask, planner: str) -> str:
+    def _desktop_status(self, job: DesktopTask, planner: list[str]) -> str:
         out = job.status()
         state = out["state"]
         done = "".join(f"<li>{_e(p['action'])} {_e(p['payload'].get('text', p['payload'].get('button')))}: {_e(p['outcome'])}</li>" for p in out["progress"])
         log = "".join(f"<li>{_e(s['action'])}: {_e(s['outcome'])}</li>" for s in out["session"]["steps"])
         body = (
             f"<section class='card'><h3>{_e(job.task)}</h3><p>{_e(out['app'])}, window {_e(out['window'])}. State: <strong>{_e(state)}</strong> "
-            f"{_e(out['code'])}. Session: {_e(out['session']['state'])}. Plan from: {_e(planner)}.</p>"
+            f"{_e(out['code'])}. Session: {_e(out['session']['state'])}. Plan from: {_e(planner[0])}.</p>"
             f"<p>Steps done: {len(out['progress'])} of {out['steps_total']}</p><ol>{done}</ol><p>Session log:</p><ul>{log}</ul></section>"
         )
         if out["pending"]:

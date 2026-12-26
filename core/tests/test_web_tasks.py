@@ -4,7 +4,6 @@ driver and model; the connector list comes from a real ConnectorHub. One test dr
 from __future__ import annotations
 
 import contextlib
-import json
 import re
 import sys
 import threading
@@ -169,20 +168,17 @@ def test_the_owner_starts_a_comparison_and_sees_progress_sources_and_cited_resul
     assert f"<li>{OTHER}/kettle: read</li>" in page and browser.sent == []
 
 
-def test_the_websites_local_model_port_plans_the_task_when_present(home):
+@pytest.mark.parametrize(("state", "label"), [("not_planned", "fixed rules (the model&#x27;s plan was not accepted)"), ("model_unavailable", "fixed rules")])
+def test_without_an_accepted_model_plan_the_fixed_rules_run_and_the_page_says_so(home, state, label):
+    class NoPlan(Link):
+        def task_plan(self, body):
+            return {"state": state, "sources": [], "terms": [], "constraints": [], "form": None, "steps": []}
+
     tasks, _ = fake_tasks()
-    web = home(tasks)
-    seen = []
-
-    def model(question, prompt):
-        seen.append(prompt)
-        return json.dumps({"sources": [f"{SHOP}/kettle"], "terms": ["Warranty"]})
-
-    web.site.tool_model = model
+    web = home(tasks, NoPlan())
     web.call("/do/browser/start", COMPARE)
     page = web.settled()
-    assert "Plan from: local model." in page and "<q>Warranty: 2 years</q>" in page
-    assert COMPARE["task"] in seen[0] and tasks_web.BROWSER_INSTRUCTIONS in seen[0]
+    assert f"Plan from: {label}." in page and "State: <strong>complete</strong>" in page
 
 
 def test_a_connected_app_from_the_connector_hub_is_preferred_unless_the_owner_overrides(home):
