@@ -155,3 +155,14 @@ def test_the_watched_sources_page_says_a_read_was_a_catch_up():
     assert "catch-up" not in _watcher_card(row)
     assert "The last read was a catch-up" in _watcher_card(row | {"last_poll_catch_up": True})
     assert "A read is overdue" in _watcher_card(row | {"catch_up_due": True})
+
+
+def test_the_watched_sources_page_makes_no_24_7_claim_for_an_active_paused_or_budget_held_watch():
+    from atlas_briefing_web import _watcher_card
+
+    line = "Atlas reads this source only while this Core is running. While it is off, nothing is read and nothing is claimed for that time."
+    row = {"watcher_id": "documents", "state": "active", "cadence_minutes": 5, "daily_budget": 9, "polls_today": 1}
+    for state in ("active", "paused", "budget_reached"):
+        assert line in _watcher_card(row | {"state": state}), state
+    assert line not in _watcher_card(row | {"state": "stopped", "stop_reason": "schedule_finished"})
+    assert "24/7" not in _watcher_card(row) and "always" not in _watcher_card(row).lower()
