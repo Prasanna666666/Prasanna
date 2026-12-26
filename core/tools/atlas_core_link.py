@@ -34,6 +34,8 @@ RECORD_PAGE = re.compile(
 )
 FETCH_PATHS = frozenset(
     {
+        "/v1/desktop/session",  # DSK-02: the visible session state and steps
+        "/v1/desktop/windows",  # DSK-01: open window titles, on request
         "/v1/interests/news",  # UC-053: local catalogue; no feed fetched
         "/v1/model-choice",  # PRD-4-06: the owner's model choice and the eligible local models
         "/v1/health/summary",
@@ -91,6 +93,7 @@ ENABLEABLE = frozenset({"documents", "finance", "health", "photos"})
 NONCE = re.compile(r"[A-Za-z0-9_-]{8,64}")
 POST_PATHS = frozenset(
     {
+        "/v1/desktop/session",  # DSK-01: turn the desktop session on, pause, resume or stop it
         "/v1/backup/verify",  # UC-040: explicitly requested read-only integrity verification
         "/v1/interests/news-brief",  # UC-053: selected feed evidence, local quote selection
         "/v1/interests/news-file",  # UC-053: explicitly selected local feed preview
@@ -242,6 +245,7 @@ def load_owner_key(path: Path) -> Ed25519PrivateKey:
 
 
 MAX_CITATION = 9999
+RECONNECT_TRIES = 5  # UC-033: failed reads shown as reconnecting before the link is called disconnected
 
 
 class CoreLink:
@@ -249,6 +253,14 @@ class CoreLink:
 
     def __init__(self, client: AtlasClient) -> None:
         self._client = client
+        self._verified, self._lost = False, 0
+
+    @property
+    def connection(self) -> str:
+        """UC-033: connected, reconnecting (a verified link was lost and reads are being tried again) or disconnected. It follows task reads."""
+        if not self._verified or self._lost > RECONNECT_TRIES:
+            return "disconnected"
+        return "reconnecting" if self._lost else "connected"
 
     def task(self, task_id: str, part: str) -> dict[str, Any] | None:
         """The owner's own task: its record ("" part), its answer ("answer"), what was found without a model ("found") or an agent run's steps
@@ -257,9 +269,22 @@ class CoreLink:
             return None
         try:
             value = self._client.get(f"/v1/tasks/{task_id}" + (f"/{part}" if part else ""))
-        except ClientError:
+        except ClientError as error:
+            if error.code == "connection":
+                self._lost += 1
             return None
+        self._verified, self._lost = True, 0
         return value if isinstance(value, dict) else None
+
+    def agent_pause(self, task_id: str, action: str) -> bool:
+        """UC-004: pause or resume the owner's own agent run at its next step boundary. The route takes no body."""
+        if action not in ("pause", "resume") or not TASK_ID.fullmatch(task_id):
+            return False
+        try:
+            self._client.post_json(f"/v1/agent-runs/{task_id}/{action}", None)
+        except ClientError:
+            return False
+        return True
 
     def citation(self, task_id: str, index: int) -> dict[str, Any] | None:
         """UC-007: one cited passage of the owner's own finished answer. Signed GET only."""

@@ -175,7 +175,7 @@ class AtlasClient:
         patient._timeout = seconds
         return patient
 
-    def post_json(self, target: str, body: dict[str, Any]) -> Any:
+    def post_json(self, target: str, body: dict[str, Any] | None) -> Any:
         """A signed POST of one API 1.1 path with a JSON body. Same rule as `get`."""
         return self._json("POST", target, body)
 

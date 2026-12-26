@@ -105,6 +105,8 @@ AGENT_INSTRUCTIONS = (
     '{"tool": "notes.create", "payload": {"title": "...", "fields": {"text": "..."}}}]}. '
     'The other tools are "calendar.create" (payload title, date, fields starts, ends, starts_zone, ends_zone) and '
     '"calendar.send_invitation" (payload to, event; event is "step:N" for the event made by step N). At most six steps. '
+    'Only when a desktop window is listed below: "desktop.click" (payload app, window, button) and "desktop.type" (payload app, window, text), '
+    "using exactly a listed app and window. "
     "Use only the source names the owner allows. Add an action only when the request asks for it. Do not answer the request."
 )
 
@@ -113,7 +115,9 @@ def build_prompt(context: ModelContext) -> str:
     if getattr(context, "purpose", "answer") == "agent_plan":
         names = ", ".join(context.sources) or "none"
         request = " ".join(context.question.split())
-        return f"{AGENT_INSTRUCTIONS}\n\nToday: {context.today}\nSources the owner allows: {names}\n\nREQUEST: {request}\n\nJSON:"
+        chosen = getattr(context, "windows", ())  # DSK-02: titles are data; JSON keeps each on one quoted line
+        desktop = f"\nDesktop windows the owner allows: {json.dumps([{'app': a, 'window': w} for a, w in chosen])}" if chosen else ""
+        return f"{AGENT_INSTRUCTIONS}\n\nToday: {context.today}\nSources the owner allows: {names}{desktop}\n\nREQUEST: {request}\n\nJSON:"
     if getattr(context, "purpose", "answer") == "plan":
         names = ", ".join(getattr(context, "sources", ())) or "none"  # the planner can only name sources the owner allows
         return f"{PLAN_INSTRUCTIONS}\n\nSources the owner allows: {names}\n\nQUESTION: {' '.join(context.question.split())}\n\nJSON:"

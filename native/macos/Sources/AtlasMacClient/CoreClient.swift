@@ -116,6 +116,17 @@ public struct NativeCoreClient: Sendable {
         guard result.taskId == requested else { throw NativeCoreError.invalidResponse }
         return result
     }
+    /// UC-004: pause or resume the owner's own agent run at its next step. The route takes no body.
+    public func setAgentPaused(_ id: String, paused: Bool) async throws -> AgentRunState {
+        try ownerOnly()
+        let requested = try opaque(id)
+        let reply: Data
+        if paused { reply = try await wire("POST", "/v1/agent-runs/\(requested)/pause") }
+        else { reply = try await wire("POST", "/v1/agent-runs/\(requested)/resume") }
+        let result = try decode(AgentRunState.self, reply)
+        guard result.taskId == requested else { throw NativeCoreError.invalidResponse }
+        return result
+    }
     public func answer(_ id: String) async throws -> AnswerEnvelope {
         let requested = try opaque(id)
         let answer = try await get(AnswerEnvelope.self, "/v1/tasks/\(requested)/answer")
@@ -163,6 +174,25 @@ public struct NativeCoreClient: Sendable {
                               Request(approvalId: previous.approvalId, decision: decision == .decline ? "decline" : nil))
     }
 
+    public func desktopSession() async throws -> DesktopSessionStatus {
+        try ownerOnly(); return try await get(DesktopSessionStatus.self, "/v1/desktop/session")
+    }
+    public func desktopWindows() async throws -> DesktopWindowList {
+        try ownerOnly(); return try await get(DesktopWindowList.self, "/v1/desktop/windows")
+    }
+    public func enableDesktop(_ windows: [DesktopWindowChoice], seconds: Int) async throws -> DesktopSessionStatus {
+        try ownerOnly()
+        guard (1...10).contains(windows.count), (1...3600).contains(seconds) else { throw NativeCoreError.invalidInput }
+        struct Request: Encodable { let action: String; let windows: [DesktopWindowChoice]; let ttlSeconds: Int }
+        return try await post(DesktopSessionStatus.self, "/v1/desktop/session", Request(action: "enable", windows: windows, ttlSeconds: seconds))
+    }
+    /// `action` is pause, resume or stop.
+    public func changeDesktop(_ action: String) async throws -> DesktopSessionStatus {
+        try ownerOnly()
+        guard ["pause", "resume", "stop"].contains(action) else { throw NativeCoreError.invalidInput }
+        return try await post(DesktopSessionStatus.self, "/v1/desktop/session", ["action": action])
+    }
+
     public func handoffs() async throws -> HandoffList {
         try pairedOnly(); return try await get(HandoffList.self, "/v1/handoffs")
     }
@@ -189,18 +219,31 @@ public struct NativeCoreClient: Sendable {
         try ownerOnly()
         return try await post(UpdateResult.self, "/v1/app/updates/rollback", [String: String]())
     }
+    /// UC-033: one operation on a task the owner shared with control. `digest` names exactly the reviewed payload.
+    public func controlShared(_ taskID: String, _ operation: String, approvalID: String? = nil, digest: String? = nil) async throws -> HandoffControlResult {
+        try pairedOnly()
+        let id = try opaque(taskID)
+        guard ["status", "stop", "pause", "resume", "review", "approve", "decline"].contains(operation) else { throw NativeCoreError.invalidInput }
+        struct Request: Encodable { let taskId: String; let operation: String; let approvalId: String?; let digest: String? }
+        let raw = try await wire("POST", "/v1/handoffs/control", body: encode(Request(taskId: id, operation: operation, approvalId: approvalID, digest: digest)))
+        var result = try decode(HandoffControlResult.self, raw)
+        guard result.taskId == id else { throw NativeCoreError.invalidResponse }
+        if operation == "review" { result.reviewText = String(data: raw, encoding: .utf8) }
+        return result
+    }
     public func devices() async throws -> DeviceList {
         try ownerOnly(); return try await get(DeviceList.self, "/v1/devices")
     }
     /// Owner selects the specific enrolled paired device. Existing Core
     /// decides whether the task can be shared and for how long.
-    public func shareHandoff(taskID: String, deviceID: String) async throws -> HandoffShared {
+    public func shareHandoff(taskID: String, deviceID: String, control: Bool = false) async throws -> HandoffShared {
         try ownerOnly()
         let id = try opaque(taskID)
         guard deviceID.range(of: "^[A-Za-z0-9._-]{8,120}$", options: .regularExpression) != nil else {
             throw NativeCoreError.invalidInput
         }
-        let result = try await post(HandoffShared.self, "/v1/handoffs/share", ["task_id": id, "device_id": deviceID])
+        struct Share: Encodable { let taskId: String; let deviceId: String; let control: Bool }
+        let result = try await post(HandoffShared.self, "/v1/handoffs/share", Share(taskId: id, deviceId: deviceID, control: control))
         guard result.taskId == id, timestamp(result.expiresAt) != nil else { throw NativeCoreError.invalidResponse }
         return result
     }

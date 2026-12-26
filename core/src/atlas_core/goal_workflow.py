@@ -385,7 +385,9 @@ AGENT_PREFIX = "agent-"  # the idempotency key namespace of an agent run (an exi
 MAX_AGENT_STEPS = 6
 MAX_AGENT_QUERY = 300
 # the only actions a model-proposed plan may name; the gateway decides which need the owner's approval (PRD 4.4)
-AGENT_ACTIONS = ("calendar.create", "notes.create", "calendar.send_invitation")
+AGENT_ACTIONS = ("calendar.create", "notes.create", "calendar.send_invitation", "desktop.click", "desktop.type")
+# DSK-02: the exact payload keys of a desktop step and the longest value of each
+_DESKTOP_KEYS = {"desktop.click": {"app": 200, "window": 200, "button": 200}, "desktop.type": {"app": 200, "window": 200, "text": 500}}
 _STEP_REF = re.compile(r"step:([1-9])")
 _CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 _AGENT_KEPT = ("tool", "source", "state", "approval_id", "action_id")
@@ -402,6 +404,8 @@ def _action_payload(  # noqa: PLR0911 - one return per refusal
     payload = item.get("payload")
     if set(item) != {"tool", "payload"} or not isinstance(payload, dict):
         return None
+    if bounds := _DESKTOP_KEYS.get(item["tool"]):
+        return dict(payload) if set(payload) == set(bounds) and all(_plan_text(payload[key], bound) for key, bound in bounds.items()) else None
     if item["tool"] == "calendar.send_invitation":
         if set(payload) != {"to", "event"} or not _plan_text(payload["to"], 200) or not _plan_text(payload["event"], 120):
             return None

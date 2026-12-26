@@ -7,6 +7,7 @@ UserSafeError from the fixed taxonomy; the text of an exception, a question or a
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import re
 import secrets
@@ -243,6 +244,7 @@ HANDOFF_SHARE = "/v1/handoffs/share"
 HANDOFF_REVOKE = "/v1/handoffs/revoke"
 HANDOFF_LIST = "/v1/handoffs"
 HANDOFF_READ = "/v1/handoffs/read"
+HANDOFF_CONTROL = "/v1/handoffs/control"  # UC-033: the chosen paired device, only for a task the owner shared with control
 DEVICE_PAIR = "/v1/devices/pair"  # API 1.1 only, unsigned (the device is not enrolled yet), guarded by the single-use code
 DEVICE_PATHS = frozenset({"/v1/devices", "/v1/devices/offer", "/v1/devices/revoke"})  # API 1.1 only, an enrolled OWNER client only
 NOTIFICATION_PATHS = frozenset(
@@ -550,7 +552,9 @@ class CoreApi:
         handlers.update({p: lambda: self._notification_route(request, path, client) for p in NOTIFICATION_PATHS})
         handlers.update({p: lambda: self._ops_route(request, path, client) for p in OPS_PATHS})
         handlers.update({p: lambda: self._device_route(request, path, client) for p in DEVICE_PATHS})
-        handlers.update({p: lambda: self._handoff_route(request, path, client) for p in (HANDOFF_SHARE, HANDOFF_REVOKE, HANDOFF_LIST, HANDOFF_READ)})
+        handlers.update(
+            {p: lambda: self._handoff_route(request, path, client) for p in (HANDOFF_SHARE, HANDOFF_REVOKE, HANDOFF_LIST, HANDOFF_READ, HANDOFF_CONTROL)}
+        )
         handlers.update({p: lambda: self._update_route(request, path, client) for p in UPDATE_PATHS})
         handlers.update({p: lambda: self._backup_route(request, path, client) for p in BACKUP_PATHS})
         handlers.update({p: lambda: self._briefing_route(request, path, client) for p in BRIEFING_PATHS})
@@ -2530,8 +2534,10 @@ class CoreApi:
         value = self._json_body(request)
         validate("DesktopSessionRequest", value, "1.1")
         try:
-            if value["action"] == "stop":
-                state = self._desktop.stop()
+            if value["action"] in ("stop", "pause", "resume"):
+                if set(value) != {"action"}:
+                    raise CoreError("invalid_request")
+                state = getattr(self._desktop, value["action"])()
             else:
                 if "windows" not in value or "ttl_seconds" not in value:
                     raise CoreError("invalid_request")
@@ -2614,17 +2620,19 @@ class CoreApi:
         if request.method != "POST":
             raise CoreError("invalid_request")
         body = self._json_body(request)
-        validate("HandoffShare" if path == HANDOFF_SHARE else "HandoffTask", body, "1.1")
+        validate({HANDOFF_SHARE: "HandoffShare", HANDOFF_CONTROL: "HandoffControl"}.get(path, "HandoffTask"), body, "1.1")
         task_id = body["task_id"]
+        if path == HANDOFF_CONTROL:
+            return self._handoff_control(client, body)
         if path == HANDOFF_SHARE:
-            return self._share_handoff(client, task_id, body["device_id"])
+            return self._share_handoff(client, task_id, body["device_id"], control=body.get("control", False))
         if path == HANDOFF_REVOKE:
             result = self._service.revoke_handoff(task_id, owner_active=lambda: self._active_local_owner(client))
             return self._owner_reply(client, result, "HandoffRevoked")
         report, current = self._service.handoff_read(task_id, client)
         return self._handoff_device_reply(client, report, "HandoffRead", current)
 
-    def _share_handoff(self, client: str, task_id: str, device: str) -> Response:
+    def _share_handoff(self, client: str, task_id: str, device: str, *, control: bool = False) -> Response:
         def authorized() -> bool:
             return self._active_local_owner(client) and self._registry.is_active(device) and not self._registry.is_owner(device)
 
@@ -2633,8 +2641,53 @@ class CoreApi:
         creator = self._service.creator(task_id)
         if creator is not None and creator != client:
             raise CoreError("not_found")
-        result = self._service.create_handoff(task_id, device, authorized=authorized)
+        result = self._service.create_handoff(task_id, device, authorized=authorized, control=control)
         return self._owner_reply(client, result, "HandoffShared")
+
+    def _handoff_control(self, client: str, body: dict[str, Any]) -> Response:
+        """UC-033: stop, pause, resume and the exact approval workflow for the one task the owner shared with control. Every operation is
+        checked against the live share (expiry, revocation, source grants, the owner and the device) before and at the effect. An approval is
+        bound to the payload shown, granted once, and the step runs under the key it was planned with, so two clients can never run it twice."""
+        task_id, operation = body["task_id"], body["operation"]
+        owner, shared = self._service.handoff_controlled(task_id, client)
+
+        def current() -> bool:
+            return shared() and self._registry.is_active(client) and self._active_local_owner(owner)
+
+        if not current():
+            raise CoreError("not_found")
+        extra: dict[str, Any] = {}
+        if operation == "stop":
+            if self._service.get(task_id)["state"] not in TERMINAL:
+                self._service.cancel(task_id)
+        elif operation in ("pause", "resume"):
+            self._service.set_agent_paused(task_id, owner, paused=operation == "pause")
+        elif operation != "status":
+            extra = self._handoff_decision(task_id, operation, body, current)
+        record, paused, steps = self._service.shared_progress(task_id)
+        report = {"task_id": task_id, "state": record["state"], "paused": paused, "steps": steps, **extra}
+        return self._handoff_device_reply(client, report, "HandoffControlResult", current)
+
+    def _handoff_decision(self, task_id: str, operation: str, body: dict[str, Any], current: Callable[[], bool]) -> dict[str, Any]:
+        _, _, steps = self._service.shared_progress(task_id)
+        approval = body.get("approval_id")
+        index = next((i for i, step in enumerate(steps) if step["state"] == "held" and step.get("approval_id") == approval), None)
+        if self._ops is None or approval is None or index is None:
+            raise CoreError("not_found")  # only a step of this task that is still waiting can be reviewed or decided
+        review = self._ops.review_approval(approval)
+        shown = [review["action"], review["outcome"].get("exact_payload")]
+        digest = hashlib.sha256(json.dumps(shown, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        if operation == "review":
+            return {"review": review, "digest": digest}
+        if body.get("digest") != digest:
+            raise CoreError("conflict")  # decided on what was shown, or not at all
+        if operation == "decline":
+            return {"declined": bool(self._ops.decline(approval)["declined"])}
+        if not self._ops.approve(approval, owner_active=current)["granted"]:
+            return {"granted": False}
+        key = f"{AGENT_PREFIX}{task_id}-{index}"
+        outcome = self._ops.act(review["action"], review["outcome"]["exact_payload"], key, approval, owner_active=current)
+        return {"granted": True, "outcome": outcome}
 
     def _pair(self, request: Request) -> Response:
         if self._devices is None:

@@ -301,6 +301,7 @@ STEP_NAMES = {
     "notes.create": "Save a note",
     "calendar.send_invitation": "Send a calendar invitation",
 }
+STEP_NAMES.update({"desktop.click": "Click in an app", "desktop.type": "Type in an app"})  # DSK-02
 STEP_STATES = {
     "planned": "waiting",
     "running": "in progress",
@@ -319,6 +320,12 @@ def steps_block(link: Any, task_id: str, record: dict[str, Any]) -> str:
         return ""
     report = link.task(task_id, "specialists")
     steps = (report or {}).get("steps")
+    if not steps and ((report or {}).get("recommendation") or {}).get("next") == "refine_goal":
+        return (
+            "<form method='post' action='/chat'><p role='status'><strong>One question first: what result do you want?</strong> Nothing was read or changed.</p>"
+            f"<input type='hidden' name='follow' value='{_e(task_id)}'><input type='hidden' name='agent' value='1'>"
+            "<p><label>The result you want<br><input name='q' size='60' maxlength='400' required></label></p><p><button type='submit'>Work through it</button></p></form>"
+        )
     if not steps:
         return "<p><small>Steps: not planned yet or not available.</small></p>"
     rows = []
@@ -328,15 +335,31 @@ def steps_block(link: Any, task_id: str, record: dict[str, Any]) -> str:
         state = STEP_STATES.get(step.get("state"), str(step.get("state")))
         review = " · <a href='/actions'>Review and approve</a>" if step.get("state") == "held" else ""
         undo = " · <a href='/actions'>Receipt and undo</a>" if step.get("action_id") else ""
-        rows.append(f"<li>{_e(name + source)}: {_e(state)}{review}{undo}</li>")
-    return f"<h2>Steps</h2><ol class='steps'>{''.join(rows)}</ol>"
+        session = " · <a href='/desktop'>Session and results</a>" if str(step.get("tool")).startswith("desktop.") else ""
+        rows.append(f"<li>{_e(name + source)}: {_e(state)}{review}{undo}{session}</li>")
+    held = ""
+    if record.get("state") not in TERMINAL:  # UC-004: the owner pauses or resumes the run at its next step
+        action, label = ("resume", "Resume") if (report or {}).get("paused") else ("pause", "Pause after the current step")
+        said = "<p role='status'>Paused. Nothing new starts until you resume.</p>" if action == "resume" else ""
+        held = (
+            f"{said}<form method='post' action='/chat/{action}'><input type='hidden' name='task' value='{_e(task_id)}'>"
+            f"<button type='submit'>{label}</button></form>"
+        )
+    return f"<h2>Steps</h2><ol class='steps'>{''.join(rows)}</ol>{held}"
 
 
 def block(link: Any, task_id: str, *, page: str, playback: Any = None) -> str:
     """The chat block for one task: a refresh and a stop control while it runs, then the answer, the found passages, or the reason it ended."""
     record = link.task(task_id, "") if link is not None else None
     if record is None:
-        return "<p role='alert'>The Core did not answer.</p>"
+        state = getattr(link, "connection", None)
+        if state == "reconnecting":
+            return (
+                f"<meta http-equiv='refresh' content='{REFRESH_SECONDS};url={quote(page, safe='/?=&')}'>"
+                "<p role='status'>Reconnecting to the Core. Nothing is sent again; this page checks the same task.</p>"
+            )
+        said = "Disconnected from the Core. " if state == "disconnected" else ""
+        return f"<p role='alert'>{said}The Core did not answer.</p>"
     asked, earlier = _asked(task_id, record), _earlier(link, task_id, playback)
     if record.get("state") not in TERMINAL:
         return (

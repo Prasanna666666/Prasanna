@@ -1672,3 +1672,34 @@ Tests: `core/tests/test_follow_up_monitor.py` (8), with `test_material_monitor.p
 ## 26 Dec 2026 - UC-058: a recorded payment settles a due invoice
 
 Recommended option taken (`ACCEPTANCE_TEST_MATRIX.md`, automatic proactive work: "matches paid record"). The follow-up review gains `payments`: with it, and only while Finance is allowed, a due invoice settled by a recorded payment of the same payee, amount and currency is closed (the UC-038 rule). Without the grant or the choice nothing is read and no payment status is claimed. Mail and calendar are not sources of this plan: the row asks for explicitly granted sources within the agreed scope and names neither. Tests: `core/tests/test_follow_up_monitor.py` (9).
+
+## 26 Dec 2026 - DSK-02: the desktop click and type actions are live, asked for in the owner's words, inside the owner's session
+
+Recommended option taken (owner rule). This closes the "needs its own approval design" note in the DSK-01 entry: no new approval design is needed, because PRD 4.4 category 3 already covers an irreversible local step. `desktop.click` and `desktop.type` are registered in the live gateway, each needs the owner's approval for its exact payload, once, and runs only while the session is on for that window.
+
+- The agent planner may name the two actions. It is given only the app and window names the owner chose, and only while the session is on, as one JSON line in the prompt. Window titles are data; a title can influence only a plan the owner then reviews step by step.
+- A step for a window outside the session is not drafted for approval: it is shown as failed and the session step log says why.
+- An approved step that then did not run (paused, stopped, window closed, permission missing) is shown as failed, never as done.
+- The owner can pause and resume over the existing `/v1/desktop/session` POST (`action` `pause` or `resume`, added through the 1.1 delta).
+- Surfaces: the website page `/desktop` (choose windows, state, steps and results, pause, resume, stop) and a panel on the Mac client's Activity screen.
+
+Outside this repository: a real Mac with the Accessibility and Automation permissions and a real app, and the installed local model that turns the owner's words into a plan. Tests: `core/tests/test_desktop_workflow.py`.
+
+## 26 Dec 2026 - UC-004: owner surfaces for a planned goal
+
+Recommended options taken (owner rule).
+- A natural-language agent run whose goal has fewer than two words that name something, and that does not continue a conversation, plans and reads nothing and asks one question ("what result do you want?"). The answer continues the same conversation. This applies the goal preview's existing rule to agent runs.
+- Pause and resume use the existing `/v1/agent-runs/{task_id}/pause|resume` routes from the website chat block and the Mac client. The Mac client also starts an agent run ("Work through it").
+- The goal page offers "Work through it", which hands the same words to the local planner; the fixed checklist stays only as the read-only preview.
+
+Outside this repository: the installed local model, which must turn varied real goals into plans. Tests: `core/tests/test_goal_owner_controls.py`.
+
+## 26 Dec 2026 - UC-033: control of one shared task from a paired device, and what "reconnecting" means
+
+Recommended option taken (owner rule): the safest one that meets the requirement and keeps every gate.
+- A paired device gets no approval, stop or follow-up right by being paired. The owner may share one task to one device **with control** (`HandoffShare.control`, off when absent). It lasts as long as the share (15 minutes), and ends on revocation of the share or the device or a change of the source grants.
+- With control the device may, on that task only, use `POST /v1/handoffs/control`: read state and steps, stop, pause, resume, and review, approve or decline a step still held. Approval is bound to the digest of the exact payload shown, is single-use, and the step runs under the key it was planned with, so a repeat or a second client runs nothing again. The owner-only `/v1/actions/*` routes stay owner-only.
+- With control the device may continue that task's conversation with an ordinary question over its own permitted sources. It is given only the shared turn, nothing older. The owner may continue from the device's question.
+- **Reconnecting** is a client state: a verified link was lost and reads are being retried (five tries), after which it is **disconnected**. Only reads are retried; nothing is re-sent. The website, the Mac client and the iOS client show it. This settles the open meaning recorded in the device-state entry above.
+
+Outside this repository: the Mac client and the iPhone/iPad client must be built, signed and run on real devices with Xcode. Tests: `core/tests/test_cross_client_control.py`.

@@ -708,6 +708,7 @@ class Deps:
     agent_actions: Callable[[], Mapping[str, Any]] | None = None
     agent_act: Callable[[str, dict[str, Any], str, Callable[[], bool]], Mapping[str, Any]] | None = None
     agent_approval: Callable[[str], str | None] | None = None
+    agent_windows: Callable[[], list[tuple[str, str]]] | None = None  # DSK-02: the desktop session's windows, empty while it is off
 
 
 def _latest_finance_spending(primary: list[Any], spending: Mapping[str, Any], month: str) -> dict[str, Any]:
@@ -734,6 +735,7 @@ def _other_finance_currencies(txs: list[Any], others: list[str]) -> list[dict[st
     return totals
 
 
+_SHARE_CONTROL = "*control"  # UC-033: a key in a share's grants that no source type can be named
 MAX_TURNS, MAX_TURN_QUESTION, MAX_TURN_ANSWER, MAX_FACT_CHARS = 4, 500, 800, 500  # PRD-P04: bounded evidence, never the whole history
 
 
@@ -827,12 +829,17 @@ class TaskService:
         previous, temporary = request.get("follow_up_of"), bool(request.get("temporary"))
         if previous is None:
             return {"temporary": True} if temporary else None
-        if self._d.store.creator(previous) != client:
-            raise CoreError("not_found")
         earlier = self._conversation_of(previous)
+        shared: str | None = None
+        if self._d.store.creator(previous) != client:
+            if client is not None and self._controlled_row(previous, client) is not None:
+                shared = previous  # UC-033: the device continues the conversation of the one task shared with it
+            elif not (earlier.get("shared") and self._d.store.creator(earlier["shared"]) == client):
+                raise CoreError("not_found")  # the owner may continue what their own device added to a shared conversation
         if bool(earlier.get("temporary")) != temporary:
             raise CoreError("invalid_request")
-        return {"id": earlier.get("id", previous), "previous": previous, "temporary": temporary}
+        marks = {"id": earlier.get("id", previous), "previous": previous, "temporary": temporary}
+        return marks | ({"shared": shared} if shared else {})
 
     def _conversation_of(self, task_id: str) -> dict[str, Any]:
         return dict(self._d.store.checkpoint(task_id)[1].get("conversation") or {})
@@ -880,7 +887,8 @@ class TaskService:
 
     def _earlier_turns(self, task_id: str, token: PermitToken) -> list[tuple[str, str, str]]:
         """The bounded preceding turns, oldest first, as (task_id, question, answer). The answer is empty when it may not be reused."""
-        return self._turns_before(self._conversation_of(task_id).get("previous"), self._d.store.creator(task_id), token)
+        marks = self._conversation_of(task_id)
+        return self._turns_before(marks.get("previous"), self._d.store.creator(task_id), token, shared=marks.get("shared"))
 
     def conversation_turns(self, previous: str, client: str) -> tuple[tuple[str, str], ...]:
         """PRD-4-06 / UC-L09: the earlier turns a question about an attached file continues, under the same rules as an ordinary follow-up: the caller's
@@ -893,7 +901,7 @@ class TaskService:
             return ()
         return tuple((question, answer) for _, question, answer in self._turns_before(previous, client, token))
 
-    def _turns_before(self, previous: str | None, creator: str | None, token: PermitToken) -> list[tuple[str, str, str]]:
+    def _turns_before(self, previous: str | None, creator: str | None, token: PermitToken, *, shared: str | None = None) -> list[tuple[str, str, str]]:
         d = self._d
         out: list[tuple[str, str, str]] = []
         while previous is not None and len(out) < MAX_TURNS:
@@ -901,11 +909,15 @@ class TaskService:
                 question = d.store.objective(previous)
             except CoreError:
                 break  # the owner deleted it: nothing older is carried forward either
-            if d.store.creator(previous) != creator:
+            marks = self._conversation_of(previous)
+            foreign = d.store.creator(previous) != creator
+            handed = foreign and previous == shared and creator is not None and self._controlled_row(previous, creator) is not None
+            added = foreign and marks.get("shared") is not None and d.store.creator(marks["shared"]) == creator
+            if foreign and not (handed or added):
                 break
             answer = self._turn_answer(previous, token) or ""
             out.append((previous, question[:MAX_TURN_QUESTION], answer[:MAX_TURN_ANSWER]))
-            previous = self._conversation_of(previous).get("previous")
+            previous = None if handed else marks.get("previous")  # a device is given the one shared turn, nothing older
         return out[::-1]
 
     def _chat_context(self, task_id: str, token: PermitToken, question: str) -> tuple[tuple[str, ...], tuple[tuple[str, str], ...], dict[str, Any]]:
@@ -1377,12 +1389,13 @@ class TaskService:
             question = f"{d.store.objective(previous)}: {question}"  # the reply completes the request the run asked about
         elif previous is None and not background and goal_workflow.too_vague(question):
             agent = {"accepted": False, "steps": []}  # one essential question first: nothing is read, planned or changed
-            d.store.note(task_id, {"agent": agent, "essential_question": True}, d.clock())
+            d.store.note(task_id, {"agent": agent, "essential_question": True, "recommendation": goal_workflow.recommendation(agent, [])}, d.clock())
             return agent
         limit = goal_workflow.MAX_BACKGROUND_STEPS if background else goal_workflow.MAX_AGENT_STEPS
         text = ""
         try:
-            context = self._builder.build(token, question, [], d.clock(), purpose="agent_plan")
+            windows = d.agent_windows() if d.agent_windows is not None else []
+            context = self._builder.build(token, question, [], d.clock(), purpose="agent_plan", windows=windows)
             text = self._step(task_id, lambda: self._plan_call(task_id, token, context)).text
         except (ModelUnavailable, RuntimeFailure):
             text = ""  # no plan: only the permitted sources are read
@@ -1487,7 +1500,7 @@ class TaskService:
     def _agent_progress(self, agent: Mapping[str, Any]) -> list[dict[str, Any]]:
         """The steps as the owner sees them. A held step shows what has since become of its approval."""
         rows = goal_workflow.agent_scrubbed(agent)["steps"]
-        settled = {"used": "done", "withdrawn": "declined", "expired": "expired"}
+        settled = {"used": "done", "failed": "failed", "withdrawn": "declined", "expired": "expired"}
         for row in rows:
             if row.get("action_id") is None:
                 row.pop("action_id", None)
@@ -2730,12 +2743,14 @@ class TaskService:
         counted = {"omitted": omitted} if omitted and limit is None else {}
         return {"items": items, "more": omitted > 0, "retention": CONVERSATION_RETENTION, **counted}
 
-    def create_handoff(self, task_id: str, device_id: str, *, authorized: Callable[[], bool] = lambda: True) -> dict[str, Any]:
+    def create_handoff(self, task_id: str, device_id: str, *, authorized: Callable[[], bool] = lambda: True, control: bool = False) -> dict[str, Any]:
         record = self.get(task_id)
         now = self._d.clock()
         grants = self._handoff_grants(record["source_scope"], now)
         if grants is None:
             raise CoreError("source_denied")
+        if control:
+            grants = {**grants, _SHARE_CONTROL: []}  # kept with the share it belongs to; a new share of the task replaces it
         expiry = now + timedelta(minutes=15)
         self._d.store.share_handoff(task_id, device_id, grants, now, expiry, authorized=authorized)
         return {"task_id": task_id, "expires_at": expiry.isoformat(timespec="seconds")}
@@ -2759,7 +2774,9 @@ class TaskService:
             return None
         now = self._d.clock()
         current = self._handoff_grants(record["source_scope"], now)
-        return record if current is not None and current == json.loads(row["grants"]) and now < datetime.fromisoformat(row["expires_at"]) else None
+        shared = json.loads(row["grants"])
+        shared.pop(_SHARE_CONTROL, None)
+        return record if current is not None and current == shared and now < datetime.fromisoformat(row["expires_at"]) else None
 
     def _handoff_still_available(self, device: str, row: dict[str, Any]) -> bool:
         return self._current_handoff(row) is not None and self._d.store.handoffs(device, self._d.clock(), row["task_id"]) == [row]
@@ -2776,7 +2793,8 @@ class TaskService:
             except CoreError:
                 continue
             if self._handoff_still_available(device_id, row):
-                result.append({"task_id": row["task_id"], "expires_at": row["expires_at"], "question": _shortened(objective), "state": record["state"]})
+                entry = {"task_id": row["task_id"], "expires_at": row["expires_at"], "question": _shortened(objective), "state": record["state"]}
+                result.append(entry | ({"control": True} if _SHARE_CONTROL in json.loads(row["grants"]) else {}))
                 admitted.append(row)
 
         def current() -> bool:
@@ -2799,6 +2817,23 @@ class TaskService:
         if not current():
             raise CoreError("not_found")
         return {"task_id": task_id, "state": record["state"], "answer": answer}, current
+
+    def _controlled_row(self, task_id: str, device_id: str) -> dict[str, Any] | None:
+        rows = self._d.store.handoffs(device_id, self._d.clock(), task_id)
+        return rows[0] if rows and _SHARE_CONTROL in json.loads(rows[0]["grants"]) and self._current_handoff(rows[0]) is not None else None
+
+    def handoff_controlled(self, task_id: str, device_id: str) -> tuple[str, Callable[[], bool]]:
+        """UC-033: the owner of a task shared with control to this device, and whether that share is still the one in force."""
+        row = self._controlled_row(task_id, device_id)
+        owner = self._d.store.creator(task_id) if row is not None else None
+        if owner is None:
+            raise CoreError("not_found")
+        return owner, lambda: self._controlled_row(task_id, device_id) == row
+
+    def shared_progress(self, task_id: str) -> tuple[dict[str, Any], bool, list[dict[str, Any]]]:
+        """The state, pause mark and scrubbed steps of one task: tools, states and ids, never a query or a payload."""
+        agent = self._d.store.checkpoint(task_id)[1].get("agent")
+        return self.get(task_id), self._d.store.is_paused(task_id), [] if agent is None else self._agent_progress(agent)
 
     def _answer_state(self, task_id: str, state: str) -> str:
         if state not in TERMINAL:

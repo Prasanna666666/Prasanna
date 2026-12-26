@@ -199,6 +199,15 @@ class DesktopPort:
         self.session.stop()
         return self.session.status()
 
+    def pause(self) -> dict:
+        """DSK-02: return control to the owner for now; the chosen windows and the time limit are kept."""
+        self.session.pause()
+        return self.session.status()
+
+    def resume(self) -> dict:
+        self.session.resume()
+        return self.session.status()
+
     def open_windows(self) -> dict:
         """The open app windows, for the owner to choose from. A title that does not fit the contract is left out, not shown."""
         try:

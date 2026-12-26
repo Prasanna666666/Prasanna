@@ -2846,6 +2846,27 @@ paths:
             application/json:
               schema:
                 $ref: ./atlas-contracts.1.1.schema.json#/$defs/HandoffRead
+  /v1/handoffs/control:
+    post:
+      operationId: controlTaskHandoff
+      summary: The chosen paired device reads steps, stops, pauses, resumes or decides a held step of one task shared with control.
+      x-atlas-status: served by the Core for the owner and the explicitly chosen paired device (API 1.1 additive)
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/HandoffControl
+      responses:
+        '200':
+          description: The local handoff's status or bounded view.
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/HandoffControlResult
   /v1/photos/timeline:
     get:
       operationId: readPhotoTimeline
@@ -2928,7 +2949,7 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
     post:
       operationId: changeDesktopSession
-      summary: Owner turns the desktop session on for chosen app windows for a time limit, or stops it. Titles only; no contents, no clicks.
+      summary: Owner turns the desktop session on for chosen app windows for a time limit, pauses, resumes or stops it. Titles only; no contents, no clicks.
       x-atlas-status: served by the Core when it has the desktop port; API 1.1 additive; an enrolled owner client only
       parameters:
       - $ref: '#/components/parameters/ApiVersion'

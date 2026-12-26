@@ -30,12 +30,13 @@ enum MobileDestination: String, CaseIterable, Identifiable {
 }
 
 enum MobileLinkState: Equatable {
-    case unavailable, checking, authorized, failed(String)
+    case unavailable, checking, authorized, reconnecting, failed(String)
     var text: String {
         switch self {
         case .unavailable: return "Private Mac connection not configured in this build."
         case .checking: return "Checking the paired connection…"
         case .authorized: return "Paired connection verified for the current read."
+        case .reconnecting: return "Connection lost. Reconnecting; nothing is being sent again."
         case .failed(let reason): return reason
         }
     }
@@ -77,6 +78,9 @@ final class MobileState: ObservableObject {
     private var handoffEpoch: UInt64 = 0
     private var citationEpoch: UInt64 = 0
     private var foreground = true
+    private var reconnecting = false
+    @Published private(set) var controlled: HandoffControlResult?
+    @Published private(set) var sharedFollowUp: String?
 
     init(session: MobileSession? = nil) {
         self.session = session
@@ -102,6 +106,7 @@ final class MobileState: ObservableObject {
     func newChat() {
         guard unresolvedTurn == nil, !isSubmitting else { return }
         currentConversationStart = turns.count
+        sharedFollowUp = nil
         draft = ""
         temporary = false
         attachment = nil
@@ -130,6 +135,39 @@ final class MobileState: ObservableObject {
         }
     }
 
+    /// UC-033: after a verified link is lost, read again a few times before saying disconnected. Reads only.
+    private func reconnect() async {
+        guard !reconnecting else { return }
+        reconnecting = true
+        defer { reconnecting = false }
+        for attempt in 1...5 {
+            guard foreground, let session else { return }
+            linkState = .reconnecting
+            try? await Task.sleep(nanoseconds: UInt64(attempt) * 1_000_000_000)
+            if let result = try? await session.client.handoffs() {
+                guard foreground else { return }
+                handoffs = result
+                linkState = .authorized
+                return
+            }
+        }
+        linkState = .failed("Disconnected from the private Core.")
+    }
+
+    /// UC-033: one operation on a task the owner shared with control. An approval names the digest of the payload just reviewed.
+    func controlShared(_ taskID: String, _ operation: String, approvalID: String? = nil, digest: String? = nil) async {
+        guard isAuthorized, let session else { return }
+        do { controlled = try await session.client.controlShared(taskID, operation, approvalID: approvalID, digest: digest) }
+        catch { controlled = nil; handoffNotice = errorMessage(error); invalidateIfConnectionLost(error) }
+    }
+
+    /// UC-033: the next question continues the conversation of a task the owner shared with control.
+    func continueShared(_ taskID: String) {
+        guard isAuthorized, handoffs?.handoffs.contains(where: { $0.taskId == taskID && $0.control == true }) == true else { return }
+        newChat()
+        sharedFollowUp = taskID
+    }
+
     /// Retain the same typed payload/key if a connection is interrupted. Never
     /// duplicate an uncertain request using a new idempotency key.
     func send() async {
@@ -138,7 +176,8 @@ final class MobileState: ObservableObject {
         let prior: String?
         if let latest = currentTurns.last?.task, latest.state.hasAnswer { prior = latest.taskId }
         else { prior = nil }
-        let request = TaskRequest(objective: text, sourceScope: selectedSources.sorted(), followUpOf: prior, temporary: temporary)
+        let request = TaskRequest(objective: text, sourceScope: selectedSources.sorted(), followUpOf: sharedFollowUp ?? prior, temporary: temporary)
+        sharedFollowUp = nil
         let id = UUID()
         turns.append(MobileTurn(id: id, request: request, task: nil, answer: nil, issue: nil))
         draft = ""
@@ -317,11 +356,13 @@ final class MobileState: ObservableObject {
         if let native = error as? NativeCoreError,
            [.unavailable, .permission, .unsupportedVersion].contains(native) {
             invalidateDisplays(reason: errorMessage(error))
+            if native == .unavailable { Task { await reconnect() } }
         }
     }
 
     private func invalidateDisplays(reason: String) {
         linkState = .failed(reason)
+        controlled = nil
         workEpoch &+= 1
         handoffEpoch &+= 1
         handoffs = nil

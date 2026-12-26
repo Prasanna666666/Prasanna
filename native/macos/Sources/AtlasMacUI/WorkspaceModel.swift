@@ -42,6 +42,8 @@ final class WorkspaceModel: ObservableObject {
     @Published private(set) var history: ConversationList?
     @Published private(set) var approvals: PendingApprovalList?
     @Published private(set) var devices: DeviceList?
+    @Published private(set) var desktop: DesktopSessionStatus?
+    @Published private(set) var desktopWindows: DesktopWindowList?
     @Published private(set) var handoffBusy = false
     @Published var approvalReview: ApprovalReview?
     @Published var passage: Passage?
@@ -111,10 +113,12 @@ final class WorkspaceModel: ObservableObject {
         destination = .home; message = nil
     }
 
-    func ask() async {
+    /// UC-004 / DSK-02: `agent` asks the local model to work through the request in approved steps.
+    func ask(agent: Bool = false) async {
         guard canAsk else { return }
+        agentRun = agent; agentPaused = false
         request = TaskRequest(objective: draft, sourceScope: selectedSources.sorted(),
-                              followUpOf: lastConversationTask, temporary: temporary)
+                              followUpOf: lastConversationTask, temporary: temporary, agent: agent)
         await sendPending()
     }
 
@@ -197,6 +201,13 @@ final class WorkspaceModel: ObservableObject {
         } catch { apply(await continuity.snapshot()); describe(error) }
     }
 
+    @Published private(set) var agentPaused = false
+    @Published private(set) var agentRun = false
+    func setAgentPaused(_ paused: Bool) async {
+        guard let core, let id = activeTaskID else { return }
+        do { agentPaused = try await core.setAgentPaused(id, paused: paused).paused } catch { describe(error) }
+    }
+
     func openSource(taskID: String, index: Int, citation: AnswerEnvelope.Citation) async {
         guard let core else { return }
         passage = nil
@@ -261,6 +272,24 @@ final class WorkspaceModel: ObservableObject {
         guard let core else { return }; approvals = nil
         do { approvals = try await core.pendingApprovals() } catch { describe(error) }
     }
+    func refreshDesktop() async {
+        guard let core else { return }; desktop = nil; desktopWindows = nil
+        do {
+            let status = try await core.desktopSession()
+            desktop = status
+            if status.state == "off" || status.state == "expired" { desktopWindows = try await core.desktopWindows() }
+        } catch { describe(error) }
+    }
+    func enableDesktop(_ window: DesktopWindowList.Window) async {
+        guard let core else { return }
+        do { desktop = try await core.enableDesktop([DesktopWindowChoice(app: window.app, window: window.title)], seconds: 300); desktopWindows = nil }
+        catch { describe(error) }
+    }
+    func changeDesktop(_ action: String) async {
+        guard let core else { return }
+        do { desktop = try await core.changeDesktop(action) } catch { describe(error) }
+    }
+
     func openApproval(_ entry: PendingApprovalList.Entry) async {
         guard let core, !reviewBusy else { return }
         reviewBusy = true; defer { reviewBusy = false }; approvalReview = nil
@@ -283,18 +312,18 @@ final class WorkspaceModel: ObservableObject {
         handoffBusy = true; defer { handoffBusy = false }; devices = nil
         do { devices = try await core.devices() } catch { describe(error) }
     }
-    func shareTask(_ taskID: String, device: DeviceList.Device) async {
+    func shareTask(_ taskID: String, device: DeviceList.Device, control: Bool = false) async {
         guard let core, !handoffBusy, devices?.devices.contains(where: { $0.deviceId == device.deviceId && !$0.isRevoked }) == true else { return }
         handoffBusy = true; defer { handoffBusy = false }
         do {
-            let shared = try await core.shareHandoff(taskID: taskID, deviceID: device.deviceId)
-            message = "\(device.label) can read this task until \(shared.expiresAt). No new question was run."
+            let shared = try await core.shareHandoff(taskID: taskID, deviceID: device.deviceId, control: control)
+            message = "\(device.label) can \(control ? "read and control" : "read") this task until \(shared.expiresAt). No new question was run."
         } catch { describe(error) }
     }
     func revokeTaskHandoff(_ taskID: String) async {
         guard let core, !handoffBusy else { return }
         handoffBusy = true; defer { handoffBusy = false }
-        do { try await core.revokeHandoff(taskID); message = "The Core removed read-only device access to this task." }
+        do { try await core.revokeHandoff(taskID); message = "The Core removed device access to this task." }
         catch { describe(error) }
     }
 

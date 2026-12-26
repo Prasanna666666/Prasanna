@@ -133,7 +133,10 @@ struct MobileHistoryView: View {
                                 } else {
                                     Text("No confirmed answer yet.").foregroundStyle(.secondary)
                                 }
-                                Text("Expires \(expiry.formatted(date: .abbreviated, time: .shortened)). This share cannot stop the Mac task, issue a follow-up, or approve an action.")
+                                let control = state.handoffs?.handoffs.first(where: { $0.taskId == result.taskID })?.control == true
+                                if control { SharedControlPanel(state: state, taskID: result.taskID) }
+                                Text(control ? "Expires \(expiry.formatted(date: .abbreviated, time: .shortened)). The owner shared control of this one task."
+                                     : "Expires \(expiry.formatted(date: .abbreviated, time: .shortened)). This share cannot stop the Mac task, issue a follow-up, or approve an action.")
                                     .font(.caption).foregroundStyle(.secondary)
                             } else {
                                 Text(state.handoffNotice ?? "The share is no longer current or available.")
@@ -208,5 +211,48 @@ private extension View {
         self.frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)
             .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18))
+    }
+}
+
+/// UC-033: steps, stop, pause, resume and the exact approval workflow for one task shared with control.
+@MainActor
+struct SharedControlPanel: View {
+    @ObservedObject var state: MobileState
+    let taskID: String
+    @State private var reviewing: String?
+
+    private func run(_ operation: String, approvalID: String? = nil, digest: String? = nil) {
+        Task { await state.controlShared(taskID, operation, approvalID: approvalID, digest: digest) }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Button("Steps") { run("status") }
+                Button("Pause") { run("pause") }
+                Button("Resume") { run("resume") }
+                Button("Stop") { run("stop") }
+            }
+            Button("Continue this conversation") { state.continueShared(taskID) }
+            if state.sharedFollowUp == taskID { Text("Your next question in Chat continues this conversation.").font(.caption) }
+            if let current = state.controlled, current.taskId == taskID {
+                if current.paused { Text("Paused.") }
+                ForEach(Array(current.steps.enumerated()), id: \.offset) { _, step in
+                    HStack {
+                        Text("\(step.tool): \(step.state)").font(.caption)
+                        if step.state == "held", let approval = step.approvalId {
+                            Button("Review exact request") { reviewing = approval; run("review", approvalID: approval) }
+                        }
+                    }
+                }
+                if let text = current.reviewText, let digest = current.digest, let approval = reviewing {
+                    Text(text).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+                    HStack {
+                        Button("Decline") { run("decline", approvalID: approval, digest: digest) }
+                        Button("Approve exact request") { run("approve", approvalID: approval, digest: digest) }
+                    }
+                }
+            }
+        }.buttonStyle(.bordered)
     }
 }

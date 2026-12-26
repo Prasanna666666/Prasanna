@@ -171,7 +171,16 @@ def _preview_page(link: Any, form: dict[str, str]) -> bytes:
     plan = "".join(f"<li>{_e(step)}</li>" for step in steps)
     return _document(
         f"<section class='card'><h2>{_e(goal)}</h2><ol>{plan}</ol></section>{_conflicts(result)}{_sources(result)}{_outcomes(result)}"
-        f"{_tasks(result, goal)}{_steps_form(goal, steps) if steps else ''}"
+        f"{_tasks(result, goal)}{_work(goal)}{_steps_form(goal, steps) if steps else ''}"
+    )
+
+
+def _work(goal: str) -> str:
+    """UC-004: the same goal handed to the local model to plan over registered tools, with visible steps, pause, stop and approvals."""
+    return (
+        f"<form method='post' action='/chat' class='card'>{_hidden({'q': goal, 'agent': '1'})}<h2>Work through it</h2>"
+        "<p class='muted'>The local model plans the steps for this goal. Anything consequential waits for your approval.</p>"
+        "<p><button class='btn' type='submit'>Work through it</button></p></form>"
     )
 
 
