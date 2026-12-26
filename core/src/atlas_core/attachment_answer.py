@@ -226,6 +226,8 @@ def _model_details(draft: Any, sources: list[dict[str, Any]], total_ms: int | No
     model = dict(zip(("model_id", "role", "runtime"), draft.identity, strict=True))
     if draft.route_reason in _ROUTE_REASONS:
         model["route_reason"] = draft.route_reason
+    if getattr(draft, "version", None) is not None:
+        model["version"] = draft.version  # PRD-4-06: the manifest revision that ran, closed form only
     activity: dict[str, Any] = {"model_calls": 1, "model_searches": 0, "sources": sources}
     activity.update(usage_numbers(draft.metrics or {}))
     if total_ms is not None:

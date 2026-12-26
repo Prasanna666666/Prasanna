@@ -499,7 +499,8 @@ def _details(answer: dict[str, Any], record: Mapping[str, Any], extra: str = "")
             reason = model.get("route_reason")
             why = f", {_e(str(reason).replace('_', ' '))}" if reason else ""
             name = f"{_e(model.get('model_id'))} (role: {_e(model.get('role'))}, runtime: {_e(model.get('runtime'))}{why})"
-    version = "not reported: the answer's model record holds no version"  # PRD-4-06: said, not invented
+    shown = model.get("version") if isinstance(model, dict) else None
+    version = _e(shown) if shown else "not reported: the answer's model record holds no version"  # PRD-4-06: said, not invented
     selection = activity.get("model_selection")
     if not called:
         chosen = "none"

@@ -18,7 +18,7 @@ from time import monotonic
 from typing import Protocol
 
 from .events import SafeLog, new_id
-from .gate import ModelAnswer, ModelContext, ModelUnavailable, pinned_mode, pinned_model_choice, pinned_priority
+from .gate import ModelAnswer, ModelContext, ModelUnavailable, model_version, pinned_mode, pinned_model_choice, pinned_priority
 from .models import EVERYDAY_ROLES, ManifestEntry, ModelRejected, ModelStore, VerifiedModel
 
 ROUTE_POLICY_VERSION = "1"
@@ -371,7 +371,7 @@ class Gateway:
             main = {"research_deep": "deep_model", "primary": "primary_model"}.get(route.reason, "fallback_model")
             reason = (skipped or "fallback_model") if position else main  # a profile with no primary may start on an approved fallback
             self._routed(context, reason, entry)
-            return replace(answer, identity=(entry.model_id, entry.role, entry.runtime), route_reason=reason)
+            return replace(answer, identity=(entry.model_id, entry.role, entry.runtime), route_reason=reason, version=model_version(entry.upstream_revision))
         self._routed(context, "model_refused", None)
         raise ModelUnavailable("no_model")
 

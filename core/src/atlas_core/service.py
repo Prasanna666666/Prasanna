@@ -1553,6 +1553,8 @@ class TaskService:
             payload["model"] = dict(zip(("model_id", "role", "runtime"), answer.identity, strict=True))  # which local model wrote it (content-free)
             if answer.route_reason in ("primary_model", "deep_model", "fallback_model", "memory_fallback"):
                 payload["model"]["route_reason"] = answer.route_reason
+            if getattr(answer, "version", None) is not None:
+                payload["model"]["version"] = answer.version  # PRD-4-06: the manifest revision that ran, closed form only
         return payload
 
     def _draft_step(self, task_id: str, token: PermitToken, context: ModelContext, mode: str | None, priority: str | None, choice: str | None = None) -> Any:
