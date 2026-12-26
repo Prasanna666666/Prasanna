@@ -85,7 +85,7 @@ class World:
         return done.stdout
 
     def updater(self, action: str) -> subprocess.CompletedProcess:
-        return _run("python3", "core/tools/atlas_update.py", action, "--repo", str(self.installed), cwd=self.installed, env=self.env())
+        return _run("python3", "core/tools/atlas_update.py", action, "--git", "git", "--repo", str(self.installed), cwd=self.installed, env=self.env())
 
     def head(self) -> str:
         return _ok("git", "rev-parse", "HEAD", cwd=self.installed)
@@ -190,3 +190,19 @@ def test_a_rollback_never_overwrites_the_owners_own_edit(world):
 
 def test_the_declared_schemas_are_the_cores_own():
     assert json.loads((ROOT / "core/release_schemas.json").read_text()) == current_schemas()
+
+
+def test_the_updater_runs_only_the_source_control_program_the_launcher_names(world):
+    world.publish("two", key=world.key)
+    done = _run("python3", "core/tools/atlas_update.py", "prepare", "--repo", str(world.installed), cwd=world.installed, env=world.env())
+    assert done.returncode == 2 and "--git is required" in done.stderr  # no program is named inside the module
+    assert world.updater("prepare").returncode == 0  # the launcher's own `--git git` still works
+    assert world.head() == world.first
+
+
+def test_an_unusable_source_control_program_fails_closed_and_changes_nothing(world):
+    world.publish("two", key=world.key)
+    args = ("python3", "core/tools/atlas_update.py", "prepare", "--git", "no-such-program-atlas", "--repo", str(world.installed))
+    done = _run(*args, cwd=world.installed, env=world.env())
+    assert done.returncode == 1 and "Could not update" in done.stdout
+    assert world.head() == world.first and not (world.home / ".atlas_update.json").exists()

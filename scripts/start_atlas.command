@@ -12,9 +12,9 @@ echo "-----"
 # ATLAS_NO_UPDATE=1 skips the update (the tests set it, so running them never changes the checkout).
 if [ -z "$ATLAS_NO_UPDATE" ] && git -C . rev-parse >/dev/null 2>&1 && [ -f core/tools/atlas_update.py ]; then
   UPDATER="$(mktemp -d)" && cp core/tools/atlas_update.py "$UPDATER/atlas_update.py" || UPDATER=""
-  if [ -n "$UPDATER" ] && python3 -I "$UPDATER/atlas_update.py" prepare --repo "$PWD" --core-data "$HOME/Library/Application Support/Atlas/Core"; then
+  if [ -n "$UPDATER" ] && python3 -I "$UPDATER/atlas_update.py" prepare --git git --repo "$PWD" --core-data "$HOME/Library/Application Support/Atlas/Core"; then
     (eval "$(python3 -I "$UPDATER/atlas_update.py" git-env)"; git pull --ff-only --quiet 2>/dev/null || echo "Could not update (no network or no branch); starting with the copy on this computer.")
-    python3 -I "$UPDATER/atlas_update.py" confirm --repo "$PWD"
+    python3 -I "$UPDATER/atlas_update.py" confirm --git git --repo "$PWD"
   fi
   if [ -n "$UPDATER" ]; then rm -rf "$UPDATER"; fi
 fi
