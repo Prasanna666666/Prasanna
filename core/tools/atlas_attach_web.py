@@ -296,9 +296,17 @@ def _size(count: int) -> str:
 
 
 def _check(item: Attached) -> str:
-    """The words Atlas read, to look at. A picture's words can be corrected: the box is part of the one question form."""
+    """The words Atlas read, to look at. A picture's words can be corrected: the box is part of the one question form.
+    A picture with no words read still has the box (empty), so the owner can type the words they see before asking (UC-L09)."""
     if not item.text:
-        return ""
+        if not item.picture or item.reading.note != NO_WORDS:
+            return ""
+        return (
+            "<details open><summary>Words read in the picture</summary>"
+            "<p><small>No words were found in this picture. If you can read words in it, type them here before you ask: "
+            "Atlas answers only from the words in this box.</small></p>"
+            f"<textarea name='attached_text' form='home-ask' rows='5' maxlength='{SENT_BYTES}' aria-label='Words read in {_e(item.name)}'></textarea></details>"
+        )
     if not item.picture:
         shown = item.text[:SENT_BYTES]
         cut = "<p><small>Only the first part is shown here.</small></p>" if len(item.text) > len(shown) else ""
