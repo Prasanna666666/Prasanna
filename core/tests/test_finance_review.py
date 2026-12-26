@@ -534,3 +534,21 @@ def test_changed_receipt_settlement_does_not_release_same_day_payment_to_another
     assert not reopened["settled"]
     states = {i["document"]["source_id"]: i for i in reopened["exceptions"]}
     assert states["first"]["reason"] == "evidence_changed" and states["second"]["reason"] == "several_possible_payments"
+
+
+def test_the_finance_store_is_encrypted_at_rest_and_a_wrong_key_is_refused(tmp_path):
+    """PRD-O02 (docs/genesis/DECISIONS.md, 26 Dec 2026): the Finance record store is an app-level encrypted store named in ADR-HYBRID-ISOLATION.md.
+    The file on disk holds no readable record text, and only the right key opens it. SYNTHETIC data only."""
+    from kit.db import EncryptionError
+
+    path = tmp_path / "finance-at-rest.sqlite"
+    store = RecordStore(path, KEY + "review", frozenset({"finance"}))
+    store.create(money("rest-1", "2026-11-02", "77.70", "Synthetic Atrest Merchant"))
+    store.close()
+    raw = path.read_bytes()
+    assert b"Synthetic Atrest Merchant" not in raw and b"77.70" not in raw and b"SQLite format 3" not in raw
+    with pytest.raises(EncryptionError):
+        RecordStore(path, KEY + "wrong", frozenset({"finance"}))
+    again = RecordStore(path, KEY + "review", frozenset({"finance"}))
+    assert [s.record.record_id for s in again.in_domain("finance")] == ["rest-1"]
+    again.close()
