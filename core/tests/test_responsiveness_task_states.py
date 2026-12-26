@@ -8,15 +8,18 @@ import base64
 import threading
 import time
 
-from conftest import request
+from conftest import KEY, request
 from test_app import World
 from test_first_use_workflow import CLIENT, SETUP_CODE, _api
+
+from atlas_core.connectors import MemorySecrets
 
 ORDINARY_BOUND_S = 0.5
 
 
-def _held_task(tmp_path):
+def _held_task(tmp_path, extra=None):
     world = World(tmp_path, durable_clients=True, bootstrap_code=SETUP_CODE)
+    world.extra.update(extra or {})
     core = world.build()
     call = _api(world, core)
     public_key = base64.b64encode(world.key.public_key().public_bytes_raw()).decode()
@@ -88,5 +91,70 @@ def test_a_stop_while_the_model_is_held_answers_at_once_and_ends_cancelled(tmp_p
         assert len(calls) == 1
     finally:
         release.set()
+        worker.join(10)
+        world.close()
+
+
+class HeldConnector:
+    """Synthetic connector adapter whose read is held open until the test releases it."""
+
+    def __init__(self):
+        self.entered, self.release, self.reads = threading.Event(), threading.Event(), []
+
+    def check(self, credentials):
+        return "ok"
+
+    def read(self, scope, credentials):
+        self.reads.append(scope)
+        self.entered.set()
+        self.release.wait(10)
+        return {"fixture": "held-connector-result"}
+
+    def act(self, action, payload, credentials):
+        raise AssertionError("a read must not call the action endpoint")
+
+
+def test_an_ask_and_a_stop_are_answered_at_once_while_a_connector_call_is_held(tmp_path):
+    home = HeldConnector()
+    world, core, call, task, release, worker, calls = _held_task(
+        tmp_path, extra={"edits_key": KEY + "e", "secrets": MemorySecrets(), "connector_adapters": {"home": home}}
+    )
+    reader = None
+    try:
+        core.connectors.link("home", {"address": "https://example.invalid", "token": "synthetic"})
+        reader = threading.Thread(target=core.connectors.read, args=("home", "device_state"), daemon=True)
+        reader.start()
+        assert home.entered.wait(10), "the connector call was never reached"
+
+        timings = {}
+        for name, method, route, body, expected in [
+            ("connectors", "GET", "/v1/connectors", None, 200),
+            ("consent", "GET", "/v1/consent", None, 200),
+            ("status", "GET", f"/v1/tasks/{task['task_id']}", None, 200),
+        ]:
+            t0 = time.monotonic()
+            call(method, route, body, status=expected)
+            timings[name] = time.monotonic() - t0
+        started = time.monotonic()
+        second = call("POST", "/v1/tasks", request(scope=["documents"], key="idem-key-0003", objective="A question while the connector is held?"), status=201)
+        timings["ask"] = time.monotonic() - started
+        started = time.monotonic()
+        call("POST", f"/v1/tasks/{task['task_id']}/cancel", {}, status=200)
+        timings["stop"] = time.monotonic() - started
+        assert all(t < ORDINARY_BOUND_S for t in timings.values()), timings
+        assert second["state"] != "completed" and len(calls) == 1 and home.reads == ["device_state"]
+        assert reader.is_alive()  # the connector call is still held while the foreground answered
+
+        home.release.set()
+        reader.join(10)
+        release.set()
+        worker.join(10)
+        assert not reader.is_alive() and not worker.is_alive()
+        assert call("GET", f"/v1/tasks/{task['task_id']}")["terminal_reason"] == "cancelled"
+    finally:
+        home.release.set()
+        release.set()
+        if reader is not None:
+            reader.join(10)
         worker.join(10)
         world.close()
