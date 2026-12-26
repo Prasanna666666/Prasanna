@@ -1,0 +1,112 @@
+"""PRD-4-03 catch-up and offline behaviour of the owner's source watchers (synthetic data, no network, no model).
+
+A watcher only looks when the Core is running. When the Core was off, the next run takes ONE catch-up look at most (within its daily budget), never
+replays the looks it missed, keeps an owner pause across the restart, and a change noticed late at night is held through quiet hours and delivered
+once in the morning, not again after a restart.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+
+from atlas_core.source_watch import SourceWatchers
+from atlas_core.watchers import NotificationCenter
+
+T0 = datetime(2026, 12, 25, 10, 0, tzinfo=UTC)
+
+
+class Clock:
+    def __init__(self, now: datetime = T0) -> None:
+        self.now = now
+
+    def __call__(self) -> datetime:
+        return self.now
+
+    def advance(self, **kw) -> None:
+        self.now += timedelta(**kw)
+
+
+class Access:
+    def __call__(self, source_type: str) -> bool:
+        return source_type in {"documents", "mail"}
+
+
+def watchers(tmp_path, clock, access, offer=None):
+    return SourceWatchers(tmp_path, ["documents", "mail"], access, clock, offer, tz=UTC)
+
+
+def row_of(w, source="documents"):
+    listing = w.listing()
+    return next(r for r in listing["watchers"] if r["watcher_id"] == source)
+
+
+def test_a_look_missed_while_the_core_was_off_is_taken_once_at_restart_and_never_backfilled(tmp_path):
+    clock, access = Clock(), Access()
+    w = watchers(tmp_path, clock, access)
+    w.configure({"watcher_id": "documents", "cadence_minutes": 10, "daily_budget": 5})
+    assert w.due("documents", clock())
+    w.polled("documents", {}, True, clock())
+    clock.advance(hours=3)  # the Core is off for three hours: nothing reads the source meanwhile
+    again = watchers(tmp_path, clock, access)  # restart
+    row = row_of(again)
+    assert (row["state"], row["last_poll_at"], row["next_poll_at"], row["polls_today"]) == ("active", T0.isoformat(), clock().isoformat(), 1)
+    assert again.due("documents", clock())  # one catch-up look is due at once
+    again.polled("documents", {}, True, clock())
+    assert not again.due("documents", clock())  # the eighteen missed looks are not replayed: the cadence applies again
+    assert row_of(again)["polls_today"] == 2
+    clock.advance(minutes=10)
+    assert again.due("documents", clock())
+
+
+def test_a_catch_up_after_restart_still_respects_the_same_day_budget(tmp_path):
+    clock, access = Clock(), Access()
+    w = watchers(tmp_path, clock, access)
+    w.configure({"watcher_id": "documents", "cadence_minutes": 10, "daily_budget": 1})
+    assert w.due("documents", clock())
+    w.polled("documents", {}, True, clock())
+    clock.advance(hours=3)  # still the same local day, the one look is spent
+    again = watchers(tmp_path, clock, access)
+    row = row_of(again)
+    assert (row["state"], row["polls_today"], row["next_poll_at"]) == ("budget_reached", 1, None)
+    assert not again.due("documents", clock())  # no catch-up beyond the budget
+    clock.advance(days=1)  # the next day a single look is allowed, and only one
+    again = watchers(tmp_path, clock, access)
+    assert again.due("documents", clock())
+    again.polled("documents", {}, True, clock())
+    assert not again.due("documents", clock()) and row_of(again)["polls_today"] == 1
+
+
+def test_a_pause_set_before_the_core_went_off_holds_across_the_restart_and_resume_is_one_catch_up(tmp_path):
+    clock, access = Clock(), Access()
+    w = watchers(tmp_path, clock, access)
+    w.configure({"watcher_id": "documents", "paused": True})
+    clock.advance(days=1)  # the Core stays off and the owner's pause is still in force
+    again = watchers(tmp_path, clock, access)
+    row = row_of(again)
+    assert (row["state"], row["polls_today"], row["last_poll_at"], row["next_poll_at"]) == ("paused", 0, None, None)
+    assert not again.due("documents", clock())  # a paused watcher does not look
+    again.configure({"watcher_id": "documents", "paused": False})
+    assert row_of(again)["state"] == "active" and row_of(again)["next_poll_at"] == clock().isoformat()
+    assert again.due("documents", clock())
+    again.polled("documents", {}, True, clock())
+    assert not again.due("documents", clock())
+
+
+def test_a_change_noticed_in_quiet_hours_is_held_for_the_morning_once_and_not_repeated_after_a_restart(tmp_path):
+    clock, access = Clock(datetime(2026, 12, 25, 23, 30, tzinfo=UTC)), Access()
+    delivered = []
+    center = NotificationCenter(tmp_path / "notifications.json", delivered.append, clock)
+    w = watchers(tmp_path, clock, access, center.offer)
+    assert w.polled("documents", {"doc-a": ("a" * 64, None)}, True, clock()) == 0  # the first complete look is the baseline
+    clock.advance(minutes=10)
+    assert w.polled("documents", {"doc-a": ("c" * 64, None)}, True, clock()) == 1  # the change is noticed at 23:40
+    assert delivered == [] and len(center.held) == 1  # held through quiet hours, not lost, not delivered
+    assert center.release_held() == 0  # still quiet
+    clock.now = datetime(2026, 12, 26, 8, 0, tzinfo=UTC)  # morning
+    assert center.release_held() == 1
+    assert [p["k"] for p in delivered] == ["source_changed"] and delivered[0]["id"] == "documents"
+    again_center = NotificationCenter(tmp_path / "notifications.json", delivered.append, clock)
+    again = watchers(tmp_path, clock, access, again_center.offer)
+    assert again_center.release_held() == 0
+    assert again.polled("documents", {"doc-a": ("c" * 64, None)}, True, clock()) == 0  # the same state: nothing new to notice
+    assert len(delivered) == 1
