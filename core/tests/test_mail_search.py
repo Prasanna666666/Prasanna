@@ -122,7 +122,7 @@ def test_unsupported_and_unreadable_attachments_are_reported_not_skipped(tmp_pat
     assert ("beach.png", "format_not_supported") in {(n["attachment"], n["reason"]) for n in out["not_searched"]}
     out = ms.run(mailbox, "invoice", index)
     reasons = {(n["attachment"], n["reason"]) for n in out["not_searched"]}
-    assert ("invoice.pdf", "unreadable") in reasons or ("invoice.pdf", "pdf_parser_not_installed") in reasons
+    assert ("invoice.pdf", "corrupt") in reasons  # the shared registry's code for a PDF that cannot be parsed (ATTACHMENT_FORMAT_SPEC section 2)
 
 
 def test_the_index_is_encrypted_owner_only_and_needs_its_key(tmp_path, mailbox):
@@ -185,3 +185,155 @@ def test_a_message_without_an_id_is_refused_with_a_code_not_a_key_error(mailbox)
     with pytest.raises(ms.MailSearchError) as refused:
         ms.run(broken, "boiler")
     assert refused.value.args == ("bad_message",)
+
+
+# ---- MAIL-03: the mailbox index reads attachments through the shared registry (ATTACHMENT_FORMAT_SPEC section 2) ----------------------------
+
+
+def _reasons(out, message_id):
+    return {(n["attachment"], n["reason"]) for n in out["not_searched"] if n["message"] == message_id}
+
+
+def _scanned_pdf(text_pages=()) -> bytes:
+    """A PDF whose last page is only painted vector marks (no text): a scanned page needing OCR. Text pages, if given, come first."""
+    import pypdf
+    from pypdf.generic import DecodedStreamObject, NameObject
+    from synthetic_files import pdf
+
+    out = pypdf.PdfWriter()
+    if text_pages:
+        for page in pypdf.PdfReader(io.BytesIO(pdf([list(p) for p in text_pages]))).pages:
+            out.add_page(page)
+    blank = out.add_blank_page(width=612, height=792)
+    stream = DecodedStreamObject()
+    stream.set_data(b"10 10 100 100 re f")
+    blank[NameObject("/Contents")] = out._add_object(stream)
+    target = io.BytesIO()
+    out.write(target)
+    return target.getvalue()
+
+
+def test_the_index_refuses_an_encrypted_pdf_and_shows_none_of_it(tmp_path):
+    pytest.importorskip("pypdf")
+    from synthetic_files import encrypted_pdf
+
+    box = [
+        message(
+            "enc",
+            "alice@example.invalid",
+            "2026-06-01T10:00:00Z",
+            "Locked",
+            "body",
+            [("locked.pdf", "application/pdf", encrypted_pdf([["Secret Lockedword"]]))],
+        )
+    ]
+    out = ms.run(box, "lockedword", ms.AttachmentIndex(tmp_path / "idx", KEY))
+    assert out["hits"] == [] and ("locked.pdf", "encrypted") in _reasons(out, "enc")
+
+
+def test_a_scanned_pdf_with_no_text_is_reported_as_needing_ocr_and_never_guessed(tmp_path):
+    pytest.importorskip("pypdf")
+    box = [message("scan", "alice@example.invalid", "2026-06-01T10:00:00Z", "Scanned", "body", [("scan.pdf", "application/pdf", _scanned_pdf())])]
+    out = ms.run(box, "scan", ms.AttachmentIndex(tmp_path / "idx", KEY))
+    assert out["hits"] == [] and ("scan.pdf", "ocr_required") in _reasons(out, "scan")
+
+
+def test_a_pdf_with_one_scanned_page_is_searched_on_its_text_and_names_the_page_that_was_not_read(tmp_path):
+    pytest.importorskip("pypdf")
+    box = [
+        message(
+            "mixed",
+            "alice@example.invalid",
+            "2026-06-01T10:00:00Z",
+            "Mixed",
+            "body",
+            [("mixed.pdf", "application/pdf", _scanned_pdf([["Payment details with Mixedword."]]))],
+        )
+    ]
+    index = ms.AttachmentIndex(tmp_path / "idx", KEY)
+    out = ms.run(box, "mixedword", index)
+    assert [h["attachment_hits"][0]["attachment"] for h in out["hits"]] == ["mixed.pdf"]
+    assert ("mixed.pdf", "ocr_required") in _reasons(out, "mixed")  # partial: the scanned page is named, not guessed
+
+
+def test_a_pdf_that_takes_too_long_is_reported_as_timeout_on_the_mailbox_path(tmp_path, monkeypatch):
+    pytest.importorskip("pypdf")
+    import itertools
+
+    from synthetic_files import pdf
+
+    from atlas_core import document_formats
+    from atlas_core.document_formats import EXTRACT_SECONDS, EXTRACTORS, PdfExtractor
+
+    ticks = itertools.chain([0.0, 1.0], itertools.repeat(EXTRACT_SECONDS + 1.0))
+    monkeypatch.setitem(EXTRACTORS, ".pdf", PdfExtractor(clock=lambda: next(ticks)))
+    box = [message("slow", "alice@example.invalid", "2026-06-01T10:00:00Z", "Slow", "body", [("slow.pdf", "application/pdf", pdf([["one"], ["two"]]))])]
+    out = ms.run(box, "one", ms.AttachmentIndex(tmp_path / "idx", KEY))
+    assert out["hits"] == [] and ("slow.pdf", "timeout") in _reasons(out, "slow")
+    assert document_formats.MAX_PAGES > 1  # the cap is not what refused it
+
+
+def test_a_pdf_over_the_page_cap_is_reported_as_oversized(tmp_path, monkeypatch):
+    pytest.importorskip("pypdf")
+    from synthetic_files import pdf
+
+    from atlas_core import document_formats
+
+    monkeypatch.setattr(document_formats, "MAX_PAGES", 1)
+    box = [message("long", "alice@example.invalid", "2026-06-01T10:00:00Z", "Long", "body", [("long.pdf", "application/pdf", pdf([["a"], ["b"]]))])]
+    out = ms.run(box, "a", ms.AttachmentIndex(tmp_path / "idx", KEY))
+    assert out["hits"] == [] and ("long.pdf", "oversized") in _reasons(out, "long")
+
+
+def test_a_word_file_declaring_a_dtd_or_an_entity_is_refused_as_corrupt(tmp_path):
+    from synthetic_files import docx
+
+    dtd = (
+        b'<?xml version="1.0"?><!DOCTYPE w:document [<!ENTITY a "Dtdword">]>'
+        b'<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>&a;</w:t></w:r></w:p></w:body></w:document>'
+    )
+    box = [
+        message("dtd", "alice@example.invalid", "2026-06-01T10:00:00Z", "Dtd", "body", [("dtd.docx", DOCX, docx(document_xml=dtd))]),
+        message("plain", "alice@example.invalid", "2026-06-02T10:00:00Z", "Plain", "body", [("plain.docx", DOCX, docx(["Plainword here."]))]),
+    ]
+    out = ms.run(box, "dtdword", ms.AttachmentIndex(tmp_path / "idx", KEY))
+    assert out["hits"] == [] and ("dtd.docx", "corrupt") in _reasons(out, "dtd")
+    assert [h["id"] for h in ms.run(box, "plainword", ms.AttachmentIndex(tmp_path / "idx2", KEY))["hits"]] == ["plain"]
+
+
+def test_bank_downloads_and_calendar_files_are_searched_and_other_formats_are_named(tmp_path):
+    box = [
+        message(
+            "docs",
+            "alice@example.invalid",
+            "2026-06-01T10:00:00Z",
+            "Files",
+            "body",
+            [
+                ("march.qif", "application/qif", b"!Type:Bank\nD10/03/26\nT-4.50\nP Qifword\n^\n"),
+                ("reminders.ics", "text/calendar", b"BEGIN:VTODO\nSUMMARY:Icsword renewal\nEND:VTODO\n"),
+                ("other.xml", "application/xml", b"<notes><n>Xmlword</n></notes>"),
+                ("archive.7z", "application/x-7z-compressed", b"7z\xbc\xaf\x27\x1c"),
+            ],
+        )
+    ]
+    index = ms.AttachmentIndex(tmp_path / "idx", KEY)
+    assert {h["attachment"] for h in ms.run(box, "qifword", index)["hits"][0]["attachment_hits"]} == {"march.qif"}
+    assert [h["attachment"] for h in ms.run(box, "icsword", index)["hits"][0]["attachment_hits"]] == ["reminders.ics"]
+    out = ms.run(box, "xmlword", index)
+    assert out["hits"] == [] and {("other.xml", "format_not_supported"), ("archive.7z", "format_not_supported")} <= _reasons(out, "docs")
+
+
+def test_a_generic_type_is_read_by_its_extension_only_when_the_format_is_supported(tmp_path):
+    box = [
+        message(
+            "octet",
+            "alice@example.invalid",
+            "2026-06-01T10:00:00Z",
+            "Octet",
+            "body",
+            [("memo.docx", "application/octet-stream", docx_bytes("Octetword memo."))],
+        )
+    ]
+    out = ms.run(box, "octetword", ms.AttachmentIndex(tmp_path / "idx", KEY))
+    assert [h["attachment_hits"][0]["attachment"] for h in out["hits"]] == ["memo.docx"]
