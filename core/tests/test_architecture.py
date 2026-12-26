@@ -103,6 +103,7 @@ LAYER = {
     "briefing_inputs": 5,  # app-specific input ports with exact encrypted priority marks
     "source_watch": 1,
     "material_monitor": 1,  # pure reviewed material criteria and bounded cadence, no retrieval or action
+    "monitor_queue": 1,  # PRD-4-03 pure read-only queue ordering over monitor entries; standard library only
     "invoice_monitor": 5,  # existing invoice extraction plus current watched snapshot and content-free ledger
     "invoice_monitor_control": 5,  # owner plan lifecycle over the same read-only watcher and metadata state
     "follow_up": 5,  # UC-058 reviewed follow-up plan over watched documents and goal steps; no action port
