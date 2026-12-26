@@ -5,7 +5,7 @@ From the repository root, with the Atlas environment set up (double-click script
 
 It writes <data>/plain-records/money.json and <data>/plain-records/health.json (owner-only permissions; the folder keeps its earlier name).
 Each file is sealed with AES-256-GCM under the website's Keychain key (the one that seals the website cache), so no record text is written in
-clear. Without that key nothing is written. It never changes or deletes the encrypted stores. It refuses to overwrite an existing export unless --replace is given. The store keys come from the Mac Keychain, the same way
+clear. Without that key nothing is written. On every run, an earlier plain copy in plain-records is sealed in place first (also when the run is refused for an existing export), and each one is named in the output. It never changes or deletes the encrypted stores. It refuses to overwrite an existing export unless --replace is given. The store keys come from the Mac Keychain, the same way
 the Core reads them. Travel has no stored records: its comparison takes the values you type in and keeps nothing, so nothing is exported for it.
 """
 
@@ -90,10 +90,40 @@ def _write_private(
     return len(rows)
 
 
+def _sealed_envelope(value: Any) -> bool:
+    return isinstance(value, dict) and set(value) == {"v", "nonce", "ct"}
+
+
+def _seal_earlier_copies(out: Path, targets: dict[str, Path], report: list[str]) -> None:
+    """PRD-O02: a plain copy left by an earlier export is sealed in place on every run, with or without --replace, so it never stays in clear
+    in a folder the website is not started with. Only the owner's own regular files are touched; a link, or a file that is not JSON, is left as it is and named in the report."""
+    for path in targets.values():
+        if not path.exists() and not path.is_symlink():
+            continue
+        if path.is_symlink():
+            report.append(f"{path.name}: a link, left as it is")
+            continue
+        try:
+            value = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            report.append(f"{path.name}: not a readable export, left as it is")
+            continue
+        if _sealed_envelope(value):
+            continue
+        atlas_cache_box.save_json(path, path.name, value)
+        report.append(f"{path.name}: earlier plain copy sealed in place")
+
+
 def export(
-    data_dir: Path, *, read_keys, open_stores, replace: bool = False
+    data_dir: Path,
+    *,
+    read_keys,
+    open_stores,
+    replace: bool = False,
+    report: list[str] | None = None,
 ) -> dict[str, int]:
-    """Write the sealed exports. The website key must be active first (atlas_cache_box.activate). read_keys(data_dir) -> keys; open_stores(data_dir, keys) -> (records, closers). Both come from the Core on the Mac."""
+    """Write the sealed exports. The website key must be active first (atlas_cache_box.activate). read_keys(data_dir) -> keys; open_stores(data_dir, keys) -> (records, closers). Both come from the Core on the Mac.
+    report, when given, collects one line per earlier plain copy that was sealed in place (also when the run is then refused)."""
     if (
         atlas_cache_box.locked()
     ):  # refused before any store is opened: records are never written in clear
@@ -102,6 +132,10 @@ def export(
         )
     out = data_dir / "plain-records"
     targets = {domain: out / name for domain, name in OUT_NAMES.items()}
+    lines: list[str] = report if report is not None else []
+    if out.is_dir() and not out.is_symlink():
+        _private_folder(out)
+        _seal_earlier_copies(out, targets, lines)
     if not replace and any(path.exists() for path in targets.values()):
         raise SystemExit(
             "An export already exists in plain-records. Run again with --replace to overwrite it."
@@ -151,12 +185,21 @@ def main() -> int:  # pragma: no cover - needs the owner's Mac
     )
     options = parser.parse_args()
     atlas_cache_box.activate(atlas_cache_box.key_from_keychain())
-    counts = export(
-        Path(options.data_dir).resolve(),
-        read_keys=_mac_keys,
-        open_stores=_mac_stores,
-        replace=options.replace,
-    )
+    report: list[str] = []
+    try:
+        counts = export(
+            Path(options.data_dir).resolve(),
+            read_keys=_mac_keys,
+            open_stores=_mac_stores,
+            replace=options.replace,
+            report=report,
+        )
+    except SystemExit:
+        for line in report:  # earlier plain copies are sealed even when this run is refused
+            print(line)
+        raise
+    for line in report:
+        print(line)
     for domain, count in counts.items():
         print(f"{OUT_NAMES[domain]}: {count} records")
     print(

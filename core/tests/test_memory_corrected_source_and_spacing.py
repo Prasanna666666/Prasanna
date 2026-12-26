@@ -108,3 +108,15 @@ def test_goals_keep_the_owners_spacing_in_the_goal_its_milestones_and_correction
     assert world.link.fetch(atlas_goals_web.LIST)["goals"][0]["text"] == "Run  10 km"
     refused = atlas_goals_web.handle("/goals/save", {"text": "a\tb", "priority": "medium"}, world.link).decode()
     assert "tab or a line break" in refused
+
+
+def test_the_goals_page_headings_show_the_goal_with_ordinary_browser_spacing(world):
+    # PRD-P05 (26 Dec 2026): headings take the stored text as ordinary markup, so a browser collapses inner runs of spaces as it does for any heading.
+    # The stored value and the edit box keep the exact text; no pre-wrap is applied to the heading.
+    goal = "Run  a  half marathon"
+    atlas_goals_web.handle("/goals/save", {"text": goal, "priority": "medium"}, world.link)
+    page = atlas_goals_web.page(world.link).decode()
+    assert f"<h2>{goal}</h2>" in page
+    assert "<h2 style=" not in page and "pre-wrap" not in page.split("<h2>" + goal, 1)[0].rsplit("<section", 1)[-1]
+    assert f"value='{goal}'" in page
+    assert world.link.fetch(atlas_goals_web.LIST)["goals"][0]["text"] == goal
