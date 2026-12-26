@@ -71,6 +71,7 @@ import atlas_practice_web  # noqa: E402
 import atlas_radar_web  # noqa: E402
 import atlas_recovery_web  # noqa: E402
 import atlas_rehearsal_web  # noqa: E402
+import atlas_screen_web  # noqa: E402
 import atlas_setup_web  # noqa: E402
 import atlas_source_web  # noqa: E402
 import atlas_speech_playback_web as playback_web  # noqa: E402
@@ -197,6 +198,7 @@ class Site:
         self.photo_reviews: dict[str, dict] = {}  # single-use reviews of a move, copy, rename or trash, in memory only
         self.photo_change = atlas_photos.ChangeJob()  # UC-026: the one reviewed photo change now running
         self.practice = atlas_practice_web.Practice()  # UC-064: the rehearsal and its notes, in memory only
+        self.screen = atlas_screen_web.ScreenPage()  # UC-036: off until the owner turns it on; one capture per request
         self.tasks = atlas_tasks_web.Tasks.from_environment()  # UC-061 / UC-062: both off unless the owner switches them on
         self.lookups: dict[str, tuple[str, str]] = {}  # PRD-Q05: task id to (documents grant, what an Ask read just now), in memory only
 
@@ -1429,6 +1431,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, home_web.capabilities_page(self.site.core_link))
         if parts.path == atlas_radar_web.ROUTE:  # UC-058
             return self._send(200, atlas_radar_web.page(self.site.core_link, self.site.docs))
+        if parts.path == atlas_screen_web.ROUTE:  # UC-036
+            return self._send(200, atlas_screen_web.page(self.site.screen))
         if parts.path == atlas_desktop_web.ROUTE:  # DSK-02
             return self._send(200, atlas_desktop_web.page(self.site.core_link, query.get("notice", [""])[0][:120]))
         if parts.path == atlas_tasks_web.ROUTE:  # UC-061, UC-062
@@ -1575,6 +1579,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._recommendation_post()
         if parts.path == atlas_desktop_web.SESSION_POST:  # DSK-02
             return self._desktop_post()
+        if parts.path in atlas_screen_web.POST_PATHS:  # UC-036
+            return self._send(200, atlas_screen_web.handle(parts.path, self.site.screen))
         if parts.path == "/chat/stop":
             return self._chat_stop()
         if parts.path in ("/chat/pause", "/chat/resume"):  # UC-004
