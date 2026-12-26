@@ -132,3 +132,24 @@ def test_the_core_modules_that_receive_public_content_do_not_parse_it_themselves
     for name in ("egress", "web", "service"):
         text = (src / f"{name}.py").read_text()
         assert "HTMLParser" not in text and "imported_feed(" not in text and "form_outline(" not in text, name
+
+
+def test_the_public_request_to_the_worker_is_only_the_typed_header_and_the_fetched_bytes(monkeypatch):
+    """A public query is a typed minimal request: the worker receives a fixed header and the response bytes, never the URL, query or private context."""
+    import inspect
+
+    assert list(inspect.signature(parse_page).parameters) == ["body", "fetched", "outline"]
+    assert list(inspect.signature(parse_feed).parameters) == ["text", "now"]
+    sent: list[bytes] = []
+    real = public_parser._exchange
+
+    def capture(command, data, **options):
+        sent.append(data)
+        return real(command, data, **options)
+
+    monkeypatch.setattr(public_parser, "_exchange", capture)
+    parse_page(PAGE, NOW, outline=True)
+    header, _, body = sent[0].partition(b"\n")
+    assert json.loads(header) == {"op": "page", "at": NOW.isoformat(), "outline": True}
+    assert body == PAGE
+    assert CANARY.encode() not in sent[0]
