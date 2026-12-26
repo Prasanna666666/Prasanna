@@ -1703,3 +1703,13 @@ Recommended option taken (owner rule): the safest one that meets the requirement
 - **Reconnecting** is a client state: a verified link was lost and reads are being retried (five tries), after which it is **disconnected**. Only reads are retried; nothing is re-sent. The website, the Mac client and the iOS client show it. This settles the open meaning recorded in the device-state entry above.
 
 Outside this repository: the Mac client and the iPhone/iPad client must be built, signed and run on real devices with Xcode. Tests: `core/tests/test_cross_client_control.py`.
+
+## 26 Dec 2026 — PRD-O02: an earlier plain export copy is sealed on every export run, and the run says so (recommended option taken)
+
+Recommended option taken (owner rule: the safest choice that keeps every gate). The 26 Dec 2026 export entry above left one gap: a plain `money.json` or `health.json` in a folder the website is never started with stayed in clear until the export was rerun with `--replace`, and a plain rerun was refused before it touched the old copy. Now `scripts/export_local_records.py` seals any existing plain copy in place before that refusal, with the website's cache key and owner-only mode, and prints one line per copy ("earlier plain copy sealed in place"). A link or a file that is not JSON is left as it is and named. An already-sealed copy is not sealed again. Without the key the export still writes nothing. Reason: the copy is the only record of the owner's data that is still in clear, and sealing it needs no owner data movement. Not changed: the refusal that asks for `--replace` before overwriting an export, and the encrypted stores.
+Tests: `core/tests/test_export_local_records.py` (3 new: refused rerun seals the earlier copy and reports it; a first export reports none; a sealed copy is not sealed twice).
+
+## 26 Dec 2026 — PRD-P05: Goals headings keep ordinary browser spacing and are pinned by a test (recommended option taken)
+
+Recommended option taken (owner rule). The Goals page renders the goal text as ordinary heading markup with no pre-wrap, so a browser collapses runs of spaces in the heading exactly as it does for any heading; the stored value and the correction edit box keep the owner's text exactly. The decision of 26 Dec 2026 earlier in this file stated this behaviour without a test that checks the rendered page. Reason: the owner asked for ordinary heading spacing, and the safest choice keeps stored text exact.
+Test: `core/tests/test_memory_corrected_source_and_spacing.py::test_the_goals_page_headings_show_the_goal_with_ordinary_browser_spacing`.

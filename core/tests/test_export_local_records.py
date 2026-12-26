@@ -1,6 +1,7 @@
 """The Mac export of Finance and Health records to sealed local files (scripts/export_local_records.py; SCR-03, SCR-04 in docs/REQUIREMENTS.md). Synthetic records and fake stores only: the Keychain is not touched."""
 
 import importlib.util
+import json
 import stat
 import sys
 from pathlib import Path
@@ -157,3 +158,32 @@ def test_without_the_website_key_nothing_is_exported_and_no_store_is_opened(tmp_
     with pytest.raises(SystemExit):
         module.export(tmp_path, read_keys=lambda _: pytest.fail("keys read"), open_stores=fake_stores(closed))
     assert not (tmp_path / "plain-records").exists() and closed == []
+
+
+def test_an_earlier_plain_copy_is_sealed_in_place_even_when_the_rerun_is_refused(tmp_path):
+    # PRD-O02: a plain copy from an earlier export is sealed on the next run, before the refusal that asks for --replace.
+    out = tmp_path / "plain-records"
+    out.mkdir()
+    (out / "money.json").write_text(json.dumps([{"title": "Synthetic bill"}]), encoding="utf-8")
+    report: list[str] = []
+    with pytest.raises(SystemExit):
+        module.export(tmp_path, read_keys=lambda _: {}, open_stores=fake_stores([]), report=report)
+    sealed = out / "money.json"
+    assert b"Synthetic bill" not in sealed.read_bytes()
+    assert stat.S_IMODE(sealed.stat().st_mode) == 0o600
+    assert report == ["money.json: earlier plain copy sealed in place"]
+    assert opened(sealed)[0]["title"] == "Synthetic bill"
+
+
+def test_a_first_export_reports_no_sealed_copies(tmp_path):
+    report: list[str] = []
+    module.export(tmp_path, read_keys=lambda _: {}, open_stores=fake_stores([]), report=report)
+    assert report == []
+
+
+def test_a_sealed_copy_is_not_sealed_twice(tmp_path):
+    run(tmp_path)
+    report: list[str] = []
+    with pytest.raises(SystemExit):
+        module.export(tmp_path, read_keys=lambda _: {}, open_stores=fake_stores([]), report=report)
+    assert report == []
