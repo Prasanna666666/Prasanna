@@ -432,6 +432,15 @@ def _model_line(answer: dict[str, Any]) -> str:
     return f"<p><small>Answered by model {_e(model['model_id'])} (role: {_e(model['role'])}).</small></p>"
 
 
+def _answer_facts(link: Any, task_id: str, answer: dict[str, Any]) -> str:
+    """PRD-P05: the saved-facts panel beside an answer. An answer without a used context is shown as before, with no version claim."""
+    used = answer.get("used_context")
+    facts = used.get("facts") if isinstance(used, dict) else None
+    if isinstance(facts, list):
+        return atlas_memory_web.saved_facts_for_answer(link, task_id, str(answer["answer"]), facts)
+    return atlas_memory_web.saved_facts(link, task_id)
+
+
 def _why_used(link: Any, answer: dict[str, Any]) -> str:
     """PRD-P05 "why used": the saved facts and earlier turns the Core gave the local model. Each fact is looked up by its id and shown as the version the answer used."""
     used = answer.get("used_context")
@@ -568,7 +577,7 @@ def _finished(link: Any, task_id: str, record: dict[str, Any], how: str = "") ->
         if sources and after:
             sources += f"<p><small><a href='/goals?task={_e(task_id)}'>Use a source as evidence for a goal</a></small></p>"
         about = f"{_model_line(answer)}{_why_used(link, answer)}{_answer_coverage(answer)}{_passage_limit(answer)}{_quiet_notes(answer)}{how}"  # UC-L26: coverage from the answer's own record
-        return f"<div class='answer'><p class='reply'>{_e(answer['answer'])}</p>{_conflicts(answer)}{_missing(answer)}{uncited}{sources}{_details(answer, record, about)}{atlas_memory_web.saved_facts(link, task_id, str(answer['answer']))}{after}</div>"
+        return f"<div class='answer'><p class='reply'>{_e(answer['answer'])}</p>{_conflicts(answer)}{_missing(answer)}{uncited}{sources}{_details(answer, record, about)}{_answer_facts(link, task_id, answer)}{after}</div>"
     found = link.task(task_id, "found")
     if found and found.get("state") in ("results", "partial"):
         return _found(found) + atlas_memory_web.saved_facts(link, task_id) + _found_details(found, record)
