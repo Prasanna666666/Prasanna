@@ -1703,3 +1703,10 @@ Recommended option taken (owner rule): the safest one that meets the requirement
 - **Reconnecting** is a client state: a verified link was lost and reads are being retried (five tries), after which it is **disconnected**. Only reads are retried; nothing is re-sent. The website, the Mac client and the iOS client show it. This settles the open meaning recorded in the device-state entry above.
 
 Outside this repository: the Mac client and the iPhone/iPad client must be built, signed and run on real devices with Xcode. Tests: `core/tests/test_cross_client_control.py`.
+
+## PRD-4-06 and UC-L09 closure check (26 Dec 2026)
+
+- Checked the Notes of PRD-4-06 and UC-L09 against the code at 85cdc0f2. Stale items found and recorded as already built: the model version (`ModelDescriptor.version`, 1.1 delta, test_model_version_is_a_closed_optional_field), the attachment searched-source counts (`attachment_answer._searched_source`, test_a_long_attachment_says_how_many_sections_were_searched_and_how_many_the_model_was_given), the primary-first routing of UC-042 (`ROUTE_POLICY_VERSION = "2"`, `intelligence.py`), and the stay-in-conversation and OCR-correction switch tests in `test_model_choice_home.py` and `test_model_switch_followup.py`.
+- Recommended option taken: both rows stay Partly built. Their remaining items need an installed model, a live model run, real OCR on the owner's Mac or native clients, which are outside inputs and are not built here.
+- Tests run on this head: 433 passed across `test_r20_review_link`, `test_api_v11`, `test_gguf_runtime`, `test_intelligence`, `test_model_choice`, `test_model_choice_home`, `test_model_switch_followup`, `test_home_attachment`, `test_batch16_ocr`, `test_attachment_review`, `test_home_plan_without_literal_hits`, `test_contracts_v11`; `test_heldout_qualification` and `test_model_choice_home` 26 passed.
+- No source change was needed for these rows; the requirement rows and their counts are unchanged and left to the reviewer.
