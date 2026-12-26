@@ -44,11 +44,13 @@ def _entry_form(trip: dict[str, Any], row: dict[str, Any] | None = None) -> str:
         _input(name, label, str(data.get(name, "")))
         for name, label in (("title", "Activity"), ("place", "Place / address"), ("starts", "Starts (with offset)"), ("ends", "Ends (with offset)"))
     )
+    source = _input("source", "Source label from your quote (optional, text only)", str(data.get("source", "")), required=False)
     buffer = f"<label>Assumed travel buffer before this stop, minutes <input name='buffer_minutes' type='number' min='0' max='360' value='{_e(data.get('buffer_minutes', 0))}' required></label>"
     return (
         f"<form method='post' action='{EDIT}'>"
         + _hidden(trip, row)
         + fields
+        + source
         + buffer
         + "<button name='operation' value='save'>Save stop</button>"
         + ("<button name='operation' value='remove' formnovalidate>Remove stop</button>" if row else "")
@@ -76,7 +78,9 @@ def panel(trip: dict[str, Any]) -> str:
         day = row["starts"][:10]
         block = (
             f"<article class='card'><small>{_e(row['starts'][11:])} → {_e(row['ends'])}</small><h3>{_e(row['title'])}</h3>"
-            f"<p>{_e(row['place'])} · {row['buffer_minutes']} min transfer assumption</p><details><summary>Edit stop</summary>{_entry_form(trip, row)}</details></article>"
+            f"<p>{_e(row['place'])} · {row['buffer_minutes']} min transfer assumption"
+            + (f" · source: {_e(row['source'])}" if row.get("source") else "")
+            + f"</p><details><summary>Edit stop</summary>{_entry_form(trip, row)}</details></article>"
         )
         days.setdefault(day, []).append(block)
     listing = "".join(f"<section><h3>{_e(day)}</h3><div class='panels'>{''.join(blocks)}</div></section>" for day, blocks in days.items())
@@ -123,16 +127,17 @@ def edit(link: Any, trip: dict[str, Any], form: dict[str, str]) -> str:
         elif form.get("operation") == "save":
             if old:
                 rows.remove(old)
-            rows.append(
-                {
-                    "id": ident or secrets.token_hex(12),
-                    "title": form["title"],
-                    "place": form["place"],
-                    "starts": form["starts"],
-                    "ends": form["ends"],
-                    "buffer_minutes": int(form["buffer_minutes"]),
-                }
-            )
+            entry = {
+                "id": ident or secrets.token_hex(12),
+                "title": form["title"],
+                "place": form["place"],
+                "starts": form["starts"],
+                "ends": form["ends"],
+                "buffer_minutes": int(form["buffer_minutes"]),
+            }
+            if form.get("source", "").strip():  # SCR-05: a label only; no link is stored or fetched
+                entry["source"] = form["source"].strip()
+            rows.append(entry)
         else:
             raise ValueError("invalid operation")
         fields = trip["fields"]

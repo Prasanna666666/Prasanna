@@ -12,8 +12,10 @@ MAX_ENTRIES = 40
 MAX_BUFFER = 360
 MAX_TITLE = 150
 MAX_PLACE = 220
+MAX_SOURCE = 120  # SCR-05: a source label only, the text of the supplied quote's source; never a link or a fetched address
 IDENT = re.compile(r"[a-z0-9-]{1,48}\Z")
 FIELDS = {"id", "title", "starts", "ends", "place", "buffer_minutes"}
+OPTIONAL_FIELDS = {"source"}  # SCR-05: optional; an entry saved before this field existed stays valid
 
 
 def instant(value: str) -> datetime:
@@ -25,6 +27,12 @@ def instant(value: str) -> datetime:
     return stamp
 
 
+def _check_source(value: object) -> None:
+    """SCR-05: the source is a label typed or copied from the owner's quote. It is kept as text; no address is opened or fetched."""
+    if not isinstance(value, str) or not value.strip() or not value.isprintable() or len(value) > MAX_SOURCE or "://" in value or "www." in value.casefold():
+        raise ValueError("invalid source label")
+
+
 def validate_wire(raw: str, trip_start: str, trip_end: str) -> list[dict[str, Any]]:
     if len(raw.encode("utf-8")) > MAX_BYTES:
         raise ValueError("itinerary too large")
@@ -34,13 +42,15 @@ def validate_wire(raw: str, trip_start: str, trip_end: str) -> list[dict[str, An
     lower, upper = instant(trip_start), instant(trip_end) if trip_end else None
     keys = set()
     for row in rows:
-        if not isinstance(row, dict) or set(row) != FIELDS or not isinstance(row["id"], str) or not IDENT.fullmatch(row["id"]) or row["id"] in keys:
+        if not isinstance(row, dict) or not FIELDS <= set(row) <= FIELDS | OPTIONAL_FIELDS or not isinstance(row["id"], str) or not IDENT.fullmatch(row["id"]) or row["id"] in keys:
             raise ValueError("invalid entry")
         keys.add(row["id"])
         for name, cap in (("title", MAX_TITLE), ("place", MAX_PLACE)):
             value = row[name]
             if not isinstance(value, str) or not value.strip() or not value.isprintable() or len(value) > cap:
                 raise ValueError("invalid text")
+        if "source" in row:
+            _check_source(row["source"])
         start, end = instant(row["starts"]), instant(row["ends"])
         if end <= start or start < lower or (upper is not None and end > upper):
             raise ValueError("entry outside trip or invalid range")
