@@ -86,9 +86,10 @@ def _made_for(address: str | None) -> str:
     return f", made for <strong>{_e(address)}</strong>" if address else ""
 
 
-def _checked(value: object, before_restart: object = False) -> str:
+def _checked(value: object, before_restart: object = False, checked_for: str | None = None) -> str:
     note = ", before restart; not checked since restart" if value and before_restart is True else ""
-    return f"<p>Last successful check: {_e(_when(value)) if value else 'none recorded for this connection yet'}{note}.</p>"
+    made_for = _made_for(checked_for) if value else ""  # CON-01: the Google address the stored check was made for
+    return f"<p>Last successful check: {_e(_when(value)) if value else 'none recorded for this connection yet'}{made_for}{note}.</p>"
 
 
 def _button(action: str, fields: Mapping[str, str], label: str, quiet: bool = False) -> str:
@@ -226,7 +227,7 @@ def _gmail_card(gmail: Gmail) -> str:
         parts += f"<p><small>Website sign-in: {_e(_SITE_WORDS.get(site, 'not available right now'))}.</small></p>"
         if site == "connected":
             who = f"<strong>{_e(gmail.account)}</strong>" if gmail.account else "not named by Google for this sign-in"
-            parts += f"<p><small>Account: {who}</small></p>" + _checked(gmail.last_check[0])
+            parts += f"<p><small>Account: {who}</small></p>" + _checked(gmail.last_check[0], checked_for=gmail.checked_for)
             relink = "<a href='/mail/connect'>Relink Gmail</a>"
         elif site == "waiting":
             parts += "<p>Waiting for Google to finish the website sign-in. No check is recorded until it does.</p>"

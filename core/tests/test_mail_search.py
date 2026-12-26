@@ -92,6 +92,30 @@ def test_search_inside_text_and_word_attachments(tmp_path, mailbox):
     assert out["hits"][0]["attachment_hits"][0]["attachment"] == "brief.docx"
 
 
+def test_csv_and_pdf_attachments_are_searched_in_the_index(tmp_path):
+    """MAIL-03: CSV and a valid PDF are searched inside, like text and Word; the PDF part needs the optional PDF reader (skipped without it)."""
+    pytest.importorskip("pypdf")
+    from synthetic_files import pdf
+
+    rows = message(
+        "m4",
+        "carol@example.invalid",
+        "2026-06-01T10:00:00Z",
+        "Utilities",
+        "Bills attached.",
+        [
+            ("usage.csv", "text/csv", b"month,units\nJanuary,310\nFebruary,295\n"),
+            ("bill.pdf", "application/pdf", pdf([["Synthetic first page."], ["Water charge 31.25 EUR."]])),
+        ],
+    )
+    index = ms.AttachmentIndex(tmp_path / "idx", KEY)
+    out = ms.run([rows], "February 295", index)
+    assert out["hits"][0]["attachment_hits"] == [{"attachment": "usage.csv", "line": "February,295"}]
+    out = ms.run([rows], "water 31.25", index)
+    assert [h["attachment"] for h in out["hits"][0]["attachment_hits"]] == ["bill.pdf"]
+    assert "Water charge 31.25 EUR." in out["hits"][0]["attachment_hits"][0]["line"]
+
+
 def test_unsupported_and_unreadable_attachments_are_reported_not_skipped(tmp_path, mailbox):
     index = ms.AttachmentIndex(tmp_path / "idx", KEY)
     out = ms.run(mailbox, "photos", index)
