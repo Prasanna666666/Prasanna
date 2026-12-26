@@ -180,7 +180,7 @@ class Site:
         )
         self.core_post: Callable[[str, dict], dict | None] | None = None  # the signed Core API for sending a Travel comparison; None until signed in
         self.core_link: atlas_core_link.CoreLink | None = None  # the signed link for the consent page; None until the owner signs this website in
-        # CHAT-01: (question, tool catalogue) -> the local model's reply; None (no Core route gives this yet) leaves the fixed rules
+        # CHAT-01: (question, tool catalogue) -> the local model's reply; main() sets it when the Core lists an installed model; None leaves the fixed rules
         self.tool_model: Callable[[str, str], str] | None = None
         self.host_contact = atlas_host_web.HostContact()
         self.host_plan: atlas_host_plan.HostPlan | None = None
@@ -479,6 +479,8 @@ def thumb_response(site, query: dict, size: int = atlas_photos.THUMB_SIZE) -> tu
 
 
 FIXED_RULES = "<p><small>Fallback: fixed search rules read this question; the local model did not choose the lookups.</small></p>"
+# CHAT-01: a source withdrawn during an Ask refuses the whole answer; the notice names no source
+_WITHDRAWN = "<p role='alert'>A source you allowed was withdrawn or changed while Atlas was looking, so no answer is shown.</p>"
 
 
 def _fold(title: str, html_block: str) -> str:
@@ -820,7 +822,7 @@ class Handler(BaseHTTPRequestHandler):
         if compare_web.wants(question):  # BRW-03: the isolated browser reads two synthetic pages; the Core and Gmail are not asked
             return self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"compare": self.site.browsing.start()})})
         ticked = bool(form.get("also_gmail"))
-        if self._tool_ask(question, ticked=ticked) or self._fixed_rules(question, ticked=ticked, chat=chat):
+        if self._tool_ask(question, ticked=ticked, chat=chat) or self._fixed_rules(question, ticked=ticked, chat=chat):
             return None
         task_id = chat_web.start(self.site.core_link, question, **chat)
         if task_id is None:
@@ -843,7 +845,7 @@ class Handler(BaseHTTPRequestHandler):
                 return True
         return False
 
-    def _tool_ask(self, question: str, *, ticked: bool) -> bool:
+    def _tool_ask(self, question: str, *, ticked: bool, chat: dict[str, Any]) -> bool:
         """CHAT-01 / PRD-Q05: the local model plans one query per source this Ask permits (live mail, the documents folder), with the Core's
         planning instructions; chat_plan.validate checks the reply before anything is read, exactly as the Core checks its zero-literal plan.
         The model sees only the question and the source names, once, so nothing it reads can start another call. An unaccepted plan, no
@@ -872,13 +874,49 @@ class Handler(BaseHTTPRequestHandler):
             "<h2>Looked up for your question</h2><p>The local model planned one read-only lookup for each source; Atlas checked the plan before "
             "running it. Nothing was indexed or saved.</p>"
         )
+        reads: list[tuple[Callable[[], bool], str]] = []  # each source's permission check and its section, without an answer
+        lines: list[Any] = []  # the exact lines of every source that was read, for one cited answer
+        words: list[str] = []
         if "mail" in offered:
             request = ToolRequest("mail_search", chat_plan.search_words(plan.queries["mail"]))
-            block += mail_gmail_web.tool_lookup(self.site.mail_connect, request, link, question)
+            mail = mail_gmail_web.tool_read(self.site.mail_connect, request, question)
+            reads.append((mail.permitted, mail.html))
+            lines += mail.lines
+            words += mail.words
         if "documents" in offered:
-            block += chat_web.on_demand_documents(link, self.site, list(chat_plan.search_words(plan.queries["documents"])), question)
-        self._home({}, block, question)
+            docs = chat_web.read_documents(link, self.site, list(chat_plan.search_words(plan.queries["documents"])))
+            reads.append((docs.permitted, f"{docs.heading}{docs.body}"))
+            lines += docs.hits if docs.read else []
+            words += docs.words
+        words = list(dict.fromkeys(words))
+
+        def still_permitted() -> bool:  # a source withdrawn at any point refuses the whole answer; nothing of it is shown or named
+            return all(permitted() for permitted, _ in reads)
+
+        if not still_permitted():
+            block += _WITHDRAWN
+        else:
+            answer = chat_web._model_answer(link, text, words, lines, of="sources") if lines else ""
+            if not still_permitted():
+                block += _WITHDRAWN
+            else:
+                block += answer + "".join(section for _, section in reads)
+        self._home({}, block + self._left_out(question, offered, chat=chat), question)
         return True
+
+    def _left_out(self, question: str, offered: list[str], *, chat: dict[str, Any]) -> str:
+        """CHAT-01: every permitted source this live lookup did not read is named, and saved records are still asked through the usual task."""
+        link = self.site.core_link
+        permitted = set() if link is None else consent_web.active_sources(link.fetch(chat_web.CONSENT_PATH))
+        left = [name.replace("_", " ") for name in sorted(permitted - set(offered))]
+        if "mail" not in offered and mail_gmail_web.connected(self.site.mail_connect):
+            left.append("Gmail (not ticked for this question)")
+        note = f"<p role='status'>Not searched for this answer: {html.escape(', '.join(left))}.</p>" if left else ""
+        indexed = None if link is None else self._indexed_counts()
+        task_id = chat_web.start(link, question, **chat) if indexed and indexed[1] else None
+        if task_id is not None:
+            note += f"<p><a href='/home?task={quote(task_id)}'>See the answer from your saved records</a></p>"
+        return note
 
     def _mail_request(self, question: str, request: mail_search.MailRequest, *, ticked: bool, chat: dict[str, Any]) -> None:
         """The mail page for one request. Unticked, nothing goes to Gmail; saved records can still be asked through the usual task."""
@@ -2124,6 +2162,7 @@ def main() -> int:
             parser.error(str(error))
         site.core_fetch, site.core_post, site.core_link = link.fetch, link.post, link
         site.host_plan = _existing_host_plan(options, docs, photos)
+        site.tool_model = mail_gmail_web.local_tool_model(link)  # CHAT-01 / MAIL-09: the installed local model, when the Core lists one
     Handler.site = site
     server = ThreadingHTTPServer((HOST, PORT), Handler)
     link = f"http://{HOST}:{PORT}/?token={site.token}"

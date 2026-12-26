@@ -39,7 +39,14 @@ from .actions import (
 )
 from .api import CoreApi
 from .apple_actions import AppleDriver, register_apple_actions
-from .attachment_answer import answer_attachment_question, answer_offline_sample, answer_picked_text, answer_provider_message, compare_provider_and_picked_text
+from .attachment_answer import (
+    answer_attachment_question,
+    answer_offline_sample,
+    answer_picked_text,
+    answer_provider_message,
+    compare_provider_and_picked_text,
+    plan_lookups,
+)
 from .attachment_review import MailAttachmentAuthority, SelectedMailReviewPort
 from .backup import drill_passed
 from .backup_schedule import BackupEngine, BackupSchedule
@@ -806,6 +813,7 @@ class Core:
                 text, snap, question, current, self.gateway, self.clock, choice=self.model_choice.get()
             ),  # PRD-4-06: the owner's choice is named in the reply
             offline_sample=lambda current: answer_offline_sample(current, self.gateway, self.clock),
+            chat_plan=lambda question, sources, current: plan_lookups(question, sources, current, self.gateway, self.clock, choice=self.model_choice.get()),
             reviewed_domain_ask=self._answer_reviewed_domain,
             restricted_domain_answer=self._answer_restricted_domain,
             **self._public_read_api_ports(),

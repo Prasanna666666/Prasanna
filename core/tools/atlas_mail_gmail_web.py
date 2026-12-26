@@ -14,6 +14,7 @@ and the Core's message is used only when its original bytes are the ones the own
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import time
 from collections.abc import Callable
@@ -23,7 +24,6 @@ from html import escape
 from typing import Any, NamedTuple
 from urllib.parse import quote, urlencode
 
-import atlas_chat_web as chat_web
 from atlas_mail_connect_web import OWNER
 from atlas_mail_web import _notice, _page, entry_page, first_value, search_form, valid_day
 
@@ -546,6 +546,32 @@ def question_words(question: str) -> list[str]:
     return _fitting(list(dict.fromkeys(found))[:MAX_QUESTION_WORDS], " OR ")[1]
 
 
+MODEL_CHOICE = "/v1/model-choice"
+CHAT_PLAN = "/v1/chat/plan"
+_ALLOWED_LINE = re.compile(r"^Sources the owner allows: (.+)$", re.MULTILINE)
+
+
+def local_tool_model(link: Any) -> Callable[[str, str], str] | None:
+    """CHAT-01 / MAIL-09: the installed local model as the chat's lookup planner, or None when the Core lists no eligible model.
+
+    The Core's planning route gives the model the question and the source names only, with the Core's planning instructions, and checks the
+    reply. The accepted lookups are returned in the plan shape that the caller checks again before anything is read."""
+    state = None if link is None else link.fetch(MODEL_CHOICE)
+    if not isinstance(state, dict) or not state.get("eligible"):
+        return None
+
+    def choose(question: str, prompt: str) -> str:
+        named = _ALLOWED_LINE.search(prompt)
+        if named is None:
+            return ""
+        reply = link.post(CHAT_PLAN, {"question": " ".join(question.split()), "sources": named.group(1).split(", ")})
+        if not isinstance(reply, dict) or reply.get("status") != "planned":
+            return ""
+        return json.dumps({"lookups": reply["lookups"]})
+
+    return choose
+
+
 def on_demand(connect: object, words: list[str]) -> str:
     """PRD-Q05: with nothing indexed, one provider lookup for a question's words; each result holds at least one of them and is cited exactly."""
     heading = "<h3>Gmail, looked up just now</h3>"
@@ -592,13 +618,24 @@ def _lines(message: dict[str, Any], patterns: list[re.Pattern[str]]) -> list[_Li
     return [row for row in own if any(p.search(row.excerpt) for p in patterns)] or own[:3]
 
 
-def tool_lookup(connect: object, request: ToolRequest, link: object, question: str) -> str:
+@dataclass(frozen=True)
+class ToolRead:
+    """One checked mail_search of an Ask. `lines` are the exact lines the local model may quote (empty when nothing was read); `html` is the
+    section without any model answer; `permitted` is still true while the Gmail connection and every selection read from stand."""
+
+    words: list[str]
+    lines: list[_Line]
+    html: str
+    permitted: Callable[[], bool]
+
+
+def tool_read(connect: object, request: ToolRequest, question: str) -> ToolRead:
     """CHAT-01 / PRD-Q05: run one checked mail_search request. The model's words go to Gmail; the sender and dates filter here by exact rules.
-    The local model then answers only with exact quotes from the returned messages, each cited by its message ID."""
+    Nothing is answered here: the caller writes one cited answer over the lines of every source."""
     heading = "<h3>Gmail, looked up for your question</h3>"
     words = _fitting(request.words, " OR ")[1]
     if not words:
-        return heading + _alert("There is no word that can be sent to Gmail. Nothing was searched.")
+        return ToolRead([], [], heading + _alert("There is no word that can be sent to Gmail. Nothing was searched."), lambda: True)
     sent = " OR ".join(words)
     filters = ms.Filters(since=request.since, until=request.until, sender=request.sender)
     try:
@@ -606,23 +643,19 @@ def tool_lookup(connect: object, request: ToolRequest, link: object, question: s
         found = _lookup(connect, sent, _narrowed(sent, operators) if operators else " ".join(words))
         held = {hit["id"] for word in words for hit in ms.run(found.messages, f'"{word}"', filters=filters)["hits"]}
     except ms.MailSearchError as error:
-        return heading + _alert(f"Mail was not looked up: {error.code.replace('_', ' ')}.")
+        return ToolRead([], [], heading + _alert(f"Mail was not looked up: {error.code.replace('_', ' ')}."), lambda: True)
     except (OSError, ValueError) as error:
-        return heading + _alert(_notice_for(error))
+        return ToolRead([], [], heading + _alert(_notice_for(error)), lambda: True)
     patterns = ms.Query((), ()).patterns(words)
     ordered = sorted((m for m in found.messages if m["id"] in held), key=lambda m: m["date"], reverse=True)
     rows = "".join(_cited(message, patterns) for message in ordered)
     listing = f"<ol class='results'>{rows}</ol>" if rows else "<p role='status'>No message Gmail returned matches.</p>"
     lines = [line for message in ordered for line in _lines(message, patterns)]
-    if not found.current():  # withdrawn before anything goes to the model
-        return heading + _alert(FAILED["mail_connection_unavailable"])
-    answer = chat_web._model_answer(link, question.strip(), words, lines, of="mail")
-    if not found.current():  # withdrawn while the model worked: nothing from the mail is shown
-        return heading + _alert(FAILED["mail_connection_unavailable"])
     narrowed = "".join(
         f" {label}: {_e(value)}." for label, value in (("Sender contains", request.sender), ("From", request.since), ("Up to", request.until)) if value
     )
-    return f"{heading}{_sent(found)}{f'<p>Filtered here.{narrowed}</p>' if narrowed else ''}{answer}{listing}{_coverage(found)}"
+    html = f"{heading}{_sent(found)}{f'<p>Filtered here.{narrowed}</p>' if narrowed else ''}{listing}{_coverage(found)}"
+    return ToolRead(words, lines, html, found.current)
 
 
 # ---- one picked message, answered by the Core's local model ---------------------------------------------------------------------------------

@@ -595,6 +595,8 @@ ALLOWED_FREE_TEXT = {
     "PreparationWorkflowRequest/properties/note",  # explicit owner local note, not logged or echoed
     "TravelWorkflowCalendar/properties/title",
     "TripPackingImportRequest/properties/place",  # private trip selector, never echoed
+    "ChatPlanRequest/properties/question",  # CHAT-01: the owner's own question, owner-only local route, never logged or stored
+    "ChatPlanResult/properties/lookups/items/properties/query",  # CHAT-01: the planned search words for that question, never logged or stored
     "TripPackingImportRequest/properties/key",  # signed local owner-only request, write-only and never logged or stored
     "TripPackingImportRequest/properties/vault_passphrase",  # signed local owner-only vault unlock, write-only and never logged or stored
     "TripPackingImportPreview/properties/checklist",  # exactly one selected offline list, returned only to an active owner
@@ -761,6 +763,7 @@ NEW_PATHS = {
     "/v1/provider-mail/{provider}/ask-with-domain",
     "/v1/provider-mail/{provider}/compare",
     "/v1/provider-mail/{provider}/attachments",
+    "/v1/chat/plan",  # CHAT-01: the local model's checked lookup plan for one Ask (owner only)
     "/v1/picked-text/ask",
     "/v1/ask/offline-sample",
     "/v1/picked-text/ask-with-domain",

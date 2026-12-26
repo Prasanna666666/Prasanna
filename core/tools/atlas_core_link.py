@@ -79,6 +79,7 @@ FETCH_PATHS = frozenset(
 )
 FILE_ASK = "/v1/picked-text/ask"  # PRD-Q05: one question over the text of one file the owner chose; no index
 DOMAIN_ASK = "/v1/picked-text/ask-with-domain"
+CHAT_PLAN = "/v1/chat/plan"  # CHAT-01: the local model's checked lookup plan for one Ask
 RESTRICTED_ASK = "/v1/domain/ask"  # PRD-O02: one Finance or Health question over lines the owner reviewed, under that grant
 PROPOSE_FACT = "/v1/memory/propose"
 MODEL_WAIT_SECONDS = 120.0  # the Core's local model writes during this one call
@@ -128,6 +129,7 @@ POST_PATHS = frozenset(
         "/v1/index/documents-folder",
         "/v1/settings/public-research",
         "/v1/fetch",
+        CHAT_PLAN,
         FILE_ASK,
         DOMAIN_ASK,  # SRC-07: one reviewed document compared with Finance, under the owner's existing Finance grant
         RESTRICTED_ASK,
@@ -573,7 +575,7 @@ class CoreLink:
             return None
         client = (
             self._client.with_timeout(MODEL_WAIT_SECONDS)
-            if path in (FILE_ASK, DOMAIN_ASK, RESTRICTED_ASK, PROPOSE_FACT, "/v1/practice", "/v1/interests/news-brief", "/v1/travel/research")
+            if path in (CHAT_PLAN, FILE_ASK, DOMAIN_ASK, RESTRICTED_ASK, PROPOSE_FACT, "/v1/practice", "/v1/interests/news-brief", "/v1/travel/research")
             and hasattr(self._client, "with_timeout")
             else self._client
         )
