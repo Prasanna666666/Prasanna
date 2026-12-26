@@ -483,9 +483,13 @@ def run_agent_steps(
     act: Callable[[int, str, dict[str, Any]], Mapping[str, Any]],
     boundary: Callable[[], None],
     save: Callable[[], None],
-) -> None:
+    paused: Callable[[], bool] = lambda: False,
+) -> str:
     """Run the steps not yet finished, saving after each, so a restart continues where it stopped. After an action is held for approval or
-    fails, no later action runs (it may depend on it); later searches still do."""
+    fails, no later action runs (it may depend on it); later searches still do.
+
+    The owner's pause is honoured before a step starts: the run returns "paused" and that step and every later one stay planned, so calling
+    this again resumes from the same point. Nothing is run twice, because a step's state is saved before it runs."""
     blocked = False
     for index, step in enumerate(agent["steps"]):
         searching = step["tool"] == "search"
@@ -493,6 +497,9 @@ def run_agent_steps(
             blocked = blocked or (not searching and step["state"] != "done")
             continue
         boundary()
+        if paused():
+            save()
+            return "paused"
         if blocked and not searching:
             step["state"] = "not_run"
         else:
@@ -512,3 +519,4 @@ def run_agent_steps(
                     step["state"] = "failed"
                     blocked = True
         save()
+    return "finished"
