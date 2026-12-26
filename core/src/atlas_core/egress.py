@@ -11,21 +11,15 @@ exception that carries content:
 
 The audit record holds the destination host, purpose, data class, time, status and byte count; never a query, URL path, header or content. The transport is injected: CI uses synthetic fixtures and
 no test reaches the Internet. `UrllibTransport` is the real one and has NOT been run against the real Internet; the running Core uses it
-through `IsolatedTransport`, in a confined process of its own (SEC-04).
+through `fetch_worker.IsolatedTransport`, in a confined process of its own (SEC-04).
 """
 
 from __future__ import annotations
 
 import hashlib
 import ipaddress
-import json
-import os
 import re
-import resource
-import select
 import socket
-import subprocess  # nosec B404 - one fixed argument list, no shell
-import sys
 import unicodedata
 from collections import deque
 from collections.abc import Callable, Iterable
@@ -35,12 +29,10 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from threading import BoundedSemaphore, Lock, Thread, Timer
 from time import monotonic
-from typing import IO, Protocol
+from typing import Protocol
 from urllib.parse import SplitResult, quote, unquote_plus, urljoin, urlsplit
 
-from . import sandbox
-from .document_worker import _limit
-from .public_parser import ParserUnavailable, _import_paths, parse_page
+from .public_parser import ParserUnavailable, parse_page
 
 MAX_BYTES = 512 * 1024
 MAX_TEXT_CHARS = 200_000
@@ -725,122 +717,3 @@ class UrllibTransport:
 def _interrupt(sock: socket.socket) -> None:
     with suppress(OSError):
         sock.shutdown(socket.SHUT_RDWR)
-
-
-# -- SEC-04: the Internet-facing half of a public read runs outside the private Core -------------------------------------------------------------
-_FETCH_GRACE = 5.0  # process start, on top of the request's own deadline
-_MAX_FETCH_SECONDS = 120.0
-_MAX_HEADER = 8_192
-
-
-def _line(stream: IO[bytes], deadline: float) -> bytes:
-    """One newline-ended line from the worker's unbuffered pipe, never past the deadline."""
-    out = bytearray()
-    while not out.endswith(b"\n"):
-        if len(out) > _MAX_HEADER or not select.select([stream], [], [], _remaining(deadline))[0]:
-            raise TimeoutError("fetch worker")
-        piece = stream.read(1)
-        if not piece:
-            raise OSError("fetch worker ended")
-        out += piece
-    return bytes(out)
-
-
-def _body(stream: IO[bytes], length: int, deadline: float) -> bytes:
-    out = bytearray()
-    while len(out) < length:
-        if not select.select([stream], [], [], _remaining(deadline))[0]:
-            raise TimeoutError("fetch worker")
-        piece = stream.read(length - len(out))
-        if not piece:
-            raise OSError("fetch worker ended")
-        out += piece
-    return bytes(out)
-
-
-class IsolatedTransport:
-    """`UrllibTransport` run in a fresh process for each request. The worker gets one URL and the address the gateway checked, no environment,
-    key or store of the Core's, and on Linux it denies itself every file outside the interpreter and package folders (Landlock) before it
-    connects; without that it does not connect at all. On macOS it is a separate process only (no verified profile yet).
-    The Core still decides, after the connection and before the request is sent, whether the read is still allowed."""
-
-    def get(self, url: str, max_bytes: int, *, address: str, deadline: float, still_allowed: Callable[[], None] | None = None) -> Response:
-        seconds = min(_remaining(deadline), _MAX_FETCH_SECONDS)
-        request = {"url": url, "max_bytes": max_bytes, "address": address, "seconds": seconds}
-        paths = _import_paths()
-        env = {"PYTHONPATH": os.pathsep.join(paths), "PYTHONNOUSERSITE": "1", "PYTHONDONTWRITEBYTECODE": "1"}
-        limit = deadline + _FETCH_GRACE
-        with subprocess.Popen(  # noqa: S603 - fixed entry point, no shell; the request goes on stdin  # nosec B603
-            [sys.executable, "-P", "-B", "-m", "atlas_core.egress"],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            env=env,
-            cwd="/",
-            close_fds=True,
-            start_new_session=True,
-            bufsize=0,
-        ) as child:
-            assert child.stdin is not None and child.stdout is not None  # nosec B101 - both pipes were asked for
-            try:
-                child.stdin.write(json.dumps(request).encode() + b"\n")
-                first = _line(child.stdout, limit)
-                if first == b"ready\n":
-                    if still_allowed is not None:
-                        still_allowed()  # a refusal raises here and the request is never sent
-                    child.stdin.write(b"go\n")
-                    first = _line(child.stdout, limit)
-                try:
-                    reply = json.loads(first)
-                    if "error" in reply:
-                        raise (TimeoutError if reply["error"] == "timeout" else OSError)("public read failed")
-                    status, kind, location, length = reply["status"], reply["content_type"], reply["location"], reply["length"]
-                    if type(status) is not int or not isinstance(kind, str) or not (location is None or isinstance(location, str)):
-                        raise OSError("fetch worker reply")
-                    if type(length) is not int or not 0 <= length <= max_bytes + 1:
-                        raise OSError("fetch worker reply")
-                except (ValueError, TypeError, KeyError):
-                    raise OSError("fetch worker reply") from None
-                return Response(status, kind, _body(child.stdout, length, limit), location)
-            finally:
-                child.kill()
-
-
-def _confine_fetch() -> None:
-    """Before any connection: no file of the Core's is readable, nothing can be written, no core dump. Raises when Linux cannot do that."""
-    _limit(resource.RLIMIT_CORE, 0)
-    _limit(resource.RLIMIT_FSIZE, 0)
-    if sys.platform.startswith("linux"):
-        sandbox.install_filesystem_deny(module_roots=_import_paths())
-
-
-def serve_fetch(source: IO[bytes], sink: IO[bytes], transport: UrllibTransport | None = None) -> None:
-    """The worker's side: one request in, "ready" once connected, "go" from the Core, one reply out. Errors leave as a code, never as text."""
-
-    def ask() -> None:
-        sink.write(b"ready\n")
-        sink.flush()
-        if source.readline() != b"go\n":
-            raise OSError("not allowed")
-
-    try:
-        _confine_fetch()
-        request = json.loads(source.readline())
-        response = (transport or UrllibTransport()).get(
-            request["url"],
-            request["max_bytes"],
-            address=request["address"],
-            deadline=monotonic() + request["seconds"],
-            still_allowed=ask,
-        )
-        head = {"status": response.status, "content_type": response.content_type, "location": response.location, "length": len(response.body)}
-        sink.write(json.dumps(head).encode() + b"\n" + response.body)
-    except TimeoutError:
-        sink.write(b'{"error":"timeout"}\n')
-    except Exception:  # noqa: BLE001 - the worker reports a code only; a library error must not carry a URL or content upward
-        sink.write(b'{"error":"failed"}\n')
-    sink.flush()
-
-
-if __name__ == "__main__":
-    serve_fetch(sys.stdin.buffer, sys.stdout.buffer)

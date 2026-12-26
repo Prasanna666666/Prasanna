@@ -399,6 +399,7 @@ class DeviceOperations:
     ) -> None:
         self._directory, self._core_key = directory, identity_public_key
         self._sign_reply = sign_reply
+        self.relay_certificate_sha256: str | None = None  # set by the launcher when the relay uses Atlas's own certificate
 
     def authenticate_reply(self, message: bytes) -> tuple[str, str] | None:
         if self._sign_reply is None:
@@ -410,7 +411,10 @@ class DeviceOperations:
             o = self._directory.open_offer(by_client)
         except DeviceError:
             raise CoreError("forbidden") from None
-        return {"code": o.code, "core_fingerprint": o.core_fingerprint, "expires_at": o.expires_at.isoformat()}
+        offer = {"code": o.code, "core_fingerprint": o.core_fingerprint, "expires_at": o.expires_at.isoformat()}
+        if self.relay_certificate_sha256 is not None:
+            offer["tls_certificate_sha256"] = self.relay_certificate_sha256
+        return offer
 
     def pair(self, body: dict[str, Any]) -> dict[str, Any]:
         try:

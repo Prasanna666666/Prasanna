@@ -20,6 +20,14 @@ struct ChatView: View {
                     .padding()
                 }
             }
+            if model.link != .connected {
+                Text(model.link == .reconnecting ? "Reconnecting to your home Mac…" : "Your home Mac is unavailable.")
+                    .font(.footnote).accessibilityAddTraits(.updatesFrequently)
+                if model.awaitingSend {
+                    Text("Your question has not been confirmed. It is saved and will be sent once, when your Mac can be reached.").font(.footnote)
+                }
+                Button("Try again") { Task { await model.refresh() } }
+            }
             Toggle("Also search mail", isOn: $includeMail).padding(.horizontal)
             HStack {
                 TextField("Ask your Atlas", text: $question)
@@ -28,7 +36,7 @@ struct ChatView: View {
                     question = ""
                     Task { await model.ask(text, includeMail: includeMail) }
                 }
-                .disabled(question.isEmpty || model.link != .connected)
+                .disabled(question.isEmpty || model.link != .connected || model.awaitingSend)
             }
             .padding()
         }

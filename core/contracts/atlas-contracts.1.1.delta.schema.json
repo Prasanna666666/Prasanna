@@ -7307,6 +7307,11 @@
         "expires_at": {
           "type": "string",
           "format": "date-time"
+        },
+        "tls_certificate_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "Present when the private relay uses Atlas's own certificate: the SHA-256 of that certificate, which the device pins for TLS."
         }
       },
       "description": "A pairing offer: a single-use code that lives five minutes, and the fingerprint of the Core's identity key for the device to pin. Opened by an owner client; the code is shown once (for example as a QR code on the Mac) and never stored."

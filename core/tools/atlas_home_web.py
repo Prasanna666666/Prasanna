@@ -341,6 +341,25 @@ def model_picker(state: dict[str, Any] | None, follow: str = "") -> str:
     )
 
 
+DRAFT_SCRIPT = """
+(function(){
+  var q=document.querySelector("#home-ask input[name='q']"),temporary=document.querySelector('[name=temporary]');
+  if(!q||!window.fetch)return;
+  var timer=null,last=q.value;
+  function keep(){
+    if(q.value===last||(temporary&&(temporary.checked||temporary.type==='hidden')))return;
+    last=q.value;
+    fetch('/home/draft',{method:'POST',body:new URLSearchParams({draft:q.value}),keepalive:true}).catch(function(){});
+  }
+  q.addEventListener('input',function(){clearTimeout(timer);timer=setTimeout(keep,300);});
+  window.addEventListener('pagehide',keep);
+  q.form.addEventListener('submit',function(){clearTimeout(timer);last=q.value;sessionStorage.removeItem('atlas-home-scroll');});
+  var at=Number(sessionStorage.getItem('atlas-home-scroll'));
+  if(at)window.scrollTo(0,at);
+  window.addEventListener('pagehide',function(){sessionStorage.setItem('atlas-home-scroll',String(window.scrollY));});
+})();
+"""
+
 MODEL_SCRIPT = """
 (function(){
   var picker=document.querySelector('.model-picker'),ask=document.getElementById('home-ask');
@@ -427,7 +446,7 @@ def home_page(  # noqa: PLR0913 - one page, its optional parts and the two conve
         + _group("What Atlas reads", index_button + panel + START_NOTE)
         + _group("Open", links)
     )
-    new = "<a class='new' href='/home'>New chat</a>" if follow and not temporary else ""
+    new = "<a class='new' href='/home?new=1'>New chat</a>" if follow and not temporary else ""
     # Ask is the first submit button of the question form in page order, so the Enter key asks; the tools' own submit buttons come after it.
     agent = "<button type='submit' form='home-ask' name='agent' value='1'>Work through it</button>" if connected and not attached else ""
     page = (
@@ -445,7 +464,11 @@ def home_page(  # noqa: PLR0913 - one page, its optional parts and the two conve
     html = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
         "<title>Atlas home</title><style>" + _CSS + HOME_CSS + "</style></head>"
-        "<body>" + open_shell("home") + page + close_shell() + f"<script>{ATTACH_SCRIPT}</script><script>{MODEL_SCRIPT}</script></body></html>"
+        "<body>"
+        + open_shell("home")
+        + page
+        + close_shell()
+        + f"<script>{ATTACH_SCRIPT}</script><script>{MODEL_SCRIPT}</script><script>{DRAFT_SCRIPT}</script></body></html>"
     )
     return html.encode()
 

@@ -30,6 +30,9 @@ MIN_OPTIONS = 2
 DIGITS = re.compile(r"[0-9]+")
 CURRENCY_LENGTH = 3
 FIELDS = ("route_minor", "stay_minor", "other_minor")
+# What the page asks for, in the currency itself: (form name, the older whole-minor-unit name, label).
+COSTS = (("route", "route_minor", "Getting there"), ("stay", "stay_minor", "Stay"), ("other", "other_minor", "Other costs"))
+MAJOR = re.compile(r"[0-9]{1,7}(\.[0-9]{1,2})?")
 CHECKS = ("not_checked", "reviewed", "concern")  # the Core's entry, diet and access values (TripCompareRequest in the 1.1 contract)
 BOOKING_PATH = "/travel/booking-preview"
 TRIPS_PATH, CALENDAR_PATH = "/v1/records/travel", "/v1/records/calendar"
@@ -79,6 +82,22 @@ def _minor(raw: str) -> int | None:
     return int(raw) if int(raw) <= MAX_MINOR else -1
 
 
+def _major(raw: str, currency: str) -> int | None:
+    """An amount typed in the currency itself, as exact whole minor units; -1 when it is not an amount this currency can hold exactly."""
+    raw = raw.strip()
+    if raw == "":
+        return None
+    if currency not in TWO_DECIMALS or not MAJOR.fullmatch(raw) or not raw.isascii():
+        return -1
+    minor = int(Decimal(raw).scaleb(2))
+    return minor if minor <= MAX_MINOR else -1
+
+
+def _value(form: dict[str, str], name: str, minor_name: str, currency: str) -> int | None:
+    """The amount field as minor units: the whole-minor-unit name when the request used it, otherwise the amount in the currency."""
+    return _minor(form[minor_name]) if minor_name in form else _major(form.get(name, ""), currency)
+
+
 def _check(raw: str) -> str | None:
     """A form value must be one of the Core's check values; a blank one means not checked (review finding 2)."""
     value = raw.strip() or "not_checked"
@@ -88,13 +107,13 @@ def _check(raw: str) -> str | None:
 def request_from_form(form: dict[str, str]) -> dict[str, Any] | None:
     """The Core's TripCompareRequest, or None when the form is not a valid comparison (fewer than two options, or a bad amount)."""
     currency = form.get("currency", "").strip().upper()
-    budget = _minor(form.get("budget_minor", ""))
+    budget = _value(form, "budget", "budget_minor", currency)
     options = []
     for index in range(1, OPTIONS + 1):
         option_id = form.get(f"id{index}", "").strip()
         if not option_id:
             continue
-        values = {field: _minor(form.get(f"{field}{index}", "")) for field in FIELDS}
+        values = {minor: _value(form, f"{name}{index}", f"{minor}{index}", currency) for name, minor, _label in COSTS}
         checks = {
             "entry": _check(form.get(f"entry{index}", "")),
             "diet": _check(form.get(f"diet{index}", "")),
@@ -117,28 +136,55 @@ def request_from_form(form: dict[str, str]) -> dict[str, Any] | None:
 
 
 def _form(values: dict[str, str]) -> str:
+    # A request that carried whole minor units is shown again as it was typed; otherwise the owner types amounts in the currency.
+    minor = any(key == "budget_minor" or "_minor" in key for key in values)
+    currency = values.get("currency", "EUR").strip().upper() or "EUR"
+    unit = f"in cents of {currency}" if minor else currency
+
+    def field(label: str, name: str, decimal: bool = True) -> str:
+        mode = " inputmode='decimal'" if decimal else ""
+        return f"<label>{_text(label)} <input name='{name}' value='{_text(values.get(name, ''))}' maxlength='32'{mode}></label> "
+
     rows = []
     for index in range(1, OPTIONS + 1):
-        cells = "".join(
-            f"<label>{_text(name)} <input name='{name}{index}' value='{_text(values.get(name + str(index), ''))}' maxlength='32'></label> "
-            for name in ("id", "route_minor", "stay_minor", "other_minor")
-        ) + "".join(
+        cells = field("Name", f"id{index}", False) + "".join(
+            field(f"{label} ({unit})", f"{short_minor if minor else name}{index}") for name, short_minor, label in COSTS
+        )
+        cells += "".join(
             f"<label>{label} <select name='{name}{index}'>"
             + "".join(
                 f"<option value='{choice}'{' selected' if values.get(name + str(index), 'not_checked') == choice else ''}>{choice.replace('_', ' ')}</option>"
                 for choice in CHECKS
             )
             + "</select></label> "
-            for name, label in (("entry", "Entry"), ("diet", "Diet"), ("access", "Access"))
+            for name, label in (("entry", "Entry rules"), ("diet", "Diet"), ("access", "Access"))
         )
         rows.append(f"<fieldset><legend>Option {index}</legend>{cells}</fieldset>")
     return (
         "<form method='post' action='/travel/compare'>"
         f"<label>Currency <input name='currency' value='{_text(values.get('currency', 'EUR'))}' maxlength='3'></label> "
-        f"<label>Budget (minor units) <input name='budget_minor' value='{_text(values.get('budget_minor', ''))}'></label>"
+        + field(f"Budget ({unit})", "budget_minor" if minor else "budget")
         + "".join(rows)
         + "<button type='submit'>Compare</button></form>"
     )
+
+
+def _bars(result: dict[str, Any], currency: str) -> str:
+    """Each option's total as a bar against the largest total, so the difference is seen before the table is read."""
+    totals = [(o["id"], o["total_minor"]) for o in result.get("options", []) if type(o.get("total_minor")) is int]
+    top = max((total for _id, total in totals), default=0)
+    if top <= 0:
+        return ""
+    rows = "".join(
+        f"<li><span>{_text(name)}</span> <meter min='0' max='{top}' value='{total}' aria-label='Total for {_text(name)}: {_text(_amount(total, currency))}'></meter> "
+        f"<strong>{_text(_amount(total, currency))}</strong></li>"
+        for name, total in totals
+    )
+    return f"<ul class='option-bars' aria-label='Totals compared'>{rows}</ul>"
+
+
+def _compare_fold(values: dict[str, str], opened: bool) -> str:
+    return f"<details class='compare'{' open' if opened else ''}><summary>Compare options by cost</summary>{_form(values)}</details>"
 
 
 def _amount(minor: object, currency: object) -> str:
@@ -323,12 +369,9 @@ def travel_page(
     if not connected:
         body = NOT_CONNECTED
     elif result is None:
-        body = (
-            "<p>Enter at least two options with whole amounts in minor units (cents), then compare. "
-            "Each Entry, Diet and Access must be not checked, reviewed or concern.</p>"
-            if result is None and values.get("id1") is not None and values.get("route_minor1") is not None
-            else "<p>Enter at least two options with whole amounts in minor units (cents), then compare.</p>"
-        ) + _form(values)
+        tried = bool(values.get("id1") or values.get("id2"))
+        hint = "Give at least two options a different name and an amount. Each Entry rules, Diet and Access is not checked, reviewed or concern."
+        body = (f"<p role='status'>{hint}</p>" if tried else "") + _compare_fold(values, tried)
     else:
         lowest = ", ".join(_text(i) for i in result.get("lowest_cost_ids", [])) or "none"
         currency = result.get("currency") or values.get("currency", "").strip().upper()
@@ -340,8 +383,8 @@ def travel_page(
         )
         body = (
             f"<p>Lowest cost: {lowest}. Status: {_text(result.get('status', ''))}. Totals are computed by code on this computer from the amounts you entered.</p>"
-            f"<table><thead><tr><th>Option</th><th>Total</th><th>Left in budget</th><th>Total, exact</th><th>Left, exact</th><th>Missing</th></tr></thead><tbody>{rows}</tbody></table>"
-            + _form(values)
+            f"{_bars(result, str(currency))}<table><thead><tr><th>Option</th><th>Total</th><th>Left in budget</th><th>Total, exact</th><th>Left, exact</th><th>Missing</th></tr></thead><tbody>{rows}</tbody></table>"
+            + _compare_fold(values, True)
         )
     if connected:
         body += _booking_section(quote_id, preview, booking_notice)

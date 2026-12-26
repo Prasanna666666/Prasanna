@@ -1580,3 +1580,23 @@ Recommended option taken (owner rule: take the recommended option without asking
 ### 26 Dec 2026 - SEC-04: the public fetch leaves the Core process; untrusted workers lose file access on Linux
 
 Recommended option taken: the "equivalent verified worker boundary" of SEC-04 is an operating-system sandbox per worker, not a container or VM (no paid product, no image to update; ADR-HYBRID-ISOLATION section 1). `egress.IsolatedTransport` runs `UrllibTransport` in a fresh process with no Core environment, key or store; the Core still decides after the connection and before the request is sent whether the read is allowed. On Linux the fetch, public parser and document workers apply the Landlock allow-list before touching the network or untrusted bytes, and fail closed without it. On macOS these stay separate processes with no verified profile, as before; no unverified profile is applied silently. Not claimed: any macOS qualification, browser-worker file confinement, or that the Linux bounds say anything about the target Mac. Tests: `core/tests/test_public_parser.py`.
+
+## 26 Dec 2026 — PRD-4-17: the internet-facing and untrusted-input boundary is the kernel sandbox, not a container (recommended option taken)
+
+Recommended option taken (owner rule). The "equivalent verified boundary" of the requirement and ADR-HYBRID-ISOLATION.md is Landlock plus seccomp on Linux and a deny-by-default sandbox profile on macOS. No container or VM. Reason: no paid or heavy dependency, no image to update, no second thing to start, and it keeps Keychain and Metal for the native Core and model. The public fetch moved out of Core into `fetch_worker` (typed request: checked URL, checked address, limits). A worker that cannot confine itself refuses; Core never does the work instead. On Linux this now needs Landlock ABI 4 for public reading. macOS profiles stay unqualified until a Mac runs them.
+Test: `core/tests/test_worker_boundaries.py`.
+
+## 26 Dec 2026 — PRD-3-05: the relay makes its own certificate and the invite pins it (recommended option taken)
+
+Recommended option taken (owner rule). Off this machine the relay stays TLS only. When the owner supplies no certificate, the launcher makes an ECDSA P-256 certificate for that private address (key mode 0600, 820 days, reused across restarts). Its SHA-256 goes into each pairing offer (`DeviceOffer.tls_certificate_sha256`, API 1.1 delta) and into the invite; a device accepts only that certificate. A certificate the owner supplies is not pinned, so its normal renewal does not cut devices off. Reason: the owner needs no certificate authority or extra step, and no address is ever served in plaintext. A changed address or a renewal makes a new certificate and needs re-pairing.
+Test: `core/tests/test_relay_remote_address.py` (a real private address in its own network namespace, with a synthetic device).
+
+## 26 Dec 2026 — SCR-01: Home keeps the open conversation and unsent words on the server, and daily pages are not form walls (recommended option taken)
+
+Recommended option taken (owner rule). A plain visit to Home returns to the conversation, unsent words and waiting file left there (UX_REVAMP_CONTRACT §§1 and 3; test matrix "Home UX"). The website holds them; on disk only the conversation id and words, sealed under the website cache key (SEC-06), so without the key nothing survives a restart. A temporary chat is not kept; New chat clears it. Scroll position stays in the tab. No private text goes into browser storage.
+Travel asks for amounts in the currency, keeps the comparison folded and draws totals as bars (requests in whole cents still work). Photos shows the pictures first and the bulk tools under them. Reason: SCR-01 forbids a generic form page.
+Test: `core/tests/test_scr01_home_kept.py`, `core/tests/test_scr01_workspace_layouts.py`.
+
+## 26 Dec 2026: one public fetch worker (merge of row-close-c, PRD-4-17 and SEC-04)
+
+Recommended option taken (owner rule). Both lines of work built an isolated public fetch. Only `fetch_worker.IsolatedTransport` is kept and `egress.IsolatedTransport` is removed: it applies the same file boundary and also limits TCP to port 443, allows IPv4/IPv6 sockets only, and Core refuses a reply that does not report that confinement. This supersedes the `egress.IsolatedTransport` name in the SEC-04 entry above. The SEC-04 guard tests in `core/tests/test_public_parser.py` now run against it.

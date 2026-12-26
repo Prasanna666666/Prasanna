@@ -8,8 +8,9 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from .egress import EgressGateway, IsolatedTransport, PublicRequestBudget, public_search_template
+from .egress import EgressGateway, PublicRequestBudget, public_search_template
 from .errors import CoreError
+from .fetch_worker import IsolatedTransport
 from .identity import write_durably
 from .service import ResearchGate
 

@@ -3,7 +3,7 @@ import SwiftUI
 
 struct DevicesView: View {
     @EnvironmentObject private var model: AppModel
-    @State private var address = "http://"
+    @State private var address = "https://"
 
     private func code(_ text: String) -> Image? {
         let filter = CIFilter.qrCodeGenerator()
