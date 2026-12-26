@@ -6,6 +6,7 @@ the token allows, and only a context built here can be given to a model.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -84,7 +85,16 @@ class ModelAnswer:
     language: LanguageIn = field(default_factory=LanguageIn)
     identity: tuple[str, str, str] | None = None  # (model_id, role, runtime) of the model that produced it, set by the gateway; content-free
     route_reason: str | None = None  # closed gateway reason, not output from model text
+    version: str | None = None  # PRD-4-06: the upstream revision pinned in the signed manifest for `identity`; None when not in the closed form
     metrics: Mapping[str, float] | None = field(default=None, compare=False)  # numbers the runtime measured for this call; None when it reports none
+
+
+MODEL_VERSION = re.compile(r"^[A-Za-z0-9._:-]{1,64}$")  # PRD-4-06: the closed form a model version is shown in (the 1.1 ModelDescriptor pattern)
+
+
+def model_version(value: object) -> str | None:
+    """The manifest revision when it has the closed form; anything else is left out rather than shown or trimmed."""
+    return value if isinstance(value, str) and MODEL_VERSION.match(value) else None
 
 
 USAGE_COUNTS = ("input_tokens", "output_tokens", "first_token_ms", "generation_ms")

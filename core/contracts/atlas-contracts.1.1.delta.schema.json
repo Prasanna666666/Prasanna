@@ -13867,6 +13867,11 @@
             "fallback_model",
             "memory_fallback"
           ]
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+          "description": "PRD-4-06: the upstream revision pinned in the signed model manifest for this model. Absent when the manifest's revision is not in this closed form."
         }
       },
       "description": "Which local model produced the answer. Closed and content-free: never a prompt, source text, path, query or personal data."

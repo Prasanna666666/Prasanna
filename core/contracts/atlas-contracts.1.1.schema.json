@@ -15000,6 +15000,11 @@
             "fallback_model",
             "memory_fallback"
           ]
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+          "description": "PRD-4-06: the upstream revision pinned in the signed model manifest for this model. Absent when the manifest's revision is not in this closed form."
         }
       },
       "description": "Which local model produced the answer. Closed and content-free: never a prompt, source text, path, query or personal data."
@@ -15103,6 +15108,82 @@
           "type": "integer",
           "minimum": 0,
           "description": "PRD-Q09: stories the briefing left out because of its cap of 8; optional so existing payloads stay valid"
+        }
+      }
+    },
+    "NewsConflictEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "variants",
+        "omitted_variants"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{24}$"
+        },
+        "variants": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 3,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "title",
+              "published",
+              "source_url"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{24}$"
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 250
+              },
+              "reported_date_kind": {
+                "enum": [
+                  "published",
+                  "updated"
+                ]
+              },
+              "published": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "source_url": {
+                "type": "string",
+                "format": "uri",
+                "maxLength": 500
+              },
+              "publisher_category": {
+                "enum": [
+                  "announcement",
+                  "analysis",
+                  "rumour"
+                ]
+              },
+              "publisher_excerpt": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 480
+              },
+              "reported_updated_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          }
+        },
+        "omitted_variants": {
+          "type": "integer",
+          "minimum": 0
         }
       }
     },
@@ -15338,82 +15419,6 @@
           "items": {
             "$ref": "#/$defs/NewsConflictEvidence"
           }
-        }
-      }
-    },
-    "NewsConflictEvidence": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "id",
-        "variants",
-        "omitted_variants"
-      ],
-      "properties": {
-        "id": {
-          "type": "string",
-          "pattern": "^[0-9a-f]{24}$"
-        },
-        "variants": {
-          "type": "array",
-          "minItems": 2,
-          "maxItems": 3,
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "id",
-              "title",
-              "published",
-              "source_url"
-            ],
-            "properties": {
-              "id": {
-                "type": "string",
-                "pattern": "^[0-9a-f]{24}$"
-              },
-              "title": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 250
-              },
-              "reported_date_kind": {
-                "enum": [
-                  "published",
-                  "updated"
-                ]
-              },
-              "published": {
-                "type": "string",
-                "format": "date-time"
-              },
-              "source_url": {
-                "type": "string",
-                "format": "uri",
-                "maxLength": 500
-              },
-              "publisher_category": {
-                "enum": [
-                  "announcement",
-                  "analysis",
-                  "rumour"
-                ]
-              },
-              "publisher_excerpt": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 480
-              },
-              "reported_updated_at": {
-                "type": "string",
-                "format": "date-time"
-              }
-            }
-          }
-        },
-        "omitted_variants": {
-          "type": "integer",
-          "minimum": 0
         }
       }
     },

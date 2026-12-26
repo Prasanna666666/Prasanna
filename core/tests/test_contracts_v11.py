@@ -255,7 +255,7 @@ def test_the_model_descriptor_accepts_ids_and_roles_and_the_two_runtimes(value):
         {"model_id": "x" * 65, "role": "main", "runtime": "mlx"},
         {"model_id": "m", "role": "Main", "runtime": "mlx"},
         {"model_id": "m", "role": "main", "runtime": "mlx", "prompt": "what is my balance"},
-        {"model_id": "m", "role": "main", "runtime": "mlx", "version": "1"},
+        {"model_id": "m", "role": "main", "runtime": "mlx", "digest": "1"},
     ],
 )
 def test_the_model_descriptor_refuses_content_paths_and_extra_fields(value):
@@ -1141,3 +1141,17 @@ def test_optional_model_route_explanation_is_a_closed_field():
     descriptor = {"model_id": "tfb", "role": "text_fallback", "runtime": "mlx"}
     ok("ModelDescriptor", {**descriptor, "route_reason": "memory_fallback"})
     bad("ModelDescriptor", {**descriptor, "route_reason": "a raw exception containing paths"})
+
+
+def test_the_model_descriptor_without_a_version_is_still_the_valid_old_shape():
+    descriptor = {"model_id": "tfb", "role": "text_fallback", "runtime": "mlx"}
+    ok("ModelDescriptor", descriptor)
+    ok("ModelDescriptor", {**descriptor, "route_reason": "memory_fallback"})
+
+
+def test_model_version_is_a_closed_optional_field():
+    descriptor = {"model_id": "tfb", "role": "text_fallback", "runtime": "mlx"}
+    ok("ModelDescriptor", {**descriptor, "version": "rev-2026.07"})
+    bad("ModelDescriptor", {**descriptor, "version": "/private/path/to/weights"})
+    bad("ModelDescriptor", {**descriptor, "version": "x" * 65})
+    bad("ModelDescriptor", {**descriptor, "version": ""})

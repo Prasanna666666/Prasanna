@@ -24,16 +24,16 @@ REPORTED = {"input_tokens": 912, "output_tokens": 37, "first_token_ms": 240, "ge
 
 
 class _Scripted:
-    def __init__(self, inner, metrics):
-        self.inner, self.metrics = inner, metrics
+    def __init__(self, inner, metrics, version=None):
+        self.inner, self.metrics, self.version = inner, metrics, version
 
     def generate(self, context):
-        return replace(self.inner.generate(context), identity=("qwen-local-7b:q4", "primary", "llama_cpp"), metrics=self.metrics)
+        return replace(self.inner.generate(context), identity=("qwen-local-7b:q4", "primary", "llama_cpp"), metrics=self.metrics, version=self.version)
 
 
-def answered(tmp_path, metrics):
+def answered(tmp_path, metrics, version=None):
     w, _ = document_world(tmp_path)
-    w.model = _Scripted(w.model, metrics)
+    w.model = _Scripted(w.model, metrics, version)
     w.service = w._service()
     record = w.run_new(request(["documents"], objective="what is the total due invoice"))
     return w, record, w.service.answer_v11(record["task_id"])
@@ -75,6 +75,19 @@ def test_reported_metrics_reach_the_reply_and_its_collapsed_details(tmp_path):
     ):
         assert text in shown, text
     assert "open" not in shown.split(">")[0] and "what is the total due" not in shown  # collapsed, and no question, query or prompt
+
+
+def test_the_model_version_that_ran_is_named_in_the_details(tmp_path):
+    _, record, answer = answered(tmp_path, REPORTED, version="rev-2026.07")
+    validate("AnswerEnvelope", answer, "1.1")
+    assert answer["model"] == {"model_id": "qwen-local-7b:q4", "role": "primary", "runtime": "llama_cpp", "version": "rev-2026.07"}
+    assert "<dt>Model version</dt><dd>rev-2026.07</dd>" in page(record, answer)
+
+
+def test_a_model_version_outside_the_closed_form_is_left_out_and_said_so(tmp_path):
+    _, record, answer = answered(tmp_path, REPORTED, version=None)
+    assert "version" not in answer["model"]
+    assert "Model version</dt><dd>not reported" in page(record, answer)
 
 
 def test_missing_metrics_are_shown_as_unavailable_and_never_filled_in(tmp_path):
@@ -174,3 +187,12 @@ def test_the_gguf_engine_reports_the_tokenized_prompt_and_no_output_count(tmp_pa
     engine.load(str(tmp_path))
     assert list(engine.stream("p", 4)) == ["hi"]
     assert engine.last_usage == {"input_tokens": 3}
+
+
+def test_the_manifest_revision_is_shown_only_in_the_closed_form():
+    from atlas_core.gate import model_version
+
+    assert model_version("rev-2026.07") == "rev-2026.07"
+    assert model_version("a" * 64) == "a" * 64
+    for raw in ("", "a" * 65, "/private/weights", "rev 1", None, 7):
+        assert model_version(raw) is None
