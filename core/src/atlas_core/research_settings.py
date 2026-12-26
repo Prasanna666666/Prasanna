@@ -8,7 +8,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from .egress import EgressGateway, PublicRequestBudget, UrllibTransport, public_search_template
+from .egress import EgressGateway, IsolatedTransport, PublicRequestBudget, public_search_template
 from .errors import CoreError
 from .identity import write_durably
 from .service import ResearchGate
@@ -25,7 +25,7 @@ class ResearchSettings:
     ) -> None:
         self._path, self._lock = path, threading.RLock()
         shared = budget or (initial.gateway.request_budget if initial.gateway is not None else PublicRequestBudget())
-        self._make = make or (lambda template: EgressGateway(UrllibTransport(), search_url=template, lock_search_host=True, budget=shared))
+        self._make = make or (lambda template: EgressGateway(IsolatedTransport(), search_url=template, lock_search_host=True, budget=shared))
         self._template: str | None = None
         self._gate = initial
         try:

@@ -373,6 +373,9 @@ def _encoded_extraction(suffix: str, data: bytes) -> bytes:
 def main(suffix: str) -> int:
     try:
         sandbox.install_network_deny(allow_unix=False)
+        if sys.platform.startswith("linux"):
+            # SEC-04: bytes arrive on stdin, so no owner path is ever granted; only the interpreter and its modules can be read
+            sandbox.install_filesystem_deny(module_roots=[p for p in os.environ.get("PYTHONPATH", "").split(os.pathsep) if p])
         _limit(resource.RLIMIT_CORE, 0)
         _limit(resource.RLIMIT_FSIZE, 0)  # results use stdout only, and no crash dump is written
         _limit(resource.RLIMIT_CPU, int(EXTRACT_SECONDS) + 1)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import subprocess
@@ -11,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from atlas_core import document_worker, public_parser
+from atlas_core import document_worker, egress, public_parser
 from atlas_core.egress import Denied, EgressGateway, Response, TaintSet
 from atlas_core.public_parser import ParserUnavailable, parse_feed, parse_page
 
@@ -153,3 +154,98 @@ def test_the_public_request_to_the_worker_is_only_the_typed_header_and_the_fetch
     assert json.loads(header) == {"op": "page", "at": NOW.isoformat(), "outline": True}
     assert body == PAGE
     assert CANARY.encode() not in sent[0]
+
+
+# ---- SEC-04: the file boundary of the untrusted workers and the separate Internet-facing fetch process ------------------------------------------
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Landlock is the Linux mechanism")
+def test_the_parser_worker_cannot_read_or_write_a_file_of_the_cores(tmp_path):
+    secret = tmp_path / "core.key"
+    secret.write_text("synthetic key", encoding="utf-8")
+    probe = (
+        "import sys; from atlas_core import public_parser as p\np._confine()\n"
+        "for mode in ('r', 'a'):\n try:\n  open(sys.argv[1], mode); print('opened')\n except PermissionError:\n  print('denied')"
+    )
+    env = {"PYTHONPATH": os.pathsep.join(public_parser._import_paths())}
+    done = subprocess.run([sys.executable, "-P", "-c", probe, str(secret)], env=env, cwd="/", capture_output=True, check=True)
+    assert done.stdout.decode().split() == ["denied", "denied"]
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Landlock is the Linux mechanism")
+def test_the_fetch_worker_confines_its_files_before_it_connects(tmp_path):
+    secret = tmp_path / "core.key"
+    secret.write_text("synthetic key", encoding="utf-8")
+    probe = (
+        "import sys; from atlas_core import egress\negress._confine_fetch()\n"
+        "try:\n open(sys.argv[1]); print('opened')\nexcept PermissionError:\n print('denied')\n"
+        "import socket, ssl; socket.socket().close(); ssl.create_default_context(); print('network')"
+    )
+    env = {"PYTHONPATH": os.pathsep.join(public_parser._import_paths())}
+    done = subprocess.run([sys.executable, "-P", "-c", probe, str(secret)], env=env, cwd="/", capture_output=True, check=True)
+    assert done.stdout.decode().split() == ["denied", "network"]
+
+
+class _Canned:
+    """The transport inside the fetch worker, standing for a server: it asks before 'sending', as `UrllibTransport` does."""
+
+    def __init__(self):
+        self.sent = []
+
+    def get(self, url, max_bytes, *, address, deadline, still_allowed):
+        still_allowed()
+        self.sent.append((url, address))
+        return egress.Response(200, "text/plain", b"public words\n", None)
+
+
+@pytest.mark.parametrize(("answer", "sent"), [(b"go\n", 1), (b"", 0)])
+def test_the_fetch_worker_sends_nothing_until_the_core_says_go(monkeypatch, answer, sent):
+    monkeypatch.setattr(egress, "_confine_fetch", lambda: None)
+    request = json.dumps({"url": "https://example.org/a", "max_bytes": 100, "address": "93.184.216.34", "seconds": 5}).encode()
+    out, server = io.BytesIO(), _Canned()
+    egress.serve_fetch(io.BytesIO(request + b"\n" + answer), out, server)
+    assert len(server.sent) == sent
+    assert out.getvalue().startswith(b"ready\n") and (b'"length": 13}\npublic words\n' in out.getvalue()) == bool(sent)
+
+
+def test_a_fetch_worker_that_refuses_an_address_is_an_os_error_and_no_request_is_allowed():
+    asked = []
+    with pytest.raises(OSError, match="public read failed"):
+        egress.IsolatedTransport().get(
+            "https://example.org/", 100, address="127.0.0.1", deadline=egress.monotonic() + 20, still_allowed=lambda: asked.append(1)
+        )
+    assert asked == []
+
+
+def test_the_core_reads_the_reply_and_checks_permission_between_connect_and_send(monkeypatch):
+    real = subprocess.Popen
+    script = (
+        "import io, sys\nsys.path[:0] = sys.argv[1:]\nfrom atlas_core import egress\nfrom test_public_parser import _Canned\n"
+        "egress._confine_fetch = lambda: None\negress.serve_fetch(sys.stdin.buffer, sys.stdout.buffer, _Canned())"
+    )
+    here = os.path.dirname(__file__)
+
+    def fake(command, **options):
+        options["env"] = {"PYTHONPATH": os.pathsep.join([*sys.path, here])}
+        return real([command[0], "-c", script], **options)
+
+    monkeypatch.setattr(egress.subprocess, "Popen", fake)
+    asked = []
+
+    def get(check):
+        return egress.IsolatedTransport().get("https://example.org/a", 100, address="93.184.216.34", deadline=egress.monotonic() + 20, still_allowed=check)
+
+    assert get(lambda: asked.append(1)) == egress.Response(200, "text/plain", b"public words\n", None) and asked == [1]
+
+    def revoked():
+        raise egress.Denied("revoked")
+
+    with pytest.raises(egress.Denied):
+        get(revoked)
+
+
+def test_the_running_core_reads_the_public_web_only_through_the_separate_process():
+    source = Path(public_parser.__file__).parent
+    for name in ("host.py", "research_settings.py", "release_egress.py"):
+        text = (source / name).read_text(encoding="utf-8")
+        assert "IsolatedTransport()" in text and "UrllibTransport()" not in text, name
