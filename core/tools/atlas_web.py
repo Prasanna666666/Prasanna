@@ -1286,7 +1286,6 @@ class Handler(BaseHTTPRequestHandler):
             )
         if parts.path == "/capabilities":  # UC-032
             return self._send(200, home_web.capabilities_page(self.site.core_link))
-            return self._send(200, home_web.capabilities_page(self.site.core_link, self._gmail_state()))
         if parts.path == atlas_radar_web.ROUTE:  # UC-058
             return self._send(200, atlas_radar_web.page(self.site.core_link, self.site.docs))
         if parts.path == atlas_practice_web.ROUTE:  # UC-064
