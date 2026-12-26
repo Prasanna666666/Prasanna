@@ -13,7 +13,7 @@ import pytest
 from test_operations_api import OpsWorld
 from test_projects_web import Link as ProjectsLink
 from test_projects_web import form
-from test_task_activity_web import TASK, Reader
+from test_task_activity_web import TASK, Reader, receipt, record
 from test_voice_web import FakeOnDevice
 
 from atlas_core.speech import SpeechInput
@@ -75,6 +75,21 @@ def test_actual_activity_page_stops_only_selected_task(local):
     status, body, _ = local.call("GET", headers["Location"])
     assert status == 200 and b"Stop requested" in body
     assert link.value["cancel_requested"] is True
+
+
+def test_actual_activity_page_shows_exact_receipt_and_refuses_stop_after_finish(local):
+    link = ActivityLink()
+    link.value = record("completed")
+    link.final = receipt("completed")
+    local.site.core_link = link
+    status, body, _ = local.call("GET", "/actions?task=" + TASK)
+    assert status == 200 and b"Final receipt" in body and b"audit0001" in body
+    assert b"Stop task" not in body and b"Completed" in body
+    status, _, headers = local.call("POST", "/actions/task/stop", {"task": TASK})
+    assert status == 303
+    status, body, _ = local.call("GET", headers["Location"])
+    assert status == 200 and b"already ended" in body
+    assert not any(call[0] == "POST" and str(call[1]).endswith("/cancel") for call in link.calls)
 
 
 def test_actual_projects_page_creates_local_reviewed_record(tmp_path, local):
