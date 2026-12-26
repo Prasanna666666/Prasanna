@@ -67,6 +67,8 @@ import atlas_photo_curator  # noqa: E402
 import atlas_photos  # noqa: E402
 import atlas_recovery_web  # noqa: E402
 import atlas_rehearsal_web  # noqa: E402
+import atlas_practice_web  # noqa: E402
+import atlas_radar_web  # noqa: E402
 import atlas_setup_web  # noqa: E402
 import atlas_source_web  # noqa: E402
 import atlas_task_activity_web  # noqa: E402
@@ -186,6 +188,7 @@ class Site:
         self.comparisons: dict[str, dict[str, Any]] = {}  # SRC-07: the last few Home comparisons, in memory only
         self.photo_reviews: dict[str, dict] = {}  # single-use reviews of a move, copy, rename or trash, in memory only
         self.photo_change = atlas_photos.ChangeJob()  # UC-026: the one reviewed photo change now running
+        self.practice = atlas_practice_web.Practice()  # UC-064: the rehearsal and its notes, in memory only
         self.lookups: dict[str, tuple[str, str]] = {}  # PRD-Q05: task id to (documents grant, what an Ask read just now), in memory only
 
     def _pin(self) -> None:
@@ -1098,6 +1101,17 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(400, b"The form is too large or not valid.", "text/plain")
         self._send(200, home_web.handle(path, form, self.site.core_link, self.site.docs))
 
+    def _radar_or_practice_post(self, path: str) -> None:
+        """UC-058 / UC-064: one Radar or Practice form."""
+        limit = atlas_practice_web.MAX_FORM_BYTES if path == "/practice/notes" else MAX_FORM_BYTES
+        try:
+            form = {key: str(value) for key, value in read_form(self, limit).items()}
+        except ValueError:
+            return self._send(400, b"The form is too large or not valid.", "text/plain")
+        if path in atlas_radar_web.POST_PATHS:
+            return self._send(200, atlas_radar_web.handle(path, form, self.site.core_link, self.site.docs))
+        return self._send(200, atlas_practice_web.handle(path, form, self.site.practice, self.site.core_link))
+
     def _briefing_post(self, path: str) -> None:
         """UC-014, UC-L25, UC-038: one briefing, notification or watched-source form, sent to the Core."""
         try:
@@ -1272,6 +1286,11 @@ class Handler(BaseHTTPRequestHandler):
             )
         if parts.path == "/capabilities":  # UC-032
             return self._send(200, home_web.capabilities_page(self.site.core_link))
+            return self._send(200, home_web.capabilities_page(self.site.core_link, self._gmail_state()))
+        if parts.path == atlas_radar_web.ROUTE:  # UC-058
+            return self._send(200, atlas_radar_web.page(self.site.core_link, self.site.docs))
+        if parts.path == atlas_practice_web.ROUTE:  # UC-064
+            return self._send(200, atlas_practice_web.page(self.site.practice, self.site.core_link))
         if parts.path in atlas_briefing_web.GET_PAGES:
             return self._send(200, atlas_briefing_web.get(parts.path, query, self.site.core_link))
         if (
@@ -1392,6 +1411,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._connections_post(parts.path)
         if parts.path in atlas_rehearsal_web.POST_PATHS:
             return self._practice_post(parts.path)
+        if parts.path in atlas_radar_web.POST_PATHS | atlas_practice_web.POST_PATHS:
+            return self._radar_or_practice_post(parts.path)
         if parts.path in home_web.POST_PATHS:
             return self._home_record_post(parts.path)
         if parts.path == "/voice/listen":
