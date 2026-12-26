@@ -31,7 +31,10 @@ RECORD_DATES = {
     "admin": (("due_on", "Due"), ("renewal_on", "Renewal due")),
     "projects": (("due_on", "Due"),),
     "commitments": (("due_on", "Due"),),
+    "notes": (),  # no date field of their own: the record's date is the only one, and is named as that
+    "contacts": (),
 }
+RECORD_DATED = ("notes", "contacts")
 PURCHASE_PREFIX = "purchase-"  # a purchase saved from the Home & Energy page: its record date is the day it was bought
 PHOTOS = "/v1/photos/timeline"
 MAX_PHOTO_PAGES = 4
@@ -320,7 +323,7 @@ _DOCUMENT_LABELS = {
 _ISO_DAY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
 
-def _document_checked(link: Link, selected: SelectedCitation) -> dict[str, Any] | None:
+def _document_checked(link: Link, selected: SelectedCitation, kind: str = "documents") -> dict[str, Any] | None:
     if not selected.valid():
         return None
     detail = link.citation(selected.task_id, selected.index)
@@ -330,7 +333,7 @@ def _document_checked(link: Link, selected: SelectedCitation) -> dict[str, Any] 
     if not all(isinstance(item, dict) for item in (evidence, version, why, location)):
         return None
     if (
-        evidence.get("source_type") != "documents"
+        evidence.get("source_type") != kind
         or evidence.get("version_sha256") != selected.version
         or version.get("version_sha256") != selected.version
         or why.get("checked") is not True
@@ -379,13 +382,29 @@ def _documents(link: Link, selected: SelectedCitation | None, a: Interval, b: In
     )
 
 
+def _mail_items(detail: Mapping[str, Any], selected: SelectedCitation) -> tuple[Observation, ...]:
+    """The one cited message, on the date it was sent; no other date is read out of its words."""
+    version, evidence = detail["version"], detail["evidence"]
+    day = _day(str(version.get("dated", ""))[:10]) if version.get("dated_kind") == "message_date" else None
+    locator = json.dumps(detail["location"], sort_keys=True, ensure_ascii=True) + " · message"
+    ref = EvidenceRef("mail", evidence["source_id"], selected.version, locator)
+    return (Observation(ref, "Message sent", "Mail · Message sent", day),)
+
+
+def _mail(link: Link, selected: SelectedCitation | None, a: Interval, b: Interval) -> Snapshot:
+    detail = None if selected is None else _document_checked(link, selected, "mail")
+    if detail is None:
+        return Snapshot("mail", "unavailable", notice="No checked Mail citation is selected, or it changed or is not permitted; no message was read.")
+    return Snapshot("mail", "partial", _mail_items(detail, selected), "One exact current cited message; the mailbox is not searched.")
+
+
 def _document_original(link: Link, ref: EvidenceRef, selected: SelectedCitation | None) -> OriginalEvidence | None:
     if selected is None:
         return None
-    detail = _document_checked(link, selected)
+    detail = _document_checked(link, selected, ref.domain)
     if detail is None:
         return None
-    for item in _document_items(detail, selected):
+    for item in (_mail_items if ref.domain == "mail" else _document_items)(detail, selected):
         if item.evidence == ref:
             return OriginalEvidence(ref, item.title, detail["text"])
     return None
@@ -400,6 +419,8 @@ def _record_items(domain: str, row: Mapping[str, Any]) -> list[Observation] | No
     dates = [(label, _day(fields[name])) for name, label in RECORD_DATES[domain] if fields.get(name)]
     if domain == "inventory" and identity.startswith(PURCHASE_PREFIX):
         dates.insert(0, ("Bought", _day(row.get("date"))))
+    if domain in RECORD_DATED:
+        dates.append(("Record date", _day(row.get("date"))))
     if not dates:
         dates = [("Date unknown", None)]
     items = []
@@ -456,6 +477,7 @@ def load(link: Link | None, domains: tuple[str, ...], first: Interval, second: I
     """Explicit selection only; no source is contacted merely because the page opens."""
     adapters = {"travel": _travel, "finance": _finance, "photos": _photos, "health": _medications}
     adapters["documents"] = lambda link, a, b: _documents(link, document, a, b)
+    adapters["mail"] = lambda link, a, b: _mail(link, document, a, b)
     adapters |= {domain: lambda link, a, b, domain=domain: _records(link, domain, a, b) for domain in RECORD_DATES}
     return tuple(adapters[domain](link, first, second) if domain in adapters and link is not None else Snapshot(domain, "unavailable") for domain in domains)
 
@@ -511,7 +533,7 @@ def read(link: Link | None, ref: EvidenceRef, *, document: SelectedCitation | No
     """Re-read the exact signed record projection; no path lookup or cached content."""
     if link is None:
         return None
-    if ref.domain == "documents" and ref.kind == "original":
+    if ref.domain in ("documents", "mail") and ref.kind == "original":
         return _document_original(link, ref, document)
     if ref.kind != "record_view":
         return None

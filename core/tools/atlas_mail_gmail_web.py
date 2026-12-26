@@ -654,6 +654,28 @@ def tool_lookup(connect: object, request: ToolRequest, link: object, question: s
     return f"{heading}{_sent(found)}{f'<p>Filtered here.{narrowed}</p>' if narrowed else ''}{answer}{listing}{_coverage(found)}"
 
 
+def research_lines(connect: object, request: ToolRequest) -> chat_web.Found:
+    """PRD-Q05: one checked mail lookup for a research Ask; the same words, filters and permission rules as `tool_lookup`."""
+    name = "Gmail"
+    words = _fitting(request.words, " OR ")[1]
+    if not words:
+        return chat_web.Found(name, [], "unavailable: no word could be sent to Gmail.", False)
+    sent = " OR ".join(words)
+    try:
+        found = _lookup(connect, sent, " ".join(words))
+        held = {hit["id"] for word in words for hit in ms.run(found.messages, f'"{word}"')["hits"]}
+    except ms.MailSearchError as error:
+        return chat_web.Found(name, [], f"unavailable: {error.code.replace('_', ' ')}.", False)
+    except (OSError, ValueError) as error:
+        return chat_web.Found(name, [], f"unavailable: {_notice_for(error)}", False)
+    patterns = ms.Query((), ()).patterns(words)
+    ordered = sorted((m for m in found.messages if m["id"] in held), key=lambda m: m["date"], reverse=True)
+    lines = [line for message in ordered for line in _lines(message, patterns)]
+    complete = not (found.partial or found.unread)
+    note = f"sent \u201c{sent}\u201d; {len(ordered)} message(s) matched" + ("." if complete else "; partial: Gmail may hold more.")
+    return chat_web.Found(name, lines, note, complete, found.current)
+
+
 # ---- one picked message, answered by the Core's local model ---------------------------------------------------------------------------------
 NO_CORE = "The Core is not running, so no answer can be written. Start Atlas with its launcher."
 NO_CLIENT = (

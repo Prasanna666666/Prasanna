@@ -20,12 +20,13 @@ from urllib.parse import urlencode
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+import atlas_chat_web as chat_web
 import atlas_invoice_monitor_web as invoices_web
 from atlas_shell import MARK, close_shell, open_shell
 from atlas_style import CSS as _CSS
 
 from atlas_core.briefing_inputs import Obligation, extract
-from atlas_core.decision_workspace import CURRENCIES
+from atlas_core.decision_workspace import CURRENCIES, MAX_MONTHS
 from atlas_core.watchers import notification_id
 
 BRIEFING = "/v1/briefing"
@@ -501,6 +502,7 @@ def handle(path: str, form: dict[str, str], link: Any, mail_source: str) -> byte
 # ---- Today: one thing that matters now, what changed, and the next confirmed commitments. Read from the Core on each visit. --------------------
 
 TODAY_PATH, TODAY_SOURCE = "/today", "/today/source"
+GOALS = "/v1/goals"
 # record kind -> (the owner's word for it, the field that is a commitment date)
 COMMITMENTS = {
     "admin": ("Paperwork", "due_on"),
@@ -511,7 +513,17 @@ COMMITMENTS = {
 }
 RECORD_PAGES = 4  # pages of one kind read per visit
 SOON_DAYS = 14
-UPCOMING_SHOWN = 4
+RENEWAL_DAYS = 30  # a renewal wants a decision this far ahead
+COMING_SHOWN = 8  # later entries past this many are counted, not listed, unless they fall in the fourteen-day strip
+SNOOZE_DAYS = 7
+CHOICE_PATH = "/today/choose"
+CHOICE_PREFIX = "today-"  # the owner's dismiss and snooze choices are notes records with these ids
+CHOICE_PAGES = 20
+_CHOICE = re.compile(r"dismissed|snoozed:([0-9]{4}-[0-9]{2}-[0-9]{2})")
+# the kinds of opportunity the owner can mute as a whole: name -> (the owner's words, how that kind's line starts)
+MUTABLE = {"return": ("return windows", "Opportunity: "), "goal": ("goal steps", "Goal step: "), "renewal": ("renewals", "Paperwork: renews ")}
+STEP_PATH = "/today/prepare-step"
+_FIGURE = re.compile(r"[0-9]+(?:[.,:/-][0-9]+)*")
 WEEK_DAYS, STRIP_DAYS = 7, 14
 _RECORD_ID = re.compile(r"[A-Za-z0-9._-]{1,128}")
 SOURCE_FILE = "/v1/evidence/attention-source"  # the original behind one listed invoice, by the Core's source id and version
@@ -542,11 +554,12 @@ class Offer(NamedTuple):
     due: str
     source: str
     basis: str
+    months: str = "1"
 
     @property
     def ref(self) -> str:
         """Bound to the figures shown, so a record that changed since the page was made prepares nothing."""
-        return hashlib.sha256("\x00".join((self.what, self.amount, self.currency, self.due, self.basis)).encode()).hexdigest()[:32]
+        return hashlib.sha256("\x00".join((self.what, self.amount, self.currency, self.due, self.basis, self.months)).encode()).hexdigest()[:32]
 
 
 # (rank, date, title, why, link, action words): the lowest rank and then the earliest date come first
@@ -571,23 +584,24 @@ def _source_link(kind: str, ident: str, other: str | None = None) -> str:
     return TODAY_SOURCE + "?" + urlencode(fields)
 
 
-def _records(link: Any, kind: str, notes: list[str]) -> list[dict[str, Any]]:
+def _records(link: Any, kind: str, notes: list[str], word: str = "", pages: int = RECORD_PAGES) -> list[dict[str, Any]]:
+    word = word or COMMITMENTS[kind][0]
     rows: list[dict[str, Any]] = []
     path = f"{RECORDS}{kind}"
-    for _ in range(RECORD_PAGES):
+    for _ in range(pages):
         reply = link.fetch(path)
         if reply is None:
-            notes.append(f"{COMMITMENTS[kind][0]}: could not be read.")
+            notes.append(f"{word}: could not be read.")
             return rows
         rows += _rows(reply.get("records"))
         if not reply.get("next_cursor"):
             return rows
         path = f"{RECORDS}{kind}?cursor={reply['next_cursor']}"
-    notes.append(f"{COMMITMENTS[kind][0]}: only the newest {len(rows)} records were read.")
+    notes.append(f"{word}: only the newest {len(rows)} records were read.")
     return rows
 
 
-def _from_records(link: Any, today: date, notes: list[str]) -> tuple[list[Entry], list[Entry]]:
+def _from_records(link: Any, today: date, notes: list[str], offers: dict[Entry, Offer]) -> tuple[list[Entry], list[Entry]]:
     """(what needs the owner now, the future commitments) from due dates, event dates and the owner's own follow-up priority."""
     now: list[Entry] = []
     coming: list[Entry] = []
@@ -600,6 +614,11 @@ def _from_records(link: Any, today: date, notes: list[str]) -> tuple[list[Entry]
             title, href = str(row.get("title") or ident), _source_link(kind, ident)
             high = fields.get("follow_up_priority") == "high"
             day = _day(fields.get(field) or (row.get("date") if field == "starts" else ""))
+            renewal = _day(fields.get("renewal_on")) if kind == "admin" else None
+            if renewal is not None:
+                _add_renewal(renewal, today, title, href, fields, now, coming, offers)
+                if day in (None, renewal):
+                    continue
             if day is None:
                 if high:
                     now.append((3, date.max, title, f"{word}: you marked this high priority.", href, "Open the record"))
@@ -615,6 +634,234 @@ def _from_records(link: Any, today: date, notes: list[str]) -> tuple[list[Entry]
             if away < 0 or (field == "due_on" and (away <= SOON_DAYS or high)) or (field == "starts" and away == 0):
                 now.append(entry)
     return now, coming
+
+
+def _add_renewal(  # noqa: PLR0913 - one entry, the lists it joins and what it was read from
+    day: date, today: date, title: str, href: str, fields: dict[str, Any], now: list[Entry], coming: list[Entry], offers: dict[Entry, Offer]
+) -> None:
+    """A saved renewal date: a decision to make, with the record's own repeat period as the comparison's horizon."""
+    away = (day - today).days
+    why = f"Paperwork: renews {day.isoformat()}" + (", which has passed" if away < 0 else "") + "."
+    entry = (0 if away < 0 else 2, day, title, why, href, "Open the record")
+    every = str(fields.get("renewal_every_months") or "")
+    offers[entry] = Offer(title, "", "", day.isoformat(), href, "renewal", every or "1")
+    if away >= 0:
+        coming.append(entry)
+    if away <= RENEWAL_DAYS:
+        now.append(entry)
+
+
+def _from_returns(link: Any, today: date, notes: list[str]) -> list[Entry]:
+    """Return windows still open and closing soon: something the owner can still act on."""
+    out: list[Entry] = []
+    for row in _records(link, "inventory", notes, "Home items"):
+        fields = _fields(row)
+        day = _day(fields.get("return_by"))
+        if day is None or fields.get("ownership_status") in ("returned", "sold") or not 0 <= (day - today).days <= SOON_DAYS:
+            continue
+        title = str(row.get("title") or row.get("id"))
+        why = f"Opportunity: it can be returned until {day.isoformat()}."
+        out.append((2, day, title, why, "/house", "Open Home records"))
+    return out
+
+
+def _from_goals(link: Any, today: date, notes: list[str]) -> list[Entry]:
+    """Open goal steps with a due date that has passed or is near."""
+    found = link.fetch(GOALS)
+    if found is None:
+        notes.append("Goals: could not be read.")
+    out: list[Entry] = []
+    for goal in _rows((found or {}).get("goals")):
+        for step in _rows(goal.get("milestones")):
+            day = _day(step.get("due"))
+            if day is None or step.get("state") != "open" or (day - today).days > SOON_DAYS:
+                continue
+            why = f"Goal step: due {day.isoformat()}" + (", which has passed" if day < today else "") + f", for: {goal.get('text')}."
+            out.append((0 if day < today else 2, day, str(step.get("title")), why, "/goals", "Open Goals"))
+    return out
+
+
+def _match_bills(entries: list[Entry], offers: dict[Entry, Offer]) -> None:
+    """A renewal or other dated record takes a figure only from the one planned bill that has exactly its name."""
+    bills: dict[str, list[Offer]] = {}
+    for offer in offers.values():
+        if offer.basis == "planned bill":
+            bills.setdefault(offer.what.casefold(), []).append(offer)
+    for entry in entries:
+        own = offers.get(entry)
+        found = bills.get(entry[2].casefold(), [])
+        if len(found) != 1 or (own is not None and own.basis != "renewal") or entry[1] in (date.min, date.max):
+            continue
+        basis = "renewal" if own else "dated record"
+        offers[entry] = Offer(entry[2], found[0].amount, found[0].currency, entry[1].isoformat(), entry[4], basis, own.months if own else "1")
+
+
+def _collect(link: Any, today: date, notes: list[str], offers: dict[Entry, Offer]) -> tuple[list[Entry], list[Entry]]:
+    """Everything Today could show, ranked: (what needs the owner now, the future commitments), before the owner's own choices."""
+    now, coming = _from_records(link, today, notes, offers)
+    bills_now, bills_coming = _from_money(link, today, notes, offers)
+    goals, returns = _from_goals(link, today, notes), _from_returns(link, today, notes)
+    now = sorted(now + bills_now + goals + returns + _from_core_notices(link, today, notes, offers))
+    coming = coming + bills_coming + [e for e in goals + returns if e[1] >= today]
+    _match_bills(now + coming, offers)
+    return now, coming
+
+
+def item_ref(entry: Entry) -> str:
+    """Names one Today item by what it says, so a new date or figure is a new item and shows again. Passing its date alone does not."""
+    _, _, title, why, href, _ = entry
+    return hashlib.sha256("\x00".join((href, title, why.replace(", which has passed", ""))).encode()).hexdigest()[:32]
+
+
+def _choices(link: Any, notes: list[str]) -> dict[str, dict[str, Any]]:
+    """The owner's stored dismiss and snooze choices, by item."""
+    rows = _records(link, "notes", notes, "Hidden items", CHOICE_PAGES)
+    return {str(r["id"])[len(CHOICE_PREFIX) :]: r for r in rows if str(r.get("id", "")).startswith(CHOICE_PREFIX)}
+
+
+def _hidden_until(row: dict[str, Any] | None, today: date) -> str:
+    """Why an item is hidden now ("dismissed", or the date it comes back), or "" when it shows."""
+    found = _CHOICE.fullmatch(str(_fields(row or {}).get("text") or ""))
+    if found is None:
+        return ""
+    if found[1] is None:
+        return "dismissed"
+    back = _day(found[1])
+    return f"comes back {found[1]}" if back is not None and today < back else ""
+
+
+def kind_of(entry: Entry) -> str:
+    return next((name for name, (_, start) in MUTABLE.items() if entry[3].startswith(start)), "")
+
+
+def kind_ref(name: str) -> str:
+    return hashlib.sha256(f"kind:{name}".encode()).hexdigest()[:32]
+
+
+def _choice_form(ref: str, choices: tuple[tuple[str, str], ...]) -> str:
+    buttons = "".join(f"<button type='submit' name='choice' value='{value}'>{label}</button>" for value, label in choices)
+    return f"<form method='post' action='{CHOICE_PATH}'><input type='hidden' name='ref' value='{_e(ref)}'>{buttons}</form>"
+
+
+def _hide_control(entry: Entry) -> str:
+    if entry[0] == 1:  # a waiting approval is decided on its own page, never hidden from here
+        return ""
+    form = _choice_form(item_ref(entry), (("snooze", "Snooze one week"), ("dismiss", "Dismiss")))
+    if kind := kind_of(entry):
+        form += _choice_form(kind, (("mute", f"Mute all {MUTABLE[kind][0]}"),))
+    return f"<details class='choose'><summary aria-label='Snooze or dismiss: {_e(entry[2])}'>Not now</summary>{form}</details>"
+
+
+def _muted(choices: Mapping[str, dict[str, Any]]) -> list[str]:
+    return [name for name in MUTABLE if _fields(choices.get(kind_ref(name)) or {}).get("text") == "muted"]
+
+
+def _hidden_list(hidden: list[tuple[Entry, str]], muted: list[str]) -> str:
+    if not hidden and not muted:
+        return ""
+    kinds = "".join(
+        f"<li><div>All {MUTABLE[name][0]}<small>muted</small>{_choice_form(name, (('unmute', f'Unmute {MUTABLE[name][0]}'),))}</div></li>" for name in muted
+    )
+    rows = "".join(
+        f"<li><div><a href='{_e(entry[4])}'>{_e(entry[2])}</a><small>{_e(until)}</small>{_choice_form(item_ref(entry), (('restore', 'Restore'),)) if until != 'muted' else ''}</div></li>"
+        for entry, until in hidden
+    )
+    return f"<details class='choose hidden-items'><summary>Hidden by you ({len(hidden) or len(muted)})</summary><ul>{kinds}{rows}</ul></details>"
+
+
+def choose(link: Any, form: Mapping[str, str], today: date) -> bool:
+    """Store one dismiss, snooze or restore for an item Today lists now, or a mute or unmute of one kind of opportunity, as a notes record
+    through the Action Gateway. True when stored."""
+    choice, ref = form.get("choice"), form.get("ref", "")
+    if link is None or choice not in ("dismiss", "snooze", "restore", "mute", "unmute"):
+        return False
+    notes: list[str] = []
+    if choice in ("mute", "unmute"):
+        if ref not in MUTABLE:
+            return False
+        ref = kind_ref(ref)
+    else:
+        now, coming = _collect(link, today, notes, {})
+        if not any(entry[0] != 1 and item_ref(entry) == ref for entry in now + coming):
+            return False
+    text = {
+        "dismiss": "dismissed",
+        "snooze": f"snoozed:{(today + timedelta(days=SNOOZE_DAYS)).isoformat()}",
+        "restore": "shown",
+        "mute": "muted",
+        "unmute": "shown",
+    }[choice]
+    row = _choices(link, notes).get(ref)
+    payload = {"id": CHOICE_PREFIX + ref, "date": today.isoformat(), "title": "Atlas Today choice", "fields": {"text": text}}
+    name, extra = ("notes.create", {}) if row is None else ("notes.edit", {"expected_version": row.get("version")})
+    reply = link.today_choice(name, {**payload, **extra})
+    return bool(reply) and reply.get("status") == "done"
+
+
+def step_question(entry: Entry) -> str:
+    """The one plain-language request the local model gets for a Today item. The Core gathers permitted records for it before any answer."""
+    return f"What should I do next about {entry[2]}? {entry[3]}"
+
+
+def start_step(link: Any, ref: str, today: date) -> str | None:
+    """Ask the local model to prepare the next step for one item Today lists now. Returns the task id."""
+    if link is None:
+        return None
+    now, coming = _collect(link, today, [], {})
+    entry = next((e for e in now + coming if item_ref(e) == ref), None)
+    return None if entry is None else chat_web.start(link, step_question(entry))
+
+
+def _figures(text: str) -> set[str]:
+    """Every number, date and time in a text, with amounts compared by value (49.9 is 49.90; 1,200 is 1200)."""
+    out = set()
+    for token in _FIGURE.findall(re.sub(r"(?<=[0-9]),(?=[0-9]{3}(?![0-9]))", "", text)):
+        out.add(str(Decimal(token).normalize()) if re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", token) else token)
+    return out
+
+
+def checked(text: str, supported: str) -> bool:
+    """Every figure and currency code the model wrote is in the item's own line or in a passage it cited."""
+    currencies = {code for code in CURRENCIES if re.search(rf"\b{code}\b", text)}
+    return _figures(text) <= _figures(supported) and all(re.search(rf"\b{code}\b", supported) for code in currencies)
+
+
+def _fixed_step(entry: Entry) -> str:
+    return {
+        "renewal": "Read the record's terms and date, then compare renewing with one other option.",
+        "return": "Decide whether to keep it, and return it before the window closes.",
+        "goal": "Open the goal and do this step, or move its date.",
+    }.get(kind_of(entry), "Open the record, check its date and figures, then act on it or snooze it.")
+
+
+def _step_block(link: Any, entry: Entry, task_id: str) -> str:
+    """The lead's next step: a button, then the model's prepared words if every figure in them is supported, else the fixed rule."""
+    button = (
+        f"<form method='post' action='{STEP_PATH}'><input type='hidden' name='ref' value='{item_ref(entry)}'>"
+        "<button type='submit'>Prepare next step</button></form>"
+    )
+    record = link.task(task_id, "") if task_id and hasattr(link, "task") else None
+    if record is None or chat_web.asked_words(task_id, record) != step_question(entry):
+        return f"<div class='next-step'>{button}</div>"
+    if record.get("state") not in chat_web.TERMINAL:
+        return (
+            f"<div class='next-step' role='status'><meta http-equiv='refresh' content='{chat_web.REFRESH_SECONDS}'>"
+            "<p>Preparing from your permitted records.</p></div>"
+        )
+    answer = (link.task(task_id, "answer") if record.get("state") in ("completed", "partially_completed") else None) or {}
+    text = str(answer.get("answer") or "").strip()
+    quotes = " ".join(str(c.get("quote") or "") for c in _rows(answer.get("citations")))
+    if text and checked(text, f"{entry[2]} {entry[3]} {quotes}"):
+        return (
+            f"<div class='next-step'><p><strong>Prepared by your local model</strong></p><p>{_e(text)}</p>"
+            f"<p><a href='/home?task={_e(task_id)}'>Check its sources</a></p></div>"
+        )
+    why = "it stated a figure that your records do not show" if text else "no answer was written"
+    return f"<div class='next-step'><p><strong>Next step (fixed rule; the model's was not used: {why})</strong></p><p>{_e(_fixed_step(entry))}</p></div>"
+
+
+def choice_failed() -> bytes:
+    return _page("Today", "", f"<p role='status'>Nothing was changed: that item is not listed now, or the choice could not be stored.</p>{_back()}")
 
 
 def _from_money(link: Any, today: date, notes: list[str], offers: dict[Entry, Offer]) -> tuple[list[Entry], list[Entry]]:
@@ -724,14 +971,14 @@ def _bucket(entry: Entry, today: date) -> str:
     return "week" if (on - today).days <= WEEK_DAYS else "later"
 
 
-def _lines(entries: list[Entry], today: date) -> str:
+def _lines(entries: list[Entry], today: date, lead: Entry | None = None) -> str:
     out = ""
     for entry in entries:
         rank, on, title, why, href, _words = entry
         day = "" if on in (date.min, date.max) else on.isoformat()
         out += (
             f"<li data-bucket='{_bucket(entry, today)}' data-day='{day}'>{_badge(rank, on)}"
-            f"<div><a href='{_e(href)}'>{_e(title)}</a><small>{_e(why)}</small></div></li>"
+            f"<div><a href='{_e(href)}'>{_e(title)}</a><small>{_e(why)}</small>{'' if entry == lead else _hide_control(entry)}</div></li>"
         )
     return f"<ul class='plan'>{out}</ul>"
 
@@ -762,14 +1009,24 @@ def _summary(entries: list[Entry], today: date) -> str:
     )
 
 
-def _today_body(link: Any, today: date) -> str:
+def _today_body(link: Any, today: date, step: str = "") -> str:
     notes: list[str] = []
     offers: dict[Entry, Offer] = {}
-    now, coming = _from_records(link, today, notes)
-    bills_now, bills_coming = _from_money(link, today, notes, offers)
-    now = sorted(now + bills_now + _from_core_notices(link, today, notes, offers))
+    now, coming = _collect(link, today, notes, offers)
+    choices = _choices(link, notes)
+    hidden: dict[Entry, str] = {}
+    for entry in now + coming:
+        if entry[0] != 1 and (until := _hidden_until(choices.get(item_ref(entry)), today)):
+            hidden[entry] = until
+    muted = _muted(choices)
+    for entry in now + coming:
+        if kind_of(entry) in muted and entry[1] >= today:  # a muted kind hides only what has not passed
+            hidden[entry] = "muted"
+    now = [entry for entry in now if entry not in hidden]
     lead = now[0] if now else None
-    coming = sorted(entry for entry in coming + bills_coming if entry != lead)
+    coming = sorted({entry for entry in coming if entry != lead and entry not in hidden})
+    later = [e for e in coming[COMING_SHOWN:] if not 0 <= (e[1] - today).days < STRIP_DAYS]
+    coming = [entry for entry in coming if entry not in later]
     waiting = [entry for entry in now[1:] if entry not in coming]
     # The lead is shown above the list; when its day falls in the fourteen-day strip it is also listed, so the strip's day can narrow to it.
     lead_in_strip = lead is not None and 0 <= (lead[1] - today).days < STRIP_DAYS
@@ -779,7 +1036,8 @@ def _today_body(link: Any, today: date) -> str:
         kind = {0: "Overdue", 1: "Your approval", 3: "High priority"}.get(rank, "Due today" if on == today else "Coming due")
         first = (
             f"<section class='lead-item' aria-label='Needs you now'><span class='kind'>{kind}</span>"
-            f"<p class='value'>{_e(title)}</p><p>{_e(why)}</p><a class='btn' href='{_e(href)}'>{_e(words)}</a>{_compare_link(offers.get(lead))}</section>"
+            f"<p class='value'>{_e(title)}</p><p>{_e(why)}</p><a class='btn' href='{_e(href)}'>{_e(words)}</a>{_compare_link(offers.get(lead))}{_step_block(link, lead, step) if rank != 1 else ''}"
+            f"{_hide_control(lead)}</section>"
         )
     else:
         quiet = "Nothing was found in what could be read." if notes else "Nothing needs attention."
@@ -787,7 +1045,10 @@ def _today_body(link: Any, today: date) -> str:
     gaps = f"<div class='gaps' role='status'><strong>Not complete</strong><ul>{''.join(f'<li>{_e(n)}</li>' for n in notes)}</ul></div>" if notes else ""
     also = f"<h2>Also waiting</h2>{_lines(waiting, today)}" if waiting else ""
     none = "Nothing else is coming up." if lead is not None else "No coming commitment was found."
-    listed = _lines(shown, today) if shown else f"<p class='muted'>{none}</p>"
+    listed = _lines(shown, today, lead) if shown else f"<p class='muted'>{none}</p>"
+    if later:
+        listed += f"<p class='muted'>{len(later)} later dated items are not listed here. <a href='/calendar'>Calendar</a></p>"
+    listed += _hidden_list(list(hidden.items()), muted)
     glance = _summary(waiting + shown, today)
     changed = _changed(link)
     status = "<p class='showing' role='status' hidden><span></span> <button type='button' data-filter='all'>Show all</button></p>" if glance else ""
@@ -800,6 +1061,8 @@ def _today_body(link: Any, today: date) -> str:
 
 
 def _preparable(offer: Offer) -> bool:
+    if offer.basis == "renewal" and not offer.amount:
+        return True
     return offer.currency in CURRENCIES and _PLAIN_AMOUNT.fullmatch(offer.amount) is not None
 
 
@@ -815,25 +1078,31 @@ def prepared_decision(link: Any, ref: str, today: date) -> tuple[dict[str, str],
     Only the recorded amount is filled. No alternative, saving or hours are made up: those are the owner's to enter."""
     offers: dict[Entry, Offer] = {}
     if link is not None:
-        _from_money(link, today, [], offers)
-        _from_core_notices(link, today, [], offers)
+        _collect(link, today, [], offers)
     offer = next((o for o in offers.values() if o.ref == ref and _preparable(o)), None)
     if offer is None:
         return {}, "<p role='status'>That payment is not listed with these figures now, so nothing is filled in.</p>"
+    renewal = offer.basis == "renewal"
+    months = offer.months if offer.months.isdigit() and 1 <= int(offer.months) <= MAX_MONTHS else "1"
     draft = {
-        "title": f"{offer.what}: due {offer.due}"[:120],
-        "months": "1",
+        "title": f"{offer.what}: {'renews' if renewal else 'due'} {offer.due}"[:120],
+        "months": months,
         "currency": offer.currency,
         "priority": "cost",
-        "name1": "Pay as recorded",
-        "upfront1": offer.amount,
-        "monthly1": "0",
+        "name1": "Renew as recorded" if renewal else "Pay as recorded",
         "name2": "Another way (your figures)",
     }
+    if offer.amount:
+        draft |= {"upfront1": offer.amount, "monthly1": "0"}
+        figure = f"{_e(offer.amount)} {_e(offer.currency)}"
+        if offer.basis in ("renewal", "dated record"):
+            figure += " (from the <a href='/finance'>planned bill</a> of the same name)"
+    else:
+        figure = "no recorded amount, so none is filled in"
     note = (
-        f"<p role='status'>Prepared from your {_e(offer.basis)}, read just now: {_e(offer.what)}, {_e(offer.amount)} {_e(offer.currency)}, "
-        f"due {_e(offer.due)}. <a href='{_e(offer.source)}'>Show source</a>. The one-month horizon, no monthly cost and the priority are "
-        "assumptions you can edit. Add the other option's figures, then compare. Nothing is saved, paid or sent.</p>"
+        f"<p role='status'>Prepared from your {_e(offer.basis)}, read just now: {_e(offer.what)}, {figure}, "
+        f"{'renews' if renewal else 'due'} {_e(offer.due)}. <a href='{_e(offer.source)}'>Show source</a>. The horizon of {months} month(s) "
+        "and the priority are assumptions you can edit, as is every figure. Add what is missing, then compare. Nothing is saved, paid or sent.</p>"
     )
     return draft, note
 
@@ -871,9 +1140,18 @@ TODAY_SCRIPT = """
 """
 
 
-def today_page(link: Any, today: date, extra: str = "") -> bytes:
+# One plain-language goal: the goal page reads the permitted sources first and asks only what it cannot find.
+GOAL_ASK = (
+    "<form method='post' action='/goal/preview' class='goal-ask'><label>What do you want to get done? "
+    "<input name='goal' maxlength='400' required></label> <button type='submit'>Plan it</button></form>"
+)
+
+
+def today_page(link: Any, today: date, extra: str = "", step: str = "") -> bytes:
     """Today, from real records only. `extra` holds the other live panels (briefing, projects, index), already escaped."""
-    body = "<p role='status'>The Core is not connected, so nothing from your records is shown.</p>" if link is None else _today_body(link, today)
+    body = (
+        "<p role='status'>The Core is not connected, so nothing from your records is shown.</p>" if link is None else _today_body(link, today, step) + GOAL_ASK
+    )
     if link is not None:
         body += invoices_web.receipt_reply(link.fetch("/v1/invoice-monitor"))
     more = "<p class='more-links'><a href='/calendar'>Calendar</a><a href='/occasions'>Dates</a><a href='/mail'>Mail</a><a href='/history'>Past chats</a></p>"

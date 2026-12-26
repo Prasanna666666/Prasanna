@@ -90,7 +90,21 @@ def test_health_is_off_until_ticked_and_every_domain_has_a_label():
 
     body = page({}, lambda *args: ()).decode()
     assert "name='health' value='1'>" in body and "name='calendar' value='1' checked>" in body
-    assert set(DOMAINS) == {"finance", "travel", "documents", "photos", "calendar", "inventory", "admin", "projects", "commitments", "health"}
+    assert set(DOMAINS) == {
+        "finance",
+        "travel",
+        "documents",
+        "photos",
+        "calendar",
+        "inventory",
+        "admin",
+        "projects",
+        "commitments",
+        "health",
+        "notes",
+        "contacts",
+        "mail",
+    }
 
 
 def _photo(folder, name, when):
@@ -261,3 +275,30 @@ def test_a_photo_replaced_by_other_content_with_the_same_details_is_not_the_stor
     Image.new("RGB", (4, 4), (10, 10, 200)).save(path, "JPEG")
     os.utime(path, (stamp, stamp))  # same name, date, kind and pixel size
     assert chosen()[1]["content_sha256"] != row["content_sha256"] and _photo_file(tmp_path, ref) is None
+
+
+def test_notes_and_contacts_appear_on_their_record_date_and_a_cited_message_on_the_day_it_was_sent():
+    from atlas_decision_evidence import SelectedCitation
+
+    version = "a" * 64
+
+    class Cited(Records):
+        def citation(self, task_id, index):
+            return {
+                "citation_index": index,
+                "evidence": {"source_type": "mail", "source_id": "m1", "version_sha256": version},
+                "version": {"version_sha256": version, "dated_kind": "message_date", "dated": "2026-02-03T10:00:00+00:00"},
+                "why": {"checked": True},
+                "location": {"kind": "message_text"},
+                "text": "Event date: 2026-01-01",
+            }
+
+    link = Cited({"notes": [rec("n1", "Moved in", {"text": "Keys."}, "2026-01-05")], "contacts": [rec("c1", "Sam", {"name": "Sam"}, "2026-02-07")]})
+    selected = SelectedCitation("t" * 32, 0, version)
+    notes, contacts, mail = load(link, ("notes", "contacts", "mail"), A, B, document=selected)
+    assert [(o.title, str(o.day)) for o in notes.observations] == [("Moved in · Record date", "2026-01-05")]
+    assert [(o.title, str(o.day)) for o in contacts.observations] == [("Sam · Record date", "2026-02-07")]
+    assert mail.state == "partial" and [str(o.day) for o in mail.observations] == ["2026-02-03"]  # the sent date, not a date in the words
+    assert read(link, mail.observations[0].evidence, document=selected).excerpt == "Event date: 2026-01-01"
+    assert load(link, ("documents",), A, B, document=selected)[0].state == "unavailable"
+    assert load(link, ("mail",), A, B)[0].state == "unavailable"

@@ -1,6 +1,7 @@
 """The website's own Health, Finance and Travel pages, on this computer (owner decision 21 Dec 2026, amended: the Core route is dropped for the website; nothing leaves this computer).
 
-Health and Finance read the plain files that scripts/export_local_records.py writes (plain-records/health.json and money.json). Their summaries are computed by the same pure functions the Core uses (health_calc.summarise, finance_calc). A missing or invalid file means "not connected", never an invented figure.
+Health and Finance read the files that scripts/export_local_records.py writes (plain-records/health.json and money.json), sealed with the website's
+cache key. A plain file from an earlier export is written back sealed when the website starts with its key. Their summaries are computed by the same pure functions the Core uses (health_calc.summarise, finance_calc). A missing or invalid file means "not connected", never an invented figure.
 Travel takes the values typed into the form and computes the comparison with trip_compare, which keeps nothing.
 """
 
@@ -8,10 +9,13 @@ from __future__ import annotations
 
 import json
 import sys
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+import atlas_cache_box
 
 from atlas_core.finance_calc import MONEY_DOMAIN, by_month, currencies, transactions
 from atlas_core.health_calc import HEALTH_DOMAIN, summarise
@@ -25,11 +29,32 @@ REFUSED = (OSError, ValueError, KeyError, TypeError, RuntimeError, RecordError)
 FILES = {HEALTH_DOMAIN: "health.json", MONEY_DOMAIN: "money.json"}
 
 
+def _sealed(value: object) -> bool:
+    return isinstance(value, dict) and set(value) == {"v", "nonce", "ct"}
+
+
+def seal_earlier_exports(folder: Path) -> None:
+    """PRD-O02: a plain copy left by an earlier export is sealed where it lies, for Health as well, which the website never shows. Nothing is
+    changed without the key; a file that is not JSON, is a link or cannot be written is left as it is."""
+    if atlas_cache_box.locked():
+        return
+    for name in FILES.values():
+        path = folder / name
+        with suppress(OSError, ValueError):
+            if path.is_symlink():
+                continue
+            value = json.loads(path.read_text(encoding="utf-8"))
+            if not _sealed(value):
+                atlas_cache_box.save_json(path, name, value)
+
+
 def load_export(folder: Path, domain: str) -> list[Record] | None:
-    """The owner's records for one domain, or None when the file is missing or not valid."""
+    """The owner's records for one domain, or None when the file is missing, not valid, or sealed and not openable with this computer's key."""
     path = folder / FILES[domain]
     try:
         rows = json.loads(path.read_text(encoding="utf-8"))
+        if _sealed(rows):
+            rows = atlas_cache_box.load_json(path, path.name)
         records = [Record(row["record_id"], row["domain"], row["date"], row["title"], row["fields"]) for row in rows]
     except REFUSED:
         return None
@@ -89,4 +114,5 @@ def open_exports(folder: Path | None) -> ExportedRecords:
     """Read the exports from the folder, if one was given. Without a folder, Health and Finance say not connected and Travel still works."""
     if folder is None:
         return ExportedRecords(None, None)
+    seal_earlier_exports(folder)
     return ExportedRecords(None, load_export(folder, MONEY_DOMAIN))  # Health is never read here (R8-HLT-01: no Core grant)
