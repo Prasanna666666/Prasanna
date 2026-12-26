@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import ctypes
 import json
 import os
 import socket
@@ -211,6 +213,18 @@ def test_a_silent_worker_is_cut_off_after_the_silence_limit():
         e.close()
 
 
+def test_an_oversized_worker_frame_is_refused_not_buffered():
+    e = engine("OversizeEngine")
+    try:
+        e.load("/tmp")
+        began = time.monotonic()
+        with pytest.raises(RuntimeFailure, match="worker_confused"):
+            list(e.stream("x", 10))
+        assert time.monotonic() - began < 30 and e._proc is None and len(e._buffer) <= 1_048_576 + 65536
+    finally:
+        e.close()
+
+
 def test_a_load_error_in_the_worker_is_a_content_free_failure():
     e = engine("EchoEngine")
     try:
@@ -240,6 +254,122 @@ def test_the_whole_path_runs_through_the_isolated_worker_with_the_verified_stage
         assert sorted(p.name for p in staged.iterdir()) == ["w.safetensors"]  # the worker was shown only the manifest's file
     finally:
         iso.close()
+
+
+def test_the_model_store_key_never_reaches_the_worker_environment_or_command_line(monkeypatch, tmp_path):
+    key = bytes(range(32))  # the ModelStore record key (synthetic)
+    markers = (key.hex(), base64.b64encode(key).decode())
+    manifest = signed([entry_dict("primary-1", {"w.safetensors": b"w"}, runtime="mlx")])
+    store = ModelStore(tmp_path, manifest, key)
+    (tmp_path / "primary-1").mkdir()
+    (tmp_path / "primary-1" / "w.safetensors").write_bytes(b"w")
+    store.import_model("primary-1")
+    for name in ("ATLAS_MODEL_RECORD_KEY", "ATLAS_DB_KEY", "ATLAS_DB_KEY_FILE"):  # the parent holds the key in several places a careless spawn would copy
+        monkeypatch.setenv(name, markers[0])
+    spawned: list[tuple[list[str], dict[str, str]]] = []
+    real_popen = subprocess.Popen
+
+    def recording(command, **kwargs):
+        spawned.append((list(command), dict(kwargs.get("env") or {})))
+        return real_popen(command, **kwargs)
+
+    monkeypatch.setattr(subprocess, "Popen", recording)
+    iso = engine("EnvProbeEngine")
+    try:
+        iso.load(str(tmp_path / "primary-1"))
+        report = json.loads("".join(iso.stream(markers[0], 10)))
+        assert report == {"env_hits": [], "cmdline_hit": False, "environ_hit": False}  # what the worker itself can see
+        for marker in markers:
+            assert all(marker not in k and marker not in v for _, env in spawned for k, v in env.items())  # the spawn environment
+            assert all(marker not in part for command, _ in spawned for part in command)  # the command line
+    finally:
+        iso.close()
+    assert spawned and all(set(env) <= {"PATH", "HOME", "LANG", "TMPDIR", "PYTHONPATH", "PYTHONNOUSERSITE"} for _, env in spawned)
+
+
+LANDLOCK = pytest.mark.skipif(
+    not sys.platform.startswith("linux") or sandbox.landlock_abi() < 1,
+    reason="Landlock filesystem confinement is a Linux kernel feature (ABI 1 or later)",
+)
+
+
+@LANDLOCK
+def test_the_linux_worker_reads_only_its_runtime_and_the_staged_model_folder_and_writes_only_dev_null(tmp_path):
+    model, owner = tmp_path / "model", tmp_path / "owner"
+    model.mkdir()
+    owner.mkdir()
+    (model / "weights.bin").write_bytes(b"w")
+    (owner / "store.db").write_bytes(b"private")
+    e = engine("FileProbeEngine")
+    try:
+        e.load(str(model))
+        assert e.filesystem_confined == "landlock"
+
+        def probe(read: str, write: str) -> dict:
+            return json.loads("".join(e.stream(json.dumps({"read": read, "write": write}), 10)))
+
+        assert probe(str(model / "weights.bin"), "/dev/null") == {"read": "READ", "write": "WROTE"}  # the staged folder and /dev/null
+        denied = probe(str(owner / "store.db"), str(tmp_path / "escape.txt"))
+        assert denied["read"] == "blocked:13" and denied["write"] == "blocked:13"  # the owner's store and a write outside /dev/null (EACCES)
+        assert not (tmp_path / "escape.txt").exists()
+        assert probe(f"/proc/{os.getpid()}/environ", "/dev/null")["read"] == "blocked:13"  # another process's environment (the test runner's)
+        assert probe("/tmp", str(model / "new.txt"))["write"] == "blocked:13"  # a model folder is read-only
+    finally:
+        e.close()
+
+
+@LANDLOCK
+def test_the_linux_worker_runs_under_core_file_size_and_descriptor_bounds(tmp_path):
+    e = engine("LimitProbeEngine")
+    try:
+        e.load(str(tmp_path))
+        assert e.filesystem_confined == "landlock"
+        limits = json.loads("".join(e.stream("limits", 10)))
+        assert limits == {
+            "RLIMIT_CORE": 0,
+            "RLIMIT_FSIZE": 0,
+            "RLIMIT_NOFILE": sandbox.RESOURCE_BOUNDS["RLIMIT_NOFILE"],
+        }  # no core dump, no file growth, bounded descriptors
+    finally:
+        e.close()
+
+
+def test_resource_bounds_are_only_ever_lowered_and_never_raised(monkeypatch):
+    import resource
+
+    calls = []
+    monkeypatch.setattr(sandbox.sys, "platform", "linux")
+    monkeypatch.setattr(resource, "getrlimit", lambda kind: (1000, 500) if kind == resource.RLIMIT_NOFILE else (5, 5))
+    monkeypatch.setattr(resource, "setrlimit", lambda kind, value: calls.append((kind, value)))
+    applied = sandbox.install_resource_bounds()
+    assert applied["RLIMIT_NOFILE"] == 256 and dict(calls)[resource.RLIMIT_NOFILE] == (256, 256)
+    assert applied["RLIMIT_CORE"] == 0 and all(v[1] <= 256 for _, v in calls)  # hard ceilings are respected, nothing is raised above them
+
+
+def test_resource_bounds_fail_closed_off_linux(monkeypatch):
+    monkeypatch.setattr(sandbox.sys, "platform", "darwin")
+    with pytest.raises(sandbox.SandboxUnavailable, match="platform"):
+        sandbox.install_resource_bounds()
+
+
+@LANDLOCK
+def test_a_linux_worker_without_the_landlock_confirmation_is_refused(monkeypatch):
+    e = engine("EchoEngine")
+    monkeypatch.setattr(e, "_command", lambda: [sys.executable, "-c", "import json; print(json.dumps({'hello': True, 'network_denied': 'seccomp'}))"])
+    with pytest.raises(RuntimeFailure, match="isolation_unavailable"):
+        e.load("/tmp")
+
+
+@LANDLOCK
+def test_the_landlock_rules_are_exact_and_the_path_structure_matches_the_kernel(tmp_path):
+    assert ctypes.sizeof(sandbox._LandlockPathBeneath) == 12  # the kernel's struct is packed
+    model = tmp_path / "model"
+    model.mkdir()
+    rules = sandbox.filesystem_rules([str(model)], [str(tmp_path / "modules")])
+    granted = {path for path, _ in rules}
+    assert str(model) in granted and not granted & {"/", "/home", "/root", "/tmp", "/Users"}  # no home, root or temporary folder is ever granted
+    assert dict(rules)[str(model)] == sandbox.LANDLOCK_READ_RIGHTS  # read only
+    assert dict(rules)["/dev/null"] == sandbox.LANDLOCK_WRITE_RIGHTS
 
 
 # ---- the mechanism itself ------------------------------------------------------------------------------------------------------------------------------------------------
@@ -417,7 +547,10 @@ def test_worker_establishes_confinement_before_creating_the_reader_thread_or_eng
 
         def send(self, message):
             assert events == ["confinement", "reader", "engine"]
-            assert message == {"hello": True, "network_denied": "fixture"}
+            expected = {"hello": True, "network_denied": "fixture"}
+            if sys.platform.startswith("linux"):
+                expected["filesystem"] = "fixture"  # Linux also reports its Landlock allow-list (stubbed here: applying it would confine the test runner)
+            assert message == expected
             events.append("ready")
 
         def next(self):
@@ -437,6 +570,7 @@ def test_worker_establishes_confinement_before_creating_the_reader_thread_or_eng
     monkeypatch.setattr(worker, "_Channel", Channel)
     monkeypatch.setattr(worker, "_engine", initialize)
     monkeypatch.setattr(worker.sandbox, "install_network_deny", confined)
+    monkeypatch.setattr(worker.sandbox, "install_filesystem_deny", lambda **_kw: "fixture")
     assert worker.main([]) == 0 and events == ["confinement", "reader", "engine", "ready"]
 
     def denied(**_kwargs):
@@ -476,7 +610,7 @@ def test_unconfirmed_worker_is_reaped_before_any_later_start_and_never_reused(mo
     def hello(_timeout):
         if e._proc is first:
             raise OSError("synthetic transport error")
-        return {"hello": True, "network_denied": MECHANISM}
+        return {"hello": True, "network_denied": MECHANISM, **({"filesystem": "landlock"} if sys.platform.startswith("linux") else {})}
 
     monkeypatch.setattr(e, "_read", hello)
     with pytest.raises(RuntimeFailure, match="isolation_unavailable"):
