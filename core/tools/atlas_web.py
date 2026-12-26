@@ -71,6 +71,7 @@ import atlas_practice_web  # noqa: E402
 import atlas_radar_web  # noqa: E402
 import atlas_setup_web  # noqa: E402
 import atlas_source_web  # noqa: E402
+import atlas_speech_playback_web as playback_web  # noqa: E402
 import atlas_task_activity_web  # noqa: E402
 import atlas_timeline_web as timeline_web  # noqa: E402
 import atlas_travel_web as travel_web  # noqa: E402
@@ -103,6 +104,7 @@ from atlas_core.provider_mail_search import ProviderMailSearch  # noqa: E402
 from atlas_core.provider_mail_session import ProviderMailSession  # noqa: E402
 from atlas_core.speech import SpeechInput  # noqa: E402
 from atlas_core.speech_mac import MacSpeechRecogniser  # noqa: E402
+from atlas_core.speech_playback import SpeechPlayback  # noqa: E402
 
 sys.path[:0] = [str(ROOT / "src"), str(ROOT.parent / "kit" / "src"), str(ROOT / "client"), str(ROOT / "tests")]
 HOST, PORT = "127.0.0.1", 8765
@@ -169,6 +171,7 @@ class Site:
         self.browsing = compare_web.Comparisons()  # BRW-03: the sample product comparison, in memory only
         self.sites = compare_web.signed_sites(docs)  # BRW-01..04: owner sign-in to sites; off unless ATLAS_SITE_SIGN_IN=1
         self.speech: SpeechInput | None = None  # the on-device recogniser for voice input; None until one is available on this computer
+        self.playback: SpeechPlayback | None = None  # UC-060: the host-qualified local renderer for one current answer; None (no playback) until qualified
         self.mail: mail_web.MailSite | None = None  # drafts only as launched (main); None when the Keychain key is not available
         self.mail_connect: ProviderMailConnect | None = None  # the Gmail sign-in of this website; main() sets it
         self.mail_picks: mail_gmail_web.Picks = {}  # MAIL-09: the listed Gmail results the owner may ask about, in memory only
@@ -1420,6 +1423,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._voice_review()
         if parts.path == "/voice/discard":
             return self._voice_discard()
+        if parts.path in (playback_web.PLAY, playback_web.STOP):  # UC-060: owner-selected playback of one current answer
+            return self._playback_post(parts.path)
         if parts.path == "/compute":  # PRD-Q10
             return self._compute_post()
         if parts.path == "/recommendation/act":  # PRD-P09
@@ -1520,6 +1525,15 @@ class Handler(BaseHTTPRequestHandler):
         if status == HTTP_OK and self.headers.get("Accept") != "application/json":
             return self._home({}, draft=str(answer["text"]))
         self._send(status, voice_web.read_json((status, answer)), "application/json")
+
+    def _playback_post(self, path: str) -> None:
+        try:
+            form = read_form(self, voice_web.MAX_FORM_BYTES)
+        except ValueError:
+            return self._send(400, b"The form is too large or not valid.", "text/plain")
+        handler = playback_web.stop_response if path == playback_web.STOP else playback_web.prepare_response
+        status, body, kind = handler(self.site.playback, form)
+        self._send(status, body, kind)
 
     def _voice_discard(self) -> None:
         try:

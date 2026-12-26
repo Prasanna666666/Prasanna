@@ -7,12 +7,56 @@ object URL only until playback ends or the owner stops it; the text remains.
 
 from __future__ import annotations
 
+import json
 from html import escape
 
-from atlas_core.speech_playback import MAX_WAV_BYTES
+from atlas_core.errors import CoreError
+from atlas_core.speech_playback import MAX_WAV_BYTES, PlaybackRequest, SpeechPlayback
 
 PLAY = "/voice/playback"
 STOP = "/voice/playback/stop"
+OWNER = "local-owner"  # the one owner of this website; the cookie and Host checks run before these handlers
+_STATUS = {
+    "invalid_request": 400,
+    "forbidden": 403,
+    "not_found": 404,
+    "conflict": 409,
+    "source_denied": 409,
+    "task_cancelled": 409,
+    "model_unavailable": 503,
+}
+
+
+def _json(status: int, body: dict) -> tuple[int, bytes, str]:
+    return status, json.dumps(body).encode(), "application/json"
+
+
+def prepare_response(playback: SpeechPlayback | None, form: dict[str, str]) -> tuple[int, bytes, str]:
+    """Render the owner-selected current answer as a transient WAV, or refuse with a typed code. No renderer means no lookup."""
+    if playback is None or not playback.available:
+        return _json(503, {"status": "unavailable", "code": "model_unavailable"})
+    request = PlaybackRequest(
+        str(form.get("conversation_id", ""))[:64], str(form.get("answer_id", ""))[:64], str(form.get("operation_id", ""))[:64]
+    )
+    try:
+        clip = playback.prepare(OWNER, request, lambda: True)
+        if not clip.current():
+            raise CoreError("task_cancelled")
+    except CoreError as error:
+        return _json(_STATUS.get(error.code, 503), {"status": "refused", "code": error.code})
+    return 200, clip.audio, "audio/wav"
+
+
+def stop_response(playback: SpeechPlayback | None, form: dict[str, str]) -> tuple[int, bytes, str]:
+    """Stop the selected playback only. Safe before preparation and when no renderer is qualified."""
+    operation = str(form.get("operation_id", ""))[:64]
+    if playback is None:
+        return _json(200, {"status": "idle"})
+    try:
+        playback.stop(OWNER, operation, lambda: True)
+    except CoreError as error:
+        return _json(_STATUS.get(error.code, 400), {"status": "refused", "code": error.code})
+    return _json(200, {"status": "stopped"})
 
 
 def playback_controls(available: bool, conversation_id: str, answer_id: str) -> str:
