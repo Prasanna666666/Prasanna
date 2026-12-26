@@ -496,9 +496,10 @@ def _words(text: object) -> set[str]:
     return set(re.findall(r"\w+(?:[:.,/-]\w+)*", str(text).casefold()))
 
 
-def _fact(item: dict[str, Any], answer: str) -> str:
-    """One saved fact beside an answer, with the provenance the Core stored for it. A correction shows both values, and says so when the answer still states the
-    old one. When the earlier value is not in the lookup, it is said to be not shown here: never that it is unchanged or deleted."""
+def _fact(item: dict[str, Any]) -> str:
+    """One saved fact beside an answer, with the provenance the Core stored for it. A correction shows both values. This panel has no answer's used context,
+    so it never claims that an answer was given the earlier value or that a source conflict exists: those come only from the used context (PRD-P05).
+    When the earlier value is not in the lookup, it is said to be not shown here: never that it is unchanged or deleted."""
     history = item.get("history") or []
     provenance = item.get("provenance") or {}
     if not history:
@@ -513,15 +514,11 @@ def _fact(item: dict[str, Any], answer: str) -> str:
         )
     old = history[-1].get("text")
     old_provenance = history[-1].get("provenance") or {}
-    row = f"<li>Your correction: <strong>{_e(item.get('text'))}</strong> <span class='muted'>({_e(item.get('updated_at'))})</span><br>Earlier value: {_e(old)}"
-    if (_words(old) - _words(item.get("text"))) & _words(answer):
-        if old_provenance.get("kind") == "source" and old_provenance.get("source_id"):  # only the stored record's own source evidence makes a source conflict
-            row += (
-                "<br><strong>Unresolved conflict:</strong> the answer above states the earlier value, which was taken from your source. "
-                "Atlas has not changed your source."
-            )
-        else:  # the earlier value was the owner's own statement: this is the owner's correction, not a source conflict
-            row += "<br><span class='muted'>The answer above may state the earlier value you gave. This is your correction, not a source conflict.</span>"
+    row = (
+        f"<li>Your correction: <strong>{_e(item.get('text'))}</strong> <span class='muted'>({_e(item.get('updated_at'))})</span><br>Earlier value: {_e(old)}"
+        "<br><span class='muted'>Which version an answer was given is not recorded in this list, so no conflict is claimed here. "
+        "Open the answer's Why used to see the version it used.</span>"
+    )
     row += f"<br><span class='muted'>Why: {_why(provenance)}</span><br><span class='muted'>Why the earlier value: {_why(old_provenance)}</span>"
     return row + "</li>"
 
@@ -533,14 +530,14 @@ def _with_history(post: Any, item: dict[str, Any]) -> dict[str, Any]:
     return _find(post, str(item.get("memory_id"))) or item
 
 
-def saved_facts(link: Any, task_id: str, answer: str = "") -> str:
-    """The owner's saved facts that bear on one question, shown beside its answer so a correction is never silently ignored."""
+def saved_facts(link: Any, task_id: str) -> str:
+    """The owner's saved facts that bear on one question, shown beside its answer so a correction is never silently ignored. Used when no used context is known."""
     post = getattr(link, "post", None)
     found = post(SEARCH, {"query": "", "current_only": True, "context_preview": True, "task_id": task_id}) if post is not None else None
     items = (found or {}).get("items") or []
     if not items:
         return ""
-    rows = "".join(_fact(_with_history(post, item), answer) for item in items[:FACTS_SHOWN])
+    rows = "".join(_fact(_with_history(post, item)) for item in items[:FACTS_SHOWN])
     hidden = len(items) - FACTS_SHOWN
     more = ""
     if hidden > 0:

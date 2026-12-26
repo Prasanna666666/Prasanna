@@ -90,3 +90,10 @@ def test_the_panel_names_matches_not_used_facts_and_is_empty_without_matches():
     panel = atlas_memory_web.saved_facts_for_answer(FakeLink([_source_then_correction()]), "task-1", "", [])
     assert "These facts match your question." in panel
     assert atlas_memory_web.saved_facts_for_answer(FakeLink([]), "task-1", "", []) == ""
+
+
+def test_the_separate_saved_facts_list_never_claims_a_conflict_from_the_words_of_an_answer():
+    """The list used when no used context is known shows the earlier value but claims no conflict, whatever the answer text says."""
+    panel = atlas_memory_web.saved_facts(FakeLink([_source_then_correction()]), "task-1")
+    assert "Earlier value: " + SOURCE_OLD in panel and "no conflict is claimed here" in panel
+    assert "Unresolved conflict" not in panel and "not a source conflict" not in panel

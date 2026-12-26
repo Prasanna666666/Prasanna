@@ -65,10 +65,9 @@ def test_a_correction_on_the_page_keeps_history_and_is_shown_beside_a_later_ask(
         shown = atlas_memory_web.saved_facts(link, task["task_id"])
         assert "Your saved facts about this" in shown and "Your correction" in shown and NEW in shown and "Earlier value: " + OLD in shown
         assert "Unresolved conflict" not in shown  # no answer text given
-        answer = link.task(task["task_id"], "answer")["answer"]
-        owner_panel = atlas_memory_web.saved_facts(link, task["task_id"], answer)
-        # The earlier value was the owner's own statement, so the correction is labelled as the owner's, never as a source conflict.
-        assert "Unresolved conflict" not in owner_panel and "not a source conflict" in owner_panel
+        owner_panel = atlas_memory_web.saved_facts(link, task["task_id"])
+        # This list has no answer's used context, so no answer is said to have been given the earlier value and no conflict is claimed.
+        assert "Unresolved conflict" not in owner_panel and "no conflict is claimed here" in owner_panel
         assert "Your correction" in owner_panel and "Earlier value: " + OLD in owner_panel
         import atlas_source_web
 
@@ -132,16 +131,16 @@ def test_a_source_conflict_is_shown_only_for_a_source_backed_earlier_value_and_a
         form = {"memory_id": item["memory_id"], "version": str(item["version"]), "text": NEW}
         assert "Correction saved." in atlas_memory_web.handle("/memory/correct", form, link.post).decode()
         answer = link.task(task["task_id"], "answer")["answer"]
-        panel = atlas_memory_web.saved_facts(link, task["task_id"], answer)
-        # The owner-edited value is shown as stored, with its owner-correction provenance; the earlier value came from the source, so the conflict is shown.
+        panel = atlas_memory_web.saved_facts(link, task["task_id"])
+        # The owner-edited value is shown as stored, with its owner-correction provenance. The earlier value came from the source, but this list cannot
+        # tell which version an answer was given, so it claims no conflict (the used-context panel decides that).
         assert "<strong>" + NEW + "</strong>" in panel and "You corrected an earlier value." in panel
         assert "Earlier value: " + OLD in panel and "Atlas took this from one of your sources." in panel
-        assert "Unresolved conflict" in panel and "Atlas has not changed your source." in panel
-        assert "not a source conflict" not in panel
+        assert "Unresolved conflict" not in panel and "no conflict is claimed here" in panel
         stored = link.post(atlas_memory_web.SEARCH, {"query": "garage"})["items"][0]
         assert stored["text"] == NEW and stored["provenance"]["kind"] == "owner_correction"
         # Without the answer stating the earlier value, nothing is claimed as a conflict.
-        quiet = atlas_memory_web.saved_facts(link, task["task_id"], "The garage door is open.")
+        quiet = atlas_memory_web.saved_facts(link, task["task_id"])
         assert "Unresolved conflict" not in quiet and NEW in quiet
     finally:
         world.close()

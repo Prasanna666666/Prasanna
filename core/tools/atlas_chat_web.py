@@ -438,7 +438,7 @@ def _answer_facts(link: Any, task_id: str, answer: dict[str, Any]) -> str:
     facts = used.get("facts") if isinstance(used, dict) else None
     if isinstance(facts, list):
         return atlas_memory_web.saved_facts_for_answer(link, task_id, str(answer["answer"]), facts)
-    return atlas_memory_web.saved_facts(link, task_id, str(answer["answer"]))
+    return atlas_memory_web.saved_facts(link, task_id)
 
 
 def _why_used(link: Any, answer: dict[str, Any]) -> str:

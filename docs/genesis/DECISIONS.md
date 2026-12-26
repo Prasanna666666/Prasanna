@@ -1393,3 +1393,9 @@ Recommended option taken (owner rule: take the recommended option without asking
 - **Why:** the word-overlap inference could claim an unsupported source conflict, and the panel's current matches were not the facts the answer was given.
 - **Unchanged:** an answer without a used context keeps the previous panel (`saved_facts`), so no claim is made about versions.
 - Tests: `core/tests/test_memory_used_context_panel.py` (7 new, pass). Affected suites: 168 passed (memory, feedback, conversation, goal, chat and architecture tests, Python 3.11).
+## 26 Dec 2026 — The separate saved-facts list claims no conflict from answer words (PRD-P05, row-PRD-P05-b8)
+
+- **Recommended option taken:** the list used when an answer has no used context (`saved_facts`) no longer takes the answer text. It shows the earlier value and says that no conflict is claimed there, because which version an answer was given is not recorded in that list. The used-context panel stays the only place a conflict is claimed.
+- **Why:** word overlap with the answer could claim an unsupported source conflict (R105 open item).
+- **Open, needs an owner or reviewer decision:** a value the owner corrected keeps only `owner_correction` provenance, so the source link of the earlier value is not shown on the current value. Whether the corrected value should keep its source evidence is not decided here.
+- Tests: `core/tests/test_memory_used_context_panel.py` (+1 test), `core/tests/test_web_memory.py` (expectations changed to the no-claim behaviour). Run: 68 passed (panel, web memory, feedback, conversation); 647 passed, 4 xfailed (chat, web, memory, contracts_v11; Python 3.11).
