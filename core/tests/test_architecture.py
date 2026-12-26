@@ -143,6 +143,7 @@ LAYER = {
     "loopback_bridge": 1,  # the shared handler for the loopback bridges: token check, JSON, GET routes, POST refused
     "url_policy": 1,  # the one scheme and host check, shared by the browser and sign-in code
     "desktop_bridge": 1,  # open app names and window titles only; loopback with a token; no actions
+    "desktop_task": 2,  # UC-062: an ordinary task in one chosen window, as approved desktop actions only
     "apple_actions": 1,  # APL-01: create and edit Apple Reminders and Notes, as reversible gateway actions; imports the gateway only
     "desktop_actions": 1,  # DSK-02: click and type in desktop apps, only as approved gateway actions
     "automation_levels": 1,  # PRD-4-13: observe/prepare/reversible/consequential/delegate narrow what the gateway runs
