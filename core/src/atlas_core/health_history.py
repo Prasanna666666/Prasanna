@@ -4,6 +4,9 @@ A page carries each reading's exact stored value, a rounded display value, its u
 looks like a typing or unit mistake is marked and never changed, dropped or replaced. The marks use broad physical limits and the owner's own other
 readings; they are not a healthy range and say nothing about health. Days without readings are reported as gaps. A comparison is stated only for two
 different dates whose readings are consistent and not marked. Nothing here advises, predicts, diagnoses or writes.
+
+SCR-03 goals: the owner sets a target for a measure they already record (nutrition or fitness). `goal_progress` compares the stored readings with it.
+The target is the owner's own number; nothing here says what a good target is.
 """
 
 from __future__ import annotations
@@ -12,8 +15,8 @@ import hashlib
 import json
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import date
-from decimal import ROUND_HALF_UP, Decimal
+from datetime import date, timedelta
+from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal, InvalidOperation
 from itertools import pairwise
 from statistics import median, median_low
 from typing import Any
@@ -76,10 +79,87 @@ KNOWN: dict[str, dict[str, Limits]] = {
 }
 
 
+GOAL_KINDS = ("latest", "daily")  # the newest reading against the target, or each day's total against it
+GOAL_DIRECTIONS = ("at_least", "at_most")
+GOAL_DAYS = 7
+SUMMED = ("steps", "sleep")  # the only measures with an entry above whose readings add up over a day
+
+
+def _plain_name(measure: str) -> str:
+    return " ".join(measure.partition(",")[0].partition("(")[0].split()).casefold()
+
+
+def goal_target(raw: str) -> Decimal | None:
+    """The owner's typed target: a plain positive number of up to 12 digits, or None."""
+    try:
+        value = Decimal(raw.strip())
+    except InvalidOperation:
+        return None
+    if not value.is_finite() or value <= 0 or len(value.as_tuple().digits) > 12 or not Decimal("0.000001") <= value < Decimal(10**12):  # noqa: PLR2004
+        return None
+    return value
+
+
+def can_total(measure: str, unit: str) -> bool:
+    """A day's readings of a weight or a pulse cannot be added up. A measure with no entry (protein, energy, water) can."""
+    return limits_for(measure, unit) is None or _plain_name(measure) in SUMMED
+
+
+def _met(value: Decimal, target: Decimal, direction: str) -> bool:
+    return value >= target if direction == "at_least" else value <= target
+
+
+def _latest_progress(goal: dict[str, str], usable: list[tuple[str, Decimal]], complete: bool) -> dict[str, Any]:
+    target, direction = Decimal(goal["target"]), goal["direction"]
+    before = [item for item in usable if item[0] <= goal["set_on"]]
+    start = before[-1] if before else (usable[0] if complete else None)
+    when, latest = usable[-1]
+    met = _met(latest, target, direction)
+    out: dict[str, Any] = {"state": "measured", "latest": format(latest, "f"), "latest_date": when, "met": met}
+    if not met:
+        out["remaining"] = format(abs(target - latest), "f")
+    if start is None:
+        return {**out, "start": None}
+    out |= {"start": format(start[1], "f"), "start_date": start[0], "change": format(latest - start[1], "f")}
+    if not _met(start[1], target, direction):
+        share = min(max((latest - start[1]) / (target - start[1]), Decimal(0)), Decimal(1))
+        out["percent"] = int((share * 100).quantize(Decimal(1), rounding=ROUND_DOWN))
+    return out
+
+
+def _daily_progress(goal: dict[str, str], usable: list[tuple[str, Decimal]], today: date) -> dict[str, Any]:
+    target, direction = Decimal(goal["target"]), goal["direction"]
+    totals: dict[str, Decimal] = {}
+    for when, value in usable:
+        totals[when] = totals.get(when, Decimal(0)) + value
+    days = [(today - timedelta(days=back)).isoformat() for back in range(GOAL_DAYS - 1, -1, -1)]
+    rows = [
+        {"date": day, **({"total": format(totals[day], "f"), "met": _met(totals[day], target, direction)} if day in totals else {"total": None})}
+        for day in days
+    ]
+    recorded = [row for row in rows if row["total"] is not None]
+    if not recorded:
+        return {"state": "no_readings", "days": rows}
+    return {"state": "daily", "days": rows, "recorded": len(recorded), "met_days": sum(1 for row in recorded if row["met"])}
+
+
+def goal_progress(goal: dict[str, str], readings: list[dict[str, Any]], today: date, *, complete: bool = True) -> dict[str, Any]:
+    """Progress from the stored readings, as `history_page` returns them. A marked reading is left out and counted; a day with no reading is
+    neither met nor missed. `complete` is False when older readings were not read, so no starting value is guessed from the rest."""
+    ordered = sorted(readings, key=lambda row: str(row["observed_at"]))
+    usable = [(str(row["observed_at"])[:10], Decimal(row["value"])) for row in ordered if "quality" not in row]
+    left_out = sum(1 for row in readings if "quality" in row)
+    out: dict[str, Any] = {"state": "no_readings"}
+    if goal["kind"] == "daily":
+        out = _daily_progress(goal, usable, today)
+    elif usable:
+        out = _latest_progress(goal, usable, complete)
+    return {**out, "left_out": left_out, "computed_by_code": True}
+
+
 def limits_for(measure: str, unit: str) -> Limits | None:
     """The entry for a measure the owner may have qualified, such as "Weight, morning"."""
-    name = " ".join(measure.partition(",")[0].partition("(")[0].split()).casefold()
-    return KNOWN.get(name, {}).get(unit.strip().casefold())
+    return KNOWN.get(_plain_name(measure), {}).get(unit.strip().casefold())
 
 
 def display_value(measure: str, unit: str, value: Decimal) -> str:
