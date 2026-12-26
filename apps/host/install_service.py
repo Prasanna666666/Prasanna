@@ -42,8 +42,15 @@ def install_path(home: Path) -> Path:
     return home / "Library" / "LaunchAgents" / f"{LABEL}.plist"
 
 
-def program(python: str, data_dir: Path, relay_bind: str | None, extra: list[str]) -> list[str]:
-    command = [python, str(Path(__file__).resolve().with_name("run_core.py")), "--data-dir", str(data_dir)]
+def program(
+    python: str, data_dir: Path, relay_bind: str | None, extra: list[str]
+) -> list[str]:
+    command = [
+        python,
+        str(Path(__file__).resolve().with_name("run_core.py")),
+        "--data-dir",
+        str(data_dir),
+    ]
     if relay_bind:
         command += ["--relay-bind", relay_bind]
     return command + (["--", *extra] if extra else [])
@@ -51,7 +58,12 @@ def program(python: str, data_dir: Path, relay_bind: str | None, extra: list[str
 
 def write(path: Path, content: bytes, *, force: bool = False) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    flags = os.O_WRONLY | os.O_CREAT | (os.O_TRUNC if force else os.O_EXCL) | getattr(os, "O_NOFOLLOW", 0)
+    flags = (
+        os.O_WRONLY
+        | os.O_CREAT
+        | (os.O_TRUNC if force else os.O_EXCL)
+        | getattr(os, "O_NOFOLLOW", 0)
+    )
     with os.fdopen(os.open(path, flags, 0o600), "wb") as handle:
         handle.write(content)
 
@@ -66,12 +78,24 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--force", action="store_true")
     parser.add_argument("serve_options", nargs=argparse.REMAINDER)
     args = parser.parse_args(argv)
-    extra = args.serve_options[1:] if args.serve_options[:1] == ["--"] else args.serve_options
+    extra = (
+        args.serve_options[1:]
+        if args.serve_options[:1] == ["--"]
+        else args.serve_options
+    )
     if args.relay_bind:
-        run_core.parse(["--data-dir", str(args.data_dir), "--relay-bind", args.relay_bind])  # refuses a public address before anything is written
+        run_core.parse(
+            ["--data-dir", str(args.data_dir), "--relay-bind", args.relay_bind]
+        )  # refuses a public address before anything is written
     output = args.output or install_path(Path.home())
     try:
-        write(output, plist(program(sys.executable, args.data_dir.resolve(), args.relay_bind, extra)), force=args.force)
+        write(
+            output,
+            plist(
+                program(sys.executable, args.data_dir.resolve(), args.relay_bind, extra)
+            ),
+            force=args.force,
+        )
     except FileExistsError:
         print(f"{output} exists; use --force to replace it.", file=sys.stderr)
         return 1

@@ -33,22 +33,50 @@ class _Unix(http.client.HTTPConnection):
 
 def enrol(socket_path: Path, client_id: str, public_key: str, code: str) -> int:
     """The HTTP status of the Core's answer (201 when enrolled)."""
-    body = json.dumps({"client_id": client_id, "public_key": public_key, "role": "owner", "bootstrap_code": code}).encode()
+    body = json.dumps(
+        {
+            "client_id": client_id,
+            "public_key": public_key,
+            "role": "owner",
+            "bootstrap_code": code,
+        }
+    ).encode()
     connection = _Unix(socket_path)
     try:
-        connection.request("POST", "/v1/enrol", body, {"x-atlas-api-version": "1.1", "content-type": "application/json"})
+        connection.request(
+            "POST",
+            "/v1/enrol",
+            body,
+            {"x-atlas-api-version": "1.1", "content-type": "application/json"},
+        )
         return connection.getresponse().status
     finally:
         connection.close()
 
 
-def run(data_dir: Path, client_id: str, public_key: str, extra: tuple[str, ...] = (), *, config_factory: str = "host") -> bool:
+def run(
+    data_dir: Path,
+    client_id: str,
+    public_key: str,
+    extra: tuple[str, ...] = (),
+    *,
+    config_factory: str = "host",
+) -> bool:
     data_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     socket_path = data_dir / SOCKET_NAME
-    core = CoreProcess(data_dir, socket_path, config_factory=config_factory, allow_custom_factory=config_factory != "host", extra_args=extra)
+    core = CoreProcess(
+        data_dir,
+        socket_path,
+        config_factory=config_factory,
+        allow_custom_factory=config_factory != "host",
+        extra_args=extra,
+    )
     core.start()
     try:
-        return enrol(socket_path, client_id, public_key, core.bootstrap_code or "") == http.client.CREATED
+        return (
+            enrol(socket_path, client_id, public_key, core.bootstrap_code or "")
+            == http.client.CREATED
+        )
     finally:
         core.stop()
 
@@ -60,14 +88,21 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--public-key", required=True)
     parser.add_argument("serve_options", nargs=argparse.REMAINDER)
     args = parser.parse_args(argv)
-    extra = tuple(args.serve_options[1:] if args.serve_options[:1] == ["--"] else args.serve_options)
+    extra = tuple(
+        args.serve_options[1:]
+        if args.serve_options[:1] == ["--"]
+        else args.serve_options
+    )
     try:
         done = run(args.data_dir.resolve(), args.client_id, args.public_key, extra)
     except (LaunchFailed, OSError):
         print("The Core did not start; nothing was enrolled.", file=sys.stderr)
         return 1
     if not done:
-        print("Not enrolled: an owner is already enrolled for this data folder, or the values are not valid.", file=sys.stderr)
+        print(
+            "Not enrolled: an owner is already enrolled for this data folder, or the values are not valid.",
+            file=sys.stderr,
+        )
         return 1
     print("Owner enrolled. Install the service, then press Connect in the Mac app.")
     return 0

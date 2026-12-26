@@ -33,7 +33,12 @@ def address_present(host: str) -> bool:
     return True
 
 
-def wait_for(host: str, seconds: float, present: Callable[[str], bool] = address_present, sleep: Callable[[float], None] = time.sleep) -> bool:
+def wait_for(
+    host: str,
+    seconds: float,
+    present: Callable[[str], bool] = address_present,
+    sleep: Callable[[float], None] = time.sleep,
+) -> bool:
     deadline = time.monotonic() + seconds
     while not present(host):
         if time.monotonic() >= deadline:
@@ -42,8 +47,18 @@ def wait_for(host: str, seconds: float, present: Callable[[str], bool] = address
     return True
 
 
-def serve_command(python: str, data_dir: Path, relay_bind: str | None, extra: list[str]) -> list[str]:
-    command = [python, "-m", "atlas_core.serve", "--data-dir", str(data_dir), "--socket", str(data_dir / SOCKET_NAME)]
+def serve_command(
+    python: str, data_dir: Path, relay_bind: str | None, extra: list[str]
+) -> list[str]:
+    command = [
+        python,
+        "-m",
+        "atlas_core.serve",
+        "--data-dir",
+        str(data_dir),
+        "--socket",
+        str(data_dir / SOCKET_NAME),
+    ]
     if relay_bind:
         command += ["--relay-bind", relay_bind]
     return command + extra
@@ -59,7 +74,9 @@ def parse(argv: list[str] | None) -> argparse.Namespace:
     if args.serve_options[:1] == ["--"]:
         args.serve_options = args.serve_options[1:]
     if args.relay_bind and not permitted_bind(args.relay_bind.rpartition(":")[0]):
-        parser.error("--relay-bind must be a private or VPN IPv4 address and a port; a public or wildcard address is refused")
+        parser.error(
+            "--relay-bind must be a private or VPN IPv4 address and a port; a public or wildcard address is refused"
+        )
     return args
 
 
@@ -67,8 +84,12 @@ def main(argv: list[str] | None = None) -> None:
     args = parse(argv)
     if args.relay_bind:
         wait_for(args.relay_bind.rpartition(":")[0], args.wait_seconds)
-    command = serve_command(sys.executable, args.data_dir.resolve(), args.relay_bind, args.serve_options)
-    os.execv(command[0], command)  # fixed program and arguments, no shell; the same process, so launchd supervises the Core itself
+    command = serve_command(
+        sys.executable, args.data_dir.resolve(), args.relay_bind, args.serve_options
+    )
+    os.execv(
+        command[0], command
+    )  # fixed program and arguments, no shell; the same process, so launchd supervises the Core itself
 
 
 if __name__ == "__main__":
