@@ -143,6 +143,20 @@ def test_uc027_the_launched_sign_in_names_the_google_account_on_the_card_and_dis
         assert "Last successful check: none recorded for Gmail." in after  # the disconnect forgot the account and its check time
 
 
+def test_con_01_the_card_shows_the_address_a_check_was_made_for_also_after_a_restart(fakes):
+    tmp_path, security, setup = fakes
+    with launched(tmp_path, security, setup) as (call, _docs):
+        sign_in(call)
+        assert "Account: <strong>owner@example.invalid</strong>" in card(call, "gmail")  # while connected, the account line names it
+    with launched(tmp_path, security, setup) as (call, _docs):
+        shown = card(call, "gmail")
+        assert "<strong>Not connected</strong>" in shown
+        assert "made for <strong>owner@example.invalid</strong>, before restart; not connected since restart." in shown
+        assert "Account:" not in shown  # history only: no current sign-in or account is claimed
+        call("POST", "/connections/gmail-forget", {})
+        assert "owner@example.invalid" not in card(call, "gmail")
+
+
 def test_mail_03_and_04_with_attachment_text_qualified_it_is_searched_kept_encrypted_read_again_and_deleted(fakes):
     tmp_path, security, setup = fakes
     kept = tmp_path / "docs" / ".atlas-attachment-text"

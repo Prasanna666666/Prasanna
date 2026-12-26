@@ -189,6 +189,16 @@ def test_the_card_for_a_dual_sign_in_names_each_sign_in_and_only_the_website_has
     assert card.count("Last successful check: ") == 1
 
 
+def test_the_card_escapes_the_stored_check_address_and_shows_none_when_none_was_named():
+    from atlas_connections_web import Gmail, _gmail_card
+
+    hostile = "<img src=x>@example.test"
+    card = _gmail_card(Gmail(site="not_connected", last_check=(WHEN, True), checked_for=hostile))
+    assert "made for <strong>&lt;img src=x&gt;@example.test</strong>" in card and "<img" not in card
+    assert "made for" not in _gmail_card(Gmail(site="not_connected", last_check=(WHEN, True)))
+    assert "made for" not in _gmail_card(Gmail(site="not_connected", last_check=(None, False), checked_for=hostile))
+
+
 # R106 (connections storage): the history lives in protected storage, sealed; a clear reports only a durable write.
 import sys  # noqa: E402
 from pathlib import Path  # noqa: E402

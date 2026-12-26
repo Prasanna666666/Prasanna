@@ -1,7 +1,6 @@
-"""The Mac export of Finance and Health records to plain local files (scripts/export_local_records.py; SCR-03, SCR-04 in docs/REQUIREMENTS.md). Synthetic records and fake stores only: the Keychain is not touched."""
+"""The Mac export of Finance and Health records to sealed local files (scripts/export_local_records.py; SCR-03, SCR-04 in docs/REQUIREMENTS.md). Synthetic records and fake stores only: the Keychain is not touched."""
 
 import importlib.util
-import json
 import stat
 import sys
 from pathlib import Path
@@ -10,9 +9,24 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "core" / "src"))
+sys.path.insert(0, str(ROOT / "core" / "tools"))
+
+import atlas_cache_box  # noqa: E402
+
 spec = importlib.util.spec_from_file_location("export_local_records", ROOT / "scripts" / "export_local_records.py")
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
+
+
+@pytest.fixture(autouse=True)
+def website_key():
+    atlas_cache_box.activate(b"k" * 32)  # a synthetic key: the Keychain is not touched
+    yield
+    atlas_cache_box.deactivate()
+
+
+def opened(path):
+    return atlas_cache_box.load_json(path, path.name)
 
 
 class FakeRecord:
@@ -45,7 +59,7 @@ def run(tmp_path, **kwargs):
 def test_the_exports_hold_the_records_and_the_stores_are_closed(tmp_path):
     counts, closed = run(tmp_path)
     assert counts == {module.MONEY_DOMAIN: 1, module.HEALTH_DOMAIN: 1}
-    rows = json.loads((tmp_path / "plain-records" / "money.json").read_text(encoding="utf-8"))
+    rows = opened(tmp_path / "plain-records" / "money.json")
     assert rows[0]["title"] == "Synthetic bill" and rows[0]["fields"] == {"amount": "10.00"}
     assert closed == [True]
 
@@ -82,7 +96,7 @@ def test_a_symlink_where_the_old_temporary_file_was_is_never_written_through(tmp
     run(tmp_path)
     assert sentinel.read_text(encoding="utf-8") == "synthetic sentinel"
     assert (out / "money.json.tmp").is_symlink()  # an unrelated node is left alone
-    assert json.loads((out / "money.json").read_text(encoding="utf-8"))[0]["title"] == "Synthetic bill"
+    assert opened(out / "money.json")[0]["title"] == "Synthetic bill"
 
 
 def test_an_existing_permissive_temporary_file_is_not_reused_and_the_export_is_owner_only(tmp_path):
@@ -127,4 +141,19 @@ def test_replace_still_overwrites_the_destination(tmp_path):
     target.parent.mkdir(parents=True)
     target.write_text("old synthetic export", encoding="utf-8")
     run(tmp_path, replace=True)
-    assert json.loads(target.read_text(encoding="utf-8"))[0]["title"] == "Synthetic bill"
+    assert opened(target)[0]["title"] == "Synthetic bill"
+
+
+def test_no_record_text_is_written_in_clear(tmp_path):
+    run(tmp_path)
+    for name, title in (("money.json", b"Synthetic bill"), ("health.json", b"Synthetic reading")):
+        blob = (tmp_path / "plain-records" / name).read_bytes()
+        assert title not in blob and b"amount" not in blob and b"m1" not in blob.split(b'"ct"')[0]
+
+
+def test_without_the_website_key_nothing_is_exported_and_no_store_is_opened(tmp_path):
+    atlas_cache_box.deactivate()
+    closed = []
+    with pytest.raises(SystemExit):
+        module.export(tmp_path, read_keys=lambda _: pytest.fail("keys read"), open_stores=fake_stores(closed))
+    assert not (tmp_path / "plain-records").exists() and closed == []

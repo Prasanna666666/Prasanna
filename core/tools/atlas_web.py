@@ -319,7 +319,7 @@ def render_index(site, notice: str = "", view: dict[str, str] | None = None) -> 
         status_html = f"<p role='status'>Scan: running · {job['metadata_done']} of {job['metadata_total']} new or changed photo metadata records read. Stop works between files.</p>"
     elif running:
         status_html += f"<p role='status'>{html.escape(time_left(job['eta_seconds']))}</p>"
-    if job["status"] == "partial":
+    if job["status"] == "partial" or (job["status"] == "stopped" and (job["remaining_known"] or not job["coverage_complete"])):
         status_html += f"<p role='status'>Scan incomplete; {job['remaining_known']} discovered photos still waiting, and unvisited entries may remain.</p>"
     if job["started"]:
         finished = f" · finished {html.escape(job['finished'])}" if job["finished"] else ""
@@ -1593,6 +1593,7 @@ class Handler(BaseHTTPRequestHandler):
             core=mail_gmail_web.core_state(self.site.core_link),
             last_check=(None, False) if connect is None else connect.last_check(owner, provider),
             account=None if connect is None else connect.account(owner, provider),
+            checked_for=None if connect is None else connect.last_check_account(owner, provider),
             attachment_text=self._attachment_index() is not None,
             can_send=mail is not None and mail.gateway is not None,
         )
@@ -2103,7 +2104,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--docs", default="atlas-docs", help="folder for your documents (created if missing)")
     parser.add_argument("--no-index", action="store_true", help="do not save visual and text-in-picture data (every search reads the photos again)")
-    parser.add_argument("--records", help="the folder of exported Health and Finance files (plain-records, from scripts/export_local_records.py)")
+    parser.add_argument("--records", help="the folder of sealed Health and Finance exports (plain-records, from scripts/export_local_records.py)")
     parser.add_argument("--core-socket", help="the Core's local socket: Health, Finance and Travel read the Core through it (needs --core-key)")
     parser.add_argument("--core-key", help="the owner's private key file for the Core (mode 600; created when the owner enrols this website)")
     parser.add_argument("--open", action="store_true", help="open the sign-in link in the browser when the site starts")

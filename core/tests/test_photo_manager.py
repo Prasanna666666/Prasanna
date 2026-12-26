@@ -739,3 +739,35 @@ def test_real_discovery_stop_is_responsive_on_photo_page(folder, web, monkeypatc
             break
         time.sleep(0.01)
     assert web.site.scan.snapshot()["status"] == "stopped" and web.site.scan.snapshot()["visited"] == 1
+
+
+def _finished(job):
+    for _ in range(500):
+        if job.snapshot()["status"] != "running":
+            return job.snapshot()
+        time.sleep(0.01)
+    pytest.fail("the scan did not end")
+
+
+def test_a_stopped_scan_still_says_how_many_discovered_photos_are_waiting(folder, web, monkeypatch):
+    import atlas_index
+
+    real = ap._row
+    monkeypatch.setattr(ap, "_row", lambda base, path: web.site.scan.stop_requested.set() or real(base, path))  # Stop after the first file
+    assert atlas_index.start_scan(folder, web.site.scan, use_clip=False)
+    done = _finished(web.site.scan)
+    assert done["status"] == "stopped" and done["remaining_known"] == 4
+    monkeypatch.setattr(ap.catalogued, "__defaults__", (0,))  # opening the page reads nothing more, so the scan's own line is what says it
+    page = web.get("/photos/index")
+    assert "Scan incomplete; 4 discovered photos still waiting, and unvisited entries may remain." in page
+
+
+def test_a_capped_scan_without_the_key_says_how_many_discovered_photos_are_waiting(folder, web, monkeypatch):
+    import atlas_index
+
+    atlas_cache_box.deactivate()
+    monkeypatch.setattr(ap, "LOCKED_READ_LIMIT", 2)
+    assert atlas_index.start_scan(folder, web.site.scan, use_clip=False)
+    done = _finished(web.site.scan)
+    assert done["status"] == "partial" and done["remaining_known"] == 3
+    assert "Scan incomplete; 3 discovered photos still waiting" in web.get("/photos/index")
