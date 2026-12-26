@@ -154,6 +154,7 @@ def main(argv: list[str] | None = None) -> int:
         if sys.platform.startswith("linux"):
             module_roots = [p for p in os.environ.get("PYTHONPATH", "").split(os.pathsep) if p]  # set by the parent to the module roots only
             filesystem = sandbox.install_filesystem_deny(read_roots=args.read_root, module_roots=module_roots)
+            sandbox.install_resource_bounds()  # core dumps, file size and descriptors (SEC-04); the worker writes only /dev/null
     except sandbox.SandboxUnavailable:
         sys.stdout.write(json.dumps({"hello": False}) + "\n")
         sys.stdout.flush()

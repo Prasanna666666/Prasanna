@@ -148,6 +148,15 @@ class FileProbeEngine(EchoEngine):
         yield json.dumps(result)
 
 
+class LimitProbeEngine(EchoEngine):
+    """Reports the soft resource limits this worker process is running under (core dump, file size, open descriptors)."""
+
+    def stream(self, prompt, max_tokens):
+        import resource
+
+        yield json.dumps({name: resource.getrlimit(getattr(resource, name))[0] for name in ("RLIMIT_CORE", "RLIMIT_FSIZE", "RLIMIT_NOFILE")})
+
+
 class EnvProbeEngine(EchoEngine):
     """The prompt is a marker. Reports where the marker appears in this process: its environment values, its command line and its environment block."""
 

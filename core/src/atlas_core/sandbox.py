@@ -12,6 +12,7 @@ import ctypes
 import json
 import os
 import platform
+import resource
 import struct
 import sys
 from collections.abc import Callable, Sequence
@@ -415,6 +416,31 @@ def install_filesystem_deny(read_roots: Sequence[str] = (), module_roots: Sequen
     finally:
         os.close(ruleset)
     return "landlock"
+
+
+# Linux worker resource bounds (SEC-04 "bounded access/resource"). The worker writes only to /dev/null, so a zero file-size limit and
+# no core dump cost it nothing; the descriptor cap is far above what a staged model folder needs. CPU time and address space are NOT capped
+# here: a model worker is long-lived and a fixed cap would end a legitimate load or stream, so those bounds stay with the caller's timeouts.
+RESOURCE_BOUNDS = {"RLIMIT_CORE": 0, "RLIMIT_FSIZE": 0, "RLIMIT_NOFILE": 256}
+
+
+def install_resource_bounds() -> dict[str, int]:
+    """Lower this process's core-dump size, file-size and open-descriptor limits to RESOURCE_BOUNDS (Linux only; lowering is irreversible, like the filters).
+    Returns the soft limit now in force for each bound. A limit the hard ceiling already tightens is kept at the ceiling; nothing is ever raised."""
+    if not sys.platform.startswith("linux"):
+        raise SandboxUnavailable("platform")
+    applied: dict[str, int] = {}
+    for name, cap in RESOURCE_BOUNDS.items():
+        kind = getattr(resource, name)
+        soft, hard = resource.getrlimit(kind)
+        top = cap if hard == resource.RLIM_INFINITY else min(cap, hard)
+        target = top if soft == resource.RLIM_INFINITY else min(top, soft)
+        try:
+            resource.setrlimit(kind, (target, top))
+        except (ValueError, OSError):
+            raise SandboxUnavailable("resource_bounds") from None
+        applied[name] = target
+    return applied
 
 
 def verify_launcher_sandbox(checks: dict[str, Callable[[], object]] | None = None) -> str:

@@ -319,6 +319,40 @@ def test_the_linux_worker_reads_only_its_runtime_and_the_staged_model_folder_and
 
 
 @LANDLOCK
+def test_the_linux_worker_runs_under_core_file_size_and_descriptor_bounds(tmp_path):
+    e = engine("LimitProbeEngine")
+    try:
+        e.load(str(tmp_path))
+        assert e.filesystem_confined == "landlock"
+        limits = json.loads("".join(e.stream("limits", 10)))
+        assert limits == {
+            "RLIMIT_CORE": 0,
+            "RLIMIT_FSIZE": 0,
+            "RLIMIT_NOFILE": sandbox.RESOURCE_BOUNDS["RLIMIT_NOFILE"],
+        }  # no core dump, no file growth, bounded descriptors
+    finally:
+        e.close()
+
+
+def test_resource_bounds_are_only_ever_lowered_and_never_raised(monkeypatch):
+    import resource
+
+    calls = []
+    monkeypatch.setattr(sandbox.sys, "platform", "linux")
+    monkeypatch.setattr(resource, "getrlimit", lambda kind: (1000, 500) if kind == resource.RLIMIT_NOFILE else (5, 5))
+    monkeypatch.setattr(resource, "setrlimit", lambda kind, value: calls.append((kind, value)))
+    applied = sandbox.install_resource_bounds()
+    assert applied["RLIMIT_NOFILE"] == 256 and dict(calls)[resource.RLIMIT_NOFILE] == (256, 256)
+    assert applied["RLIMIT_CORE"] == 0 and all(v[1] <= 256 for _, v in calls)  # hard ceilings are respected, nothing is raised above them
+
+
+def test_resource_bounds_fail_closed_off_linux(monkeypatch):
+    monkeypatch.setattr(sandbox.sys, "platform", "darwin")
+    with pytest.raises(sandbox.SandboxUnavailable, match="platform"):
+        sandbox.install_resource_bounds()
+
+
+@LANDLOCK
 def test_a_linux_worker_without_the_landlock_confirmation_is_refused(monkeypatch):
     e = engine("EchoEngine")
     monkeypatch.setattr(e, "_command", lambda: [sys.executable, "-c", "import json; print(json.dumps({'hello': True, 'network_denied': 'seccomp'}))"])
