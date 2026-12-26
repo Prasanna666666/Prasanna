@@ -12,9 +12,9 @@ def _record(world):  # noqa: F811
     calls: list[tuple[str, object]] = []
     original = world.runtime.complete
 
-    def complete(model_id, context, max_context, should_stop=lambda: False):
+    def complete(model_id, context, max_context, should_stop=lambda: False, **budget):
         calls.append((model_id, context))
-        return original(model_id, context, max_context, should_stop)
+        return original(model_id, context, max_context, should_stop, **budget)
 
     world.runtime.complete = complete
     return calls
