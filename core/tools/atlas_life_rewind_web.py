@@ -31,6 +31,9 @@ from atlas_core.life_rewind import (
 
 ROUTE = "/today/rewind"
 SOURCE_ROUTE = f"{ROUTE}/source"
+FILE_ROUTE = f"{ROUTE}/file"  # the stored original file behind one selected item
+FILE_DOMAINS = ("documents", "photos")
+DEFAULT_OFF = ("health",)  # sensitive: read only when the owner ticks it
 SOURCE_KEY_LENGTH = 64
 LABELS = DOMAIN_LABELS
 COVERAGE = {"complete": "Supplied selection read", "partial": "Partial selection", "unavailable": "Unavailable", "not_allowed": "Not allowed"}
@@ -85,7 +88,7 @@ def _document_fields(values: Mapping[str, str]) -> dict[str, str]:
 
 
 def _controls(values: Mapping[str, str]) -> str:
-    chosen = tuple(d for d in DOMAINS if values.get(d) == "1") if "compare" in values else DOMAINS
+    chosen = tuple(d for d in DOMAINS if values.get(d) == "1") if "compare" in values else tuple(d for d in DOMAINS if d not in DEFAULT_OFF)
     toggles = "".join(
         f"<label><input type='checkbox' name='{domain}' value='1'{' checked' if domain in chosen else ''}> {LABELS[domain]}</label>" for domain in DOMAINS
     )
@@ -102,7 +105,7 @@ def _controls(values: Mapping[str, str]) -> str:
     )
     return (
         f"<form method='get' action='{ROUTE}' class='card'><input type='hidden' name='compare' value='1'>{hidden}"
-        f"<p class='muted'>{note} Photos use saved metadata only; Finance and Travel use saved records.</p>"
+        f"<p class='muted'>{note} Photos use saved metadata; the other sources use saved records.</p>"
         f"<div class='rewind-select'>{periods}</div><div class='rewind-controls'><div><strong>Sources</strong><div class='rewind-domains'>{toggles}</div></div>"
         f"{_date_field('through', 'Show events through (optional)', values, required=False)}"
         "<button class='btn' type='submit'>Compare timeline</button></div></form>"
@@ -229,7 +232,7 @@ def page(values: Mapping[str, str], loader: SourceLoader) -> bytes:
     return _shell(head + controls + _result(report, values))
 
 
-def source_page(snapshots: Iterable[Snapshot], key: str, reader: Callable[[EvidenceRef], OriginalEvidence | None]) -> bytes:
+def source_page(snapshots: Iterable[Snapshot], key: str, reader: Callable[[EvidenceRef], OriginalEvidence | None], *, file_query: str = "") -> bytes:
     """Open exact original evidence only from the host's currently authorised selection."""
     head = f"<div class='content-head'><p><a href='{ROUTE}'>Life Rewind</a></p><h1>Original evidence</h1></div>"
     try:
@@ -247,6 +250,9 @@ def source_page(snapshots: Iterable[Snapshot], key: str, reader: Callable[[Evide
             head.replace("<h1>Original evidence</h1>", "<h1>Recorded evidence</h1>")
             + "<p>This is the verified current Atlas record view, not an original document or receipt.</p>"
         )
+    if file_query and ref.domain in FILE_DOMAINS:
+        link = _e(f"{FILE_ROUTE}?{file_query}")
+        head += f"<p><a class='btn' href='{link}'>Open the stored file</a><br><small>The file is checked against this record before it is opened.</small></p>"
     return _shell(
         head + f"<section class='card'><h2>{_e(original.title)}</h2><p>{LABELS[ref.domain]} · {label} {_e(ref.version)} · {_e(ref.locator)}</p>"
         f"<p class='quote' style='white-space:pre-wrap'>{_e(original.excerpt)}</p></section>",
@@ -254,14 +260,37 @@ def source_page(snapshots: Iterable[Snapshot], key: str, reader: Callable[[Evide
     )
 
 
-def source_page_for_selection(values: Mapping[str, str], loader: SourceLoader, reader: Callable[[EvidenceRef], OriginalEvidence | None]) -> bytes:
-    """Normal source-link request: re-load the explicit bounded selection, never retain a personal snapshot."""
+def _selected_snapshots(values: Mapping[str, str], loader: SourceLoader) -> tuple[Iterable[Snapshot], str]:
+    """The explicit bounded selection a link names, re-loaded now; empty when the link is not valid."""
     key = values.get("key", "")
     if len(key) != SOURCE_KEY_LENGTH or any(c not in "0123456789abcdef" for c in key) or values.get("compare") != "1":
-        return source_page((), "", reader)
+        return (), ""
     try:
         first, second, domains, _ = _selection(values)
-        snapshots = loader(domains, first, second)
-        return source_page(snapshots, key, reader)
+        return tuple(loader(domains, first, second)), key
     except (OSError, ValueError):
-        return source_page((), "", reader)
+        return (), ""
+
+
+def source_page_for_selection(values: Mapping[str, str], loader: SourceLoader, reader: Callable[[EvidenceRef], OriginalEvidence | None]) -> bytes:
+    """Normal source-link request: re-load the explicit bounded selection, never retain a personal snapshot."""
+    snapshots, key = _selected_snapshots(values, loader)
+    return source_page(snapshots, key, reader, file_query=urlencode(dict(values)))
+
+
+def original_for_selection(
+    values: Mapping[str, str], loader: SourceLoader, reader: Callable[[EvidenceRef], OriginalEvidence | None]
+) -> OriginalEvidence | None:
+    """The currently permitted item a file link names, or None."""
+    snapshots, key = _selected_snapshots(values, loader)
+    try:
+        return open_original(snapshots, key, reader)
+    except (OSError, ValueError):
+        return None
+
+
+def file_unavailable() -> bytes:
+    head = f"<div class='content-head'><p><a href='{ROUTE}'>Life Rewind</a></p><h1>Stored file</h1></div>"
+    return _shell(
+        head + "<p role='alert'>The stored file is not available: it changed, moved, is no longer permitted, or does not match this record.</p>", "Stored file"
+    )

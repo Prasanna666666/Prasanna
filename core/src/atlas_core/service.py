@@ -19,6 +19,7 @@ from typing import Any, Protocol
 
 from . import ask_workforce, chat_plan, goal_workflow, occasions, skill_calls, skill_registry, task_outcome
 from .answer import (
+    ESSENTIAL_QUESTION,
     NO_EVIDENCE_TEXT,
     AnswerInput,
     build_envelope,
@@ -631,6 +632,7 @@ class _StepCrashed(Exception):
 
 
 AGENT_PREFIX = goal_workflow.AGENT_PREFIX  # the API edge reads it from here
+too_vague = goal_workflow.too_vague  # and UC-004's one-essential-question rule
 AGENT_SECONDS = 600  # an agent run (owner or background) keeps its time across a restart of the Core
 STEP_POLL_SECONDS = 0.02  # how often a running agent step is checked against the task's deadline and the owner's Stop
 # exceptions an agent step raises that the task path already turns into an honest end of its own (or, for SimulatedCrash, that model a process death)
@@ -777,7 +779,9 @@ class TaskService:
     def creator(self, task_id: str) -> str | None:
         return self._d.store.creator(task_id)
 
-    def submit(self, request: dict[str, Any], client: str | None = None, *, watched: dict[str, Any] | None = None) -> tuple[dict[str, Any], bool]:
+    def submit(
+        self, request: dict[str, Any], client: str | None = None, *, watched: dict[str, Any] | None = None, changed: dict[str, str] | None = None
+    ) -> tuple[dict[str, Any], bool]:
         d, now = self._d, self._d.clock()
         decision, token = d.policy.decide(request["source_scope"], now)
         initial: dict[str, Any] | None = {"watched_review": watched} if watched is not None else None
@@ -790,6 +794,8 @@ class TaskService:
                 "specialist_grants": {kind: list(grant) for kind, grant in token.grants.items()},
                 "specialist_receipt": ask_workforce.planned_receipt(token.permitted),
             }
+            if changed:  # UC-030: the items a background event is about, as ids and versions only
+                initial["background_refs"] = changed
         if marks := self._conversation_start(request, client):
             initial = {**(initial or {}), "conversation": marks}
         record, created = d.store.create(request, decision, now, client, initial=initial)
@@ -1215,15 +1221,26 @@ class TaskService:
         initial = read(source)
         if initial is None:
             raise PolicyViolation("watch_source_unavailable")
+        passages = self._item_passages(source, refs, token, initial, lambda: self._watch_allowed(watched))
+        final = read(source)
+        if final is None or not self._watch_allowed(watched):
+            raise PolicyViolation("watch_no_longer_permitted")
+        confirmed = [p for p in passages if final.get(p["evidence"]["source_id"], ("", None))[0] == refs[p["evidence"]["source_id"]]]
+        return Retrieved(confirmed, searched_types=(source,))
+
+    def _item_passages(
+        self, source: str, refs: Mapping[str, str], token: PermitToken, prints: Mapping[str, tuple[str, str | None]], allowed: Callable[[], bool]
+    ) -> list[dict[str, Any]]:
+        """An excerpt of each named item whose version is still the one noticed, within the token's sensitivity ceiling."""
+        d = self._d
         passages: list[dict[str, Any]] = []
         for ident, expected in refs.items():
-            if initial.get(ident, ("", None))[0] != expected or not self._watch_allowed(watched):
+            if prints.get(ident, ("", None))[0] != expected or not allowed():
                 continue
             stored = d.sources.get(ident)
             if stored is None or stored.source_type != source or not stored.text:
                 continue
-            sensitivity = self._labels.of_source(stored)
-            if not token.allows_item(source, sensitivity, d.clock()):
+            if not token.allows_item(source, self._labels.of_source(stored), d.clock()):
                 continue
             end = min(len(stored.text), WATCH_EXCERPT_LIMIT)
             evidence = {
@@ -1234,11 +1251,7 @@ class TaskService:
                 "span": {"start": 0, "end": end},
             }
             passages.append({"evidence": evidence, "text": stored.text[:end]})
-        final = read(source)
-        if final is None or not self._watch_allowed(watched):
-            raise PolicyViolation("watch_no_longer_permitted")
-        confirmed = [p for p in passages if final.get(p["evidence"]["source_id"], ("", None))[0] == refs[p["evidence"]["source_id"]]]
-        return Retrieved(confirmed, searched_types=(source,))
+        return passages
 
     def _ordinary_retrieve(self, task_id: str, token: PermitToken, question: str) -> Retrieved:
         """An ordinary question from the owner: the question's own words are searched first, then the local model plans one read-only lookup per
@@ -1345,7 +1358,16 @@ class TaskService:
         _, prior = d.store.checkpoint(task_id)
         if "agent" in prior:
             return dict(prior["agent"])
-        limit = goal_workflow.MAX_BACKGROUND_STEPS if goal_workflow.is_background(d.store.record(task_id)["idempotency_key"]) else goal_workflow.MAX_AGENT_STEPS
+        key = d.store.record(task_id)["idempotency_key"]
+        background = goal_workflow.is_background(key)
+        previous = self._conversation_of(task_id).get("previous")
+        if previous is not None and d.store.checkpoint(previous)[1].get("essential_question"):
+            question = f"{d.store.objective(previous)}: {question}"  # the reply completes the request the run asked about
+        elif previous is None and not background and goal_workflow.too_vague(question):
+            agent = {"accepted": False, "steps": []}  # one essential question first: nothing is read, planned or changed
+            d.store.note(task_id, {"agent": agent, "essential_question": True}, d.clock())
+            return agent
+        limit = goal_workflow.MAX_BACKGROUND_STEPS if background else goal_workflow.MAX_AGENT_STEPS
         text = ""
         try:
             context = self._builder.build(token, question, [], d.clock(), purpose="agent_plan")
@@ -1374,6 +1396,12 @@ class TaskService:
         searched, capped = set(prior.get("agent_searched", [])), set(prior.get("agent_capped", []))
         excluded = [int(prior.get("excluded_sensitive", 0))]
         binding = {kind: list(grant) for kind, grant in token.grants.items()}
+        refs, read_prints = prior.get("background_refs"), d.watch_fingerprints
+        if refs and read_prints is not None and not passages:  # UC-030: the changed items themselves; the planner never sees their text
+            for source in sorted(token.permitted):
+                current = read_prints(source)
+                passages += [] if current is None else self._item_passages(source, refs, token, current, lambda: True)
+                searched.add(source)
 
         def search(source: str, query: str) -> None:
             read = self._step(task_id, lambda: self._retrieval.fetch(token, d.retriever, query, d.clock(), d.policy, d.clock, only=source))
@@ -1428,7 +1456,7 @@ class TaskService:
         record = d.store.set_paused(task_id, paused, d.clock())
         return {"task_id": task_id, "state": record["state"], "paused": d.store.is_paused(task_id)}  # the run's state only: no plan, question or source text
 
-    def start_background(self, event: Any, owner: str, permitted: frozenset[str]) -> tuple[dict[str, Any], bool] | None:
+    def start_background(self, event: Any, owner: str, permitted: frozenset[str], changed: dict[str, str] | None = None) -> tuple[dict[str, Any], bool] | None:
         """UC-030: a permitted background event starts one agent run over its own source only. The same event always maps to the same task
         (its idempotency key), so a repeated event never runs twice. Returns None when the event is not admitted."""
         goal = goal_workflow.background_goal(event, permitted)
@@ -1442,7 +1470,7 @@ class TaskService:
             "_specialist": True,
         }
         validate("TaskRequest", {k: v for k, v in request.items() if k != "_specialist"}, "1.1")
-        return self.submit(request, owner)
+        return self.submit(request, owner, changed=changed)
 
     def _agent_progress(self, agent: Mapping[str, Any]) -> list[dict[str, Any]]:
         """The steps as the owner sees them. A held step shows what has since become of its approval."""
@@ -1497,7 +1525,10 @@ class TaskService:
     def _no_evidence(self, task_id: str) -> None:
         """Retrieval produced nothing usable (no match, or every item excluded by sensitivity): the model is never called. The 'draft' is a fixed plain statement with no citation
         and no source content, and the answer is marked partial and unverified, so nothing reads as an answer from sources."""
-        payload = {"draft": NO_EVIDENCE_TEXT, "citations": [], "truncated": False, "language": vars(LanguageIn()), "partial": True, "call_metrics": []}
+        self._fixed_draft(task_id, NO_EVIDENCE_TEXT)
+
+    def _fixed_draft(self, task_id: str, text: str) -> None:
+        payload = {"draft": text, "citations": [], "truncated": False, "language": vars(LanguageIn()), "partial": True, "call_metrics": []}
         self._to(task_id, "drafted", step="drafted", data=payload)
         self._d.faults.hit("after:drafted")
 
@@ -1520,6 +1551,8 @@ class TaskService:
         d = self._d
         self._boundary(task_id)
         d.faults.hit("before:drafted")
+        if d.store.checkpoint(task_id)[1].get("essential_question"):
+            return self._fixed_draft(task_id, ESSENTIAL_QUESTION)
         facts, turns, chat_record = self._chat_context(task_id, token, question)
         if not passages and not facts and not any(answer for _, answer in turns):
             return self._no_evidence(task_id)

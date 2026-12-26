@@ -26,6 +26,7 @@ from atlas_search import MAX_QUERY_CHARS, _text_units
 from atlas_search import search as direct_search
 from atlas_source_web import file_name, message_provenance
 
+from atlas_core.answer import ESSENTIAL_QUESTION
 from atlas_core.document_formats import ExtractionError, TextExtractor
 from atlas_core.documents import source_id_for
 from atlas_core.evidence import StoredSource
@@ -564,10 +565,22 @@ def _found_details(found: dict[str, Any], record: Mapping[str, Any]) -> str:
     )
 
 
+def _reply_form(task_id: str, record: dict[str, Any], how: str) -> str:
+    kept = "<input type='hidden' name='temporary' value='1'><input type='hidden' name='follow_temporary' value='1'>" if record.get("temporary") else ""
+    return (
+        f"<div class='answer'><p class='reply'>{_e(ESSENTIAL_QUESTION)}</p><p><small>Nothing was read or changed.</small></p>"
+        f"<form method='post' action='/chat'><input type='hidden' name='follow' value='{_e(task_id)}'><input type='hidden' name='agent' value='1'>{kept}"
+        "<p><label>Your answer<br><input name='q' maxlength='400' required></label></p><button type='submit'>Continue</button></form>"
+        f"{how}</div>"
+    )
+
+
 def _finished(link: Any, task_id: str, record: dict[str, Any], how: str = "") -> str:
     """The answer, the found passages, or the reason a finished task ended without either."""
     answer = link.task(task_id, "answer")
     if answer and answer.get("answer"):
+        if answer["answer"] == ESSENTIAL_QUESTION:  # UC-030: the run asked before reading anything; the reply continues it
+            return _reply_form(task_id, record, how)
         uncited = "" if answer.get("citations") else _unconfirmed_link(record)  # R23: no usable source may still be recognised text awaiting review
         # Answer first; disagreements and failed checks stay in the open, sources and the rest are one click away
         sources = _citations(answer, task_id, link)

@@ -453,6 +453,15 @@ BACKGROUND_EVENTS = {"new_item": "a new item", "changed_item": "a changed item",
 _EVENT_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
 
+_MIN_GOAL_WORDS, _MIN_WORD_LETTERS = 2, 2
+
+
+def too_vague(goal: str) -> bool:
+    """UC-004 / UC-030: a goal with fewer than two words of two or more letters names no outcome to plan for."""
+    words = sum(1 for word in goal.split() if sum(ch.isalpha() for ch in word) >= _MIN_WORD_LETTERS)
+    return words < _MIN_GOAL_WORDS
+
+
 def is_background(idempotency_key: str) -> bool:
     return idempotency_key.startswith(BACKGROUND_PREFIX)
 

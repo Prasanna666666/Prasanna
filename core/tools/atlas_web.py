@@ -180,7 +180,7 @@ class Site:
         )
         self.core_post: Callable[[str, dict], dict | None] | None = None  # the signed Core API for sending a Travel comparison; None until signed in
         self.core_link: atlas_core_link.CoreLink | None = None  # the signed link for the consent page; None until the owner signs this website in
-        # CHAT-01: (question, tool catalogue) -> the local model's reply; None (no Core route gives this yet) leaves the fixed rules
+        # CHAT-01: (question, tool catalogue) -> the local model's reply; main() sets it when the Core lists an installed model; None leaves the fixed rules
         self.tool_model: Callable[[str, str], str] | None = None
         self.host_contact = atlas_host_web.HostContact()
         self.host_plan: atlas_host_plan.HostPlan | None = None
@@ -757,7 +757,7 @@ class Handler(BaseHTTPRequestHandler):
         """The signed Core read, or a read that answers nothing when the website is not signed in."""
         return self.site.core_fetch or (lambda _path: None)
 
-    def _health_page(self, receipt: dict | None = None, asked: str = "", query: dict | None = None) -> bytes:
+    def _health_page(self, receipt: dict | None = None, asked: str = "", query: dict | None = None, goal_said: str = "") -> bytes:
         """HLT-02 / UC-018: the Health page. Forms are shown only when the website is signed in to the Core (writes need it)."""
         fetch, post = self._fetch(), self.site.core_post
         summary, log, history = health_web.health_summary(fetch), fetch(health_history_web.MEDICATIONS), ""
@@ -767,7 +767,9 @@ class Handler(BaseHTTPRequestHandler):
             if choice is not None and read is not None:
                 original = health_history_web.original_for(post, read, choice)  # UC-018: the chosen reading's original, checked now
                 history = health_history_web.section(read, choice, summary["measures"], log, health_history_web.calendar_records(fetch), original)
-        return health_web.health_page(summary, medications=log, receipt=receipt, writable=self.site.core_link is not None, asked=asked, history=history)
+        goals = health_web.goals_section(self.site.docs, summary, post, datetime.now(UTC).date(), goal_said)  # SCR-03
+        writable = self.site.core_link is not None
+        return health_web.health_page(summary, medications=log, receipt=receipt, writable=writable, asked=asked, history=history, goals=goals)
 
     def _health_dossier(self, path: str, form: dict[str, str]) -> None:
         """UC-018 / SCR-03: the appointment dossier, reviewed by the owner before the browser saves it. Atlas keeps and sends nothing."""
@@ -1687,7 +1689,7 @@ class Handler(BaseHTTPRequestHandler):
             self._purchase_post(path)
         elif path in atlas_household_web.POSTS or path.removeprefix(atlas_week_web.ROUTE + "/") in atlas_week_web.OPS:
             self._household_post(path)
-        elif path in HEALTH_CORE_PATHS or path in health_dossier_web.PATHS:
+        elif path in HEALTH_CORE_PATHS or path in health_dossier_web.PATHS or path in health_web.GOAL_PATHS:
             self._health_post(path)
         elif path in finance_web.POST_PATHS | finance_web.DUPLICATE_PATHS | finance_web.PORTFOLIO_PATHS | finance_web.MONTH_PATHS:
             self._finance_post(path)
@@ -1775,9 +1777,18 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(400, b"The form is too large or not valid.", "text/plain")
         if path in health_dossier_web.PATHS:
             return self._health_dossier(path, form)
+        if path in health_web.GOAL_PATHS:
+            return self._health_goal(path, form)
         body = _health_body(path, form)
         answer = self.site.core_post(HEALTH_CORE_PATHS[path], body) if body is not None and self.site.core_post is not None else None
         self._send(200, self._health_page({"status": "not_confirmed"} if answer is None else answer))
+
+    def _health_goal(self, path: str, form: dict[str, str]) -> None:
+        """SCR-03: save or remove one nutrition or fitness goal in this website's own sealed file. Nothing is written to the Core."""
+        summary = health_web.health_summary(self.site.core_fetch)
+        with self.site.lock:
+            said = health_web.change_goal(path, form, self.site.docs, summary, datetime.now(UTC).date())
+        self._send(200, self._health_page(goal_said=said))
 
     def _health_form(self, path: str) -> dict[str, str]:
         if path != "/health/import-csv":
@@ -2124,6 +2135,7 @@ def main() -> int:
             parser.error(str(error))
         site.core_fetch, site.core_post, site.core_link = link.fetch, link.post, link
         site.host_plan = _existing_host_plan(options, docs, photos)
+        site.tool_model = mail_gmail_web.local_tool_model(link)  # CHAT-01 / MAIL-09: the installed local model, when the Core lists one
     Handler.site = site
     server = ThreadingHTTPServer((HOST, PORT), Handler)
     link = f"http://{HOST}:{PORT}/?token={site.token}"

@@ -21,7 +21,7 @@ from typing import Any
 from kit.db import connect
 
 from .evidence import StoredSource, sha256_text
-from .photo_folder import MAX_FILES, file_details, read_entries
+from .photo_folder import MAX_FILES, Entry, file_details, read_entries
 from .records import Record, RecordError
 
 FIND_LIMIT = 500  # most photos one search returns
@@ -67,6 +67,25 @@ def _date_source(capture: str | None) -> str:
 def details_of(raw: str) -> dict[str, Any]:
     """A stored photo's details as a dict."""
     return json.loads(raw)
+
+
+def snapshot_record(source_id: str, source_type: str, kind: str, taken: str, captured: str | None, details: dict[str, str]) -> Record | None:
+    """One photo as the timeline shows it, or None when it does not fit the photo record."""
+    when, date_source = _snapshot_date(captured, taken, details)  # PHO-01: the date used and its source, always the same choice
+    fields = {"kind": kind, "taken": when, "date_source": date_source}
+    if details.get("width") and details.get("height"):
+        fields["size"] = f"{details['width']}x{details['height']}"
+    try:
+        return Record(source_id, source_type, when, (details.get("file_name") or kind)[:120], fields)
+    except RecordError:
+        return None
+
+
+def file_record(entry: Entry, source_type: str) -> Record | None:
+    """What the index's timeline would show for this file now, read from the file itself (UC-057: match a stored file to its record)."""
+    kind, taken = entry.record.fields["kind"], entry.record.fields["taken"]
+    details = file_details(entry.path, kind, entry.relative)
+    return snapshot_record(entry.record.record_id, source_type, kind, taken, _columns(taken, details)[3], details)
 
 
 @dataclass(frozen=True)
@@ -297,15 +316,9 @@ class PhotoIndex:
             rows = self._conn.execute("SELECT id, kind, taken, captured, details FROM photos").fetchall()
         found = []
         for source_id, kind, taken, captured, raw in rows:
-            details = json.loads(raw)
-            when, date_source = _snapshot_date(captured, taken, details)  # PHO-01: the date used and its source, always the same choice
-            fields = {"kind": kind, "taken": when, "date_source": date_source}
-            if details.get("width") and details.get("height"):
-                fields["size"] = f"{details['width']}x{details['height']}"
-            try:
-                found.append(Record(source_id, self.source_type, when, (details.get("file_name") or kind)[:120], fields))
-            except RecordError:
-                continue  # a row that does not fit the photo record is left out, never shown half-formed
+            record = snapshot_record(source_id, self.source_type, kind, taken, captured, json.loads(raw))
+            if record is not None:
+                found.append(record)  # a row that does not fit the photo record is left out, never shown half-formed
         # newest first, so a snapshot cut at its input limit keeps the newest photos, not whichever rows the table returned first
         found.sort(key=lambda record: (_moment(record.fields["taken"]), record.record_id), reverse=True)
         return found

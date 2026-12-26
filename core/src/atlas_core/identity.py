@@ -241,6 +241,10 @@ class ClientRegistry:
     def owner_count(self) -> int:
         return sum(1 for c in self._clients.values() if c.owner and not c.revoked)
 
+    def active_owner(self) -> str | None:
+        """The first enrolled owner client that is not revoked, for work the Core starts on the owner's behalf."""
+        return next((client_id for client_id in list(self._clients) if self.is_owner(client_id)), None)
+
     def known(self, client_id: str) -> bool:
         return client_id in self._clients
 
