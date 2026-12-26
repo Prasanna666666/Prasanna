@@ -99,6 +99,7 @@ from .goals import MAX_GOALS, GoalBook
 from .health import status_payload
 from .health_calc import HEALTH_DOMAIN
 from .health_entry import (
+    import_healthkit_samples,
     import_owner_health_csv,
     import_owner_health_export,
     owner_health_goals,
@@ -1396,10 +1397,9 @@ class Core:
             return owner_medication_log(
                 configured[0], body["medication_log"], c_now=config.clock(), permitted=permitted, commit_if_permitted=commit_if_permitted
             )
-        if "health_export" in body:
-            return import_owner_health_export(
-                configured[0], body["health_export"], c_now=config.clock(), permitted=permitted, commit_if_permitted=commit_if_permitted
-            )
+        for key, importer in (("health_export", import_owner_health_export), ("healthkit", import_healthkit_samples)):
+            if key in body:
+                return importer(configured[0], body[key], c_now=config.clock(), permitted=permitted, commit_if_permitted=commit_if_permitted)
         if "csv" in body:
             return import_owner_health_csv(configured[0], body["csv"], c_now=config.clock(), permitted=permitted, commit_if_permitted=commit_if_permitted)
         return save_owner_health_reading(configured[0], body, c_now=config.clock(), permitted=permitted, commit_if_permitted=commit_if_permitted)

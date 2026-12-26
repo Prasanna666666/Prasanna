@@ -132,6 +132,38 @@ def import_owner_health_export(
     return {"imported": added, "duplicates": len(records) - added, "skipped": sum(omitted.values()), "omitted": omitted}
 
 
+HEALTHKIT_SOURCE = "HealthKit"
+
+
+def import_healthkit_samples(
+    store: StoredRecords, body: dict[str, Any], *, c_now: datetime, permitted: Callable[[], bool], commit_if_permitted: Callable[[Callable[[], None]], bool]
+) -> dict[str, Any]:
+    """HLT-03 Core side: a batch from a signed owner Apple client. Every sample is checked before any is stored, the batch is one transaction, and the
+    record id is derived from the HealthKit sample id so a resent sample is a duplicate. Refusals name the rule, never the value."""
+    if not permitted():
+        raise CoreError("source_denied")
+    samples = body.get("samples")
+    if not isinstance(samples, list) or not samples or len(samples) > MAX_IMPORT_ROWS:
+        raise CoreError("invalid_request")
+    records: list[Record] = []
+    locators: dict[str, str] = {}
+    for position, sample in enumerate(samples, start=1):
+        if not isinstance(sample, dict):
+            raise CoreError("invalid_request")
+        validate("OwnerHealthKitSamples", {"samples": [sample]}, "1.1")
+        reading = _reading(HEALTH_DOMAIN, sample, c_now, HEALTHKIT_SOURCE)
+        ident = "hk-" + hashlib.sha256(sample["id"].encode()).hexdigest()
+        records.append(Record(ident, reading.domain, reading.date, reading.title, reading.fields))
+        locators[ident] = json.dumps({"kind": "healthkit_sample", "batch_position": position}, sort_keys=True)
+    if not permitted():
+        raise CoreError("source_denied")
+    try:
+        added = store.import_owner_health(records, commit_if_permitted, origin="healthkit_import", origins=locators)
+    except StoreError as error:
+        raise CoreError("source_denied" if error.code == "source_denied" else "conflict") from None
+    return {"imported": added, "duplicates": len(records) - added}
+
+
 def owner_medication_log(
     store: StoredRecords,
     body: dict[str, Any] | None,

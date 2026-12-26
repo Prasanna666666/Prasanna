@@ -852,6 +852,7 @@ NEW_PATHS = {
     "/v1/health/medication-log/remove",
     "/v1/health/import-csv",
     "/v1/health/import/apple-export",
+    "/v1/health/import/healthkit",  # HLT-03: a signed owner Apple client sends a batch of HealthKit samples
     "/v1/health/ingredient-check",
     "/v1/calendar/resolve-local-time",
     "/v1/interests/news",

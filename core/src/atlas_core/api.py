@@ -97,6 +97,7 @@ MEDICATION_LOG = "/v1/health/medication-log"
 MEDICATION_REMOVE = "/v1/health/medication-log/remove"
 HEALTH_IMPORT = "/v1/health/import-csv"
 HEALTH_EXPORT = "/v1/health/import/apple-export"
+HEALTHKIT_IMPORT = "/v1/health/import/healthkit"  # HLT-03: a signed owner Apple client sends a batch of HealthKit samples (API 1.1 additive)
 HEALTH_ENTRY = "/v1/health/readings"  # API 1.1, owner-entered measurements only
 DIAGNOSTICS = "/v1/diagnostics"  # API 1.1, owner-only content-free readiness checks
 TRIP_PACKING_IMPORT = "/v1/travel/packing-import/preview"
@@ -589,6 +590,7 @@ class CoreApi:
             "/v1/ask/offline-sample": lambda: self._first_offline_answer(request, client),
             HEALTH_ENTRY: lambda: self._owner_health_entry(request, client, csv_import=False),
             HEALTH_EXPORT: lambda: self._owner_health_export(request, client),
+            HEALTHKIT_IMPORT: lambda: self._owner_healthkit_import(request, client),
             HEALTH_IMPORT: lambda: self._owner_health_entry(request, client, csv_import=True),
             WELLNESS_PLAN: lambda: self._wellness_plan(request, client),
             HEALTH_GOALS: lambda: self._health_goals(request, client),
@@ -1393,6 +1395,17 @@ class CoreApi:
         body = self._json_body(request)
         validate("OwnerAppleHealthExport", body, "1.1")
         return self._health_entry_reply(client, {"health_export": body}, "OwnerAppleHealthReceipt")
+
+    def _owner_healthkit_import(self, request: Request, client: str) -> Response:
+        if request.method != "POST":
+            raise CoreError("invalid_request")
+        if not self._registry.is_owner(client):
+            raise CoreError("forbidden")
+        if self._health_entry is None:
+            raise CoreError("not_found")
+        body = self._json_body(request)
+        validate("OwnerHealthKitSamples", body, "1.1")
+        return self._health_entry_reply(client, {"healthkit": body}, "OwnerHealthKitReceipt")
 
     def _owner_health_entry(self, request: Request, client: str, *, csv_import: bool) -> Response:
         if request.method != "POST":
