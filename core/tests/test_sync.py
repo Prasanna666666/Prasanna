@@ -12,7 +12,7 @@ from atlas_core.actions import ActionGateway
 from atlas_core.identity import ClientRegistry
 from atlas_core.record_actions import register_record_actions
 from atlas_core.recordstore import RecordStore, StoreError
-from atlas_core.sync import MAX_OPS, OfflineQueue, QueuedOp, SyncService, cache_policy
+from atlas_core.sync import MAX_OPS, CachePolicy, OfflineQueue, QueuedOp, SyncService, cache_policy
 
 pytestmark = pytest.mark.criterion(14)
 
@@ -182,3 +182,38 @@ def test_revoke_between_batch_steps_prevents_later_steps_from_being_applied(rig,
     results = rig.sync.apply("phone-0001", [QueuedOp("op-first", "notes.create", note("n1")), QueuedOp("op-later", "notes.create", note("n2"))])
     assert [row.status for row in results] == ["applied", "rejected"] and results[1].code == "device_not_allowed"
     assert rig.version("n1") == 1 and rig.version("n2") is None
+
+
+def test_a_device_cache_is_kept_only_while_the_device_is_active_and_inside_its_ttl(rig):
+    """UC-L16: local data on a lost or revoked device is purged, and an expired cache is never read again."""
+    now = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
+    policy = cache_policy(frozenset({"notes", "calendar", "finance"}), now)
+    live = rig.sync.cache_directive("phone-0001", policy, now + timedelta(days=1))
+    assert (live.keep, live.wipe, live.reason) == (frozenset({"notes", "calendar"}), False, "")
+    expired = rig.sync.cache_directive("phone-0001", policy, now + timedelta(days=7))
+    assert (expired.keep, expired.wipe, expired.reason) == (frozenset(), True, "expired")
+
+
+def test_a_revoke_turns_the_device_cache_into_a_purge_at_the_next_ruling(rig):
+    now = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
+    policy = cache_policy(frozenset({"notes", "calendar"}), now)
+    assert rig.sync.cache_directive("phone-0001", policy, now).keep == frozenset({"notes", "calendar"})
+    rig.registry.revoke("phone-0001")
+    revoked = rig.sync.cache_directive("phone-0001", policy, now)
+    assert (revoked.keep, revoked.wipe, revoked.reason) == (frozenset(), True, "revoked")
+
+
+def test_an_unknown_device_gets_no_cache_and_a_purge_order(rig):
+    now = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
+    policy = cache_policy(frozenset({"notes"}), now)
+    unknown = rig.sync.cache_directive("stranger-0001", policy, now)
+    assert (unknown.keep, unknown.wipe, unknown.reason) == (frozenset(), True, "unknown")
+
+
+def test_a_revocation_without_a_purge_flag_still_leaves_the_device_no_domain(rig):
+    """The purge flag is honoured as the policy states it, but a revoked device never keeps a readable domain."""
+    now = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
+    policy = CachePolicy(frozenset({"notes"}), now + timedelta(days=7), wipe_on_revocation=False)
+    rig.registry.revoke("phone-0001")
+    ruling = rig.sync.cache_directive("phone-0001", policy, now)
+    assert (ruling.keep, ruling.wipe, ruling.reason) == (frozenset(), False, "revoked")

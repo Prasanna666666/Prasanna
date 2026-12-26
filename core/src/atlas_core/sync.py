@@ -7,7 +7,7 @@ operation to the owner's own records (Calendar, Contacts, Notes) through the sam
 * **Conflicts are reported.** An edit made against an old version is a `conflict` that returns the Core's current version for the device to resolve; it never overwrites.
 * **The device has no extra authority.** A revoked device's whole queue is `rejected`; a restricted domain (Finance, Health) or any domain the store does not hold is `rejected`; nothing about the queue
   can trigger an action that needs approval (those operations do not exist in the queue vocabulary).
-* **Device caches hold only what was authorised and expire.** `CachePolicy` names what a device may keep (the records it is authorised for) and for how long; the revocation answer tells the device to wipe it.
+* **Device caches hold only what was authorised and expire.** `CachePolicy` names what a device may keep (the records it is authorised for) and for how long. `SyncService.cache_directive` is the Core's ruling on that cache: keep only the authorised domains while the device is known, active and inside the TTL, otherwise tell the device to wipe it (revoked, unknown or expired).
 """
 
 from __future__ import annotations
@@ -140,6 +140,10 @@ class SyncService:
     def _is_revoked(self, device_id: str) -> bool:
         return not self._registry.is_active(device_id)
 
+    def cache_directive(self, device_id: str, policy: CachePolicy, now: datetime | None = None) -> CacheDirective:
+        """The Core's ruling on a device's cache, read from the durable registry at the moment of the call (a revoke is seen at once)."""
+        return cache_directive(policy, known=self._registry.known(device_id), active=self._registry.is_active(device_id), now=now)
+
     def _one(self, device_id: str, op: QueuedOp) -> OpResult:
         if op.name not in QUEUE_OPS:
             return OpResult(op.op_id, "rejected", "operation_not_allowed")
@@ -163,6 +167,24 @@ class CachePolicy:
     domains: frozenset[str]
     expires_at: datetime
     wipe_on_revocation: bool = True
+
+
+@dataclass(frozen=True)
+class CacheDirective:
+    keep: frozenset[str]  # the domains the device may still read from its cache
+    wipe: bool  # the device must purge its cache for this owner
+    reason: str  # "" while usable; otherwise "revoked", "unknown" or "expired"
+
+
+def cache_directive(policy: CachePolicy, *, known: bool, active: bool, now: datetime | None = None) -> CacheDirective:
+    """Pure ruling on a device cache. A revoked or unknown device keeps nothing; an expired cache keeps nothing; a revocation purges unless the policy says otherwise."""
+    if not known:
+        return CacheDirective(frozenset(), True, "unknown")
+    if not active:
+        return CacheDirective(frozenset(), policy.wipe_on_revocation, "revoked")
+    if (now or datetime.now(UTC)) >= policy.expires_at:
+        return CacheDirective(frozenset(), True, "expired")
+    return CacheDirective(policy.domains, False, "")
 
 
 def cache_policy(authorised_domains: frozenset[str], now: datetime | None = None) -> CachePolicy:
