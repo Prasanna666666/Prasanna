@@ -531,9 +531,6 @@ def run_agent_steps(
         if hold():
             return True
         boundary()
-        if paused():
-            save()
-            return "paused"
         if blocked and not searching:
             step["state"] = "not_run"
         else:

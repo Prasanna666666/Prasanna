@@ -59,6 +59,45 @@ GOALS = {
 }
 
 
+# previously unseen benign goals in other domains: same planner, same gateway policy (reversible steps run, sends and invitations wait)
+UNSEEN_GOALS = {
+    "insurance": (
+        "When does my car insurance renew? Keep a note so I remember to check it",
+        "Car insurance renewal date: 2027-03-14. The policy renews on 2027-03-14.",
+        [
+            {"tool": "search", "source": "documents", "query": "car insurance renewal"},
+            {"tool": "notes.create", "payload": {"title": "Check car insurance", "fields": {"text": "Renewal is on 2027-03-14."}}},
+        ],
+        "Car insurance renewal: 2027-03-14.",
+        "2027-03-14",
+        ("notes", "Check car insurance"),
+    ),
+    "dentist": (
+        "Put the dentist check-up in my calendar and tell me what the fee is",
+        "Dentist check-up fee: 65.00 EUR.",
+        [
+            {"tool": "search", "source": "documents", "query": "dentist fee"},
+            {
+                "tool": "calendar.create",
+                "payload": {
+                    "title": "Dentist check-up",
+                    "date": "2027-02-02T14:00:00+00:00",
+                    "fields": {
+                        "starts": "2027-02-02T14:00:00+00:00",
+                        "ends": "2027-02-02T14:30:00+00:00",
+                        "starts_zone": "Etc/UTC",
+                        "ends_zone": "Etc/UTC",
+                    },
+                },
+            },
+        ],
+        "Dentist check-up fee: 65.00 EUR.",
+        "65.00",
+        ("calendar", "Dentist check-up"),
+    ),
+}
+
+
 class AgentWorld(OpsWorld):
     def __init__(self, tmp):
         super().__init__(tmp)
