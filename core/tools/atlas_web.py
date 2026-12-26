@@ -753,7 +753,9 @@ class Handler(BaseHTTPRequestHandler):
             return travel_web.overview(self.site.core_fetch if self.site.core_post is not None else None, trip)
         if path == finance_review_web.ROUTE:  # SCR-04: exceptions, sources and scenarios
             return finance_review_web.handle(path, {}, self.site.core_post, datetime.now().astimezone().date())
-        return finance_web.finance_screen(self.site.core_fetch, can_write=self.site.core_post is not None, panels=self.site.core_fetch)
+        return finance_web.finance_screen(
+            self.site.core_fetch, can_write=self.site.core_post is not None, panels=self.site.core_fetch, post=self.site.core_post
+        )
 
     def _fetch(self) -> Callable[[str], dict | None]:
         """The signed Core read, or a read that answers nothing when the website is not signed in."""

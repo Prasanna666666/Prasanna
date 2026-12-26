@@ -18,6 +18,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from .app import Core, CoreAlreadyRunning, CoreConfig, acquire_data_dir
+from .contracts import type_names
 from .host import HostOptions, HostUnavailable, KeychainLocked, LocalRuntimeUnavailable, NotKeyOwner
 from .relay import Relay, RelayRefused, relay_tls
 from .transport import PrivateSocketUnavailable
@@ -155,6 +156,7 @@ def _run_server(args: argparse.Namespace) -> int:
     if isinstance(opened, int):
         return opened
     core = opened
+    type_names("1.1")  # build the 1.1 contract (some seconds, once) before READY, so the first page after a start is not timed out by its client
     try:
         core.start()
     except PrivateSocketUnavailable:

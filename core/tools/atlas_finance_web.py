@@ -25,7 +25,7 @@ from typing import Any
 from atlas_shell import close_shell, empty_state, open_shell
 from atlas_style import CSS as _CSS  # one stylesheet for every page
 
-from atlas_core.finance_calc import CalcError, Schedule, amortise  # pure exact arithmetic; no store is opened here
+from atlas_core.finance_calc import CalcError, Schedule, amortise, liability_totals  # pure exact arithmetic; no store is opened here
 
 Fetch = Callable[[str], dict[str, Any] | None]
 Post = Callable[[str, dict[str, Any]], dict[str, Any] | None]
@@ -651,6 +651,30 @@ def _cards(summary: dict[str, Any]) -> str:
     return f"<div class='fin-cards'>{''.join(cards)}</div>" if cards else ""
 
 
+def _liabilities(summary: dict[str, Any]) -> str:
+    """Liabilities: the owner's legacy debt records, by code. Each owed amount is a historical record, not a live balance; a currency total
+    appears only when every archived record is listed, and currencies are never added together."""
+    rows = _dicts(summary.get("historical_holdings"))
+    if not any(row.get("kind") == "debt" for row in rows):
+        return ""
+    complete = not summary.get("more_historical_holdings")
+    totals = liability_totals(rows, complete=complete)
+    summed = "".join(
+        f"<li>{_text(t['currency'])}: {_text(t['count'])} record(s), total {_text(t['total'])} {_text(t['currency'])}</li>"
+        if t["total"] is not None
+        else f"<li>{_text(t['currency'])}: {_text(t['count'])} record(s) shown, no total because not every archived record is listed</li>"
+        for t in totals
+    )
+    listed = _table(
+        ("Record", "Date", "Recorded amount", "Currency"),
+        ((r.get("label"), r.get("date"), r.get("amount"), r.get("currency")) for r in rows if r.get("kind") == "debt"),
+    )
+    return (
+        "<h2 id='liabilities'>Liabilities</h2><p>Historical debt records from the legacy archive. Not live balances and not cash flow.</p>"
+        f"<ul>{summed}</ul><details><summary>Liability records</summary>{listed}</details>"
+    )
+
+
 def _bar_fields(kind: str, month: object, currency: object, amount: object, category: str | None = None) -> dict[str, str]:
     """The hidden fields of one bar's drilldown: its kind, month, currency and the exact amount it shows. A category bar also names
     its category, by the Core's category name (its stable identity), never by its position in the list."""
@@ -857,6 +881,7 @@ def finance_page(  # noqa: PLR0913 - one optional part of the page per argument
     alerts: str = "",
     portfolio: str = "",
     what_if: tuple[dict[str, str], dict[str, str]] | None = None,
+    exceptions: str = "",
 ) -> bytes:
     parts = [_notice(notice), alerts]
     if summary is None:
@@ -869,8 +894,8 @@ def finance_page(  # noqa: PLR0913 - one optional part of the page per argument
         values, results = what_if or ({}, {})
         if summary.get("state") in ("ready", "empty"):
             if can_write:
-                parts.append(REVIEW_LINK)
-            parts.append(_cards(summary) + _charts(summary, can_write))
+                parts.append(REVIEW_LINK + exceptions)
+            parts.append(_cards(summary) + _charts(summary, can_write) + _liabilities(summary))
             if can_write:
                 parts.append(_what_if(summary, values, results))
         tables = []
@@ -967,10 +992,19 @@ def _page(
 ) -> bytes:
     if post is None or fetch is None:
         return finance_page(None, SIGN_IN)
-    return finance_screen(fetch, notice, can_write=True, reconciliation=reconciliation, statement=statement, review=review, panels=panels)
+    return finance_screen(
+        fetch,
+        notice,
+        can_write=True,
+        reconciliation=reconciliation,
+        statement=statement,
+        review=review,
+        panels=panels,
+        post=post if panels is not None else None,
+    )
 
 
-def finance_screen(
+def finance_screen(  # noqa: PLR0913 - one optional part of the page per argument
     fetch: Fetch | None,
     notice: str = "",
     *,
@@ -979,11 +1013,19 @@ def finance_screen(
     statement: dict[str, Any] | None = None,
     review: dict[str, str] | None = None,
     panels: Fetch | None = None,
+    post: Post | None = None,
 ) -> bytes:
     """The Finance page from the Core's current answers: the summary and, when `panels` reads them, the watcher's notices and the portfolio panel."""
+    summary = finance_summary(fetch)
+    prepared = ""
+    if can_write and post is not None and summary is not None and summary.get("state") == "ready":
+        from atlas_finance_review_web import CORE_REVIEW, cockpit_panel  # imported here: that page imports this one
+
+        prepared = cockpit_panel(post(CORE_REVIEW, {}))
     return finance_page(
-        finance_summary(fetch),
+        summary,
         notice,
+        exceptions=prepared,
         can_write=can_write,
         reconciliation=reconciliation,
         statement=statement,

@@ -246,6 +246,29 @@ def _exceptions(view: dict[str, Any], kept: dict[str, str]) -> str:
     return f"<h2>Needs your decision ({count})</h2>{body}"
 
 
+PANEL_ITEMS = 5
+
+
+def cockpit_panel(view: dict[str, Any] | None) -> str:
+    """SCR-04: the exceptions Atlas has already prepared, shown on the Finance page itself. Figures and reasons are the Core's; nothing is decided here."""
+    if not isinstance(view, dict) or view.get("state") != "ready":
+        return ""
+    count, items = view["exception_count"], view["exceptions"][:PANEL_ITEMS]
+    rows = "".join(
+        f"<li><strong>{_text(_KINDS[i['kind']])}</strong>: {_text(i.get('payee') or (i.get('document') or {}).get('name') or 'Account statement')}, "
+        f"{_money(i['amount'], i['currency'])}, {_text(i['date'])}</li>"
+        for i in items
+    )
+    body = f"<ul>{rows}</ul>" if rows else "<p>Nothing needs your decision.</p>"
+    if count > len(items):
+        body += f"<p>{count - len(items)} more.</p>"
+    if view["papers"]["state"] == "off":
+        body += "<p>Receipts, invoices and contracts were not checked: Atlas may not read your documents.</p>"
+    return (
+        f"<section id='exceptions'><h2>Prepared for you to check ({_text(count)})</h2>{body}<p><a href='{ROUTE}'>Open the sources and decide</a></p></section>"
+    )
+
+
 def _documents(papers: dict[str, Any]) -> str:
     if papers["state"] == "off":
         return "<p class='notice'>Receipts, invoices and contracts were not checked: Atlas may not read your documents. <a href='/consent'>Change what Atlas may read</a>.</p>"
