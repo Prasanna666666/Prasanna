@@ -1703,3 +1703,16 @@ Recommended option taken (owner rule): the safest one that meets the requirement
 - **Reconnecting** is a client state: a verified link was lost and reads are being retried (five tries), after which it is **disconnected**. Only reads are retried; nothing is re-sent. The website, the Mac client and the iOS client show it. This settles the open meaning recorded in the device-state entry above.
 
 Outside this repository: the Mac client and the iPhone/iPad client must be built, signed and run on real devices with Xcode. Tests: `core/tests/test_cross_client_control.py`.
+
+## 26 Dec 2026 - UC-058 and PRD-4-03: the agent-proposed check is tested through the real gateway with a scripted runtime (recommended options taken)
+
+Recommended options taken (owner rule).
+- **Gateway path, scripted runtime.** The follow-up plan's check and stop choice is now exercised through `answer_picked_text` and `ModelGateway.generate`, not a monkeypatched `ask_model`. The runtime is a scripted stand-in and is labelled as such. No installed model is claimed.
+- **Unverified replies fall back.** A reply whose answer text does not verify (for example two choice lines run together with no sentence break) yields no quote, so the fixed rule is used and named `invalid_choice`. The Core does not accept unverified text as a choice.
+- **Deadline is kept.** A scripted choice that would sleep past a stated deadline is pulled back to it.
+- **Mail and calendar** remain outside this plan (see the 26 Dec entry above, "a recorded payment settles a due invoice").
+- **Watcher last and next run** is already shown: `Watcher.last_poll_at` and `next_poll_at` exist in the 1.1 contract, and the Watched sources card reads "Next read / Last read". The earlier "needs a frozen schema change" note is withdrawn; no contract change was needed.
+- **Durable queue.** Each reviewed plan keeps its own durable ledger (next check, check count, stop condition, selected-by, status), restored after restart. A single cross-monitor queue view would change the persisted formats of three monitors. That is a design change, so it is not built here and is left for the reviewer to decide. The row stays Partly built with this named part.
+- **Other domains, live price, job and event sources** need the real Internet or an owner-named domain scope. They are not built here and stay named as outside inputs on UC-058.
+
+Tests: `core/tests/test_uc058_gateway_follow_up.py` (7 tests, scripted runtime, synthetic data). Related suites run with it: 402 passed (follow-up, watcher catch-up, web briefing, invoice and material monitors, watch preparation, connector, browser and finance watchers, contracts 1.1).
