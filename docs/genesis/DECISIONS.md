@@ -1902,3 +1902,8 @@ Recommended option taken (owner rule). **PRD-4-18.** `core/src/atlas_core/provid
 - Recommended path for tomorrow: the owner supplies the signed MLX pack for Gemma 4 26B-A4B 4-bit; qualification runs on that pack. An Ollama run may be used only as an informal exploratory check and is not recorded as qualification.
 - Reason: keeps every gate (provenance, signed pack, no cloud fallback) and avoids closing rows on a model that has no verified provenance in this repository.
 - Also recorded: the six rows PRD-4-21, UC-037, SEC-03, PRD-P02, PRD-P06 and UC-064 had notes saying "not verified here". Earlier evidence checks (A1, B2 and the PRD-P02/P06 builder) confirmed their named inputs; their notes are stale.
+
+## 26 Dec 2026: open reviewer items closed (PRD-O04 status, reschedule history)
+
+- PRD-O04: the REQUIREMENTS row is Built. `docs/genesis/ATTACHMENT_FORMAT_SPEC.md` section 8 still said "stays Partly built" and is aligned to the row. Basis: the 20 Dec 2026 owner decision (selected attachments reach the model through the gate); the general Ask deferral stays in `policy-rules.json`.
+- Reschedule history (PRD-P05 open item, `memory.replace_commitment`): keep the current behaviour. A reschedule replaces the commitment and writes a deletion receipt in the same transaction, and the old version history is removed. Recommended path: the more privacy-protective option, consistent with the receipt. Reason: a reschedule is a replacement, not a correction, so the superseded wording is not kept. Reviewer may revisit if the owner asks for history on reschedules.

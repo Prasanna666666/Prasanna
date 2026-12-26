@@ -65,6 +65,6 @@ The owner always sees one of these states, never a silent omission:
 ## 8. Acceptance for PRD-O04 and DOC-05
 
 - The matrix in section 2 is implemented in the registry, and the tests in section 6 passed on synthetic data: 129 passed across `test_document_formats.py`, `test_attachment_hostile.py`, `test_attachment_review.py`, `test_mail_selected_review.py` and the five per-format search files (run 2026-12-20).
-- PRD-O04 stays Partly built. Mail attachment text reaches the model only when `policy-rules.json` no longer defers `mail_attachment` to G-O18. That lifting is an owner acceptance step, not a code change here.
+- PRD-O04 is Built (REQUIREMENTS.md, reviewer, 26 Dec 2026). Selected Mail attachment text reaches the model through the gate, under the 20 Dec 2026 owner decision in DECISIONS.md. General Ask and mailbox search do not read attachments by default, and the `policy-rules.json` deferral for general Ask stays in place.
 - DOC-05 stays Partly built. Legacy `.ppt` is not in the registry and is not supported.
 - Live Mail attachment retrieval from a provider is a separate deliverable and is not part of this specification.
