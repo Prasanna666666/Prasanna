@@ -338,6 +338,45 @@ def test_end_to_end_a_member_client_cannot_read_the_history(app):
     assert json.loads(json.dumps(app.client().conversations())) == {"items": [], "more": False, "retention": "kept_until_deleted"}
 
 
+def test_two_enrolled_owner_clients_read_the_same_conversation_and_task_history_before_and_after_a_core_restart(app):
+    """UC-033: two owner clients (a Mac and a tablet, both enrolled owners, synthetic keys) see one durable history: the same list, the same
+    task events and the same answer; a mark made on one shows on the other; a Core restart changes none of it."""
+    tablet_key = Ed25519PrivateKey.generate()
+    app.clients.register("client-ipad-0002", tablet_key.public_key(), owner=True)
+    core = app.build()
+    core.start()
+    app.enable(core, "documents")
+    app.wait_indexed(core)
+    mac = app.client()
+    tablet = atlas_client.AtlasClient(str(app.sock), tablet_key, "client-ipad-0002", clock=app.clock)
+    question, scope = app.question("en-total")
+    task_id = mac.ask(question, scope)
+    mac.result(task_id)
+
+    def view(client):
+        listed = client.conversations(view="all")
+        contracts.validate("ConversationList", listed, V)
+        events = [(e["seq"], e["type"]) for e in client.events(task_id)]
+        return listed["items"], events, client.answer(task_id)
+
+    before = view(mac)
+    assert [(i["task_id"], i["question"], i["answer"]) for i in before[0]] == [(task_id, question, "ready")]
+    assert view(tablet) == before and before[1] and before[2]["answer"]
+
+    assert tablet.change_conversation(task_id, "pin")["pinned"] is True  # a mark made on one client
+    assert mac.conversations()["items"][0]["pinned"] is True and mac.conversations()["items"][0]["task_id"] == task_id
+    before = view(mac)
+    assert view(tablet) == before
+
+    core.close()
+    core = app.build()  # the Core restarts on the same data folder
+    core.start()
+    mac, tablet = app.client(), atlas_client.AtlasClient(str(app.sock), tablet_key, "client-ipad-0002", clock=app.clock)
+    after = view(mac)
+    assert after == before and view(tablet) == before
+    assert after[0][0]["pinned"] is True and after[0][0]["answer"] == "ready"
+
+
 # ---- PRD 4.4 category 3: a deletion needs the owner's single-use approval of exactly that conversation -------------------------------------------------
 def delete(h: Harness, task_id: str, approval: str | None = None) -> tuple[int, dict]:
     body = {"task_id": task_id, "change": "delete", **({} if approval is None else {"approval_id": approval})}

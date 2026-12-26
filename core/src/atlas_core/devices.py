@@ -30,6 +30,7 @@ from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption,
 from .identity import ClientRegistry, write_durably
 
 OFFER_TTL = timedelta(minutes=5)
+OFFLINE_AFTER = timedelta(minutes=10)  # UC-033: a paired device not heard from for this long is shown as offline, never as connected
 MAX_WRONG_CODES = 5
 
 
@@ -141,6 +142,7 @@ class DeviceDirectory:
 
     def devices(self) -> list[dict[str, str | bool | None]]:
         # The durable signing registry is authoritative even when the optional display timestamp wasn't saved.
+        now = self._clock()
         with self._lock:
             return [
                 {
@@ -148,10 +150,20 @@ class DeviceDirectory:
                     **d,
                     "revoked": not self._registry.is_active(i),
                     "last_ok_at": seen.isoformat() if (seen := self._registry.last_ok(i)) is not None else None,
+                    "state": self._state(i, now),
                 }
                 for i, d in sorted(self._devices.items())
                 if self._registry.known(i)
             ]
+
+    def _state(self, device_id: str, now: datetime) -> str:
+        """UC-033: the explicit connection state a client shows for a paired device. Caller holds the lock."""
+        if not self._registry.is_active(device_id):
+            return "revoked"
+        seen = self._registry.last_ok(device_id)
+        if seen is None:
+            return "not_seen"
+        return "online" if now - seen <= OFFLINE_AFTER else "offline"
 
     def revoke(self, by_client: str, device_id: str) -> None:
         with self._lock:
