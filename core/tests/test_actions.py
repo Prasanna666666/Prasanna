@@ -1231,3 +1231,30 @@ def test_an_action_with_several_effects_reports_its_most_severe_category():
     assert spec.category == 3
     assert ActionSpec("shop.buy", frozenset({"spend"}), lambda p: {"ok": True}).category == 2
     assert ActionSpec("notes.read", frozenset({"read"}), lambda p: {"ok": True}).category is None
+
+
+def test_a_draft_approved_on_one_client_is_sent_once_when_another_client_retries_after_reconnecting(rig):
+    """UC-033: the owner approves on one client; a second client that reconnects and replays the same step does not send it again."""
+    gateway, _, outbox, _ = rig
+    payload = {"to": "guest@example.invalid", "event": "e1", "when": "2026-10-20T09:00:00+00:00"}
+    pending = own(gateway, "calendar.send_invitation", payload, "draft-1")
+    assert pending.status == "needs_approval" and gateway.grant(pending.approval_id, by_owner=True) is True
+    sent = gateway.propose("calendar.send_invitation", payload, origin="owner_request", idempotency_key="draft-1", approval_id=pending.approval_id)
+    assert sent.status == "done" and outbox.sent == [payload]
+    replay = gateway.propose("calendar.send_invitation", payload, origin="owner_request", idempotency_key="draft-1", approval_id=pending.approval_id)
+    assert replay.status == "done" and outbox.sent == [payload]  # the same answer, no second send
+    assert gateway.grant(pending.approval_id, by_owner=True) is False  # the spent approval cannot be granted again
+
+
+def test_a_revoked_owner_client_cannot_grant_a_pending_step_on_another_clients_behalf(rig):
+    """UC-033: an approval is granted only by an active owner client. A revoked owner's grant is refused and nothing is sent."""
+    gateway, _, outbox, _ = rig
+    payload = {"to": "guest@example.invalid", "event": "e2", "when": "2026-10-21T09:00:00+00:00"}
+    pending = own(gateway, "calendar.send_invitation", payload, "draft-2")
+    assert gateway.grant(pending.approval_id, by_owner=True, owner_active=lambda: False) is False
+    assert (
+        gateway.propose("calendar.send_invitation", payload, origin="owner_request", idempotency_key="draft-2", approval_id=pending.approval_id).status
+        == "needs_approval"
+    )
+    assert outbox.sent == []
+    assert gateway.grant(pending.approval_id, by_owner=True) is True  # an active owner client can still grant it

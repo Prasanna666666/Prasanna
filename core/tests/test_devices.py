@@ -263,3 +263,51 @@ def test_a_new_core_identity_key_is_written_durably_and_reloads(tmp_path, monkey
     assert calls == [path]
     assert path.stat().st_mode & 0o777 == 0o600
     assert CoreIdentity(path).fingerprint == first.fingerprint
+
+
+def test_two_enrolled_owner_clients_see_the_same_inventory_and_either_one_can_revoke_a_device(rig):
+    """UC-033: two owner clients view the same device inventory; a revocation by one is visible to the other at once."""
+    second_key = Ed25519PrivateKey.generate()
+    rig.registry.register("owner-ipad-0002", second_key.public_key(), owner=True)
+    _, phone_key, _ = rig.pair()
+    first_view = rig.directory.devices()
+    assert first_view == rig.directory.devices()  # the second client's read is identical
+    assert [d["device_id"] for d in first_view] == ["iphone-0001"] and first_view[0]["revoked"] is False
+    rig.directory.revoke("owner-ipad-0002", "iphone-0001")
+    seen_by_first = rig.directory.devices()
+    assert seen_by_first[0]["revoked"] is True and seen_by_first[0]["state"] == "revoked"
+    with pytest.raises(CoreError):
+        rig.request("iphone-0001", phone_key)
+
+
+def test_a_replacement_device_is_not_trusted_until_the_owner_pairs_it_through_a_new_offer(rig):
+    """UC-033: a new device, or a replacement that reuses a revoked device's id, has no trust of its own. Only a fresh owner offer pairs it."""
+    _, old_key, _ = rig.pair()
+    rig.directory.revoke("owner-mac-0001", "iphone-0001")
+    replacement = Ed25519PrivateKey.generate()
+    with pytest.raises(DeviceError) as no_offer:
+        rig.directory.pair("not-an-offer", "iphone-0002", "New phone", replacement.public_key(), "nonce-2")
+    assert no_offer.value.code == "no_open_offer"
+    offer = rig.directory.open_offer("owner-mac-0001")
+    with pytest.raises(DeviceError) as reused:
+        rig.directory.pair(offer.code, "iphone-0001", "Old id, new key", replacement.public_key(), "nonce-3")
+    assert reused.value.code == "no_open_offer"
+    with pytest.raises(CoreError):
+        rig.request("iphone-0001", replacement)  # a key that was never paired is refused
+    with pytest.raises(CoreError) as revoked:
+        rig.request("iphone-0001", old_key)
+    assert revoked.value.code == "forbidden"
+
+
+def test_a_device_shows_its_connection_state_explicitly_as_not_seen_online_offline_or_revoked(rig):
+    """UC-033: a paired device is never shown as connected by default. It is online only after a recent signed request, offline once that is stale, and revoked after revocation."""
+    _, key, _ = rig.pair()
+    assert rig.directory.devices()[0]["state"] == "not_seen"
+    rig.request("iphone-0001", key)
+    assert rig.directory.devices()[0]["state"] == "online"
+    rig.now[0] += timedelta(minutes=11)
+    assert rig.directory.devices()[0]["state"] == "offline"
+    rig.request("iphone-0001", key)  # the device reconnects and is heard from again
+    assert rig.directory.devices()[0]["state"] == "online"
+    rig.directory.revoke("owner-mac-0001", "iphone-0001")
+    assert rig.directory.devices()[0]["state"] == "revoked"
