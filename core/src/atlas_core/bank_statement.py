@@ -75,36 +75,52 @@ def _parse_day(text: str, order: str) -> date:
     return date(year, month, day)
 
 
+def _csv_columns(header: list[str]) -> tuple[int | None, int | None, int | None, int | None, int | None]:
+    at_date, at_text = _pick(header, _DATE_COLUMNS), _pick(header, _TEXT_COLUMNS)
+    at_amount, at_debit, at_credit = _pick(header, _AMOUNT_COLUMNS), _pick(header, _DEBIT_COLUMNS), _pick(header, _CREDIT_COLUMNS)
+    if at_date is None or at_text is None or (at_amount is None and at_debit is None and at_credit is None):
+        raise CoreError("invalid_request")
+    return at_date, at_text, at_amount, at_debit, at_credit
+
+
+def _cell(cells: list[str], index: int | None) -> str:
+    return cells[index].strip() if index is not None and index < len(cells) else ""
+
+
+def _csv_signed(cells: list[str], at_amount: int | None, at_debit: int | None, at_credit: int | None) -> Decimal:
+    if at_amount is not None and _cell(cells, at_amount):
+        return _amount(_cell(cells, at_amount))
+    if _cell(cells, at_debit):
+        return -abs(_amount(_cell(cells, at_debit)))
+    if _cell(cells, at_credit):
+        return abs(_amount(_cell(cells, at_credit)))
+    raise ValueError("bad_amount")
+
+
+def _csv_row(line: int, cells: list[str], columns: tuple[int | None, ...], order: str) -> tuple[int, dict[str, Any]]:
+    at_date, at_text, at_amount, at_debit, at_credit = columns
+    try:
+        signed = _csv_signed(cells, at_amount, at_debit, at_credit)
+        return line, {"day": _day(_cell(cells, at_date), order), "text": _cell(cells, at_text), "signed": signed, "bank_id": ""}
+    except (ValueError, InvalidOperation) as error:
+        return line, {"error": _row_error(error)}
+
+
+def _row_error(error: Exception) -> str:
+    return str(error) if str(error) in {"bad_amount", "bad_date"} else "bad_row"
+
+
 def _rows_from_csv(text: str, order: str) -> list[tuple[int, dict[str, Any]]]:
     reader = csv.reader(io.StringIO(text))
     try:
         header = [h.strip().lower() for h in next(reader)]
     except StopIteration:
         raise CoreError("invalid_request") from None
-    at_date, at_text = _pick(header, _DATE_COLUMNS), _pick(header, _TEXT_COLUMNS)
-    at_amount, at_debit, at_credit = _pick(header, _AMOUNT_COLUMNS), _pick(header, _DEBIT_COLUMNS), _pick(header, _CREDIT_COLUMNS)
-    if at_date is None or at_text is None or (at_amount is None and at_debit is None and at_credit is None):
-        raise CoreError("invalid_request")
+    columns = _csv_columns(header)
     out: list[tuple[int, dict[str, Any]]] = []
     for line, cells in enumerate(reader, start=2):
-        if not any(c.strip() for c in cells):
-            continue
-
-        def cell(index: int | None, row: list[str] = cells) -> str:
-            return row[index].strip() if index is not None and index < len(row) else ""
-
-        try:
-            if at_amount is not None and cell(at_amount):
-                signed = _amount(cell(at_amount))
-            elif cell(at_debit):
-                signed = -abs(_amount(cell(at_debit)))
-            elif cell(at_credit):
-                signed = abs(_amount(cell(at_credit)))
-            else:
-                raise ValueError("bad_amount")
-            out.append((line, {"day": _day(cell(at_date), order), "text": cell(at_text), "signed": signed, "bank_id": ""}))
-        except (ValueError, InvalidOperation) as error:
-            out.append((line, {"error": str(error) if str(error) in {"bad_amount", "bad_date"} else "bad_row"}))
+        if any(c.strip() for c in cells):
+            out.append(_csv_row(line, cells, columns, order))
     return out
 
 
@@ -117,20 +133,52 @@ def _rows_from_ofx(text: str) -> list[tuple[int, dict[str, Any]]]:
             day = _day(tags.get("DTPOSTED", "")[:8], "iso")
             out.append((n, {"day": day, "text": tags.get("NAME") or tags.get("MEMO") or "", "signed": signed, "bank_id": tags.get("FITID", "")}))
         except (ValueError, InvalidOperation) as error:
-            out.append((n, {"error": str(error) if str(error) in {"bad_amount", "bad_date"} else "bad_row"}))
+            out.append((n, {"error": _row_error(error)}))
     return out
 
 
-def parse_statement(data: bytes, fmt: str, *, account: str, currency: str, today: date, date_order: str = "iso") -> tuple[list[Record], list[dict[str, Any]]]:
-    """The statement's rows as Finance records, and the skipped rows as {line, code}. Nothing is written."""
+def _validate_request(data: bytes, fmt: str, account: str, currency: str) -> None:
     if not isinstance(data, bytes) or not data or len(data) > MAX_BYTES or fmt not in {"csv", "ofx"} or not _CURRENCY.match(currency or ""):
         raise CoreError("invalid_request")
     if not account or len(account) > 80:  # noqa: PLR2004
         raise CoreError("invalid_request")
+
+
+def _decode(data: bytes) -> str:
     try:
-        text = data.decode("utf-8-sig")
+        return data.decode("utf-8-sig")
     except UnicodeDecodeError:
-        text = data.decode("latin-1")
+        return data.decode("latin-1")
+
+
+def _statement_record(line: int, row: dict[str, Any], account: str, currency: str, today: date, seen: Counter[str]) -> tuple[Record | None, str | None]:
+    """One parsed row as a Finance record, or the skip code it is given. Exactly one of the pair is set."""
+    if "error" in row:
+        return None, row["error"]
+    merchant = " ".join(row["text"].split())[:200]
+    signed: Decimal = row["signed"]
+    if row["day"] > today:
+        return None, "future_date"
+    if not merchant or signed == 0:
+        return None, "bad_row"
+    try:
+        amount = recorded_money(abs(signed))
+    except CalcError:
+        return None, "bad_amount"
+    basis = f"{account}|{row['bank_id']}" if row["bank_id"] else f"{account}|{row['day']}|{signed}|{merchant}"
+    seen[basis] += 1
+    identity = "bank-" + hashlib.sha256(f"{basis}|{seen[basis]}".encode()).hexdigest()[:40]
+    fields = {"amount": str(amount), "currency": currency, "kind": "expense" if signed < 0 else "income", "category": UNCATEGORISED, "merchant": merchant}
+    try:
+        return Record(identity, MONEY_DOMAIN, row["day"].isoformat(), merchant, fields), None
+    except RecordError:
+        return None, "bad_row"
+
+
+def parse_statement(data: bytes, fmt: str, *, account: str, currency: str, today: date, date_order: str = "iso") -> tuple[list[Record], list[dict[str, Any]]]:
+    """The statement's rows as Finance records, and the skipped rows as {line, code}. Nothing is written."""
+    _validate_request(data, fmt, account, currency)
+    text = _decode(data)
     rows = _rows_from_csv(text, date_order) if fmt == "csv" else _rows_from_ofx(text)
     if len(rows) > MAX_ROWS:
         raise CoreError("invalid_request")
@@ -138,30 +186,11 @@ def parse_statement(data: bytes, fmt: str, *, account: str, currency: str, today
     skipped: list[dict[str, Any]] = []
     seen: Counter[str] = Counter()
     for line, row in rows:
-        if "error" in row:
-            skipped.append({"line": line, "code": row["error"]})
-            continue
-        merchant = " ".join(row["text"].split())[:200]
-        signed: Decimal = row["signed"]
-        if row["day"] > today:
-            skipped.append({"line": line, "code": "future_date"})
-            continue
-        if not merchant or signed == 0:
-            skipped.append({"line": line, "code": "bad_row"})
-            continue
-        try:
-            amount = recorded_money(abs(signed))
-        except CalcError:
-            skipped.append({"line": line, "code": "bad_amount"})
-            continue
-        basis = f"{account}|{row['bank_id']}" if row["bank_id"] else f"{account}|{row['day']}|{signed}|{merchant}"
-        seen[basis] += 1
-        identity = "bank-" + hashlib.sha256(f"{basis}|{seen[basis]}".encode()).hexdigest()[:40]
-        fields = {"amount": str(amount), "currency": currency, "kind": "expense" if signed < 0 else "income", "category": UNCATEGORISED, "merchant": merchant}
-        try:
-            records.append(Record(identity, MONEY_DOMAIN, row["day"].isoformat(), merchant, fields))
-        except RecordError:
-            skipped.append({"line": line, "code": "bad_row"})
+        record, code = _statement_record(line, row, account, currency, today, seen)
+        if record is not None:
+            records.append(record)
+        else:
+            skipped.append({"line": line, "code": code})
     return records, skipped
 
 

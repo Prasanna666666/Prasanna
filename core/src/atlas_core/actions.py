@@ -422,16 +422,22 @@ class ApprovalFile(_ProtectedJournal):
 _HEX16, _HEX64 = re.compile(r"[0-9a-f]{16}"), re.compile(r"[0-9a-f]{64}")
 
 
+def _check_approval_shape(row: dict[str, Any]) -> None:
+    """Field types and forms of one approval record; raises ValueError naming the first kind of fault."""
+    approval_id, binding, category, granted, used = (row[k] for k in ("id", "binding", "category", "granted", "used"))
+    if not (isinstance(approval_id, str) and _HEX16.fullmatch(approval_id) and isinstance(binding, str) and _HEX64.fullmatch(binding)):
+        raise ValueError("identity")
+    if type(category) is not int or category not in CATEGORY.values() or type(granted) is not bool or type(used) is not bool:
+        raise ValueError("types")
+
+
 def _strict_approval(row: Any) -> Approval:
     """One journal record, taken only if every field has exactly its own type and form: nothing is coerced (a string "false" is not False)."""
     fields = {"id", "binding", "category", "expires_at", "granted", "used"}
     if not isinstance(row, dict) or set(row) not in (fields, fields | {"declined"}):
         raise ValueError("fields")
+    _check_approval_shape(row)
     approval_id, binding, category, expires, granted, used = (row[k] for k in ("id", "binding", "category", "expires_at", "granted", "used"))
-    if not (isinstance(approval_id, str) and _HEX16.fullmatch(approval_id) and isinstance(binding, str) and _HEX64.fullmatch(binding)):
-        raise ValueError("identity")
-    if type(category) is not int or category not in CATEGORY.values() or type(granted) is not bool or type(used) is not bool:
-        raise ValueError("types")
     at = datetime.fromisoformat(expires) if isinstance(expires, str) else None
     declined = row.get("declined", False)
     if type(declined) is not bool or at is None or at.utcoffset() is None or (used and (not granted or declined)):
@@ -774,7 +780,7 @@ class ActionGateway:
             self._workflow_stop_signals.discard(key)
 
     # -- the one door -----------------------------------------------------------------------------------------------------------------------
-    def propose(  # noqa: PLR0911, PLR0912 - distinct outcome for each refusal
+    def propose(  # noqa: PLR0911 - distinct outcome for each refusal
         self,
         name: str,
         payload: dict[str, Any],
@@ -792,18 +798,9 @@ class ActionGateway:
         digest = hashlib.sha256(_canonical(payload)).hexdigest()
         with self._lock:
             now = self._clock()
-            if spec is None:
-                return Outcome("refused", "unknown_action")
-            if origin not in ORIGINS:
-                return self._refuse(name, "unknown_origin", digest)
-            if origin == "untrusted_content":
-                return self._refuse(name, "untrusted_origin", digest)  # content cannot propose, and cannot approve
-            if idempotency_key.startswith(_WORKFLOW_KEY_PREFIX) != _workflow_step:
-                return self._refuse(name, "invalid", digest)
-            if spec.connector in self._revoked:
-                return self._refuse(name, "connector_revoked", digest)
-            if name in self._withheld:
-                return self._refuse(name, "scope_not_permitted", digest)
+            refusal = self._pre_dispatch_refusal(name, spec, origin, idempotency_key, digest, _workflow_step)
+            if refusal is not None:
+                return refusal
             seen = self._idem.get((name, idempotency_key))
             if seen is not None:
                 return seen[1] if seen[0] == digest else self._refuse(name, "idempotency_conflict", digest)
@@ -819,20 +816,48 @@ class ActionGateway:
             if _preview and category is None:
                 return self._refuse(name, "approval_not_required", digest)
             if category is not None and (_preview or not self._consume(approval_id, binding, now)):
-                pending = Approval(secrets.token_hex(8), binding, category, now + APPROVAL_TTL)
-                if not self._keep(pending):
-                    return Outcome("failed", "approval_state_unavailable")
-                self.prompts += 1
-                self._log(name, "needs_approval", f"category_{category}", digest, pending.approval_id)
-                return Outcome(
-                    "needs_approval",
-                    f"category_{category}",
-                    approval_id=pending.approval_id,
-                    category=category,
-                    exact_payload=dict(payload),
-                    approval_expires_at=pending.expires_at.isoformat(),
-                )
+                return self._approval_prompt(name, category, binding, now, digest, payload)
             return self._invoke_authorized_action(spec, payload, idempotency_key, digest, approval_id, dispatch_condition)
+
+    def _pre_dispatch_refusal(  # noqa: PLR0911 - one return per refusal
+        self,
+        name: str,
+        spec: ActionSpec | None,
+        origin: str,
+        idempotency_key: str,
+        digest: str,
+        workflow_step: bool,
+    ) -> Outcome | None:
+        """The refusals checked before idempotency: unknown action or origin, content origin, workflow key, revoked or withheld scope."""
+        if spec is None:
+            return Outcome("refused", "unknown_action")
+        if origin not in ORIGINS:
+            return self._refuse(name, "unknown_origin", digest)
+        if origin == "untrusted_content":
+            return self._refuse(name, "untrusted_origin", digest)  # content cannot propose, and cannot approve
+        if idempotency_key.startswith(_WORKFLOW_KEY_PREFIX) != workflow_step:
+            return self._refuse(name, "invalid", digest)
+        if spec.connector in self._revoked:
+            return self._refuse(name, "connector_revoked", digest)
+        if name in self._withheld:
+            return self._refuse(name, "scope_not_permitted", digest)
+        return None
+
+    def _approval_prompt(self, name: str, category: int, binding: str, now: datetime, digest: str, payload: dict[str, Any]) -> Outcome:
+        """Keep a pending approval for this exact binding and return the needs_approval outcome that asks for it."""
+        pending = Approval(secrets.token_hex(8), binding, category, now + APPROVAL_TTL)
+        if not self._keep(pending):
+            return Outcome("failed", "approval_state_unavailable")
+        self.prompts += 1
+        self._log(name, "needs_approval", f"category_{category}", digest, pending.approval_id)
+        return Outcome(
+            "needs_approval",
+            f"category_{category}",
+            approval_id=pending.approval_id,
+            category=category,
+            exact_payload=dict(payload),
+            approval_expires_at=pending.expires_at.isoformat(),
+        )
 
     def _invoke_authorized_action(
         self,
@@ -1355,18 +1380,36 @@ def _run_bound_workflow(  # noqa: PLR0911 - each return reports a distinct autho
         if outcome.status != "done":
             _fail_workflow_step(report, index, name, outcome, read_only)
             break
-        if name not in read_only:
-            action_id = outcome.action_id or ""
-            problem = _step_state_problem(gateway, report, name, action_id)
-            if problem == "already_undone":
-                return WorkflowReport("failed_partial", completed=report.completed, detail="workflow_step_undone")
-            if problem is not None:
-                break
-            done.append((name, action_id))
+        settled = _settle_workflow_step(gateway, report, done, name, outcome, read_only)
+        if settled == "undone":
+            return WorkflowReport("failed_partial", completed=report.completed, detail="workflow_step_undone")
+        if settled == "stop":
+            break
         report.completed.append(name)
     if report.status == "failed_rolled_back":
         _compensate_workflow(gateway, report, done, owner_active)
     return report
+
+
+def _settle_workflow_step(
+    gateway: ActionGateway,
+    report: WorkflowReport,
+    done: list[tuple[str, str]],
+    name: str,
+    outcome: Outcome,
+    read_only: set[str],
+) -> str:
+    """Record a finished step that changed state: 'undone', 'stop' when its state is not sound, or 'ok'."""
+    if name in read_only:
+        return "ok"
+    action_id = outcome.action_id or ""
+    problem = _step_state_problem(gateway, report, name, action_id)
+    if problem == "already_undone":
+        return "undone"
+    if problem is not None:
+        return "stop"
+    done.append((name, action_id))
+    return "ok"
 
 
 def _cancel_bound_workflow(

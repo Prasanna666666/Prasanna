@@ -19,6 +19,29 @@ def _bump(into: dict[str, int], key: str, amount: int) -> None:
         into[key] = into.get(key, 0) + amount
 
 
+def _tally(report: Mapping[str, Any], pending: dict[str, int], failed: dict[str, int]) -> None:
+    """Add one source's pending and failed counts into the running totals, by reason."""
+    _bump(pending, "not_yet_indexed", int(report["pending"]))
+    _bump(pending, "unsupported_source", int(report.get("unsupported", 0)))
+    counted = 0
+    for reason, count in report.get("failed_reasons", {}).items():
+        _bump(failed, FAILED_REASON.get(reason, "extraction_failed"), int(count))
+        counted += int(count)
+    _bump(failed, "extraction_failed", int(report["failed"]) - counted)
+
+
+def _overall_state(scanning: bool, unknown: bool, pending: dict[str, int], failed: dict[str, int]) -> str:
+    """indexing while any source scans or is pending, partial while anything is pending, failed or unknown, else complete."""
+    if scanning or pending.get("not_yet_indexed"):
+        pending.setdefault("not_yet_indexed", 0)
+        return "indexing"
+    if pending or failed or unknown:
+        if unknown and not pending and not failed:
+            pending["not_yet_indexed"] = 0  # coverage of that source is not reported: partial with an unknown total, never "complete"
+        return "partial"
+    return "complete"
+
+
 def build_coverage(source_types: Iterable[str], providers: Mapping[str, Provider], now: datetime) -> dict[str, Any]:
     """Build a coverage report that says how many sources were searched and whether any are unknown or scanning."""
     searched = total = 0
@@ -37,23 +60,9 @@ def build_coverage(source_types: Iterable[str], providers: Mapping[str, Provider
         unknown = unknown or _limited(report)
         searched += int(report["searched"])
         total += int(report["total"])
-        _bump(pending, "not_yet_indexed", int(report["pending"]))
-        _bump(pending, "unsupported_source", int(report.get("unsupported", 0)))
-        counted = 0
-        for reason, count in report.get("failed_reasons", {}).items():
-            _bump(failed, FAILED_REASON.get(reason, "extraction_failed"), int(count))
-            counted += int(count)
-        _bump(failed, "extraction_failed", int(report["failed"]) - counted)
+        _tally(report, pending, failed)
         scanning = scanning or _still_scanning(report)
-    if scanning or pending.get("not_yet_indexed"):
-        state = "indexing"
-        pending.setdefault("not_yet_indexed", 0)
-    elif pending or failed or unknown:
-        state = "partial"
-        if unknown and not pending and not failed:
-            pending["not_yet_indexed"] = 0  # coverage of that source is not reported: partial with an unknown total, never "complete"
-    else:
-        state = "complete"
+    state = _overall_state(scanning, unknown, pending, failed)
     return {
         "state": state,
         "searched": searched,

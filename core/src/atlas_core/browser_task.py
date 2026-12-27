@@ -91,7 +91,7 @@ def _plan_form_ok(form: Any, task: str, owner_urls: frozenset[str]) -> bool:
     return all(_short(k) and _short(v) and "password" not in k.casefold() for k, v in fields.items())
 
 
-def check_plan(text: str, task: str, owner_urls: frozenset[str] = frozenset()) -> dict[str, Any] | None:  # noqa: PLR0911 - one return per refusal
+def check_plan(text: str, task: str, owner_urls: frozenset[str] = frozenset()) -> dict[str, Any] | None:
     """The model's plan, or None when any part of it is not allowed (the whole plan is refused, never trimmed)."""
     try:
         plan = json.loads(text)
@@ -100,16 +100,26 @@ def check_plan(text: str, task: str, owner_urls: frozenset[str] = frozenset()) -
     if not _keys(plan, {"sources"}, frozenset({"terms", "constraints", "form"})):
         return None
     sources, terms, limits = plan["sources"], plan.get("terms", []), plan.get("constraints", [])
-    if not isinstance(sources, list) or not 1 <= len(sources) <= MAX_SOURCES or not all(_planned_url(u, task, owner_urls) for u in sources):
-        return None
-    if len(set(sources)) != len(sources) or not isinstance(terms, list) or not isinstance(limits, list):
-        return None
-    if len(terms) > MAX_TERMS or len(limits) > MAX_TERMS or not all(_short(t) for t in terms) or not all(_constraint(c, task) for c in limits):
+    if not _plan_sources_ok(sources, task, owner_urls) or not _plan_terms_ok(terms, limits, task):
         return None
     form = plan.get("form")
     if form is not None and not _plan_form_ok(form, task, owner_urls):
         return None
     return {"sources": sources, "terms": list(dict.fromkeys([*terms, *(c["label"] for c in limits)])), "constraints": limits, "form": form}
+
+
+def _plan_sources_ok(sources: Any, task: str, owner_urls: frozenset[str]) -> bool:
+    """A non-empty, bounded, duplicate-free list of planned URLs, each allowed for this task."""
+    if not isinstance(sources, list) or not 1 <= len(sources) <= MAX_SOURCES or not all(_planned_url(u, task, owner_urls) for u in sources):
+        return False
+    return len(set(sources)) == len(sources)
+
+
+def _plan_terms_ok(terms: Any, limits: Any, task: str) -> bool:
+    """Bounded lists of short terms and of constraints, each constraint valid for this task."""
+    if not isinstance(terms, list) or not isinstance(limits, list):
+        return False
+    return len(terms) <= MAX_TERMS and len(limits) <= MAX_TERMS and all(_short(t) for t in terms) and all(_constraint(c, task) for c in limits)
 
 
 def cited_terms(text: str, labels: Iterable[str]) -> dict[str, dict[str, str] | None]:

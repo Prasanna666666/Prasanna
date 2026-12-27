@@ -101,6 +101,18 @@ def _history(encoded: str | None) -> list[dict[str, Any]]:
     return value
 
 
+def _signed_device_keys(clients: dict[str, Any], devices: dict[str, Any]) -> list[str]:
+    """Keys of devices whose client is a non-owner signing client in the frozen registry."""
+    return [key for key, client in clients.items() if isinstance(client, dict) and client.get("owner") is False and key in devices]
+
+
+def _core_fingerprint(fingerprint: bytes | None) -> str | None:
+    core = fingerprint.decode("ascii") if fingerprint is not None else None
+    if core is not None and not _DIGEST.fullmatch(core):
+        raise ValueError("device history")
+    return core
+
+
 def _snapshot(data_dir: Path, frozen: Path) -> dict[str, Any] | None:
     raw = read_private(data_dir, "devices.json", _MAX_BYTES, enforce_private=False)
     fingerprint = read_private(data_dir, PUBLIC_CORE, 64, enforce_private=False)
@@ -111,12 +123,10 @@ def _snapshot(data_dir: Path, frozen: Path) -> dict[str, Any] | None:
     clients = json.loads(registry) if registry is not None else {}
     if not isinstance(devices, dict) or len(devices) > _MAX_ROWS or not isinstance(clients, dict):
         raise ValueError("device history")
-    members = [key for key, client in clients.items() if isinstance(client, dict) and client.get("owner") is False and key in devices]
+    members = _signed_device_keys(clients, devices)
     if (not members and fingerprint is None) or registry is None:
         return None
-    core = fingerprint.decode("ascii") if fingerprint is not None else None
-    if core is not None and not _DIGEST.fullmatch(core):
-        raise ValueError("device history")
+    core = _core_fingerprint(fingerprint)
     return {
         "registry": hashlib.sha256(registry).hexdigest(),
         "devices": [_row(key, devices[key], clients[key].get("revoked")) for key in sorted(members)],

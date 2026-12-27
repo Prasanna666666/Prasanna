@@ -172,6 +172,33 @@ def _dated_record_deadlines(domain: str, record_id: str, title: str, fields: Map
     return items
 
 
+def _due_entry(record_id: str, title: str, due: datetime, now: datetime, tz: tzinfo | None, local_today: date) -> dict[str, Any]:
+    """A deadline item; urgent when it is due within a day."""
+    return _item(
+        f"deadline:{record_id}:{due.isoformat()}",
+        "deadline",
+        record_id,
+        title=_line(title),
+        priority="urgent" if due - now <= timedelta(days=1) else "normal",
+        at=due.isoformat(),
+        days_until=(due.astimezone(tz).date() - local_today).days,
+    )
+
+
+def _start_entry(domain: str, record_id: str, title: str, starts: datetime, now: datetime, tz: tzinfo | None, local_today: date) -> dict[str, Any]:
+    """A calendar event or trip item; urgent when it starts within the domain's soon window."""
+    kind = "trip" if domain == "travel" else "event"
+    return _item(
+        f"{kind}:{record_id}:{starts.isoformat()}",
+        kind,
+        record_id,
+        title=_line(title),
+        priority="urgent" if starts.astimezone(UTC) - now.astimezone(UTC) <= START_SOON[domain] else "normal",
+        at=starts.isoformat(),
+        days_until=(starts.astimezone(tz).date() - local_today).days,
+    )
+
+
 def upcoming_sections(
     records: list[tuple[str, str, str, Mapping[str, Any]]] | None, now: datetime, cadence: str, tz: tzinfo | None
 ) -> dict[str, dict[str, Any]]:
@@ -193,31 +220,10 @@ def upcoming_sections(
             continue  # past/not-taking is the owner's record only; no external booking is modified
         due = _moment(fields.get("due"))
         if due is not None and now - timedelta(days=OVERDUE_DAYS) <= due < end:
-            urgent = due - now <= timedelta(days=1)
-            deadlines.append(
-                _item(
-                    f"deadline:{record_id}:{due.isoformat()}",
-                    "deadline",
-                    record_id,
-                    title=_line(title),
-                    priority="urgent" if urgent else "normal",
-                    at=due.isoformat(),
-                    days_until=(due.astimezone(tz).date() - local_now.date()).days,
-                )
-            )
+            deadlines.append(_due_entry(record_id, title, due, now, tz, local_now.date()))
         starts = _moment(fields.get("starts")) or (_moment(fields.get("departs")) if domain == "travel" else None)
         if starts is not None and now <= starts < end and domain in ("calendar", "travel"):
-            kind = "trip" if domain == "travel" else "event"
-            entry = _item(
-                f"{kind}:{record_id}:{starts.isoformat()}",
-                kind,
-                record_id,
-                title=_line(title),
-                priority="urgent" if starts.astimezone(UTC) - now.astimezone(UTC) <= START_SOON[domain] else "normal",
-                at=starts.isoformat(),
-                days_until=(starts.astimezone(tz).date() - local_now.date()).days,
-            )
-            (travel if domain == "travel" else deadlines).append(entry)
+            (travel if domain == "travel" else deadlines).append(_start_entry(domain, record_id, title, starts, now, tz, local_now.date()))
     return {
         "deadlines": {"state": "ready" if deadlines else "empty", "reason": None, "items": deadlines},
         "travel": {"state": "ready" if travel else "empty", "reason": None, "items": travel},
@@ -403,13 +409,18 @@ def _valid_schedule(raw: Any) -> dict[str, Any] | None:
         weekday = None
     schedule = {"cadence": raw["cadence"], "hour": hour, "minute": minute, "weekday": weekday}
     if "areas" in raw:
-        areas = raw["areas"]
-        if not isinstance(areas, list) or not areas or not all(isinstance(area, str) and area in SCHEDULABLE_AREAS for area in areas):
-            return None
-        if len(set(areas)) != len(areas):
+        areas = _valid_areas(raw["areas"])
+        if areas is None:
             return None
         schedule["areas"] = [area for area in SCHEDULABLE_AREAS if area in areas]
     return schedule
+
+
+def _valid_areas(areas: Any) -> list[str] | None:
+    """A non-empty, duplicate-free list of schedulable area names, or None."""
+    if not isinstance(areas, list) or not areas or not all(isinstance(area, str) and area in SCHEDULABLE_AREAS for area in areas):
+        return None
+    return None if len(set(areas)) != len(areas) else areas
 
 
 def period_of(schedule: Mapping[str, Any], day: date) -> str | None:

@@ -1253,6 +1253,34 @@ class DocumentIndex(IndexStore):
             self.scanner.root = root.resolve()
 
     # -- coverage: what was searched, and what was not --------------------------------------------------------------------------------------------------
+    def _coverage_facts(self) -> dict[str, Any]:
+        """The counts and scan state behind the coverage report, read in one pass. Caller holds the lock."""
+        counts = {r["status"]: r["n"] for r in self._conn.execute("SELECT status, count(*) AS n FROM docs WHERE status != 'unobserved' GROUP BY status")}
+        reasons = {r["reason"]: r["n"] for r in self._conn.execute("SELECT reason, count(*) AS n FROM docs WHERE reason IS NOT NULL GROUP BY reason")}
+        failed_reasons = {
+            r["reason"]: r["n"]
+            for r in self._conn.execute("SELECT reason, count(*) AS n FROM docs WHERE status='failed' AND reason IS NOT NULL GROUP BY reason")
+        }
+        missing = self._conn.execute("SELECT count(*) AS n FROM docs WHERE mtime IS NULL AND status NOT IN ('failed','unobserved')").fetchone()["n"]
+        newest = self._conn.execute("SELECT max(mtime) AS t FROM docs WHERE status='indexed'").fetchone()["t"]
+        queued = int(self._conn.execute("SELECT count(*) AS n FROM arrivals").fetchone()["n"])
+        listing_finished = self._meta("scan_state") == "done"
+        limited = listing_finished and self._meta("scan_cut_off") == "1"
+        # an arrival noticed but not yet applied means the index does not yet reflect the folder
+        scan_done = listing_finished and not limited and queued == 0
+        paused = self._meta("paused") or None
+        return {
+            "counts": counts,
+            "reasons": reasons,
+            "failed_reasons": failed_reasons,
+            "missing": missing,
+            "newest": newest,
+            "queued": queued,
+            "limited": limited,
+            "scan_done": scan_done,
+            "paused": paused,
+        }
+
     def coverage(self) -> dict[str, Any]:
         """Return a coverage report of the indexed documents."""
         with self._lock:
@@ -1260,21 +1288,10 @@ class DocumentIndex(IndexStore):
             revision = self._conn.total_changes
             if self._coverage_cache is not None and self._coverage_cache[0] == revision:
                 return dict(self._coverage_cache[1])
-            counts = {r["status"]: r["n"] for r in self._conn.execute("SELECT status, count(*) AS n FROM docs WHERE status != 'unobserved' GROUP BY status")}
-            reasons = {r["reason"]: r["n"] for r in self._conn.execute("SELECT reason, count(*) AS n FROM docs WHERE reason IS NOT NULL GROUP BY reason")}
-            failed_reasons = {
-                r["reason"]: r["n"]
-                for r in self._conn.execute("SELECT reason, count(*) AS n FROM docs WHERE status='failed' AND reason IS NOT NULL GROUP BY reason")
-            }
-            missing = self._conn.execute("SELECT count(*) AS n FROM docs WHERE mtime IS NULL AND status NOT IN ('failed','unobserved')").fetchone()["n"]
-            newest = self._conn.execute("SELECT max(mtime) AS t FROM docs WHERE status='indexed'").fetchone()["t"]
-            queued = int(self._conn.execute("SELECT count(*) AS n FROM arrivals").fetchone()["n"])
-            listing_finished = self._meta("scan_state") == "done"
-            limited = listing_finished and self._meta("scan_cut_off") == "1"
-            scan_done = (
-                listing_finished and not limited and queued == 0
-            )  # an arrival noticed but not yet applied means the index does not yet reflect the folder
-            paused = self._meta("paused") or None
+            facts = self._coverage_facts()
+        counts, reasons, failed_reasons = facts["counts"], facts["reasons"], facts["failed_reasons"]
+        missing, newest, queued = facts["missing"], facts["newest"], facts["queued"]
+        limited, scan_done, paused = facts["limited"], facts["scan_done"], facts["paused"]
         out = {
             "total": sum(counts.values()),
             "searched": counts.get("indexed", 0),

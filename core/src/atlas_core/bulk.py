@@ -191,22 +191,34 @@ class BulkOperations:
                 self._store.put_bulk(bulk_id, journal)
             except StoreError:
                 return self._refused("journal_unavailable")
-            results = []
-
-            def live() -> bool:
-                return owner_active() and self._clock() < preview.expires_at
-
-            for index, item in enumerate(plan["items"]):
-                if not live():
-                    results.append({"id": item["id"], "status": "refused", "code": "approval_state_changed", "action_id": None})
-                    continue
-                outcome = self._gateway.propose(
-                    action, item["payload"], origin="owner_request", idempotency_key=_journal_key(preview_id, index), dispatch_condition=live
-                )
-                results.append({"id": item["id"], "status": outcome.status, "code": outcome.code, "action_id": outcome.action_id})
+            results = self._run_items(plan["items"], action, preview_id, preview.expires_at, owner_active)
         done = sum(1 for r in results if r["status"] == "done" and r["action_id"])
         status = "done" if done == len(results) else ("partial" if done else "failed")
         return {"status": status, "code": "", "bulk_id": bulk_id, "count": len(results), "done": done, "items": results}
+
+    def _run_items(
+        self,
+        items: list[dict[str, Any]],
+        action: str,
+        preview_id: str,
+        expires_at: datetime,
+        owner_active: Callable[[], bool],
+    ) -> list[dict[str, Any]]:
+        """Propose each planned item in order; items not reached before the owner or the preview ends are refused, not run."""
+
+        def live() -> bool:
+            return owner_active() and self._clock() < expires_at
+
+        results = []
+        for index, item in enumerate(items):
+            if not live():
+                results.append({"id": item["id"], "status": "refused", "code": "approval_state_changed", "action_id": None})
+                continue
+            outcome = self._gateway.propose(
+                action, item["payload"], origin="owner_request", idempotency_key=_journal_key(preview_id, index), dispatch_condition=live
+            )
+            results.append({"id": item["id"], "status": outcome.status, "code": outcome.code, "action_id": outcome.action_id})
+        return results
 
     def _confirmed(self, journal: list[list[str]]) -> list[tuple[str, str]]:
         """(record id, action id) of every item that the gateway's durable receipts show as done, in journal order. Read from the gateway's own

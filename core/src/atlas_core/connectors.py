@@ -826,22 +826,32 @@ class ConnectorHub:
             return {"state": "unavailable", "devices": []}
         return {"state": "available", "devices": listed}
 
-    def _set_heating(self, payload: dict[str, Any], current: tuple[dict[str, str], str]) -> dict[str, Any]:
+    def _check_heating_request(self, payload: dict[str, Any], current: tuple[dict[str, str], str]) -> None:
+        """The request's own target, link and owner checks, before the live device is read."""
         if not home_devices.accepts(payload):
             raise ActionNotPerformed("invalid_device_target")
         if "scheduled_link" in payload and payload["scheduled_link"] != current[1]:
             raise ActionNotPerformed("link_changed")
+        self._require_scheduled_owner(payload)
+
+    def _require_scheduled_owner(self, payload: dict[str, Any]) -> None:
         scheduled_owner = payload.get("scheduled_owner")
         if scheduled_owner is not None and not self._owner_is_active(scheduled_owner):
             raise ActionNotPerformed("owner_changed")
-        generation = self._read_generation.get("home", 0)
+
+    def _check_live_heating(self, payload: dict[str, Any]) -> None:
+        """The device must still exist, be changeable, and be at the version and target the owner approved."""
         live = next((row for row in self.home_device_state()["devices"] if row["id"] == payload["id"]), None)
         if live is None or not live["can_change"] or live["version"] != payload["version"] or live["target_tenths_c"] != payload["expected_tenths_c"]:
             raise ActionNotPerformed("device_state_changed")
+
+    def _set_heating(self, payload: dict[str, Any], current: tuple[dict[str, str], str]) -> dict[str, Any]:
+        self._check_heating_request(payload, current)
+        generation = self._read_generation.get("home", 0)
+        self._check_live_heating(payload)
         if self._link_snapshot("home") != current or generation != self._read_generation.get("home", 0):
             raise ActionNotPerformed("link_changed")
-        if scheduled_owner is not None and not self._owner_is_active(scheduled_owner):
-            raise ActionNotPerformed("owner_changed")
+        self._require_scheduled_owner(payload)
         device_payload = {key: value for key, value in payload.items() if key not in {"scheduled_link", "scheduled_owner"}}
         reply = self._adapters["home"].act("set_heating_target", device_payload, current[0])
         previous = home_devices.receipt(payload, reply)

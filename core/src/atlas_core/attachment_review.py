@@ -807,6 +807,16 @@ def read_plain_exported_message(raw: bytes, *, include_subject: bool = False) ->
     root = _message(raw)
     if root.get_content_maintype() == "message" or root.get_content_disposition() == "attachment" or root.get_filename():
         raise AttachmentRefused("message_plain_text_unavailable")
+    text = _plain_body_text(root)
+    result = {"status": "message_read", "snapshot": hashlib.sha256(raw).hexdigest(), "text": text}
+    subject = _selected_subject(root) if include_subject else None
+    if subject is not None:
+        result["subject"] = subject
+    return result
+
+
+def _plain_body_text(root: EmailMessage) -> str:
+    """The primary plain body decoded strictly; refused when it is not a plain, bounded, decodable, control-free text."""
     part = root.get_body(preferencelist=("plain",))
     if part is None or part.get_content_type() != "text/plain" or part.get_content_disposition() == "attachment" or part.get_filename() or part.defects:
         raise AttachmentRefused("message_plain_text_unavailable")
@@ -820,11 +830,7 @@ def read_plain_exported_message(raw: bytes, *, include_subject: bool = False) ->
         raise AttachmentRefused("message_plain_text_unavailable") from None
     if not text.strip() or len(text.encode("utf-8")) > _MESSAGE_TEXT_BYTES or _CONTROL_BYTES.search(text):
         raise AttachmentRefused("message_plain_text_unavailable")
-    result = {"status": "message_read", "snapshot": hashlib.sha256(raw).hexdigest(), "text": text}
-    subject = _selected_subject(root) if include_subject else None
-    if subject is not None:
-        result["subject"] = subject
-    return result
+    return text
 
 
 def attachment_only_message(raw: bytes) -> dict[str, Any]:

@@ -47,6 +47,23 @@ def _change(existed: bool, exists: bool) -> str | None:
     return "added" if exists else ("removed" if existed else None)
 
 
+def _source_changes(old: dict[str, Any], snapshot: dict[str, Any], dates: dict[str, Any], unchecked: dict[str, list[str]]) -> list[dict[str, Any]]:
+    """Source items added, edited or removed since the baseline, skipping source types that were not checked."""
+    sources = []
+    for source_id in sorted(set(old) | set(snapshot)):
+        source_type = (snapshot.get(source_id) or old[source_id])[0]
+        if source_type in unchecked:
+            continue
+        change = _change(source_id in old, source_id in snapshot)
+        if change == "edited" and old[source_id][1] == snapshot[source_id][1]:
+            continue
+        item = {"source_id": source_id.split("\x00", 1)[1], "source_type": source_type, "change": change}
+        if dates.get(source_id):
+            item["dated"] = dates[source_id]
+        sources.append(item)
+    return sources
+
+
 class ChangeLog:
     """Log of changes made to records, kept with the indexes and the clock it uses."""
 
@@ -110,6 +127,18 @@ class ChangeLog:
         prints = index.fingerprints()
         return prints if index.coverage()["complete"] else None
 
+    def _record_changes(self, base_seq: int) -> list[dict[str, Any]]:
+        """Record rows that differ from the baseline; nothing created and removed again, and no hidden Today choice."""
+        records = []
+        for row in self._store.changes_since(base_seq):
+            change = _change(row["existed"], row["exists"])
+            if change is None or row["same"]:
+                continue  # created and removed again in between, or changed and changed back: nothing differs from what the owner saw
+            if row["domain"] == "notes" and TODAY_CHOICE_ID.match(row["id"]):
+                continue  # UC-063: hiding an item on Today is not a change to report
+            records.append({"id": row["id"], "domain": row["domain"], "change": change, "title": " ".join(row["title"].split())[:200], "at": row["at"]})
+        return records
+
     def _collect(self) -> tuple[dict[str, Any], dict[str, list[str]], dict[str, list[str]]]:
         seq = self._store.latest_seq()
         snapshot, dates, unchecked = self._snapshot()
@@ -125,26 +154,8 @@ class ChangeLog:
             return summary, snapshot, {}
         base_seq, since, old = base
         old = _upgrade_baseline(old)
-        records = []
-        for row in self._store.changes_since(base_seq):
-            change = _change(row["existed"], row["exists"])
-            if change is None or row["same"]:
-                continue  # created and removed again in between, or changed and changed back: nothing differs from what the owner saw
-            if row["domain"] == "notes" and TODAY_CHOICE_ID.match(row["id"]):
-                continue  # UC-063: hiding an item on Today is not a change to report
-            records.append({"id": row["id"], "domain": row["domain"], "change": change, "title": " ".join(row["title"].split())[:200], "at": row["at"]})
-        sources = []
-        for source_id in sorted(set(old) | set(snapshot)):
-            source_type = (snapshot.get(source_id) or old[source_id])[0]
-            if source_type in unchecked:
-                continue
-            change = _change(source_id in old, source_id in snapshot)
-            if change == "edited" and old[source_id][1] == snapshot[source_id][1]:
-                continue
-            item = {"source_id": source_id.split("\x00", 1)[1], "source_type": source_type, "change": change}
-            if dates.get(source_id):
-                item["dated"] = dates[source_id]
-            sources.append(item)
+        records = self._record_changes(base_seq)
+        sources = _source_changes(old, snapshot, dates, unchecked)
         counts = {k: sum(1 for x in records + sources if x["change"] == k) for k in ("added", "edited", "removed")}
         records.sort(key=lambda r: (r["at"], r["id"]), reverse=True)
         state = "changes" if records or sources else "no_changes"

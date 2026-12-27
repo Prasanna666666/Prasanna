@@ -635,6 +635,25 @@ def _backup_file_problems(folder: Path, files: Mapping[str, Any]) -> list[str]:
     return problems
 
 
+def _check_db_files(folder: Path, manifest: dict[str, Any], keys: Mapping[str, str], problems: list[str]) -> None:
+    """Inspect each database the manifest lists and append a problem code for each one that fails."""
+    for name in DB_FILES:
+        entry = manifest["files"].get(name)
+        if entry is None:
+            continue
+        try:
+            verdict, rows, action_anchor = _inspect(folder / name, keys[name])
+        except (EncryptionError, KeyError):
+            problems.append("db_unreadable")
+            continue
+        if verdict != "ok":
+            problems.append("integrity_failed")
+        elif rows != entry.get("rows"):
+            problems.append("count_mismatch")
+        elif not _actions_match_backup(folder, action_anchor, manifest["files"]):
+            problems.append("action_state_mismatch")
+
+
 def _verify_manifest(
     folder: Path, manifest: dict[str, Any], passphrase: str | None, db_keys: Mapping[str, str] | None = None
 ) -> tuple[VerifyResult, dict[str, str]]:
@@ -650,21 +669,7 @@ def _verify_manifest(
             return VerifyResult(False, (error.code,), False), {}
         recovered = {name: bundle[f"db:{name}"] for name in DB_FILES if f"db:{name}" in bundle}
         keys = recovered if db_keys is None else {name: key for name, key in recovered.items() if db_keys.get(name) == key}
-        for name in DB_FILES:
-            entry = manifest["files"].get(name)
-            if entry is None:
-                continue
-            try:
-                verdict, rows, action_anchor = _inspect(folder / name, keys[name])
-            except (EncryptionError, KeyError):
-                problems.append("db_unreadable")
-                continue
-            if verdict != "ok":
-                problems.append("integrity_failed")
-            elif rows != entry.get("rows"):
-                problems.append("count_mismatch")
-            elif not _actions_match_backup(folder, action_anchor, manifest["files"]):
-                problems.append("action_state_mismatch")
+        _check_db_files(folder, manifest, keys, problems)
         archive_count = _authenticated_archive_count(folder, manifest["files"], bundle)
         if archive_count is None:
             problems.append("verification_failed")

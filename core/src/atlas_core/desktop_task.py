@@ -153,7 +153,7 @@ class DesktopTask:
             self._finish("unavailable", "window_not_open")
         return False
 
-    def run(self, approval_id: str | None = None) -> dict[str, Any]:  # noqa: PLR0911 - one return per place the task stops
+    def run(self, approval_id: str | None = None) -> dict[str, Any]:
         """Plan once, then run steps until one needs the owner's approval. Call again with the granted approval id to run that step."""
         self._sync()
         if self.state in _FINAL or self.state == "owner_control" or (self.state == "needs_approval" and approval_id is None):
@@ -169,14 +169,7 @@ class DesktopTask:
             action = step["action"]
             payload = {"app": self.app, "window": self.window, **{k: v for k, v in step.items() if k != "action"}}
             self.state = "working"
-            outcome = self._gateway.propose(
-                action,
-                payload,
-                origin="owner_request",
-                idempotency_key=f"{self._key}-{index}",
-                approval_id=approval_id,
-                dispatch_condition=lambda: self.state == "working",
-            )
+            outcome = self._propose_step(index, action, payload, approval_id)
             approval_id = None  # one approval, one step
             if outcome.status == "needs_approval":
                 self._pending = {"action": action, "payload": outcome.exact_payload, "approval_id": outcome.approval_id}
@@ -184,16 +177,31 @@ class DesktopTask:
                 return self.status()
             self._pending = None
             if outcome.status != "done":
-                if self.state != "working":  # the owner stopped or took over as the step was about to run
-                    return self.status()
-                steps = self._session.status()["steps"]
-                code = steps[-1]["outcome"] if outcome.code == "handler_failed" and steps else outcome.code
-                self._finish("unavailable" if code in _UNAVAILABLE else "failed", code)
+                self._fail_step(outcome)
                 return self.status()
             self.progress.append({"action": action, "payload": payload, "outcome": "done"})
         if self.state == "working":
             self._finish("completed")
         return self.status()
+
+    def _propose_step(self, index: int, action: str, payload: dict[str, Any], approval_id: str | None) -> Any:
+        """Ask the gateway to run one planned step under the owner's request, with the granted approval if any."""
+        return self._gateway.propose(
+            action,
+            payload,
+            origin="owner_request",
+            idempotency_key=f"{self._key}-{index}",
+            approval_id=approval_id,
+            dispatch_condition=lambda: self.state == "working",
+        )
+
+    def _fail_step(self, outcome: Any) -> None:
+        """Finish a refused or failed step, unless the owner already stopped or took over the task."""
+        if self.state != "working":  # the owner stopped or took over as the step was about to run
+            return
+        steps = self._session.status()["steps"]
+        code = steps[-1]["outcome"] if outcome.code == "handler_failed" and steps else outcome.code
+        self._finish("unavailable" if code in _UNAVAILABLE else "failed", code)
 
     def _plan(self) -> bool:
         prompt = json.dumps({"task": self.task, "app": self.app, "actions": ["type(text)", "click(button)"]})

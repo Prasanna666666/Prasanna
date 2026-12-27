@@ -73,6 +73,78 @@ def stored_lines(ids: Sequence[str], records: Sequence[Record], entries: Sequenc
     return ["".join(c if c.isprintable() else " " for c in f"record id: {identity}; {found[identity][0]}") for identity in ids]
 
 
+def _source_from_lines(domain: str, lines: Sequence[str], rules: Any) -> tuple[StoredSource, bool]:
+    """The approved lines as one ephemeral source, and whether any were cut (count or length): disclosed as truncated, never silent."""
+    nonblank = [line.strip() for line in lines if line.strip()]
+    kept = nonblank[:200]
+    if not kept:
+        raise CoreError("not_found")
+    cut = len(nonblank) > len(kept)
+    text, blocks, cursor = "", [], 0
+    for line in kept:
+        cut = cut or len(line) > MAX_LINE
+        part = line[:MAX_LINE]
+        blocks.append((cursor, cursor + len(part)))
+        text += part + "\n"
+        cursor += len(part) + 1
+    source = StoredSource(
+        f"{domain}-{uuid.uuid4().hex}",
+        domain,
+        text,
+        blocks=tuple(blocks),
+        sensitivity=rules.sensitivity_of(domain),
+    )
+    return source, cut
+
+
+def _number_locators(source: StoredSource, passages: list[dict[str, Any]]) -> None:
+    starts = {lo: index for index, (lo, _) in enumerate(source.blocks)}
+    for passage in passages:
+        passage["evidence"]["locator"] = {"kind": "block", "block": starts[passage["evidence"]["span"]["start"]]}
+
+
+def _answer_envelope(  # noqa: PLR0913 - the question, source, passages, gate and clock are each needed
+    domain: str,
+    query: str,
+    source: StoredSource,
+    cut: bool,
+    passages: list[dict[str, Any]],
+    private: Any,
+    rules: Any,
+    model: ModelGateway,
+    clock: Callable[[], datetime],
+) -> dict[str, Any]:
+    """Ask the model over the source and build the answer envelope. Model and policy failures are raised as codes."""
+    try:
+        draft, context = answer_ephemeral_source(
+            model,
+            SourceLabels(private, rules),
+            PolicyEngine(private, rules),
+            rules,
+            domain,
+            query,
+            passages,
+            clock=clock,
+        )
+        return build_envelope(
+            AnswerInput(
+                uuid.uuid4().hex,
+                draft.text,
+                draft.citations,
+                [domain],
+                [],
+                retrieved=[passage["evidence"] for passage in context.passages],
+                truncated=context.truncated or cut or len(source.blocks) > len(context.passages),  # lines the model was not given
+                partial=False,
+                language=draft.language,
+            ),
+            private,
+            rules,
+        )
+    except ModelUnavailable:
+        raise CoreError("model_unavailable") from None
+
+
 def answer_domain_question(
     domain: str,
     lines: Sequence[str],
@@ -93,57 +165,13 @@ def answer_domain_question(
     grant_id = current_grant(domain)
     if not grant_id:
         raise CoreError("source_denied")
-    nonblank = [line.strip() for line in lines if line.strip()]
-    kept = nonblank[:200]
-    if not kept:
-        raise CoreError("not_found")
-    cut = len(nonblank) > len(kept)  # lines the answer never saw: disclosed as truncated, never silent
-    text, blocks, cursor = "", [], 0
-    for line in kept:
-        cut = cut or len(line) > MAX_LINE
-        part = line[:MAX_LINE]
-        blocks.append((cursor, cursor + len(part)))
-        text += part + "\n"
-        cursor += len(part) + 1
-    source = StoredSource(
-        f"{domain}-{uuid.uuid4().hex}",
-        domain,
-        text,
-        blocks=tuple(blocks),
-        sensitivity=rules.sensitivity_of(domain),
-    )
+    source, cut = _source_from_lines(domain, lines, rules)
     private = _DomainRecords(source, grant_id, current_grant)
     passages = _passages(source, query)
     if numbered:
-        starts = {lo: index for index, (lo, _) in enumerate(source.blocks)}
-        for passage in passages:
-            passage["evidence"]["locator"] = {"kind": "block", "block": starts[passage["evidence"]["span"]["start"]]}
+        _number_locators(source, passages)
     try:
-        draft, context = answer_ephemeral_source(
-            model,
-            SourceLabels(private, rules),
-            PolicyEngine(private, rules),
-            rules,
-            domain,
-            query,
-            passages,
-            clock=clock,
-        )
-        envelope = build_envelope(
-            AnswerInput(
-                uuid.uuid4().hex,
-                draft.text,
-                draft.citations,
-                [domain],
-                [],
-                retrieved=[passage["evidence"] for passage in context.passages],
-                truncated=context.truncated or cut or len(source.blocks) > len(context.passages),  # lines the model was not given
-                partial=False,
-                language=draft.language,
-            ),
-            private,
-            rules,
-        )
+        envelope = _answer_envelope(domain, query, source, cut, passages, private, rules, model, clock)
     except PolicyViolation:
         raise CoreError("source_denied") from None
     except ModelUnavailable:

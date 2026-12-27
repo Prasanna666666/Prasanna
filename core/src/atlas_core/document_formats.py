@@ -272,6 +272,15 @@ def _words(identifier: str | None) -> str | None:
     return " ".join(re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+", name)) or identifier
 
 
+def _health_line(element: Element) -> str:
+    """One Record or Workout element as '<date> <type> <value> <unit>', leaving out any empty field."""
+    if element.tag == "Record":
+        fields = (element.get("startDate"), _words(element.get("type")), element.get("value"), element.get("unit"))
+    else:
+        fields = (element.get("startDate"), "Workout", _words(element.get("workoutActivityType")), element.get("duration"), element.get("durationUnit"))
+    return " ".join(v for v in fields if v)
+
+
 class HealthExportExtractor:
     """An Apple Health export, as export.xml or as the export.zip that contains it. One block per Record or Workout, written as
     '<date> <type> <value> <unit>'. The XML is parsed with DTDs forbidden, so entity expansion cannot be used. Any other XML or zip is
@@ -289,24 +298,7 @@ class HealthExportExtractor:
             raise ExtractionError("corrupt") from None
         if root.tag != "HealthData":
             raise ExtractionError("unsupported_format")
-        lines = []
-        for element in root.iter():
-            if element.tag == "Record":
-                lines.append(" ".join(v for v in (element.get("startDate"), _words(element.get("type")), element.get("value"), element.get("unit")) if v))
-            elif element.tag == "Workout":
-                lines.append(
-                    " ".join(
-                        v
-                        for v in (
-                            element.get("startDate"),
-                            "Workout",
-                            _words(element.get("workoutActivityType")),
-                            element.get("duration"),
-                            element.get("durationUnit"),
-                        )
-                        if v
-                    )
-                )
+        lines = [_health_line(element) for element in root.iter() if element.tag in {"Record", "Workout"}]
         if not lines:
             raise ExtractionError("corrupt")
         text = "\n".join(lines)
@@ -361,6 +353,21 @@ def _odp_layout_shown(styles: tuple[Element, ...]) -> bool:
     return all(_odp_shown(layer) for layer in layout)
 
 
+def _odf_has_extras(root: Element, members: list[zipfile.ZipInfo]) -> bool:
+    """Whether the document carries scripts, pictures, embedded objects or a styles part, none of which this reader extracts."""
+    scripts = root.findall(f"{_ODF_OFFICE}scripts")
+    return any(len(node) > 0 or node.attrib or (node.text or "").strip() for node in scripts) or any(
+        member.filename.startswith(("Pictures/", "Object", "Scripts/", "Basic/", "Dialogs/")) or member.filename == "styles.xml" for member in members
+    )
+
+
+def _odf_style_roots(archive: zipfile.ZipFile, kind: str, root: Element) -> tuple[Element, ...]:
+    styles: tuple[Element, ...] = (root,)
+    if kind in {"presentation", "spreadsheet"} and "styles.xml" in archive.namelist():
+        styles += (_zip_xml_part(archive, "styles.xml", f"{_ODF_OFFICE}document-styles"),)
+    return styles
+
+
 def _odf_body(data: bytes, mime: bytes, kind: str) -> tuple[Element, bool, tuple[Element, ...]]:
     """Open just the format declaration, manifest and body; never extract the ZIP to disk."""
     try:
@@ -384,14 +391,7 @@ def _odf_body(data: bytes, mime: bytes, kind: str) -> tuple[Element, bool, tuple
             if len(bodies) != 1:
                 raise ExtractionError("corrupt")
             # Styles, including headers and footers, and embedded parts are outside this reader.
-            scripts = root.findall(f"{_ODF_OFFICE}scripts")
-            extras = any(len(node) > 0 or node.attrib or (node.text or "").strip() for node in scripts) or any(
-                member.filename.startswith(("Pictures/", "Object", "Scripts/", "Basic/", "Dialogs/")) or member.filename == "styles.xml" for member in members
-            )
-            styles: tuple[Element, ...] = (root,)
-            if kind in {"presentation", "spreadsheet"} and "styles.xml" in archive.namelist():
-                styles += (_zip_xml_part(archive, "styles.xml", f"{_ODF_OFFICE}document-styles"),)
-            return bodies[0], extras, styles
+            return bodies[0], _odf_has_extras(root, members), _odf_style_roots(archive, kind, root)
     except (zipfile.BadZipFile, zipfile.LargeZipFile, OSError, EOFError, ValueError, NotImplementedError, RuntimeError, ParseError, DefusedXmlException):
         raise ExtractionError("corrupt") from None
 
@@ -741,32 +741,37 @@ def _xlsx_passages(cells: list[str]) -> list[str]:
     return out
 
 
+def _xlsx_cell_entry(row, cell, name: str, shared: list[str], seen: set[str], general_numbers: bool) -> tuple[bool, tuple[str, str, str] | None]:
+    """One worksheet cell as (partial, entry); entry is (row number, quoted text, address) when the cell is citable."""
+    address = cell.get("r") or ""
+    value, omitted = _xlsx_cell(cell, shared, general_numbers and row.get("s", "0") == "0")
+    if not omitted and (value is None or not value.strip()):
+        return omitted, None
+    if address in seen:
+        raise ExtractionError("corrupt")  # no first-wins citations for contradictory records
+    location = _XL_ADDRESS.fullmatch(address)
+    if location is None or row.get("r", location[1]) != location[1]:
+        return True, None
+    if len(seen) >= MAX_BLOCKS:
+        raise ExtractionError("oversized")
+    seen.add(address)
+    if value is None:
+        return omitted, None
+    if not value.isprintable():
+        return True, None
+    if len(value) > _XL_MAX_CELL_TEXT:
+        raise ExtractionError("oversized")
+    return omitted, (location[1], f"[{name}!{address}] {value}", address)
+
+
 def _xlsx_row(row, name: str, shared: list[str], seen: set[str], general_numbers: bool) -> tuple[list[str], bool, list[tuple[str, str]]]:
     groups: dict[str, list[tuple[str, str]]] = {}
     partial = False
     for cell in row.findall(f"{_XL_NS}c"):
-        address = cell.get("r") or ""
-        value, omitted = _xlsx_cell(cell, shared, general_numbers and row.get("s", "0") == "0")
+        omitted, entry = _xlsx_cell_entry(row, cell, name, shared, seen, general_numbers)
         partial |= omitted
-        if not omitted and (value is None or not value.strip()):
-            continue
-        if address in seen:
-            raise ExtractionError("corrupt")  # no first-wins citations for contradictory records
-        location = _XL_ADDRESS.fullmatch(address)
-        if location is None or row.get("r", location[1]) != location[1]:
-            partial = True
-            continue
-        if len(seen) >= MAX_BLOCKS:
-            raise ExtractionError("oversized")
-        seen.add(address)
-        if value is None:
-            continue
-        if not value.isprintable():
-            partial = True
-            continue
-        if len(value) > _XL_MAX_CELL_TEXT:
-            raise ExtractionError("oversized")
-        groups.setdefault(location[1], []).append((f"[{name}!{address}] {value}", address))
+        if entry is not None:
+            groups.setdefault(entry[0], []).append((entry[1], entry[2]))
     chunks = [chunk for cells in groups.values() for chunk in _xlsx_passages([quoted for quoted, _ in cells])]
     return chunks, partial or len(groups) > 1, [cell for cells in groups.values() for cell in cells]
 
@@ -882,11 +887,16 @@ def _ods_value(cell: Element) -> tuple[str | None, bool]:
         return None, bool(display) or partial
     if len(display) > _XL_MAX_CELL_TEXT:
         raise ExtractionError("oversized")
-    literal_string = kind == "string" and cell.get(f"{_ODF_OFFICE}string-value", display) == display
-    literal_number = kind == "float" and cell.get(f"{_ODF_OFFICE}value") == display and _XL_NUMBER.fullmatch(display)
-    if literal_string or literal_number:
+    if _ods_literal(cell, kind, display):
         return display or None, False
     return None, True  # don't interpret dates, currencies, cached values or formatted numeric cells
+
+
+def _ods_literal(cell: Element, kind: str | None, display: str) -> bool:
+    """Whether a plain string or float cell shows exactly its stored literal value."""
+    literal_string = kind == "string" and cell.get(f"{_ODF_OFFICE}string-value", display) == display
+    literal_number = kind == "float" and cell.get(f"{_ODF_OFFICE}value") == display and _XL_NUMBER.fullmatch(display)
+    return bool(literal_string or literal_number)
 
 
 def _ods_row(row: Element, sheet: str, number: int, repeat: int, styles: _OdsStyles) -> tuple[list[str], bool, list[tuple[str, str]]]:
@@ -966,6 +976,17 @@ def _ods_rows(sheet: Element, styles: _OdsStyles) -> tuple[list[Element], bool]:
     return rows, False
 
 
+def _ods_sheet_usable(sheet: Element, name: str, styles: _OdsStyles) -> bool:
+    """A worksheet is read only when it is a table with a printable, citable name and is shown."""
+    return (
+        sheet.tag == f"{_ODF_TABLE}table"
+        and 1 <= len(name) <= _XL_MAX_SHEET_NAME
+        and name.isprintable()
+        and not any(ch in name for ch in "![]|")
+        and _ods_shown(sheet, "table", styles)
+    )
+
+
 class OdsExtractor:
     """Explicit, visible literal OpenDocument cells with worksheet/cell labels."""
 
@@ -981,13 +1002,7 @@ class OdsExtractor:
         for sheet in body:
             position += sheet.tag == f"{_ODF_TABLE}table"
             name = sheet.get(f"{_ODF_TABLE}name") or ""
-            if (
-                sheet.tag != f"{_ODF_TABLE}table"
-                or not 1 <= len(name) <= _XL_MAX_SHEET_NAME
-                or not name.isprintable()
-                or any(ch in name for ch in "![]|")
-                or not _ods_shown(sheet, "table", styles)
-            ):
+            if not _ods_sheet_usable(sheet, name, styles):
                 partial = True
                 continue
             if name.casefold() in names:

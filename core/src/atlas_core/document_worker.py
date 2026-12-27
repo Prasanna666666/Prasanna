@@ -284,7 +284,7 @@ def _decode(reply: bytes) -> Extracted:
 
 
 @lru_cache(maxsize=1)
-def _runtime_paths() -> tuple[list[str], list[str], list[str]]:
+def _runtime_packages() -> list[Path]:
     packages = [Path(__file__).resolve().parent]
     for name in ("defusedxml", "pypdf"):
         spec = find_spec(name)
@@ -292,10 +292,11 @@ def _runtime_paths() -> tuple[list[str], list[str], list[str]]:
             packages.append(Path(spec.origin).resolve().parent)
         elif name == "defusedxml":
             raise sandbox.SandboxUnavailable("document_runtime_dependency")
-    shared = _shared_runtime_files()
-    stdlibs = {Path(sysconfig.get_path(key)).resolve() for key in ("stdlib", "platstdlib")}
-    # A stdlib allow-list is not an allow-list for everything installed under it.
-    stdlib_dirs = {str(d / "lib-dynload") for d in stdlibs}
+    return packages
+
+
+def _stdlib_inventory(stdlibs: set[Path]) -> tuple[list[str], set[str]]:
+    """Top-level stdlib .py/.zip files and stdlib packages, excluding site-packages."""
     stdlib_files = [str(p) for directory in stdlibs for p in directory.iterdir() if p.is_file() and p.suffix in (".py", ".zip")]
     stdlib_packages = {
         str(p)
@@ -303,6 +304,16 @@ def _runtime_paths() -> tuple[list[str], list[str], list[str]]:
         for p in directory.iterdir()
         if p.is_dir() and (p / "__init__.py").is_file() and p.name not in {"site-packages", "dist-packages"}
     }
+    return stdlib_files, stdlib_packages
+
+
+def _runtime_paths() -> tuple[list[str], list[str], list[str]]:
+    packages = _runtime_packages()
+    shared = _shared_runtime_files()
+    stdlibs = {Path(sysconfig.get_path(key)).resolve() for key in ("stdlib", "platstdlib")}
+    # A stdlib allow-list is not an allow-list for everything installed under it.
+    stdlib_dirs = {str(d / "lib-dynload") for d in stdlibs}
+    stdlib_files, stdlib_packages = _stdlib_inventory(stdlibs)
     if not stdlib_files:
         raise sandbox.SandboxUnavailable("document_runtime_files")
     roots = sorted({*map(str, packages), *stdlib_dirs, *stdlib_packages})
@@ -447,39 +458,45 @@ def _ocr_region(value: object) -> bool:
     return width > 0 and height > 0 and x + width <= _OCR_REGION_TOLERANCE and y + height <= _OCR_REGION_TOLERANCE
 
 
+def _ocr_envelope_ok(result: Any, data: bytes, page: int) -> bool:
+    return (
+        isinstance(result, dict)
+        and set(result) == {"sha256", "page", "lines"}
+        and result["sha256"] == hashlib.sha256(data).hexdigest()
+        and type(result["page"]) is int
+        and result["page"] == page
+        and isinstance(result["lines"], list)
+        and 1 <= len(result["lines"]) <= _OCR_MAX_LINES
+    )
+
+
+def _ocr_line(line: Any) -> dict[str, Any]:
+    """One recognised line as {text, confidence, region}; raises ValueError when any field is out of bounds."""
+    if not isinstance(line, dict) or set(line) != {"text", "confidence", "region"}:
+        raise ValueError
+    text, certainty = line["text"], line["confidence"]
+    if (
+        not isinstance(text, str)
+        or not 1 <= len(text) <= _OCR_LINE_LIMIT
+        or not text.strip()
+        or any(unicodedata.category(char).startswith("C") for char in text)
+        or type(certainty) not in (int, float)
+        or not 0 <= certainty <= 1
+        or not _ocr_region(line["region"])
+    ):
+        raise ValueError
+    return {"text": text, "confidence": certainty, "region": line["region"]}
+
+
 def _ocr_lines(reply: bytes, data: bytes, page: int) -> list[dict[str, Any]]:
     """The native reply must match this frozen PDF and page; never trust a worker label without checking."""
     if not 1 <= len(reply) <= _OCR_REPLY_LIMIT:
         raise ExtractionError("unreadable")
     try:
         result = json.loads(reply, object_pairs_hook=_unique_ocr_keys)
-        if (
-            not isinstance(result, dict)
-            or set(result) != {"sha256", "page", "lines"}
-            or result["sha256"] != hashlib.sha256(data).hexdigest()
-            or type(result["page"]) is not int
-            or result["page"] != page
-            or not isinstance(result["lines"], list)
-            or not 1 <= len(result["lines"]) <= _OCR_MAX_LINES
-        ):
+        if not _ocr_envelope_ok(result, data, page):
             raise ValueError
-        lines = []
-        for line in result["lines"]:
-            if not isinstance(line, dict) or set(line) != {"text", "confidence", "region"}:
-                raise ValueError
-            text, certainty = line["text"], line["confidence"]
-            if (
-                not isinstance(text, str)
-                or not 1 <= len(text) <= _OCR_LINE_LIMIT
-                or not text.strip()
-                or any(unicodedata.category(char).startswith("C") for char in text)
-                or type(certainty) not in (int, float)
-                or not 0 <= certainty <= 1
-                or not _ocr_region(line["region"])
-            ):
-                raise ValueError
-            lines.append({"text": text, "confidence": certainty, "region": line["region"]})
-        return lines
+        return [_ocr_line(line) for line in result["lines"]]
     except (ValueError, KeyError, UnicodeError, RecursionError):
         raise ExtractionError("unreadable") from None
 
