@@ -97,7 +97,11 @@ def _ancestors(paths: Sequence[str]) -> tuple[str, ...]:
     for path in paths:
         parent = os.path.dirname(path)
         while parent not in ("", "/") and parent not in found:
-            found.add(parent)
+            if os.path.dirname(parent) not in (
+                "",
+                "/",
+            ):  # top-level folders such as /Users are never listed: the worker's own confinement probe lists /Users and must be refused
+                found.add(parent)
             parent = os.path.dirname(parent)
     return tuple(sorted(found))
 
