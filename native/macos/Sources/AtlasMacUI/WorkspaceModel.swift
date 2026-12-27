@@ -38,6 +38,10 @@ final class WorkspaceModel: ObservableObject {
     struct Turn: Identifiable {
         let taskID: String; let question: String; var state: TaskPhase; var answer: AnswerEnvelope?
         var freshness: ContinuityFreshness = .current
+        /// The answer as the Core streams it (draft events), shown as the answer until the final one replaces it.
+        var draft: String? = nil
+        var draftSeq = 0
+        var draftClosed = false
         var id: String { taskID }
     }
     struct Passage: Identifiable {
@@ -274,6 +278,18 @@ final class WorkspaceModel: ObservableObject {
         if let phase = snapshot.phase { turns[index].state = phase }
     }
 
+    /// Reads the draft events written since the last one seen. Each draft is the whole text so far, so the newest one is kept.
+    private func refreshDraft(_ taskID: String) async {
+        guard let core, let index = turns.firstIndex(where: { $0.taskID == taskID }), turns[index].answer == nil else { return }
+        let after = turns[index].draftSeq
+        guard let events = try? await core.draftEvents(taskID, after: after),
+              let latest = events.max(by: { $0.seq < $1.seq }), latest.seq > after,
+              let now = turns.firstIndex(where: { $0.taskID == taskID }), turns[now].answer == nil else { return }
+        turns[now].draft = latest.text
+        turns[now].draftSeq = latest.seq
+        turns[now].draftClosed = latest.closed
+    }
+
     private func poll(_ id: String) async {
         guard let continuity else { return }
         for _ in 0..<130 {
@@ -289,6 +305,7 @@ final class WorkspaceModel: ObservableObject {
                     "Current task information is unavailable. Resume status to check the same task."
                 return
             }
+            if current.phase?.terminal != true { await refreshDraft(id) }
             if current.phase?.terminal == true { activeTaskID = nil; return }
             do { try await Task.sleep(for: .seconds(1)) } catch { return }
         }

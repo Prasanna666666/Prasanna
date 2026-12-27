@@ -93,6 +93,10 @@ struct MobileTurn: Identifiable {
     var answer: AnswerEnvelope?
     var issue: String?
     var abandoned = false
+    /// The answer as the Core streams it (draft events), shown as the answer until the final one replaces it.
+    var draft: String?
+    var draftSeq = 0
+    var draftClosed = false
     var question: String { request.objective }
     var pending: Bool { !abandoned && (task.map { !$0.state.terminal } ?? true) }
     var taskID: String? { task?.taskId }
@@ -332,6 +336,14 @@ final class MobileState: ObservableObject {
         await monitor(id, epoch: workEpoch)
     }
 
+    /// Reads the draft events written since the last one seen; each draft is the whole text so far, so the newest is kept.
+    private func refreshDraft(_ id: UUID, taskID: String, client: NativeCoreClient) async {
+        guard let after = turn(id)?.draftSeq, turn(id)?.answer == nil else { return }
+        guard let events = try? await client.draftEvents(taskID, after: after),
+              let latest = events.max(by: { $0.seq < $1.seq }), latest.seq > after else { return }
+        update(id) { $0.draft = latest.text; $0.draftSeq = latest.seq; $0.draftClosed = latest.closed }
+    }
+
     private func monitor(_ id: UUID, epoch: UInt64) async {
         guard let session, let taskID = turn(id)?.taskID else { return }
         // Bounded foreground polling of an existing task, not new tasks or
@@ -342,6 +354,9 @@ final class MobileState: ObservableObject {
                 let current = try await session.client.task(taskID)
                 guard foreground, isAuthorized, workEpoch == epoch else { return }
                 update(id) { $0.task = current; $0.issue = nil; $0.answer = nil }
+                if !current.state.terminal, !current.state.hasAnswer {
+                    await refreshDraft(id, taskID: taskID, client: session.client)
+                }
                 if current.state.hasAnswer {
                     let answer = try await session.client.answer(taskID)
                     guard foreground, isAuthorized, workEpoch == epoch else { return }

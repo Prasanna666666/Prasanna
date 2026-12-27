@@ -98,6 +98,34 @@ public struct AnswerEnvelope: Decodable, Sendable {
 }
 public struct SourcePassage: Decodable, Sendable { public let text: String }
 
+/// A `draft` stream event: the answer as the Core is writing it. `text` is the whole draft so far and only grows;
+/// `closed` is false while the Core is still writing. The final answer replaces the draft when it arrives.
+public struct DraftEvent: Decodable, Equatable, Sendable {
+    public let seq: Int
+    public let taskId: String
+    public let type: String
+    public let text: String
+    public let closed: Bool
+}
+
+/// Reads the `draft` events of one task from a Server-Sent Events body (`data: <StreamEvent JSON>` lines).
+/// Other event types are skipped, and a frame that does not decode is skipped, so one bad line hides nothing after it.
+public func parseDraftEvents(_ body: Data, taskID: String) -> [DraftEvent] {
+    guard let text = String(data: body, encoding: .utf8) else { return [] }
+    let decoder = JSONDecoder()
+    decoder.keyDecodingStrategy = .convertFromSnakeCase
+    var events: [DraftEvent] = []
+    for line in text.split(whereSeparator: { $0.isNewline }) {
+        guard line.hasPrefix("data:") else { continue }
+        let json = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
+        guard let data = json.data(using: .utf8),
+              let event = try? decoder.decode(DraftEvent.self, from: data),
+              event.type == "draft", event.taskId == taskID else { continue }
+        events.append(event)
+    }
+    return events
+}
+
 public enum HistoryView: String, CaseIterable, Identifiable, Hashable, Sendable {
     case active, archived, all, pending
     public var id: String { rawValue }

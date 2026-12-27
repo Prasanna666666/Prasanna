@@ -59,7 +59,7 @@ struct ChatScreen: View {
     /// Changes whenever a turn is added, changes state or receives its answer, so the column follows the newest content.
     private var scrollKey: String {
         let last = model.turns.last
-        return "\(model.turns.count)|\(last?.taskID ?? "")|\(last?.state.rawValue ?? "")|\(last?.answer?.answer.count ?? 0)"
+        return "\(model.turns.count)|\(last?.taskID ?? "")|\(last?.state.rawValue ?? "")|\(last?.answer?.answer.count ?? 0)|\(last?.draft?.count ?? 0)"
     }
 }
 
@@ -99,6 +99,11 @@ struct AtlasReply: View {
                     .font(AtlasStyle.lead).foregroundStyle(AtlasStyle.text)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                // The Core checks the answer after it is written; a failed check gets one short line under it.
+                if !answer.verification.citationFailures.isEmpty || answer.verification.status == "unverified" {
+                    Text("Correction: a check did not pass on this answer.")
+                        .font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
+                }
                 ForEach(Array(answer.citations.enumerated()), id: \.offset) { index, citation in
                     Button {
                         Task { await model.openSource(taskID: turn.taskID, index: index, citation: citation) }
@@ -115,6 +120,16 @@ struct AtlasReply: View {
                     Text(turn.state.lifecycleLabel)
                         .font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
                         .accessibilityLabel("Final state: \(turn.state.lifecycleLabel)")
+                }
+            } else if let draft = turn.draft, !draft.isEmpty {
+                // Streamed text is the answer as it is written: the same text, growing in place.
+                Text(draft)
+                    .font(AtlasStyle.lead).foregroundStyle(AtlasStyle.text)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if !turn.draftClosed {
+                    Text("Writing").font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
+                        .accessibilityLabel("Status: Writing")
                 }
             } else {
                 statusLine

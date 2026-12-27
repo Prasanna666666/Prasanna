@@ -297,6 +297,9 @@ struct MobileChatView: View {
                 .onChange(of: state.turns.count) { _, _ in
                     withAnimation { proxy.scrollTo("chat-bottom", anchor: .bottom) }
                 }
+                .onChange(of: state.turns.last?.draftSeq ?? 0) { _, _ in
+                    withAnimation { proxy.scrollTo("chat-bottom", anchor: .bottom) }
+                }
             }
             MobileComposer(state: state)
         }
@@ -420,6 +423,14 @@ struct MobileTurnView: View {
                         .font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
                         .accessibilityLabel("Final state: \(task.state.lifecycleLabel)")
                 }
+            } else if state.isAuthorized, let draft = turn.draft, !draft.isEmpty {
+                // Streamed text is the answer as it is written: the same text, growing in place.
+                Text(draft).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.text).textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if !turn.draftClosed {
+                    Text("Writing").font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
+                        .accessibilityLabel("Status: Writing")
+                }
             } else if let task = turn.task {
                 Label("Last observed: " + task.state.lifecycleLabel, systemImage: task.state == .completed ? "checkmark.circle" : "clock")
                     .font(AtlasStyle.body.weight(.medium))
@@ -467,6 +478,11 @@ struct MobileAnswerView: View {
                 .font(AtlasStyle.caption.weight(.semibold)).foregroundStyle(AtlasStyle.muted)
             Text(answer.answer).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.text).textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
+            // The Core checks the answer after it is written; a failed check gets one short line under it.
+            if !answer.verification.citationFailures.isEmpty || answer.verification.status == "unverified" {
+                Text("Correction: a check did not pass on this answer.")
+                    .font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
+            }
             if !answer.limitations.isEmpty {
                 DisclosureGroup("Limitations") {
                     ForEach(Array(answer.limitations.enumerated()), id: \.offset) { _, value in
