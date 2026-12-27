@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 import uuid
 from collections.abc import Callable, Iterable, Mapping
 from decimal import Decimal
@@ -158,6 +159,7 @@ class BrowserTask:
         self._facts = dict(facts or {})
         self._owner_urls, self._schemes = owner_urls, schemes
         self._key = f"browser-task-{uuid.uuid4().hex}"
+        self._lock = threading.RLock()  # guards every state transition: a Stop or takeover is never overwritten by a step ending
         self._plan: dict[str, Any] | None = None
         self._steps: list[tuple[str, ...]] = []  # the draft's browser steps, kept for send_draft
         self.state, self.code = "ready", ""
@@ -187,21 +189,24 @@ class BrowserTask:
         }
 
     def cancel(self) -> None:
-        if self.state in ("submitted", "cancelled"):
-            return
-        if self.draft is not None:
-            self._gateway.decline(self.draft["approval_id"], by_owner=True)
-        self.state, self.code = "cancelled", "owner_cancelled"
+        with self._lock:
+            if self.state in ("submitted", "cancelled"):
+                return
+            if self.draft is not None:
+                self._gateway.decline(self.draft["approval_id"], by_owner=True)
+            self.state, self.code = "cancelled", "owner_cancelled"
 
     def take_over(self) -> None:
         """The owner takes the browser back. Atlas makes no browser call until `hand_back`."""
-        if self.state in ("ready", "working", "review"):
-            self._resume_to = "review" if self.state == "review" else "ready"
-            self.state = "owner_control"
+        with self._lock:
+            if self.state in ("ready", "working", "review"):
+                self._resume_to = "review" if self.state == "review" else "ready"
+                self.state = "owner_control"
 
     def hand_back(self) -> None:
-        if self.state == "owner_control":
-            self.state = self._resume_to
+        with self._lock:
+            if self.state == "owner_control":
+                self.state = self._resume_to
 
     def _checkpoint(self) -> None:
         if self.state in ("cancelled", "owner_control"):
@@ -212,17 +217,18 @@ class BrowserTask:
 
     def _end(self, state: str, code: str = "") -> dict[str, Any]:
         """Record where the run got to. A cancel or takeover made while a page was loading is kept; a send that happened is always recorded."""
-        if self.state == "cancelled" and state != "submitted":
-            if self.draft is not None:
-                self._gateway.decline(self.draft["approval_id"], by_owner=True)
+        with self._lock:  # the check and the write are one step, so a concurrent cancel cannot land between them and be overwritten
+            if self.state == "cancelled" and state != "submitted":
+                if self.draft is not None:
+                    self._gateway.decline(self.draft["approval_id"], by_owner=True)
+                return self.status()
+            if self.state == "owner_control" and state == "review":
+                self._resume_to, self.code = "review", code
+                return self.status()
+            self.state, self.code = state, code
             return self.status()
-        if self.state == "owner_control" and state == "review":
-            self._resume_to, self.code = "review", code
-            return self.status()
-        self.state, self.code = state, code
-        return self.status()
 
-    def run(self) -> dict[str, Any]:
+    def run(self) -> dict[str, Any]:  # noqa: PLR0911 - one return per stop point; the lock recheck adds one
         """Research and draft. Returns the status; after `hand_back` it continues where it stopped."""
         if self.state != "ready":
             return self.status()
@@ -231,7 +237,10 @@ class BrowserTask:
             return self._end("use_connector", "connector_is_suitable")
         if not self._enabled():
             return self._end("unavailable", "web_research_off")
-        self.state = "working"
+        with self._lock:  # only a task still ready may start; a Stop or takeover that arrived meanwhile is kept
+            if self.state != "ready":
+                return self.status()
+            self.state = "working"
         try:
             if self._plan is None:
                 stopped = self._make_plan()

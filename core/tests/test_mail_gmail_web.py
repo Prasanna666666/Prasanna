@@ -690,3 +690,39 @@ def test_a_failing_model_leaves_the_fixed_rules(tmp_path):
         assert "Fallback: fixed search rules" in web.call("/chat", {"q": "emails about boiler", "also_gmail": "1"})
     finally:
         web.close()
+
+
+class _PicksLockWatch(dict):
+    """Records every write or eviction made while the picks lock is not held (F1)."""
+
+    def __init__(self, lock):
+        super().__init__()
+        self.lock, self.unlocked = lock, []
+
+    def _check(self, action):
+        if not self.lock.locked():
+            self.unlocked.append(action)
+
+    def __setitem__(self, key, value):
+        self._check("set")
+        super().__setitem__(key, value)
+
+    def __delitem__(self, key):
+        self._check("del")
+        super().__delitem__(key)
+
+    def pop(self, key, *default):
+        self._check("pop")
+        return super().pop(key, *default)
+
+
+def test_picks_insert_and_eviction_hold_the_picks_lock():
+    """F1: request threads share Site.mail_picks; insert and eviction must happen under the picks lock so two requests cannot evict the same key."""
+    picks = _PicksLockWatch(atlas_mail_gmail_web._PICKS_LOCK)
+    messages = [
+        {"ticket": "ticket-one", "position": i, "query": "invoice", "raw": b"synthetic", "subject": "Synthetic"}
+        for i in range(atlas_mail_gmail_web.MAX_PICKS + 3)
+    ]
+    atlas_mail_gmail_web._keep(picks, messages, "what was the invoice?")
+    assert picks.unlocked == []
+    assert len(picks) == atlas_mail_gmail_web.MAX_PICKS

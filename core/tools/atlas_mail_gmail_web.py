@@ -16,6 +16,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -409,16 +410,20 @@ def _understood(request: ms.MailRequest) -> str:
     return "<p>Atlas understood this as:</p><ul>" + "".join(f"<li>{_e(k)}: {_e(v)}</li>" for k, v in rows) + "</ul>"
 
 
+_PICKS_LOCK = threading.Lock()  # request threads share Site.mail_picks: insert and eviction happen together, under this lock
+
+
 def _keep(picks: Picks | None, messages: list[dict[str, Any]], question: str) -> None:
     """What a later pick needs, in memory only: the words that found the message, a digest of its original bytes, its subject and the question."""
     if picks is None:
         return
-    for message in messages:
-        picks[(message["ticket"], message["position"])] = Pick(
-            message["query"], hashlib.sha256(message["raw"]).hexdigest(), message["subject"], question[:MAX_QUESTION]
-        )
-    while len(picks) > MAX_PICKS:
-        del picks[next(iter(picks))]
+    with _PICKS_LOCK:
+        for message in messages:
+            picks[(message["ticket"], message["position"])] = Pick(
+                message["query"], hashlib.sha256(message["raw"]).hexdigest(), message["subject"], question[:MAX_QUESTION]
+            )
+        while len(picks) > MAX_PICKS:
+            del picks[next(iter(picks))]
 
 
 def _not_searched(skipped: list[dict[str, str]]) -> str:

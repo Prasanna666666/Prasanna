@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import threading
 
 import pytest
 
@@ -239,3 +240,40 @@ def test_two_tasks_on_one_gateway_each_send_their_own_draft():
         gateway.grant(approval, by_owner=True)
         assert job.send_draft(approval)["state"] == "submitted"
     assert len(browser.sent) == 2
+
+
+def test_a_stop_made_while_a_step_ends_is_not_overwritten():
+    """F6: _end must check and write the state under the task lock. A Stop that lands between the check and the write
+    (here: from a second thread, started while _end reads the state) must still be the final state."""
+    armed = {"on": False}
+    canceller: list[threading.Thread] = []
+
+    class RacyTask(BrowserTask):
+        @property
+        def state(self):
+            value = self.__dict__.get("_state_value", "ready")
+            if armed["on"]:  # the first read inside _end: a Stop arrives on another thread now
+                armed["on"] = False
+                thread = threading.Thread(target=self.cancel)
+                canceller.append(thread)
+                thread.start()
+                thread.join(timeout=0.2)  # with the lock, cancel waits here until _end is finished
+            return value
+
+        @state.setter
+        def state(self, value):
+            self.__dict__["_state_value"] = value
+
+    browser = FakeBrowser(dict(PAGES))
+    session = BrowserSession(browser)
+    gateway = ActionGateway()
+    register_browser_actions(gateway, session)
+    job = RacyTask(
+        COMPARE, planner=lambda prompt: json.dumps(COMPARE_PLAN), browser=browser, gateway=gateway, session=session, allowed_hosts=HOSTS, enabled=lambda: True
+    )
+    job.state = "working"
+    armed["on"] = True
+    job._end("partial", "sources_or_terms_missing")
+    canceller[0].join(timeout=5)
+    assert not canceller[0].is_alive()
+    assert job.state == "cancelled" and job.code == "owner_cancelled"

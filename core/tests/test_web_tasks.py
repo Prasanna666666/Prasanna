@@ -371,3 +371,42 @@ def test_the_real_chromium_engine_compares_and_sends_an_approved_draft_on_local_
                 break
             time.sleep(0.1)
         assert "The approved form was sent once." in page and site.posts == [{"name": ["Sam Example"]}]
+
+
+def test_two_browser_starts_at_once_only_one_task_is_started():
+    """F5: busy() check and self.web replacement are one step under the Tasks lock. Two starts that reach the check together:
+    one is started, the other gets the 'still working' refusal and no second task. Synthetic pages, no network."""
+    from types import SimpleNamespace
+
+    gate = threading.Event()  # keeps the first task alive: its plan call waits here until the test ends
+    arrived = threading.Barrier(2)
+
+    class BlockingCore:
+        def fetch(self, path):
+            return {"enabled": True}
+
+        def task_plan(self, body):
+            gate.wait(10)
+            return None
+
+    def address_of(host):
+        # Both starts reach the public-address check together when nothing holds the lock; with the lock the second one waits.
+        with contextlib.suppress(threading.BrokenBarrierError):
+            arrived.wait(timeout=0.5)
+        return "192.0.2.1"
+
+    browser = FakeBrowser(dict(PAGES))
+    tasks = tasks_web.Tasks(browser_on=True, make_browser=lambda hosts, pins: browser, address_of=address_of)
+    site = SimpleNamespace(core_link=BlockingCore())
+    form = {"task": "compare the kettles", "pages": f"{SHOP}/kettle\n{OTHER}/kettle", "browser_anyway": "yes"}
+    results: list[str] = []
+    starters = [threading.Thread(target=lambda: results.append(tasks._start_browser(dict(form), site))) for _ in range(2)]
+    try:
+        for thread in starters:
+            thread.start()
+        for thread in starters:
+            thread.join(timeout=10)
+        assert sorted(results) == ["A browser task is still working. Stop it first.", "Started."]
+    finally:
+        gate.set()
+        tasks.close()
