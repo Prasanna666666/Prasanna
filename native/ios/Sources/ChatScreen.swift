@@ -5,17 +5,15 @@ import AVFoundation
 import Speech
 import AtlasMacClient
 
-/// Home on the phone, as on the Mac: a greeting, the briefing groups, and the one Ask field. Once a question is asked,
-/// the conversation replaces the greeting (HomeScreen.swift on the Mac).
+/// Home on the phone, as on the Mac: the greeting, the weather line when the Core reports it, the first-run step (NA-47),
+/// the briefing groups, and the one Ask field. The conversation is read on the Chat screen (MobileChatView), not here.
 @MainActor
 struct MobileHomeView: View {
     @ObservedObject var state: MobileState
-    @State private var showSources = false
-    @State private var showCitation = false
     @State private var briefing: DomainPanel?
     @State private var briefingNotice: String?
     @State private var modelNotice: String?
-    @StateObject private var voice = MobileVoiceInput()
+    @State private var weatherLine: String?
 
     /// The Core's briefing lines in the Mac's order: the first is the lead item, the next three are "For you today".
     private var briefingLines: [String] { (briefing?.blocks ?? []).flatMap { $0.lines } }
@@ -24,46 +22,30 @@ struct MobileHomeView: View {
     var body: some View {
         VStack(spacing: 0) {
             LinkStatusView(state: state).padding(.horizontal, 20).padding(.top, 8)
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 28) {
-                        if state.currentTurns.isEmpty { homeContent }
-                        ForEach(Array(state.currentTurns)) { turn in
-                            MobileTurnView(turn: turn, state: state) { index in
-                                showCitation = true
-                                Task { await state.openCitation(turn.id, index: index) }
-                            }
-                            .id(turn.id)
-                        }
-                    }
-                    .frame(maxWidth: AtlasStyle.columnWidth, alignment: .leading)
-                    .padding(20)
-                    .frame(maxWidth: .infinity)
-                    Color.clear.frame(height: 1).id("bottom")
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 28) {
+                    homeContent
                 }
-                .refreshable { await loadHome() }
-                .onChange(of: state.turns.count) { _, _ in
-                    withAnimation { proxy.scrollTo("bottom", anchor: .bottom) }
-                }
+                .frame(maxWidth: AtlasStyle.columnWidth, alignment: .leading)
+                .padding(20)
+                .frame(maxWidth: .infinity)
             }
-            composer
+            .refreshable { await loadHome() }
+            MobileComposer(state: state)
         }
         .background(AtlasStyle.canvas.ignoresSafeArea())
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button("New chat", systemImage: "square.and.pencil") { state.newChat() }
-                    .labelStyle(.iconOnly)
-                    .disabled(state.unresolvedTurn != nil || state.isSubmitting)
-            }
-        }
         .task { await loadHome() }
-        .sheet(isPresented: $showSources) { sourceSheet }
-        .sheet(isPresented: $showCitation, onDismiss: { state.clearCitation() }) { citationSheet }
     }
 
-    /// NA-20, NA-22, NA-23: the greeting, the Mac's briefing groups, the earlier questions, and one calm line when there is nothing.
+    /// NA-20, NA-22, NA-23: the greeting, the weather line, the briefing groups, the earlier questions, and one calm line when there is nothing.
     @ViewBuilder private var homeContent: some View {
         ScreenHeader(title: greeting)
+        if let weatherLine {
+            Text(weatherLine).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.muted)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityLabel("Weather: \(weatherLine)")
+        }
+        if state.isFirstRun { firstRunStep }
         if let lead = briefingLines.first {
             VStack(alignment: .leading, spacing: 0) {
                 PlainRow(text: lead)
@@ -93,6 +75,7 @@ struct MobileHomeView: View {
                 }
             }
         }
+        chatLink
         if let briefingNotice {
             QuietLine(text: briefingNotice)
         } else if briefingLines.isEmpty {
@@ -103,6 +86,38 @@ struct MobileHomeView: View {
         }
     }
 
+    /// NA-47: the first-run step, shown once until a source has been allowed from this phone.
+    private var firstRunStep: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            QuietLine(text: "Allow Atlas to read your own documents, finance and health records. You only do this once.")
+            Button("Allow") { Task { await state.allowDefaultSources() } }
+                .buttonStyle(.plain).font(AtlasStyle.body).foregroundStyle(AtlasStyle.accent)
+                .disabled(!state.isAuthorized)
+            if let notice = state.firstRunNotice { QuietLine(text: notice) }
+        }
+    }
+
+    /// The Chat screen: the conversation column with the Ask field at the bottom, as the Mac chat.
+    private var chatLink: some View {
+        NavigationLink {
+            MobileChatView(state: state)
+        } label: {
+            VStack(alignment: .leading, spacing: 0) {
+                HairlineRule()
+                HStack(spacing: 12) {
+                    Text(state.currentTurns.isEmpty ? "Chat" : "Open this conversation")
+                        .font(AtlasStyle.lead).foregroundStyle(AtlasStyle.accent)
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
+                }
+                .padding(.vertical, 14)
+                .contentShape(Rectangle())
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
     private var greeting: String {
         let hour = Calendar.current.component(.hour, from: Date())
         if hour < 12 { return "Good morning" }
@@ -110,12 +125,19 @@ struct MobileHomeView: View {
         return "Good evening"
     }
 
-    /// The briefing and the model state come from the same paired client as the Mac screens; the Core decides what it returns.
+    /// The briefing, the model state and the weather come from the same paired client as the Mac screens; the Core decides what it returns.
     private func loadHome() async {
         let result = await DomainCall.run(state) { try await DomainLoaders.home($0) }
         briefing = result.0
         briefingNotice = result.1
         modelNotice = await loadModelNotice()
+        weatherLine = await loadWeather()
+    }
+
+    /// Weather line (GET /v1/weather): only when the Settings toggle is on and the Core reports it configured.
+    private func loadWeather() async -> String? {
+        guard AtlasPreferences.weatherLine, let client = state.nativeClient else { return nil }
+        return (try? await client.weather())?.line
     }
 
     /// NA-74: one plain line when the Core reports no installed model, or when the phone cannot read the model state.
@@ -128,8 +150,16 @@ struct MobileHomeView: View {
             return "Model state is not available on this phone."
         }
     }
+}
 
-    private var composer: some View {
+/// The one Ask field with its controls, shared by Home and Chat (the Mac Ask field and composer).
+@MainActor
+struct MobileComposer: View {
+    @ObservedObject var state: MobileState
+    @State private var showSources = false
+    @StateObject private var voice = MobileVoiceInput()
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             MobileAttachmentPreview(state: state)
             HStack(spacing: 8) {
@@ -180,6 +210,7 @@ struct MobileHomeView: View {
         .padding(.horizontal, 20).padding(.vertical, 10)
         .background(AtlasStyle.canvas)
         .overlay(alignment: .top) { HairlineRule() }
+        .sheet(isPresented: $showSources) { sourceSheet }
     }
 
     private var sourceSheet: some View {
@@ -210,6 +241,56 @@ struct MobileHomeView: View {
             }
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showSources = false } } }
         }
+    }
+}
+
+/// Chat on the phone, as the Mac chat column (native/macos ChatScreen.swift): the owner's questions and Atlas's replies
+/// in one column, with the Ask field fixed at the bottom. Home keeps the greeting and the Ask field.
+@MainActor
+struct MobileChatView: View {
+    @ObservedObject var state: MobileState
+    @State private var showCitation = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ScreenHeader(title: "Chat")
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 20).padding(.top, 8)
+            LinkStatusView(state: state).padding(.horizontal, 20).padding(.top, 8)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 28) {
+                        if state.currentTurns.isEmpty {
+                            QuietLine(text: "Ask Atlas a question to begin.")
+                        }
+                        ForEach(Array(state.currentTurns)) { turn in
+                            MobileTurnView(turn: turn, state: state) { index in
+                                showCitation = true
+                                Task { await state.openCitation(turn.id, index: index) }
+                            }
+                            .id(turn.id)
+                        }
+                        Color.clear.frame(height: 1).id("chat-bottom")
+                    }
+                    .frame(maxWidth: AtlasStyle.columnWidth, alignment: .leading)
+                    .padding(20)
+                    .frame(maxWidth: .infinity)
+                }
+                .onChange(of: state.turns.count) { _, _ in
+                    withAnimation { proxy.scrollTo("chat-bottom", anchor: .bottom) }
+                }
+            }
+            MobileComposer(state: state)
+        }
+        .background(AtlasStyle.canvas.ignoresSafeArea())
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("New chat", systemImage: "square.and.pencil") { state.newChat() }
+                    .labelStyle(.iconOnly)
+                    .disabled(state.unresolvedTurn != nil || state.isSubmitting)
+            }
+        }
+        .sheet(isPresented: $showCitation, onDismiss: { state.clearCitation() }) { citationSheet }
     }
 
     private var citationSheet: some View {

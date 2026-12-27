@@ -109,6 +109,11 @@ final class MobileState: ObservableObject {
     @Published private(set) var citationText: String?
     @Published private(set) var citationNotice: String?
     @Published private var currentConversationStart = 0
+    /// NA-47: the Mac's default sources and first-run key. Shown once; a later withdrawal does not bring the step back.
+    static let defaultSources = ["documents", "finance", "health"]
+    static let defaultSourcesGrantedKey = "atlas.native.defaultSourcesGranted"
+    @Published private(set) var isFirstRun = !UserDefaults.standard.bool(forKey: MobileState.defaultSourcesGrantedKey)
+    @Published private(set) var firstRunNotice: String?
 
     /// Set once this phone is paired (NA-62); nil means the pairing screen is shown.
     @Published private(set) var session: MobileSession?
@@ -172,6 +177,19 @@ final class MobileState: ObservableObject {
         guard allowedSources.contains(source) else { return }
         if include { selectedSources.insert(source) } else { selectedSources.remove(source) }
         AtlasPreferences.setSource(source, used: include)
+    }
+
+    /// NA-47: one consent step through the existing allowSources route; the Core keeps the grant until it is withdrawn.
+    func allowDefaultSources() async {
+        guard isAuthorized, isFirstRun, let client = nativeClient else { return }
+        do {
+            _ = try await client.allowSources(Self.defaultSources)
+            UserDefaults.standard.set(true, forKey: Self.defaultSourcesGrantedKey)
+            isFirstRun = false
+            firstRunNotice = nil
+        } catch {
+            firstRunNotice = errorMessage(error)
+        }
     }
 
     func newChat() {

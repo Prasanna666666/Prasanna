@@ -247,6 +247,8 @@ struct MobileDocumentsView: View {
 struct MobileSettingsView: View {
     @ObservedObject var state: MobileState
     @State var confirmRemove = false
+    @State private var modelChoice: ModelChoice?
+    @State private var modelNotice: String?
     @AppStorage(AtlasPreferences.appearanceKey) private var appearance = AtlasPreferences.Appearance.system
     @AppStorage(AtlasPreferences.textSizeKey) private var textSize = AtlasPreferences.TextSize.standard
     @AppStorage(AtlasPreferences.startScreenKey) private var startScreen = AtlasPreferences.StartScreen.home
@@ -280,7 +282,16 @@ struct MobileSettingsView: View {
                     ValueRow(label: "Internet", value: "Only when you ask")
                 }
                 MobileGroup("Local model") {
-                    ValueRow(label: "Answering model", value: "Chosen on the Mac")
+                    if let choice = modelChoice {
+                        ValueRow(label: "Answering model", value: choice.choice == "auto" ? "Auto" : choice.choice)
+                        if let eligible = choice.eligible, !eligible.isEmpty {
+                            choiceRow("Model", modelSelection, [("auto", "Auto")] + eligible.map { ($0.modelId, $0.modelId) })
+                        } else {
+                            ValueRow(label: "Installed models", value: "None yet")
+                        }
+                    } else {
+                        ValueRow(label: "Answering model", value: modelNotice ?? "Not reported")
+                    }
                 }
                 MobileGroup("Connected devices") {
                     ValueRow(label: "This iPhone", value: state.linkState.text)
@@ -299,6 +310,41 @@ struct MobileSettingsView: View {
         }
         .confirmationDialog("Remove this phone's pairing?", isPresented: $confirmRemove, titleVisibility: .visible) {
             Button("Remove pairing", role: .destructive) { state.forgetPairing() }
+        }
+        .task { await loadModel() }
+    }
+
+    /// Ask uses the Core's chosen model: Auto, or an installed model the owner picks. The pick is sent to the Core, as on the Mac.
+    private var modelSelection: Binding<String> {
+        Binding(
+            get: { modelChoice?.choice ?? "auto" },
+            set: { id in Task { await chooseModel(id) } }
+        )
+    }
+
+    private func loadModel() async {
+        guard let client = state.nativeClient else {
+            modelChoice = nil
+            modelNotice = "Pair with your Mac first."
+            return
+        }
+        do {
+            modelChoice = try await client.modelChoice()
+            modelNotice = nil
+        } catch {
+            modelChoice = nil
+            modelNotice = "Model state is not available on this phone."
+        }
+    }
+
+    private func chooseModel(_ id: String) async {
+        guard let client = state.nativeClient else { return }
+        do {
+            modelChoice = try await client.chooseModel(id)
+            modelNotice = nil
+        } catch {
+            modelNotice = (error as? NativeCoreError)?.errorDescription ?? "The paired Core did not confirm this request."
+            modelChoice = try? await client.modelChoice()
         }
     }
 }
