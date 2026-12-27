@@ -220,7 +220,7 @@ def _mac_strict_profile(
             '(allow sysctl-read (sysctl-name "hw.ncpu")(sysctl-name "hw.logicalcpu")(sysctl-name "hw.memsize")'
             '(sysctl-name "hw.pagesize")(sysctl-name "kern.osrelease")'
             # Hosted startup isolated these read-only OS/architecture identifiers.
-            '(sysctl-name "hw.machine")(sysctl-name "kern.osproductversion")(sysctl-name "kern.osvariant_status")(sysctl-name "kern.bootargs")(sysctl-name "kern.iossupportversion"))',
+            '(sysctl-name "hw.machine")(sysctl-name "kern.osproductversion")(sysctl-name "kern.osvariant_status")(sysctl-name "kern.bootargs")(sysctl-name "kern.iossupportversion")(sysctl-name "kern.ostype")(sysctl-name "kern.hostname")(sysctl-name "kern.version"))',
             '(allow mach-lookup (global-name "com.apple.system.logger")(global-name "com.apple.logd")(global-name "com.apple.system.notification_center")(global-name "com.apple.system.opendirectoryd.libinfo"))',
             gpu_rules,
             _private_data_rules(owner_scope, read_roots),
