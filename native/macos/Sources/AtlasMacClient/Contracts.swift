@@ -463,6 +463,13 @@ public struct SourceList: Decodable, Sendable {
 }
 
 extension SourceList.Source {
+    /// The one plain sentence a Setup button shows. Weather: the Core has no chat parser for a city, so the step is the
+    /// owner's weather.json file. Any other source shows the Core's explain_next text, or says there is no step yet.
+    public var setupSentence: String {
+        if id == "weather" { return "Save your city as the location in weather.json in your Atlas data folder." }
+        return explainNext ?? "Atlas has no setup step for this source yet."
+    }
+
     /// Plain words for the status. A blocked source shows the Core's own detail.
     public var plainStatus: String {
         switch status {

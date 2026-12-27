@@ -374,30 +374,53 @@ struct SettingsScreen: View {
                 Spacer()
                 Text(source.plainStatus).font(AtlasStyle.body).foregroundStyle(AtlasStyle.muted)
                 if let action = source.action, let label = source.buttonLabel {
-                    Button(label) { runSourceAction(source, action) }
+                    // Documents: the button opens the system folder picker, never a text box.
+                    let shown = source.id == "documents" ? "Choose folder" : label
+                    Button(shown) { runSourceAction(source, action) }
                         .buttonStyle(.plain).font(AtlasStyle.body).foregroundStyle(AtlasStyle.accent)
                 }
             }
             .padding(.vertical, AtlasStyle.rowPadding)
-            if openedSetup.contains(source.id), let sentence = source.explainNext {
-                Text(sentence).font(AtlasStyle.body).foregroundStyle(AtlasStyle.muted)
+            if openedSetup.contains(source.id) {
+                Text(source.setupSentence).font(AtlasStyle.body).foregroundStyle(AtlasStyle.muted)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.bottom, AtlasStyle.rowPadding)
             }
         }
     }
 
-    /// Allow grants the source through the consent route; Connect opens the Gmail sign-in (mail only); Setup shows its sentence.
+    /// Allow grants the source through the consent route; Connect opens the Gmail sign-in (mail only); Documents opens the
+    /// folder picker; Setup shows its sentence.
     private func runSourceAction(_ source: SourceList.Source, _ action: String) {
         switch action {
+        case "allow" where source.id == "documents":
+            chooseDocumentsFolder(source, allowFirst: true)
         case "allow":
             Task { await model.allowSource(source.id); await model.loadSources() }
+        case "setup" where source.id == "documents":
+            chooseDocumentsFolder(source, allowFirst: false)
         case "connect" where source.id == "mail":
             Task { if let url = await model.gmailSignInURL() { openURL(url) } }
         case "setup":
             openedSetup.insert(source.id)
         default:
             break
+        }
+    }
+
+    /// The system folder picker (NSOpenPanel). Cancelling changes nothing. The consent grant for documents comes first
+    /// when the row offered Allow, then the Core moves the index to the chosen folder.
+    private func chooseDocumentsFolder(_ source: SourceList.Source, allowFirst: Bool) {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Choose"
+        panel.message = "Choose the folder Atlas should index for documents."
+        guard panel.runModal() == .OK, let folder = panel.url else { return }
+        Task {
+            if allowFirst { await model.allowSource(source.id) }
+            await model.setDocumentsFolder(folder)
         }
     }
 

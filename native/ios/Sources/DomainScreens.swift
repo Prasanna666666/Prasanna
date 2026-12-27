@@ -984,8 +984,8 @@ struct MobileSettingsView: View {
                 }
             }
             .padding(.vertical, 14)
-            if openedSetup.contains(source.id), let sentence = source.explainNext {
-                Text(sentence).font(AtlasStyle.body).foregroundStyle(AtlasStyle.muted)
+            if openedSetup.contains(source.id) {
+                Text(source.setupSentence).font(AtlasStyle.body).foregroundStyle(AtlasStyle.muted)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.bottom, 14)
             }

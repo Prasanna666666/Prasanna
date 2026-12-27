@@ -262,6 +262,13 @@ final class WorkspaceModel: ObservableObject {
         do { sources = try await core.sources() } catch { sources = .notConnected; describe(error) }
     }
 
+    /// Settings (More, Documents): the folder the owner chose in the system picker. The Core rescans it, then the list reloads.
+    func setDocumentsFolder(_ folder: URL) async {
+        guard let core else { return }
+        do { try await core.setDocumentsFolder(folder.path) } catch { describe(error) }
+        await loadSources()
+    }
+
     /// Settings (More, mail row): the Google sign-in address the Mac opens in the browser. Nil when the Core refuses.
     func gmailSignInURL() async -> URL? {
         guard let core else { return nil }

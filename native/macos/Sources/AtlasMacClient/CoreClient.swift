@@ -318,6 +318,13 @@ public struct NativeCoreClient: Sendable {
     public func sources() async throws -> SourceList {
         try await get(SourceList.self, "/v1/sources")
     }
+    /// Settings (More, Documents): the owner's documents folder (POST /v1/index/documents-folder, owner only). The Core rescans it.
+    /// The folder comes from the system folder picker, never from a text box.
+    public func setDocumentsFolder(_ folder: String) async throws {
+        try ownerOnly()
+        struct Reply: Decodable {}
+        _ = try await post(Reply.self, "/v1/index/documents-folder", ["folder": folder])
+    }
     /// Settings: start the Gmail sign-in (POST /v1/provider-mail/gmail/begin, owner only). Returns the Google address to open in a browser.
     public func beginGmailConnect() async throws -> URL {
         try ownerOnly()
