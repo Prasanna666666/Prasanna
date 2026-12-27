@@ -22,7 +22,7 @@ import atlas_travel_research_web as travel_research
 import atlas_trip_packet_web as trip_packet
 
 from atlas_core.photo_folder import DOMAIN as PHOTO_DOMAIN
-from atlas_core.photo_folder import read_entries
+from atlas_core.photo_folder import find_entry
 from atlas_core.photo_index import file_record
 from atlas_core.photo_timeline import timeline as photo_timeline
 
@@ -58,14 +58,14 @@ def _bytes_of(path: Path) -> bytes | None:
 
 def _photo_file(folder: Path, ref: Any) -> tuple[Path, str] | None:
     """The file in the website's photo folder whose saved-metadata row is exactly the record the owner chose (same place, date, kind and content), with its content digest."""
-    for entry in read_entries(folder):
-        if "p" + hashlib.sha256(entry.record.record_id.encode()).hexdigest()[:24] != ref.source_id:
-            continue
-        record = file_record(entry, PHOTO_DOMAIN)
-        rows = [] if record is None else photo_timeline([record], PHOTO_DOMAIN, datetime.now(UTC), {})["latest"]
-        row = rows[0] if rows else None
-        if row and hashlib.sha256(json.dumps(row, ensure_ascii=True, sort_keys=True).encode()).hexdigest() == ref.version:
-            return entry.path, record.fields.get("content_sha256", "")
+    entry = find_entry(folder, lambda record_id: "p" + hashlib.sha256(record_id.encode()).hexdigest()[:24] == ref.source_id)
+    if entry is None:
+        return None
+    record = file_record(entry, PHOTO_DOMAIN)
+    rows = [] if record is None else photo_timeline([record], PHOTO_DOMAIN, datetime.now(UTC), {})["latest"]
+    row = rows[0] if rows else None
+    if row and hashlib.sha256(json.dumps(row, ensure_ascii=True, sort_keys=True).encode()).hexdigest() == ref.version:
+        return entry.path, record.fields.get("content_sha256", "")
     return None
 
 
