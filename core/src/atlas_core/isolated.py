@@ -28,6 +28,8 @@ IDLE_SECONDS = 300.0  # the longest the worker may stay silent while producing (
 
 
 class IsolatedEngine:
+    """Engine that runs a model in a separate isolated process and streams its output."""
+
     def __init__(
         self,
         engine: str = "mlx",
@@ -181,6 +183,7 @@ class IsolatedEngine:
             raise RuntimeFailure("worker_gone") from None
 
     def close(self) -> None:
+        """Close the isolated process and clear its buffers and network state."""
         self.network_denied = None
         self._buffer = b""
         proc = self._proc
@@ -208,9 +211,11 @@ class IsolatedEngine:
             raise RuntimeFailure("load_failed" if message["op"] == "load" else "worker_failed")
 
     def load(self, path: str) -> None:
+        """Load a model file in the isolated process."""
         self._load(path, {})
 
     def load_with_context(self, path: str, context_tokens: int) -> None:
+        """Load a model file in the isolated process with a given context size."""
         self._load(path, {"context_tokens": context_tokens})
 
     def _load(self, path: str, options: dict[str, int]) -> None:
@@ -226,15 +231,18 @@ class IsolatedEngine:
             raise
 
     def unload(self) -> None:
+        """Unload the model from the isolated process."""
         if self._proc is None:
             return
         self._send({"op": "unload"})
         self._ok({"op": "unload"}, STARTUP_SECONDS)
 
     def stream(self, prompt: str, max_tokens: int) -> Iterator[str]:
+        """Stream the tokens generated for a prompt, up to a maximum number of tokens."""
         return self._stream(prompt, max_tokens, None)
 
     def stream_interruptible(self, prompt: str, max_tokens: int, interrupted: Callable[[], bool]) -> Iterator[str]:
+        """Stream the tokens generated for a prompt and stop when the interruption check returns True."""
         return self._stream(prompt, max_tokens, interrupted)
 
     def _stream(self, prompt: str, max_tokens: int, interrupted: Callable[[], bool] | None) -> Iterator[str]:

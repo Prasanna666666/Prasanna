@@ -56,6 +56,8 @@ _CONFIRMATION_REFERENCE = re.compile(r"[A-Za-z0-9._-]{1,80}\Z")
 
 @dataclass(frozen=True)
 class Entry:
+    """One connector in the catalogue: its ID, title and the other fields its entry describes."""
+
     id: str
     title: str
     category: str
@@ -68,6 +70,7 @@ class Entry:
 
 
 def catalogue() -> dict[str, Entry]:
+    """Load the built-in connector catalogue from its bundled JSON file, keyed by connector ID."""
     raw = json.loads(resources.files("atlas_core").joinpath("connectors.json").read_text())
     return {
         key: Entry(key, v["title"], v["category"], v["summary"], tuple(v["read_scopes"]), tuple(v["write_scopes"]), v["offline"], v["retention"], v["failure"])
@@ -76,9 +79,19 @@ def catalogue() -> dict[str, Entry]:
 
 
 class SecretStore(Protocol):
-    def get(self, name: str) -> str | None: ...
-    def set(self, name: str, value: str) -> None: ...
-    def delete(self, name: str) -> None: ...
+    """Store for connector secrets, keyed by name."""
+
+    def get(self, name: str) -> str | None:
+        """Return the secret stored under a name, or None when there is none."""
+        ...
+
+    def set(self, name: str, value: str) -> None:
+        """Store a secret under a name."""
+        ...
+
+    def delete(self, name: str) -> None:
+        """Remove the secret stored under a name."""
+        ...
 
 
 class MemorySecrets:
@@ -88,21 +101,28 @@ class MemorySecrets:
         self.items: dict[str, str] = {}
 
     def get(self, name: str) -> str | None:
+        """Return the secret stored under a name in memory, or None when there is none."""
         return self.items.get(name)
 
     def set(self, name: str, value: str) -> None:
+        """Store a secret under a name in memory."""
         self.items[name] = value
 
     def delete(self, name: str) -> None:
+        """Remove the in-memory secret stored under a name, if any."""
         self.items.pop(name, None)
 
 
 class Adapter(Protocol):
+    """Adapter that talks to one connector service to check, read and act on its data."""
+
     def check(self, credentials: Mapping[str, str]) -> str:
         """`ok`, `unauthorised` or `unreachable`."""
         ...
 
-    def read(self, scope: str, credentials: Mapping[str, str]) -> dict[str, Any]: ...
+    def read(self, scope: str, credentials: Mapping[str, str]) -> dict[str, Any]:
+        """Read the data for a scope from the connector service with the given credentials."""
+        ...
 
     def act(self, action: str, payload: dict[str, Any], credentials: Mapping[str, str]) -> dict[str, Any]:
         """Do it and say what it did. A reversible action returns `previous`, the state it replaced."""
@@ -134,6 +154,7 @@ class RestProfileAdapter:
         return status, data if isinstance(data, dict) else {}
 
     def check(self, credentials: Mapping[str, str]) -> str:
+        """Check that the connector accepts the credentials and return the account it reports."""
         try:
             status, data = self._call("GET", "/atlas/v1/ping", credentials)
         except OSError:
@@ -158,12 +179,14 @@ class RestProfileAdapter:
         return value if isinstance(value, str) and value else None
 
     def read(self, scope: str, credentials: Mapping[str, str]) -> dict[str, Any]:
+        """Read the data for a scope from the connector service and return it."""
         status, data = self._call("GET", f"/atlas/v1/read/{urllib.parse.quote(scope, safe='')}", credentials)
         if status != 200:  # noqa: PLR2004
             raise OSError("read_failed")
         return data
 
     def act(self, action: str, payload: dict[str, Any], credentials: Mapping[str, str]) -> dict[str, Any]:
+        """Send an action with its payload to the connector service and return the reply."""
         status, data = self._call("POST", f"/atlas/v1/act/{urllib.parse.quote(action, safe='')}", credentials, payload)
         if status != 200 or data.get("done") is not True:  # noqa: PLR2004
             raise OSError("act_failed")  # a command is reported as done only if the service said so
@@ -171,6 +194,8 @@ class RestProfileAdapter:
 
 
 class ConnectorHub:
+    """Hub that holds the connectors, their adapters, links and credential checks for the core."""
+
     def __init__(  # noqa: PLR0913 - explicit injected ports and the durable link generation file
         self,
         gateway: ActionGateway,
@@ -337,6 +362,7 @@ class ConnectorHub:
         return "needs_attention" if self._health.get(connector_id) in ("unauthorised", "unreachable", "unverified") else "connected"
 
     def listing(self) -> dict[str, Any]:
+        """Return a listing of every connector with its described state."""
         return {"connectors": [self._describe(e) for e in self._entries.values()]}
 
     def _describe(self, entry: Entry) -> dict[str, Any]:
@@ -455,6 +481,7 @@ class ConnectorHub:
             return self._describe(entry)
 
     def protect_connection(self, connector: str, path: Path, phrase: str, *, owner_active: Callable[[], bool]) -> dict[str, object]:
+        """Protect a connector connection at a path with a phrase, if the owner is active."""
         self._entry(connector)
         if not owner_active():
             raise CoreError("forbidden")
@@ -474,6 +501,7 @@ class ConnectorHub:
         return connector_custody.save(path, phrase, selected, allowed=frozenset(self._entries), current=current)
 
     def preview_protected_connection(self, path: Path, phrase: str, *, owner_active: Callable[[], bool]) -> dict[str, object]:
+        """Inspect a protected connection file with its phrase and return the result without changing it."""
         if not owner_active():
             raise CoreError("forbidden")
         result = connector_custody.inspect(path, phrase, allowed=frozenset(self._entries))
@@ -492,6 +520,7 @@ class ConnectorHub:
     ) -> dict[str, Any]:
         # A restore never chooses an address from the archive by itself. The owner
         # must enter the complete expected endpoint to approve this one ping.
+        """Reconnect a protected connection file with its phrase, replacing the old link if the owner is active."""
         if not owner_active():
             raise CoreError("forbidden")
         previous = connector_custody.reveal(path, phrase, review, allowed=frozenset(self._entries))
@@ -535,6 +564,7 @@ class ConnectorHub:
             self._invalidate_reads(connector_id)
 
     def check(self, connector_id: str, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:
+        """Check that a connector is still linked and healthy and return the result."""
         entry = self._entry(connector_id)
         with self._authority_lock:
             if not owner_active():
@@ -570,6 +600,7 @@ class ConnectorHub:
                     continue  # owner disconnected between the presence check and the liveness check
 
     def unlink(self, connector_id: str, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:
+        """Remove the link to a connector and forget its credentials."""
         entry = self._entry(connector_id)
         with self._authority_lock:
             if not owner_active():
@@ -622,6 +653,7 @@ class ConnectorHub:
 
     # -- reading and acting (for the agents and the action gateway) ---------------------------------------------------------------------------------
     def read(self, connector_id: str, scope: str) -> dict[str, Any]:
+        """Read one scope from a linked connector after checking the scope is allowed."""
         entry = self._entry(connector_id)
         if scope not in entry.read_scopes:
             raise CoreError("source_denied")
@@ -655,6 +687,7 @@ class ConnectorHub:
         return result
 
     def may_watch(self, connector_id: str) -> bool:
+        """Report whether a connector is linked, healthy and holds credentials, so it can be watched."""
         return connector_id in self._entries and self._health.get(connector_id) == "ok" and self._credentials(connector_id) is not None
 
     def watcher_binding(self, connector_id: str) -> str | None:
@@ -684,6 +717,7 @@ class ConnectorHub:
         return stamp if isinstance(stamp, str) and re.fullmatch(r"[A-Za-z0-9._-]{8,120}", stamp) else None
 
     def investment_report(self) -> dict[str, Any] | None:
+        """Return the investment report from the linked investment connector, or None when unavailable."""
         try:
             view = self._authorised_read("brokerage", "valuations")
         except (CoreError, OSError, ValueError):
@@ -703,6 +737,7 @@ class ConnectorHub:
         return view if isinstance(view, dict) else None
 
     def travel_booking_preview(self, quote_id: str, clock: Callable[[], datetime]) -> dict[str, Any]:
+        """Build the travel booking preview for a quote from the linked travel connector."""
         generation = self._read_generation.get("travel", 0)
         credentials = self._credentials("travel")
         if credentials is None:
@@ -719,6 +754,7 @@ class ConnectorHub:
         return result
 
     def shopping_purchase_preview(self, quote_id: str, clock: Callable[[], datetime]) -> dict[str, Any]:
+        """Build the shopping purchase preview for a quote from the linked shopping connector."""
         generation = self._read_generation.get("shopping", 0)
         link = self._link_snapshot("shopping")
         if link is None:
@@ -777,6 +813,7 @@ class ConnectorHub:
         return {"status": "available", "summary": data}
 
     def home_device_state(self) -> dict[str, Any]:
+        """Return the current state of the linked home devices."""
         if self._link_snapshot("home") is None:
             return {"state": "not_connected", "devices": []}
         try:
@@ -813,6 +850,7 @@ class ConnectorHub:
         return {"done": True, "previous": previous, "_undo_link": current[1]}
 
     def github_issues(self) -> dict[str, Any]:
+        """Return the open issues from the linked GitHub work connector."""
         connector = "github_work"
         empty: dict[str, Any] = {"state": "not_connected", "repository": None, "issues": [], "more": False}
         link = self._link_snapshot(connector)
@@ -838,6 +876,7 @@ class ConnectorHub:
         return report
 
     def work_projects(self) -> dict[str, Any]:
+        """Return the work projects from the linked work connector."""
         link = self._link_snapshot("work")
         if link is None:
             return {"state": "not_connected", "projects": [], "more": False}

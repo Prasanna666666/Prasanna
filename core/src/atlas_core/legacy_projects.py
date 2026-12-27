@@ -144,6 +144,7 @@ def _case_project(payload: dict[str, Any]) -> Record:
 
 
 def prepare_checked_legacy_case(incoming: dict[str, Any], *, owner_active: Callable[[], bool]) -> dict[str, Any]:
+    """Check an incoming legacy project case and prepare it for use, refusing fields that do not match."""
     if set(incoming) != _CASE_FIELDS | {"path", "phrase"}:
         raise CoreError("invalid_request")
     raw, phrase = incoming["path"], incoming["phrase"]
@@ -173,6 +174,8 @@ def prepare_checked_legacy_case(incoming: dict[str, Any], *, owner_active: Calla
 
 
 def register_legacy_project_action(gateway: ActionGateway, store: RecordStore) -> None:
+    """Register the legacy project action with the gateway, with its apply and undo steps."""
+
     def apply(payload: dict[str, Any]) -> dict[str, Any]:
         records = [_case_project(payload)] if "case_id" in payload else _checked_project_payload(payload)
         store.snapshot_before_migration()  # UC-L18: a verified pre-migration copy before the import writes

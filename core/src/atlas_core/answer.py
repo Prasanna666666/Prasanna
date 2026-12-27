@@ -99,6 +99,7 @@ _RECORD_KINDS = {"invoice": "invoice", "factuur": "invoice", "facture": "invoice
 
 
 def record_references(prefix: str) -> set[str]:
+    """Return the record references cited in the text before a point, normalised for matching."""
     paragraph = prefix.rsplit("\n", 1)[-1][-_RECORD_WINDOW:]
     return {_RECORD_KINDS[m["kind"].casefold()] + ":" + m["ref"].casefold() for m in _RECORD_REF.finditer(paragraph) if any(c.isdecimal() for c in m["ref"])}
 
@@ -580,6 +581,8 @@ def _status(failed: list[int], citations: Sequence[Any], figures: list[float], d
 
 @dataclass(frozen=True)
 class AnswerInput:
+    """Input to answer building: the task ID, the draft text, its citations and the retrieved sources."""
+
     task_id: str
     draft: str
     citations: Sequence[dict[str, Any]]
@@ -613,6 +616,7 @@ def _withhold_unverified_restricted(envelope: dict[str, Any]) -> dict[str, Any]:
 
 
 def build_envelope(item: AnswerInput, store: SourceStore, rules: Rules | None = None) -> dict[str, Any]:
+    """Check the draft answer citations and wrap the answer with its evidence into a response envelope."""
     rules = rules or load_rules()
     cited, failed = _check_citations(item.citations, store, item.retrieved)
     checked_citations = () if failed else item.citations

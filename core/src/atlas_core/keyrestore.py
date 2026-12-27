@@ -83,10 +83,12 @@ _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 
 
 def replacement_anchor_hint(key: str) -> str:
+    """Return the replacement anchor hint for a key, derived from the key with a fixed label."""
     return hashlib.sha256(b"atlas-replacement-designation-v1\0" + key.encode("utf-8")).hexdigest()
 
 
 def replacement_anchor_namespace(data_dir: Path, key: str) -> str | None:
+    """Return the replacement anchor namespace recorded in the data folder for a key, or None when there is none."""
     marker = data_dir / REPLACEMENT_ANCHOR_FILE
     try:
         try:
@@ -108,10 +110,23 @@ def replacement_anchor_namespace(data_dir: Path, key: str) -> str | None:
 
 
 class KeyItems(Protocol):
-    def read(self, service: str) -> str | None: ...
-    def write(self, service: str, value: str) -> None: ...
-    def delete(self, service: str) -> None: ...
-    def add_if_absent(self, service: str, value: str) -> None: ...
+    """Store for key items kept in the operating-system key store, by service name."""
+
+    def read(self, service: str) -> str | None:
+        """Return the value stored under a service name, or None when there is none."""
+        ...
+
+    def write(self, service: str, value: str) -> None:
+        """Store a value under a service name."""
+        ...
+
+    def delete(self, service: str) -> None:
+        """Remove the value stored under a service name."""
+        ...
+
+    def add_if_absent(self, service: str, value: str) -> None:
+        """Store a value under a service name only when no value is already stored."""
+        ...
 
 
 class KeyRestoreError(Exception):

@@ -48,6 +48,7 @@ MAC_CHECKS: dict[str, Callable[[], object]] = {"network": _try_network, "write":
 
 
 def verify(checks: dict[str, Callable[[], object]] | None = None) -> str:
+    """Run the confinement checks and return the name of the mechanism that passed."""
     for name, action in (checks or MAC_CHECKS).items():
         if not _refused(action):
             raise ConfinementFailed(name)

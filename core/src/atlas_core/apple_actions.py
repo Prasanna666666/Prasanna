@@ -84,13 +84,35 @@ end run
 
 
 class AppleDriver(Protocol):
-    def reminder_create(self, list_name: str, title: str, notes: str) -> str: ...
-    def reminder_set_done(self, item_id: str, done: bool) -> bool: ...  # returns the previous state
-    def reminder_delete(self, item_id: str) -> None: ...
-    def note_create(self, folder: str, title: str, body: str) -> str: ...
-    def note_body(self, item_id: str) -> str: ...
-    def note_set_body(self, item_id: str, body: str) -> None: ...
-    def note_delete(self, item_id: str) -> None: ...
+    """Interface to Apple Reminders and Notes for creating, changing, reading and deleting their items."""
+
+    def reminder_create(self, list_name: str, title: str, notes: str) -> str:
+        """Create a reminder in the named list and return its item ID."""
+        ...
+
+    def reminder_set_done(self, item_id: str, done: bool) -> bool:
+        """Set a reminder done state and return its previous state."""
+        ...  # returns the previous state
+
+    def reminder_delete(self, item_id: str) -> None:
+        """Delete a reminder by its item ID."""
+        ...
+
+    def note_create(self, folder: str, title: str, body: str) -> str:
+        """Create a note in the named folder and return its item ID."""
+        ...
+
+    def note_body(self, item_id: str) -> str:
+        """Return the body text of a note."""
+        ...
+
+    def note_set_body(self, item_id: str, body: str) -> None:
+        """Replace the body text of a note."""
+        ...
+
+    def note_delete(self, item_id: str) -> None:
+        """Delete a note by its item ID."""
+        ...
 
 
 class MacDriver:
@@ -114,24 +136,31 @@ class MacDriver:
         return done.stdout.strip()
 
     def reminder_create(self, list_name: str, title: str, notes: str) -> str:
+        """Run the helper command that creates a reminder and return the new item ID."""
         return self._run(REMINDER_CREATE, list_name, title, notes)
 
     def reminder_set_done(self, item_id: str, done: bool) -> bool:
+        """Run the helper command that sets a reminder done state and return its previous state."""
         return self._run(REMINDER_DONE, item_id, "true" if done else "false") == "true"
 
     def reminder_delete(self, item_id: str) -> None:
+        """Run the helper command that deletes a reminder."""
         self._run(REMINDER_DELETE, item_id)
 
     def note_create(self, folder: str, title: str, body: str) -> str:
+        """Run the helper command that creates a note and return the new item ID."""
         return self._run(NOTE_CREATE, folder, title, body)
 
     def note_body(self, item_id: str) -> str:
+        """Run the helper command that reads a note body."""
         return self._run(NOTE_BODY, item_id)
 
     def note_set_body(self, item_id: str, body: str) -> None:
+        """Run the helper command that replaces a note body."""
         self._run(NOTE_SET_BODY, item_id, body)
 
     def note_delete(self, item_id: str) -> None:
+        """Run the helper command that deletes a note."""
         self._run(NOTE_DELETE, item_id)
 
 

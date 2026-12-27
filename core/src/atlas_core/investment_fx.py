@@ -18,6 +18,8 @@ _SOURCE = re.compile(r"[A-Za-z0-9][A-Za-z0-9 .()_-]{0,63}")
 
 @dataclass(frozen=True)
 class Rate:
+    """An exchange rate from a currency into the reporting currency, in minor units."""
+
     currency: str
     reporting_minor: int
     original_minor: int
@@ -26,6 +28,8 @@ class Rate:
 
 @dataclass(frozen=True)
 class FXAssumptions:
+    """Exchange-rate assumptions: the date they are as of, the reporting currency and the rates."""
+
     as_of: str
     reporting_currency: str
     rates: tuple[Rate, ...]
@@ -45,6 +49,7 @@ def _rate(item: Any) -> Rate:
 
 
 def apply_fx(raw: Any, positions: Iterable[Holding], as_of: date, max_value: int) -> tuple[tuple[Holding, ...], FXAssumptions]:
+    """Convert holdings into the reporting currency using the exchange-rate assumptions for a date."""
     fields = {"as_of", "reporting_currency", "rates"}
     if not isinstance(raw, dict) or set(raw) != fields or raw["as_of"] != as_of.isoformat():
         raise SnapshotError("unaligned_fx")

@@ -16,11 +16,14 @@ _VISIBLE = 30
 
 
 class ApprovalQueue:
+    """Queue of pending approvals, kept in step with the gateway and the approval drafts store."""
+
     def __init__(self, gateway: ActionGateway, store: RecordStore, connector_binding: Callable[[str], str | None]) -> None:
         self._gateway, self._store, self._binding = gateway, store, connector_binding
         self._next_prune = 0.0
 
     def binding(self, action: str) -> str | None:
+        """Return the binding hash for an action name, or None when the action is unknown."""
         spec = next((s for s in self._gateway.specs() if s.name == action), None)
         if spec is None:
             return None
@@ -30,15 +33,18 @@ class ApprovalQueue:
         return self._gateway.clock().astimezone(UTC).isoformat(timespec="microseconds")
 
     def prune(self, approval_id: str | None = None) -> None:
+        """Remove stale approval drafts, either all of them or just one approval."""
         self._store.prune_approval_drafts(self._now(), approval_id)
 
     def prune_if_due(self) -> None:
+        """Prune stale approval drafts only if the prune interval has passed."""
         now = monotonic()
         if now >= self._next_prune:
             self._next_prune = now + 60
             self.prune()
 
     def capture(self, action: str, outcome: Outcome, scope: str | None) -> bool:
+        """Store an approval draft from an outcome that needs approval, when it has an exact payload and expiry."""
         if outcome.approval_id is None or outcome.approval_expires_at is None or outcome.exact_payload is None or scope is None:
             return False
         approval = self._gateway.pending_approval(outcome.approval_id)
@@ -48,6 +54,7 @@ class ApprovalQueue:
         return self._store.save_approval_draft(outcome.approval_id, expires, action, {"payload": outcome.exact_payload, "scope": scope}, self._now(), _CAP)
 
     def may_use(self, approval_id: str, *, require_draft: bool = False) -> bool:
+        """Report whether a stored approval draft exists and is still valid for use."""
         raw = self._store.approval_draft(approval_id)
         if raw is None:
             # An old local approval can still work without a recovery row. A linked service
@@ -56,6 +63,7 @@ class ApprovalQueue:
         return self.review(approval_id) is not None
 
     def review(self, approval_id: str) -> tuple[str, Outcome] | None:
+        """Return the stored action name and outcome for a pending approval, or None if it is gone."""
         approval = self._gateway.pending_approval(approval_id)
         raw = self._store.approval_draft(approval_id)
         if approval is None or raw is None:

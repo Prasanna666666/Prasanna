@@ -36,6 +36,7 @@ def confine(executable: str | None) -> str:
 
 
 def main(confinement: Callable[[str | None], str] | None = None) -> int:
+    """Run the browser worker: read its settings from standard input, serve requests and return an exit code."""
     config = json.loads(sys.stdin.readline())
     mechanism = "unconfined"  # only a caller that passes no confinement function (tests) gets this; the shipped entry point always confines
     if confinement is not None:

@@ -25,16 +25,29 @@ _TOKEN = re.compile(r"\b[A-Za-z0-9_-]{24,}\b")
 
 @dataclass(frozen=True)
 class Check:
+    """One health check result: its name, status and detail."""
+
     name: str
     status: str  # ok | degraded | failed
     code: str = ""
 
 
 class _Designation(Protocol):
-    def health(self) -> str: ...
-    def designable(self) -> list[str]: ...
-    def lifecycle(self, source_type: str) -> str: ...
-    def withdraw(self, source_type: str, request_id: str) -> bool: ...
+    def health(self) -> str:
+        """Return the health state of the source."""
+        ...
+
+    def designable(self) -> list[str]:
+        """Return the source types that the owner can designate."""
+        ...
+
+    def lifecycle(self, source_type: str) -> str:
+        """Return the lifecycle state of a source type."""
+        ...
+
+    def withdraw(self, source_type: str, request_id: str) -> bool:
+        """Withdraw a source type for a request and report whether it was withdrawn."""
+        ...
 
 
 def redact(text: str, home: Path | None = None) -> str:
@@ -56,6 +69,7 @@ def _redact_fields(value: Any, home: Path) -> Any:
 
 
 def health(core: Any, usage: Callable[[Path], tuple[int, int, int]] = shutil.disk_usage) -> list[Check]:
+    """Run the health checks on the core and return one result for each check."""
     checks = [Check("designation_store", "ok" if core.designation.health() == "ok" else "failed", "" if core.designation.health() == "ok" else "corrupt")]
     for name, index in sorted(core.indexes.items()):
         cov = index.coverage()

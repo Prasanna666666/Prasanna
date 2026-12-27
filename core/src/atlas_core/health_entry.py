@@ -53,6 +53,7 @@ def save_owner_health_reading(
     permitted: Callable[[], bool],
     commit_if_permitted: Callable[[Callable[[], None]], bool],
 ) -> dict[str, Any]:
+    """Save one owner health reading from the request body when the owner is permitted."""
     if not permitted():
         raise CoreError("source_denied")
     record = _reading(store.domain, body, c_now, "Owner entry")
@@ -96,6 +97,7 @@ def _parse_csv(text: str, c_now: datetime, origins: dict[str, str] | None = None
 def import_owner_health_csv(
     store: StoredRecords, text: str, *, c_now: datetime, permitted: Callable[[], bool], commit_if_permitted: Callable[[Callable[[], None]], bool]
 ) -> dict[str, Any]:
+    """Import owner health readings from a CSV file when the owner is permitted."""
     if not permitted():
         raise CoreError("source_denied")
     locators: dict[str, str] = {}
@@ -114,6 +116,7 @@ def import_owner_health_csv(
 def import_owner_health_export(
     store: StoredRecords, body: dict[str, str], *, c_now: datetime, permitted: Callable[[], bool], commit_if_permitted: Callable[[Callable[[], None]], bool]
 ) -> dict[str, Any]:
+    """Import owner health readings from an export file when the owner is permitted."""
     try:
         first, last = date.fromisoformat(body["first"]), date.fromisoformat(body["last"])
     except ValueError:

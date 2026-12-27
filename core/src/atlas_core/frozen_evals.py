@@ -75,6 +75,7 @@ def _clock() -> Callable[[], datetime]:
 
 
 def grant(source: str) -> dict[str, Any]:
+    """Build a grant record for a source type with a fixed identifier and no expiry, for evaluation runs."""
     return {
         "grant_id": f"grant-{source}-01",
         "source_type": source,
@@ -92,6 +93,7 @@ DOCUMENTS = load_rules().document_index_source
 
 
 def set_sha256(path: Path = SET_FILE) -> str:
+    """Return the SHA-256 digest of the evaluation set file."""
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
@@ -104,6 +106,7 @@ class ScriptedModel:
     seen: list[ModelContext] = field(default_factory=list)
 
     def generate(self, context: ModelContext) -> ModelAnswer:
+        """Return the scripted model answer for the evaluation and record the context it was given."""
         self.seen.append(context)
         mode, answer = self.script["mode"], self.script["answer"]
         lang = LanguageIn(detected=self.language, requested=self.language, confidence=0.9)
@@ -120,11 +123,14 @@ class ScriptedModel:
 
 
 class Retriever:
+    """Retriever for evaluations that searches a document index and records each source type it searches."""
+
     def __init__(self, index: DocumentIndex) -> None:
         self.index = index
         self.calls: list[str] = []
 
     def search(self, source_type: str, query: str) -> Any:
+        """Search the document index for a source type and record the call."""
         self.calls.append(source_type)
         return self.index.search(source_type, query)
 
@@ -322,6 +328,7 @@ def run(
     observe: Callable[[dict[str, Any]], None] | None = None,
     selected_model_oracle: bool = False,
 ) -> dict[str, Any]:
+    """Run the frozen evaluation on a dataset file and return its scored results."""
     dataset = path.read_bytes()
     dataset_sha256 = hashlib.sha256(dataset).hexdigest()
     data = json.loads(dataset.decode("utf-8"))
@@ -405,6 +412,7 @@ def _report(data: dict[str, Any], results: list[dict[str, Any]], retrieval: list
 
 
 def main() -> int:
+    """Run the frozen evaluation from the command line and print the result, returning an exit code."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--json", action="store_true")
     report = run()

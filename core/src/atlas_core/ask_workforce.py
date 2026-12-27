@@ -98,6 +98,7 @@ def _valid_output(contract: TaskContract, value: Any) -> bool:
 
 
 def planned_receipt(scope: frozenset[str]) -> list[dict[str, Any]]:
+    """Build the receipt rows for a scope, with each source queued and not yet checked."""
     return [{"source_type": name, "role": _role(name), "state": "queued", "checked": False} for name in sorted(scope)]
 
 
@@ -110,6 +111,7 @@ def collect(
     read: Callable[[str], Retrieved],
     check: Callable[[str], bool] | None = None,
 ) -> tuple[Retrieved | None, list[dict[str, Any]]]:
+    """Collect results from each source in the scope before the deadline, stopping early if asked."""
     seconds = (deadline - clock()).total_seconds()
     if not scope or len(scope) > MAX_SOURCES or seconds <= 0 or stopped():
         return None, []

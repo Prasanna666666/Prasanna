@@ -24,6 +24,7 @@ _CENT = Decimal("0.01")
 
 
 def day_value(raw: object) -> date:
+    """Convert a raw value to a date, raising an error when it is not a valid day."""
     if not isinstance(raw, str) or not _DAY.fullmatch(raw):
         raise EnergyReportError("invalid_date")
     try:
@@ -50,6 +51,8 @@ def _integer(raw: Any, maximum: int) -> int:
 
 @dataclass(frozen=True)
 class Meter:
+    """A smart meter: its identity and the measured watt-hours for each day."""
+
     identity: str
     measured_wh: int
     estimated_wh: int
@@ -61,12 +64,15 @@ class Meter:
 
 @dataclass(frozen=True)
 class Evidence:
+    """Evidence for a measurement: the start and end of the period it covers."""
+
     starts_at: datetime
     ends_at: datetime
     days: tuple[date, ...]
     meters: tuple[Meter, ...]
 
     def select(self, first: str = "", last: str = "") -> tuple[date, ...]:
+        """Return the days of the meter between two optional day bounds."""
         start = day_value(first) if first else self.days[0]
         end = day_value(last) if last else self.days[-1]
         if start > end or start < self.days[0] or end > self.days[-1]:
@@ -128,20 +134,25 @@ def report_evidence(report: dict[str, Any] | None) -> Evidence | None:
 
 @dataclass(frozen=True)
 class Selection:
+    """A selection of days from a meter with the measured watt-hours on them."""
+
     days: tuple[date, ...]
     actual: tuple[tuple[date, int], ...]
     missing: tuple[date, ...]
 
     @property
     def wh(self) -> int:
+        """Return the total watt-hours of the selection."""
         return sum(wh for _, wh in self.actual)
 
     @property
     def kwh(self) -> Decimal:
+        """Return the total energy of the selection in kilowatt-hours."""
         return Decimal(self.wh) / 1000
 
 
 def select_days(meter: Meter, days: tuple[date, ...]) -> Selection:
+    """Build a selection of the given days from a meter, keeping the days it measured."""
     actual = dict(meter.measured_days)
     return Selection(days, tuple((day, actual[day]) for day in days if day in actual), tuple(day for day in days if day not in actual))
 
@@ -161,9 +172,11 @@ class Scenario:
 
     @classmethod
     def parse(cls, watts: str, usual: str, proposed: str) -> Scenario:
+        """Parse a scenario from its watts, usual hours and proposed hours."""
         return cls(decimal_value(watts, "50000"), decimal_value(usual, "24"), decimal_value(proposed, "24"))
 
     def for_days(self, days: int) -> tuple[Decimal, Decimal]:
+        """Return the usual and proposed energy in kilowatt-hours for a number of days."""
         if not 0 <= days <= MAX_DAYS:
             raise EnergyReportError("invalid_date")
         return self.watts * self.usual_hours * days / 1000, self.watts * self.proposed_hours * days / 1000

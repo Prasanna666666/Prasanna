@@ -17,6 +17,8 @@ _FIELDS = {"start", "end", "opening_minor", "before_flow_minor", "external_flow_
 
 @dataclass(frozen=True)
 class Drawdown:
+    """A drawdown: its size in basis points and the peak date it started from."""
+
     drop_bps: int
     peak: str | None
     trough: str | None
@@ -24,6 +26,8 @@ class Drawdown:
 
 @dataclass(frozen=True)
 class Performance:
+    """Performance over a period: its start, end and returns."""
+
     start: str
     end: str
     currency: str
@@ -113,6 +117,8 @@ def time_weighted(value: Any, snapshot: AllocationSnapshot) -> Performance:
 
 @dataclass(frozen=True)
 class Benchmark:
+    """A benchmark: its label and return in basis points."""
+
     label: str
     return_bps: int
     portfolio_minus_bps: int

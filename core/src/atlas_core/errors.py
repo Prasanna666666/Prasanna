@@ -45,10 +45,12 @@ def _entry(code: str) -> tuple[int, str, bool]:
 
 
 def status_of(code: str) -> int:
+    """Return the HTTP status for an error code."""
     return _entry(code)[0]
 
 
 def user_error(code: str, task_id: str | None = None) -> dict[str, Any]:
+    """Build the user-facing error payload for an error code, with an optional task ID."""
     _, message, retryable = _entry(code)
     out: dict[str, Any] = {"code": code, "message": message, "retryable": retryable}
     if task_id:

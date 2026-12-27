@@ -17,6 +17,8 @@ REQUEST_TIMEOUT_SECONDS = 30  # R2: an idle connection to a bridge is closed aft
 
 
 def handler_for(token: Callable[[], str], routes: dict[str, Route]) -> type[BaseHTTPRequestHandler]:
+    """Build a request handler class that checks the bearer token and serves the given routes."""
+
     class Handler(BaseHTTPRequestHandler):
         timeout = REQUEST_TIMEOUT_SECONDS  # applies to the socket of every bridge (desktop, mail, local files)
 

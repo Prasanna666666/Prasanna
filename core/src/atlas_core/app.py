@@ -332,6 +332,7 @@ class _Retriever:
         self._reread_gate = threading.Lock()  # one reread pass at a time; a question that finds it taken is answered from the index as it stands
 
     def search(self, source_type: str, query: str) -> Iterable[dict[str, Any]]:
+        """Search the index for one source type and yield the matching records."""
         index = self._indexes.get(source_type)
         if index is None:
             return []
@@ -365,6 +366,7 @@ class _Sources:
         self._indexes = indexes
 
     def get(self, source_id: str) -> StoredSource | None:
+        """Return the stored source with a given ID from any index, or None if no index holds it."""
         for index in self._indexes.values():
             found = (
                 index.stored_source(source_id) if hasattr(index, "stored_source") else index.get(source_id)
@@ -381,6 +383,7 @@ class _Mode:
         self._mode, self._lock, self._ready = "default", threading.Lock(), ready
 
     def get(self) -> str:
+        """Return the current value of the stored setting, read under the lock."""
         with self._lock:
             return self._mode
 
@@ -399,10 +402,12 @@ class _ModelChoice:
         self._choice, self._lock, self._eligible_now = "auto", threading.Lock(), eligible
 
     def get(self) -> str:
+        """Return the current value of the stored setting, read under the lock."""
         with self._lock:
             return self._choice
 
     def eligible(self) -> list[dict[str, str]]:
+        """Return the sources that are eligible for use right now, as name and label pairs."""
         return self._eligible_now()
 
     def set(self, choice: str) -> None:
@@ -414,6 +419,8 @@ class _ModelChoice:
 
 
 class Core:
+    """Top-level application object that wires together the stores, indexes and services of Atlas."""
+
     def __init__(self, config: CoreConfig) -> None:
         c = config
         c.data_dir.mkdir(parents=True, exist_ok=True, mode=0o700)

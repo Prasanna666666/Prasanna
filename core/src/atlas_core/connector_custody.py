@@ -164,6 +164,7 @@ def _open(path: Path, phrase: str, allowed: frozenset[str]) -> tuple[ArchivedCon
 
 
 def inspect(path: Path, phrase: str, *, allowed: frozenset[str]) -> dict[str, object]:
+    """Open a connector connection with its phrase and return its connector, host and review status."""
     connection, review = _open(path, phrase, allowed)
     return {"connector": connection.connector, "host": urlsplit(connection.address).hostname, "review_sha256": review, "connected": False}
 

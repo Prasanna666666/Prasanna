@@ -55,6 +55,8 @@ def act(
 
 @dataclass(frozen=True)
 class DelegationReport:
+    """Summary of a delegated workflow run: its status and the steps completed and refused."""
+
     status: str  # completed | needs_approval | cancelled | failed_rolled_back | failed_partial | refused
     completed: list[str]
     compensated: list[str]

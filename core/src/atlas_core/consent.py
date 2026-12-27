@@ -46,6 +46,7 @@ class IndexingChoice:
         self._saved = {str(k): v for k, v in saved.items() if isinstance(v, str)} if isinstance(saved, dict) else {}
 
     def chosen(self, source_type: str) -> bool:
+        """Report whether the owner has chosen a source type, or it is not gated."""
         return source_type not in self._gated or self.chosen_under(source_type, self._grant_id(source_type))
 
     def chosen_under(self, source_type: str, grant: str | None) -> bool:
@@ -56,6 +57,7 @@ class IndexingChoice:
             return grant is not None and self._saved.get(source_type) == grant
 
     def choose(self, source_type: str) -> None:
+        """Record the owner's choice for a source type under its current grant."""
         grant = self._grant_id(source_type) if source_type in self._gated else None
         if grant is None:
             return
@@ -93,6 +95,8 @@ def _source_index_summary(source_type: str, report: Mapping[str, Any], failed: d
 
 
 class ConsentService:
+    """Service that manages the owner's consent to source access, with its grants and access changes."""
+
     def __init__(
         self,
         designation: DesignationStore,
@@ -109,18 +113,21 @@ class ConsentService:
         self._designation, self._access, self._indexes = designation, access, indexes
 
     def state(self) -> dict[str, Any]:
+        """Return the current consent state, or an error payload when it cannot be read."""
         try:
             return self._access.consent_state()  # UC-L01: the closed codes the Get Started screen explains
         except StoreCorrupt:
             raise CoreError("internal_error") from None
 
     def recent_access_changes(self) -> dict[str, Any]:
+        """Return the recent access changes to the owner's sources, or an error payload when unavailable."""
         try:
             return self._designation.recent_access_changes()
         except StoreCorrupt:
             raise CoreError("internal_error") from None
 
     def enable(self, sources: list[str], request_id: str) -> dict[str, Any]:
+        """Enable the owner's consent for a list of sources and return the resulting state."""
         if any(self._access.account_held(source) for source in sources):
             raise CoreError("conflict")
         try:
@@ -141,6 +148,7 @@ class ConsentService:
             return
 
     def revoke(self, grant_id: str, request_id: str) -> dict[str, Any]:
+        """Revoke the grant with the given ID and return the resulting state."""
         source_type = next((g["source_type"] for g in self.state()["grants"] if g["grant_id"] == grant_id and not g["revoked"]), None)
         if source_type is None:
             raise CoreError("not_found")
@@ -247,9 +255,11 @@ class ConsentService:
         return index
 
     def document_scan_source(self) -> str:
+        """Return the source type used for document scans."""
         return self._document_index().source_type
 
     def document_scan_budget(self, amount: int | None = None, expected_grant: str | None = None) -> dict[str, Any]:
+        """Return the document scan budget, optionally setting a new amount under an expected grant."""
         index = self._document_index()
         source = index.source_type
         grant = self._access.grant_id(source)
@@ -287,6 +297,7 @@ class ConsentService:
         return {"files": files[:TRIAGE_LIMIT], "truncated": truncated or len(files) > TRIAGE_LIMIT}
 
     def unreadable_page(self, source: str, cursor: str | None) -> dict[str, Any]:
+        """Return the unreadable pages for a source starting from a cursor, for the owner to retry."""
         grant = self._access.grant_id(source)
         if grant is None:
             raise CoreError("source_denied")
@@ -331,6 +342,7 @@ class ConsentService:
         raise CoreError("not_found")
 
     def search_document_ocr_drafts(self, query: str) -> dict[str, Any]:
+        """Search the OCR drafts of the document source for a query."""
         source = self.document_scan_source()
         index = self._indexes.get(source)
         if not isinstance(index, DocumentIndex):
@@ -347,6 +359,7 @@ class ConsentService:
         request: dict[str, Any],
         is_owner_current: Callable[[], bool],
     ) -> dict[str, bool]:
+        """Change the review state of a document OCR draft."""
         index = self._document_index()
         source = index.source_type
         grant = self._access.grant_id(source)
@@ -375,6 +388,7 @@ class ConsentService:
         prepare: bool = False,
         is_owner_current: Callable[[], bool] = lambda: True,
     ) -> dict[str, Any]:
+        """Return the unreadable scan inputs of the document source."""
         index = self._document_index()
         source = index.source_type
         grant = self._access.grant_id(source)
@@ -403,6 +417,7 @@ class ConsentService:
         }
 
     def retry_unreadable_file(self, file_id: str) -> dict[str, Any]:
+        """Retry reading an unreadable file by its ID, raising not_found when no index holds it."""
         for source_type, index in self._indexes.items():
             if not isinstance(index, DocumentIndex):
                 continue

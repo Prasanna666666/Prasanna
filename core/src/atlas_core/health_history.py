@@ -216,9 +216,11 @@ class _Row:
 
     @property
     def day(self) -> date:
+        """Return the calendar day of the reading."""
         return date.fromisoformat(self.when[:10])
 
     def compared(self) -> tuple[str, Decimal, str, str | None]:
+        """Return the reading value with its basis, source label and time for comparison."""
         fields = self.record.fields
         return self.when, self.value, fields.get("basis", "unlabelled"), KNOWN_SOURCES.get(fields.get("source", ""))
 

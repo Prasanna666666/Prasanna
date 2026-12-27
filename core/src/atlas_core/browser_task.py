@@ -45,6 +45,7 @@ class _Recorder:
         self.browser, self.text = browser, ""
 
     def open(self, url: str) -> tuple[str, str]:
+        """Open a URL in the browser task and keep the page text it returns."""
         final, self.text = self.browser.open(url)
         return final, self.text
 
@@ -193,6 +194,7 @@ class BrowserTask:
         }
 
     def cancel(self) -> None:
+        """Cancel the browser task and release its browser."""
         with self._lock:
             if self.state in ("submitted", "cancelled"):
                 return
@@ -208,6 +210,7 @@ class BrowserTask:
                 self.state = "owner_control"
 
     def hand_back(self) -> None:
+        """Hand the browser back to the owner and end the task."""
         with self._lock:
             if self.state == "owner_control":
                 self.state = self._resume_to

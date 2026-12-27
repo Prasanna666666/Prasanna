@@ -40,6 +40,8 @@ def _seconds(window: timedelta) -> int:
 
 @dataclass(frozen=True)
 class Interval:
+    """A time interval with a start and an end."""
+
     start: datetime
     end: datetime
     energy_wh: int
@@ -48,6 +50,8 @@ class Interval:
 
 @dataclass(frozen=True)
 class MeasuredComparison:
+    """Comparison of measured energy before and after a split time."""
+
     split_at: datetime
     earlier_wh: int
     later_wh: int
@@ -55,6 +59,8 @@ class MeasuredComparison:
 
 @dataclass(frozen=True)
 class EnergySummary:
+    """Summary of energy over a period with its start, end and totals."""
+
     starts_at: datetime
     ends_at: datetime
     measured_wh: int

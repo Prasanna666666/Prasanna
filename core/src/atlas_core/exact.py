@@ -39,6 +39,8 @@ def _scaled_decimal(value: int, places: int) -> str:
 
 @dataclass(frozen=True)
 class Number:
+    """An exact number: its fraction value, with a method to show it as an exact decimal when it has one."""
+
     value: Fraction
 
     @property
@@ -133,20 +135,24 @@ class _Parser:
         self.i = 0
 
     def peek(self) -> str | None:
+        """Return the next token without consuming it, or None at the end."""
         return self.tokens[self.i] if self.i < len(self.tokens) else None
 
     def take(self) -> str:
+        """Consume and return the next token."""
         taken = self.tokens[self.i]
         self.i += 1
         return taken
 
     def parse(self) -> Fraction:
+        """Parse the whole expression and return its value, rejecting trailing tokens."""
         value = self.sum()
         if self.peek() is not None:
             raise ExactError("bad_expression")
         return value
 
     def sum(self) -> Fraction:
+        """Parse a sum or difference of products."""
         value = self.product()
         while self.peek() in ("+", "-"):
             op = self.take()
@@ -155,6 +161,7 @@ class _Parser:
         return value
 
     def product(self) -> Fraction:
+        """Parse a product or quotient of unary terms."""
         value = self.unary()
         while self.peek() in ("*", "/"):
             op = self.take()
@@ -168,6 +175,7 @@ class _Parser:
         return value
 
     def unary(self) -> Fraction:
+        """Parse a unary plus or minus applied to a power."""
         if self.peek() in ("-", "+"):
             sign = self.take()
             inner = self.unary()
@@ -175,6 +183,7 @@ class _Parser:
         return self.power()
 
     def power(self) -> Fraction:
+        """Parse a power, right-associated, with an exponent that must be a whole number."""
         base = self.atom()
         if self.peek() in ("**", "^"):
             self.take()
@@ -189,6 +198,7 @@ class _Parser:
         return base
 
     def atom(self) -> Fraction:
+        """Parse an atom: a number, a parenthesised expression or a function call."""
         head = self.peek()
         if head is None:
             raise ExactError("bad_expression")
@@ -231,6 +241,7 @@ _KELVIN_TRANSFORMS = {
 
 
 def conversion_formula(source: str, target: str) -> tuple[Fraction, Fraction]:
+    """Return the multiplier and offset that convert one unit to another."""
     if source in _KELVIN_TRANSFORMS and target in _KELVIN_TRANSFORMS:
         a, b = _KELVIN_TRANSFORMS[source]
         c, d = _KELVIN_TRANSFORMS[target]
@@ -244,6 +255,7 @@ def conversion_formula(source: str, target: str) -> tuple[Fraction, Fraction]:
 
 
 def convert(value: str, source: str, target: str) -> Number:
+    """Convert an exact value from one unit to another and return it as an exact number."""
     amount = _number(str(value))
     multiplier, offset = conversion_formula(source, target)
     return Number(_check_size(amount * multiplier + offset))
@@ -254,6 +266,7 @@ _ISO = re.compile(r"\d{4}-\d{2}-\d{2}\Z")
 
 
 def parse_date(text: str) -> date:
+    """Parse an ISO date text into a date, raising an error when it is not valid."""
     if not isinstance(text, str) or not _ISO.match(text):
         raise ExactError("bad_date")
     try:
@@ -268,6 +281,7 @@ def days_between(start: str, end: str) -> int:
 
 
 def add_days(start: str, days: int) -> str:
+    """Add a number of days to an ISO date and return the new date text."""
     if isinstance(days, bool) or not isinstance(days, int):
         raise ExactError("bad_number")
     try:
@@ -291,6 +305,7 @@ def add_months(start: str, months: int) -> tuple[str, bool]:
 
 
 def weekday(text: str) -> str:
+    """Return the English weekday name of an ISO date."""
     return ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")[parse_date(text).weekday()]
 
 
@@ -324,12 +339,14 @@ def _decimal(value: str) -> Fraction:
 
 
 def money_sum(code: str, first: str, second: str) -> Number:
+    """Add two money amounts in one currency exactly and return the sum."""
     if not _CURRENCY_CODE.fullmatch(code):
         raise ExactError("bad_currency")
     return Number(_check_size(_decimal(first) + _decimal(second)))
 
 
 def apply_rate(amount: str, source: str, target: str, rate: str, dated: str) -> Number:
+    """Apply a dated exchange rate to an amount and return the converted amount."""
     if source == target or not all(_CURRENCY_CODE.fullmatch(code) for code in (source, target)):
         raise ExactError("bad_currency")
     parse_date(dated)

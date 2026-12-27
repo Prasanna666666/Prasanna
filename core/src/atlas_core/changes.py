@@ -48,6 +48,8 @@ def _change(existed: bool, exists: bool) -> str | None:
 
 
 class ChangeLog:
+    """Log of changes made to records, kept with the indexes and the clock it uses."""
+
     def __init__(self, store: RecordStore, indexes: Mapping[str, Any], clock: Callable[[], datetime], access: SourceAccess | None = None) -> None:
         self._store, self._indexes, self._clock, self._access = store, indexes, clock, access
         self._page_key = secrets.token_bytes(32)
@@ -156,6 +158,7 @@ class ChangeLog:
         return {**report, "records": report["records"][start:end], "sources": report["sources"][start:end], "truncated": more}
 
     def summary(self) -> dict[str, Any]:
+        """Summarise the change log under its lock."""
         with self._lock:
             report, _, _ = self._collect()
             return self._slice(report, 0, more=report["truncated"])

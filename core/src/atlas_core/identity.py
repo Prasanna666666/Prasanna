@@ -71,6 +71,8 @@ class _Client:
 
 @dataclass(frozen=True)
 class VerifiedClient:
+    """A verified client: its ID and its enrollment record."""
+
     id: str
     enrollment: _Client
 
@@ -118,6 +120,7 @@ class NonceCache:
         self._appended += 1
 
     def first_use(self, key: str, now: float) -> bool:
+        """Record the first use of a key at a time and report whether it is new."""
         with self._lock:
             while self._seen and next(iter(self._seen.values())) < now - self._ttl:
                 self._seen.popitem(last=False)
@@ -152,6 +155,7 @@ class BootstrapGate:
             return good
 
     def consume(self) -> None:
+        """Consume one unit of the enrollment allowance under the lock."""
         with self._lock:
             self._used = True
 
@@ -187,11 +191,13 @@ class ClientRegistry:
         write_durably(self._path, json.dumps(rows))
 
     def register(self, client_id: str, public_key: Ed25519PublicKey, *, owner: bool = False) -> None:
+        """Register a client with its public key, marking it as the owner when asked."""
         with self._lock:
             self._clients[client_id] = _Client(public_key, owner=owner)
             self._save()
 
     def has_owner(self) -> bool:
+        """Report whether any active owner client is registered."""
         return any(c.owner and not c.revoked for c in self._clients.values())
 
     def enrol_first_owner(self, client_id: str, public_key: Ed25519PublicKey) -> bool:
@@ -227,6 +233,7 @@ class ClientRegistry:
                 self._save()
 
     def is_owner(self, client_id: str) -> bool:
+        """Report whether a client is an active owner."""
         client = self._current_client(client_id)
         return client is not None and client.owner and not client.revoked
 
@@ -239,6 +246,7 @@ class ClientRegistry:
                 self._save()
 
     def owner_count(self) -> int:
+        """Return the number of active owner clients."""
         return sum(1 for c in self._clients.values() if c.owner and not c.revoked)
 
     def active_owner(self) -> str | None:
@@ -246,9 +254,11 @@ class ClientRegistry:
         return next((client_id for client_id in list(self._clients) if self.is_owner(client_id)), None)
 
     def known(self, client_id: str) -> bool:
+        """Report whether a client ID is known to the registry."""
         return client_id in self._clients
 
     def is_active(self, client_id: str) -> bool:
+        """Report whether a client is known and not revoked."""
         client = self._current_client(client_id)
         return client is not None and not client.revoked
 
@@ -261,6 +271,7 @@ class ClientRegistry:
 
     @contextmanager
     def bind_request(self, client: VerifiedClient) -> Iterator[None]:
+        """Bind a verified client to the current request for the duration of the context."""
         marker = self._request_client.set(client)
         try:
             if not self.is_active(client.id):
@@ -274,6 +285,7 @@ class ClientRegistry:
         return self.verify_request(method, target, headers, body, now, version).id
 
     def verify_request(self, method: str, target: str, headers: Mapping[str, str], body: bytes, now: datetime, version: str = "1.0") -> VerifiedClient:
+        """Verify the signed headers, time and nonce of a request and return the verified client or raise an error."""
         client_id, stamp, nonce, signature = (headers.get(h, "") for h in (H_CLIENT, H_TIME, H_NONCE, H_SIG))
         client = self._clients.get(client_id)
         if client is None or not (stamp and nonce and signature) or not self._fresh(stamp, now):

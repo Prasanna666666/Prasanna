@@ -76,6 +76,7 @@ def _action_state(name: str, s: CoreState) -> str:
 
 
 def registry(s: CoreState) -> dict[str, Any]:
+    """Build the capability registry: one entry per source, record type and their availability state."""
     out = [_entry("source", name, _source_state(name, deferred, s)) for name, deferred in sorted(s.offered.items())]
     out += [_entry("records", d, "available") for d in s.own_records]
     out += [_entry("records", d, "available" if present else "not_set_up") for d, present in sorted(s.summaries.items())]

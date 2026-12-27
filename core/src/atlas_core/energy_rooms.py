@@ -21,11 +21,20 @@ MAX_HELD_LINKS = 32
 
 
 class Store(Protocol):
-    def household(self, name: str) -> tuple[int, dict[str, Any] | None]: ...
-    def save_household(self, name: str, expected: int, state: dict[str, Any], owner_active: Callable[[], bool]) -> int | None: ...
+    """Store that keeps the household state with a revision for safe writes."""
+
+    def household(self, name: str) -> tuple[int, dict[str, Any] | None]:
+        """Return the revision and state of the household workspace."""
+        ...
+
+    def save_household(self, name: str, expected: int, state: dict[str, Any], owner_active: Callable[[], bool]) -> int | None:
+        """Save the household state if the expected revision still matches and the owner is active."""
+        ...
 
 
 class EnergyRooms:
+    """Energy rooms workspace that reads and changes the household energy view."""
+
     def __init__(self, store: Store, binding: Callable[[], str | None], report: Callable[[], dict[str, Any]], today: Callable[[], date]) -> None:
         self._store, self._binding, self._report, self._today = store, binding, report, today
 
@@ -42,6 +51,7 @@ class EnergyRooms:
         return prior
 
     def read(self) -> dict[str, Any]:
+        """Read the energy rooms view for the household with its binding and revision."""
         revision, state = self._store.household(WORKSPACE)
         binding = self._binding()
         if binding is None:
@@ -105,6 +115,7 @@ class EnergyRooms:
         return [*rows, {"device": device, "room": room, "reviewed_on": self._today().isoformat()}]
 
     def change(self, body: dict[str, Any], owner_active: Callable[[], bool]) -> dict[str, Any]:
+        """Change the energy rooms view of the household if the revision and owner check allow it."""
         revision, state = self._store.household(WORKSPACE)
         binding = self._binding()
         if not owner_active() or binding is None:

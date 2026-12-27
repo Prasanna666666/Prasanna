@@ -49,9 +49,11 @@ class _PrivateAttachment:
     grant_id: str
 
     def get(self, source_id: str) -> StoredSource | None:
+        """Return the source when the ID matches this attachment and the owner still has authority, else None."""
         return self.source if source_id == self.source.source_id and self.authority() else None
 
     def grants_for(self, source_type: str) -> list[dict[str, Any]]:
+        """Return the current grant records for this attachment's source type, empty when authority has lapsed."""
         if source_type != self.source.source_type or not self.authority():
             return []
         return [{"grant_id": self.grant_id, "purpose": PURPOSE, "expires_at": None, "revoked": False, "max_sensitivity": self.source.sensitivity}]
@@ -357,9 +359,11 @@ class _PrivatePair:
     message: _PrivateAttachment
 
     def get(self, source_id: str) -> StoredSource | None:
+        """Return the source with this ID from the document or message store."""
         return self.document.get(source_id) or self.message.get(source_id)
 
     def grants_for(self, source_type: str) -> list[dict[str, Any]]:
+        """Return the grant records for a source type from both the document and message stores."""
         return self.document.grants_for(source_type) + self.message.grants_for(source_type)
 
 
@@ -552,9 +556,11 @@ class _PlanSources:
     rules: Rules
 
     def get(self, _source_id: str) -> None:
+        """Return None: this store never holds a source with the given ID."""
         return None
 
     def grants_for(self, source_type: str) -> list[dict[str, Any]]:
+        """Return a grant record for each name this store offers while the owner still has authority."""
         if source_type not in self.names or not self.authority():
             return []
         return [

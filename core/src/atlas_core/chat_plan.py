@@ -25,6 +25,8 @@ _OPERATORS = frozenset({"and", "or", "not"})
 
 @dataclass(frozen=True)
 class ToolRequest:
+    """A request from the model to call one tool with its words."""
+
     tool: str
     words: tuple[str, ...]
     sender: str | None = None
@@ -34,6 +36,8 @@ class ToolRequest:
 
 @dataclass(frozen=True)
 class Plan:
+    """The plan for a chat turn: the query for each permitted source and whether the model plan was accepted."""
+
     queries: dict[str, str]  # every permitted source -> the query to read it with
     proposed: bool  # True when the model's plan was accepted; False when every source uses the owner's question
     reason: str  # "accepted", or the code of the first check that failed

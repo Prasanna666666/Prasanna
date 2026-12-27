@@ -24,6 +24,8 @@ class SnapshotError(ValueError):
 
 @dataclass(frozen=True)
 class Holding:
+    """One portfolio holding: its position ID, account and value details."""
+
     position_id: str  # stable source identifier for this exact position, scoped by account
     account_id: str
     pie_id: str
@@ -35,6 +37,8 @@ class Holding:
 
 @dataclass(frozen=True)
 class Exposure:
+    """Exposure of one instrument: its ID and currency."""
+
     instrument_id: str
     currency: str
     value_minor: int
@@ -46,6 +50,8 @@ class Exposure:
 
 @dataclass(frozen=True)
 class Concentration:
+    """Concentration of the portfolio: its largest instruments and their share in basis points."""
+
     largest_instruments: tuple[str, ...]
     largest_share_bps: int
     top_five_share_bps: int
@@ -54,6 +60,8 @@ class Concentration:
 
 @dataclass(frozen=True)
 class AllocationSnapshot:
+    """Allocation snapshot of the portfolio: its date and totals by currency."""
+
     priced_on: date
     totals_by_currency: dict[str, int]
     total_minor: int | None
@@ -72,6 +80,7 @@ def _validate(holding: Holding, as_of: date) -> None:
 
 
 def unique_holdings(holdings: Iterable[Holding], as_of: date) -> tuple[Holding, ...]:
+    """Return the holdings with duplicates removed, keeping one holding for each position as of a date."""
     seen: dict[tuple[str, str], Holding] = {}
     for holding in holdings:
         _validate(holding, as_of)

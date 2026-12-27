@@ -20,6 +20,7 @@ def owner_finance_entry(
     today: date,
     commit_if_permitted: Callable[[Callable[[], None]], bool],
 ) -> dict[str, str]:
+    """Save an owner finance entry from the request body and return the saved record."""
     identity = body["id"]
     try:
         if "original_id" in body:  # UC-L23: the owner's duplicate confirmation, or (null) taking it back

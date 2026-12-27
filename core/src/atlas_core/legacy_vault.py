@@ -264,6 +264,7 @@ def seal_legacy_vault(source: Path, destination: Path, phrase: str, key: str | N
 
 
 def verify_legacy_vault(archive: Path, phrase: str) -> dict[str, object]:
+    """Check a legacy vault archive with its phrase and return its public summary."""
     return _public(_read_vault(archive, phrase))
 
 
@@ -299,6 +300,7 @@ def unlocked_legacy_vault(
 
 
 def inspect_legacy_vault(archive: Path, phrase: str) -> dict[str, object]:
+    """Open a legacy vault archive with its phrase and return the public summary of its contents."""
     with unlocked_legacy_vault(archive, phrase) as (source, key):
         return legacy_coverage(source, key)
 

@@ -299,6 +299,8 @@ def _without_approval(body: dict[str, Any]) -> dict[str, Any]:
 
 @dataclass(frozen=True)
 class Request:
+    """One incoming API request: its method, target, headers and body."""
+
     method: str
     target: str
     headers: Mapping[str, str]
@@ -307,6 +309,8 @@ class Request:
 
 @dataclass
 class Response:
+    """One API response: its status code, headers and body."""
+
     status: int
     headers: dict[str, str] = field(default_factory=dict)
     body: bytes = b""
@@ -421,7 +425,9 @@ def _iso_date(text: str) -> date:
 class HeldRepairPort(Protocol):
     """The occasion port method behind POST /v1/occasions/held/repair (occasions.repair_held over the owner-checked store)."""
 
-    def repair_held(self, memory_id: str, expected_version: int, person: str, kind: str, on: date, *, yearly: bool) -> dict[str, Any]: ...
+    def repair_held(self, memory_id: str, expected_version: int, person: str, kind: str, on: date, *, yearly: bool) -> dict[str, Any]:
+        """Repair a held memory record at its expected version and return the updated record."""
+        ...
 
 
 class _ApiPorts(TypedDict, total=False):
@@ -494,6 +500,8 @@ class _ApiPorts(TypedDict, total=False):
 
 
 class CoreApi:
+    """Dispatch API requests to the core ports and return their responses."""
+
     def __init__(
         self,
         service: TaskService,
@@ -566,6 +574,7 @@ class CoreApi:
         self._desktop = ports.get("desktop")
 
     def handle(self, request: Request) -> Response:
+        """Serve one API request: route it, time it, log it under a correlation ID and return the response."""
         correlation, began = new_id(), time.perf_counter()
         headers = {k.lower(): v for k, v in request.headers.items()}
         request_id = _request_id(headers)

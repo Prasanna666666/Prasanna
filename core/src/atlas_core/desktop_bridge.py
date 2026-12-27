@@ -42,6 +42,8 @@ return out
 
 
 class DesktopError(Exception):
+    """Error raised by the desktop bridge, carrying a code that names the failure."""
+
     def __init__(self, code: str) -> None:
         super().__init__(code)
         self.code = code
@@ -109,6 +111,7 @@ class DesktopSession:
         self._until = self._clock() + ttl
 
     def stop(self) -> None:
+        """Stop the desktop session under the lock."""
         with self._lock:
             self._chosen = []
             self._until = 0.0
@@ -147,6 +150,7 @@ class DesktopSession:
             self._steps = [*self._steps, {"action": action, "app": app, "window": window, "outcome": outcome}][-MAX_SESSION_STEPS:]
 
     def status(self) -> dict:
+        """Return the status of the desktop session under the lock."""
         with self._lock:
             state = self._state()
             remaining = max(0, int(self._until - self._clock())) if state in ("on", "paused") else 0
@@ -189,13 +193,16 @@ class DesktopPort:
         self.lister = lister
 
     def status(self) -> dict:
+        """Return the status of the desktop session."""
         return self.session.status()
 
     def enable(self, windows: list[dict[str, str]], ttl_seconds: float) -> dict:
+        """Enable the desktop session for the given windows for a time to live, and return its status."""
         self.session.enable(windows, ttl=float(ttl_seconds))
         return self.session.status()
 
     def stop(self) -> dict:
+        """Stop the desktop session and return its status."""
         self.session.stop()
         return self.session.status()
 
@@ -205,6 +212,7 @@ class DesktopPort:
         return self.session.status()
 
     def resume(self) -> dict:
+        """Resume the desktop session and return its status."""
         self.session.resume()
         return self.session.status()
 
@@ -219,6 +227,8 @@ class DesktopPort:
 
 
 class DesktopBridge:
+    """Local HTTP bridge that gives the desktop session its control surface."""
+
     def __init__(
         self,
         lister: Callable[[], list[dict[str, str]]] = mac_windows,
@@ -233,13 +243,16 @@ class DesktopBridge:
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
 
     def start(self) -> None:
+        """Start the bridge's server thread."""
         self._thread.start()
 
     def stop(self) -> None:
+        """Stop the bridge server and close it."""
         self._server.shutdown()
         self._server.server_close()
 
     def windows(self) -> dict:
+        """Return the windows of the current desktop session, or an empty result when none is active."""
         if self.session is not None:
             return self.session.windows()
         try:

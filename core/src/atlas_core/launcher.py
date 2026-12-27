@@ -24,6 +24,8 @@ class LaunchFailed(RuntimeError):
 
 
 class CoreProcess:
+    """A running core process: its command, bootstrap code and the process handle."""
+
     def __init__(
         self,
         data_dir: Path,
@@ -92,6 +94,7 @@ class CoreProcess:
             return None
 
     def forget_code(self) -> None:
+        """Forget the bootstrap code once it is no longer needed."""
         self.bootstrap_code = None
 
     def _kill(self) -> None:
@@ -101,6 +104,7 @@ class CoreProcess:
             self.process.wait(5)
 
     def stop(self) -> None:
+        """Stop the core process if it is still running."""
         if self.process is not None and self.process.poll() is None:
             self.process.terminate()
             try:

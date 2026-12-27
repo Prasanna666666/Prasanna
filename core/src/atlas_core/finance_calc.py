@@ -45,6 +45,8 @@ class CalcError(ValueError):
 
 @dataclass(frozen=True)
 class Tx:
+    """A bank transaction used for finance calculations: its record ID, date, amount and category."""
+
     record_id: str
     day: str  # YYYY-MM-DD
     amount: Decimal
@@ -61,10 +63,12 @@ class Tx:
 
     @property
     def month(self) -> str:
+        """Return the year and month of the transaction as YYYY-MM text."""
         return self.day[:7]
 
     @property
     def micros(self) -> int:
+        """Return the transaction amount in exact integer micro-units."""
         return _integer_micros(self.amount)
 
 
@@ -160,6 +164,7 @@ class CountedTotal:
 
 
 def counted_total(txs: Iterable[Tx]) -> CountedTotal:
+    """Total the transactions while flagging groups of transactions that may be duplicates."""
     items = list(txs)
     groups = possible_duplicates(items)
     return CountedTotal(total(items), "possible_duplicates" if groups else "clear", tuple(tuple(g) for g in groups))
@@ -201,6 +206,7 @@ def total(txs: Iterable[Tx]) -> Decimal:
 
 
 def by_month(txs: Iterable[Tx], kind: str = "expense") -> dict[str, Decimal]:
+    """Total the transactions for each month of the given kind."""
     groups: dict[str, list[Tx]] = defaultdict(list)
     for t in txs:
         if t.kind == kind:
@@ -209,6 +215,7 @@ def by_month(txs: Iterable[Tx], kind: str = "expense") -> dict[str, Decimal]:
 
 
 def by_category(txs: Iterable[Tx], month: str, kind: str = "expense") -> dict[str, Decimal]:
+    """Total the transactions of one month for each category of the given kind."""
     groups: dict[str, list[Tx]] = defaultdict(list)
     for t in txs:
         if t.kind == kind and t.month == month:
@@ -217,12 +224,15 @@ def by_category(txs: Iterable[Tx], month: str, kind: str = "expense") -> dict[st
 
 
 def previous_month(month: str) -> str:
+    """Return the month before a YYYY-MM month text."""
     year, m = int(month[:4]), int(month[5:7])
     return f"{year - 1}-12" if m == 1 else f"{year}-{m - 1:02d}"
 
 
 @dataclass(frozen=True)
 class Change:
+    """The change between two totals: the previous and the current amount."""
+
     previous: Decimal
     current: Decimal
     delta: Decimal  # exact
@@ -230,6 +240,7 @@ class Change:
 
 
 def month_over_month(txs: Iterable[Tx], month: str, category: str | None = None, kind: str = "expense") -> Change:
+    """Compare a month's total with the month before it, optionally for one category."""
     items = [t for t in txs if t.kind == kind and (category is None or t.category == category) and t.month in (month, previous_month(month))]
     if len({t.currency for t in items}) > 1:
         raise CalcError("mixed_currency")
@@ -338,6 +349,7 @@ def _bill_payment(record: Record, match: dict[str, str], links: Mapping[str, tup
 
 
 def matching_bills(records: Iterable[Record], txs: Iterable[Tx]) -> list[tuple[Record, dict[str, str]]]:
+    """Pair the records that look like bills with the transactions that match them."""
     rows = sorted(
         (record for record in records if record.domain == MONEY_DOMAIN and record.fields.get("kind") == "planned_bill"),
         key=lambda record: (record.date, record.record_id),
@@ -353,6 +365,7 @@ def matching_bills(records: Iterable[Record], txs: Iterable[Tx]) -> list[tuple[R
 
 
 def currently_confirmed_bills(records: Iterable[Record], txs: Iterable[Tx], links: Mapping[str, tuple[str | None, int]]) -> set[str]:
+    """Return the bills that are currently confirmed by a link to an expense."""
     confirmed = {item: expense for item, (expense, _) in links.items() if expense is not None}
     return {
         row.record_id
@@ -391,6 +404,8 @@ UNUSUAL_HISTORY = 3
 
 @dataclass(frozen=True)
 class Unusual:
+    """An unusual transaction that is flagged for review: its record ID, date and reason."""
+
     record_id: str
     day: str
     category: str
@@ -428,6 +443,7 @@ def budget_variance(txs: Iterable[Tx], month: str, budgets: Mapping[str, Decimal
 
 
 def cash_flow(txs: Iterable[Tx], month: str) -> tuple[Decimal, Decimal, Decimal]:
+    """Return the money in, the money out and the net cash flow for one month."""
     items = [t for t in txs if t.month == month]
     if len({t.currency for t in items}) > 1:
         raise CalcError("mixed_currency")
@@ -436,6 +452,7 @@ def cash_flow(txs: Iterable[Tx], month: str) -> tuple[Decimal, Decimal, Decimal]
 
 
 def currencies(txs: Iterable[Tx]) -> list[str]:
+    """Return the sorted currency codes used by the transactions."""
     return sorted({t.currency for t in txs})
 
 
@@ -560,6 +577,7 @@ class StatementCheck:
 
     @property
     def matched(self) -> bool:
+        """Report whether the reconciliation difference is exactly zero."""
         return self.difference == 0
 
 
@@ -620,6 +638,8 @@ def statement_checks(records: Iterable[Record], txs: Iterable[Tx]) -> list[State
 
 @dataclass(frozen=True)
 class BudgetLine:
+    """One budget line for a month and category: its planned and actual amounts."""
+
     month: str
     category: str
     currency: str
@@ -629,6 +649,7 @@ class BudgetLine:
 
     @property
     def state(self) -> str:
+        """Return whether the budget line is under, over or on budget."""
         return "under" if self.variance > 0 else "over" if self.variance < 0 else "on"
 
 
@@ -654,6 +675,8 @@ def budget_lines(records: Iterable[Record], txs: Iterable[Tx], month: str) -> li
 
 @dataclass(frozen=True)
 class Instalment:
+    """One instalment of a loan: its number and payment amount."""
+
     number: int
     payment: Decimal
     interest: Decimal

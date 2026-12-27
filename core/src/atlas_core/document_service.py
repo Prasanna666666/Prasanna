@@ -26,6 +26,8 @@ from .document_worker import _MAX_REPLY, BINARY_FORMATS, _check_yield, _decode, 
 
 @dataclass(frozen=True, repr=False)
 class ServiceRequest:
+    """A request to the document service: its request ID, file suffix and data."""
+
     request_id: str
     suffix: str
     data: bytes
@@ -33,17 +35,27 @@ class ServiceRequest:
 
 @dataclass(frozen=True, repr=False)
 class ServiceReply:
+    """A reply from the document service: its request ID and the digest of the original data."""
+
     request_id: str
     original_sha256: str
     payload: bytes
 
 
 class DocumentService(Protocol):
-    def exchange(self, request: ServiceRequest, *, timeout: float, max_reply_bytes: int, yield_to: Callable[[], bool] | None) -> ServiceReply: ...
+    """Service that sends a document to a private worker and returns its extracted reply."""
+
+    def exchange(self, request: ServiceRequest, *, timeout: float, max_reply_bytes: int, yield_to: Callable[[], bool] | None) -> ServiceReply:
+        """Send a document request to the service and return its reply within the time limit."""
+        ...
 
 
 class PrivatePipe(Protocol):
-    def exchange(self, frame: bytes, *, timeout: float, max_reply_bytes: int, yield_to: Callable[[], bool] | None) -> bytes: ...
+    """Private channel that sends a frame to the document worker and returns the raw reply."""
+
+    def exchange(self, frame: bytes, *, timeout: float, max_reply_bytes: int, yield_to: Callable[[], bool] | None) -> bytes:
+        """Send a frame to the private channel and return the raw reply within the time limit."""
+        ...
 
 
 @dataclass(frozen=True)
@@ -57,6 +69,7 @@ class ReadinessGatedPipe:
     trusted_command: Sequence[str]
 
     def exchange(self, frame: bytes, *, timeout: float, max_reply_bytes: int, yield_to: Callable[[], bool] | None) -> bytes:
+        """Send a frame over the private pipe and return the raw reply, checking the size limits first."""
         if not 1 <= max_reply_bytes <= _MAX_REPLY + _FRAME_REPLY_HEADER or not 1 <= len(frame) <= MAX_BYTES + _FRAME_REQUEST_MAX:
             raise ExtractionError("unreadable")
         return _exchange(
@@ -77,6 +90,7 @@ class FramedDocumentService:
     pipe: PrivatePipe
 
     def exchange(self, request: ServiceRequest, *, timeout: float, max_reply_bytes: int, yield_to: Callable[[], bool] | None) -> ServiceReply:
+        """Send a document request through the private pipe and return the parsed reply."""
         _validate_request(request)
         frame = f"{request.request_id} {request.suffix} {len(request.data)}\n".encode("ascii") + request.data
         limit = min(_MAX_REPLY, max_reply_bytes) + _FRAME_REPLY_HEADER

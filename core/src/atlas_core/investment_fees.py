@@ -17,6 +17,8 @@ FIELDS = ("years", "gross_return_bps", "current_fee_bps", "alternative_fee_bps")
 
 @dataclass(frozen=True)
 class FeeScenario:
+    """A fee scenario: the currency, the number of years and the fee terms."""
+
     currency: str
     years: int
     gross_return_bps: int

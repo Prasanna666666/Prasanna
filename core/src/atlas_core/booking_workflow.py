@@ -56,6 +56,8 @@ def _token(scope: str, key: str, steps: list[tuple[str, dict[str, Any]]]) -> str
 
 
 class BookingWorkflow:
+    """Workflow that prepares and applies a booking through the action gateway."""
+
     def __init__(
         self,
         gateway: ActionGateway,
@@ -71,6 +73,7 @@ class BookingWorkflow:
         return travel is not None and travel.connector == "travel" and travel.category == CATEGORY["spend"] and all(name in local for name, _ in steps[1:])
 
     def prepare(self, request: dict[str, Any], *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:
+        """Compose a booking request into its steps and prepare them for approval under the owner check."""
         scope = self._binding()
         key, steps = _compose(request, self._gateway.clock())
         if not owner_active() or not scope or not self._capable(steps) or not self._gateway.reversible_policy()["allow_reversible_writes"]:
@@ -85,6 +88,7 @@ class BookingWorkflow:
         return {"status": "ready", "review_stamp": _token(scope, key, steps), "approval_id": preview.approval_id, "expires_at": preview.approval_expires_at}
 
     def apply(self, request: dict[str, Any], *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:  # noqa: PLR0911 - each return is an explicit safe outcome
+        """Compose a booking request into its steps and apply them through the gateway under the owner check."""
         scope = self._binding()
         key, steps = _compose(request, self._gateway.clock())
         if not owner_active() or not scope or not self._capable(steps) or not hmac.compare_digest(request["review_stamp"], _token(scope, key, steps)):

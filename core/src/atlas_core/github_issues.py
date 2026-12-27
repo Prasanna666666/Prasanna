@@ -35,6 +35,8 @@ Transport = Callable[[str, str, dict[str, str], bytes | None], tuple[int, bytes]
 
 
 class GitHubIssuesAdapter:
+    """Adapter that reads open issues from a GitHub repository in read-only mode."""
+
     def __init__(self, transport: Transport = request) -> None:
         self._transport = transport
 
@@ -78,6 +80,7 @@ class GitHubIssuesAdapter:
         return "ok", {"repository": name, "nodes": connection.get("nodes"), "more": paging["hasNextPage"]}
 
     def check(self, credentials: Mapping[str, str]) -> str:
+        """Check the GitHub credentials and return the verdict of the check."""
         try:
             verdict, _ = self._checked_query(credentials, verify=True)
             return verdict
@@ -85,6 +88,7 @@ class GitHubIssuesAdapter:
             return "unreachable"
 
     def read(self, scope: str, credentials: Mapping[str, str]) -> dict[str, Any]:
+        """Read the open issues for the issues scope with the given credentials."""
         if scope != "issues":
             raise OSError("read_scope_unavailable")
         verdict, raw = self._checked_query(credentials, verify=False)
@@ -99,6 +103,7 @@ class GitHubIssuesAdapter:
         return {"state": "available", "repository": raw["repository"], "issues": rows, "more": raw["more"]}
 
     def act(self, _action: str, _payload: dict[str, Any], _credentials: Mapping[str, str]) -> dict[str, Any]:
+        """Refuse any action, since the GitHub issues adapter is read-only."""
         raise OSError("github_issues_read_only")
 
 

@@ -43,6 +43,8 @@ class ExtractionError(Exception):
 
 @dataclass(frozen=True)
 class Extracted:
+    """Text extracted from a document, with the paragraph blocks it was split into."""
+
     text: str
     blocks: tuple[tuple[int, int], ...]
     created: str | None = None  # a date the document itself states: kept separately, never used for ordering
@@ -55,10 +57,15 @@ class Extracted:
 
 
 class Extractor(Protocol):
-    def extract(self, data: bytes) -> Extracted: ...
+    """Extractor that turns document bytes into text and paragraph blocks."""
+
+    def extract(self, data: bytes) -> Extracted:
+        """Extract the text and paragraph blocks from document bytes."""
+        ...
 
 
 def paragraph_blocks(text: str) -> tuple[tuple[int, int], ...]:
+    """Split extracted text into paragraph blocks by its break markers."""
     out: list[tuple[int, int]] = []
     edges = [0, *(i for m in _BREAK.finditer(text) for i in (m.start(), m.end())), len(text)]
     for low, high in zip(edges[::2], edges[1::2], strict=True):
@@ -142,6 +149,7 @@ class TextExtractor:
     """Plain UTF-8 text and Markdown, with exact substrings for citations."""
 
     def extract(self, data: bytes) -> Extracted:
+        """Extract plain text from document bytes that must be valid UTF-8."""
         text = _strict_text(data)
         blocks = paragraph_blocks(text)
         if not blocks:
@@ -156,6 +164,7 @@ class DelimitedTextExtractor:
         self.delimiter = delimiter
 
     def extract(self, data: bytes) -> Extracted:
+        """Extract text from delimited data bytes, reading each row as a line."""
         text = _strict_text(data)
         stream = io.StringIO(text, newline="")
         blocks: list[tuple[int, int]] = []
@@ -189,6 +198,7 @@ class RecordTextExtractor:
         self.kind = kind
 
     def extract(self, data: bytes) -> Extracted:
+        """Extract text from a financial export file in the given kind (such as QIF or OFX)."""
         text = _strict_text(data)
         if self.kind == "qif":
             spans = _qif_spans(text)
@@ -268,6 +278,7 @@ class HealthExportExtractor:
     unsupported."""
 
     def extract(self, data: bytes) -> Extracted:
+        """Extract text from an Office Open XML document, rejecting unsafe or oversized input."""
         if data[:4] == b"PK\x03\x04":
             data = _health_xml_from_zip(data)
         if b"<!DOCTYPE" in data or b"<!ENTITY" in data:
@@ -465,6 +476,7 @@ class OdtExtractor:
     """Index literal paragraphs from OpenDocument Text, without rendering, external references or scripts."""
 
     def extract(self, data: bytes) -> Extracted:
+        """Extract text from an OpenDocument text file, refusing oversized input."""
         if len(data) > MAX_BYTES:
             raise ExtractionError("oversized")
         body, partial, _ = _odf_body(data, _ODT_MIME, "text")
@@ -564,6 +576,7 @@ class OdpExtractor:
     """Literal paragraphs in explicit slide text boxes, with original slide numbers."""
 
     def extract(self, data: bytes) -> Extracted:
+        """Extract text from an OpenDocument presentation, refusing oversized input."""
         if len(data) > MAX_BYTES:
             raise ExtractionError("oversized")
         body, partial, styles = _odf_body(data, _ODP_MIME, "presentation")
@@ -820,6 +833,7 @@ class XlsxExtractor:
     """Quoted literal workbook cells with sheet and cell labels; never evaluates formulas."""
 
     def extract(self, data: bytes) -> Extracted:
+        """Extract text from a Word document, refusing oversized or unsafe input."""
         if len(data) > MAX_BYTES:
             raise ExtractionError("oversized")
         if data.startswith(_CFB):
@@ -956,6 +970,7 @@ class OdsExtractor:
     """Explicit, visible literal OpenDocument cells with worksheet/cell labels."""
 
     def extract(self, data: bytes) -> Extracted:
+        """Extract text from an OpenDocument spreadsheet, refusing oversized input."""
         if len(data) > MAX_BYTES:
             raise ExtractionError("oversized")
         body, partial, style_roots = _odf_body(data, _ODS_MIME, "spreadsheet")
@@ -1084,6 +1099,7 @@ class PptxExtractor:
     """Visible text boxes from explicitly ordered PowerPoint slides in a bounded ZIP worker."""
 
     def extract(self, data: bytes) -> Extracted:
+        """Extract text from a spreadsheet, refusing oversized or unsafe input."""
         if len(data) > MAX_BYTES:
             raise ExtractionError("oversized")
         if data.startswith(_CFB):
@@ -1134,6 +1150,7 @@ class _WordVisibleBody:
             self._stack[-1] = ([], True)
 
     def start(self, element: Element) -> None:
+        """Handle the start of an XML element, skipping ignored content and recording its text."""
         tag = element.tag
         if self._ignored:
             self._ignored += 1
@@ -1148,6 +1165,7 @@ class _WordVisibleBody:
             self._omit()
 
     def end(self, element: Element) -> None:
+        """Handle the end of an XML element, clearing it to keep memory use low."""
         if self._ignored:
             self._ignored -= 1
         elif self._stack:
@@ -1178,6 +1196,7 @@ class DocxExtractor:
     bomb or external entity) or has invalid XML ('corrupt'), and a part that expands beyond the text limit ('oversized')."""
 
     def extract(self, data: bytes) -> Extracted:
+        """Extract text from a legacy Office document, refusing oversized or unsafe input."""
         if len(data) > MAX_BYTES:
             raise ExtractionError("oversized")
         if data.startswith(_CFB):
@@ -1272,6 +1291,7 @@ class PdfExtractor:
         self._clock = clock
 
     def extract(self, data: bytes) -> Extracted:
+        """Extract text from a PDF file, refusing oversized input or input that is not a PDF."""
         if len(data) > MAX_BYTES:
             raise ExtractionError("oversized")
         if not data.lstrip()[:5] == b"%PDF-":

@@ -74,6 +74,7 @@ class PublicRequestBudget:
         self._lock = Lock()
 
     def take(self, host: str) -> bool:
+        """Take one request slot for a host, returning False when the host is over its limit."""
         with self._lock:
             now = self._now()
             cutoff = now - self._seconds
@@ -94,6 +95,7 @@ class PublicRequestBudget:
             return True
 
     def cool_down(self, host: str) -> None:
+        """Put a host into cool-down after a failure so its requests are paused."""
         with self._lock:
             if host in self._hosts:
                 self._paused[host] = self._now() + self._seconds
@@ -235,6 +237,7 @@ class TaintSet:
     restricted_in_context: bool = False
 
     def add(self, text: str, *, restricted: bool = False, question: bool = False) -> None:
+        """Remember the words of a text so later texts can be checked against it for leaks."""
         words = _words(text)
         for size in (
             SHINGLE_WORDS,
@@ -250,6 +253,7 @@ class TaintSet:
         self.restricted_in_context = self.restricted_in_context or restricted
 
     def leaks(self, text: str) -> bool:
+        """Report whether a text repeats words from remembered texts."""
         words = _words(text)
         for size in (SHINGLE_WORDS, SHORT_PHRASE_WORDS):
             if any(_fingerprint(words[i : i + size]) in self.shingles for i in range(len(words) - size + 1)):
@@ -261,6 +265,8 @@ class TaintSet:
 
 @dataclass(frozen=True)
 class Response:
+    """Response from a web fetch: its status, content type and body bytes."""
+
     status: int
     content_type: str
     body: bytes
@@ -268,7 +274,11 @@ class Response:
 
 
 class Transport(Protocol):
-    def get(self, url: str, max_bytes: int, *, address: str, deadline: float) -> Response: ...
+    """Transport that performs the web fetch to a pinned address."""
+
+    def get(self, url: str, max_bytes: int, *, address: str, deadline: float) -> Response:
+        """Fetch a URL pinned to an address, reading at most a byte limit before the deadline."""
+        ...
 
 
 @dataclass(frozen=True)
@@ -289,6 +299,7 @@ class WebDocument:
 
 
 def public_result(doc: WebDocument) -> dict[str, object]:
+    """Return the public form of a fetched web document, without internal fields."""
     return {
         "url": doc.url,
         "domain": doc.domain,
@@ -306,6 +317,8 @@ def public_result(doc: WebDocument) -> dict[str, object]:
 
 @dataclass(frozen=True)
 class AuditRecord:
+    """Record of one egress decision: the host, purpose and outcome."""
+
     host: str
     purpose: str
     data_class: str
@@ -448,6 +461,8 @@ def lookup_query(proposal: object, private_texts: Iterable[str] = ()) -> str:
 
 
 class EgressGateway:
+    """Gateway that controls all outbound web requests and searches, with their policy and audit."""
+
     def __init__(  # noqa: PLR0913 - explicit independent network dependencies and policy
         self,
         transport: Transport,
@@ -676,6 +691,7 @@ class UrllibTransport:
     """The real transport: https GET, no cookies, no credentials, no redirects followed (the gateway checks and follows them), at most `max_bytes`. NOT run against the real Internet in CI."""
 
     def get(self, url: str, max_bytes: int, *, address: str, deadline: float, still_allowed: Callable[[], None] | None = None) -> Response:
+        """Fetch a URL through the transport, checking the address is still allowed before reading."""
         import http.client
         import ssl
 

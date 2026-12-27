@@ -74,6 +74,7 @@ class Preferences:
     payments: bool = False  # match due invoices against the owner's recorded payments, only while Finance is allowed
 
     def serialise(self) -> dict[str, Any]:
+        """Return the follow-up preferences as a plain dictionary, leaving out the budget when it is not set."""
         out: dict[str, Any] = {
             "interests": list(self.interests),
             "currency": self.currency,
@@ -85,6 +86,7 @@ class Preferences:
 
     @classmethod
     def restore(cls, raw: Any) -> Preferences:
+        """Rebuild the follow-up preferences from a stored dictionary, rejecting unknown or invalid fields."""
         if not isinstance(raw, dict) or not set(raw) <= {"interests", "currency", "budget_minor", "bill_change_minor", "goals", "payments"}:
             raise MonitorError("invalid_preferences")
         interests = raw.get("interests", [])
@@ -184,6 +186,7 @@ class FollowUpMonitor:
     def build_plan(  # noqa: PLR0913 - one reviewed plan from its reviewed settings
         identity: str, grant: str, preferences: Preferences, priorities: Mapping[str, int], horizon: int, zone: str, stop_after: datetime, *, paused: bool
     ) -> Plan:
+        """Build one follow-up plan from the reviewed preferences and priorities."""
         ranked = DEFAULT_PRIORITY | dict(priorities)
         currency = preferences.currency
         rules = [
@@ -582,4 +585,5 @@ class FollowUpMonitor:
         return replace(result.signals[0], marker=marker) if result.signals else None
 
     def receipt(self) -> Outcome:
+        """Return the first follow-up outcome from the plan."""
         return self.follow_ups()[0]

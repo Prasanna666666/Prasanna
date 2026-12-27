@@ -37,6 +37,7 @@ class ContractError(ValueError):
 
 
 def contracts_dir() -> Path:
+    """Return the folder holding the contract files, honouring an override from the environment."""
     if override := os.environ.get(ENV_DIR):
         return Path(override)
     if (DEFAULT_DIR / SCHEMA_FILE).is_file():
@@ -137,6 +138,7 @@ def _document(version: str = "1.0") -> dict[str, Any]:
 
 
 def type_names(version: str = "1.0") -> list[str]:
+    """Return the sorted names of the type definitions in a contract version."""
     return sorted(_document(version)["$defs"])
 
 

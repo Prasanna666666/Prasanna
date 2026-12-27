@@ -39,9 +39,11 @@ class _DomainRecords:
         return self.current_grant(self.source.source_type) == self.grant_id
 
     def get(self, source_id: str) -> StoredSource | None:
+        """Return the source when the ID matches this answer and the owner is still authorised, else None."""
         return self.source if source_id == self.source.source_id and self._current() else None
 
     def grants_for(self, source_type: str) -> list[dict[str, Any]]:
+        """Return the grant records for this source type, or an empty list when the owner is no longer authorised."""
         if source_type != self.source.source_type or not self._current():
             return []
         return [

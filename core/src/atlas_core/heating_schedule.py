@@ -20,6 +20,7 @@ MIN_SCHEDULE, MAX_SCHEDULE = 120, 260
 
 
 def scheduled_slot(zone: str, slots: list[dict[str, int]], now: datetime) -> dict[str, int] | None:
+    """Return the schedule slot that is active at a time in a time zone, or None when none is."""
     local = now.astimezone(ZoneInfo(zone))
     midnight = datetime.combine(local.date(), time.min, tzinfo=local.tzinfo)
     next_day = midnight + timedelta(days=1)
@@ -30,6 +31,8 @@ def scheduled_slot(zone: str, slots: list[dict[str, int]], now: datetime) -> dic
 
 
 class HeatingSchedule:
+    """Heating schedule that arms, stops and ticks a heating device through its slots."""
+
     def __init__(
         self,
         *,
@@ -47,6 +50,7 @@ class HeatingSchedule:
         self._lock = threading.RLock()
 
     def status(self) -> dict[str, Any]:
+        """Return the status of the heating schedule under the lock."""
         with self._lock:
             program = self._load()
             if program is None:
@@ -74,6 +78,7 @@ class HeatingSchedule:
         return isinstance(owner, str) and self._owner_is_active(owner)
 
     def stop(self, expected: str, *, owner: str) -> dict[str, Any]:
+        """Stop the heating schedule when the expected state matches and the owner is the one who set it."""
         with self._lock:
             if not self._owner_is_active(owner):
                 raise CoreError("forbidden")
@@ -84,6 +89,7 @@ class HeatingSchedule:
             return {"state": "not_armed"}
 
     def arm(self, request: dict[str, Any], *, owner: str) -> dict[str, Any]:
+        """Arm a heating schedule for a device from the request, validating its slots and zone."""
         device, version, zone, slots = (request[key] for key in ("device", "version", "zone", "slots"))
         try:
             ZoneInfo(zone)
@@ -124,6 +130,7 @@ class HeatingSchedule:
         return next((row for row in read().get("devices", []) if row["id"] == device and row["can_change"]), None)
 
     def tick(self) -> None:
+        """Advance the heating schedule once, applying the slot that is due."""
         with self._lock:
             program = self._load()
             if program is None or not self._authorized(program) or self._binding() != program["binding"]:

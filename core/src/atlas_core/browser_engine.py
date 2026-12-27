@@ -297,6 +297,7 @@ class PlaywrightBrowser:
         return final, self._page.inner_text("body")[:MAX_TEXT]
 
     def open(self, url: str) -> tuple[str, str]:
+        """Open a URL in the browser if it is allowed, and return the final URL and page text."""
         if not self._allowed(url):
             raise BrowserBlocked("destination_not_allowed")
         self.final = None
@@ -314,6 +315,7 @@ class PlaywrightBrowser:
         return final, self._page.inner_text("body")[:MAX_TEXT]
 
     def close(self) -> None:
+        """Close the browser context, browser and playwright session, in that order."""
         for step in (self._context.close, self._browser.close, self._pw.stop):
             with contextlib.suppress(Exception):
                 step()
@@ -445,24 +447,30 @@ class WorkerBrowser:
         return reply.get("result")
 
     def fill(self, selector: str, value: str) -> None:
+        """Fill a form field in the browser engine."""
         self._call("fill", selector, value)
 
     def press(self, selector: str, expect: dict[str, Any] | None = None) -> tuple[str, str]:
+        """Press a control in the browser engine and return the final URL and text."""
         final, text = self._call("press", selector, expect)
         return str(final), str(text)
 
     def form(self, selector: str) -> tuple[str, str, str, list[list[str]]]:
+        """Return the form details of the current page as a URL, method, text and field entries."""
         action, method, text, entries = self._call("form", selector)
         return str(action), str(method), str(text), [[str(k), str(v)] for k, v in entries]
 
     def open(self, url: str) -> tuple[str, str]:
+        """Open a URL through the isolated engine and return the final URL and text."""
         final, text = self._call("open", url)
         return str(final), str(text)
 
     def state(self) -> dict[str, Any]:
+        """Return the current state of the isolated browser engine."""
         return dict(self._call("state"))
 
     def close(self) -> None:
+        """Close the isolated browser engine, ignoring failures on shutdown."""
         try:
             with contextlib.suppress(BrowserBlocked, ValueError):  # ValueError: a garbled reply (bad JSON) from a worker that is going away
                 self._call("close")

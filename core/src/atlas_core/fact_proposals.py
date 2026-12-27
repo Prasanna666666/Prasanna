@@ -33,7 +33,12 @@ MAX_TEXT = 2000
 
 
 class ProposalMemory(Protocol):
-    def get(self, memory_id: str) -> dict[str, Any]: ...
+    """Store of fact proposals and their memory entries, read and written by memory ID."""
+
+    def get(self, memory_id: str) -> dict[str, Any]:
+        """Return the memory entry with the given ID."""
+        ...
+
     def remember(  # noqa: PLR0913 - the owner-check port joins the existing keyword-only write arguments
         self,
         text: str,
@@ -45,7 +50,10 @@ class ProposalMemory(Protocol):
         from_answer: str | None = None,
         reason: str | None = None,
         owner_active: Callable[[], bool],
-    ) -> dict[str, Any]: ...
+    ) -> dict[str, Any]:
+        """Store a memory entry with its kind, text, revision and owner check."""
+        ...
+
     def correct(
         self,
         memory_id: str,
@@ -56,7 +64,9 @@ class ProposalMemory(Protocol):
         from_answer: str | None = None,
         reason: str | None = None,
         owner_active: Callable[[], bool],
-    ) -> dict[str, Any]: ...
+    ) -> dict[str, Any]:
+        """Correct a remembered fact by writing a new version of the entry."""
+        ...
 
 
 @dataclass(frozen=True)
@@ -69,6 +79,8 @@ class _Waiting:
 
 
 class FactProposals:
+    """Service that proposes facts from owner feedback and settles them against memory."""
+
     def __init__(
         self,
         memory: ProposalMemory,
@@ -99,6 +111,7 @@ class FactProposals:
         return pointed, "model_pointed_at_words"
 
     def propose(self, client: str, body: dict[str, Any], owner_active: Callable[[], bool]) -> dict[str, Any]:
+        """Turn the owner feedback into a fact proposal, checking the owner is active."""
         feedback = body["feedback"]
         if not feedback.strip() or feedback != feedback.strip():  # the owner's words are kept exactly: spaces at the ends are refused, not trimmed
             raise CoreError("invalid_request")
@@ -184,5 +197,10 @@ class FactProposals:
 class ProposalPort(Protocol):
     """What the API needs for facts proposed from feedback (implemented by `FactProposals`)."""
 
-    def propose(self, client: str, body: dict[str, Any], owner_active: Callable[[], bool]) -> dict[str, Any]: ...
-    def settle(self, client: str, body: dict[str, Any], owner_active: Callable[[], bool]) -> dict[str, Any]: ...
+    def propose(self, client: str, body: dict[str, Any], owner_active: Callable[[], bool]) -> dict[str, Any]:
+        """Propose a fact for a client from the request body, after checking the owner is active."""
+        ...
+
+    def settle(self, client: str, body: dict[str, Any], owner_active: Callable[[], bool]) -> dict[str, Any]:
+        """Settle a proposed fact for a client from the request body, after checking the owner is active."""
+        ...

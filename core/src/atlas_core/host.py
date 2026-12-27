@@ -69,6 +69,8 @@ class LocalRuntimeUnavailable(HostUnavailable):
 
 @dataclass
 class HostOptions:
+    """Options for the host: the optional documents and mail folders with their source types."""
+
     documents: tuple[str, Path] | None = None  # (source type name from the policy rules, the folder designated for it)
     mail: tuple[str, Path] | None = None  # (source type name, the Apple Mail folder)
     manifest_pubkey: Path | None = None  # the installed public key (32 raw bytes) that signed the model manifest
@@ -88,6 +90,8 @@ class HostOptions:
 
 @dataclass
 class HostEnv:
+    """Environment facts for the host: the platform and the command runner."""
+
     platform: str = sys.platform
     runner: Runner = field(default=subprocess.run)
     account: str | None = None
@@ -103,6 +107,7 @@ class OwnStorePermissions:
         self._own, self._inner = own, inner
 
     def current(self, source_type: str) -> PermissionEvidence:
+        """Return the operating-system permission evidence for a source type, using the own check where set."""
         if source_type in self._own:
             return PermissionEvidence(source_type, GRANTED, datetime.now(UTC))
         return self._inner.current(source_type)
@@ -424,6 +429,7 @@ def _configured_desktop_connectors(options: HostOptions) -> dict[str, Any]:
 
 
 def build_config(data_dir: Path, socket_path: Path, bootstrap_code: str | None, options: HostOptions | None = None, env: HostEnv | None = None) -> CoreConfig:
+    """Build the host configuration from the data folder, socket path, bootstrap code and options."""
     options, env = options or HostOptions(), env or HostEnv()
     if env.platform != "darwin":
         raise HostUnavailable("the real platform providers exist only for macOS")

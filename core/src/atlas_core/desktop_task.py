@@ -77,6 +77,7 @@ class DesktopTask:
         self.progress: list[dict[str, Any]] = []
 
     def status(self) -> dict[str, Any]:
+        """Return the state of the desktop task after syncing it."""
         self._sync()
         return {
             "state": self.state,
@@ -114,6 +115,7 @@ class DesktopTask:
             self.state = "owner_control"
 
     def stop(self) -> None:
+        """Stop the desktop task unless it has already reached a final state."""
         if self.state not in _FINAL:
             self._finish("stopped", "owner_stopped")
 
@@ -125,6 +127,7 @@ class DesktopTask:
             self.state = "owner_control"
 
     def hand_back(self) -> None:
+        """Return control of the desktop task to the owner when the owner has taken control."""
         if self.state == "owner_control":
             self._session.resume()
             self.state = "ready"

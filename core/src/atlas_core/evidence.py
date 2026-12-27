@@ -23,6 +23,8 @@ class CitationError(Exception):
 
 @dataclass(frozen=True)
 class StoredSource:
+    """A stored source: its ID, type and text."""
+
     source_id: str
     source_type: str
     text: str
@@ -36,11 +38,16 @@ class StoredSource:
 
     @cached_property
     def version_sha256(self) -> str:
+        """Return the SHA-256 digest of the source text."""
         return sha256_text(self.text)
 
 
 class SourceStore(Protocol):
-    def get(self, source_id: str) -> StoredSource | None: ...
+    """Store that returns a stored source by its ID."""
+
+    def get(self, source_id: str) -> StoredSource | None:
+        """Return the stored source with the given ID, or None when it is absent."""
+        ...
 
 
 def dated(timestamp: float | None) -> str | None:
@@ -54,6 +61,7 @@ def dated(timestamp: float | None) -> str | None:
 
 
 def sha256_text(text: str) -> str:
+    """Return the SHA-256 hex digest of a text in UTF-8."""
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 

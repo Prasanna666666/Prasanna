@@ -67,6 +67,7 @@ def _parts(url: str) -> SplitResult:
 
 
 def permitted(url: str) -> bool:
+    """Report whether a URL is permitted for the connector transport."""
     try:
         _parts(url)
     except (OSError, ValueError):
@@ -121,6 +122,7 @@ class _DirectConnection(http.client.HTTPConnection):
         self._address, self._secure, self._deadline = address, secure, deadline
 
     def connect(self) -> None:
+        """Open the network connection to the connector address within the deadline."""
         raw = socket.create_connection((self._address, self.port), _remaining(self._deadline))
         try:
             if self._secure:
