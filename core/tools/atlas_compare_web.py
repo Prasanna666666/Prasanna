@@ -70,6 +70,8 @@ class SampleShops:
         shops = self
 
         class Handler(BaseHTTPRequestHandler):
+            timeout = 30  # R2: an idle connection is closed, so it cannot hold a thread
+
             def log_message(self, *args: Any) -> None:
                 return
 

@@ -13,10 +13,13 @@ from http.server import BaseHTTPRequestHandler
 from urllib.parse import urlsplit
 
 Route = Callable[[str], tuple[int, dict]]  # takes the query string, returns (status, JSON body)
+REQUEST_TIMEOUT_SECONDS = 30  # R2: an idle connection to a bridge is closed after this
 
 
 def handler_for(token: Callable[[], str], routes: dict[str, Route]) -> type[BaseHTTPRequestHandler]:
     class Handler(BaseHTTPRequestHandler):
+        timeout = REQUEST_TIMEOUT_SECONDS  # applies to the socket of every bridge (desktop, mail, local files)
+
         def log_message(self, *args):  # request paths, queries and file or mail content are never logged
             return
 

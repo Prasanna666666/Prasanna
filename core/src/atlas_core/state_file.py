@@ -13,8 +13,8 @@ from tempfile import NamedTemporaryFile
 from typing import Any
 
 
-def save_json_state(path: Path, state: Mapping[str, Any], *, durable: bool = False) -> None:
-    """Synchronize a private snapshot before replacing the previous one."""
+def save_json_state(path: Path, state: Mapping[str, Any], *, durable: bool = True) -> None:
+    """Synchronize a private snapshot before replacing the previous one. Durable by default: the directory entry is synced after the replace, so the new name survives a crash (R4). A caller passes durable=False only for state that can be rebuilt."""
     with NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, prefix=f".{path.name}.", delete=False) as handle:
         temporary = Path(handle.name)
         try:
