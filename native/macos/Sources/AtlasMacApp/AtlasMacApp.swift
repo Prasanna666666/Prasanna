@@ -13,13 +13,12 @@ struct AtlasMacApplication: App {
     }
 }
 
-/// Mounts the main window on this Mac's owner Core connection. Shows the enrolment values once when no owner is enrolled yet.
+/// Mounts the main window on this Mac's owner Core connection. Enrols the key and starts the Core itself; no Terminal step.
 @MainActor
 struct OwnerLaunchView: View {
     @State private var connection: OwnerSocketConnection?
-    @State private var pending: Enrolment?
     @State private var message: String?
-    @State private var checking = false
+    @State private var working = false
 
     var body: some View {
         if let connection {
@@ -27,44 +26,57 @@ struct OwnerLaunchView: View {
         } else {
             VStack(alignment: .leading, spacing: 14) {
                 Text("Connect this Mac to Atlas").font(.title2.weight(.semibold))
-                if let pending, let key = try? Curve25519.Signing.PrivateKey(rawRepresentation: pending.keyBytes) {
-                    Text("Once, in Terminal, from your Atlas folder, while the Core is not running:")
-                    Text(".venv/bin/python3 apps/host/first_owner.py --data-dir \"$HOME/Library/Application Support/Atlas/Core\" --client-id \(pending.clientID) --public-key \(key.publicKey.rawRepresentation.base64EncodedString())")
-                        .font(.system(.callout, design: .monospaced)).textSelection(.enabled)
-                    Text("Then start the Core (apps/host/run_core.py with the same --data-dir) and press Connect.")
-                } else {
-                    Text("This Mac's key could not be created in the Keychain. Nothing was connected.")
+                if working { ProgressView() }
+                if let message {
+                    Text(message).foregroundStyle(.secondary)
+                    Button("Try again") { Task { await connect() } }
+                        .keyboardShortcut(.defaultAction)
                 }
-                Button("Connect") { Task { await connect() } }
-                    .disabled(pending == nil || checking)
-                    .keyboardShortcut(.defaultAction)
-                if let message { Text(message).foregroundStyle(.secondary) }
             }
             .padding(28).frame(minWidth: 570, minHeight: 360, alignment: .topLeading)
-            .task { startUp() }
+            .task { await connect() }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+                CoreSupervisor.shared.stop()
+            }
         }
     }
 
-    private func startUp() {
-        if let saved = OwnerEnrolment.enrolled.load(), let link = OwnerEnrolment.connection(for: saved) {
-            connection = link  // already enrolled: the main window shows the Core's state, or that it is unavailable
-        } else {
-            pending = OwnerEnrolment.candidateKey()
-        }
-    }
-
-    /// Proves the Core accepts this key (a signed owner read) before anything is kept. Nothing is shown as connected otherwise.
+    /// Starts the Core, enrols this Mac's key once (first_owner.py must exit 0), and proves the Core accepts it with a signed owner read before anything is kept.
     private func connect() async {
-        guard let pending, let link = OwnerEnrolment.connection(for: pending) else { return }
-        checking = true; defer { checking = false }
+        guard !working else { return }
+        working = true; defer { working = false }
+        message = nil
+        if let saved = OwnerEnrolment.enrolled.load(), let link = OwnerEnrolment.connection(for: saved) {
+            _ = await CoreSupervisor.shared.ensureRunning()
+            connection = link  // already enrolled: the main window shows the Core's state, or that it is unavailable
+            return
+        }
+        guard let pending = OwnerEnrolment.candidateKey(), let link = OwnerEnrolment.connection(for: pending),
+              let signer = try? Curve25519.Signing.PrivateKey(rawRepresentation: pending.keyBytes) else {
+            message = "This Mac's key could not be created in the Keychain. Nothing was connected."
+            return
+        }
+        if OwnerEnrolment.enrolmentDoneFor != pending.clientID {
+            let publicKey = signer.publicKey.rawRepresentation.base64EncodedString()
+            guard await CoreSupervisor.shared.enrol(clientID: pending.clientID, publicKey: publicKey) else {
+                message = "Atlas could not set up its Core for this Mac. Make sure Atlas is in your home folder as atlas, then press Try again."
+                return
+            }
+            OwnerEnrolment.markEnrolmentDone(clientID: pending.clientID)
+        }
+        guard await CoreSupervisor.shared.ensureRunning() else {
+            message = "The Atlas Core did not start. Make sure Atlas is in your home folder as atlas, then press Try again."
+            return
+        }
         do {
             _ = try await NativeCoreClient(connection: link).consent()
         } catch {
-            message = "The Core did not accept this Mac yet. Check that the Core is running and that the command above has been run once, then press Connect."
+            message = "The Core did not accept this Mac yet. Press Try again in a moment."
             return
         }
         do { try OwnerEnrolment.enrolled.save(pending) } catch { message = "Could not keep this Mac's key in the Keychain."; return }
         OwnerEnrolment.candidate.erase()
+        OwnerEnrolment.clearEnrolmentDone()
         connection = link
     }
 }

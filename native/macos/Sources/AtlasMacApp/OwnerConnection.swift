@@ -39,6 +39,12 @@ enum OwnerEnrolment {
         return fresh
     }
 
+    /// Remembers that `first_owner.py` exited 0 for this client, so a retry after a refused Core check does not re-run it (the Core would refuse a second owner).
+    static let enrolmentDoneKey = "atlas.native.owner.enrolmentDoneFor"
+    static var enrolmentDoneFor: String? { UserDefaults.standard.string(forKey: enrolmentDoneKey) }
+    static func markEnrolmentDone(clientID: String) { UserDefaults.standard.set(clientID, forKey: enrolmentDoneKey) }
+    static func clearEnrolmentDone() { UserDefaults.standard.removeObject(forKey: enrolmentDoneKey) }
+
     static func connection(for enrolment: Enrolment) -> OwnerSocketConnection? {
         guard enrolment.role == .owner, let signer = try? Curve25519.Signing.PrivateKey(rawRepresentation: enrolment.keyBytes) else { return nil }
         return OwnerSocketConnection(socketPath: socketPath, signer: signer, clientID: enrolment.clientID)
