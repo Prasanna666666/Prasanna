@@ -1,7 +1,7 @@
 import AtlasMacClient
 import SwiftUI
 
-/// Home: with no conversation, a greeting from local time, one Ask field, and at most three one-line items the Core returned.
+/// Home: with no conversation, a greeting from local time, one Ask field, and the briefing groups of spec 4.1.1.
 /// With a conversation, the chat replaces the greeting (see ChatScreen).
 @MainActor
 struct HomeScreen: View {
@@ -19,6 +19,9 @@ struct HomeScreen: View {
                                 QuietLine(text: notice)
                             }
                             HomeItems(model: model)
+                        }
+                        if HomeGroups(model: model).isEmpty && model.modelNotice == nil {
+                            QuietLine(text: "Nothing needs your attention today. Ask Atlas a question to begin.")
                         }
                     }
                 }
@@ -47,7 +50,7 @@ struct AskField: View {
             HStack(alignment: .bottom, spacing: 16) {
                 TextField("Ask Atlas", text: $model.draft, axis: .vertical)
                     .textFieldStyle(.plain)
-                    .font(.system(size: 22))
+                    .font(AtlasStyle.lead)
                     .lineLimit(1...6)
                     .foregroundStyle(AtlasStyle.text)
                     .onKeyPress(keys: [.return]) { press in
@@ -69,8 +72,8 @@ struct AskField: View {
                     .accessibilityLabel("Send")
                 }
             }
-            .padding(.horizontal, 24).padding(.vertical, 20)
-            .background(AtlasStyle.tone, in: RoundedRectangle(cornerRadius: 18))
+            .padding(.horizontal, 4).padding(.vertical, 16)
+            .overlay(alignment: .bottom) { HairlineRule() }
             if !model.selectedSources.isEmpty {
                 Text("Answers use: " + model.selectedSources.sorted().map(display).joined(separator: ", "))
                     .font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
@@ -79,30 +82,81 @@ struct AskField: View {
     }
 }
 
-/// Up to three one-line items. Briefing items come first, then active conversations. Shows nothing when the Core returns none.
+/// The Home groups of spec 4.1.1, in order: one lead item, "For you today" (the digest), and "Pick up where you left off".
+/// Each group is empty when the Core returns nothing for it; nothing is shown then.
+@MainActor
+struct HomeGroups {
+    struct Line: Identifiable {
+        let id: String; let text: String; let entry: ConversationList.Entry?
+    }
+
+    let lead: Line?
+    let digest: [Line]
+    let continueWhere: [Line]
+
+    init(model: WorkspaceModel) {
+        guard !model.allowedSources.isEmpty else {
+            lead = nil; digest = []; continueWhere = []; return
+        }
+        let briefing = availableBriefingSections(model).flatMap { section in
+            section.items.map { Line(id: "b-\($0.id)", text: $0.title, entry: nil) }
+        }
+        let active = (model.history?.items ?? [])
+            .filter { !$0.state.terminal && !$0.archived }
+            .map { Line(id: "h-\($0.taskId)", text: $0.question, entry: $0) }
+        lead = briefing.first
+        digest = Array(briefing.dropFirst().prefix(3))
+        continueWhere = Array(active.prefix(3))
+    }
+
+    var isEmpty: Bool { lead == nil && digest.isEmpty && continueWhere.isEmpty }
+}
+
+/// The Home groups as one-line rows. Each row opens its conversation or stays plain when it has no entry.
 @MainActor
 struct HomeItems: View {
     @ObservedObject var model: WorkspaceModel
 
-    private struct Line: Identifiable {
-        let id: String; let text: String; let entry: ConversationList.Entry?
-    }
-
     var body: some View {
-        let lines = Array(items.prefix(3))
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(lines) { line in
-                HairlineRule()
-                if let entry = line.entry {
-                    Button { Task { await model.openHistory(entry) } } label: { row(line.text) }
-                        .buttonStyle(.plain)
-                } else {
-                    row(line.text)
+        let groups = HomeGroups(model: model)
+        VStack(alignment: .leading, spacing: 28) {
+            if let lead = groups.lead {
+                VStack(alignment: .leading, spacing: 0) {
+                    HairlineRule()
+                    rowView(lead)
+                    HairlineRule()
                 }
             }
-            if !lines.isEmpty { HairlineRule() }
+            if !groups.digest.isEmpty {
+                section("For you today", groups.digest)
+            }
+            if !groups.continueWhere.isEmpty {
+                section("Pick up where you left off", groups.continueWhere)
+            }
         }
         .frame(maxWidth: AtlasStyle.columnWidth, alignment: .leading)
+    }
+
+    private func section(_ title: String, _ lines: [HomeGroups.Line]) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
+                .padding(.bottom, 6)
+            ForEach(lines) { line in
+                HairlineRule()
+                rowView(line)
+            }
+            HairlineRule()
+        }
+    }
+
+    @ViewBuilder
+    private func rowView(_ line: HomeGroups.Line) -> some View {
+        if let entry = line.entry {
+            Button { Task { await model.openHistory(entry) } } label: { row(line.text) }
+                .buttonStyle(.plain)
+        } else {
+            row(line.text)
+        }
     }
 
     private func row(_ text: String) -> some View {
@@ -110,15 +164,4 @@ struct HomeItems: View {
             .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 14)
             .contentShape(Rectangle())
     }
-
-    private var items: [Line] {
-        let briefing = availableBriefingSections(model).flatMap { section in
-            section.items.map { Line(id: "b-\($0.id)", text: $0.title, entry: nil) }
-        }
-        let active = (model.history?.items ?? [])
-            .filter { !$0.state.terminal && !$0.archived }
-            .map { Line(id: "h-\($0.taskId)", text: $0.question, entry: $0) }
-        return briefing + active
-    }
 }
-

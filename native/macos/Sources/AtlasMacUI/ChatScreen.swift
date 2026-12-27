@@ -63,7 +63,7 @@ struct ChatScreen: View {
     }
 }
 
-/// The owner's question: right-aligned, on a soft tonal background. No border.
+/// The owner's question: right-aligned text with no box (NA-51); the alignment sets it apart from Atlas's replies.
 struct OwnerMessage: View {
     let text: String
 
@@ -74,9 +74,7 @@ struct OwnerMessage: View {
                 .font(AtlasStyle.lead)
                 .foregroundStyle(AtlasStyle.text)
                 .textSelection(.enabled)
-                .multilineTextAlignment(.leading)
-                .padding(.horizontal, 16).padding(.vertical, 10)
-                .background(AtlasStyle.tone, in: RoundedRectangle(cornerRadius: 16))
+                .multilineTextAlignment(.trailing)
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
         .accessibilityLabel("You: \(text)")

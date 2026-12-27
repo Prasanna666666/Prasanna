@@ -1,17 +1,28 @@
+import AppKit
 import AtlasMacClient
 import SwiftUI
 
+/// A colour that follows the system appearance (spec 2.3, NA-12): one light and one dark value per token.
+private func adaptive(light: (CGFloat, CGFloat, CGFloat, CGFloat), dark: (CGFloat, CGFloat, CGFloat, CGFloat)) -> Color {
+    Color(nsColor: NSColor(name: nil, dynamicProvider: { appearance in
+        let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let c = isDark ? dark : light
+        return NSColor(red: c.0, green: c.1, blue: c.2, alpha: c.3)
+    }))
+}
+
 /// Atlas visual tokens. Views take colour, type and spacing from here; no literal values elsewhere.
 enum AtlasStyle {
+    /// The sidebar is always the deep ink foundation (spec 2.3), in both appearances.
     static let ink = Color(red: 0.063, green: 0.071, blue: 0.094)
     static let inkText = Color(red: 0.930, green: 0.920, blue: 0.900)
     static let inkMuted = Color(red: 0.930, green: 0.920, blue: 0.900).opacity(0.55)
-    static let canvas = Color(red: 0.975, green: 0.958, blue: 0.930)
-    static let tone = Color(red: 0.940, green: 0.918, blue: 0.880)
-    static let text = Color(red: 0.094, green: 0.090, blue: 0.106)
-    static let muted = Color(red: 0.420, green: 0.400, blue: 0.380)
-    static let accent = Color(red: 0.150, green: 0.400, blue: 1.000)
-    static let rule = Color(red: 0.094, green: 0.090, blue: 0.106).opacity(0.10)
+    static let canvas = adaptive(light: (0.975, 0.958, 0.930, 1), dark: (0.110, 0.112, 0.125, 1))
+    static let tone = adaptive(light: (0.940, 0.918, 0.880, 1), dark: (0.165, 0.168, 0.184, 1))
+    static let text = adaptive(light: (0.094, 0.090, 0.106, 1), dark: (0.930, 0.920, 0.900, 1))
+    static let muted = adaptive(light: (0.420, 0.400, 0.380, 1), dark: (0.640, 0.630, 0.620, 1))
+    static let accent = adaptive(light: (0.150, 0.400, 1.000, 1), dark: (0.420, 0.580, 1.000, 1))
+    static let rule = adaptive(light: (0.094, 0.090, 0.106, 0.10), dark: (0.930, 0.920, 0.900, 0.12))
 
     static let columnWidth: CGFloat = 720
     static let spacing: CGFloat = 36
