@@ -13,16 +13,19 @@ The owner's allowed hosts and the steps come from the caller; this module decide
 from __future__ import annotations
 
 import contextlib
+import functools
 import http.client
 import json
 import os
 import shutil
 import socket
 import ssl
+import stat
 import subprocess  # nosec B404 - subprocess or XML import: every call uses a fixed argument list, no shell
 import sys
 import tempfile
 import threading
+import time
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
@@ -316,6 +319,40 @@ class PlaywrightBrowser:
                 step()
 
 
+WORKER_HOME_PREFIX = "atlas-worker-home-"  # the name every worker home is created with (tempfile prefix)
+_PROCESS_STARTED = time.time()  # a worker home older than this process was left by an earlier run
+
+
+@functools.lru_cache(maxsize=1)
+def _sweep_once() -> None:
+    """The sweep runs once per process, at the first worker start."""
+    _sweep_stale_worker_homes()
+
+
+def _sweep_stale_worker_homes(folder: str | Path | None = None) -> int:
+    """R3: remove worker homes an earlier process left behind after it stopped without closing its browser. Only folders named with the worker
+    prefix, owned by this user, not links, and last changed before this process started are removed. Returns how many were removed."""
+    root = Path(folder) if folder is not None else Path(tempfile.gettempdir())
+    try:
+        entries = list(root.iterdir())
+    except OSError:
+        return 0
+    removed = 0
+    for entry in entries:
+        if not entry.name.startswith(WORKER_HOME_PREFIX):
+            continue
+        try:
+            info = entry.lstat()
+        except OSError:
+            continue
+        owned = not hasattr(os, "getuid") or info.st_uid == os.getuid()
+        if not stat.S_ISDIR(info.st_mode) or not owned or info.st_mtime >= _PROCESS_STARTED:
+            continue
+        shutil.rmtree(entry, ignore_errors=True)
+        removed += 1
+    return removed
+
+
 class WorkerBrowser:
     """The `Browser` seam over a worker process. Calls are serialised; one that does not answer in time kills the worker and raises."""
 
@@ -331,12 +368,13 @@ class WorkerBrowser:
         port: int | None = None,
         paths: Iterable[str] | None = None,
     ) -> None:
+        _sweep_once()  # R3: once per process, before this worker's own home is made
         env = {k: os.environ[k] for k in SAFE_ENV if k in os.environ}
         # Playwright finds its installed browsers through the caller's home when no path is set. The worker's home is replaced below,
         # so the caller's default location is resolved first and passed on: otherwise a worker on a machine with browsers under ~/.cache starts, fails to find chromium, and exits without answering.
         env.setdefault("PLAYWRIGHT_BROWSERS_PATH", str(Path.home() / ".cache" / "ms-playwright"))
         # A fresh, empty home for this worker only (Chromium needs one). The owner's real home is never passed, and the folder is removed with the worker.
-        self._home = tempfile.mkdtemp(prefix="atlas-worker-home-")
+        self._home = tempfile.mkdtemp(prefix=WORKER_HOME_PREFIX)
         env["HOME"] = self._home
         env["TMPDIR"] = self._home  # the only folder the confined worker may write
         # Only this package's parent directory: a caller's PYTHONPATH could load other code into the worker.
@@ -425,8 +463,10 @@ class WorkerBrowser:
         return dict(self._call("state"))
 
     def close(self) -> None:
-        with contextlib.suppress(BrowserBlocked):
-            self._call("close")
-        self._proc.kill()
-        self._proc.wait()
-        shutil.rmtree(self._home, ignore_errors=True)
+        try:
+            with contextlib.suppress(BrowserBlocked, ValueError):  # ValueError: a garbled reply (bad JSON) from a worker that is going away
+                self._call("close")
+        finally:  # R3: the worker is stopped and its home removed whatever the reply was
+            self._proc.kill()
+            self._proc.wait()
+            shutil.rmtree(self._home, ignore_errors=True)

@@ -69,8 +69,15 @@ def connect(
             from sqlcipher3 import dbapi2 as cipher
         except ImportError as e:
             raise EncryptionError("A key was given but sqlcipher3 is not installed: pip install sqlcipher3-binary") from e
+        # R1: a conversion that stopped between its two renames is finished before the file is opened; otherwise an empty encrypted file would be created under the real name
+        if _finish_interrupted(Path(path), key):
+            encrypt_in_place(path, key)  # the plain copy that came back is converted now, as the recovery intends
         conn = cipher.connect(str(path), check_same_thread=False, timeout=timeout)
-        conn.execute("PRAGMA key = \"x'" + _hexkey(key) + "'\"")  # raw 256-bit key; no passphrase stretching needed
+        try:
+            conn.execute("PRAGMA key = \"x'" + _hexkey(key) + "'\"")  # raw 256-bit key; no passphrase stretching needed
+        except BaseException:
+            conn.close()
+            raise
         try:
             conn.execute("SELECT count(*) FROM sqlite_master").fetchone()
         except cipher.DatabaseError as e:
@@ -138,6 +145,12 @@ def _verified(path: Path, key: str, want: dict[str, tuple[int, int]], version: i
         conn.close()
 
 
+def _fsync_file(path: Path) -> None:
+    """Flush a file's data to the disk."""
+    with open(path, "rb") as handle:
+        os.fsync(handle.fileno())
+
+
 def _scrub(path: Path) -> None:
     """Overwrite a plain-text file with zeros, then delete it (and its journal files). On an SSD or APFS this cannot promise the old blocks are gone; full-disk encryption (FileVault) does."""
     for file in (path, *(Path(str(path) + s) for s in _SIDECARS)):
@@ -152,11 +165,12 @@ def _scrub(path: Path) -> None:
         file.unlink()
 
 
-def _finish_interrupted(path: Path, key: str) -> None:
-    """A conversion that stopped between its two renames leaves no database under its own name: bring back whichever copy is complete."""
+def _finish_interrupted(path: Path, key: str) -> bool:
+    """A conversion that stopped between its two renames leaves no database under its own name: bring back whichever copy is complete.
+    Returns True when the plain copy was put back (it must be converted again before use)."""
     held, target = path.with_name(path.name + ".unencrypted"), path.with_name(path.name + ".encrypting")
     if path.exists() or not (held.exists() or target.exists()):
-        return
+        return False
     if held.exists():
         plain = sqlite3.connect(str(held))
         try:
@@ -166,11 +180,13 @@ def _finish_interrupted(path: Path, key: str) -> None:
         if target.exists() and _verified(target, key, want, version):
             target.rename(path)
             _retire(held)
-        else:
-            target.unlink(missing_ok=True)
-            held.rename(path)  # the plain file is the only complete copy: it goes back, and the next open converts again
-    elif _open_ok(target, key):
+            return False
+        target.unlink(missing_ok=True)
+        held.rename(path)  # the plain file is the only complete copy: it goes back, and the next open converts again
+        return True
+    if _open_ok(target, key):
         target.rename(path)
+    return False
 
 
 def _retire(held: Path) -> None:
@@ -304,6 +320,7 @@ def _encrypt_locked(path: Path, key: str) -> bool:
     except sqlite3.DatabaseError:
         return False  # already encrypted
     _export(path, target, key, version)
+    _fsync_file(target)  # the encrypted copy is on disk before it replaces the original (R1)
     if not _verified(target, key, want, version):
         target.unlink(missing_ok=True)
         raise EncryptionError("The encrypted copy did not match the original; nothing was changed.")

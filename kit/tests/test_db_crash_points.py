@@ -90,3 +90,58 @@ def test_before_the_swap_the_original_is_still_the_valid_database(tmp_path, monk
         with pytest.raises(OSError):
             db.encrypt_in_place(path, KEY)
     assert path.read_bytes() == before
+
+
+def test_a_stop_between_the_two_renames_is_recovered_by_the_next_connect_not_replaced_by_an_empty_file(tmp_path, monkeypatch):
+    """R1: the next start opens the database with connect(); it must bring back the complete copy, never create an empty encrypted file."""
+    path = tmp_path / "a.db"
+    _plain(path)
+    with monkeypatch.context() as stopped:
+        _fail_nth_rename(stopped, 2)
+        with pytest.raises(OSError):
+            db.encrypt_in_place(path, KEY)
+    conn = db.connect(path, KEY)
+    assert conn.execute("SELECT count(*) FROM t").fetchone()[0] == 40
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == 3
+    conn.close()
+    assert b"private row" not in path.read_bytes()
+
+
+def test_the_encrypted_copy_is_synced_to_disk_before_it_replaces_the_original(tmp_path, monkeypatch):
+    """R1: fsync of the encrypted copy happens before the first rename."""
+    path = tmp_path / "a.db"
+    _plain(path)
+    events: list[tuple[str, str]] = []
+    real_fsync, real_rename = db._fsync_file, Path.rename
+
+    def fsync(target):
+        events.append(("fsync", Path(target).name))
+        return real_fsync(target)
+
+    def rename(self, target):
+        events.append(("rename", self.name))
+        return real_rename(self, target)
+
+    monkeypatch.setattr(db, "_fsync_file", fsync)
+    monkeypatch.setattr(Path, "rename", rename)
+    assert db.encrypt_in_place(path, KEY) is True
+    assert events.index(("fsync", "a.db.encrypting")) < events.index(("rename", "a.db.encrypting"))
+
+
+def test_a_failed_key_statement_closes_the_connection(tmp_path, monkeypatch):
+    """R1: a connection whose PRAGMA key fails is closed, not left open."""
+    from sqlcipher3 import dbapi2 as cipher
+
+    closed: list[bool] = []
+
+    class FailingKey:
+        def execute(self, sql, *args):
+            raise cipher.DatabaseError("cannot set key")
+
+        def close(self):
+            closed.append(True)
+
+    monkeypatch.setattr(cipher, "connect", lambda *a, **k: FailingKey())
+    with pytest.raises(cipher.DatabaseError):
+        db.connect(tmp_path / "k.db", key="k")
+    assert closed == [True]

@@ -15,6 +15,7 @@ import html
 import os
 import re
 import secrets
+import signal
 import sys
 import threading
 from collections.abc import Callable
@@ -497,8 +498,46 @@ def _fold(title: str, html_block: str) -> str:
     return f"<details><summary>{html.escape(title)}</summary>{html_block}</details>" if html_block else ""
 
 
+REQUEST_TIMEOUT_SECONDS = 30  # R2: a connection that stops sending is closed after this, so no thread waits on it forever
+MAX_REQUEST_THREADS = 32  # R2: at most this many connections are served at once; the next one is answered 503 at once
+
+
+class BoundedThreadingHTTPServer(ThreadingHTTPServer):
+    """A threaded server with a fixed number of request threads. A connection beyond the limit is refused with 503 instead of starting a thread."""
+
+    daemon_threads = True
+
+    def __init__(self, address, handler, max_threads: int = MAX_REQUEST_THREADS) -> None:
+        self._slots = threading.BoundedSemaphore(max_threads)
+        super().__init__(address, handler)
+
+    def process_request(self, request, client_address) -> None:
+        if not self._slots.acquire(blocking=False):
+            with contextlib.suppress(OSError):
+                request.sendall(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self._slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address) -> None:
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._slots.release()
+
+
+def _request_stop(server: ThreadingHTTPServer) -> None:
+    """SIGTERM: stop serving. The main loop then closes the server and the site, as Ctrl-C does. Called from a thread, because shutdown() waits for the loop."""
+    threading.Thread(target=server.shutdown, daemon=True).start()
+
+
 class Handler(BaseHTTPRequestHandler):
     site: Site
+    timeout = REQUEST_TIMEOUT_SECONDS  # socket timeout for each request (BaseHTTPRequestHandler applies it)
 
     def log_message(self, *args):  # nothing about documents or searches is logged
         return
@@ -2342,7 +2381,8 @@ def main() -> int:
         site.host_plan = _existing_host_plan(options, docs, photos)
         site.tool_model = mail_gmail_web.local_tool_model(link)  # CHAT-01 / MAIL-09: the installed local model, when the Core lists one
     Handler.site = site
-    server = ThreadingHTTPServer((HOST, PORT), Handler)
+    server = BoundedThreadingHTTPServer((HOST, PORT), Handler)
+    signal.signal(signal.SIGTERM, lambda *_: _request_stop(server))
     link = f"http://{HOST}:{PORT}/?token={site.token}"
     print(f"Atlas is running. Open this link once:  {link}\nYour documents folder: {docs}\nStop with Ctrl-C.")
     _open_sign_in_link(options, link)
