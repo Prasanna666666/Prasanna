@@ -186,9 +186,18 @@ struct MobileComposer: View {
                         .font(AtlasStyle.caption.weight(.medium))
                 }
                 Spacer()
+                if let internet = state.internetForAnswers {
+                    Toggle("Internet for answers", isOn: Binding(
+                        get: { internet },
+                        set: { on in Task { await state.setInternetForAnswers(on) } }
+                    ))
+                    .font(AtlasStyle.caption)
+                    .fixedSize(horizontal: true, vertical: false)
+                }
                 Toggle("Temporary", isOn: $state.temporary).font(AtlasStyle.caption)
                     .fixedSize(horizontal: true, vertical: false)
             }
+            .task { await state.loadInternetForAnswers() }
             HStack(alignment: .bottom, spacing: 8) {
                 MobileAttachmentControls(state: state)
                 TextField("Ask Atlas…", text: $state.draft, axis: .vertical)

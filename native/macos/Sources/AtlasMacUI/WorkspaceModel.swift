@@ -53,6 +53,7 @@ final class WorkspaceModel: ObservableObject {
     @Published var selectedSources: Set<String> = []
     @Published private(set) var allowedSources: [String] = []
     @Published private(set) var modelChoice: ModelChoice?
+    @Published private(set) var internetForAnswers: Bool?
     @Published var temporary = false
     @Published private(set) var turns: [Turn] = []
     @Published private(set) var activeTaskID: String?
@@ -163,7 +164,21 @@ final class WorkspaceModel: ObservableObject {
                 _ = await setModel("auto")
             }
         } catch { modelChoice = nil; describe(error) }
+        await loadInternetForAnswers()
         await refreshPortfolio()
+    }
+
+    /// "Internet for answers": the Core's owner switch, shown on Settings and beside the Ask field. Nil when the Core cannot be asked.
+    func loadInternetForAnswers() async {
+        guard let core else { internetForAnswers = nil; return }
+        internetForAnswers = try? await core.internetForAnswers()
+    }
+
+    /// Sets the Core's owner switch; the Core answers with the saved value. A refused change keeps the value the Core last reported.
+    func setInternetForAnswers(_ on: Bool) async {
+        guard let core else { return }
+        do { internetForAnswers = try await core.setInternetForAnswers(on) }
+        catch { internetForAnswers = try? await core.internetForAnswers(); describe(error) }
     }
 
     /// NA-74: the owner's own model pick, remembered so the Auto default never overrides it.

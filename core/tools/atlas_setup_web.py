@@ -46,8 +46,26 @@ def check_folder(path: str) -> str | None:
     return None
 
 
+RESEARCH_PATH = "/v1/settings/public-research"  # the Core's owner settings; its chat_internet field is "Internet for answers"
+
+
+def save_chat_internet(site: Any, value: str) -> tuple[bool, str]:
+    """The Settings switch for "Internet for answers": the Core saves the owner's value, and the website shows the value it saved."""
+    link = getattr(site, "core_link", None)
+    if value not in ("on", "off") or link is None:
+        return False, "Internet for answers was not changed. Check that Atlas is connected, then try again."
+    reply = link.post(RESEARCH_PATH, {"chat_internet": value == "on"})
+    if reply is None or not isinstance(reply.get("chat_internet"), bool):
+        return False, "Internet for answers was not changed. Check that Atlas is connected, then try again."
+    if reply["chat_internet"]:
+        return True, "Internet for answers is on. The chat may look up a public fact once when it needs one."
+    return True, "Internet for answers is off. The chat makes no outside request."
+
+
 def save_folders(site: Any, form: dict[str, str], home: Path) -> tuple[bool, str]:
     """Check both fields and, when both are fine, remember them and switch the website to them."""
+    if "chat_internet" in form:  # the Settings switch posts this one field alone; the folders are left as they are
+        return save_chat_internet(site, str(form.get("chat_internet", "")))
     docs = clean_path(form.get("docs", ""))
     photos = clean_path(form.get("photos", ""))
     problem = check_folder(docs) if docs else "Type the documents folder."
@@ -60,6 +78,20 @@ def save_folders(site: Any, form: dict[str, str], home: Path) -> tuple[bool, str
     site.docs = Path(docs)
     site.photos = Path(photos) if photos else Path(docs)
     return True, "Saved. The website and the chat now use these folders."
+
+
+def _chat_internet_card(on: bool | None) -> str:
+    """The owner's "Internet for answers" switch: plain words, one button that flips it, nothing typed."""
+    if on is None:
+        return "<p class='muted'>Internet for answers: not reported, because the Core is not connected.</p>"
+    word, label, change = ("on", "Turn off", "off") if on else ("off", "Turn on", "on")
+    checked = "true" if on else "false"
+    return (
+        f"<form method='post' action='/setup/save'><input type='hidden' name='chat_internet' value='{change}'>"
+        f"<p>Internet for answers is <strong>{word}</strong>. "
+        + ("The chat may look up a public fact once when it needs one." if on else "The chat makes no outside request.")
+        + f"</p><button class='btn' type='submit' role='switch' aria-checked='{checked}'>{label}</button></form>"
+    )
 
 
 def _backup_card(backup: dict[str, Any] | None) -> str:
@@ -345,6 +377,7 @@ def settings_page(
     storage: dict[str, Any] | None = None,
     index: dict[str, Any] | None = None,
     places: dict[str, Any] | None = None,
+    chat_internet: bool | None = None,
 ) -> bytes:
     """Settings: your folders, the Internet switch and the privacy and sources page, in the same frame as every other page."""
     alert = f"<p class='card' role='status'><strong>{_e(notice)}</strong></p>" if notice else ""
@@ -361,8 +394,12 @@ def settings_page(
             "<p>Public lookups are <strong>off</strong>. Atlas never looks things up on the internet unless you turn this on.</p>"
             "<form method='post' action='/internet/connect'><button class='btn' type='submit'>Turn on</button></form>"
         )
+    if chat_internet is None:  # read the Core's value here: the same owner switch the apps and the chat use
+        link = getattr(site, "core_link", None)
+        state = link.fetch(RESEARCH_PATH) if link is not None else None
+        chat_internet = state.get("chat_internet") if isinstance(state, dict) and isinstance(state.get("chat_internet"), bool) else None
     # Six plain sections, in the order the apps use: Assistant, Your data, Insights, Appearance, Notifications, More. No boxes; each has one label.
-    assistant = f"<section><h2>Assistant</h2>{internet_card}<p><a class='btn ghost' href='/memory'>Memory</a></p></section>"
+    assistant = f"<section><h2>Assistant</h2>{internet_card}{_chat_internet_card(chat_internet)}<p><a class='btn ghost' href='/memory'>Memory</a></p></section>"
     data = (
         "<section><h2>Your data</h2>"
         "<form method='post' action='/setup/save'>"

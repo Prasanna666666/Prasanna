@@ -90,6 +90,7 @@ struct SettingsScreen: View {
             await model.refreshUpdate()
             await model.loadDevices()
             await model.loadSources()
+            await model.loadInternetForAnswers()
         }
         .fileImporter(isPresented: $choosingUpdate, allowedContentTypes: [.folder]) { result in
             if case .success(let folder) = result { Task { await model.installUpdate(from: folder) } }
@@ -144,6 +145,13 @@ struct SettingsScreen: View {
                 choiceRow("Default model", modelSelection, modelOptions)
                 toggleRow("Show the model in answers", $showModel)
             }
+            group("Internet") {
+                if model.internetForAnswers != nil {
+                    toggleRow("Internet for answers", internetForAnswersBinding)
+                } else {
+                    row("Internet for answers", "Not reported")
+                }
+            }
             group("Which model answers") {
                 choiceRow("Routing", $routing, [(.auto, "Auto"), (.quick, "Quick"), (.research, "Research"), (.long, "Long")])
                 choiceRow("Quick questions", $routeQuick, modelOptions)
@@ -160,6 +168,14 @@ struct SettingsScreen: View {
                 }
             }
         }
+    }
+
+    /// "Internet for answers": the Core's one owner switch (off by default). The same value the website and the phones read.
+    private var internetForAnswersBinding: Binding<Bool> {
+        Binding(
+            get: { model.internetForAnswers ?? false },
+            set: { on in Task { await model.setInternetForAnswers(on) } }
+        )
     }
 
     /// Auto, or each installed model the Core reports.
@@ -463,7 +479,7 @@ struct SettingsScreen: View {
             HStack(spacing: 16) {
                 Text(label).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.text)
                 Spacer()
-                Toggle(label, isOn: isOn).labelsHidden().toggleStyle(.switch)
+                Toggle(label, isOn: isOn).labelsHidden().toggleStyle(.switch).tint(AtlasStyle.accent)
             }
             .padding(.vertical, AtlasStyle.rowPadding)
         }

@@ -72,6 +72,9 @@ public struct ModelDescriptor: Decodable, Sendable, Identifiable {
     public var id: String { modelId }
 }
 public struct ModelChoice: Decodable, Sendable { public let choice: String; public let eligible: [ModelDescriptor]? }
+/// The owner's "Internet for answers" switch, read from the Core's public-research settings (its chat_internet field).
+public struct PublicResearchState: Decodable, Sendable { public let chatInternet: Bool }
+public struct ChatInternetRequest: Encodable, Sendable { public let chatInternet: Bool }
 
 public struct AnswerEnvelope: Decodable, Sendable {
     public struct Verification: Decodable, Sendable { public let status: String; public let citationFailures: [Int] }

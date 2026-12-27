@@ -109,6 +109,16 @@ public struct NativeCoreClient: Sendable {
         guard id == "auto" || current.eligible?.contains(where: { $0.modelId == id }) == true else { throw NativeCoreError.changed }
         return try await post(ModelChoice.self, "/v1/model-choice", ["choice": id])
     }
+    /// "Internet for answers" (GET /v1/settings/public-research, owner only): the owner's switch, off by default.
+    public func internetForAnswers() async throws -> Bool {
+        try ownerOnly(); return try await get(PublicResearchState.self, "/v1/settings/public-research").chatInternet
+    }
+    /// Turns "Internet for answers" on or off (POST /v1/settings/public-research with chat_internet only, owner only).
+    /// The Core saves it; the website and every app read the same value.
+    public func setInternetForAnswers(_ on: Bool) async throws -> Bool {
+        try ownerOnly()
+        return try await post(PublicResearchState.self, "/v1/settings/public-research", ChatInternetRequest(chatInternet: on)).chatInternet
+    }
     public func submit(_ request: TaskRequest) async throws -> TaskRecord {
         guard !request.objective.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               request.objective.unicodeScalars.count <= 4000, !request.sourceScope.isEmpty,

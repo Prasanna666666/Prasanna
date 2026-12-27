@@ -783,6 +783,7 @@ struct MobileSettingsView: View {
         .task {
             await loadModel()
             await loadSources()
+            await state.loadInternetForAnswers()
         }
     }
 
@@ -820,6 +821,16 @@ struct MobileSettingsView: View {
                     choiceRow("Default model", modelSelection, modelOptions)
                 }
                 toggleRow("Show the model in answers", $showModel)
+            }
+            MobileGroup("Internet") {
+                if let internet = state.internetForAnswers {
+                    toggleRow("Internet for answers", Binding(
+                        get: { internet },
+                        set: { on in Task { await state.setInternetForAnswers(on) } }
+                    ))
+                } else {
+                    ValueRow(label: "Internet for answers", value: "Not reported")
+                }
             }
             MobileGroup("Which model answers") {
                 choiceRow("Routing", $routing, [(.auto, "Auto"), (.quick, "Quick"), (.research, "Research"), (.long, "Long")])

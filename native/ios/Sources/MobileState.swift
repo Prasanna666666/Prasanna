@@ -113,6 +113,7 @@ final class MobileState: ObservableObject {
     }
     @Published var selectedSources: Set<String> = []
     @Published var temporary = false
+    @Published private(set) var internetForAnswers: Bool?  // the Core's owner switch; nil when the paired Core cannot be asked
     @Published var attachment: MobileAttachment?
     @Published var attachmentNotice: String?
     @Published private(set) var linkState: MobileLinkState = .unavailable
@@ -284,6 +285,19 @@ final class MobileState: ObservableObject {
         let target = AtlasPreferences.routedModel(for: AtlasPreferences.routing)
         let current = try? await client.modelChoice()
         if current?.choice != target { _ = try? await client.chooseModel(target) }
+    }
+
+    /// "Internet for answers": reads the Core's owner switch (the same value as the Mac and the website). Nil when it cannot be read here.
+    func loadInternetForAnswers() async {
+        guard let client = nativeClient else { internetForAnswers = nil; return }
+        internetForAnswers = try? await client.internetForAnswers()
+    }
+
+    /// Sets the Core's owner switch and keeps the value the Core saved. A refused change keeps the last value the Core reported.
+    func setInternetForAnswers(_ on: Bool) async {
+        guard let client = nativeClient else { return }
+        do { internetForAnswers = try await client.setInternetForAnswers(on) }
+        catch { internetForAnswers = try? await client.internetForAnswers() }
     }
 
     /// Retain the same typed payload/key if a connection is interrupted. Never

@@ -123,7 +123,20 @@ struct AskField: View {
                 Text("Answers use: " + model.selectedSources.sorted().map(display).joined(separator: ", "))
                     .font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
             }
+            // "Internet for answers": the Core's owner switch, the same one as in Settings. Off means no outside request.
+            if let internet = model.internetForAnswers {
+                HStack(spacing: 10) {
+                    Text("Internet for answers").font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
+                    Toggle("Internet for answers", isOn: Binding(
+                        get: { internet },
+                        set: { on in Task { await model.setInternetForAnswers(on) } }
+                    ))
+                    .labelsHidden().toggleStyle(.switch).tint(AtlasStyle.accent)
+                    Spacer()
+                }
+            }
         }
+        .task { await model.loadInternetForAnswers() }
     }
 }
 
