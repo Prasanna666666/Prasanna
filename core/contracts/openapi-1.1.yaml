@@ -2002,6 +2002,27 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '405':
           $ref: '#/components/responses/ErrorVersioned'
+  /v1/weather:
+    get:
+      operationId: ownerWeather
+      summary: Owner-only, read-only weather. Atlas invents no weather; without a configured owner provider and location the status is not_configured and carries no numbers.
+      x-atlas-status: served by the Core for a signed owner client; not_configured until an owner provider is configured (API 1.1 additive)
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      responses:
+        '200':
+          description: The closed weather status, with readings only when a provider answered
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/WeatherStatus
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/travel/booking-preview:
     post:
       operationId: travelBookingPreview

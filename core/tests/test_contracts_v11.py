@@ -774,6 +774,7 @@ OPENAPI_11 = yaml.safe_load(OPENAPI_11_PATH.read_text())
 NEW_PATHS = {
     "/v1/mail/useful",  # owner-only GET list of Mail items to act on (kind, sender, date); no query, no subject or body
     "/v1/library/documents",  # NA-93: owner-only GET list of indexed document names, no query; names and dates only
+    "/v1/weather",  # owner-only, read-only weather: not_configured until a provider and location are set; no invented numbers
     "/v1/records/export",  # GDPR Art. 15 and 20: owner-only sealed export of every Health and Finance record, read-audited (no approval)
     "/v1/health",  # observability 5: unauthenticated liveness, {"ok": true} only (no identity, no content)
     "/v1/finance/entry/erase",  # GDPR Art. 17: owner-only, approval-gated permanent erasure of one Finance record
