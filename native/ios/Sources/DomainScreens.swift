@@ -432,7 +432,9 @@ enum DomainCall {
 enum DomainLoaders {
     /// One page of the Core, laid out as a panel. Unknown visual kinds draw nothing.
     static func page(_ page: CorePage, _ client: NativeCoreClient) async throws -> DomainPanel {
-        panel(try await client.page(page))
+        let surface = try await client.page(page)
+        if page == .today { await LocalNotifier.announceToday(surface.insights) }
+        return panel(surface)
     }
 
     /// Lays out a Core page: the first ring, split or range is the hero, timelines and grids are entries, lists are groups, carousels are insight cards.

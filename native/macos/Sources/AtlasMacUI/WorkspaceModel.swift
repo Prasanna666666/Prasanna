@@ -456,7 +456,11 @@ final class WorkspaceModel: ObservableObject {
     func loadPage(_ page: CorePage) async {
         guard let core else { return }
         pages[page] = nil
-        do { pages[page] = try await core.page(page) } catch { describe(error) }
+        do {
+            let surface = try await core.page(page)
+            pages[page] = surface
+            if page == .today { await LocalNotifier.announceToday(surface.insights) }
+        } catch { describe(error) }
     }
     /// Home weather line. Skipped entirely when the Settings toggle is off; any error leaves no line.
     func refreshWeather() async {
@@ -508,7 +512,11 @@ final class WorkspaceModel: ObservableObject {
 
     func refreshApprovals() async {
         guard let core else { return }; approvals = nil
-        do { approvals = try await core.pendingApprovals() } catch { describe(error) }
+        do {
+            let list = try await core.pendingApprovals()
+            approvals = list
+            await LocalNotifier.announceApprovals(list.items)
+        } catch { describe(error) }
     }
     func refreshDesktop() async {
         guard let core else { return }; desktop = nil; desktopWindows = nil

@@ -232,8 +232,10 @@ struct MobileActivityView: View {
     private func loadApprovals() async {
         guard let client = state.nativeClient else { return }
         do {
-            approvals = try await client.pendingApprovals()
+            let list = try await client.pendingApprovals()
+            approvals = list
             approvalNotice = nil
+            await LocalNotifier.announceApprovals(list.items)
         } catch {
             approvals = nil
             approvalNotice = coreNotice(error)
