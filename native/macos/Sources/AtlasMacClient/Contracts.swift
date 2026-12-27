@@ -436,6 +436,53 @@ public struct ConnectorList: Decodable, Sendable {
     public let connectors: [Connector]
 }
 
+/// Every source, one row each (GET /v1/sources). `status` is connected, not_connected, needs_setup or blocked; `action` is
+/// allow (consent route), connect (Gmail sign-in for mail), setup (show `explainNext`) or nil (no button).
+public struct SourceList: Decodable, Sendable {
+    public struct Source: Decodable, Identifiable, Sendable {
+        public let id: String
+        public let title: String
+        public let status: String
+        public let detail: String?
+        public let action: String?
+        public let explainNext: String?
+        public init(id: String, title: String, status: String, detail: String?, action: String?, explainNext: String?) {
+            self.id = id; self.title = title; self.status = status; self.detail = detail; self.action = action; self.explainNext = explainNext
+        }
+    }
+    public let sources: [Source]
+    public init(sources: [Source]) { self.sources = sources }
+
+    /// Shown when the Core does not answer: every known source reads as not connected, with the button it would use.
+    public static let notConnected = SourceList(sources: [
+        ("finance", "Money"), ("health", "Health"), ("mail", "Mail"), ("attachments", "Attachments"), ("documents", "Documents"),
+        ("travel", "Travel"), ("photos", "Photos"), ("calendar", "Calendar"), ("notes", "Notes"),
+    ].map { id, title in
+        Source(id: id, title: title, status: "not_connected", detail: nil, action: id == "mail" ? "connect" : "allow", explainNext: nil)
+    })
+}
+
+extension SourceList.Source {
+    /// Plain words for the status. A blocked source shows the Core's own detail.
+    public var plainStatus: String {
+        switch status {
+        case "connected": return "Connected"
+        case "needs_setup": return "Needs setup"
+        case "blocked": return detail ?? "Blocked"
+        default: return "Not connected"
+        }
+    }
+    /// The one button's words, or nil when the Core gives no action.
+    public var buttonLabel: String? {
+        switch action {
+        case "allow": return "Allow"
+        case "connect": return "Connect"
+        case "setup": return "Setup"
+        default: return nil
+        }
+    }
+}
+
 // GET /v1/pages/{page} (API 1.1). The Core gathers, combines and processes each page; the apps only lay out the reply.
 /// The pages the apps show. The name is the only thing an app sends; any other page is never requested.
 public enum CorePage: String, CaseIterable, Sendable {

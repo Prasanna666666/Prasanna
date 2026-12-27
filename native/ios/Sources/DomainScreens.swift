@@ -725,6 +725,11 @@ struct MobileSettingsView: View {
     @AppStorage(AtlasPreferences.notifyBillsKey) private var notifyBills = true
     @AppStorage(AtlasPreferences.notifyTripsKey) private var notifyTrips = true
     @AppStorage(AtlasPreferences.notifyHealthKey) private var notifyHealth = true
+    @Environment(\.openURL) private var openURL
+    // More > Sources: the list from GET /v1/sources (or every known source as not connected when the Core does not answer).
+    @State private var sources: SourceList?
+    @State private var openedSetup: Set<String> = []
+    @State private var sourceNotice: String?
 
     enum MobileSettingsPage: String, CaseIterable, Identifiable {
         case assistant, data, insights, appearance, notifications, more
@@ -767,7 +772,10 @@ struct MobileSettingsView: View {
         .confirmationDialog("Remove this phone's pairing?", isPresented: $confirmRemove, titleVisibility: .visible) {
             Button("Remove pairing", role: .destructive) { state.forgetPairing() }
         }
-        .task { await loadModel() }
+        .task {
+            await loadModel()
+            await loadSources()
+        }
     }
 
     /// One plain line under each top-level row.
@@ -916,6 +924,19 @@ struct MobileSettingsView: View {
 
     private var morePage: some View {
         VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
+            MobileGroup("Sources") {
+                if let list = sources {
+                    ForEach(list.sources) { source in
+                        sourceRow(source)
+                    }
+                } else {
+                    ValueRow(label: "Loading sources", value: "")
+                }
+                if let sourceNotice {
+                    Text(sourceNotice).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
+                        .padding(.top, 8)
+                }
+            }
             MobileGroup("This iPhone") {
                 ValueRow(label: "Mac Core", value: state.linkState.text)
                 Button("Check connection") { Task { await state.refreshConnection() } }
@@ -936,6 +957,76 @@ struct MobileSettingsView: View {
             }
             Text("Removing the pairing removes this phone's key and everything it shows. Pair again with a new code from the Mac.")
                 .font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
+        }
+    }
+
+    // MARK: Sources (the paired Core decides what it returns)
+
+    /// One source: a status dot, its title, plain words and one button that calls the same route the Mac uses.
+    private func sourceRow(_ source: SourceList.Source) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HairlineRule()
+            HStack(spacing: 12) {
+                Circle().fill(Self.dotColor(source.status)).frame(width: 8, height: 8)
+                Text(source.title).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.text)
+                Spacer(minLength: 8)
+                Text(source.plainStatus).font(AtlasStyle.body).foregroundStyle(AtlasStyle.muted)
+                    .multilineTextAlignment(.trailing)
+                if let action = source.action, let label = source.buttonLabel {
+                    Button(label) { Task { await runSourceAction(source, action) } }
+                        .buttonStyle(.plain).font(AtlasStyle.body).foregroundStyle(AtlasStyle.accent)
+                }
+            }
+            .padding(.vertical, 14)
+            if openedSetup.contains(source.id), let sentence = source.explainNext {
+                Text(sentence).font(AtlasStyle.body).foregroundStyle(AtlasStyle.muted)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.bottom, 14)
+            }
+        }
+    }
+
+    /// Allow grants the source through the consent route; Connect opens the Gmail sign-in (mail only); Setup shows its sentence.
+    private func runSourceAction(_ source: SourceList.Source, _ action: String) async {
+        guard let client = state.nativeClient else { return }
+        switch action {
+        case "allow":
+            do {
+                _ = try await client.allowSources([source.id])
+                sourceNotice = nil
+                await state.refreshConnection()
+            } catch {
+                sourceNotice = (error as? NativeCoreError)?.errorDescription ?? "The paired Core did not confirm this request."
+            }
+            await loadSources()
+        case "connect" where source.id == "mail":
+            do {
+                openURL(try await client.beginGmailConnect())
+                sourceNotice = nil
+            } catch {
+                sourceNotice = (error as? NativeCoreError)?.errorDescription ?? "The paired Core did not confirm this request."
+            }
+        case "setup":
+            openedSetup.insert(source.id)
+        default:
+            break
+        }
+    }
+
+    private func loadSources() async {
+        guard let client = state.nativeClient else {
+            sources = .notConnected
+            return
+        }
+        do { sources = try await client.sources() } catch { sources = .notConnected }
+    }
+
+    /// Green when connected, amber when setup is needed, muted otherwise.
+    private static func dotColor(_ status: String) -> Color {
+        switch status {
+        case "connected": return Color(red: 0.18, green: 0.62, blue: 0.36)
+        case "needs_setup": return Color(red: 0.80, green: 0.55, blue: 0.05)
+        default: return AtlasStyle.muted
         }
     }
 

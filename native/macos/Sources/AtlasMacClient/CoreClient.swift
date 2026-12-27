@@ -314,6 +314,20 @@ public struct NativeCoreClient: Sendable {
     public func connectors() async throws -> ConnectorList {
         try ownerOnly(); return try await get(ConnectorList.self, "/v1/connectors")
     }
+    /// Settings (More): one row per source (GET /v1/sources). The Core decides what each caller may see.
+    public func sources() async throws -> SourceList {
+        try await get(SourceList.self, "/v1/sources")
+    }
+    /// Settings: start the Gmail sign-in (POST /v1/provider-mail/gmail/begin, owner only). Returns the Google address to open in a browser.
+    public func beginGmailConnect() async throws -> URL {
+        try ownerOnly()
+        struct Reply: Decodable { let authorizationUrl: String }
+        let reply = try await post(Reply.self, "/v1/provider-mail/gmail/begin", [String: String]())
+        guard let url = URL(string: reply.authorizationUrl), url.scheme == "https", url.host == "accounts.google.com" else {
+            throw NativeCoreError.invalidResponse
+        }
+        return url
+    }
     /// Settings: disconnect one connector (POST /v1/connectors/{id}/disconnect). Only lowercase connector ids are sent.
     public func disconnectConnector(_ connectorID: String) async throws {
         try ownerOnly()

@@ -68,7 +68,7 @@ final class WorkspaceModel: ObservableObject {
     @Published private(set) var history: ConversationList?
     @Published private(set) var approvals: PendingApprovalList?
     @Published private(set) var devices: DeviceList?
-    @Published private(set) var connectors: ConnectorList?
+    @Published private(set) var sources: SourceList?
     @Published private(set) var desktop: DesktopSessionStatus?
     @Published private(set) var desktopWindows: DesktopWindowList?
     @Published private(set) var handoffBusy = false
@@ -256,11 +256,16 @@ final class WorkspaceModel: ObservableObject {
         objectWillChange.send()
     }
 
-    /// Settings: disconnect a connector the owner has connected, then reload the list.
-    func disconnectConnector(_ id: String) async {
-        guard let core else { return }
-        do { try await core.disconnectConnector(id) } catch { describe(error) }
-        await loadConnectors()
+    /// Settings (More): one row per source. If the Core does not answer, every known source shows as not connected.
+    func loadSources() async {
+        guard let core else { sources = .notConnected; return }
+        do { sources = try await core.sources() } catch { sources = .notConnected; describe(error) }
+    }
+
+    /// Settings (More, mail row): the Google sign-in address the Mac opens in the browser. Nil when the Core refuses.
+    func gmailSignInURL() async -> URL? {
+        guard let core else { return nil }
+        do { return try await core.beginGmailConnect() } catch { describe(error); return nil }
     }
 
     /// Settings (Routing): the Core's model choice is set to the routed model before the question is sent. Auto sends "auto".
@@ -544,10 +549,6 @@ final class WorkspaceModel: ObservableObject {
         guard let core, !handoffBusy else { return }
         handoffBusy = true; defer { handoffBusy = false }; devices = nil
         do { devices = try await core.devices() } catch { describe(error) }
-    }
-    func loadConnectors() async {
-        guard let core else { return }
-        do { connectors = try await core.connectors() } catch { connectors = nil; describe(error) }
     }
     func shareTask(_ taskID: String, device: DeviceList.Device, control: Bool = false) async {
         guard let core, !handoffBusy, devices?.devices.contains(where: { $0.deviceId == device.deviceId && !$0.isRevoked }) == true else { return }

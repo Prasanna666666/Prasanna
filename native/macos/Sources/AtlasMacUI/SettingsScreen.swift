@@ -33,6 +33,9 @@ struct SettingsScreen: View {
     @AppStorage(AtlasPreferences.notifyTripsKey) private var notifyTrips = true
     @AppStorage(AtlasPreferences.notifyHealthKey) private var notifyHealth = true
     @State private var insightsOff: Set<String> = AtlasPreferences.insightSourcesOff
+    @Environment(\.openURL) private var openURL
+    // More > Sources: the rows whose Setup button has been pressed, so their explain_next sentence is shown.
+    @State private var openedSetup: Set<String> = []
 
     enum SettingsPage: String, CaseIterable, Identifiable {
         case assistant, data, insights, appearance, notifications, more
@@ -85,7 +88,7 @@ struct SettingsScreen: View {
         .task {
             await model.refreshUpdate()
             await model.loadDevices()
-            await model.loadConnectors()
+            await model.loadSources()
         }
         .fileImporter(isPresented: $choosingUpdate, allowedContentTypes: [.folder]) { result in
             if case .success(let folder) = result { Task { await model.installUpdate(from: folder) } }
@@ -103,7 +106,7 @@ struct SettingsScreen: View {
         case .insights: return showInsights ? "Shown on Today" : "Hidden on Today"
         case .appearance: return appearance.rawValue.capitalized
         case .notifications: return "Approvals, bills, trips and health"
-        case .more: return "Connectors, Core and about"
+        case .more: return "Sources, Core and about"
         }
     }
 
@@ -286,13 +289,13 @@ struct SettingsScreen: View {
 
     private var morePage: some View {
         VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
-            group("Connectors") {
-                if let list = model.connectors, !list.connectors.isEmpty {
-                    ForEach(list.connectors) { connector in
-                        connectorRow(connector)
+            group("Sources") {
+                if let list = model.sources {
+                    ForEach(list.sources) { source in
+                        sourceRow(source)
                     }
                 } else {
-                    row("No connectors reported", "")
+                    row("Loading sources", "")
                 }
             }
             group("Connected devices") {
@@ -356,31 +359,50 @@ struct SettingsScreen: View {
         }
     }
 
+    /// One source: a status dot, its title and plain words, and one button that calls the matching existing route.
     @ViewBuilder
-    private func connectorRow(_ connector: ConnectorList.Connector) -> some View {
+    private func sourceRow(_ source: SourceList.Source) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HairlineRule()
             HStack(spacing: 16) {
-                Text(connector.title).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.text)
+                Circle().fill(Self.dotColor(source.status)).frame(width: 8, height: 8)
+                Text(source.title).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.text)
                 Spacer()
-                Text(Self.connectorState(connector)).font(AtlasStyle.body).foregroundStyle(AtlasStyle.muted)
-                if connector.state == "connected" {
-                    Button("Disconnect", role: .destructive) { Task { await model.disconnectConnector(connector.id) } }
-                        .buttonStyle(.plain).font(AtlasStyle.body)
+                Text(source.plainStatus).font(AtlasStyle.body).foregroundStyle(AtlasStyle.muted)
+                if let action = source.action, let label = source.buttonLabel {
+                    Button(label) { runSourceAction(source, action) }
+                        .buttonStyle(.plain).font(AtlasStyle.body).foregroundStyle(AtlasStyle.accent)
                 }
             }
             .padding(.vertical, AtlasStyle.rowPadding)
+            if openedSetup.contains(source.id), let sentence = source.explainNext {
+                Text(sentence).font(AtlasStyle.body).foregroundStyle(AtlasStyle.muted)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.bottom, AtlasStyle.rowPadding)
+            }
         }
     }
 
-    /// Plain words for the Core's connector state. A link that lost its sign-in or changed account asks for a sign-in.
-    static func connectorState(_ connector: ConnectorList.Connector) -> String {
-        let signIn = connector.problem == "unauthorised" || connector.problem == "identity_changed"
-        switch connector.state {
-        case "connected": return "Connected"
-        case "needs_attention": return signIn ? "Needs your sign-in" : "Needs attention"
-        case "not_connected": return connector.problem == "identity_changed" ? "Needs your sign-in" : "Not connected"
-        default: return "Not connected"
+    /// Allow grants the source through the consent route; Connect opens the Gmail sign-in (mail only); Setup shows its sentence.
+    private func runSourceAction(_ source: SourceList.Source, _ action: String) {
+        switch action {
+        case "allow":
+            Task { await model.allowSource(source.id); await model.loadSources() }
+        case "connect" where source.id == "mail":
+            Task { if let url = await model.gmailSignInURL() { openURL(url) } }
+        case "setup":
+            openedSetup.insert(source.id)
+        default:
+            break
+        }
+    }
+
+    /// Green when connected, amber when setup is needed, muted otherwise.
+    static func dotColor(_ status: String) -> Color {
+        switch status {
+        case "connected": return Color(red: 0.18, green: 0.62, blue: 0.36)
+        case "needs_setup": return Color(red: 0.80, green: 0.55, blue: 0.05)
+        default: return AtlasStyle.muted
         }
     }
 
