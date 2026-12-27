@@ -284,7 +284,7 @@ def test_owner_can_enter_a_health_reading_once_under_separate_consent(tmp_path):
         assert call(world, core, "POST", route, body, device=True)[0] == 403
         assert call(world, core, "POST", route, body)[0] == 403 and store.in_domain("health") == []
         world.enable(core, "health")
-        assert call(world, core, "POST", route, body) == (200, {"id": "owner-sample", "status": "saved"})
+        assert call(world, core, "POST", route, body) == (201, {"id": "owner-sample", "status": "saved"})
         assert call(world, core, "POST", route, body) == (200, {"id": "owner-sample", "status": "already_saved"})
         assert call(world, core, "POST", route, {**body, "value": "66.25"})[0] == 409
         assert call(world, core, "POST", route, {**body, "observed_at": datetime(2026, 12, 31, tzinfo=UTC).isoformat()})[0] == 400
@@ -505,7 +505,7 @@ def test_health_period_is_owner_only_and_filters_inclusive_recorded_days(tmp_pat
                 "basis": "measured",
                 "observed_at": day + "T12:00:00+00:00",
             }
-            assert call(world, core, "POST", "/v1/health/readings", entry)[0] == 200
+            assert call(world, core, "POST", "/v1/health/readings", entry)[0] == 201
         code, result = call(world, core, "GET", summary + "?days=7")
         assert code == 200 and result["period"] == {"from": "2026-12-08", "through": "2026-12-14"}
         assert result["reading_count"] == 2 and result["measures"][0]["minimum"] == "62"

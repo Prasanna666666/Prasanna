@@ -218,11 +218,11 @@ class Operations:
                 result = Outcome("refused", "approval_queue_unavailable")
         return _outcome(result)
 
-    def approval_history(self, query: str) -> dict[str, Any]:
-        return self._gateway.approval_history(query)
+    def approval_history(self, query: str, cursor: str | None = None) -> dict[str, Any]:
+        return self._gateway.approval_history(query, cursor=cursor)
 
-    def pending_approvals(self) -> dict[str, Any]:
-        return self._approval_queue.list() if self._approval_queue is not None else {"items": [], "truncated": False}
+    def pending_approvals(self, cursor: str | None = None) -> dict[str, Any]:
+        return self._approval_queue.list(cursor) if self._approval_queue is not None else {"items": [], "truncated": False}
 
     def review_approval(self, approval_id: str) -> dict[str, Any]:
         review = self._approval_queue.review(approval_id) if self._approval_queue is not None else None

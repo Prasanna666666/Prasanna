@@ -37,7 +37,7 @@ def test_exact_paired_phone_reads_shared_task_after_restart_without_becoming_its
         task = prepare(world, core)
         share = {"task_id": task, "device_id": DEVICE}
         assert call(world, core, "POST", SHARE, share, device=True)[0] == 403
-        assert call(world, core, "POST", SHARE, share)[0] == 200
+        assert call(world, core, "POST", SHARE, share)[0] == 201
         assert call(world, core, "GET", "/v1/handoffs", device=True)[1]["handoffs"][0]["task_id"] == task
         queued = call(world, core, "POST", READ, {"task_id": task}, device=True)[1]
         assert queued["state"] == "queued" and queued["answer"] is None
@@ -66,10 +66,10 @@ def test_handoff_expires_and_does_not_inherit_changed_source_grants(tmp_path):
     try:
         task = prepare(world, core)
         share = {"task_id": task, "device_id": DEVICE}
-        assert call(world, core, "POST", SHARE, share)[0] == 200
+        assert call(world, core, "POST", SHARE, share)[0] == 201
         world.clock.advance(15 * 60)
         assert call(world, core, "POST", READ, {"task_id": task}, device=True)[0] == 404
-        assert call(world, core, "POST", SHARE, share)[0] == 200
+        assert call(world, core, "POST", SHARE, share)[0] == 201
         core.designation.withdraw("documents", "withdraw-docs-during-handoff")
         world.enable(core, "documents")
         assert call(world, core, "POST", READ, {"task_id": task}, device=True)[0] == 404
@@ -96,7 +96,7 @@ def test_handoff_drops_a_completed_answer_if_owner_revokes_during_the_read(tmp_p
     core = world.build()
     try:
         task = prepare(world, core)
-        assert call(world, core, "POST", SHARE, {"task_id": task, "device_id": DEVICE})[0] == 200
+        assert call(world, core, "POST", SHARE, {"task_id": task, "device_id": DEVICE})[0] == 201
         assert core.service.run(task)["state"] == "completed"
         previous = core.service.answer_v11
 
@@ -136,7 +136,7 @@ def test_no_handoff_answer_leaves_after_revocation_during_json_serialization(tmp
     core = world.build()
     try:
         task = prepare(world, core)
-        assert call(world, core, "POST", SHARE, {"task_id": task, "device_id": DEVICE})[0] == 200
+        assert call(world, core, "POST", SHARE, {"task_id": task, "device_id": DEVICE})[0] == 201
         assert core.service.run(task)["state"] == "completed"
         reply = core.api._reply
 
@@ -160,7 +160,7 @@ def test_handoff_list_does_not_send_an_old_question_after_loss_of_its_source_sco
     core = world.build()
     try:
         task = prepare(world, core)
-        assert call(world, core, "POST", SHARE, {"task_id": task, "device_id": DEVICE})[0] == 200
+        assert call(world, core, "POST", SHARE, {"task_id": task, "device_id": DEVICE})[0] == 201
         reply = core.api._reply
 
         def revoke_as_list_is_built(status, value, contract, version="1.0"):

@@ -78,7 +78,7 @@ def test_a_held_record_is_repaired_in_place_at_the_version_the_owner_read(tmp_pa
             {"memory_id": made["memory_id"], "expected_version": 2, "person": "Sam", "kind": "birthday", "on": "2026-12-02"},
             version="1.1",
         )
-        assert status == 201, repaired
+        assert status == 200, repaired
         assert repaired["replaces"] == made["memory_id"]
         _, after = owner.json("GET", "/v1/occasions", version="1.1")
         assert after["held"] == [] and after["needs_review"] == 0
@@ -176,7 +176,7 @@ def _operation(path: str, method: str = "post") -> dict:
 def test_openapi_documents_the_repair_route_with_its_request_and_response_types():
     op = _operation(OCCASION_HELD_REPAIR)
     assert op["requestBody"]["content"]["application/json"]["schema"]["$ref"].endswith("#/$defs/OccasionHeldRepairRequest")
-    assert op["responses"]["201"]["content"]["application/json"]["schema"]["$ref"].endswith("#/$defs/OccasionRescheduled")
+    assert op["responses"]["200"]["content"]["application/json"]["schema"]["$ref"].endswith("#/$defs/OccasionRescheduled")
     assert "served by the Core" in op["x-atlas-status"]
 
 

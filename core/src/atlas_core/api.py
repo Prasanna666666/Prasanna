@@ -341,6 +341,31 @@ def _applied(request: Request, headers: dict[str, str]) -> str:
     return "1.0"
 
 
+_LIST_CURSOR = re.compile(r"[A-Za-z0-9._:-]{1,200}")
+
+
+def _added_finance(receipt: dict[str, Any]) -> bool:
+    """An owner finance entry that was new (201); a replay of one already saved, or a duplicate confirmation, is 200."""
+    return receipt.get("status") == "saved"
+
+
+def _added_health(receipt: dict[str, Any]) -> bool:
+    """A health reading or CSV import that stored something new (201); a replay that stored nothing is 200."""
+    return receipt.get("status") == "saved" or receipt.get("imported", 0) > 0
+
+
+def _list_cursor(request: Request) -> str | None:
+    """The one `cursor` query parameter an owner list takes (API 1.1). It is opaque and only the server reads it: any other parameter, a repeated one, or a
+    value outside the allowed form is an invalid request, never a guess."""
+    query = parse_qs(urlsplit(request.target).query, keep_blank_values=True)
+    if not query:
+        return None
+    values = query.get("cursor")
+    if set(query) != {"cursor"} or values is None or len(values) != 1 or not _LIST_CURSOR.fullmatch(values[0]):
+        raise CoreError("invalid_request")
+    return values[0]
+
+
 def _memory_search(memory: MemoryPort, body: dict[str, Any]) -> dict[str, Any]:
     current, exact = body.get("current_only", False), body.get("exact_topic", False)
     if body.get("settings_page"):
@@ -958,7 +983,7 @@ class CoreApi:
         if not self._registry.is_owner(client):
             raise CoreError("forbidden")
         if request.method != "POST":
-            raise CoreError("invalid_request")
+            raise CoreError("method_not_allowed")
         if self._consent is None:
             raise CoreError("not_found")
         body = self._json_body(request)
@@ -970,10 +995,10 @@ class CoreApi:
             raise RuntimeError("invariant violated")
         if path == "/v1/index/run":  # the owner's "index now": asks each permitted index to scan; the background loop does the work
             if method != "POST" or not self._registry.is_owner(client):
-                raise CoreError("forbidden" if method == "POST" else "invalid_request")
+                raise CoreError("forbidden" if method == "POST" else "method_not_allowed")
             return self._owner_reply(client, self._consent.request_index_run(), "IndexStatus")
         if method != "GET":
-            raise CoreError("invalid_request")
+            raise CoreError("method_not_allowed")
         if self._registry.is_owner(client):
             return self._owner_reply(client, self._consent.index_status(), "IndexStatus")
         empty = {"state": "idle", "indexed": 0, "total": 0, "newest_indexed": None, "failed": [], "paused": None, "sources": []}
@@ -1216,7 +1241,9 @@ class CoreApi:
         timeline = self._x_timeline
         if timeline is None:
             raise CoreError("not_found")
-        if request.method != "POST" or urlsplit(request.target).query:
+        if request.method != "POST":
+            raise CoreError("method_not_allowed")
+        if urlsplit(request.target).query:
             raise CoreError("invalid_request")
         body = self._json_body(request)
         validate("XLivePreviewRequest" if preview else "XLiveReadRequest", body, "1.1")
@@ -1385,7 +1412,7 @@ class CoreApi:
             validate("OwnerFinanceDuplicate", body, "1.1")
             return self._restricted_entry_reply(client, MONEY_DOMAIN, body, "OwnerFinanceDuplicateReceipt", self._finance_entry)
         validate("OwnerFinanceRemoval" if remove else "OwnerFinanceEntry", body, "1.1")
-        return self._restricted_entry_reply(client, MONEY_DOMAIN, body, "OwnerFinanceReceipt", self._finance_entry)
+        return self._restricted_entry_reply(client, MONEY_DOMAIN, body, "OwnerFinanceReceipt", self._finance_entry, created=None if remove else _added_finance)
 
     def _restricted_erase(self, request: Request, client: str, domain: str) -> Response:
         """GDPR Art. 17: permanent erasure of one owner Finance or Health record. Owner only (anyone else gets not_found). Without an approval_id the
@@ -1453,7 +1480,7 @@ class CoreApi:
         body = self._json_body(request)
         schema = "OwnerHealthCSV" if csv_import else "OwnerHealthReading"
         validate(schema, body, "1.1")
-        return self._health_entry_reply(client, body, schema + "Receipt")
+        return self._health_entry_reply(client, body, schema + "Receipt", created=_added_health)
 
     def _household(self, request: Request, path: str, client: str) -> Response:
         """UC-065 / UC-066: read or change one owner workspace. Owner only; nothing is sent, bought or booked from here."""
@@ -1515,8 +1542,8 @@ class CoreApi:
         validate("OwnerMedicationRemoval" if remove else "OwnerMedicationEntry", body, "1.1")
         return self._health_entry_reply(client, {"medication_log": body}, "OwnerMedicationReceipt")
 
-    def _health_entry_reply(self, client: str, body: dict[str, Any], contract: str) -> Response:
-        return self._restricted_entry_reply(client, HEALTH_DOMAIN, body, contract, self._health_entry)
+    def _health_entry_reply(self, client: str, body: dict[str, Any], contract: str, *, created: Callable[[dict[str, Any]], bool] | None = None) -> Response:
+        return self._restricted_entry_reply(client, HEALTH_DOMAIN, body, contract, self._health_entry, created=created)
 
     def _restricted_entry_reply(
         self,
@@ -1526,8 +1553,10 @@ class CoreApi:
         contract: str,
         operate: Callable[[dict[str, Any], str, Callable[[], bool]], dict[str, Any]] | None,
         read: bool = False,
+        created: Callable[[dict[str, Any]], bool] | None = None,
     ) -> Response:
-        """Both private records and writes stay within the original owner and exact source grant. `read` marks a route that only reads: it is logged."""
+        """Both private records and writes stay within the original owner and exact source grant. `read` marks a route that only reads: it is logged. `created`
+        tells whether the write added something new: that answers 201, while a replay or an update answers 200."""
         if operate is None:
             raise CoreError("not_found")
         if not self._active_local_owner(client):
@@ -1542,7 +1571,7 @@ class CoreApi:
         result = operate(body, grant, owner_active)
         if read:
             self._audit_read(domain, contract, count_of(result))  # fail closed: a read that cannot be logged is not served
-        reply = self._reply(200, result, contract, "1.1")
+        reply = self._reply(201 if created is not None and created(result) else 200, result, contract, "1.1")
         if self._restricted_grant(domain) != grant:
             raise CoreError("source_denied")
         if not owner_active():
@@ -2166,9 +2195,9 @@ class CoreApi:
             raise CoreError("forbidden")
         if self._goals is None:
             raise CoreError("not_found")
-        if request.method != "GET" or urlsplit(request.target).query:
+        if request.method != "GET":
             raise CoreError("invalid_request")
-        return self._owner_reply(client, self._goals.listing(), "GoalList")
+        return self._owner_reply(client, self._goals.listing(_list_cursor(request)), "GoalList")
 
     def _goal_write(self, request: Request, client: str, *, change: bool) -> Response:
         """UC-051: save one goal, or make one change to its plan at the version the owner saw. Correcting, expiring and deleting the goal are the memory routes."""
@@ -2804,7 +2833,7 @@ class CoreApi:
         if creator is not None and creator != client:
             raise CoreError("not_found")
         result = self._service.create_handoff(task_id, device, authorized=authorized, control=control)
-        return self._owner_reply(client, result, "HandoffShared")
+        return self._owner_reply(client, result, "HandoffShared", status=201)
 
     def _handoff_control(self, client: str, body: dict[str, Any]) -> Response:
         """UC-033: stop, pause, resume and the exact approval workflow for the one task the owner shared with control. Every operation is
@@ -2859,7 +2888,7 @@ class CoreApi:
         except ValueError:
             raise CoreError("invalid_request") from None
         validate("PairRequest", body, "1.1")
-        return self._reply(200, self._devices.pair(body), "PairResult", "1.1")
+        return self._reply(201, self._devices.pair(body), "PairResult", "1.1")
 
     def _device_route(self, request: Request, path: str, client: str) -> Response:
         if self._devices is None:
@@ -3168,7 +3197,7 @@ class CoreApi:
         repaired = port.repair_held(
             body["memory_id"], body["expected_version"], body["person"], body["kind"], _iso_date(body["on"]), yearly=body.get("yearly", True)
         )
-        return self._owner_reply(client, repaired, "OccasionRescheduled", status=201)
+        return self._owner_reply(client, repaired, "OccasionRescheduled")
 
     def _occasion_owner_before_write(self, client: str) -> None:
         """Owner authority is checked again immediately before each occasion write, so a revocation during the request
@@ -3188,9 +3217,7 @@ class CoreApi:
             return self._owner_reply(client, port.remember_preference(body["person"], body["preference"]), "MemoryRecord", status=201)
         if path == OCCASION_RESCHEDULE:
             validate("OccasionRescheduleRequest", body, "1.1")
-            return self._owner_reply(
-                client, port.reschedule(body["memory_id"], _iso_date(body["on"]), body["expected_version"]), "OccasionRescheduled", status=201
-            )
+            return self._owner_reply(client, port.reschedule(body["memory_id"], _iso_date(body["on"]), body["expected_version"]), "OccasionRescheduled")
         validate("OccasionDoneRequest", _without_approval(body), "1.1")
         memory_id = body["memory_id"]
         if port.erases_on_done(memory_id):  # PRD-4-09: a one-off's memory is erased
@@ -3236,7 +3263,7 @@ class CoreApi:
         if path == "/v1/memory/deletions":
             if request.method != "GET":
                 raise CoreError("invalid_request")
-            return self._owner_reply(client, memory.deletions(), "MemoryDeletionList")
+            return self._owner_reply(client, memory.deletions(_list_cursor(request)), "MemoryDeletionList")
         if request.method != "POST":
             raise CoreError("invalid_request")
         body = self._json_body(request)
@@ -3391,18 +3418,19 @@ class CoreApi:
             raise CoreError("forbidden")
         if self._ops is None:
             raise CoreError("not_found")
-        if urlsplit(request.target).query:
+        listing = path == PENDING_APPROVALS and request.method == "GET" and not request.body
+        if urlsplit(request.target).query and not listing:
             raise CoreError("invalid_request")
         if path == APPROVAL_HISTORY and request.method == "POST":
             body = self._json_body(request)
             validate("ApprovalHistoryRequest", body, "1.1")
-            return self._owner_reply(client, self._ops.approval_history(body["query"]), "ApprovalHistoryPage")
+            return self._owner_reply(client, self._ops.approval_history(body["query"], body.get("cursor")), "ApprovalHistoryPage")
         if path == REVIEW_PENDING_APPROVAL and request.method == "POST":
             body = self._json_body(request)
             validate("PendingApprovalRequest", body, "1.1")
             return self._owner_reply(client, self._ops.review_approval(body["approval_id"]), "PendingApprovalReview")
-        if path == PENDING_APPROVALS and request.method == "GET" and not request.body:
-            return self._owner_reply(client, self._ops.pending_approvals(), "PendingApprovalList")
+        if listing:
+            return self._owner_reply(client, self._ops.pending_approvals(_list_cursor(request)), "PendingApprovalList")
         raise CoreError("invalid_request")
 
     def _receipt_page(self, request: Request, client: str) -> Response:

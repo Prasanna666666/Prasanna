@@ -75,7 +75,7 @@ def audit_lines(world) -> list[str]:
 
 def test_finance_erase_leaves_no_value_in_records_history_or_receipts_and_a_receipt_stays(restricted):
     world, core, finance, _ = restricted
-    assert send(world, core, "POST", PATH, ENTRY)[0] == 200
+    assert send(world, core, "POST", PATH, ENTRY)[0] == 201
     assert mentions(finance, "PRIVATE_LABEL_475")  # the value is there before the erasure
     assert finance.history(ENTRY["id"])  # and in the history
 

@@ -124,6 +124,18 @@ class Approval:
     declined: bool = False
 
 
+_HISTORY_CURSOR = re.compile(r"[0-9]{1,18}")
+
+
+def _history_cursor(cursor: str | None) -> int | None:
+    """The audit sequence number a decisions page resumes before; anything other than digits is an invalid request."""
+    if cursor is None:
+        return None
+    if not _HISTORY_CURSOR.fullmatch(cursor):
+        raise CoreError("invalid_request")
+    return int(cursor)
+
+
 @dataclass(frozen=True)
 class AuditEntry:
     seq: int
@@ -979,13 +991,17 @@ class ActionGateway:
                 "previous": f"{offset - size}:{snapshot}" if offset else None,
             }
 
-    def approval_history(self, query: str, *, limit: int = 50) -> dict[str, Any]:
-        """Search roles and states from durable decision metadata, not request payloads."""
+    def approval_history(self, query: str, *, limit: int = 50, cursor: str | None = None) -> dict[str, Any]:
+        """Search roles and states from durable decision metadata, not request payloads, newest first. `cursor` is the `next_cursor` of the page before:
+        the audit sequence number of its last decision. The audit chain is append-only, so a cursor stays valid."""
         needles = query.casefold().replace(".", " ").replace("_", " ").split()
-        rows = []
+        before = _history_cursor(cursor)
+        rows: list[tuple[int, dict[str, Any]]] = []
         with self._lock:
             now = self._clock()
             for item in reversed(self.audit):
+                if before is not None and item.seq >= before:
+                    continue
                 if item.outcome != "needs_approval" or item.approval_id is None:
                     continue
                 approval = self._approvals.get(item.approval_id)
@@ -995,10 +1011,16 @@ class ActionGateway:
                 label = f"{item.action} {item.approval_id} {state}".casefold().replace(".", " ").replace("_", " ")
                 if not all(word in label for word in needles):
                     continue
-                rows.append({"approval_id": item.approval_id, "action": item.action, "category": approval.category, "requested_at": item.at, "state": state})
+                rows.append(
+                    (item.seq, {"approval_id": item.approval_id, "action": item.action, "category": approval.category, "requested_at": item.at, "state": state})
+                )
                 if len(rows) > limit:
                     break
-        return {"items": rows[:limit], "truncated": len(rows) > limit}
+        shown = rows[:limit]
+        page: dict[str, Any] = {"items": [row for _, row in shown], "truncated": len(rows) > limit}
+        if page["truncated"]:
+            page["next_cursor"] = str(shown[-1][0])
+        return page
 
     @staticmethod
     def _approval_status(approval: Approval, now: datetime) -> str:

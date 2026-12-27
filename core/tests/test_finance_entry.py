@@ -56,7 +56,7 @@ def test_manual_expense_updates_local_inr_balance_and_removal_cannot_replay(fina
     assert send(world, core, PATH, {**ENTRY, "amount": "1.0000001"})[0] == 400
     assert send(world, core, PATH, {**ENTRY, "amount": "0.00"})[0] == 400
     assert send(world, core, PATH, {**ENTRY, "date": "2099-12-01"})[0] == 400
-    assert send(world, core, PATH, ENTRY) == (200, {"id": ENTRY["id"], "status": "saved"})
+    assert send(world, core, PATH, ENTRY) == (201, {"id": ENTRY["id"], "status": "saved"})
     assert send(world, core, PATH, ENTRY)[1]["status"] == "already_saved"
     assert send(world, core, PATH, {**ENTRY, "amount": "600.00"})[0] == 409
     _, loaded = send(world, core, "/v1/finance/summary")
@@ -91,14 +91,14 @@ def test_income_only_is_visible_as_local_cash_flow_not_an_account_balance(financ
     world, core, _, _, _ = finance
     world.enable(core, "finance")
     local = {**ENTRY, "kind": "income", "amount": "500.25"}
-    assert send(world, core, PATH, local)[0] == 200
+    assert send(world, core, PATH, local)[0] == 201
     status, summary = send(world, core, "/v1/finance/summary")
     assert status == 200 and summary["state"] == "empty" and summary["latest"] is None
     assert summary["cash_flow"] == [
         {"currency": "INR", "month": "2026-10", "income": "500.25", "expense": "0.00", "net": "500.25", "record_ids": [ENTRY["id"]]}
     ]
     euro = {**ENTRY, "id": "manual-fin-23456789-ABCD-EF01-2345-678901234569", "amount": "30.00", "currency": "EUR"}
-    assert send(world, core, PATH, euro)[0] == 200
+    assert send(world, core, PATH, euro)[0] == 201
     assert send(world, core, "/v1/finance/summary")[1]["cash_flow"] == [
         {"currency": "EUR", "month": "2026-10", "income": "0.00", "expense": "30.00", "net": "-30.00", "record_ids": [euro["id"]]},
         *summary["cash_flow"],
@@ -137,10 +137,10 @@ def test_bill_candidate_is_exact_unique_read_only_and_withdrawal_hides_it(financ
     different_day = {**ENTRY, "id": "manual-fin-43456789-abcd-ef01-2345-678901234567", "date": "2026-10-11"}
     different_currency = {**ENTRY, "id": "manual-fin-53456789-abcd-ef01-2345-678901234567", "currency": "EUR"}
     for row in (bill, different_day, different_currency):
-        assert send(world, core, PATH, row)[0] == 200
+        assert send(world, core, PATH, row)[0] == 201
     view = send(world, core, "/v1/finance/summary")[1]
     assert "expense_match" not in view["planned_bills"][0]
-    assert send(world, core, PATH, {**ENTRY, "description": ENTRY["description"].lower()})[0] == 200
+    assert send(world, core, PATH, {**ENTRY, "description": ENTRY["description"].lower()})[0] == 201
     view = send(world, core, "/v1/finance/summary")[1]
     assert view["transaction_count"] == 3
     assert view["planned_bills"][0]["expense_match"] == "unique"
@@ -149,7 +149,7 @@ def test_bill_candidate_is_exact_unique_read_only_and_withdrawal_hides_it(financ
     assert view["planned_bills"][0]["matching_expense_category"] == ENTRY["category"]
     assert len(source.records) == 4
     another_plan = {**bill, "id": "manual-fin-63456789-abcd-ef01-2345-678901234567"}
-    assert send(world, core, PATH, another_plan)[0] == 200
+    assert send(world, core, PATH, another_plan)[0] == 201
     view = send(world, core, "/v1/finance/summary")[1]
     assert len(view["planned_bills"]) == 2 and view["transaction_count"] == 3
     assert all(row["expense_match"] == "ambiguous" and "matching_expense_id" not in row for row in view["planned_bills"])
@@ -185,7 +185,7 @@ def test_month_evidence_matches_exact_totals_and_cannot_mix_pages_or_grants(fina
         row(6, kind="planned_bill", amount="5.00"),
     ]
     for item in originals:
-        assert send(world, core, PATH, item)[0] == 200
+        assert send(world, core, PATH, item)[0] == 201
     status, page = send(world, core, route, query)
     assert status == 200 and page["state"] == "ready" and page["count"] == 3
     assert (page["income"], page["expense"], page["net"]) == ("80.25", "30.03", "50.22")
@@ -209,7 +209,7 @@ def test_month_evidence_withdrawal_during_aggregation_withholds_every_source(fin
 
     world, core, _, _, _ = finance
     world.enable(core, "finance")
-    assert send(world, core, PATH, ENTRY)[0] == 200
+    assert send(world, core, PATH, ENTRY)[0] == 201
     original = service.monthly_evidence
 
     def aggregate_then_withdraw(*args):
@@ -246,7 +246,7 @@ def test_statement_remains_visible_without_expenses_and_does_not_assert_empty_re
     assert summary["state"] == "empty" and summary["transaction_count"] == 0
     check = summary["statements"][0]
     assert (check["statement_id"], check["state"], check["closing"], check["transaction_ids"]) == (statement.record_id, "recorded_only", "500.25", [])
-    assert send(world, core, PATH, {**ENTRY, "kind": "income", "amount": "1.25"})[0] == 200
+    assert send(world, core, PATH, {**ENTRY, "kind": "income", "amount": "1.25"})[0] == 201
     updated = send(world, core, "/v1/finance/summary")[1]
     assert updated["state"] == "empty" and updated["transaction_count"] == 1
     check = updated["statements"][0]
@@ -258,7 +258,7 @@ def test_bill_payment_label_requires_current_exact_review_and_never_changes_spen
     route = "/v1/finance/bill-payment"
     world.enable(core, "finance")
     bill = {**ENTRY, "id": "manual-fin-83456789-abcd-ef01-2345-678901234567", "kind": "planned_bill"}
-    assert send(world, core, PATH, bill)[0] == 200 and send(world, core, PATH, ENTRY)[0] == 200
+    assert send(world, core, PATH, bill)[0] == 201 and send(world, core, PATH, ENTRY)[0] == 201
     before = send(world, core, "/v1/finance/summary")[1]
     row = before["planned_bills"][0]
     assert row["payment_state"] == "not_confirmed" and row["matching_expense_id"] == ENTRY["id"]
@@ -299,7 +299,7 @@ def test_bill_payment_does_not_commit_after_the_review_grant_is_withdrawn(financ
     world, core, source, _, _ = finance
     world.enable(core, "finance")
     bill = {**ENTRY, "id": "manual-fin-93456789-abcd-ef01-2345-678901234567", "kind": "planned_bill"}
-    assert send(world, core, PATH, bill)[0] == 200 and send(world, core, PATH, ENTRY)[0] == 200
+    assert send(world, core, PATH, bill)[0] == 201 and send(world, core, PATH, ENTRY)[0] == 201
     row = send(world, core, "/v1/finance/summary")[1]["planned_bills"][0]
     ask = {"id": bill["id"], "payment_review": row["payment_review"], "decision": "confirm"}
     original = core.designation.commit_if_current
@@ -397,7 +397,7 @@ def test_summary_discloses_omissions_and_older_transaction_is_still_available(fi
         monkeypatch.setattr(service, limit, 1)
     world.enable(core, "finance")
     previous = {**ENTRY, "id": "manual-fin-a3456789-abcd-ef01-2345-678901234567", "date": "2026-09-10"}
-    assert send(world, core, PATH, ENTRY)[0] == 200 and send(world, core, PATH, previous)[0] == 200
+    assert send(world, core, PATH, ENTRY)[0] == 201 and send(world, core, PATH, previous)[0] == 201
     for category in ("groceries", "transport"):
         source._store.create(
             Record(
@@ -544,7 +544,7 @@ def test_regional_civil_days_and_exact_currencies_survive_signed_local_roundtrip
     for index, (zone, (currency, amount, day)) in enumerate(amounts.items()):
         assert occurred.astimezone(ZoneInfo(zone)).date().isoformat() == day
         row = ENTRY | {"id": f"manual-fin-23456789-ABCD-EF01-2345-67890123456{index}", "date": day, "currency": currency, "amount": amount}
-        assert send(world, core, PATH, row)[0] == 200
+        assert send(world, core, PATH, row)[0] == 201
         assert send(world, core, PATH, row | {"amount": "12,345678"})[0] == 400
     assert {(row.fields["currency"], row.fields["amount"], row.date) for row in source.records.values()} == set(amounts.values())
     status, shown = send(world, core, "/v1/finance/summary")

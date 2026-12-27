@@ -378,7 +378,8 @@
     "McpAdapterApproval",
     "McpAdapterState",
     "McpAdapterVerdict",
-    "McpAdapterList"
+    "McpAdapterList",
+    "ListCursor"
   ],
   "$defs": {
     "HandoffControl": {
@@ -3807,6 +3808,9 @@
         },
         "truncated": {
           "type": "boolean"
+        },
+        "next_cursor": {
+          "$ref": "#/$defs/ListCursor"
         }
       }
     },
@@ -3821,6 +3825,9 @@
           "type": "string",
           "maxLength": 120,
           "pattern": "^[A-Za-z0-9._ -]*$"
+        },
+        "cursor": {
+          "$ref": "#/$defs/ListCursor"
         }
       }
     },
@@ -7782,7 +7789,8 @@
         "os_access_missing",
         "index_unavailable",
         "network_unavailable",
-        "network_busy"
+        "network_busy",
+        "method_not_allowed"
       ]
     },
     "EvidenceLocation": {
@@ -13430,6 +13438,9 @@
         },
         "truncated": {
           "type": "boolean"
+        },
+        "next_cursor": {
+          "$ref": "#/$defs/ListCursor"
         }
       }
     },
@@ -15805,6 +15816,9 @@
         },
         "truncated": {
           "type": "boolean"
+        },
+        "next_cursor": {
+          "$ref": "#/$defs/ListCursor"
         }
       }
     },
@@ -24105,6 +24119,9 @@
               ]
             }
           }
+        },
+        "next_cursor": {
+          "$ref": "#/$defs/ListCursor"
         }
       }
     },
@@ -27453,6 +27470,13 @@
           }
         }
       }
+    },
+    "ListCursor": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "pattern": "^[A-Za-z0-9._:-]{1,200}$",
+      "description": "An opaque resume point from a list's next_cursor. Pass it back unchanged as the cursor query parameter (or body field) to read the next page; a malformed value is invalid_request, and an id that is no longer listed is conflict (read the list again)."
     }
   }
 }

@@ -137,6 +137,18 @@ def _preview_terms(question: str, *, accepted_task: bool = False) -> tuple[str, 
     return exact, " " + " \n ".join(phrases) + " "
 
 
+_DELETION_CURSOR = re.compile(r"[0-9]{1,18}")
+
+
+def _deletion_cursor(cursor: str | None) -> int | None:
+    """The sequence number a deletions page resumes after; anything other than digits is an invalid request, never a guess."""
+    if cursor is None:
+        return None
+    if not _DELETION_CURSOR.fullmatch(cursor):
+        raise CoreError("invalid_request")
+    return int(cursor)
+
+
 class MemoryStore:
     def __init__(
         self,
@@ -482,17 +494,23 @@ class MemoryStore:
         stamp = hashlib.sha256(json.dumps([source_id, reviewed, truncated], separators=(",", ":")).encode()).hexdigest()
         return {"memory_ids": [row[0] for row in reviewed], "truncated": truncated, "snapshot": stamp}
 
-    def deletions(self) -> dict[str, Any]:
-        """Report content-free deletion receipts only once the store has confirmed local cleanup."""
+    def deletions(self, cursor: str | None = None) -> dict[str, Any]:
+        """Report content-free deletion receipts only once the store has confirmed local cleanup, newest first. `cursor` is the `next_cursor` of the page
+        before: the sequence number of its last receipt. Receipts are never edited, so a cursor stays valid."""
+        after = _deletion_cursor(cursor)
         with self._lock:
             self._sweep()
             if self._cleanup_pending:
                 raise CoreError("timeout")
             rows = self._conn.execute(
-                "SELECT memory_id, deleted_at, versions_removed, reason FROM deletions ORDER BY seq DESC LIMIT ?", (MAX_LISTED + 1,)
+                "SELECT seq, memory_id, deleted_at, versions_removed, reason FROM deletions WHERE (? IS NULL OR seq < ?) ORDER BY seq DESC LIMIT ?",
+                (after, after, MAX_LISTED + 1),
             ).fetchall()
-        items = [dict(r) for r in rows]
-        return {"items": items[:MAX_LISTED], "truncated": len(items) > MAX_LISTED}
+        shown = [dict(r) for r in rows[:MAX_LISTED]]
+        page: dict[str, Any] = {"items": [{k: v for k, v in row.items() if k != "seq"} for row in shown], "truncated": len(rows) > MAX_LISTED}
+        if page["truncated"]:
+            page["next_cursor"] = str(shown[-1]["seq"])
+        return page
 
     def goal_plan(self, memory_id: str) -> tuple[int, dict[str, Any]]:
         """UC-051: the plan kept beside one goal, with its version; version 0 and an empty plan when none was saved yet."""
@@ -878,5 +896,5 @@ class MemoryPort(Protocol):
     def delete_at_version(self, memory_id: str, expected_version: int, reason: str = "owner_request") -> dict[str, Any]: ...
     def delete_reviewed_source(self, memory_ids: list[str], review: dict[str, str], *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]: ...
     def privacy_matches(self, source_id: str) -> dict[str, Any]: ...
-    def deletions(self) -> dict[str, Any]: ...
+    def deletions(self, cursor: str | None = None) -> dict[str, Any]: ...
     def get(self, memory_id: str) -> dict[str, Any]: ...
