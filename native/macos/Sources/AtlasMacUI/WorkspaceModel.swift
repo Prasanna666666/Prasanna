@@ -3,16 +3,23 @@ import SwiftUI
 
 @MainActor
 final class WorkspaceModel: ObservableObject {
+    /// The only sidebar destinations, in sidebar order.
     enum Destination: String, CaseIterable, Identifiable, Hashable {
-        case home = "Home", today = "Today", history = "Past chats", review = "Activity", updates = "Updates"
+        case home = "Home", today = "Today", photos = "Photos", documents = "Documents", health = "Health",
+             travel = "Travel", finance = "Finance", energy = "Home & Energy", activity = "Activity", settings = "Settings"
         var id: String { rawValue }
         var icon: String {
             switch self {
-            case .home: return "bubble.left.and.bubble.right"
-            case .today: return "sparkle"
-            case .history: return "clock"
-            case .review: return "checklist"
-            case .updates: return "arrow.down.circle"
+            case .home: return "house"
+            case .today: return "sun.max"
+            case .photos: return "photo.on.rectangle"
+            case .documents: return "doc.text"
+            case .health: return "heart"
+            case .travel: return "airplane"
+            case .finance: return "chart.line.uptrend.xyaxis"
+            case .energy: return "bolt"
+            case .activity: return "list.bullet"
+            case .settings: return "gearshape"
             }
         }
     }
@@ -86,6 +93,7 @@ final class WorkspaceModel: ObservableObject {
         do {
             connected = true; allowedSources = try await core.consent().allowedSources()
             selectedSources.formIntersection(allowedSources)
+            if selectedSources.isEmpty { selectedSources = Set(allowedSources) }
         } catch {
             connected = false; allowedSources = []; selectedSources = []; modelChoice = nil
             await continuity?.markOffline()
