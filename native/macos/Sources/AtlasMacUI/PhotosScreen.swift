@@ -1,7 +1,7 @@
 import AtlasMacClient
 import SwiftUI
 
-/// Photos: the owner's library by month and the newest items, metadata only.
+/// Photos: the owner's library by month as bars, and the newest items, metadata only. With nothing, one next step.
 @MainActor
 struct PhotosScreen: View {
     @ObservedObject var model: WorkspaceModel
@@ -21,20 +21,23 @@ struct PhotosScreen: View {
             let months = timeline.months ?? []
             let latest = timeline.latest ?? []
             if latest.isEmpty && months.isEmpty {
-                QuietLine(text: "No photos yet.")
+                nextStep
             } else {
                 VStack(alignment: .leading, spacing: 28) {
                     if !months.isEmpty {
                         group("By month") {
+                            BarChart(bars: months.map {
+                                BarChart.Bar(label: $0.month, value: Double($0.photos), text: "\($0.photos)")
+                            })
                             ForEach(Array(months.enumerated()), id: \.offset) { _, month in
-                                line(month.month, "\(month.photos) photos · \(month.videos) videos")
+                                DataRow(label: month.month, value: "\(month.photos) photos · \(month.videos) videos")
                             }
                         }
                     }
                     if !latest.isEmpty {
                         group("Latest") {
                             ForEach(Array(latest.enumerated()), id: \.offset) { _, item in
-                                line(shortDate(item.takenAt), item.kind == "video" ? "Video" : "Photo")
+                                DataRow(label: shortDate(item.takenAt), value: item.kind == "video" ? "Video" : "Photo")
                             }
                         }
                     }
@@ -44,8 +47,12 @@ struct PhotosScreen: View {
         } else if model.photos == nil {
             EmptyView()
         } else {
-            QuietLine(text: "Connect a photo source in Settings.")
+            nextStep
         }
+    }
+
+    private var nextStep: some View {
+        NextStepButton(title: "Allow Photos in Settings") { model.openNextStep(.settings) }
     }
 
     private func group<Content: View>(_ title: String, @ViewBuilder _ content: () -> Content) -> some View {
@@ -54,18 +61,6 @@ struct PhotosScreen: View {
             Text(title).font(AtlasStyle.body).foregroundStyle(AtlasStyle.muted).padding(.bottom, 8)
             content()
             HairlineRule()
-        }
-    }
-
-    private func line(_ label: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HairlineRule()
-            HStack(spacing: 16) {
-                Text(label).font(AtlasStyle.body).foregroundStyle(AtlasStyle.text)
-                Spacer()
-                Text(value).font(AtlasStyle.body).foregroundStyle(AtlasStyle.muted)
-            }
-            .padding(.vertical, 10)
         }
     }
 }

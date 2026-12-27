@@ -134,6 +134,63 @@ extension TaskPhase {
     }
 }
 
+/// The one next step for a page with nothing to show: a single plain accent button, no explanation.
+struct NextStepButton: View {
+    let title: String
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Text(title).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.accent)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// Vertical bars drawn with native shapes. Heights are scaled from values the Core returned; nothing is estimated here.
+struct BarChart: View {
+    struct Bar: Identifiable {
+        let label: String; let value: Double; let text: String
+        var id: String { label }
+    }
+    let bars: [Bar]
+
+    var body: some View {
+        let largest = bars.map { abs($0.value) }.max() ?? 0
+        HStack(alignment: .bottom, spacing: 12) {
+            ForEach(bars) { bar in
+                VStack(spacing: 6) {
+                    Text(bar.text).font(AtlasStyle.caption).monospacedDigit().foregroundStyle(AtlasStyle.muted)
+                    RoundedRectangle(cornerRadius: 4)
+                        .fill(bar.value < 0 ? AtlasStyle.muted : AtlasStyle.accent)
+                        .frame(height: largest > 0 ? CGFloat(max(4, 110 * abs(bar.value) / largest)) : 4)
+                    Text(bar.label).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted).lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .bottom)
+            }
+        }
+        .frame(height: 170, alignment: .bottom)
+        .frame(maxWidth: AtlasStyle.columnWidth, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A label, a trailing value and a hairline above it: the one row used for Core lists on these pages.
+struct DataRow: View {
+    let label: String
+    let value: String
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HairlineRule()
+            HStack(spacing: 16) {
+                Text(label).font(AtlasStyle.body).foregroundStyle(AtlasStyle.text)
+                Spacer()
+                Text(value).font(AtlasStyle.body).monospacedDigit().foregroundStyle(AtlasStyle.muted)
+            }
+            .padding(.vertical, 10)
+        }
+    }
+}
+
 /// Briefing sections whose data the Core actually returned (not refused or unavailable).
 @MainActor
 func availableBriefingSections(_ model: WorkspaceModel, areas: [String]? = nil) -> [Briefing.Section] {

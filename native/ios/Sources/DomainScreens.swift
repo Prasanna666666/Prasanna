@@ -11,6 +11,49 @@ struct DomainBlock: Sendable, Identifiable {
 struct DomainPanel: Sendable {
     var note: String?
     var blocks: [DomainBlock]
+    /// Bars the Core's figures produce (for example monthly net). Empty when the Core gave none.
+    var bars: [DomainBar] = []
+    var barsTitle: String = ""
+}
+
+/// One bar: a label, the Core's value as a number for its height, and the text the Core wrote.
+struct DomainBar: Sendable, Identifiable {
+    let label: String
+    let value: Double
+    let text: String
+    var id: String { label }
+}
+
+/// A page's one next step, shown when the page has nothing to show: a single button that opens where it is done.
+struct NextStep: Sendable {
+    let title: String
+    let destination: MobileDestination
+    var draft: String? = nil
+}
+
+/// Bars drawn with native shapes, scaled to the largest value. Heights come from Core values; nothing is estimated here.
+struct DomainBarChart: View {
+    let bars: [DomainBar]
+
+    var body: some View {
+        let largest = bars.map { abs($0.value) }.max() ?? 0
+        HStack(alignment: .bottom, spacing: 12) {
+            ForEach(bars) { bar in
+                VStack(spacing: 6) {
+                    Text(bar.text).font(AtlasStyle.caption).monospacedDigit().foregroundStyle(AtlasStyle.muted)
+                        .lineLimit(1).minimumScaleFactor(0.6)
+                    RoundedRectangle(cornerRadius: 4)
+                        .fill(bar.value < 0 ? AtlasStyle.muted : AtlasStyle.accent)
+                        .frame(height: largest > 0 ? CGFloat(max(4, 110 * abs(bar.value) / largest)) : 4)
+                    Text(bar.label).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted).lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .bottom)
+            }
+        }
+        .frame(height: 170, alignment: .bottom)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
 }
 
 /// Runs one call on the shared paired-device client. A refusal from the Core is shown as the Core's own message.
@@ -39,7 +82,16 @@ enum DomainLoaders {
             DomainBlock(title: "Cash flow", lines: (f.cashFlow ?? []).map { cashFlowLine($0) }),
             DomainBlock(title: "Unusual", lines: (f.unusual ?? []).map { unusualLine($0) }),
             DomainBlock(title: "Planned bills", lines: (f.plannedBills ?? []).map { billLine($0) }),
-        ])
+        ], bars: moneyBars(f.cashFlow ?? []), barsTitle: "Net by month")
+    }
+
+    /// Bars for the Core's monthly net, in the first currency reported. Rows the Core left blank are skipped.
+    static func moneyBars(_ flow: [FinanceSummary.CashFlow]) -> [DomainBar] {
+        guard let currency = flow.first?.currency else { return [] }
+        return flow.compactMap { row in
+            guard row.currency == currency, let net = row.net, let value = Double(net) else { return nil }
+            return DomainBar(label: row.month, value: value, text: "\(net) \(currency)")
+        }
     }
 
     static func health(_ client: NativeCoreClient) async throws -> DomainPanel {
@@ -56,7 +108,7 @@ enum DomainLoaders {
         return DomainPanel(note: "State: \(words(p.state))\(total)", blocks: [
             DomainBlock(title: "Months", lines: (p.months ?? []).map { "\($0.month): \($0.photos) photos, \($0.videos) videos" }),
             DomainBlock(title: "Latest", lines: (p.latest ?? []).map { "\($0.takenAt) · \(words($0.kind))" }),
-        ])
+        ], bars: (p.months ?? []).map { DomainBar(label: $0.month, value: Double($0.photos), text: "\($0.photos)") }, barsTitle: "Photos by month")
     }
 
     static func energy(_ client: NativeCoreClient) async throws -> DomainPanel {
@@ -65,7 +117,14 @@ enum DomainLoaders {
         if let s = e.summary {
             lines = ["Measured: \(kWh(s.measuredWh))", "Estimated: \(kWh(s.estimatedWh))", "Missing data: \(s.missingSeconds) s"]
         }
-        return DomainPanel(note: "Status: \(words(e.status))", blocks: [DomainBlock(title: "Energy", lines: lines)])
+        var bars: [DomainBar] = []
+        if let s = e.summary {
+            bars = [
+                DomainBar(label: "Measured", value: Double(s.measuredWh), text: kWh(s.measuredWh)),
+                DomainBar(label: "Estimated", value: Double(s.estimatedWh), text: kWh(s.estimatedWh)),
+            ]
+        }
+        return DomainPanel(note: "Status: \(words(e.status))", blocks: [DomainBlock(title: "Energy", lines: lines)], bars: bars, barsTitle: "Measured and estimated")
     }
 
     /// NA-93: the Core's list of the owner's document names, newest first. No query. The empty line is shown by the screen.
@@ -127,6 +186,8 @@ struct DomainSections: View {
     let panel: DomainPanel?
     let notice: String?
     let emptyLine: String
+    var nextStep: NextStep? = nil
+    var onNextStep: ((NextStep) -> Void)? = nil
 
     private var filled: [DomainBlock] { (panel?.blocks ?? []).filter { !$0.lines.isEmpty } }
 
@@ -138,8 +199,19 @@ struct DomainSections: View {
             if let note = panel?.note {
                 Text(note).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
             }
-            if filled.isEmpty && notice == nil {
-                QuietLine(text: emptyLine)
+            if let bars = panel?.bars, !bars.isEmpty {
+                MobileGroup(panel?.barsTitle ?? "") {
+                    DomainBarChart(bars: bars)
+                        .padding(.vertical, 14)
+                }
+            }
+            if filled.isEmpty && (panel?.bars.isEmpty ?? true) {
+                if let nextStep, let onNextStep {
+                    Button(nextStep.title) { onNextStep(nextStep) }
+                        .buttonStyle(.plain).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.accent)
+                } else if notice == nil {
+                    QuietLine(text: emptyLine)
+                }
             }
             ForEach(filled) { block in
                 MobileGroup(block.title) {
@@ -160,6 +232,7 @@ struct MobileDomainView: View {
     let title: String
     let load: @Sendable (NativeCoreClient) async throws -> DomainPanel
     let emptyLine: String
+    var nextStep: NextStep? = nil
     @State var panel: DomainPanel?
     @State var notice: String?
 
@@ -167,7 +240,8 @@ struct MobileDomainView: View {
         CanvasPage {
             VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
                 ScreenHeader(title: title)
-                DomainSections(panel: panel, notice: notice, emptyLine: emptyLine)
+                DomainSections(panel: panel, notice: notice, emptyLine: emptyLine,
+                               nextStep: nextStep, onNextStep: { state.openNextStep($0.destination, draft: $0.draft) })
             }
         }
         .refreshable { await reload() }
@@ -213,7 +287,9 @@ struct MobileDocumentsView: View {
                 DomainSections(
                     panel: panel,
                     notice: notice,
-                    emptyLine: searched ? "No documents match that search." : "Nothing in Documents yet."
+                    emptyLine: searched ? "No documents match that search." : "Nothing in Documents yet.",
+                    nextStep: searched ? nil : NextStep(title: "Add documents in Settings", destination: .settings),
+                    onNextStep: { state.openNextStep($0.destination, draft: $0.draft) }
                 )
             }
         }
@@ -389,13 +465,18 @@ func mobileScreen(_ item: MobileDestination, state: MobileState) -> some View {
     switch item {
     case .home: MobileHomeView(state: state)
     case .today: MobileTodayView(state: state)
-    case .photos: MobileDomainView(state: state, title: "Photos", load: DomainLoaders.photos, emptyLine: "No photos yet.")
+    case .photos: MobileDomainView(state: state, title: "Photos", load: DomainLoaders.photos, emptyLine: "No photos yet.",
+                                   nextStep: NextStep(title: "Allow Photos in Settings", destination: .settings))
     case .documents: MobileDocumentsView(state: state)
     case .mail: MobileMailView(state: state)
-    case .health: MobileDomainView(state: state, title: "Health", load: DomainLoaders.health, emptyLine: "No health readings yet.")
-    case .travel: MobileDomainView(state: state, title: "Travel", load: DomainLoaders.travel, emptyLine: "Connect a travel source in Settings.")
-    case .finance: MobileDomainView(state: state, title: "Finance", load: DomainLoaders.finance, emptyLine: "No finance records yet.")
-    case .energy: MobileDomainView(state: state, title: "Home & Energy", load: DomainLoaders.energy, emptyLine: "No energy records yet.")
+    case .health: MobileDomainView(state: state, title: "Health", load: DomainLoaders.health, emptyLine: "No health readings yet.",
+                                   nextStep: NextStep(title: "Add a health reading to see progress", destination: .home, draft: "Add a health reading: "))
+    case .travel: MobileDomainView(state: state, title: "Travel", load: DomainLoaders.travel, emptyLine: "Connect a travel source in Settings.",
+                                   nextStep: NextStep(title: "Connect a travel source in Settings", destination: .settings))
+    case .finance: MobileDomainView(state: state, title: "Money", load: DomainLoaders.finance, emptyLine: "No finance records yet.",
+                                    nextStep: NextStep(title: "Import your bank transactions to see spending", destination: .settings))
+    case .energy: MobileDomainView(state: state, title: "Home & Energy", load: DomainLoaders.energy, emptyLine: "No energy records yet.",
+                                   nextStep: NextStep(title: "Connect a home energy source in Settings", destination: .settings))
     case .activity: MobileActivityView(state: state)
     case .settings: MobileSettingsView(state: state)
     }

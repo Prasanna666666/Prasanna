@@ -66,7 +66,10 @@ struct MobileTodayView: View {
         if let notice {
             QuietLine(text: notice)
         } else if sections.isEmpty {
-            QuietLine(text: "Nothing needs you today.")
+            Button("Ask Atlas what needs you today") {
+                state.openNextStep(.home, draft: "What needs my attention today?")
+            }
+            .buttonStyle(.plain).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.accent)
         }
         ForEach(sections) { block in
             MobileGroup(block.title) {

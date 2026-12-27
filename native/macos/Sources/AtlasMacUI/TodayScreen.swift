@@ -1,7 +1,7 @@
 import AtlasMacClient
 import SwiftUI
 
-/// Today: the latest briefing the Core prepared, grouped by area. Shows one line when the Core has nothing for today.
+/// Today: the latest briefing the Core prepared, grouped by area. With nothing for today, one next step.
 @MainActor
 struct TodayScreen: View {
     @ObservedObject var model: WorkspaceModel
@@ -19,7 +19,9 @@ struct TodayScreen: View {
     @ViewBuilder private var content: some View {
         let sections = (model.briefing?.latest?.sections ?? []).filter { !$0.items.isEmpty }
         if sections.isEmpty {
-            QuietLine(text: "Nothing needs you today.")
+            NextStepButton(title: "Ask Atlas what needs you today") {
+                model.openNextStep(.home, draft: "What needs my attention today?")
+            }
         } else {
             VStack(alignment: .leading, spacing: 28) {
                 ForEach(sections) { section in
@@ -27,9 +29,7 @@ struct TodayScreen: View {
                         Text(display(section.area)).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
                             .padding(.bottom, 8)
                         ForEach(section.items) { item in
-                            HairlineRule()
-                            Text(item.title).font(AtlasStyle.body).foregroundStyle(AtlasStyle.text)
-                                .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 10)
+                            DataRow(label: item.title, value: BriefingFacts.detail(item))
                         }
                         HairlineRule()
                     }
@@ -37,5 +37,13 @@ struct TodayScreen: View {
             }
             .frame(maxWidth: AtlasStyle.columnWidth, alignment: .leading)
         }
+    }
+}
+
+/// The trailing text of a briefing item: amount and date as the Core wrote them. Empty when the Core gave neither.
+enum BriefingFacts {
+    static func detail(_ item: Briefing.Item) -> String {
+        let amount = item.amount.map { [$0, item.currency ?? ""].filter { !$0.isEmpty }.joined(separator: " ") }
+        return [amount, item.at.map { shortDate($0) }].compactMap { $0 }.joined(separator: " · ")
     }
 }

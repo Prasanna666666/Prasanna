@@ -202,6 +202,12 @@ final class WorkspaceModel: ObservableObject {
     static let ownerPickedModelKey = "atlas.native.ownerPickedModel"
 
     /// NA-47: true only until a source has ever been allowed on this Mac. A later withdrawal does not bring Get Started back.
+    /// A page's one next step: opens the screen where it is done, with optional Ask text ready in the composer.
+    func openNextStep(_ destination: Destination, draft text: String? = nil) {
+        if let text { draft = text }
+        self.destination = destination
+    }
+
     var isFirstRun: Bool { !UserDefaults.standard.bool(forKey: Self.defaultSourcesGrantedKey) }
 
     /// Automatic on launch only while the default grant has never succeeded; the Allow button on Home calls it directly.

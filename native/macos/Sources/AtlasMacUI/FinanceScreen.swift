@@ -1,7 +1,8 @@
 import AtlasMacClient
 import SwiftUI
 
-/// Finance: the owner's cash flow, unusual spending and planned bills, as the Core computed them.
+/// Money: the owner's monthly net as bars, then unusual spending and planned bills, as the Core computed them.
+/// With no finance records, one next step.
 @MainActor
 struct FinanceScreen: View {
     @ObservedObject var model: WorkspaceModel
@@ -9,7 +10,7 @@ struct FinanceScreen: View {
     var body: some View {
         CanvasPage {
             VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
-                ScreenHeader(title: "Finance")
+                ScreenHeader(title: "Money")
                 content
             }
         }
@@ -17,38 +18,44 @@ struct FinanceScreen: View {
     }
 
     @ViewBuilder private var content: some View {
-        switch model.finance?.state {
-        case .some("ready"):
+        let flow = model.finance?.cashFlow ?? []
+        let unusual = model.finance?.unusual ?? []
+        let bills = model.finance?.plannedBills ?? []
+        if model.finance == nil {
+            EmptyView()
+        } else if model.finance?.state == "ready" && (!flow.isEmpty || !unusual.isEmpty || !bills.isEmpty) {
             VStack(alignment: .leading, spacing: 28) {
-                if let flow = model.finance?.cashFlow, !flow.isEmpty {
-                    group("Cash flow") {
+                let bars = MoneyFacts.netBars(flow)
+                if !bars.isEmpty {
+                    group("Net by month") {
+                        BarChart(bars: bars)
                         ForEach(Array(flow.enumerated()), id: \.offset) { _, row in
-                            line(row.month, "\(row.currency) net \(row.net ?? "-")")
+                            DataRow(label: row.month, value: "in \(row.income ?? "–") · out \(row.expense ?? "–")")
                         }
                     }
                 }
-                if let unusual = model.finance?.unusual, !unusual.isEmpty {
+                if !unusual.isEmpty {
                     group("Unusual spending") {
                         ForEach(Array(unusual.enumerated()), id: \.offset) { _, row in
-                            line("\(row.category) · \(row.day)", "\(row.currency) \(row.amount)")
+                            DataRow(label: "\(display(row.category)) · \(row.day)", value: "\(row.currency) \(row.amount)")
                         }
                     }
                 }
-                if let bills = model.finance?.plannedBills, !bills.isEmpty {
+                if !bills.isEmpty {
                     group("Planned bills (scheduled, not confirmed)") {
                         ForEach(Array(bills.enumerated()), id: \.offset) { _, bill in
-                            line("\(bill.description) · \(bill.dueDate)", "\(bill.currency) \(bill.amount)")
+                            DataRow(label: "\(bill.description) · \(bill.dueDate)", value: "\(bill.currency) \(bill.amount)")
                         }
                     }
                 }
             }
             .frame(maxWidth: AtlasStyle.columnWidth, alignment: .leading)
-        case .some("denied"):
-            QuietLine(text: "Finance is not allowed. Connect a finance source in Settings.")
-        case .none:
-            EmptyView()
-        default:
-            QuietLine(text: "No finance records yet.")
+        } else {
+            NextStepButton(title: model.finance?.state == "denied"
+                ? "Allow finance in Settings"
+                : "Import your bank transactions to see spending") {
+                model.openNextStep(.settings)
+            }
         }
     }
 
@@ -59,16 +66,15 @@ struct FinanceScreen: View {
             HairlineRule()
         }
     }
+}
 
-    private func line(_ label: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HairlineRule()
-            HStack(spacing: 16) {
-                Text(label).font(AtlasStyle.body).foregroundStyle(AtlasStyle.text)
-                Spacer()
-                Text(value).font(AtlasStyle.body).monospacedDigit().foregroundStyle(AtlasStyle.text)
-            }
-            .padding(.vertical, 10)
+/// Bars for the Core's monthly net, in the first currency reported. Rows the Core left blank are skipped, never filled in.
+enum MoneyFacts {
+    static func netBars(_ flow: [FinanceSummary.CashFlow]) -> [BarChart.Bar] {
+        guard let currency = flow.first?.currency else { return [] }
+        return flow.compactMap { row in
+            guard row.currency == currency, let net = row.net, let value = Double(net) else { return nil }
+            return BarChart.Bar(label: row.month, value: value, text: "\(net) \(currency)")
         }
     }
 }

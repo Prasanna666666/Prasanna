@@ -17,7 +17,7 @@ struct DocumentsScreen: View {
                         .onSubmit { Task { await model.searchDocuments() } }
                     results
                 } else {
-                    QuietLine(text: "Connect a document source in Settings.")
+                    NextStepButton(title: "Allow Documents in Settings") { model.openNextStep(.settings) }
                 }
             }
         }
@@ -58,7 +58,7 @@ struct DocumentsScreen: View {
             }
             .frame(maxWidth: AtlasStyle.columnWidth, alignment: .leading)
         } else {
-            QuietLine(text: "Nothing in Documents yet.")
+            NextStepButton(title: "Add documents in Settings") { model.openNextStep(.settings) }
         }
     }
 }
@@ -74,13 +74,21 @@ struct EnergyScreen: View {
                 ScreenHeader(title: "Home & Energy")
                 if let energy = model.energy, energy.status == "available", let summary = energy.summary {
                     VStack(alignment: .leading, spacing: 0) {
-                        line("Measured", kWh(summary.measuredWh))
-                        line("Estimated", kWh(summary.estimatedWh))
+                        BarChart(bars: [
+                            BarChart.Bar(label: "Measured", value: Double(summary.measuredWh), text: kWh(summary.measuredWh)),
+                            BarChart.Bar(label: "Estimated", value: Double(summary.estimatedWh), text: kWh(summary.estimatedWh)),
+                        ])
+                        .padding(.bottom, 16)
+                        DataRow(label: "Measured", value: kWh(summary.measuredWh))
+                        DataRow(label: "Estimated", value: kWh(summary.estimatedWh))
+                        if summary.missingSeconds > 0 {
+                            DataRow(label: "Missing data", value: "\(summary.missingSeconds / 60) min")
+                        }
                         HairlineRule()
                     }
                     .frame(maxWidth: AtlasStyle.columnWidth, alignment: .leading)
                 } else {
-                    QuietLine(text: "No energy records yet.")
+                    NextStepButton(title: "Connect a home energy source in Settings") { model.openNextStep(.settings) }
                 }
             }
         }
@@ -88,18 +96,6 @@ struct EnergyScreen: View {
     }
 
     private func kWh(_ wh: Int) -> String { String(format: "%.1f kWh", Double(wh) / 1000) }
-
-    private func line(_ label: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HairlineRule()
-            HStack(spacing: 16) {
-                Text(label).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.text)
-                Spacer()
-                Text(value).font(AtlasStyle.body).monospacedDigit().foregroundStyle(AtlasStyle.muted)
-            }
-            .padding(.vertical, 14)
-        }
-    }
 }
 
 /// Investments (NA-48): shown in the rail only while the Core reports a connected portfolio.

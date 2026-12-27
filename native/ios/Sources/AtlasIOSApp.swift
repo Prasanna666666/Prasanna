@@ -230,6 +230,13 @@ struct AtlasMobileRoot: View {
             if phase == .active { Task { await state.resumeForeground() } }
             else { state.pauseForeground() }
         }
+        // A page's next step: open its destination in the tab bar, or under More when it is not a tab.
+        .onChange(of: state.requestedDestination) { _, target in
+            guard let target else { return }
+            destination = target
+            tab = MobileDestination.phoneTabs.contains(target) ? .screen(target) : .more
+            state.requestedDestination = nil
+        }
     }
 }
 

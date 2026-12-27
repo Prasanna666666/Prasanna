@@ -105,6 +105,14 @@ struct MobileTurn: Identifiable {
 @MainActor
 final class MobileState: ObservableObject {
     @Published var draft = ""
+    /// A page's next step asks the root to open another destination (set by openNextStep, cleared by the root).
+    @Published var requestedDestination: MobileDestination?
+
+    /// Opens the destination where a page's one next step is done, with optional Ask text ready in the composer.
+    func openNextStep(_ destination: MobileDestination, draft text: String? = nil) {
+        if let text { draft = text }
+        requestedDestination = destination
+    }
     @Published var selectedSources: Set<String> = []
     @Published var temporary = false
     @Published var attachment: MobileAttachment?
