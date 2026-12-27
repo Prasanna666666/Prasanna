@@ -27586,6 +27586,54 @@
       "maxLength": 200,
       "pattern": "^[A-Za-z0-9._:-]{1,200}$",
       "description": "An opaque resume point from a list's next_cursor. Pass it back unchanged as the cursor query parameter (or body field) to read the next page; a malformed value is invalid_request, and an id that is no longer listed is conflict (read the list again)."
+    },
+    "OwnerRecordExport": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {},
+      "description": "GDPR Art. 15 and 20: the owner's subject export. No fields: it writes one sealed file of every Health and Finance record the owner holds, and nothing else."
+    },
+    "OwnerRecordExported": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "file",
+        "records"
+      ],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "written"
+          ]
+        },
+        "file": {
+          "type": "string",
+          "pattern": "^subject-export-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}\\.sealed$",
+          "description": "The name of the sealed file in the Core's export folder. Only the owner can open it."
+        },
+        "records": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "health",
+            "finance"
+          ],
+          "properties": {
+            "health": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000000
+            },
+            "finance": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000000
+            }
+          }
+        }
+      }
     }
   }
 }
