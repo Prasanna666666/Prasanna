@@ -10,12 +10,12 @@ struct HomeScreen: View {
         CanvasPage {
             VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
                 ScreenHeader(title: greeting)
+                AskField(model: model)
                 if model.allowedSources.isEmpty {
                     QuietLine(text: "Connect a source in Settings.")
                 } else {
-                    AskField(model: model)
                     if model.modelChoice == nil && model.connected {
-                        QuietLine(text: "No model is installed.")
+                        QuietLine(text: "Model not reachable. See Settings.")
                     }
                     if model.turns.isEmpty {
                         HomeItems(model: model)

@@ -110,7 +110,7 @@ final class WorkspaceModel: ObservableObject {
             let found = try? await core.answer(id)
             if let index = turns.firstIndex(where: { $0.taskID == id }) { turns[index].answer = found }
         }
-        modelChoice = try? await core.modelChoice()
+        do { modelChoice = try await core.modelChoice() } catch { modelChoice = nil; describe(error) }
     }
 
     func chooseModel(_ id: String) async {
