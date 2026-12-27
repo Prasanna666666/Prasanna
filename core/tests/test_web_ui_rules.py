@@ -182,7 +182,7 @@ def test_home_has_no_paragraph_only_the_chat_one_line_and_the_starters(served):
     status, html = _get(port, site, "/home")
     assert status == 200
     assert _PARAGRAPH.search(_body(html)) is None, _PARAGRAPH.search(_body(html)).start()
-    assert "How can I help?" in html and "id='home-ask'" in html and "class='starters'" in html
+    assert "How can I help?" not in html and "id='home-ask'" in html and "class='starters'" not in html
     assert _INLINE_HANDLER.search(_body(html)) is None
 
 

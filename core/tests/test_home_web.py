@@ -1,7 +1,9 @@
 """PRD-4-00 (website portal, owner decision 21 Dec 2026): Home links to the six screens, shows recent documents, and has no Spaces or Tasks screens. Synthetic data only."""
 
+import html
 import http.client
 import http.server
+import re
 import sys
 import threading
 from pathlib import Path
@@ -115,11 +117,23 @@ def test_home_renders_no_select_file_input_checkbox_or_search_input_only_the_cha
                  "name='agent'", "/internet/", "Quick find", "id='pal-input'", "id='palette'", "Camera", "Microphone", "model-picker"):
         assert gone not in page, gone
     assert page.count("<input") == 1 and "type='text' name='q'" in page  # the one text box
-    assert "How can I help?" in page and page.count("href='/home?draft=") == 2  # the heading and the two starter prompts
+    assert "How can I help?" not in page and "class='starters'" not in page  # Home shows no heading and no starter prompts
 
 
-def test_example_questions_only_fill_the_box_and_leave_once_there_is_a_draft_or_an_answer(tmp_path):
-    fresh = atlas_home_web.home_page(_Site(tmp_path)).decode()
-    assert fresh.count("href='/home?draft=") == 2 == len(atlas_home_web.STARTERS[:2])  # at most two starters, one row
-    for page in (atlas_home_web.home_page(_Site(tmp_path), draft="x"), atlas_home_web.home_page(_Site(tmp_path), core_html="<p>x</p>")):
-        assert "/home?draft=" not in page.decode()
+def test_home_has_no_starter_prompts_and_no_example_questions_in_any_state(tmp_path):
+    for page in (
+        atlas_home_web.home_page(_Site(tmp_path)).decode(),
+        atlas_home_web.home_page(_Site(tmp_path), draft="x").decode(),
+        atlas_home_web.home_page(_Site(tmp_path), core_html="<section>x</section>").decode(),
+    ):
+        assert "/home?draft=" not in page and "class='starters'" not in page
+
+
+def test_home_renders_no_paragraph_and_no_text_outside_the_chat_input(tmp_path):
+    page = atlas_home_web.home_page(_Site(tmp_path)).decode()
+    content = page[page.index("<main") : page.index("</main>")]  # the page's own content; the shared sidebar is not counted
+    assert "<p" not in content  # no paragraph element
+    visible = re.sub(r"<(script|style)\b.*?</\1>", "", content, flags=re.S | re.I)
+    visible = html.unescape(re.sub(r"<[^>]+>", " ", visible)).replace("\u2191", "")  # the send arrow is the send control's glyph
+    assert visible.strip() == "", visible.strip()
+    assert "placeholder='Ask a question'" in content and "id='home-ask'" in content

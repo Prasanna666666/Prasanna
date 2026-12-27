@@ -13,11 +13,11 @@ from decimal import ROUND_HALF_UP, Decimal
 from html import escape
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote_plus, urlencode
+from urllib.parse import urlencode
 
 import atlas_energy_web
 from atlas_core_link import draft_digest
-from atlas_shell import MARK, close_shell, empty_state, open_shell
+from atlas_shell import close_shell, empty_state, open_shell
 from atlas_style import CSS as _CSS  # one stylesheet for every page
 from atlas_style import field_error, field_error_attributes
 
@@ -254,15 +254,6 @@ def _conversation_controls(follow: str, temporary: bool, ticked: bool = False) -
     return hidden  # Home shows no visible conversation controls; the question still follows the shown conversation (hidden field)
 
 
-STARTERS = ("What did the boiler repair cost?", "When does my lease end?", "What is the total on my last invoice?")
-
-
-def _starters() -> str:
-    """Example questions on an empty Home. Each only fills the editable question box; nothing is asked or read until Ask is pressed."""
-    links = "".join(f"<a href='/home?draft={quote_plus(words)}'>{_e(words)}</a>" for words in STARTERS[:2])
-    return f"<div class='starters' role='group' aria-label='Example questions'>{links}</div>"
-
-
 def _group(title: str, body: str) -> str:
     return f"<h2>{title}</h2>{body}" if body else ""
 
@@ -341,20 +332,22 @@ def home_page(  # noqa: PLR0913 - one page, its optional parts and the two conve
     alert = f"<div class='notice' role='status'>{_e(notice)}</div>" if notice else ""
     ask_note = field_error("ask-error", ask_error) if ask_error else ""
     ask_attrs = field_error_attributes("ask-error") if ask_error else ""
-    hello = f"<div class='hello'>{MARK}<div><div class='ask'>How can I help?</div></div></div>"
-    new = "<a class='new' href='/home?new=1'>New chat</a>" if follow and not temporary else ""
-    # Home is the chat: the one question box (Enter and the arrow ask), "How can I help?" and two starters. No file, model, checkbox or search control.
+    # Home is the chat and nothing else: no heading, starters, captions or links. The only text is the question box's placeholder (and
+    # the answer, notices and errors when they exist). New chat is an icon with an accessible name, shown only while a conversation is open.
+    new = (
+        "<a class='new' href='/home?new=1' aria-label='New chat' title='New chat'>"
+        "<svg viewBox='0 0 24 24' width='18' height='18' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' aria-hidden='true'><path d='M12 5v14M5 12h14'/></svg></a>"
+    ) if follow and not temporary else ""
     page = (
-        f"<div class='home{'' if core_html or attached else ' fresh'}'><header class='page-head'><h1>Atlas</h1>"
-        f"<nav aria-label='Conversations and today'>{new}<a href='/history'>Past questions</a><a href='/today'>Today</a></nav></header>"
-        f"{alert}<div class='chat-log'>{core_html or hello}</div><div class='composer'><div class='ask-card'>{ask_note}"
+        f"<div class='home{'' if core_html or attached else ' fresh'}'>"
+        + (f"<header class='page-head'><nav aria-label='Conversation'>{new}</nav></header>" if new else "")
+        + f"{alert}<div class='chat-log'>{core_html or ''}</div><div class='composer'><div class='ask-card'>{ask_note}"
         "<form id='home-ask' class='bar' method='post' action='/chat' role='form' aria-label='Chat'>"
         f"<input type='text' name='q' value='{_e(draft[:2000])}' aria-label='Ask a question' placeholder='Ask a question'{ask_attrs}>"
         "<button type='submit' class='send' aria-label='Ask'>&#8593;</button></form>"
         f"{attached}</div>"
         f"<div class='ask-foot'><div class='composer-note'>{_conversation_controls(follow, temporary, tick_temporary)}</div></div></div>"
-        f"{panel}"  # the answer's own follow-ups (public lookup on this answer, practice, index progress), shown under the answer without a box
-        f"{'' if core_html or draft or attached else _starters()}</div>"
+        f"{panel}</div>"  # the answer's own follow-ups (public lookup on this answer, practice, index progress), shown under the answer without a box
     )
     html = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
