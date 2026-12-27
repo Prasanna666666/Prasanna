@@ -115,8 +115,7 @@ public struct AtlasMacRoot: View {
         case .energy: DomainScreen(model: model, title: "Home & Energy", context: "Your home and energy use.",
                                    areas: [], begin: "Connect a home or energy source in Settings to begin.")
         case .activity: ActivityScreen(model: model)
-        case .settings: DomainScreen(model: model, title: "Settings", context: "Sources, models and devices.",
-                                     areas: [], begin: "Settings appear here once the Core is connected.")
+        case .settings: SettingsScreen(model: model)
         }
     }
 }

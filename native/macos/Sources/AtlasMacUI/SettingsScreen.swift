@@ -1,0 +1,66 @@
+import AtlasMacClient
+import SwiftUI
+
+/// Settings: the current state reported by the Core. Sources, the local model, paired devices and the installed version.
+@MainActor
+struct SettingsScreen: View {
+    @ObservedObject var model: WorkspaceModel
+
+    var body: some View {
+        CanvasPage {
+            VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
+                ScreenHeader(title: "Settings", context: "What Atlas can read and which model answers.")
+                group("Sources and access") {
+                    if model.allowedSources.isEmpty {
+                        row("No source connected", "Atlas answers from its own Core only")
+                    } else {
+                        ForEach(model.allowedSources, id: \.self) { source in
+                            row(display(source), "Allowed")
+                        }
+                    }
+                }
+                group("Local model") {
+                    row("Answering model", model.modelChoice.map { display($0.choice) } ?? "Not reported")
+                }
+                group("Connected devices") {
+                    let devices = model.devices?.devices.filter { !$0.isRevoked } ?? []
+                    if devices.isEmpty {
+                        row("No paired device", "Pair a device to read your tasks there")
+                    } else {
+                        ForEach(devices) { device in
+                            row(device.label, device.connection)
+                        }
+                    }
+                }
+                group("Version") {
+                    row("Installed", model.update?.installed ?? "Not reported")
+                }
+            }
+        }
+        .task {
+            await model.refreshUpdate()
+            await model.loadDevices()
+        }
+    }
+
+    private func group<Content: View>(_ title: String, @ViewBuilder _ content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted).padding(.bottom, 8)
+            content()
+            HairlineRule()
+        }
+        .frame(maxWidth: AtlasStyle.columnWidth, alignment: .leading)
+    }
+
+    private func row(_ label: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HairlineRule()
+            HStack(spacing: 16) {
+                Text(label).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.text)
+                Spacer()
+                Text(value).font(AtlasStyle.body).foregroundStyle(AtlasStyle.muted)
+            }
+            .padding(.vertical, 14)
+        }
+    }
+}
