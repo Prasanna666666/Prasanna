@@ -204,8 +204,13 @@ def _mac_strict_profile(
             "(version 1)(deny default)(deny network*)",
             "(allow file-read-metadata)",  # dyld/Python may inspect ancestors without consuming their data
             '(allow file-read-data (literal "/"))',  # Python opens the root folder at startup; only its top-level names are readable, not any file
-            "(allow file-read-data " + _paths_literal(_ancestors((*runtime, *map(_real, read_roots)))) + ")",  # folder names above the allowed roots, not their contents
-            '(allow file-read-data (literal "/private/etc/passwd")(literal "/dev/dtracehelper"))',  # the user name Python reads at startup (read-only)
+            "(allow file-read-data "
+            + _paths_literal(_ancestors((*runtime, *map(_real, read_roots))))
+            + ")",  # folder names above the allowed roots, not their contents
+            '(allow file-read-data (literal "/private/etc/passwd")(literal "/dev/dtracehelper"))',
+            '(allow file-read-data (subpath "/private/var/db/timezone"))',  # the system time-zone database (public data, read-only)
+            '(allow ipc-posix-shm-read-data (ipc-posix-name "apple.shm.notification_center"))',
+            "(allow system-info)",  # read-only system figures only (disk space, OS identifiers); no writes  # the user name Python reads at startup (read-only)
             "(allow file-read-data " + _paths(data_roots) + ")",
             "(allow file-map-executable " + _paths(runtime) + ")",
             '(allow file-read-data (literal "/dev/null")(literal "/dev/random")(literal "/dev/urandom"))',

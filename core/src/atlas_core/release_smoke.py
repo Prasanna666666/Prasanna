@@ -96,7 +96,10 @@ def _verify_native_private_reads(root: Path, *, strict_mlx_candidate: bool = Fal
     try:
         launch = sandbox.launch_prefix(
             (str(staged.resolve()),),
-            module_roots=(str(Path(__file__).resolve().parents[1]),),
+            module_roots=(
+                str(Path(__file__).resolve().parents[1]),
+                str(Path(__file__).resolve().parents[2] / "kit" / "src"),
+            ),  # the worker imports both packages
             owner_scope=scope,
             python=sys.executable,
             **selection,
