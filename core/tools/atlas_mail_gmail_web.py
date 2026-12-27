@@ -28,6 +28,7 @@ from urllib.parse import quote, urlencode
 import atlas_chat_web as chat_web
 from atlas_mail_connect_web import OWNER
 from atlas_mail_web import _notice, _page, entry_page, first_value, search_form, valid_day
+from atlas_style import field_error, field_error_attributes
 
 from atlas_core import mail_search as ms
 from atlas_core.chat_plan import ToolRequest
@@ -734,11 +735,12 @@ def _ask_page(body: str) -> bytes:
     return _page("Ask about one message", body + "<p><a href='/home'>Back to Home</a></p>")
 
 
-def _question_form(ticket: str, position: int, question: str) -> str:
+def _question_form(ticket: str, position: int, question: str, error_id: str = "") -> str:
+    attrs = field_error_attributes(error_id) if error_id else ""
     return (
         "<form method='post' action='/mail/gmail/ask'>"
         f"<input type='hidden' name='ticket' value='{_e(ticket)}'><input type='hidden' name='n' value='{position}'>"
-        f"<label>Your question <input type='text' name='question' value='{_e(question)}' required maxlength='{MAX_QUESTION}' size='60'></label> "
+        f"<label>Your question <input type='text' name='question' value='{_e(question)}' required maxlength='{MAX_QUESTION}' size='60'{attrs}></label> "
         "<button type='submit'>Answer from this message</button></form>"
         "<p><small>Atlas sends the same search words to Gmail again to fetch this message for the local model. Your question is not sent to Gmail. "
         "Only exact quotes from the message are shown; no other message, file or source is used.</small></p>"
@@ -812,9 +814,10 @@ def ask_post(connect: object, link: Any, picks: Picks, form: dict[str, str]) -> 
         return _ask_page(_alert(NOT_PICKED))
     ticket, position, pick = found
     question = form.get("question", "").strip()
-    head = f"<p><strong>{_e(pick.subject)}</strong></p>" + _question_form(ticket, position, question[:MAX_QUESTION])
-    if not 1 <= len(question) <= MAX_QUESTION or not question.isprintable():
-        return _ask_page(head + _alert(f"Type a question of at most {MAX_QUESTION} characters on one line."))
+    invalid = not 1 <= len(question) <= MAX_QUESTION or not question.isprintable()
+    head = f"<p><strong>{_e(pick.subject)}</strong></p>" + _question_form(ticket, position, question[:MAX_QUESTION], "question-error" if invalid else "")
+    if invalid:
+        return _ask_page(head + field_error("question-error", f"Type a question of at most {MAX_QUESTION} characters on one line."))
     if core_state(link) != "connected":
         return ask_page(connect, link, picks, form)
     reply = _core_answer(link, pick, question)

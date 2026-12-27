@@ -16,7 +16,7 @@ from html import escape
 from time import monotonic
 
 from atlas_shell import close_shell, open_shell
-from atlas_style import CSS
+from atlas_style import CSS, field_error, field_error_attributes
 
 from atlas_core.emergency_packet import open_packet, seal_packet
 
@@ -156,12 +156,13 @@ def _button(path: str, token: str, label: str) -> str:
 
 
 def page(note: str = "", error: str = "") -> Reply:
-    alert = f"<p role='alert'>{_e(error)}</p>" if error else ""
+    alert = field_error("instructions-error", error) if error else ""
+    attrs = field_error_attributes("instructions-error") if error else ""
     return _page(
         f"<p>{_NOTE}</p><p class='steps'>1 Write · 2 Review · 3 Save encrypted file</p>{alert}"
         "<section class='packet'><h2>Write your instructions</h2>"
         f"<form method='post' action='{REVIEW}'><label for='instructions'>Emergency instructions</label>"
-        f"<textarea id='instructions' name='instructions' required maxlength='16384' autocomplete='off' spellcheck='false'>\n{_e(note)}</textarea>"
+        f"<textarea id='instructions' name='instructions' required maxlength='16384' autocomplete='off' spellcheck='false'{attrs}>\n{_e(note)}</textarea>"
         "<p><small>Plain text, up to 16 KiB. Line endings are standardised to newlines. Only the exact text you review will enter the packet.</small></p>"
         "<button type='submit'>Review packet</button></form></section>"
         "<p>The recipient opens the file with its separately supplied code using the separate offline Atlas emergency reader (visual reader where available, or its terminal reader). "
