@@ -122,7 +122,8 @@ final class MobileState: ObservableObject {
     init(session: MobileSession? = nil) {
         self.session = session
         // NA-21: the Ask field works with the default sources (this phone's permitted ceiling) from the start.
-        self.selectedSources = Set(session?.allowedSources ?? [])
+        // Settings: sources the owner switched off on this phone stay off (AtlasPreferences.unusedSources).
+        self.selectedSources = Set(session?.allowedSources ?? []).subtracting(AtlasPreferences.unusedSources)
     }
 
     var allowedSources: [String] { session?.allowedSources.sorted() ?? [] }
@@ -169,6 +170,7 @@ final class MobileState: ObservableObject {
     func changeSource(_ source: String, include: Bool) {
         guard allowedSources.contains(source) else { return }
         if include { selectedSources.insert(source) } else { selectedSources.remove(source) }
+        AtlasPreferences.setSource(source, used: include)
     }
 
     func newChat() {

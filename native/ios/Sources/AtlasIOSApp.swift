@@ -18,16 +18,52 @@ enum AtlasStyle {
     static let columnWidth: CGFloat = 720
     static let spacing: CGFloat = 36
 
-    static func display(_ size: CGFloat = 28) -> Font { .system(size: size, weight: .semibold) }
-    static let lead = Font.system(size: 16)
-    static let body = Font.system(size: 14)
-    static let caption = Font.system(size: 12)
+    /// Text size from Settings (AtlasPreferences.textSize). Every shared font below is scaled by it.
+    static var textScale: CGFloat { AtlasPreferences.textSize == .large ? 1.2 : 1 }
+    static func display(_ size: CGFloat = 28) -> Font { .system(size: size * textScale, weight: .semibold) }
+    static var lead: Font { .system(size: 16 * textScale) }
+    static var body: Font { .system(size: 14 * textScale) }
+    static var caption: Font { .system(size: 12 * textScale) }
 
     private static func adaptive(light: (CGFloat, CGFloat, CGFloat), dark: (CGFloat, CGFloat, CGFloat)) -> Color {
         Color(uiColor: UIColor { trait in
             let c = trait.userInterfaceStyle == .dark ? dark : light
             return UIColor(red: c.0, green: c.1, blue: c.2, alpha: 1)
         })
+    }
+}
+
+/// Owner settings kept on this phone in UserDefaults (Settings screen). The tokens and the root view read them.
+/// Keys match the Mac's AtlasPreferences; each device keeps its own choices.
+enum AtlasPreferences {
+    enum Appearance: String, CaseIterable, Sendable { case system, light, dark }
+    enum TextSize: String, CaseIterable, Sendable { case standard, large }
+    enum StartScreen: String, CaseIterable, Sendable { case home, today, chat }
+
+    static let appearanceKey = "atlas.settings.appearance"
+    static let textSizeKey = "atlas.settings.textSize"
+    static let startScreenKey = "atlas.settings.startScreen"
+    static let weatherLineKey = "atlas.settings.weatherLine"
+    static let unusedSourcesKey = "atlas.settings.unusedSources"
+
+    static var appearance: Appearance {
+        Appearance(rawValue: UserDefaults.standard.string(forKey: appearanceKey) ?? "") ?? .system
+    }
+    static var textSize: TextSize {
+        TextSize(rawValue: UserDefaults.standard.string(forKey: textSizeKey) ?? "") ?? .standard
+    }
+    static var startScreen: StartScreen {
+        StartScreen(rawValue: UserDefaults.standard.string(forKey: startScreenKey) ?? "") ?? .home
+    }
+    /// The weather line on Home is on by default.
+    static var weatherLine: Bool { UserDefaults.standard.object(forKey: weatherLineKey) as? Bool ?? true }
+    /// Sources the owner has switched off for Ask. Every other allowed source is used.
+    static var unusedSources: Set<String> { Set(UserDefaults.standard.stringArray(forKey: unusedSourcesKey) ?? []) }
+
+    static func setSource(_ source: String, used: Bool) {
+        var unused = unusedSources
+        if used { unused.remove(source) } else { unused.insert(source) }
+        UserDefaults.standard.set(unused.sorted(), forKey: unusedSourcesKey)
     }
 }
 
@@ -138,7 +174,13 @@ struct AtlasMobileRoot: View {
     @ObservedObject var state: MobileState
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.scenePhase) private var scenePhase
-    @State private var destination: MobileDestination? = .home
+    /// Settings: the opening screen (Home or Today; Chat is Home) and the phone's tab selection.
+    @State private var destination: MobileDestination? = AtlasMobileRoot.startDestination
+    @State private var tab: MobileTab = .screen(AtlasMobileRoot.startDestination)
+    @AppStorage(AtlasPreferences.appearanceKey) private var appearance = AtlasPreferences.Appearance.system
+    @AppStorage(AtlasPreferences.textSizeKey) private var textSize = AtlasPreferences.TextSize.standard
+
+    static var startDestination: MobileDestination { AtlasPreferences.startScreen == .today ? .today : .home }
 
     var body: some View {
         Group {
@@ -153,18 +195,23 @@ struct AtlasMobileRoot: View {
                 } detail: {
                     NavigationStack { mobileScreen(destination ?? .home, state: state) }
                 }
+                .id(textSize)
             } else {
                 // NA-10, NA-60: a bottom tab bar with the main destinations; "More" holds the rest.
-                TabView {
+                TabView(selection: $tab) {
                     ForEach(MobileDestination.phoneTabs) { item in
                         NavigationStack { mobileScreen(item, state: state) }
                             .tabItem { Label(item.rawValue, systemImage: item.symbol) }
+                            .tag(MobileTab.screen(item))
                     }
                     NavigationStack { MobileMoreList(state: state) }
                         .tabItem { Label("More", systemImage: "ellipsis.circle") }
+                        .tag(MobileTab.more)
                 }
+                .id(textSize)
             }
         }
+        .preferredColorScheme(appearance == .system ? nil : (appearance == .dark ? .dark : .light))
         .tint(AtlasStyle.accent)
         .privacySensitive()
         .overlay {
@@ -184,6 +231,12 @@ struct AtlasMobileRoot: View {
             else { state.pauseForeground() }
         }
     }
+}
+
+/// The phone's tab selection: one of the tab-bar destinations, or the More tab.
+enum MobileTab: Hashable {
+    case screen(MobileDestination)
+    case more
 }
 
 /// NA-60: the phone's "More" tab, listing the destinations that are not in the tab bar.

@@ -34,7 +34,9 @@ final class WorkspaceModel: ObservableObject {
         let id = UUID(); let source: String; let version: String; let text: String
     }
 
-    @Published var destination: Destination = .home
+    @Published var destination: Destination = WorkspaceModel.startDestination
+    /// The Settings "Open on" choice. Chat is the Home screen, where Ask and the conversation live.
+    static var startDestination: Destination { AtlasPreferences.startScreen == .today ? .today : .home }
     @Published var draft = ""
     @Published var selectedSources: Set<String> = []
     @Published private(set) var allowedSources: [String] = []
@@ -128,7 +130,7 @@ final class WorkspaceModel: ObservableObject {
                 await allowDefaultSources()
             }
             selectedSources.formIntersection(allowedSources)
-            if selectedSources.isEmpty { selectedSources = Set(allowedSources) }
+            if selectedSources.isEmpty { selectedSources = Set(allowedSources).subtracting(AtlasPreferences.unusedSources) }
         } catch {
             connected = false; allowedSources = []; selectedSources = []; modelChoice = nil; portfolio = nil
             await continuity?.markOffline()
@@ -190,9 +192,15 @@ final class WorkspaceModel: ObservableObject {
         guard let core, !submitting, allowedSources.isEmpty else { return }
         do {
             allowedSources = try await core.allowSources(Self.defaultSources).allowedSources()
-            selectedSources = Set(allowedSources)
+            selectedSources = Set(allowedSources).subtracting(AtlasPreferences.unusedSources)
             UserDefaults.standard.set(true, forKey: Self.defaultSourcesGrantedKey)
         } catch { describe(error) }
+    }
+
+    /// Settings: switch one allowed source on or off for Ask. The choice is kept locally on this Mac.
+    func setSourceUsed(_ source: String, _ used: Bool) {
+        AtlasPreferences.setSource(source, used: used)
+        if used { selectedSources.insert(source) } else { selectedSources.remove(source) }
     }
 
     func ask(agent: Bool = false) async {

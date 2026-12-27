@@ -5,11 +5,19 @@ import SwiftUI
 @MainActor
 public struct AtlasMacRoot: View {
     @StateObject private var model: WorkspaceModel
+    // Settings (AtlasPreferences): appearance applies to the whole window; a text size change rebuilds the tree so the tokens re-read it.
+    @AppStorage(AtlasPreferences.appearanceKey) private var appearance = AtlasPreferences.Appearance.system
+    @AppStorage(AtlasPreferences.textSizeKey) private var textSize = AtlasPreferences.TextSize.standard
     public init(connection: (any SignedOwnerCoreConnection)?) {
         _model = StateObject(wrappedValue: WorkspaceModel(connection: connection))
     }
 
     public var body: some View {
+        rootContent
+            .preferredColorScheme(appearance == .system ? nil : (appearance == .dark ? .dark : .light))
+    }
+
+    private var rootContent: some View {
         HStack(spacing: 0) {
             sidebar.frame(width: 232)
             VStack(spacing: 0) {
@@ -26,7 +34,7 @@ public struct AtlasMacRoot: View {
                     .overlay(alignment: .bottom) { HairlineRule() }
                 }
                 if model.hasConnection {
-                    screen
+                    screen.id(textSize)
                 } else {
                     CanvasPage {
                         VStack(alignment: .leading, spacing: AtlasStyle.spacing) {

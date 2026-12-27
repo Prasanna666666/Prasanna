@@ -1,22 +1,38 @@
 import AtlasMacClient
 import SwiftUI
 
-/// Settings: the current state reported by the Core. Sources, the local model, paired devices and the installed version.
+/// Settings: the owner's choices (appearance, text size, opening screen, Ask sources, weather line, model), kept on this Mac,
+/// and the current state reported by the Core: sources, the local model, paired devices and the installed version.
 @MainActor
 struct SettingsScreen: View {
     @ObservedObject var model: WorkspaceModel
+    @AppStorage(AtlasPreferences.appearanceKey) private var appearance = AtlasPreferences.Appearance.system
+    @AppStorage(AtlasPreferences.textSizeKey) private var textSize = AtlasPreferences.TextSize.standard
+    @AppStorage(AtlasPreferences.startScreenKey) private var startScreen = AtlasPreferences.StartScreen.home
+    @AppStorage(AtlasPreferences.weatherLineKey) private var weatherLine = true
 
     var body: some View {
         CanvasPage {
             VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
                 ScreenHeader(title: "Settings")
+                group("Appearance") {
+                    choiceRow("Appearance", $appearance, [(.system, "System"), (.light, "Light"), (.dark, "Dark")])
+                    choiceRow("Text size", $textSize, [(.standard, "Standard"), (.large, "Large")])
+                }
+                group("Opening") {
+                    choiceRow("Open on", $startScreen, [(.home, "Home"), (.today, "Today"), (.chat, "Chat")])
+                    toggleRow("Weather line on Home", $weatherLine)
+                }
                 group("Sources and access") {
                     if model.allowedSources.isEmpty {
                         row("No source connected", "")
                         row("Core says", model.consentDebug)
                     } else {
                         ForEach(model.allowedSources, id: \.self) { source in
-                            row(display(source), "Allowed")
+                            toggleRow(display(source), Binding(
+                                get: { model.selectedSources.contains(source) },
+                                set: { model.setSourceUsed(source, $0) }
+                            ))
                         }
                     }
                 }
@@ -35,6 +51,13 @@ struct SettingsScreen: View {
                 }
                 group("Local model") {
                     row("Answering model", model.modelChoice.map { display($0.choice) } ?? "Not reported")
+                    if model.modelChoice != nil {
+                        if let eligible = model.modelChoice?.eligible, !eligible.isEmpty {
+                            choiceRow("Model", modelSelection, [("auto", "Auto")] + eligible.map { ($0.modelId, $0.modelId) })
+                        } else {
+                            row("Installed models", "None yet")
+                        }
+                    }
                 }
                 group("Connected devices") {
                     let devices = model.devices?.devices.filter { !$0.isRevoked } ?? []
@@ -46,9 +69,6 @@ struct SettingsScreen: View {
                         }
                     }
                 }
-                group("Appearance") {
-                    row("Appearance", "Light")
-                }
             }
         }
         .task {
@@ -56,6 +76,14 @@ struct SettingsScreen: View {
             await model.loadDevices()
             await model.loadConnectors()
         }
+    }
+
+    /// Ask uses the Core's chosen model: Auto, or the installed model the owner picks. The pick is sent to the Core.
+    private var modelSelection: Binding<String> {
+        Binding(
+            get: { model.modelChoice?.choice ?? "auto" },
+            set: { id in Task { await model.chooseModel(id) } }
+        )
     }
 
     /// Plain words for the Core's connector state. A link that lost its sign-in or changed account asks for a sign-in.
@@ -85,6 +113,37 @@ struct SettingsScreen: View {
                 Text(label).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.text)
                 Spacer()
                 Text(value).font(AtlasStyle.body).foregroundStyle(AtlasStyle.muted)
+            }
+            .padding(.vertical, 14)
+        }
+    }
+
+    /// A label with an on/off switch on the right.
+    private func toggleRow(_ label: String, _ isOn: Binding<Bool>) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HairlineRule()
+            HStack(spacing: 16) {
+                Text(label).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.text)
+                Spacer()
+                Toggle(label, isOn: isOn).labelsHidden().toggleStyle(.switch)
+            }
+            .padding(.vertical, 14)
+        }
+    }
+
+    /// A label above a segmented choice.
+    private func choiceRow<T: Hashable>(_ label: String, _ selection: Binding<T>, _ options: [(T, String)]) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HairlineRule()
+            VStack(alignment: .leading, spacing: 10) {
+                Text(label).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.text)
+                Picker(label, selection: selection) {
+                    ForEach(options, id: \.0) { option in
+                        Text(option.1).tag(option.0)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
             }
             .padding(.vertical, 14)
         }

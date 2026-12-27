@@ -241,22 +241,38 @@ struct MobileDocumentsView: View {
     }
 }
 
-/// Settings on the phone, as the Mac Settings screen: Sources, Privacy, Local model, Connected devices, Appearance (NA-46).
+/// Settings on the phone, as the Mac Settings screen: Appearance, Opening, Sources, Privacy, Local model, Connected devices (NA-46).
+/// Appearance, text size, opening screen, weather line and Ask sources are kept on this phone only (UserDefaults).
 @MainActor
 struct MobileSettingsView: View {
     @ObservedObject var state: MobileState
     @State var confirmRemove = false
+    @AppStorage(AtlasPreferences.appearanceKey) private var appearance = AtlasPreferences.Appearance.system
+    @AppStorage(AtlasPreferences.textSizeKey) private var textSize = AtlasPreferences.TextSize.standard
+    @AppStorage(AtlasPreferences.startScreenKey) private var startScreen = AtlasPreferences.StartScreen.home
+    @AppStorage(AtlasPreferences.weatherLineKey) private var weatherLine = true
 
     var body: some View {
         CanvasPage {
             VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
                 ScreenHeader(title: "Settings")
+                MobileGroup("Appearance") {
+                    choiceRow("Appearance", $appearance, [(.system, "System"), (.light, "Light"), (.dark, "Dark")])
+                    choiceRow("Text size", $textSize, [(.standard, "Standard"), (.large, "Large")])
+                }
+                MobileGroup("Opening") {
+                    choiceRow("Open on", $startScreen, [(.home, "Home"), (.today, "Today"), (.chat, "Chat")])
+                    toggleRow("Weather line on Home", $weatherLine)
+                }
                 MobileGroup("Sources") {
                     if state.allowedSources.isEmpty {
                         ValueRow(label: "No source connected", value: "")
                     }
                     ForEach(state.allowedSources, id: \.self) { source in
-                        ValueRow(label: DomainLoaders.words(source), value: "Allowed")
+                        toggleRow(DomainLoaders.words(source), Binding(
+                            get: { state.selectedSources.contains(source) },
+                            set: { state.changeSource(source, include: $0) }
+                        ))
                     }
                 }
                 MobileGroup("Privacy") {
@@ -277,15 +293,45 @@ struct MobileSettingsView: View {
                         .padding(.bottom, 14)
                         .disabled(!state.hasConnectionInput)
                 }
-                MobileGroup("Appearance") {
-                    ValueRow(label: "Appearance", value: "Follows this iPhone")
-                }
                 Text("Removing the pairing removes this phone's key and everything it shows. Pair again with a new code from the Mac.")
                     .font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
             }
         }
         .confirmationDialog("Remove this phone's pairing?", isPresented: $confirmRemove, titleVisibility: .visible) {
             Button("Remove pairing", role: .destructive) { state.forgetPairing() }
+        }
+    }
+}
+
+extension MobileSettingsView {
+    /// A label with an on/off switch on the right.
+    fileprivate func toggleRow(_ label: String, _ isOn: Binding<Bool>) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HairlineRule()
+            HStack(spacing: 12) {
+                Text(label).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.text)
+                Spacer(minLength: 8)
+                Toggle(label, isOn: isOn).labelsHidden()
+            }
+            .padding(.vertical, 14)
+        }
+    }
+
+    /// A label above a segmented choice.
+    fileprivate func choiceRow<T: Hashable>(_ label: String, _ selection: Binding<T>, _ options: [(T, String)]) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HairlineRule()
+            VStack(alignment: .leading, spacing: 10) {
+                Text(label).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.text)
+                Picker(label, selection: selection) {
+                    ForEach(options, id: \.0) { option in
+                        Text(option.1).tag(option.0)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+            }
+            .padding(.vertical, 14)
         }
     }
 }
