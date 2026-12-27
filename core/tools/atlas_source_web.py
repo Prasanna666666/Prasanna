@@ -120,6 +120,7 @@ def compared(kept: dict[str, Any] | None, side: str, index: int, grants: tuple[s
 
 
 def page(link: Any, task_id: str, index: int) -> bytes:
+    """Render the page that explains why Atlas gave a task's answer."""
     body = f"<div class='content-head'><h1>Why Atlas says this</h1><p class='lead'><a href='/home?task={_e(task_id)}'>Back to the answer</a></p></div>" + _body(
         link, task_id, index
     )

@@ -384,6 +384,7 @@ def _html(body: str) -> bytes:
 
 
 def page(link: Any, files: list[str], today: date, notice: str = "", opened: str = "", receipt: str = "", reviewed_panel: str = "") -> bytes:
+    """Render the household page with its inventory and an optional notice."""
     if link is None:
         return _html(empty_state("The Core is not connected", "Start Atlas with the Core connection to use this.", "/home", "Back to home"))
     rows, whole = records(link, "inventory")
@@ -552,6 +553,7 @@ def _move_review(form: dict[str, str], link: Any) -> str | None:
 
 
 def handle(path: str, form: dict[str, str], link: Any, files: list[str], today: date, read: Callable[[str], Any] | None = None) -> bytes:
+    """Route a household POST request to its action and return the rendered page."""
     name = path.removeprefix(ROUTE + "/")
     if link is None:
         return page(None, files, today)

@@ -113,6 +113,8 @@ def place_name(lat: float, lon: float) -> str:
 
 @dataclass
 class Photo:
+    """A photo in the library: its file, date taken and where that date came from."""
+
     file: str
     taken: str  # ISO date, from EXIF when present
     source: str  # "exif" or "file"
@@ -130,6 +132,8 @@ class Photo:
 
 @dataclass
 class PhotoResult:
+    """The outcome of a photo search: its state, matching photos and unreadable files."""
+
     state: str  # "results" | "no_results" | "partial" | "refused"
     photos: list[Photo]
     unreadable: list[str]
@@ -743,11 +747,13 @@ def _write_private(path: Path, name: str, data: dict) -> None:
 
 
 def photo_albums(folder: Path) -> dict[str, list[str]]:
+    """Return the saved photo albums, or an empty mapping when none can be read."""
     data = cache_box.load_json(folder / CACHE_DIR / ALBUMS_FILE, "albums")  # SEC-06: sealed like the labels; empty when no key is active
     return data if isinstance(data, dict) else {}
 
 
 def set_album(folder: Path, name: str, digests: list[str], add: bool) -> None:
+    """Add photos to an album, or remove them when add is False, under the given name."""
     name = name.strip()
     if not 0 < len(name) <= MAX_NAME or not name.isprintable():
         raise WorkspaceError(f"Give an album name of 1 to {MAX_NAME} characters.")
@@ -855,6 +861,7 @@ def _new_name(source: Path, name: str) -> Path:
 
 
 def trash_entries(folder: Path) -> dict[str, dict]:
+    """Return the entries in the photo trash, refusing a linked trash folder."""
     if (folder / TRASH_DIR).is_symlink():
         raise WorkspaceError("The photo trash is a link, so nothing was read or written.")
     return _read_private(folder / TRASH_DIR / MANIFEST, "manifest")
@@ -871,6 +878,7 @@ def _to_trash(folder: Path, path: Path, where: str, digest: str, ident: str) -> 
 
 
 def restore(folder: Path, ident: str) -> str:
+    """Restore a photo from the trash and return a notice about the result."""
     _need_key()
     entries = trash_entries(folder)
     entry = entries.get(ident)
@@ -904,6 +912,7 @@ class ChangeJob:
 
     @property
     def running(self) -> bool:
+        """Return True while a background photo job is running."""
         return self.status == "running"
 
     def start(self, total: int, work: Callable[[], str], wait: float = 2.0) -> None:
@@ -1394,6 +1403,7 @@ def duplicates_view(photos: list[Photo], labels: dict, view: dict[str, str] | No
 
 
 def trash_view(folder: Path) -> str:
+    """Render the photo trash list with restore controls."""
     rows = "".join(
         f"<li><img src='/thumb?f={quote(TRASH_DIR + '/' + ident + Path(entry['file']).suffix)}' alt='' loading='lazy'>"
         f"<span>{_e(entry['file'])} <small>({_e(entry['at'])})</small></span><form method='post' action='/photos/act'>"

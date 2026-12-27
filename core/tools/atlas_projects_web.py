@@ -69,6 +69,8 @@ PAGE_CSS = """
 
 @dataclass(frozen=True)
 class Snapshot:
+    """A snapshot of project rows with the total count and whether every row was read."""
+
     rows: list[dict[str, Any]]
     total: int
     complete: bool
@@ -362,6 +364,7 @@ def _work_body(link: Any, today: date) -> str:
 
 
 def page(link: Any, today: date, view: str = "local", *, notice: str = "", receipt: str = "", offset: str = "", focus: str = "", draft_html: str = "") -> bytes:  # noqa: PLR0913 - one view and its optional owner draft
+    """Render the projects page for the local or career view."""
     view = _view(view)
     status = f"<p role='status'>{_e(notice)}</p>" if notice else ""
     if RECEIPT.fullmatch(receipt):
@@ -399,6 +402,7 @@ def _fields(form: Mapping[str, str], view: str) -> dict[str, str]:
 
 
 def change(path: str, form: Mapping[str, str], today: date) -> tuple[str, dict[str, Any], str]:
+    """Check a projects form change and return its name, payload and key; raise on bad input."""
     nonce, view = form.get("nonce", ""), form.get("view")
     if path not in POSTS or not NONCE.fullmatch(nonce) or view not in {"local", "career"}:
         raise ValueError("form")
@@ -455,6 +459,7 @@ def _draft_review(path: str, form: Mapping[str, str], view: str, today: date, *,
 
 
 def handle(path: str, form: Mapping[str, str], link: Any, today: date) -> bytes:
+    """Handle a projects form post and return the rendered page."""
     view = "career" if form.get("view") == "career" else "local"
     try:
         name, payload, key = change(path, form, today)

@@ -29,6 +29,7 @@ def _vector(value: object) -> tuple[float, ...] | None:
 
 
 def suggestions(photos: list[Photo], cache: dict) -> tuple[list[list[tuple[Photo, float]]], int]:
+    """Group similar photos into suggestion sets and count how many were eligible."""
     entries = []
     seen = set()
     for p in photos[:MAX_SAMPLE]:
@@ -58,6 +59,7 @@ def suggestions(photos: list[Photo], cache: dict) -> tuple[list[list[tuple[Photo
 
 
 def curator(folder, photos: list[Photo], view: dict[str, str]) -> str:
+    """Render the photo curator panel for the current view."""
     selected = in_view(folder, photos, view)
     groups, eligible = suggestions(selected, load_cache(folder))
     head = (

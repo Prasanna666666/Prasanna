@@ -37,6 +37,7 @@ _GUIDANCE = {
 
 
 def source_label(source: str) -> str:
+    """Return the escaped human label for a permission source."""
     return escape(_LABELS.get(source, source), quote=True)
 
 

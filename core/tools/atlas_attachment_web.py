@@ -103,6 +103,7 @@ def _row(draft: dict[str, Any]) -> str:
 
 
 def render(query: str, drafts: list[dict[str, Any]] | None, notice: str = "") -> bytes:
+    """Render the document review page for a search, showing matching recognised text."""
     if not query:
         body = "<p class='empty'>Search for words from a scanned page to find recognised text to review.</p>"
     elif drafts is None:

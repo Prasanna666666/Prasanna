@@ -46,6 +46,7 @@ def _row(row: dict[str, Any]) -> str:
 
 
 def timeline_page(report: dict[str, Any] | None) -> bytes:
+    """Render the timeline page from a metadata snapshot report, or show that the Core is not connected."""
     if report is None:
         body = NOT_CONNECTED
     elif report.get("state") != "metadata_snapshot":

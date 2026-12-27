@@ -72,6 +72,7 @@ def _state_path(docs: Path) -> Path:
 
 
 def load_state(docs: Path) -> dict[str, Any]:
+    """Load the radar state file, falling back to defaults when it cannot be read."""
     state: dict[str, Any] = {"paused": False, "interests": {}, "dismissed": {}, "seen": [], "checked_at": None}
     try:
         stored = json.loads(_state_path(docs).read_text(encoding="utf-8"))
@@ -83,6 +84,7 @@ def load_state(docs: Path) -> dict[str, Any]:
 
 
 def save_state(docs: Path, state: dict[str, Any]) -> bool:
+    """Save the radar state privately; return True when it was written."""
     path = _state_path(docs)
     try:
         path.parent.mkdir(mode=0o700, exist_ok=True)
@@ -274,6 +276,7 @@ def _document(body: str, notice: str = "") -> bytes:
 
 
 def page(link: Any, docs: Path, notice: str = "", *, now: datetime | None = None) -> bytes:
+    """Render the radar page from the saved state and the Core link."""
     if link is None:
         return _document("<p>The Core is not connected, so nothing was checked.</p>", notice)
     state = load_state(docs)
@@ -359,6 +362,7 @@ def _change(path: str, form: dict[str, str], link: Any, docs: Path) -> str:
 
 
 def handle(path: str, form: dict[str, str], link: Any, docs: Path) -> bytes:
+    """Handle a radar form post and return the rendered page."""
     if link is None:
         return page(link, docs)
     return page(link, docs, _change(path, form, link, docs))

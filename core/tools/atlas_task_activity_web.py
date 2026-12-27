@@ -44,8 +44,15 @@ CHECKPOINTS = {"policy_checked": "Permission check", "retrieved": "Retrieval", "
 
 
 class TaskReader(Protocol):
-    def task(self, task_id: str, part: str) -> dict[str, Any] | None: ...
-    def post(self, path: str, body: dict[str, Any]) -> dict[str, Any] | None: ...
+    """What the task activity page reads from the Core: a task part and posted writes."""
+
+    def task(self, task_id: str, part: str) -> dict[str, Any] | None:
+        """Fetch one part of a task from the Core, or return None."""
+        ...
+
+    def post(self, path: str, body: dict[str, Any]) -> dict[str, Any] | None:
+        """Send a write to the Core and return its reply, or None."""
+        ...
 
 
 def _e(value: object) -> str:

@@ -47,9 +47,11 @@ class SealedHistory:
         self._path = path
 
     def load(self) -> object:
+        """Load the sealed sent-history rows, or None when the file is missing, damaged or locked."""
         return cache_box.load_json(self._path, HISTORY_NAME)  # None when missing, damaged, moved or locked
 
     def save(self, rows: dict[str, dict[str, str]]) -> None:
+        """Seal and save the sent-history rows to the private history file."""
         try:
             sealed = cache_box.seal(HISTORY_NAME, json.dumps(rows).encode()).decode()
             self._path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)  # private to the owner when this folder is first created
@@ -59,6 +61,7 @@ class SealedHistory:
 
 
 def history_store() -> SealedHistory:
+    """Return the sealed history store for mail connections."""
     return SealedHistory(HISTORY_FILE)
 
 
@@ -67,6 +70,7 @@ def _disconnect_form(label: str) -> str:
 
 
 def connect_page(connect: object, notice: str = "") -> bytes:
+    """Render the mail connection page with its current status and connect form."""
     status = "unavailable" if connect is None else connect.status(OWNER, "gmail", owner_current=lambda: True)  # type: ignore[attr-defined]  # no Core link: the page says so, never a server error
     form = (
         "<form method='post' action='/mail/connect'>"

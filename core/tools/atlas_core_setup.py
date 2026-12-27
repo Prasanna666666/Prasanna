@@ -138,6 +138,7 @@ def _flag_value(website: list[str], flag: str) -> Path | None:
 
 
 def core_command(python: str, data_dir: Path, socket_path: Path, documents: Path | None = None, photos: Path | None = None) -> list[str]:
+    """Build the command that starts the Core, limited to the given data, socket and folders."""
     command = [python, "-m", "atlas_core.serve", "--data-dir", str(data_dir), "--socket", str(socket_path)]
     # the Core searches and indexes only these folders: the documents folder, and the photos folder (or the documents folder when none is set)
     if documents is not None:

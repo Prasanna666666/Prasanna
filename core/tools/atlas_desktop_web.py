@@ -84,6 +84,7 @@ def _chooser(windows: dict[str, Any]) -> str:
 
 
 def page(link: Any, notice: str = "") -> bytes:
+    """Render the desktop session page, with an alert when the Core cannot be reached."""
     status = link.fetch(CORE_SESSION) if link is not None else None
     if status is None:
         body = "<p role='alert'>The desktop session is unavailable: the Core is not connected or cannot operate apps.</p>"

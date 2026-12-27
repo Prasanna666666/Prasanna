@@ -12,6 +12,7 @@ import atlas_recovery_web as recovery
 
 
 def get(handler: Any, path: str, query: dict[str, list[str]]) -> bool:
+    """Route a GET request for the next workspaces, returning True when it was handled."""
     if path == host.ROUTE:
         observed = handler.site.host_contact.record(host_status.observe(handler.site.core_link))
         handler._send(200, host.page(observed, handler.site.host_plan))
@@ -34,6 +35,7 @@ def get(handler: Any, path: str, query: dict[str, list[str]]) -> bool:
 
 
 def post(handler: Any, path: str, read_form) -> bool:
+    """Route a POST request for the next workspaces, returning True when it was handled."""
     if path == host.DOWNLOAD:
         reply = host.download(handler.site.host_plan)
         handler._send(reply.status, reply.body, reply.kind, reply.headers)

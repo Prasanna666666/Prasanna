@@ -60,6 +60,7 @@ def _labels_path(folder: Path) -> Path:
 
 
 def load_labels(folder: Path) -> dict[str, list[str]]:
+    """Load the sealed photo labels from the folder, or an empty mapping when none can be read."""
     data = cache_box.load_json(_labels_path(folder), "labels")  # SEC-06: sealed; empty when no key is active
     return {k: [str(x) for x in v] for k, v in data.items() if isinstance(v, list)} if isinstance(data, dict) else {}
 
@@ -136,6 +137,7 @@ class ScanJob:
     lock: threading.Lock = field(default_factory=threading.Lock)
 
     def snapshot(self) -> dict:
+        """Return a copy of the index status as a dictionary."""
         with self.lock:
             return {
                 "status": self.status,
@@ -167,11 +169,13 @@ class ScanJob:
         return round((self.total - self.done) * elapsed / self.done)
 
     def update(self, **values) -> None:
+        """Set the given status values on the index."""
         with self.lock:
             for key, value in values.items():
                 setattr(self, key, value)
 
     def begin(self) -> bool:
+        """Start a new index run; return False when one is already running."""
         with self.lock:
             if self.status == "running":
                 return False
@@ -270,6 +274,8 @@ def start_scan(folder: Path, job: ScanJob, use_clip: bool) -> bool:
 
 @dataclass
 class Record:
+    """A photo record: file name, date taken and kind."""
+
     file: str
     taken: str
     kind: str
@@ -283,6 +289,7 @@ class Record:
 
     @property
     def soft(self) -> bool:  # low detail: soft or plain; an unmeasured photo is not counted as low detail
+        """Return True when the photo is soft or plain in detail, not counting unmeasured photos."""
         return self.sharpness is not None and self.sharpness < SOFT_SHARPNESS
 
 

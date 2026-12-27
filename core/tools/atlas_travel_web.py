@@ -436,6 +436,7 @@ def travel_page(
     booking_notice: str = "",
     trips: str = "",
 ) -> bytes:
+    """Render the travel page from the form values, the result and the optional parts given."""
     if not connected:
         body = NOT_CONNECTED
     elif result is None:
@@ -612,6 +613,7 @@ def booking(post: Post | None, form: dict[str, str]) -> tuple[int, bytes]:
 
 
 def trip_action(link: Any, path: str, form: dict[str, str]) -> tuple[int, bytes]:
+    """Send a trip action to the Core and return the status code and page bytes."""
     if link is None:
         return 200, travel_page({}, None, connected=False)
     post = getattr(link, "post", None)

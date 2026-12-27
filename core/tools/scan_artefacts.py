@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tests"))
 
 
 def sentinels() -> tuple[str, ...]:
+    """Return the sentinel strings the redaction tests use, for scanning artefacts."""
     from sentinels import ALL_SENTINELS  # the same list the in-process redaction tests use; no imports, so a bare Python can scan
 
     return tuple(ALL_SENTINELS)
@@ -31,6 +32,7 @@ def scan(paths: list[Path], needles: tuple[str, ...]) -> list[tuple[str, int]]:
 
 
 def main(argv: list[str]) -> int:
+    """Scan the given artefact paths for sentinel strings and return the exit code."""
     paths = [Path(a) for a in argv]
     if not paths or not all(p.exists() for p in paths):
         print("scan_artefacts: nothing to scan or a path is missing", file=sys.stderr)

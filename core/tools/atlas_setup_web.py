@@ -296,6 +296,7 @@ def place_body(form: dict[str, str]) -> dict[str, Any] | None:
 
 
 def fix_body(form: dict[str, str]) -> dict[str, float] | None:
+    """Read a location fix from the form, or return None when a number is not valid."""
     try:
         return {key: float(form.get(key, "")) for key in ("lat", "lon", "accuracy_m")}
     except ValueError:

@@ -32,17 +32,25 @@ class RecoveryObservation(Protocol):
     """The existing UC-046 host status result supplied by the caller."""
 
     @property
-    def state(self) -> str: ...
+    def state(self) -> str:
+        """Return the observed state of the host."""
+        ...
 
     @property
-    def title(self) -> str: ...
+    def title(self) -> str:
+        """Return the short title for the observed host state."""
+        ...
 
     @property
-    def explanation(self) -> str: ...
+    def explanation(self) -> str:
+        """Return a plain explanation of the observed host state."""
+        ...
 
 
 @dataclass(frozen=True)
 class Observation:
+    """What the host observation reported: state, title and explanation."""
+
     state: str
     title: str
     explanation: str
@@ -58,6 +66,7 @@ class HostContact:
         self._lock = Lock()
 
     def record(self, observed: RecoveryObservation) -> Observation:
+        """Record a recovery observation and return the current host observation."""
         with self._lock:
             if observed.state == "online":
                 now = self._clock()
@@ -67,6 +76,8 @@ class HostContact:
 
 @dataclass(frozen=True)
 class Reply:
+    """An HTTP reply with its body, status code and content type."""
+
     body: bytes
     status: int = 200
     kind: str = "text/html; charset=utf-8"
@@ -110,6 +121,7 @@ def _setup(plan: HostPlan | None) -> str:
 
 
 def page(observation: Observation, plan: HostPlan | None) -> bytes:
+    """Render the host page with its restart and recovery guidance."""
     lifecycle = (
         "<section class='panel'><h2>What happens after restart?</h2>"
         "<ol><li>If power or network is unavailable, the host cannot serve clients.</li>"

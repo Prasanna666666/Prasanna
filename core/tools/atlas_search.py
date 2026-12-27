@@ -21,6 +21,8 @@ MAX_QUERY_CHARS = 300
 
 @dataclass
 class Hit:
+    """One search hit: its file, line or page number, and a short excerpt."""
+
     file: str
     line: int  # line number in a text file; page number in a PDF (see `where`)
     excerpt: str
@@ -29,6 +31,8 @@ class Hit:
 
 @dataclass
 class Result:
+    """The outcome of a search: its state, hits and any reason it was refused."""
+
     state: str  # "results" | "no_results" | "partial" | "partial_no_results" | "refused"
     hits: list[Hit] = field(default_factory=list)
     reason: str = ""  # why a search was refused (shown to the owner)

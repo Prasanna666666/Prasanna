@@ -199,6 +199,7 @@ def _approval_card(pending: dict[str, Any]) -> str:
 
 
 def page(post: Post | None, fetch: Fetch | None, notice: str = "", opened: dict[str, Any] | None = None, pending: dict[str, Any] | None = None) -> bytes:
+    """Render the dates and commitments page from the posted and fetched data."""
     if post is None or fetch is None:
         body = "<h1>Dates and commitments</h1><p class='notice'>Sign in to the Core to use this page. Nothing is saved until the Core is connected.</p>"
         return _wrap(body)

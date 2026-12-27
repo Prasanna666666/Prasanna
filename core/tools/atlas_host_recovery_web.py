@@ -20,11 +20,17 @@ CAPABILITIES = "/v1/capabilities"
 
 
 class SignedOwnerLink(Protocol):
-    def fetch(self, path: str) -> dict[str, Any] | None: ...
+    """The signed owner link the host recovery page reads from."""
+
+    def fetch(self, path: str) -> dict[str, Any] | None:
+        """Fetch a read-only page from the Core, or return None when unavailable."""
+        ...
 
 
 @dataclass(frozen=True)
 class HostObservation:
+    """What the host recovery check observed: state, title and explanation."""
+
     state: HostState
     title: str
     explanation: str
@@ -95,6 +101,7 @@ def observe(link: SignedOwnerLink | None, current_local_start: HostState = "unav
 
 
 def panel(link: SignedOwnerLink | None, current_local_start: HostState = "unavailable") -> str:
+    """Render the host recovery panel for the Activity page from the observed status."""
     status = observe(link, current_local_start)
     action = "<p><a href='/actions'>Open Activity</a></p>" if status.state == "online" else "<p>Open Atlas again after the host is available.</p>"
     return (

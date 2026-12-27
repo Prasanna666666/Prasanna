@@ -50,39 +50,52 @@ MAX_DATE = 64
 
 
 class CitationReader(Protocol):
-    def citation(self, task_id: str, index: int) -> dict[str, Any] | None: ...
+    """What the decision evidence needs from the Core: a way to read one citation."""
+
+    def citation(self, task_id: str, index: int) -> dict[str, Any] | None:
+        """Return one citation for a task and index, or None when it is not found."""
+        ...
 
 
 @dataclass(frozen=True)
 class SelectedCitation:
+    """A citation the user selected: its task, index and version."""
+
     task_id: str
     index: int
     version: str
 
     @classmethod
     def from_fields(cls, task_id: str, index: str, version: str) -> SelectedCitation | None:
+        """Build a selection from text fields, or return None when any field is malformed."""
         if TASK.fullmatch(task_id) is None or INDEX.fullmatch(index) is None or VERSION.fullmatch(version) is None:
             return None
         return cls(task_id, int(index), version)
 
     def valid(self) -> bool:
+        """Return True when the selection index and fields are well formed."""
         return type(self.index) is int and self.from_fields(self.task_id, str(self.index), self.version) is not None
 
     def key(self) -> str:
+        """Return the selection as a dotted key string."""
         return f"{self.task_id}.{self.index}.{self.version}"
 
     def ref(self, metric: Metric) -> str:
+        """Return the reference name for one metric of this citation."""
         return f"cite.{self.task_id}.{self.index}.{self.version}.{metric}"
 
 
 @dataclass(frozen=True)
 class Catalogue:
+    """The evidence gathered for a decision, with a count of sources that could not be used."""
+
     evidence: tuple[Evidence, ...]
     unavailable: int = 0
     picked_keys: tuple[str, ...] = ()  # explicit selections survive even without a supported amount
 
     @property
     def notice(self) -> str:
+        """Return the warning shown when a selected source cannot be used, or an empty string."""
         if self.unavailable:
             return "A selected source is unavailable, changed, or does not state a supported unambiguous amount. Review or explicitly remove the selected source. Enter your own assumptions for unsupported amounts."
         return ""
