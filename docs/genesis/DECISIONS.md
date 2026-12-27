@@ -1963,3 +1963,12 @@ Owner rule, recorded as NA-80 to NA-84: no search boxes, no forms or form fields
 ## 27 Dec 2026: no-box rules relaxed to guidance (owner direction)
 
 The owner said the app is local and for the owner only, and that the strict UI boundaries are too many. NA-80 to NA-84 are guidance, not hard limits. The Documents search field and the iPhone chat switches are restored (commit b53ce4fa). The pairing paste action stays, since it replaces a form the owner did not need.
+
+## 27 Dec 2026: recommended paths taken for open native items (Claude, owner-delegated)
+
+- **Chat streaming:** keep the citation and length checks before any answer text is shown; no raw token streaming. Reason: raw tokens skip the checks in `service.py` (final event guarded). Owner may choose streaming later; this is a recorded open choice.
+- **Documents search:** kept on Mac and iOS (commit b53ce4fa). Reason: owner said this is a local app for the owner only; the list also loads on open (commit 92e17160).
+- **iOS key storage:** the phone key stays in the Keychain (this device only, no launch prompt). The owner-only file is the Mac path (NA-75). Reason: the phone cannot write the Mac's data folder.
+- **Reviewer role:** the reviewer owns sign-off. Claude's checks are labelled "reviewed by Claude, not independent"; nothing here is accepted.
+- **Model choice (6-bit):** the owner's chat decision is not captured in the repository; kept as an open item for the owner to confirm.
+- **Core at login:** the Mac app installs a per-user LaunchAgent so the Core is already running when the app opens (commit de8f3bf6). Unverified until built on the Mac.
