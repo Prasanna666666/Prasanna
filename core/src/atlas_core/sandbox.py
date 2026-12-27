@@ -162,7 +162,8 @@ METAL_CANDIDATE_RULES = (
     '(allow mach-lookup (xpc-service-name "com.apple.MTLCompilerService")'
     '(global-name "com.apple.MTLCompilerService"))'
     '(allow iokit-open (iokit-connection "IOGPU")(iokit-connection "IOAccelerator")'
-    '(iokit-user-client-class "AGXDeviceUserClient"))'
+    '(iokit-user-client-class "AGXDeviceUserClient")(iokit-user-client-class "IOSurfaceRootUserClient"))'
+    '(allow file-read-data file-read-xattr (subpath "/System/Library/Extensions"))'  # read-only GPU driver resources (shader library)
     '(allow sysctl-read (sysctl-name "hw.model")(sysctl-name "hw.cachelinesize"))'
 )
 
@@ -209,7 +210,8 @@ def _mac_strict_profile(
             + ")",  # folder names above the allowed roots, not their contents
             '(allow file-read-data (literal "/private/etc/passwd")(literal "/dev/dtracehelper"))',
             '(allow file-read-data (subpath "/private/var/db/timezone"))',
-            '(allow file-read-data (subpath "/usr/share/locale"))',  # the system language and character tables (public data, read-only)  # the system time-zone database (public data, read-only)
+            '(allow file-read-data (subpath "/usr/share/locale"))',
+            '(allow file-read-data (subpath "/usr/share/icu")(literal "/opt/homebrew/etc/openssl@3/openssl.cnf"))',  # read-only system text tables and TLS config  # the system language and character tables (public data, read-only)  # the system time-zone database (public data, read-only)
             '(allow ipc-posix-shm-read-data (ipc-posix-name "apple.shm.notification_center"))',
             "(allow system-info)",  # read-only system figures only (disk space, OS identifiers); no writes  # the user name Python reads at startup (read-only)
             "(allow file-read-data " + _paths(data_roots) + ")",
@@ -220,7 +222,7 @@ def _mac_strict_profile(
             '(allow sysctl-read (sysctl-name "hw.ncpu")(sysctl-name "hw.logicalcpu")(sysctl-name "hw.memsize")'
             '(sysctl-name "hw.pagesize")(sysctl-name "kern.osrelease")'
             # Hosted startup isolated these read-only OS/architecture identifiers.
-            '(sysctl-name "hw.machine")(sysctl-name "kern.osproductversion")(sysctl-name "kern.osvariant_status")(sysctl-name "kern.bootargs")(sysctl-name "kern.iossupportversion")(sysctl-name "kern.ostype")(sysctl-name "kern.hostname")(sysctl-name "kern.version"))',
+            '(sysctl-name "hw.machine")(sysctl-name "kern.osproductversion")(sysctl-name "kern.osvariant_status")(sysctl-name "kern.bootargs")(sysctl-name "kern.iossupportversion")(sysctl-name "kern.ostype")(sysctl-name "kern.hostname")(sysctl-name "kern.version")(sysctl-name "hw.cpufamily")(sysctl-name "hw.cpusubfamily")(sysctl-name "hw.nperflevels")(sysctl-name "hw.perflevel0.name")(sysctl-name "hw.perflevel1.name"))',
             '(allow mach-lookup (global-name "com.apple.system.logger")(global-name "com.apple.logd")(global-name "com.apple.system.notification_center")(global-name "com.apple.system.opendirectoryd.libinfo"))',
             gpu_rules,
             _private_data_rules(owner_scope, read_roots),
