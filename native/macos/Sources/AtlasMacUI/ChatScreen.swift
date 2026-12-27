@@ -194,7 +194,7 @@ private struct AnswerCard: View {
                     Text("Input tokens: \(answer.activity?.inputTokens.map { String($0) } ?? "Not reported")")
                     Text("Output tokens: \(answer.activity?.outputTokens.map { String($0) } ?? "Not reported")")
                     Text("Speed: \(answer.activity?.tokensPerSecond.map { $0.formatted(.number.precision(.fractionLength(2))) + " tokens/s" } ?? "Not reported")")
-                    Text("Search calls: \(answer.activity?.modelSearches.map { String($0) } ?? "Not reported")")
+                    Text("Search calls: \(answer.activity.map { String($0.modelSearches) } ?? "Not reported")")
                 }.font(.caption).foregroundStyle(.secondary)
             }
         }
