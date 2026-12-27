@@ -205,5 +205,5 @@ def test_the_native_clients_name_the_control_route_and_reconnecting_state():
     assert "case unavailable, checking, authorized, reconnecting, failed(String)" in state and "controlShared" in state
     assert "followUpOf: sharedFollowUp ?? prior" in state and "state.continueShared(taskID)" in views
     assert "public let state: String?" in (native / "macos" / "Sources" / "AtlasMacClient" / "Contracts.swift").read_text()
-    assert "device.connection" in (native / "macos" / "Sources" / "AtlasMacUI" / "ChatScreen.swift").read_text()
+    assert "device.connection" in (native / "macos" / "Sources" / "AtlasMacUI" / "SettingsScreen.swift").read_text()  # the connection state moved to Settings with the Mac redesign (NA-46)
     assert all(f'"{operation}"' in views for operation in ("review", "approve", "decline", "pause", "resume", "stop"))

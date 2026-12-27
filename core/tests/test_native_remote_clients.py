@@ -150,18 +150,18 @@ def test_the_owner_sees_the_inventory_and_revocation_ends_one_devices_access_onl
     assert {d["device_id"]: d["revoked"] for d in owner._json("GET", "/v1/devices")["devices"]} == {phone.id: True, tablet.id: False}
 
 
-def test_a_paired_device_cannot_list_give_or_use_approvals_or_manage_devices(home):
+def test_a_paired_device_cannot_manage_devices_or_read_decision_history(home):
+    """Owner decision (27 Dec 2026): the owner's enrolled phone may list and approve pending actions; device management and history stay owner-only."""
     world, relay = home
     phone = _pair(world, relay, "synthetic-phone-01")
     for method, target, value in (
-        ("GET", "/v1/actions/pending", None),
-        ("POST", "/v1/actions/approve", {"approval_id": "0" * 16}),
         ("POST", "/v1/actions/decisions", {"query": ""}),
         ("POST", "/v1/conversations/search", {"query": "", "view": "all"}),
         ("POST", "/v1/devices/offer", None),
         ("GET", "/v1/devices", None),
     ):
         assert phone.call(method, target, value)[0] == 403, target
+    assert phone.call("GET", "/v1/actions/pending", None)[0] != 403
 
 
 def test_an_approved_action_sent_again_after_a_lost_reply_happens_once(home):

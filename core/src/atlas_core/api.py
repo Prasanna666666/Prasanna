@@ -1006,7 +1006,7 @@ class CoreApi:
             raise _method_error(request)
         if urlsplit(request.target).query:
             raise CoreError("invalid_request")
-        if not self._registry.is_owner(client) and not self._service.device_may_ask(["documents"]):
+        if not self._registry.is_owner(client) and not self._service.device_may_list_documents():
             raise CoreError("source_denied")  # the same device ceiling a Library search has, before any index is touched
         source = port.document_scan_source()
         return self._reply_under_sources([source], client, lambda: self._reply(200, port.list_documents(), "DocumentList", "1.1"))

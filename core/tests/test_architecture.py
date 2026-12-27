@@ -14,6 +14,7 @@ TESTS = ROOT / "tests"
 LAYER = {
     "__init__": 0,
     "errors": 1,
+    "rules": 1,
     "weather": 1,  # owner weather: stdlib only, a read-only provider interface
     "folder_lock": 1,  # OS-only primitive shared by Core launch and recovery
     "contracts": 1,
@@ -83,6 +84,7 @@ LAYER = {
     "access": 4,
     "mail": 4,
     "intelligence": 4,
+    "model_route": 4,
     "mlx_runtime": 4,
     "gguf_runtime": 4,
     "isolated": 4,

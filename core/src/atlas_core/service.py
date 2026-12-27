@@ -1128,6 +1128,11 @@ class TaskService:
         return self._practice.view(owner) if body is None else self._practice.request(owner, body, owner_current)
 
     # -- submitting, cancelling, recovering ------------------------------------------------------------------------------------------------
+    def device_may_list_documents(self) -> bool:
+        """Whether a paired (non-owner) device may list the indexed document names: the policy names the document index source."""
+        rules = load_rules()
+        return rules.device_may_ask([rules.raw["document_index_source"]])
+
     def device_may_ask(self, sources: list[str]) -> bool:
         """Whether a paired (non-owner) device may put a task over these sources: the policy data names the device ceiling."""
         return load_rules().device_may_ask(sources)

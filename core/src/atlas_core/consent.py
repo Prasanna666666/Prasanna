@@ -346,7 +346,7 @@ class ConsentService:
         """NA-93: the owner's indexed document names for the Documents screen. No query; names and dates only."""
         index = self._document_index()
         try:
-            return {"documents": index.list_documents()}
+            return {load_rules().raw["document_index_source"]: index.list_documents()}
         except PermissionRevoked:
             raise CoreError("source_denied") from None
 
