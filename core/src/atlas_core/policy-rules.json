@@ -57,6 +57,18 @@
       "consent_only": true
     }
   },
+  "connectable_sources": [
+    {"id": "documents", "title": "Documents", "source_type": "documents"},
+    {"id": "photos", "title": "Photos", "source_type": "photos"},
+    {"id": "finance", "title": "Finance", "source_type": "finance"},
+    {"id": "health", "title": "Health", "source_type": "health"},
+    {"id": "travel", "title": "Travel", "source_type": null, "connector": "travel"},
+    {"id": "mail", "title": "Gmail", "source_type": "mail", "connector": "gmail"},
+    {"id": "mail_attachments", "title": "Mail attachments", "source_type": "mail_attachment"},
+    {"id": "calendar", "title": "Calendar", "source_type": "calendar"},
+    {"id": "notes", "title": "Notes", "source_type": "notes"},
+    {"id": "weather", "title": "Weather", "source_type": null, "connector": "weather"}
+  ],
   "photo_timeline_source": "photos",
   "document_index_source": "documents",
   "mail_index_source": "mail",

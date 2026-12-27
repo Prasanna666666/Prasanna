@@ -147,6 +147,7 @@ from .recordstore import SCHEMA_VERSION as records_schema
 from .research_settings import ResearchSettings
 from .reviewed_domain_ask import ReviewedDocument, ReviewedDomainAsk, ReviewedDomainRequest
 from .rules import load_rules
+from .sources_list import SourceFacts, build_sources
 from .service import Deps, OccasionsAdapter, ResearchGate, TaskService
 from .source_watch import EXTERNAL_PREFIX, MAX_PREPARED_ITEMS, SourceWatchers
 from .statement_reconcile import reconcile_statement
@@ -1026,6 +1027,7 @@ class Core:
             health_entry=lambda body, grant, owner_active: self._add_health_reading(c, body, grant, owner_active),
             restricted_grant=self.access.grant_id,
             read_audit=self.read_audit.record,
+            sources_status=lambda: build_sources(self._sources_facts(), load_rules().connectable_sources),
             weather=WeatherService(c.data_dir / CONFIG_FILE, OpenMeteoProvider(_open_meteo_fetch, c.data_dir / LOCATION_CACHE)).status,
             subject_export=self._export_subject_records,
             x_timeline=c.x_timeline,
@@ -1377,6 +1379,26 @@ class Core:
             return receipt
         today = self.clock().astimezone(self.config.timezone).date()
         return owner_finance_entry(source[0], body, today=today, commit_if_permitted=can_commit)
+
+    def _sources_facts(self) -> SourceFacts:
+        """The facts GET /v1/sources builds its rows from: current grants (policy ids only), the types this Core offers, deferred types, the owner's
+        Gmail link state and whether weather is saved. The Gmail link belongs to the active owner, whichever client asks. No path or secret is read out."""
+        rules = load_rules()
+        types = list(rules.raw["source_types"])
+        owner = self.clients.active_owner()
+        gmail = "not_configured"
+        if owner is not None:
+            try:
+                gmail = str(self.direct_mail.request(owner, "gmail", "status", {}, lambda: True)[0]["status"])
+            except OSError:
+                gmail = "unavailable"
+        return SourceFacts(
+            granted=frozenset(t for t in types if self.access.grant_id(t) is not None),
+            offered=frozenset(self.designation.designable()),
+            deferred=frozenset(t for t in types if rules.deferred_to(t) is not None),
+            gmail=gmail,
+            weather_configured=(self.config.data_dir / CONFIG_FILE).is_file(),
+        )
 
     def _trip_weather(self) -> list[dict[str, Any]]:
         """Weather at each upcoming trip's destination (Travel records with a destination and a date). Needs the Travel grant, a provider and the

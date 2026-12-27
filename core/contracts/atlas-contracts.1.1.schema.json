@@ -28183,6 +28183,88 @@
           }
         }
       }
+    },
+    "SourceRow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "title",
+        "status",
+        "detail",
+        "action",
+        "explain_next"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "enum": [
+            "documents",
+            "photos",
+            "finance",
+            "health",
+            "travel",
+            "mail",
+            "mail_attachments",
+            "calendar",
+            "notes",
+            "weather"
+          ]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "connected",
+            "not_connected",
+            "needs_setup",
+            "blocked"
+          ]
+        },
+        "detail": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "action": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "allow",
+            "connect",
+            "setup",
+            null
+          ]
+        },
+        "explain_next": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        }
+      }
+    },
+    "SourcesList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sources"
+      ],
+      "properties": {
+        "sources": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "items": {
+            "$ref": "#/$defs/SourceRow"
+          }
+        }
+      }
     }
   }
 }

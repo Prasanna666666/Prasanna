@@ -48,6 +48,11 @@ class Rules:
         return frozenset(self.raw.get("account_bound_sources", ()))
 
     @property
+    def connectable_sources(self) -> list[dict[str, Any]]:
+        """Return the rows of GET /v1/sources, in order: id, title, the policy source type (or null) and the connector (or none)."""
+        return [dict(row) for row in self.raw["connectable_sources"]]
+
+    @property
     def photo_timeline_source(self) -> str:
         """Return the source type used for the photo timeline."""
         return str(self.raw["photo_timeline_source"])

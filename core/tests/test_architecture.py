@@ -16,6 +16,7 @@ LAYER = {
     "errors": 1,
     "rules": 1,
     "weather": 1,  # owner weather: stdlib only, a read-only provider interface
+    "sources_list": 1,  # GET /v1/sources rows: pure, built from the policy table and the facts the app passes; imports nothing from the Core
     "folder_lock": 1,  # OS-only primitive shared by Core launch and recovery
     "contracts": 1,
     "rules": 1,

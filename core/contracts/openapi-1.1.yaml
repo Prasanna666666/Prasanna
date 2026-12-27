@@ -2023,6 +2023,29 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '405':
           $ref: '#/components/responses/ErrorVersioned'
+  /v1/sources:
+    get:
+      operationId: listSources
+      summary: Owner or enrolled paired phone, read-only. One plain row per source the owner can connect (documents, photos, finance, health, travel, Gmail, mail attachments, calendar, notes, weather), with its status, one short detail, the next action and one plain step. No path, token or key is returned.
+      x-atlas-status: served by the Core for the owner and an enrolled unrevoked paired phone (API 1.1 additive); a revoked or unknown client is refused
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      responses:
+        '200':
+          description: The source rows, one per source
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/SourcesList
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/travel/booking-preview:
     post:
       operationId: travelBookingPreview
