@@ -187,9 +187,13 @@ def _chart(item: dict[str, Any], key: str) -> str:
     )
     between = item.get("count", 2) - 2
     gap = f" {_text(between)} other recorded readings are counted below but not plotted." if isinstance(between, int) and between > 0 else ""
+    values = "".join(
+        f"<li>{_text(label)}: {_text(reading['value'])} {_text(item['unit'])} on {_text(reading['date'])}</li>" for _end, label, reading, _x, _y in ends
+    )
     return (
         f"<svg class='spark' viewBox='0 0 320 100' role='group' aria-label='{_text(name)}'>"
         f"<line class='axis' x1='0' y1='92' x2='320' y2='92'/>{line}{points}</svg>"
+        f"<ul class='visually-hidden'>{values}</ul>"
         f"<p class='note'>Dashed line joins the first and latest reading only.{gap}</p>{picks}"
     )
 

@@ -605,6 +605,16 @@ def _evidence(readings: list[dict[str, Any]], choice: Choice, original: dict[str
     )
 
 
+def _plot_values(readings: list[dict[str, Any]], choice: Choice) -> str:
+    """Every plotted value as text for screen readers (the chart's points are out of the tab order and their labels are not read as a list)."""
+    items = "".join(
+        f"<li>{text(moment(row['observed_at']))}: {text(row['display'])} {text(choice.unit)}"
+        f"{', ' + text(MARKS[row['quality']][0]) if 'quality' in row else ''}</li>"
+        for row in readings
+    )
+    return f"<ul class='visually-hidden'>{items}</ul>"
+
+
 def _table(readings: list[dict[str, Any]], choice: Choice) -> str:
     rows = "".join(
         f"<tr><td><a href='{text(choice.href('evidence', reading=row['record_id']))}'>{moment(row['observed_at'])}</a></td><td>{text(row['value'])}</td>"
@@ -736,6 +746,7 @@ def section(
         f"<p class='meta'>{'Latest' if not history['offset'] else 'Latest shown'}, {moment(latest['observed_at'])}{warn}</p>"
         f"<p class='change'>{text(change(history, choice.measure, choice.unit))}</p>{flagged}{_notes(history, choice)}"
         f"<div class='plot' id='plot' tabindex='0' role='group' aria-label='Chart of {text(choice.measure)}, {len(readings)} readings. {hint}'>"
-        f"{_svg(readings, choice, marks, WIDE)}{_svg(readings, choice, marks, NARROW)}<div class='tip' id='plot-tip' role='status' hidden></div></div>"
+        f"{_svg(readings, choice, marks, WIDE)}{_svg(readings, choice, marks, NARROW)}<div class='tip' id='plot-tip' role='status' hidden></div>"
+        f"{_plot_values(readings, choice)}</div>"
         f"{_key(readings, marks)}{_gap_note(history)}{_evidence(readings, choice, original)}{_table(readings, choice)}<p class='note'>{text(quality_note(history, choice.unit))}</p>{foot}{SCRIPT}"
     )

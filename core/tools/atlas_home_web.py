@@ -24,6 +24,7 @@ from atlas_core_link import draft_digest
 from atlas_mail_gmail_web import home_controls as mail_controls
 from atlas_shell import MARK, _icon, close_shell, empty_state, open_shell
 from atlas_style import CSS as _CSS  # one stylesheet for every page
+from atlas_style import field_error, field_error_attributes
 
 from atlas_core.connectors import catalogue
 from atlas_core.documents import source_id_for
@@ -405,11 +406,15 @@ def home_page(  # noqa: PLR0913 - one page, its optional parts and the two conve
     attached: str = "",
     tick_temporary: bool = False,
     model_choice: dict[str, Any] | None = None,
+    ask_error: str = "",
 ) -> bytes:
     """The home page is the chat: the conversation above, the question box at the bottom, and the Internet switch. `internet` is the
     public-research state from the Core (None when the Core is not connected). `draft` is accepted speech (UC-013), put in the editable question box.
-    `attached` is the file on this question (atlas_attach_web), shown inside the same composer."""
+    `attached` is the file on this question (atlas_attach_web), shown inside the same composer. `ask_error` is the message for an empty question:
+    it is tied to the question field by id (WCAG 3.3.1)."""
     alert = f"<p class='notice' role='status'>{_e(notice)}</p>" if notice else ""
+    ask_note = field_error("ask-error", ask_error) if ask_error else ""
+    ask_attrs = field_error_attributes("ask-error") if ask_error else ""
     index_button = (
         "<form method='post' action='/index/run'><button type='submit'>Index now</button></form>"
         "<p><small>Atlas indexes no file or mail until you press Index now; after that it keeps the allowed sources up to date. "
@@ -453,9 +458,9 @@ def home_page(  # noqa: PLR0913 - one page, its optional parts and the two conve
     page = (
         f"<div class='home{'' if core_html or attached else ' fresh'}'><header class='page-head'><h1>Atlas</h1>"
         f"<nav aria-label='Conversations and today'>{new}<a href='/history'>Past questions</a><a href='/today'>Today</a></nav>{switch}{picker}</header>"
-        f"{alert}<div class='chat-log'>{core_html or hello}</div><div class='composer'><div class='ask-card'>"
+        f"{alert}<div class='chat-log'>{core_html or hello}</div><div class='composer'><div class='ask-card'>{ask_note}"
         "<form id='home-ask' class='bar' method='post' action='/chat' role='form' aria-label='Chat'>"
-        f"<input type='text' name='q' value='{_e(draft[:2000])}' aria-label='Ask a question' placeholder='Ask a question'></form>"
+        f"<input type='text' name='q' value='{_e(draft[:2000])}' aria-label='Ask a question' placeholder='Ask a question'{ask_attrs}></form>"
         f"<div class='ask-row'><div class='send-row'><button type='submit' form='home-ask' class='send' aria-label='Ask'>&#8593;</button>{agent}</div>"
         f"<div class='device-row'>{attach_control()}{device_controls(getattr(site, 'speech', None))}</div></div>{attached}</div>"
         f"<div class='ask-foot'><details class='tools'{' open' if filters else ''}><summary>Files and tools</summary><div class='tools-body'>{tools}</div></details>"
@@ -1353,8 +1358,10 @@ def _energy_chart(measured: list[dict[str, Any]], window: list[str]) -> str:
     if not any(day in values for day in days):
         return ""
     marks = ""
+    listed = ""
     for index, day in enumerate(days):
         x = index * 24
+        listed += f"<li>{_e(day)}: {_e(values[day])} Wh measured</li>" if day in values else f"<li>{_e(day)}: no complete measured day</li>"
         if day in values:
             height = round(values[day] * 100 / top) if top else 0
             marks += f"<rect x='{x + 2}' y='{110 - height}' width='20' height='{height}' rx='3' fill='var(--accent)'><title>{_e(day)}: {_e(values[day])} Wh measured</title></rect>"
@@ -1365,7 +1372,8 @@ def _energy_chart(measured: list[dict[str, Any]], window: list[str]) -> str:
     return (
         f"<figure><figcaption>Measured Wh per UTC day, {_e(days[0])} to {_e(days[-1])}. Highest: {_e(top)} Wh. ? marks a day with no complete measurement.</figcaption>"
         f"<svg viewBox='0 0 {len(days) * 24} 112' width='100%' height='160' preserveAspectRatio='xMinYMax meet' role='img' aria-label='Measured energy per day'>"
-        f"{marks}<line x1='0' y1='111' x2='{len(days) * 24}' y2='111' stroke='var(--line)'/></svg></figure>"
+        f"{marks}<line x1='0' y1='111' x2='{len(days) * 24}' y2='111' stroke='var(--line)'/></svg>"
+        f"<ul class='visually-hidden'>{listed}</ul></figure>"
     )
 
 
