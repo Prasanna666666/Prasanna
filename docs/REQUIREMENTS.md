@@ -33,10 +33,10 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 | Research, web and sports | 11 | 3 | 0 | 0 | 5 | 3 |
 | Search and memory | 22 | 19 | 1 | 0 | 2 | 0 |
 | Security and privacy | 13 | 9 | 0 | 0 | 4 | 0 |
-| Travel | 3 | 2 | 1 | 0 | 0 | 0 |
-| **All** | **247** | **161** | **8** | **1** | **68** | **9** |
+| Travel | 5 | 2 | 1 | 2 | 0 | 0 |
+| **All** | **249** | **161** | **8** | **3** | **68** | **9** |
 
-In scope (excluding Dropped): **238**. Built: **161** of 238.
+In scope (excluding Dropped): **240**. Built: **161** of 240.
 <!-- counts:end -->
 
 ## Requirements
@@ -347,3 +347,5 @@ In scope (excluding Dropped): **238**. Built: **161** of 238.
 | UI-01 | Product and experience | Website redesign to the native rules: green palette, one visual per page, and no boxes or text except the chat. | Owner direction, 27 Dec 2026 | Not built | — | No Evidence test covers the palette or the one-visual rule; the current website layouts still follow the per-domain pages of SCR-01. |
 | CMP-01 | Product and experience | The chat composer is the one text-box exception on the website and native screens; no other screen has a free-text box. | Owner direction, 27 Dec 2026 | Blocked | — | Open decision: the owner has not decided whether the composer is the only text box. Named input: the owner's decision. |
 | MAIL-10 | Mail, calendar and communication | Mail attachment facts (extracted values, dates, amounts) appear only with the qualified review package under G-O18. | Owner direction, 27 Dec 2026; `docs/genesis/DECISIONS.md` G-O18 | Partly built | `core/tests/test_mail_attachment_insights.py` code: `core/src/atlas_core/mail_attachment_facts.py` | Attachment facts reach insights today (`test_mail_attachment_insights.py`). Gating them to the qualified review package is not evidenced; G-O18 is still an open owner decision. |
+| TRV-03 | Travel | Trips are shown on a map on Mac, iPhone and website. Each trip is pinned at its destination, and the pin shows the trip weather and dates. The Core geocodes the destination name and keeps the coordinates; no outside service receives coordinates except the geocoding lookup. | Owner direction, 27 Dec 2026 | Not built | — | No Evidence test yet. Depends on TRV-04 for coordinates and WTH-02 for the weather on the pin. |
+| TRV-04 | Travel | The Core keeps the coordinates of each trip destination, geocoded once per destination and cached in the data folder. The geocoding lookup is the only outside request for them. | Owner direction, 27 Dec 2026 | Not built | — | No Evidence test yet. Feeds TRV-03. |
