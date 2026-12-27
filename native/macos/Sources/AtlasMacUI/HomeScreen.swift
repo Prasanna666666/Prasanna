@@ -1,27 +1,29 @@
 import AtlasMacClient
 import SwiftUI
 
-/// Home: a greeting from local time, one Ask field, and at most three one-line items the Core returned.
+/// Home: with no conversation, a greeting from local time, one Ask field, and at most three one-line items the Core returned.
+/// With a conversation, the chat replaces the greeting (see ChatScreen).
 @MainActor
 struct HomeScreen: View {
     @ObservedObject var model: WorkspaceModel
 
     var body: some View {
-        CanvasPage {
-            VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
-                ScreenHeader(title: greeting)
-                AskField(model: model)
-                if model.allowedSources.isEmpty {
-                } else {
-                    if model.modelChoice == nil && model.connected {
-                        QuietLine(text: "Model not reachable. See Settings.")
-                    }
-                    if model.turns.isEmpty {
-                        HomeItems(model: model)
-                    } else {
-                        AnswerPanel(model: model)
+        Group {
+            if model.turns.isEmpty {
+                CanvasPage {
+                    VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
+                        ScreenHeader(title: greeting)
+                        AskField(model: model)
+                        if !model.allowedSources.isEmpty {
+                            if model.modelChoice == nil && model.connected {
+                                QuietLine(text: "Model not reachable. See Settings.")
+                            }
+                            HomeItems(model: model)
+                        }
                     }
                 }
+            } else {
+                ChatScreen(model: model)
             }
         }
         .task { await model.refreshToday(); await model.refreshHistory() }
@@ -120,48 +122,3 @@ struct HomeItems: View {
     }
 }
 
-/// The current question and its answer, shown in place of the items.
-@MainActor
-struct AnswerPanel: View {
-    @ObservedObject var model: WorkspaceModel
-
-    var body: some View {
-        if let turn = model.turns.last {
-            VStack(alignment: .leading, spacing: 20) {
-                Text(turn.question).font(AtlasStyle.body).foregroundStyle(AtlasStyle.muted)
-                if let answer = turn.answer {
-                    Text(verification(answer.verification.status))
-                        .font(AtlasStyle.caption).foregroundStyle(AtlasStyle.accent)
-                    Text(answer.answer).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.text)
-                        .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
-                    ForEach(Array(answer.citations.enumerated()), id: \.offset) { index, citation in
-                        Button {
-                            Task { await model.openSource(taskID: turn.taskID, index: index, citation: citation) }
-                        } label: {
-                            Text("Source: \(display(citation.evidence.sourceType))")
-                        }
-                        .buttonStyle(.plain).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.accent)
-                    }
-                    ForEach(answer.limitations, id: \.self) { limit in
-                        Text(limit).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
-                    }
-                } else {
-                    Text(turn.state.lifecycleLabel).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.muted)
-                }
-                if !model.running {
-                    Button("New question") { model.newChat() }
-                        .buttonStyle(.plain).font(AtlasStyle.body).foregroundStyle(AtlasStyle.accent)
-                }
-            }
-            .frame(maxWidth: AtlasStyle.columnWidth, alignment: .leading)
-        }
-    }
-
-    private func verification(_ status: String) -> String {
-        switch status {
-        case "verified": return "Verified"
-        case "partially_verified": return "Partly verified"
-        default: return "Unverified"
-        }
-    }
-}
