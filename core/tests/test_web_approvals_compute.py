@@ -172,7 +172,7 @@ def test_the_pages_work_over_http_with_the_owner_cookie_only(site, tmp_path):
         status, location, _ = request("POST", "/actions/approve", form)
         assert status == 303 and "Approved" in urllib.parse.unquote_plus(location) and world.sent == [PAYLOAD]
         assert "Approved and used once" in request("POST", "/actions/decisions", {"query": "invitation"})[2]
-        assert "Exact calculation (no model)" in request("GET", "/home")[2]
+        assert "Exact calculation (no model)" not in request("GET", "/home")[2]  # the calculator is no longer on Home; /compute still answers below
         assert "Result: 0.3<" in request("POST", "/compute", {"kind": "arithmetic", "a": ".1+.2"})[2]
     finally:
         server.shutdown()

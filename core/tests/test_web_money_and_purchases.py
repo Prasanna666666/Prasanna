@@ -63,7 +63,7 @@ def test_the_five_year_comparison_ranks_known_totals_and_leaves_a_missing_resale
     web = Website(tmp_path, atlas_core_link.CoreLink(None))  # type: ignore[arg-type]
     web.site.core_link = web.site.core_fetch = web.site.core_post = None  # a comparison needs no Core and reads nothing
     try:
-        assert "href='/purchases'" in web.call("GET", "/home")
+        assert "href='/purchases'" not in web.call("GET", "/home")  # Home is the chat only; /purchases still opens
         assert "Compare options" in web.call("GET", "/purchases")
         page = web.call("POST", "/purchases/compare", WASHERS)
         first, second, third = _rows(page)

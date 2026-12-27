@@ -154,7 +154,7 @@ class IndexClient(FakeClient):
         return {"state": "idle", "indexed": 0, "total": 0, "newest_indexed": None, "failed": [], "paused": None, "sources": []}
 
 
-def test_the_index_button_is_on_the_home_page_only_when_the_core_is_connected():
+def test_the_index_button_is_not_on_home_even_when_the_core_is_connected():
     import atlas_home_web
 
     class Site:
@@ -167,7 +167,7 @@ def test_the_index_button_is_on_the_home_page_only_when_the_core_is_connected():
     site = Site()
     assert b"Index now" not in atlas_home_web.home_page(site)
     site.core_link = link_with(IndexClient())
-    assert b"action='/index/run'" in atlas_home_web.home_page(site)
+    assert b"action='/index/run'" not in atlas_home_web.home_page(site)  # Home is the chat only; indexing stays on the Settings page
 
 
 def test_the_index_button_asks_the_core_to_index_and_says_so(server):

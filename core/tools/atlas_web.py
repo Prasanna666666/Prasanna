@@ -43,6 +43,7 @@ import atlas_compare_web as compare_web  # noqa: E402
 import atlas_connections_web as connections_web  # noqa: E402
 import atlas_consent_web as consent_web  # noqa: E402
 import atlas_core_link  # noqa: E402
+import atlas_page_web  # noqa: E402
 import atlas_desktop_web  # noqa: E402
 import atlas_emergency_web  # noqa: E402
 import atlas_finance_review_web as finance_review_web  # noqa: E402
@@ -390,13 +391,14 @@ def render_index(site, notice: str = "", view: dict[str, str] | None = None) -> 
     if library.state == "unavailable":
         wall = "<div class='card'><h2>Your photos folder is not connected</h2><p>Connect its drive, then open this page again. Nothing was changed.</p></div>"
     else:
-        wall = photo_coverage(library) + _last_photo_change(site) + atlas_photos.grid(site.photos, photos, load_labels(site.photos), view)
+        # The photo wall (its one segmented control) comes first under the header; the coverage note and the last change follow it.
+        wall = atlas_photos.grid(site.photos, photos, load_labels(site.photos), view) + photo_coverage(library) + _last_photo_change(site)
     page = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
         f"{refresh}<title>Atlas photo library</title><style>" + _CSS + "</style></head><body>" + open_shell("photos") + ""
-        "<h1>Photo library</h1><p><a href='/photos/timeline'>Photo timeline</a></p>"
+        "<h1>Photo library</h1>"
         f"{notice_html}{wall}<h2>Catalogue</h2>{status_html}{controls}"
-        f"<h2>Saved data</h2>{counts_html}"
+        f"<h2>Saved data</h2>{counts_html}<p><a class='btn ghost' href='/photos/timeline'>Timeline</a></p>"
         "<h2>Proposed albums</h2><p><small>Proposals only. Nothing is saved until you press Save this album, and no file is moved.</small></p>"
         f"<ul>{proposal_html}</ul>"
         "<h2>Owner labels</h2>"
@@ -1451,6 +1453,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._settings(query)
         if parts.path == "/photos":
             return self._send(303, b"", "text/plain", {"Location": "/photos/index"})  # owner decision (22 Dec 2026): no search pages
+        if parts.path.startswith("/pages/") and parts.path[len("/pages/") :] in atlas_page_web.PAGE_NAMES:  # PAGE-01: visuals read from the Core
+            return self._send(200, atlas_page_web.page(self.site.core_link, parts.path[len("/pages/") :]))
         if parts.path == "/photos/index":
             return self._send(200, render_index(self.site, query.get("notice", [""])[0][:200], self._photo_query(query)))
         if parts.path == "/apple":

@@ -702,7 +702,6 @@ HISTORY = "history.json"  # in TRASH_DIR: the change receipts that undo a change
 KEY_MESSAGE = "The website's Keychain key is not available, so the photo change history and trash cannot be read or written. Nothing was changed."
 MAX_NAME = 40
 MAX_SHOWN = 200  # photos on one page of the wall
-MAX_CHIPS = 40
 MAX_GROUPS = 25  # duplicate groups compared on one page
 MIN_EVENT = 3
 KEPT_REVIEWS = 8
@@ -1228,21 +1227,6 @@ def _tools(folder: Path, photos: list[Photo], view: dict[str, str]) -> str:
     )
 
 
-def _chips(title: str, key: str, names: list[str], view: dict[str, str]) -> str:
-    """The filter links. Past MAX_CHIPS the rest are one disclosure away (a plain button, no script), so no name is out of reach."""
-    if not names:
-        return ""
-
-    def link(name: str) -> str:
-        return f"<a href='{_link('/photos/index', {}, **{key: name})}'{' aria-current=true' if view.get(key) == name else ''}>{_e(name)}</a> "
-
-    links = "".join(link(name) for name in names[:MAX_CHIPS])
-    more = ""
-    if len(names) > MAX_CHIPS:
-        more = f"<details><summary>Show all {len(names)} {_e(title.lower())}</summary><p class='pill-row'>{''.join(link(n) for n in names)}</p></details>"
-    return f"<h3>{title}</h3><p class='pill-row'>{links}</p>{more}"
-
-
 def last_change(folder: Path) -> str:
     """The newest change that can still be undone, with its Undo button. It is read from the saved record, so it survives a restart."""
     newest = next(iter(changes(folder)), None)
@@ -1274,21 +1258,13 @@ def grid(folder: Path, photos: list[Photo], labels: dict, view: dict[str, str] |
     page = min(int(wanted) if wanted.isascii() and wanted.isdigit() else 1, pages) or 1
     part = shown[(page - 1) * MAX_SHOWN : page * MAX_SHOWN]
     title = " · ".join(v for v in where.values() if v) or "Your photos"
+    # One segmented control with three choices (All, Places, Recent); the other Photos routes stay reachable by address.
     nav = (
-        "<p class='pill-row'><a href='/photos/index'>All photos</a><a href='/photos/places'>Places map</a><a href='/photos/curator'>Curator suggestions</a><a href='/photos/duplicates'>Compare duplicates</a>"
-        "<a href='/photos/trash'>Trash</a><a href='/photos/changes'>Recent changes</a></p>"
+        "<nav class='segmented' aria-label='Photos view'>"
+        "<a href='/photos/index' aria-current='page'>All</a><a href='/photos/places'>Places</a><a href='/photos/changes'>Recent</a></nav>"
     )
-    grouped = [name for name, group in events(photos).items() if len(group) >= MIN_EVENT]
-    browse = (
-        _chips("Albums", "album", sorted(photo_albums(folder)), view)
-        + _chips("Years", "year", sorted({p.taken[:4] for p in photos}, reverse=True), view)
-        + _chips("Events", "event", grouped, view)
-        + _chips("Places", "place", sorted({p.place for p in photos if p.place}), view)
-        + _chips("Folders", "folder", [name for name in albums(photos) if name], view)
-    )
-    browse = f"<details class='quiet-tools'{' open' if where else ''}><summary>Browse by album, year, event, place or folder</summary>{browse}</details>"
     if not part:
-        return f"<h2>{_e(title)}</h2>{nav}{browse}<p>No photos to show.</p>"
+        return f"<h2>{_e(title)}</h2>{nav}<p><a class='btn' href='/settings'>Add photos</a></p>"
     months: dict[str, list[Photo]] = {}
     for photo in part:
         months.setdefault(photo.taken[:7], []).append(photo)
@@ -1300,7 +1276,7 @@ def grid(folder: Path, photos: list[Photo], labels: dict, view: dict[str, str] |
     newer = f"<a href='{_link('/photos/index', where, page=str(page - 1))}'>Newer photos</a>" if page > 1 else ""
     paging = f"<p class='pill-row'>{newer}{older}</p><p><small>Page {page} of {pages}, {len(shown)} photos.</small></p>" if pages > 1 else ""
     return (
-        f"<h2>{_e(title)}</h2>{nav}{browse}<form method='post' action='/photos/act' id='wall'>"
+        f"<h2>{_e(title)}</h2>{nav}<form method='post' action='/photos/act' id='wall'>"
         f"{wall}<details class='quiet-tools' open><summary>With the ticked photos</summary>{_tools(folder, photos, view)}</details></form>{paging}"
     )
 

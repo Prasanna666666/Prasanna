@@ -249,7 +249,7 @@ def test_storage_and_duplicate_notices_each_link_to_a_review_that_shows_the_prob
         (storage,) = review_links(page, "Storage space")
         status, opened = follow(link, world.docs, storage)
         assert status == 200
-        card = opened.split("<h2>Storage</h2>", 1)[1].split("</section>", 1)[0]
+        card = opened.split("<h3>Storage</h3>", 1)[1].split("</section>", 1)[0]
         assert "The disk is low on space" in card and "50.0 GiB free of 1000.0 GiB" in card and "Your own records:" in card
         assert "<button" not in card and "<form" not in card
 

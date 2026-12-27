@@ -19,9 +19,7 @@ import atlas_attach_web as attach_web
 import atlas_energy_web
 import atlas_speech_playback_web as playback_web
 import atlas_voice_web as voice_web
-from atlas_chat_web import compare_controls, filter_controls
 from atlas_core_link import draft_digest
-from atlas_mail_gmail_web import home_controls as mail_controls
 from atlas_shell import MARK, _icon, close_shell, empty_state, open_shell
 from atlas_style import CSS as _CSS  # one stylesheet for every page
 from atlas_style import field_error, field_error_attributes
@@ -253,12 +251,11 @@ def _conversation_controls(follow: str, temporary: bool, ticked: bool = False) -
     if temporary:
         return (
             f"{hidden}<input type='hidden' form='home-ask' name='temporary' value='1'><input type='hidden' form='home-ask' name='follow_temporary' value='1'>"
-            "<p role='status'>Temporary chat: no saved facts are read or saved. Your sources are read only as you have allowed. The questions and answers are "
-            "still kept in Past questions until you delete them. The temporary chat ends when you end it or start a new chat. "
-            "<a href='/home?notice=Temporary+chat+ended.+Saved+facts+are+used+again.'>End temporary chat</a></p>"
+            "<p role='status'>Temporary chat on. "
+            "<a href='/home?notice=Temporary+chat+ended.+Saved+facts+are+used+again.'>End</a></p>"
         )
     new = "<p class='sr'>Your next question follows this one.</p>" if follow else ""
-    return f"{hidden}{new}<p><label><input type='checkbox' form='home-ask' name='temporary' value='1'{' checked' if ticked else ''}> Temporary chat (reads and saves no saved facts)</label></p>"
+    return f"{hidden}{new}<p><label><input type='checkbox' form='home-ask' name='temporary' value='1'{' checked' if ticked else ''} aria-label='Temporary chat'></label></p>"
 
 
 DEVICE_REASON = "needs permission on this computer"  # the Core has no permission report yet, so camera and microphone stay disabled
@@ -316,8 +313,8 @@ STARTERS = ("What did the boiler repair cost?", "When does my lease end?", "What
 
 def _starters() -> str:
     """Example questions on an empty Home. Each only fills the editable question box; nothing is asked or read until Ask is pressed."""
-    links = "".join(f"<a href='/home?draft={quote_plus(words)}'>{_e(words)}</a>" for words in STARTERS)
-    return f"<div class='starters' role='group' aria-label='Example questions'><span>For example</span>{links}</div>"
+    links = "".join(f"<a href='/home?draft={quote_plus(words)}'>{_e(words)}</a>" for words in STARTERS[:2])
+    return f"<div class='starters' role='group' aria-label='Example questions'>{links}</div>"
 
 
 def _group(title: str, body: str) -> str:
@@ -415,13 +412,6 @@ def home_page(  # noqa: PLR0913 - one page, its optional parts and the two conve
     alert = f"<p class='notice' role='status'>{_e(notice)}</p>" if notice else ""
     ask_note = field_error("ask-error", ask_error) if ask_error else ""
     ask_attrs = field_error_attributes("ask-error") if ask_error else ""
-    index_button = (
-        "<form method='post' action='/index/run'><button type='submit'>Index now</button></form>"
-        "<p><small>Atlas indexes no file or mail until you press Index now; after that it keeps the allowed sources up to date. "
-        "Without it, ask about one file below, or use Search only.</small></p>"
-        if getattr(site, "core_link", None) is not None
-        else ""
-    )  # one indexing action for the whole app: only when the Core is connected
     picker = model_picker(model_choice, follow)
     if internet is None:
         switch = "<p class='lede'>Internet: the Core is not connected.</p>"
@@ -430,28 +420,7 @@ def home_page(  # noqa: PLR0913 - one page, its optional parts and the two conve
     else:
         switch = "<form method='post' action='/internet/connect'><button type='submit'>Internet: off (connect)</button></form>"
     connected = getattr(site, "core_link", None) is not None
-    search = exact = ""  # SRC-07 / SRC-08: the filters and the document comparison, only when the Core is connected
-    if connected:
-        files = getattr(site, "files", None)
-        names = files() if files is not None and site.docs is not None else []
-        search = filter_controls(filters or {}) + attach_web.picker(names) + compare_controls(names)
-        exact = compute_controls()
-    elif getattr(site, "docs", None) is not None:  # SRC-02 / DOC-03: the direct search of the folder needs no Core
-        search = "<p><button type='submit' form='home-ask' name='search_only' value='1'>Search only (no answer)</button></p>"
-    hello = (
-        f"<div class='hello'>{MARK}<div><p class='ask'>How can I help?</p><p>Ask in your own words. Atlas reads only the sources you allowed.</p></div></div>"
-    )
-    links = (
-        "<p class='pill-row'><a href='/goals'>Goals</a><a href='/goal'>Plan a goal</a><a href='/calendar'>Calendar</a><a href='/purchases'>Purchases</a>"
-        "<a href='/letters'>Read a letter</a><a href='/changes'>What changed?</a>"
-        "<a href='/capabilities'>Help: what can Atlas do?</a><a href='/connections'>Connected apps and devices</a></p>"
-    )
-    tools = (
-        _group("Search and documents", search + mail_controls(getattr(site, "mail_connect", None)) + (RESEARCH_CONTROL if internet else ""))
-        + _group("Calculate", exact)
-        + _group("What Atlas reads", index_button + panel + START_NOTE)
-        + _group("Open", links)
-    )
+    hello = f"<div class='hello'>{MARK}<div><p class='ask'>How can I help?</p></div></div>"
     new = "<a class='new' href='/home?new=1'>New chat</a>" if follow and not temporary else ""
     # Ask is the first submit button of the question form in page order, so the Enter key asks; the tools' own submit buttons come after it.
     agent = "<button type='submit' form='home-ask' name='agent' value='1'>Work through it</button>" if connected and not attached else ""
@@ -463,8 +432,8 @@ def home_page(  # noqa: PLR0913 - one page, its optional parts and the two conve
         f"<input type='text' name='q' value='{_e(draft[:2000])}' aria-label='Ask a question' placeholder='Ask a question'{ask_attrs}></form>"
         f"<div class='ask-row'><div class='send-row'><button type='submit' form='home-ask' class='send' aria-label='Ask'>&#8593;</button>{agent}</div>"
         f"<div class='device-row'>{attach_control()}{device_controls(getattr(site, 'speech', None))}</div></div>{attached}</div>"
-        f"<div class='ask-foot'><details class='tools'{' open' if filters else ''}><summary>Files and tools</summary><div class='tools-body'>{tools}</div></details>"
-        f"<div class='composer-note'>{_conversation_controls(follow, temporary, tick_temporary)}</div></div></div>"
+        f"<div class='ask-foot'><div class='composer-note'>{_conversation_controls(follow, temporary, tick_temporary)}</div></div></div>"
+        f"{panel}"  # the answer's own follow-ups (public lookup on this answer, practice, index progress), shown under the answer without a box
         f"{'' if core_html or draft or attached else _starters()}</div>"
     )
     html = (

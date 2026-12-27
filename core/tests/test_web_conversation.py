@@ -166,10 +166,10 @@ def test_a_temporary_chat_neither_reads_nor_saves_memory_and_normal_chat_returns
     owner = chat.world.client()
     owner.remember(PREFERENCE, category="preference")
     _, home = chat.request("GET", "/home")[1:]
-    assert "Temporary chat (reads and saves no saved facts)" in home
+    assert "aria-label='Temporary chat'" in home
     first, page = chat.ask(FIRST, temporary="1")
-    assert "Chicken pie." in page and "Why used" not in page and "Temporary chat: no saved facts are read or saved." in page
-    assert "Your saved facts about this" not in page and "End temporary chat" in page
+    assert "Chicken pie." in page and "Why used" not in page and "Temporary chat on." in page
+    assert "Your saved facts about this" not in page and "Temporary chat on." in page
     assert chat.seen[-1].facts == () and chat.link.task(first, "")["temporary"] is True
     _, page = chat.ask("I also dislike olives. " + FOLLOW, page)
     assert chat.seen[-1].facts == () and chat.seen[-1].turns == ((FIRST, "Chicken pie."),)

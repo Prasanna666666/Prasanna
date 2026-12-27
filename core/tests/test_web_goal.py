@@ -50,7 +50,7 @@ def records(core, domain):
 
 
 def test_home_links_to_the_goal_page():
-    assert "href='/goal'>Plan a goal</a>" in atlas_home_web.home_page(object()).decode()
+    assert "href='/goal'>Plan a goal</a>" not in atlas_home_web.home_page(object()).decode()  # Home is the chat only
     assert "Core is not connected" in atlas_goal_web.page(None).decode()
 
 

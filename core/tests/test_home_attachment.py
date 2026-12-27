@@ -100,7 +100,7 @@ def test_a_file_is_previewed_asked_about_in_the_one_composer_and_then_let_go(hom
 def test_removing_the_file_keeps_the_words_and_saving_is_a_separate_step_that_never_replaces(home):
     world, _, web = home
     token, page = attached(web, "repair.txt", LETTER.encode(), temporary="1")
-    assert " checked> Temporary chat" in page and "Save to Documents" in page
+    assert "aria-label='Temporary chat'" in page and "Save to Documents" in page
     saved = web.call("POST", "/attach/save", {"q": "changed words", "attached": token})
     assert "Saved repair.txt to your documents folder." in saved and "Saved to Documents as repair.txt" in saved and "value='changed words'" in saved
     assert (world.docs / "repair.txt").read_bytes() == LETTER.encode()

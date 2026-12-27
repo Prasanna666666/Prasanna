@@ -124,7 +124,7 @@ def test_without_a_core_a_letter_is_read_but_nothing_can_be_saved():
     shown = post(None, "/letters/read", {"issuer": "Synthetic", "letter": LETTER})
     assert "SWB-2027/114" in shown and "action='/letters/confirm'" not in shown
     assert "Nothing was saved" in post(None, "/letters/confirm", {})
-    assert "href='/letters'>Read a letter</a>" in atlas_home_web.home_page(object()).decode()
+    assert "href='/letters'>Read a letter</a>" not in atlas_home_web.home_page(object()).decode()  # Home is the chat only
 
 
 def test_home_shows_the_connected_projects_with_partial_data_marked(world):

@@ -27,6 +27,7 @@ WEBSITE_CLIENT = "atlas-website"
 MAIL_OPERATIONS = frozenset({"status", "begin", "disconnect", "search", "preview", "ask"})
 ADMIN_PAGE = re.compile(r"/v1/records/admin\?cursor=(?:0|[1-9][0-9]{0,8}):[0-9a-f]{20}")  # UC-025: a later page of the admin records
 DUPLICATE_PAGE = re.compile(r"/v1/records/(?:calendar|contacts)\?cursor=(?:0|[1-9][0-9]{0,8}):[0-9a-f]{20}")  # UC-L25: a later page of a pair's records
+CORE_PAGE = re.compile(r"/v1/pages/(?:today|money|health|photos|energy|travel|documents)")  # PAGE-01: one Core-built page per screen (read only)
 TIMELINE_PAGE = re.compile(r"/v1/photos/timeline\?cursor=(?:0|[1-9][0-9]{0,3}):[a-f0-9]{64}")  # PHO-01: one page of the photo timeline, by its cursor
 # Today: later pages of the owner's own commitment records, as the Core issues the cursor
 RECORD_PAGE = re.compile(
@@ -377,7 +378,7 @@ class CoreLink:
     def fetch(self, path: str) -> dict[str, Any] | None:
         """Fetch a read-only page from the Core if the path is allowed, otherwise return None."""
         if path not in FETCH_PATHS and not any(
-            page.fullmatch(path) for page in (TIMELINE_PAGE, ADMIN_PAGE, DUPLICATE_PAGE, RECORD_PAGE)
+            page.fullmatch(path) for page in (TIMELINE_PAGE, ADMIN_PAGE, DUPLICATE_PAGE, RECORD_PAGE, CORE_PAGE)
         ):  # PHO-01: a timeline page is reachable only by a valid cursor
             return None
         try:

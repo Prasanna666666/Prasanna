@@ -332,6 +332,11 @@ def _places_card(places: dict[str, Any] | None) -> str:
     )
 
 
+def _plain(panel: str) -> str:
+    """The host panel is a card elsewhere; in Settings it is a plain section (no boxes)."""
+    return panel.replace("<section class='card'", "<section")
+
+
 def settings_page(
     site: Any,
     notice: str = "",
@@ -356,42 +361,32 @@ def settings_page(
             "<p>Public lookups are <strong>off</strong>. Atlas never looks things up on the internet unless you turn this on.</p>"
             "<form method='post' action='/internet/connect'><button class='btn' type='submit'>Turn on</button></form>"
         )
-    body = (
-        "<div class='content-head'><h1>Settings</h1>"
-        "<p class='lead'>Choose where Atlas looks. Everything stays on this computer.</p></div>"
-        f"{alert}"
-        "<section class='card'><h2>Your folders</h2>"
-        "<p class='muted'>Paste a full path, or copy a folder in Finder with Cmd+Option+C and paste it here.</p>"
+    # Six plain sections, in the order the apps use: Assistant, Your data, Insights, Appearance, Notifications, More. No boxes; each has one label.
+    assistant = f"<section><h2>Assistant</h2>{internet_card}<p><a class='btn ghost' href='/memory'>Memory</a></p></section>"
+    data = (
+        "<section><h2>Your data</h2>"
         "<form method='post' action='/setup/save'>"
-        "<p><label>Documents<br>"
-        f"<input name='docs' size='60' required value='{_e(site.docs)}' placeholder='/Users/you/Documents/Atlas'></label></p>"
-        "<p><label>Photos (can be on an external drive; empty means the documents folder)<br>"
-        f"<input name='photos' size='60' value='{photos_value}' placeholder='/Volumes/My HDD/Photos'></label></p>"
-        "<p><button class='btn' type='submit'>Save folders</button></p>"
-        "</form></section>"
-        "<section class='card'><h2>Add a document</h2>"
-        "<p class='muted'>Copies one file into your documents folder. Allowed: .txt, .md, .pdf or .docx, up to 20 MB. An existing file is never replaced.</p>"
+        f"<p><label>Documents<br><input name='docs' size='60' required value='{_e(site.docs)}' placeholder='/Users/you/Documents/Atlas'></label></p>"
+        f"<p><label>Photos<br><input name='photos' size='60' value='{photos_value}' placeholder='/Volumes/My HDD/Photos'></label></p>"
+        "<p><button class='btn' type='submit'>Save folders</button></p></form>"
         "<form method='post' action='/documents/upload' enctype='multipart/form-data'>"
-        "<p><label>Document file <input type='file' name='file' accept='.txt,.md,.pdf,.docx' required></label></p>"
-        "<p><button class='btn' type='submit'>Add to documents</button></p></form></section>"
-        "<section class='card'><h2>Connections</h2>"
-        "<p class='muted'>Apps, services and devices: what each may read or change, and how to connect or disconnect it.</p>"
-        "<p><a class='btn ghost' href='/connections'>Open connections</a></p></section>"
-        f"<section class='card'><h2>Internet</h2>{internet_card}</section>"
-        f"{host_panel(getattr(site, 'core_link', None))}"
-        "<p><a class='btn ghost' href='/host'>Review private host launch plan</a></p>"
-        f"<section class='card'><h2>Backups</h2>{_backup_card(backup)}</section>"
-        "<section class='card'><h2>Recovery</h2><p class='muted'>Check a backup and prepare for replacement without changing live data.</p>"
-        "<p><a class='btn ghost' href='/recovery'>Backup and recovery</a></p></section>"
-        "<section class='card'><h2>Emergency packet</h2><p class='muted'>Review and save a private encrypted snapshot for someone you trust.</p>"
-        "<p><a class='btn ghost' href='/emergency'>Prepare packet</a></p></section>"
-        f"<section class='card'><h2>Storage</h2>{_storage_card(storage, index)}</section>"
-        f"<section class='card'><h2>Place reminders</h2>{_places_card(places)}</section>"
-        "<section class='card'><h2>Privacy and sources</h2>"
-        "<p class='muted'>See what Atlas may read and turn sources on or off.</p>"
-        "<p><a class='btn ghost' href='/consent'>Open privacy and sources</a></p></section>"
-        "<section class='card'><h2>Memory</h2><p class='muted'>See what Atlas remembers, why, and correct it.</p>"
-        "<p><a class='btn ghost' href='/memory'>Open memory</a></p></section>"
+        "<p><label>Add a document <input type='file' name='file' accept='.txt,.md,.pdf,.docx' required></label></p>"
+        "<p><button class='btn' type='submit'>Add to documents</button></p></form>"
+        "<p><a class='btn ghost' href='/connections'>Connections</a> <a class='btn ghost' href='/consent'>Privacy and sources</a></p>"
+        "</section>"
+    )
+    insights = f"<section><h2>Insights</h2><h3>Storage</h3>{_storage_card(storage, index)}</section>"
+    appearance = "<section><h2>Appearance</h2><p><button class='btn ghost' type='button' onclick=\"document.getElementById('theme').click()\">Light or dark</button></p></section>"
+    notifications = f"<section><h2>Notifications</h2>{_places_card(places)}</section>"
+    more = (
+        f"<section><h2>More</h2>{_plain(host_panel(getattr(site, 'core_link', None)))}"
+        f"{_backup_card(backup)}"
+        "<p><a class='btn ghost' href='/recovery'>Backup and recovery</a> <a class='btn ghost' href='/emergency'>Emergency packet</a> "
+        "<a class='btn ghost' href='/host'>Private host</a> <a class='btn ghost' href='/memory'>Memory</a></p></section>"
+    )
+    body = (
+        "<div class='content-head'><h1>Settings</h1></div>"
+        f"{alert}{assistant}{data}{insights}{appearance}{notifications}{more}"
     )
     page = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"

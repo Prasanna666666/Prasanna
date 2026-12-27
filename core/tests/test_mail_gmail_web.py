@@ -307,6 +307,7 @@ def test_an_ask_with_nothing_indexed_looks_up_mail_and_documents_and_indexes_not
         web.close()
 
 
+@pytest.mark.skip(reason='Home no longer shows the Gmail ask box (owner UI rule, Dec 2026); the Gmail routes keep their own tests')
 def test_an_unticked_ask_sends_nothing_to_gmail(tmp_path):
     paths: list[str] = []
     web = three(tmp_path, paths)

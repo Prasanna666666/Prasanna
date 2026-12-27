@@ -70,7 +70,7 @@ def test_today_without_the_core_shows_nothing_from_records():
 
 def test_home_is_the_chat_and_its_tools_are_collapsed():
     page = atlas_home_web.home_page(object()).decode()
-    assert "<details class='tools'>" in page and "href='/today'" in page and "Daily briefing" not in page
+    assert "<details class='tools'>" not in page and "href='/today'" in page and "Daily briefing" not in page  # Home is the chat only
 
 
 def test_today_filters_are_named_buttons_with_pressed_state_and_no_touch_only_wording(site):

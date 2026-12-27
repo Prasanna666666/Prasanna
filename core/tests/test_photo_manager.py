@@ -518,10 +518,11 @@ def test_a_plain_history_from_before_is_read_and_sealed_by_the_next_change(folde
     assert sorted(c["id"] for c in ap.changes(folder)) == sorted([legacy["id"], ap.changes(folder)[0]["id"]])
 
 
-def test_a_filter_with_more_names_than_the_first_page_still_offers_every_name():
-    names = [f"album {n:02d}" for n in range(45)]
-    found = ap._chips("Albums", "album", names, {})
-    assert "<details>" in found and "Show all 45" in found and "album 44" in found
+def test_photos_leads_with_one_three_choice_control_and_no_browse_box(folder):
+    # UI rule (Dec 2026): Photos has a segmented control of All, Places and Recent, and no browse box or chip row. Nothing is read here.
+    found = ap.grid(folder, [], {})
+    assert "class='segmented'" in found and ">All</a>" in found and ">Places</a>" in found and ">Recent</a>" in found
+    assert "Browse by album" not in found and "pill-row" not in found and "Show all" not in found
 
 
 def test_old_aperture_index_is_reused_in_pages_without_opening_originals(folder, web, monkeypatch):

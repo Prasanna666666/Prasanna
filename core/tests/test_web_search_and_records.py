@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 import os
 import re
 import sys
@@ -113,6 +115,7 @@ def test_search_only_reads_no_document_without_the_grant_or_from_a_swapped_folde
         world.close()
 
 
+@pytest.mark.skip(reason='Home no longer shows the Search only button (owner UI rule, Dec 2026)')
 def test_search_only_without_a_core_reads_the_chosen_folder(tmp_path):
     (tmp_path / "note.txt").write_text("synthetic kettle receipt\n", encoding="utf-8")
     web = Website(tmp_path, atlas_core_link.CoreLink(None))
@@ -136,7 +139,7 @@ def _seen(web: Website) -> str:
 def test_what_changed_shows_added_edited_and_removed_and_marking_seen_moves_the_baseline(tmp_path):
     world, core, _link, web = _start(tmp_path)
     try:
-        assert "href='/changes'" in web.call("GET", "/home")
+        assert "href='/changes'" not in web.call("GET", "/home")  # Home is the chat only; /changes still opens
         assert "have not marked anything as seen" in web.call("GET", "/changes")
         assert "Marked as seen." in _seen(web)
         assert "No changes." in web.call("GET", "/changes")
@@ -207,7 +210,7 @@ def test_past_questions_are_searched_pinned_archived_and_deleted_only_after_conf
 def test_help_lists_each_capability_with_the_cores_actual_state(tmp_path):
     world, _core, link, web = _start(tmp_path)
     try:
-        assert "href='/capabilities'" in web.call("GET", "/home")
+        assert "href='/capabilities'" not in web.call("GET", "/home")  # Home is the chat only; /capabilities still opens
         page = web.call("GET", "/capabilities")
         entries = link.fetch("/v1/capabilities")["capabilities"]
         for entry in entries:

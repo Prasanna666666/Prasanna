@@ -303,8 +303,8 @@ def test_opening_home_starts_no_scan_and_reads_no_provider(tmp_path, monkeypatch
     web.site.mail = atlas_mail_web.MailSite(messages=lambda: mail_reads.append(1) or [], index=None, drafts=None, gateway=None)
     try:
         page = web.call("GET", "/home")
-        assert "aria-label='Ask a question'" in page and "Opening this page starts no scan." in page
-        assert "Index now" in page  # the optional indexing action stays the owner's choice
+        assert "aria-label='Ask a question'" in page  # Home is the chat only; the no-scan promise is kept in the Core and its tests
+        assert "Index now" not in page  # Home is the chat only; indexing is on the Settings page
         assert posted == searched == mail_reads == []
     finally:
         web.close()
@@ -421,7 +421,7 @@ def test_without_an_index_one_chosen_file_is_answered_exactly_while_a_provider_s
         web = Website(world.docs, link)
         form = {"file": "boiler.txt", "question": QUESTION}
         home = web.call("GET", "/home")
-        assert "Ask about one file (no indexing)" in home and "Atlas indexes no file or mail until you press Index now" in home
+        assert "action='/chat'" in home  # Home is the chat only; the one-file control is no longer on Home
         assert "Documents are not allowed, so no file was read." in web.call("POST", "/file/ask", form)
         world.enable(core, "documents", index=False)
 
