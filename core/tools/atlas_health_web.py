@@ -412,9 +412,10 @@ def goals_section(summary: dict[str, Any] | None, held: dict[str, Any] | None, s
     return f"{head}{notice}{rows or '<p>No goals yet.</p>'}{asked}{form}<p class='note'>The targets are your own. Atlas gives no advice on what they should be.</p></section>"
 
 
-def health_page(
+def health_page(  # noqa: PLR0913 - one optional part of the page per argument
     summary: dict[str, Any] | None,
     *,
+    trend: str = "",
     medications: dict[str, Any] | None = None,
     receipt: dict[str, Any] | None = None,
     writable: bool = False,
@@ -445,7 +446,7 @@ def health_page(
     html = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
         "<title>Health</title><style>" + _CSS + _HEALTH_CSS + _HISTORY_CSS + "</style></head>"
-        f"<body>{open_shell('health')}<div class='health'><h1>Health</h1><p class='pill-row'><a href='/week'>Meals and activity</a></p>{body}</div>{close_shell()}</body></html>"
+        f"<body>{open_shell('health')}<div class='health'><h1>Health</h1><p class='pill-row'><a href='/week'>Meals and activity</a></p>{trend}{body}</div>{close_shell()}</body></html>"
     )
     return html.encode("utf-8")
 

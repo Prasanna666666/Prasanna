@@ -22,6 +22,7 @@ from decimal import Decimal, InvalidOperation, localcontext
 from html import escape
 from typing import Any
 
+import atlas_page_web
 import atlas_portfolio_cockpit as cockpit
 from atlas_shell import close_shell, empty_state, open_shell
 from atlas_style import CSS as _CSS  # one stylesheet for every page
@@ -885,8 +886,9 @@ def finance_page(  # noqa: PLR0913 - one optional part of the page per argument
     portfolio: str = "",
     what_if: tuple[dict[str, str], dict[str, str]] | None = None,
     exceptions: str = "",
+    visuals: str = "",
 ) -> bytes:
-    """Render the finance page from whichever optional parts are available."""
+    """Render the finance page from whichever optional parts are available. `visuals` is the Core's own category visual, drawn under the cards."""
     parts = [_notice(notice), alerts]
     if summary is None:
         parts.append(NOT_CONNECTED)
@@ -899,7 +901,7 @@ def finance_page(  # noqa: PLR0913 - one optional part of the page per argument
         if summary.get("state") in ("ready", "empty"):
             if can_write:
                 parts.append(REVIEW_LINK + exceptions)
-            parts.append(_cards(summary) + _charts(summary, can_write) + _liabilities(summary))
+            parts.append(_cards(summary) + visuals + _charts(summary, can_write) + _liabilities(summary))
             if can_write:
                 parts.append(_what_if(summary, values, results))
         tables = []
@@ -1030,6 +1032,7 @@ def finance_screen(  # noqa: PLR0913 - one optional part of the page per argumen
     return finance_page(
         summary,
         notice,
+        visuals=atlas_page_web.core_visuals(fetch, "money", atlas_page_web.TITLE_CATEGORY_PREFIX) if fetch is not None else "",
         exceptions=prepared,
         can_write=can_write,
         reconciliation=reconciliation,

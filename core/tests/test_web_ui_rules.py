@@ -120,12 +120,13 @@ def test_page_draws_visuals_from_the_core_and_no_text_list():
 def test_page_with_no_source_shows_one_button_only():
     html = atlas_page_web.block(_FakeLink({"status": "no_source", "visuals": []}), "health")
     assert html.count("<a ") == 1 and "class='btn'" in html and "href='/consent'" in html
-    assert "<p>" in html and html.count("<section") == 0
+    assert html == "<p class='connect'>Connect Health <a class='btn' href='/consent'>Allow</a></p>"  # one line, no paragraph of text
+    assert html.count("<section") == 0
 
 
 def test_page_with_no_core_shows_the_same_one_button():
     html = atlas_page_web.block(None, "travel")
-    assert html.count("<a ") == 1 and "href='/consent'" in html
+    assert html.count("<a ") == 1 and "href='/consent'" in html and "Connect Travel" in html
 
 
 _TRIPS = [

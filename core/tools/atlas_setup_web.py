@@ -410,6 +410,7 @@ def settings_page(
     assistant = f"<section><h2>Assistant</h2>{internet_card}{_chat_internet_card(chat_internet)}<p><a class='btn ghost' href='/memory'>Memory</a></p></section>"
     data = (
         "<section><h2>Your data</h2>"
+        "<p>Your files stay on this computer. Provider searches, such as Gmail, are sent to that provider.</p>"
         "<form method='post' action='/setup/save'>"
         f"<p><label>Documents<br><input name='docs' size='60' required value='{_e(site.docs)}' placeholder='/Users/you/Documents/Atlas'></label></p>"
         f"<p><label>Photos<br><input name='photos' size='60' value='{photos_value}' placeholder='/Volumes/My HDD/Photos'></label></p>"

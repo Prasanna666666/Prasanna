@@ -11,7 +11,8 @@ from types import SimpleNamespace
 import pytest
 from conftest import KEY, World, grant
 from test_api import Harness
-from test_trip_weather import HOME, KEY as WEATHER_KEY, TODAY, FakeProvider, _settings
+from test_trip_weather import HOME, TODAY, FakeProvider, _settings
+from test_trip_weather import KEY as WEATHER_KEY
 
 from atlas_core import trip_destination_chat as chat
 from atlas_core import trip_weather
@@ -146,7 +147,7 @@ def test_a_set_destination_makes_the_trip_weather_fact_appear_on_the_next_travel
 
 
 def test_the_chat_line_for_a_trip_sentence_reads_the_travel_records_and_writes_one_edit(monkeypatch):
-    """The website's chat path: the same sentence through the Core link, with the Travel grant on and one travel.edit call."""
+    """The website's chat path: the same sentence through the Core link (no consent lookup is needed: travel is not a designable source) and one travel.edit call."""
     import atlas_travel_web as travel_web
 
     records = [
@@ -163,7 +164,6 @@ def test_the_chat_line_for_a_trip_sentence_reads_the_travel_records_and_writes_o
         return {"status": "done", "action_id": "0123456789abcdef"}
 
     link = SimpleNamespace(fetch=fetch, travel_edit=travel_edit)
-    monkeypatch.setattr(travel_web, "active_sources", lambda state: {"travel"})
     monkeypatch.setattr(travel_web, "datetime", SimpleNamespace(now=lambda tz: SimpleNamespace(astimezone=lambda: SimpleNamespace(date=lambda: TODAY))))
     assert travel_web.trip_destination_reply(link, "what is the weather") is None and sent == []
     reply = travel_web.trip_destination_reply(link, LISBON)
@@ -172,3 +172,21 @@ def test_the_chat_line_for_a_trip_sentence_reads_the_travel_records_and_writes_o
     assert sent[0][1].startswith("travel-dest-")
     assert travel_web.trip_destination_reply(link, "my trip to Oslo is 2 May") == "I could not find a trip on 2 May 2027, so nothing changed."
     assert len(sent) == 1  # the unknown trip sent nothing
+
+
+def test_the_chat_sets_the_destination_even_when_the_consent_list_has_no_travel_source(monkeypatch):
+    """Regression: 'travel' is never a designable source, so the chat used to answer 'grant is off' and write nothing. The owner's own local
+    trip records are written by the one sentence, and the reply is the one-line confirmation."""
+    import atlas_travel_web as travel_web
+
+    records = [{"id": "trip-lisbon", "title": "Lisbon city break", "version": 2, "fields": {"starts": "2027-01-10T09:00:00+00:00"}}]
+    sent: list[tuple[dict, str]] = []
+    link = SimpleNamespace(
+        fetch=lambda path: {"records": records, "next_cursor": None} if path == travel_web.TRIPS_PATH else {"sources": []},
+        travel_edit=lambda payload, key: sent.append((payload, key)) or {"status": "done", "action_id": "0123456789abcdef"},
+    )
+    monkeypatch.setattr(travel_web, "datetime", SimpleNamespace(now=lambda tz: SimpleNamespace(astimezone=lambda: SimpleNamespace(date=lambda: TODAY))))
+    assert travel_web.trip_destination_reply(link, LISBON) == "Destination of Lisbon city break set to Lisbon."
+    assert sent[0][0] == {"id": "trip-lisbon", "expected_version": 2, "fields": {"destination": "Lisbon"}}
+    refused = SimpleNamespace(fetch=link.fetch, travel_edit=lambda payload, key: {"status": "refused"})
+    assert travel_web.trip_destination_reply(refused, LISBON) == "The trip changed or Atlas refused the edit, so nothing changed."

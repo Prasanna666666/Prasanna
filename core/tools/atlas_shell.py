@@ -115,7 +115,7 @@ def open_shell(active: str) -> str:
         f"<nav class='rail' aria-label='Main'>{_links(active)}</nav>"
         "<div class='side-foot'>"
         f"<nav class='rail quiet' aria-label='Activity and settings'>{''.join(_link(active, *row) for row in QUIET)}</nav>"
-        "<div class='foot-row'><p class='local'>Your files stay on this computer.<span class='visually-hidden'> Provider searches, such as Gmail, are sent to that provider.</span></p>"
+        "<div class='foot-row'>"
         "<button type='button' class='ghost' id='theme' aria-label='Switch light and dark theme'>Theme</button></div>"
         "</div></aside>"
         f"<main class='content' id='main' data-eyebrow='{escape({k: name for k, name, _p, _i in SECTIONS}.get(active, 'Atlas'))}'>"

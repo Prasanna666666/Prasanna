@@ -43,7 +43,6 @@ import atlas_compare_web as compare_web  # noqa: E402
 import atlas_connections_web as connections_web  # noqa: E402
 import atlas_consent_web as consent_web  # noqa: E402
 import atlas_core_link  # noqa: E402
-import atlas_page_web  # noqa: E402
 import atlas_desktop_web  # noqa: E402
 import atlas_emergency_web  # noqa: E402
 import atlas_finance_review_web as finance_review_web  # noqa: E402
@@ -68,6 +67,7 @@ import atlas_mail_web as mail_web  # noqa: E402
 import atlas_memory_web  # noqa: E402
 import atlas_next_workspaces  # noqa: E402
 import atlas_occasions_web  # noqa: E402
+import atlas_page_web  # noqa: E402
 import atlas_photo_curator  # noqa: E402
 import atlas_photos  # noqa: E402
 import atlas_practice_web  # noqa: E402
@@ -885,7 +885,8 @@ class Handler(BaseHTTPRequestHandler):
                 history = health_history_web.section(read, choice, summary["measures"], log, health_history_web.calendar_records(fetch), original)
         goals = health_web.goals_section(summary, fetch(health_web.GOALS), goal_said, review)  # SCR-03
         writable = self.site.core_link is not None
-        return health_web.health_page(summary, medications=log, receipt=receipt, writable=writable, asked=asked, history=history, goals=goals)
+        trend = atlas_page_web.core_visuals(fetch, "health", atlas_page_web.TREND_PREFIX)  # the Core's 30-day trend, drawn on Health
+        return health_web.health_page(summary, trend=trend, medications=log, receipt=receipt, writable=writable, asked=asked, history=history, goals=goals)
 
     def _health_dossier(self, path: str, form: dict[str, str]) -> None:
         """UC-018 / SCR-03: the appointment dossier, reviewed by the owner before the browser saves it. Atlas keeps and sends nothing."""

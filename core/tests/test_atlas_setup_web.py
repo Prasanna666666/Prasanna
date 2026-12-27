@@ -62,3 +62,12 @@ def test_the_page_prefills_the_current_folders(tmp_path):
     site = _site(tmp_path)
     page = setup_web.settings_page(site).decode()
     assert "name='docs'" in page and str(site.docs) in page and "action='/setup/save'" in page and "Public lookups" in page
+
+
+def test_the_privacy_sentence_is_on_settings_your_data_and_not_on_every_page(tmp_path):
+    """Item 2 of the end-to-end run: the sentence is removed from the shared frame and kept on Settings > Your data only."""
+    import atlas_shell
+
+    sentence = "Your files stay on this computer."
+    assert sentence in setup_web.settings_page(_site(tmp_path)).decode()
+    assert sentence not in atlas_shell.open_shell("home") + atlas_shell.close_shell()

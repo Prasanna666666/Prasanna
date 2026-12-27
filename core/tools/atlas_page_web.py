@@ -25,6 +25,7 @@ TITLES = {
     "documents": "Documents",
 }
 NEXT_STEP = ("/consent", "Allow sources")  # the one button shown when there is nothing to draw
+TITLE_CATEGORY_PREFIX, TREND_PREFIX = "Spending by category", "30-day trend"  # the Core's visual titles (pages.py) that these screens draw
 _NUMBER = re.compile(r"-?[0-9][0-9,]*(?:\.[0-9]+)?")
 
 
@@ -100,6 +101,37 @@ def _map(items: list[dict[str, Any]], visual_index: int) -> str:
     return f"<div class='map-wrap'>{svg}{key}{details}</div>"
 
 
+_PALETTE = ("var(--accent)", "#c8792b", "#4f6fa8", "#8a5fb0", "#3f8f5b", "#b5485a")  # donut segments, in the Core's order
+
+
+def _donut(items: list[dict[str, str]]) -> str:
+    """A ring split by each item's share of the total. Shares are drawn from the Core's own value text; no figure is computed here."""
+    amounts = [max(0.0, _amount(item.get("value", ""))) for item in items]
+    total = sum(amounts)
+    if total <= 0:
+        return ""
+    radius = 46.0
+    circumference = 2 * 3.141592653589793 * radius
+    offset, segments, legend = 0.0, [], []
+    for n, (item, amount) in enumerate(zip(items, amounts, strict=True)):
+        colour = _PALETTE[n % len(_PALETTE)]
+        length = amount / total * circumference
+        if length > 0:
+            segments.append(
+                f"<circle cx='60' cy='60' r='{radius:g}' fill='none' stroke='{colour}' stroke-width='18' "
+                f"stroke-dasharray='{length:.2f} {circumference - length:.2f}' stroke-dashoffset='{-offset:.2f}' transform='rotate(-90 60 60)'/>"
+            )
+        offset += length
+        legend.append(
+            f"<li><i style='background:{colour}'></i><span>{_e(item.get('label', ''))}</span><b>{_e(item.get('value', ''))}</b></li>"
+        )
+    ring = "".join(segments)
+    return (
+        f"<div class='donut-wrap'><svg class='donut' viewBox='0 0 120 120' role='img' aria-label='Share by category'>{ring}</svg>"
+        f"<ul class='donut-legend'>{''.join(legend)}</ul></div>"
+    )
+
+
 def _visual(visual: dict[str, Any], visual_index: int = 0) -> str:
     kind = visual.get("kind", "")
     title = _e(visual.get("title", ""))
@@ -108,8 +140,8 @@ def _visual(visual: dict[str, Any], visual_index: int = 0) -> str:
     if kind == "map":
         body = _map(items, visual_index)
     elif kind == "ring":
-        body = f"<div class='figure'>{value}</div>"
-    elif kind == "split" or kind == "track":
+        body = f"<div class='figure'>{value}</div>{_donut(items)}"
+    elif kind in {"split", "track"}:
         body = f"<div class='figure'>{value}</div>{_bars(items)}"
     elif kind == "timeline":
         body = _bars(items)
@@ -118,16 +150,32 @@ def _visual(visual: dict[str, Any], visual_index: int = 0) -> str:
     return f"<section class='visual' data-kind='{_e(kind)}'><h2>{title}</h2>{body}</section>"
 
 
+def core_visuals(fetch: Any, name: str, title_prefix: str) -> str:
+    """Only the Core's visuals for one page whose title starts with `title_prefix`, drawn as on the page; "" when the Core does not return
+    one (no empty visual, no next-step button). Used to put one Core visual on a screen that has its own layout."""
+    value = fetch(f"/v1/pages/{name}") if fetch is not None else None
+    if not isinstance(value, dict) or value.get("status") != "ok":
+        return ""
+    return "".join(
+        _visual(v, k)
+        for k, v in enumerate(value.get("visuals", []))
+        if isinstance(v, dict) and str(v.get("title", "")).startswith(title_prefix)
+    )
+
+
+def _connect(name: str) -> str:
+    """The one line shown when there is nothing to draw: "Connect <page>" and the Allow button. No paragraph."""
+    return f"<p class='connect'>Connect {_e(TITLES[name])} <a class='btn' href='{NEXT_STEP[0]}'>Allow</a></p>"
+
+
 def block(link: Any, name: str) -> str:
-    """The page body for one Core page. Only the status, the figure and the visuals the Core returned are drawn."""
+    """The page body for one Core page. Only the visuals the Core returned are drawn; with none, the one "Connect" line."""
     value = link.fetch(f"/v1/pages/{name}") if link is not None else None
     if not isinstance(value, dict) or value.get("status") != "ok":
-        href, label = NEXT_STEP
-        return f"<p><a class='btn' href='{href}'>{label}</a></p>"
+        return _connect(name)
     visuals = [v for v in value.get("visuals", []) if isinstance(v, dict)]
     if not visuals:
-        href, label = NEXT_STEP
-        return f"<p><a class='btn' href='{href}'>{label}</a></p>"
+        return _connect(name)
     return "".join(_visual(v, k) for k, v in enumerate(visuals))
 
 
@@ -154,4 +202,8 @@ PAGE_CSS = (
     ".map text{fill:var(--accent);font-size:13px;font-weight:600}.map-legend{margin:12px 0 0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:6px 16px}"
     ".map-legend a{color:var(--accent);text-decoration:none;font-size:14px}.pin-detail{display:none;margin-top:14px;gap:4px}"
     ".pin-detail:target{display:grid}.pin-detail span{color:var(--muted);font-size:14px}"
+    ".donut-wrap{display:grid;grid-template-columns:minmax(120px,180px) 1fr;gap:20px;align-items:center;margin-top:8px}"
+    ".donut{width:100%;height:auto}.donut-legend{list-style:none;margin:0;padding:0;display:grid;gap:6px}"
+    ".donut-legend li{display:grid;grid-template-columns:12px 1fr auto;gap:8px;align-items:center;font-size:14px}"
+    ".donut-legend i{display:block;width:12px;height:12px;border-radius:3px}.donut-legend b{color:var(--accent)}"
 )
