@@ -28,15 +28,15 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 | Mail, calendar and communication | 13 | 11 | 0 | 0 | 1 | 1 |
 | Model and inference | 3 | 1 | 0 | 0 | 2 | 0 |
 | Photos and documents | 16 | 14 | 0 | 0 | 1 | 1 |
-| Product and experience | 52 | 30 | 0 | 0 | 18 | 4 |
+| Product and experience | 53 | 30 | 1 | 0 | 18 | 4 |
 | Quality and reliability | 35 | 23 | 0 | 0 | 12 | 0 |
 | Research, web and sports | 11 | 3 | 0 | 0 | 5 | 3 |
 | Search and memory | 21 | 19 | 0 | 0 | 2 | 0 |
 | Security and privacy | 13 | 9 | 0 | 0 | 4 | 0 |
 | Travel | 2 | 2 | 0 | 0 | 0 | 0 |
-| **All** | **236** | **161** | **0** | **0** | **66** | **9** |
+| **All** | **237** | **161** | **1** | **0** | **66** | **9** |
 
-In scope (excluding Dropped): **227**. Built: **161** of 227.
+In scope (excluding Dropped): **228**. Built: **161** of 228.
 <!-- counts:end -->
 
 ## Requirements
