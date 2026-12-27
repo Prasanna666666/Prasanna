@@ -149,7 +149,7 @@ public struct NativeCoreClient: Sendable {
         try ownerOnly()
         let requested = try opaque(id)
         let body = try JSONEncoder().encode(["answer": answer])
-        _ = try await wire("POST", "/v1/agent-runs/\(requested)/reply", body)
+        _ = try await wire("POST", "/v1/agent-runs/\(requested)/reply", body: body)
     }
     public func answer(_ id: String) async throws -> AnswerEnvelope {
         let requested = try opaque(id)
