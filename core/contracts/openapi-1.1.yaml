@@ -1690,7 +1690,7 @@ paths:
             schema:
               $ref: ./atlas-contracts.1.1.schema.json#/$defs/OwnerHealthReading
       responses:
-        '200':
+        '201':
           description: The local reading was saved or an identical retry was already saved
           headers: *id001
           content:
@@ -1719,7 +1719,7 @@ paths:
             schema:
               $ref: ./atlas-contracts.1.1.schema.json#/$defs/OwnerHealthCSV
       responses:
-        '200':
+        '201':
           description: Counts of locally imported rows and identical duplicates skipped
           headers: *id001
           content:
@@ -1948,6 +1948,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
         '429':
           $ref: '#/components/responses/ErrorVersioned'
         '503':
@@ -1978,6 +1980,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
         '429':
           $ref: '#/components/responses/ErrorVersioned'
@@ -2666,7 +2670,7 @@ paths:
       parameters:
       - $ref: '#/components/parameters/ApiVersion'
       responses:
-        '200':
+        '201':
           description: The result
           headers: *id001
           content:
@@ -2946,7 +2950,7 @@ paths:
             schema:
               $ref: ./atlas-contracts.1.1.schema.json#/$defs/HandoffShare
       responses:
-        '200':
+        '201':
           description: The local handoff's status or bounded view.
           headers: *id001
           content:
@@ -3228,7 +3232,7 @@ paths:
               - $ref: ./atlas-contracts.1.1.schema.json#/$defs/OwnerFinanceEntry
               - $ref: ./atlas-contracts.1.1.schema.json#/$defs/OwnerFinanceDuplicate
       responses:
-        '200':
+        '201':
           description: The local transaction entry status.
           headers: *id001
           content:
@@ -5026,6 +5030,8 @@ paths:
                 $ref: ./atlas-contracts.1.1.schema.json#/$defs/IndexStatus
         '401':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/fetch:
     post:
       operationId: fetchAcrossSources
@@ -5165,6 +5171,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/index/unreadable/page:
     post:
       operationId: pageUnreadableItems
@@ -5274,6 +5282,8 @@ paths:
               schema:
                 $ref: ./atlas-contracts.1.1.schema.json#/$defs/IndexStatus
         '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/index/unreadable/scan-input:
     post:
@@ -5504,6 +5514,12 @@ paths:
       x-atlas-status: served by the Core for an enrolled owner client; API 1.1
       parameters:
       - $ref: '#/components/parameters/ApiVersion'
+      - name: cursor
+        in: query
+        required: false
+        description: The next_cursor of the previous page, passed back unchanged. Omit it for the first page.
+        schema:
+          $ref: ./atlas-contracts.1.1.schema.json#/$defs/ListCursor
       responses:
         '200':
           description: The requested approval metadata or exact review.
@@ -5854,7 +5870,7 @@ paths:
       parameters:
       - $ref: '#/components/parameters/ApiVersion'
       responses:
-        '201':
+        '200':
           description: The occasion result
           headers:
             X-Atlas-Api-Version:
@@ -5950,7 +5966,7 @@ paths:
       parameters:
       - $ref: '#/components/parameters/ApiVersion'
       responses:
-        '201':
+        '200':
           description: The repaired occasion record and the held record it replaced
           headers:
             X-Atlas-Api-Version:
@@ -6148,6 +6164,12 @@ paths:
       x-atlas-status: served by the Core when it has a memory store; API 1.1 additive
       parameters:
       - $ref: '#/components/parameters/ApiVersion'
+      - name: cursor
+        in: query
+        required: false
+        description: The next_cursor of the previous page, passed back unchanged. Omit it for the first page.
+        schema:
+          $ref: ./atlas-contracts.1.1.schema.json#/$defs/ListCursor
       responses:
         '200':
           description: The result
@@ -6454,6 +6476,12 @@ paths:
       x-atlas-status: served by the Core when it has a memory store (governed memory, UC-006/UC-028/UC-L20); API 1.1 additive
       parameters:
       - $ref: '#/components/parameters/ApiVersion'
+      - name: cursor
+        in: query
+        required: false
+        description: The next_cursor of the previous page, passed back unchanged. Omit it for the first page.
+        schema:
+          $ref: ./atlas-contracts.1.1.schema.json#/$defs/ListCursor
       responses:
         '200':
           description: The deletion audit, after local cleanup is confirmed

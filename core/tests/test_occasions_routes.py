@@ -218,7 +218,7 @@ def test_a_reschedule_is_one_new_record_and_the_old_date_is_gone(tmp_path):
         status, moved = owner.json(
             "POST", "/v1/occasions/reschedule", {"memory_id": made["memory_id"], "on": "2026-12-05", "expected_version": made["version"]}, version="1.1"
         )
-        assert status == 201 and moved["replaces"] == made["memory_id"]
+        assert status == 200 and moved["replaces"] == made["memory_id"]
         _, listed = owner.json("GET", "/v1/occasions", version="1.1")
         assert [(row["memory_id"], row["due_on"]) for row in listed["commitments"]] == [(moved["memory_id"], "2026-12-05")]
         assert (
@@ -442,7 +442,7 @@ def test_a_failed_draft_relink_does_not_undo_or_misreport_a_committed_reschedule
         status, moved = owner.json(
             "POST", "/v1/occasions/reschedule", {"memory_id": made["memory_id"], "on": "2026-12-05", "expected_version": made["version"]}, version="1.1"
         )
-        assert status == 201 and moved["replaces"] == made["memory_id"]  # the date moved, and the reply says so
+        assert status == 200 and moved["replaces"] == made["memory_id"]  # the date moved, and the reply says so
         _, listed = owner.json("GET", "/v1/occasions", version="1.1")
         assert [row["due_on"] for row in listed["commitments"]] == ["2026-12-05"]
         _, drafts = owner.json("GET", "/v1/occasions/drafts", version="1.1")

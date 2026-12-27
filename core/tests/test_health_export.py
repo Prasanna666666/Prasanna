@@ -92,7 +92,7 @@ def test_same_unit_trend_has_exact_endpoints_and_declines_ambiguous_dates(health
         "2026-10-12T08:00:00+00:00,Body weight,kg,62.83,measured\n"
         "2026-10-12T08:00:00+00:00,Body weight,lb,137.05,measured\n"
     )
-    assert send(world, core, "/v1/health/import-csv", header + observations)[0] == 200
+    assert send(world, core, "/v1/health/import-csv", header + observations)[0] == 201
     status, result = send(world, core, "/v1/health/summary")
     assert status == 200
     by_unit = {row["unit"]: row for row in result["measures"]}
@@ -102,7 +102,7 @@ def test_same_unit_trend_has_exact_endpoints_and_declines_ambiguous_dates(health
         "change": "-0.31",
     }
     assert by_unit["lb"]["trend"] == {"state": "insufficient_dates"}
-    assert send(world, core, "/v1/health/import-csv", header + "2026-10-12T15:00:00+00:00,Body weight,kg,63.17,estimated\n")[0] == 200
+    assert send(world, core, "/v1/health/import-csv", header + "2026-10-12T15:00:00+00:00,Body weight,kg,63.17,estimated\n")[0] == 201
     measures = send(world, core, "/v1/health/summary")[1]["measures"]
     assert next(row for row in measures if row["unit"] == "kg")["trend"] == {"state": "ambiguous"}
 

@@ -199,11 +199,11 @@ def test_a_csv_reading_says_its_text_is_not_kept_and_an_entry_has_no_file(health
     world.enable(core, "health")
     csv_text = "observed_at,measure,unit,value,basis\n2026-10-12T08:00:00Z,Body weight,kg,72.5,measured\n"
     status, result = send(world, core, "/v1/health/import-csv", csv_text)
-    assert status == 200 and result["imported"] == 1
+    assert status == 201 and result["imported"] == 1
     csv_id = next(row.record_id for row in source.records.values() if row.fields.get("source") == "Owner CSV")
     assert _original(world, core, csv_id) == (200, {"state": "unavailable", "reason": "csv_not_kept"})
     entry = {"id": "reading-typed-0001", "observed_at": "2026-10-12T08:00:00Z", "measure": "Body weight", "unit": "kg", "value": "72.5", "basis": "measured"}
-    assert medication(world, core, "/v1/health/readings", entry)[0] == 200
+    assert medication(world, core, "/v1/health/readings", entry)[0] == 201
     assert _original(world, core, "reading-typed-0001") == (200, {"state": "unavailable", "reason": "no_source_file"})
     assert _original(world, core, "reading-that-is-not-there")[1] == {"state": "unavailable", "reason": "not_found"}
 

@@ -57,7 +57,7 @@ def test_import_requires_signed_owner_and_independent_health_grant(health):
 def test_import_is_durable_deduplicated_and_visible_in_the_gated_summary(health):
     world, core, source, store_path, store_key = health
     world.enable(core, "health")
-    assert send(world, core, PATH, "\ufeff" + HEADER + FIRST + SECOND + FIRST) == (200, {"imported": 2, "duplicates": 1})
+    assert send(world, core, PATH, "\ufeff" + HEADER + FIRST + SECOND + FIRST) == (201, {"imported": 2, "duplicates": 1})
     reopened = RecordStore(store_path, store_key, frozenset({"health"}))
     try:
         assert len(reopened.in_domain("health")) == 2

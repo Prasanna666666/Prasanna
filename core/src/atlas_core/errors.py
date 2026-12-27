@@ -27,6 +27,7 @@ TABLE: dict[str, tuple[int, str, bool]] = {
 TABLE_1_1: dict[str, tuple[int, str, bool]] = {
     "network_unavailable": (503, "Atlas cannot reach the Internet right now. Answers from your own sources are not affected.", True),
     "network_busy": (429, "Public requests are temporarily limited. Wait a minute before trying again. Local answers are not affected.", True),
+    "method_not_allowed": (405, "That address does not take that kind of request.", False),
 }
 
 

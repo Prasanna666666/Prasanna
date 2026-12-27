@@ -280,15 +280,28 @@ class GoalBook:
             raise CoreError("not_found")
         return self._view(record)[0]
 
-    def listing(self, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:
-        """Every current goal, the most important first, and the one place to act next, chosen from the evidence or by the fixed rule, and labelled."""
-        found = self._memory.search("", category="goal", limit=MAX_GOALS)
+    def listing(self, cursor: str | None = None, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:
+        """The owner's goals, the most important first, one page of MAX_GOALS at a time. The first page also names the one place to act next, chosen from
+        the evidence or by the fixed rule, and labelled. `cursor` is the goal id the previous page ended with; a goal no longer listed is a conflict."""
+        found = self._memory.search("", category="goal", limit=None)
         viewed = [self._view(record) for record in found["items"]]
         goals = [view for view, _ in viewed]
         revisions = {view["goal_id"]: revision for view, revision in viewed}
         goals.sort(key=lambda goal: (PRIORITIES.index(goal["priority"]), goal["created_at"], goal["goal_id"]))
-        out: dict[str, Any] = {"as_of": self._today().isoformat(), "goals": goals, "truncated": found["truncated"]}
-        focus = self._focus(goals, owner_active, revisions)
+        start = 0
+        if cursor is not None:
+            at = next((i for i, goal in enumerate(goals) if goal["goal_id"] == cursor), None)
+            if at is None:
+                raise CoreError("conflict")
+            start = at + 1
+        page = goals[start : start + MAX_GOALS]
+        truncated = len(goals) > start + MAX_GOALS
+        out: dict[str, Any] = {"as_of": self._today().isoformat(), "goals": page, "truncated": truncated}
+        if truncated:
+            out["next_cursor"] = page[-1]["goal_id"]
+        if cursor is not None:
+            return out
+        focus = self._focus(goals[:MAX_GOALS], owner_active, revisions)
         return out if focus is None else {**out, "focus": focus}
 
     def _focus(self, goals: list[dict[str, Any]], owner_active: Callable[[], bool], revisions: dict[str, str]) -> dict[str, Any] | None:
@@ -522,6 +535,6 @@ def _needed(body: dict[str, Any], name: str) -> Any:
 class GoalPort(Protocol):
     """What the API needs for the owner's goals (implemented by `GoalBook`)."""
 
-    def listing(self) -> dict[str, Any]: ...
+    def listing(self, cursor: str | None = None) -> dict[str, Any]: ...
     def create(self, body: dict[str, Any], owner_active: Callable[[], bool]) -> dict[str, Any]: ...
     def change(self, body: dict[str, Any], client: str, owner_active: Callable[[], bool]) -> dict[str, Any]: ...

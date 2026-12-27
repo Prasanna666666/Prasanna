@@ -8,6 +8,7 @@ from time import monotonic
 from typing import Any
 
 from .actions import ActionGateway, Outcome, binding_of
+from .errors import CoreError
 from .recordstore import RecordStore
 
 _CAP = 64
@@ -71,10 +72,21 @@ class ApprovalQueue:
             approval_expires_at=approval.expires_at.isoformat(),
         )
 
-    def list(self) -> dict[str, Any]:
+    def list(self, cursor: str | None = None) -> dict[str, Any]:
+        """One page of the owner's unexpired approvals, in expiry order. `cursor` is the approval id the previous page ended with; if that approval is no
+        longer listed the answer is a conflict, and the owner reads the list again."""
         self.prune()
         available = []
         for approval_id, expires, action in self._store.approval_drafts(self._now()):
             if self.review(approval_id) is not None:
                 available.append({"approval_id": approval_id, "action": action, "expires_at": expires})
-        return {"items": available[:_VISIBLE], "truncated": len(available) > _VISIBLE}
+        if cursor is not None:
+            at = next((i for i, row in enumerate(available) if row["approval_id"] == cursor), None)
+            if at is None:
+                raise CoreError("conflict")
+            available = available[at + 1 :]
+        shown = available[:_VISIBLE]
+        page: dict[str, Any] = {"items": shown, "truncated": len(available) > _VISIBLE}
+        if page["truncated"]:
+            page["next_cursor"] = shown[-1]["approval_id"]
+        return page

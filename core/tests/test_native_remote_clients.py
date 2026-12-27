@@ -49,7 +49,7 @@ class Remote:
         public = base64.b64encode(self.key.public_key().public_bytes_raw()).decode()
         body = json.dumps({"code": offer["code"], "device_id": self.id, "label": self.id, "public_key": public, "nonce": nonce}).encode()
         status, _, raw = self._send("POST", "/v1/devices/pair", body, {"x-atlas-api-version": "1.1"})
-        assert status == 200
+        assert status == 201
         value = json.loads(raw)
         core_key = Ed25519PublicKey.from_public_bytes(base64.b64decode(value["core_public_key"]))
         assert verify_core(offer["core_fingerprint"], core_key, base64.b64decode(value["proof"]), self.key.public_key(), nonce)
