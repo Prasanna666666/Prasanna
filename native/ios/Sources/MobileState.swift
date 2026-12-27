@@ -17,19 +17,15 @@ struct MobileSession: Sendable {
     }
 }
 
-/// Every destination the Mac rail has. On a phone the first four are tabs and the rest sit under More.
+/// The Mac rail, in the Mac's order (NA-10, NA-60). Home holds the Ask field and the conversation, as on the Mac.
+/// On a phone the rail is one list; on iPad it is the sidebar.
 enum MobileDestination: String, CaseIterable, Identifiable {
-    case chat = "Chat", today = "Today", history = "History", activity = "Activity"
-    case home = "Home", photos = "Photos", documents = "Documents", health = "Health"
-    case travel = "Travel", finance = "Finance", energy = "Home & Energy", settings = "Settings"
+    case home = "Home", today = "Today", photos = "Photos", documents = "Documents", health = "Health"
+    case travel = "Travel", finance = "Finance", energy = "Home & Energy", activity = "Activity", settings = "Settings"
     var id: String { rawValue }
-    static let phoneTabs: [MobileDestination] = [.chat, .today, .history, .activity]
-    static var phoneMore: [MobileDestination] { allCases.filter { !phoneTabs.contains($0) } }
     var symbol: String {
         switch self {
-        case .chat: return "bubble.left.and.bubble.right"
         case .today: return "sun.max"
-        case .history: return "clock.arrow.circlepath"
         case .activity: return "list.bullet.rectangle"
         case .home: return "house"
         case .photos: return "photo.on.rectangle"

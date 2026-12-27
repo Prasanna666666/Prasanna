@@ -16,28 +16,30 @@ struct PairingScreen: View {
     }
 
     var body: some View {
+        // NA-50, NA-51, NA-77: the Mac's canvas, one title and the approved type; no boxed sections.
         NavigationStack {
-            VStack(alignment: .leading, spacing: 16) {
-                Text("On your Mac, open Atlas and create a pairing code. Copy the whole code, then tap Paste pairing code here. It works once and expires after five minutes.")
-                    .font(.callout)
-                Button {
-                    pairFromClipboard()
-                } label: {
-                    Text(busy ? "Pairing…" : "Paste pairing code").frame(maxWidth: .infinity)
+            CanvasPage {
+                VStack(alignment: .leading, spacing: 24) {
+                    ScreenHeader(title: "Pair with your Mac")
+                    Text("On your Mac, open Atlas and create a pairing code. Copy the whole code, then tap Paste pairing code here. It works once and expires after five minutes.")
+                        .font(AtlasStyle.lead).foregroundStyle(AtlasStyle.text)
+                    Button {
+                        pairFromClipboard()
+                    } label: {
+                        Text(busy ? "Pairing…" : "Paste pairing code").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(AtlasStyle.accent)
+                    .disabled(busy)
+                    Text("Name for this iPhone: \(deviceName)")
+                        .font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
+                    Text("Atlas connects to your own Mac over your private network. The Mac checks this phone's key once; nothing is sent to a public host.")
+                        .font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
+                    if let notice {
+                        QuietLine(text: notice)
+                    }
                 }
-                .buttonStyle(.borderedProminent)
-                .disabled(busy)
-                Text("Name for this iPhone: \(deviceName)")
-                    .font(.footnote).foregroundStyle(.secondary)
-                Text("Atlas connects to your own Mac over your private network. The Mac checks this phone's key once; nothing is sent to a public host.")
-                    .font(.footnote).foregroundStyle(.secondary)
-                if let notice {
-                    Text(notice).font(.callout).foregroundStyle(.secondary)
-                }
-                Spacer()
             }
-            .padding()
-            .navigationTitle("Pair with your Mac")
         }
     }
 

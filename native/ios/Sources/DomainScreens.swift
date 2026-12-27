@@ -68,11 +68,11 @@ enum DomainLoaders {
         return DomainPanel(note: "Status: \(words(e.status))", blocks: [DomainBlock(title: "Energy", lines: lines)])
     }
 
-    /// NA-93: the Core's list of the owner's document names, newest first. No query.
+    /// NA-93: the Core's list of the owner's document names, newest first. No query. The empty line is shown by the screen.
     static func documents(_ client: NativeCoreClient) async throws -> DomainPanel {
         let r = try await client.documentList()
-        return DomainPanel(note: r.documents.isEmpty ? "Nothing in Documents yet." : nil, blocks: [
-            DomainBlock(title: "Documents", lines: r.documents.map { $0.title }),
+        return DomainPanel(note: nil, blocks: [
+            DomainBlock(title: "Newest first", lines: r.documents.map { $0.title }),
         ])
     }
 
@@ -89,8 +89,7 @@ enum DomainLoaders {
         }
         let blocks = sections.map { s in DomainBlock(title: words(s.area), lines: s.items.map { itemLine($0) }) }
         let next = b.nextAt.map { "Next: \($0)" }
-        let empty: String? = blocks.isEmpty ? "Nothing is available to this phone right now." : nil
-        return DomainPanel(note: next ?? empty, blocks: blocks)
+        return DomainPanel(note: next, blocks: blocks)
     }
 
     static func itemLine(_ i: Briefing.Item) -> String {
@@ -123,34 +122,34 @@ enum DomainLoaders {
     }
 }
 
-/// Shows a loaded panel as grouped rows, or the one line the Core's refusal or failure allows.
+/// Shows a loaded panel as hairline groups, or the one calm line the Core's refusal or an empty result allows (NA-43).
 struct DomainSections: View {
     let panel: DomainPanel?
     let notice: String?
+    let emptyLine: String
+
+    private var filled: [DomainBlock] { (panel?.blocks ?? []).filter { !$0.lines.isEmpty } }
 
     var body: some View {
-        Group {
+        VStack(alignment: .leading, spacing: 28) {
             if let notice {
-                Section { Text(notice).font(.callout).foregroundStyle(.secondary) }
+                QuietLine(text: notice)
             }
-            if let panel {
-                if let note = panel.note {
-                    Section { Text(note).font(.callout) }
-                }
-                ForEach(panel.blocks) { block in
-                    Section {
-                        if block.lines.isEmpty {
-                            Text("Nothing to show.").foregroundStyle(.secondary)
-                        }
-                        ForEach(Array(block.lines.enumerated()), id: \.offset) { item in
-                            Text(item.element)
-                        }
-                    } header: {
-                        Text(block.title)
+            if let note = panel?.note {
+                Text(note).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
+            }
+            if filled.isEmpty && notice == nil {
+                QuietLine(text: emptyLine)
+            }
+            ForEach(filled) { block in
+                MobileGroup(block.title) {
+                    ForEach(Array(block.lines.enumerated()), id: \.offset) { _, line in
+                        PlainRow(text: line)
                     }
                 }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -160,15 +159,17 @@ struct MobileDomainView: View {
     @ObservedObject var state: MobileState
     let title: String
     let load: @Sendable (NativeCoreClient) async throws -> DomainPanel
+    let emptyLine: String
     @State var panel: DomainPanel?
     @State var notice: String?
 
     var body: some View {
-        List {
-            DomainSections(panel: panel, notice: notice)
+        CanvasPage {
+            VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
+                ScreenHeader(title: title)
+                DomainSections(panel: panel, notice: notice, emptyLine: emptyLine)
+            }
         }
-        .listStyle(.plain)
-        .navigationTitle(title)
         .refreshable { await reload() }
         .task { await reload() }
     }
@@ -188,28 +189,41 @@ struct MobileDocumentsView: View {
     @State var panel: DomainPanel?
     @State var notice: String?
     @State var busy = false
+    @State var searched = false
 
     var body: some View {
-        List {
-            Section {
-                TextField("Search your documents", text: $query)
-                    .textInputAutocapitalization(.never)
-                    .submitLabel(.search)
-                    .onSubmit { Task { await search() } }
-                    .accessibilityLabel("Search your documents")
-                Button("Search") { Task { await search() } }
-                    .disabled(busy || query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        CanvasPage {
+            VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
+                ScreenHeader(title: "Documents")
+                VStack(alignment: .leading, spacing: 0) {
+                    TextField("Search your documents", text: $query)
+                        .textInputAutocapitalization(.never)
+                        .submitLabel(.search)
+                        .onSubmit { Task { await search() } }
+                        .font(AtlasStyle.lead)
+                        .foregroundStyle(AtlasStyle.text)
+                        .accessibilityLabel("Search your documents")
+                        .padding(.vertical, 12)
+                    HairlineRule()
+                    Button("Search") { Task { await search() } }
+                        .buttonStyle(.plain).font(AtlasStyle.body).foregroundStyle(AtlasStyle.accent)
+                        .padding(.vertical, 12)
+                        .disabled(busy || query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+                DomainSections(
+                    panel: panel,
+                    notice: notice,
+                    emptyLine: searched ? "No documents match that search." : "Nothing in Documents yet."
+                )
             }
-            DomainSections(panel: panel, notice: notice)
         }
-        .listStyle(.plain)
-        .navigationTitle("Documents")
         .refreshable { await reload() }
         .task { await reload() }
     }
 
     /// NA-93: the list of the owner's document names, loaded on open and on pull to refresh.
     private func reload() async {
+        searched = false
         let result = await DomainCall.run(state) { try await DomainLoaders.documents($0) }
         panel = result.0
         notice = result.1
@@ -221,82 +235,75 @@ struct MobileDocumentsView: View {
         busy = true
         defer { busy = false }
         let result = await DomainCall.run(state) { try await DomainLoaders.documents($0, query: text) }
+        searched = true
         panel = result.0
         notice = result.1
     }
 }
 
-/// Settings on the phone: this device's pairing, the sources it may ask for, and removing the pairing.
+/// Settings on the phone, as the Mac Settings screen: Sources, Privacy, Local model, Connected devices, Appearance (NA-46).
 @MainActor
 struct MobileSettingsView: View {
     @ObservedObject var state: MobileState
     @State var confirmRemove = false
 
     var body: some View {
-        List {
-            Section("Paired Mac") {
-                Label(state.linkState.text, systemImage: state.isAuthorized ? "checkmark.shield" : "lock.shield")
-                Button("Check connection") { Task { await state.refreshConnection() } }
-                    .disabled(!state.hasConnectionInput)
-            }
-            Section("Connectors") {
-                Text("Connectors are set up and checked on your Mac.").foregroundStyle(.secondary)
-            }
-            Section("Sources this phone may ask for") {
-                if state.allowedSources.isEmpty {
-                    Text("None").foregroundStyle(.secondary)
+        CanvasPage {
+            VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
+                ScreenHeader(title: "Settings")
+                MobileGroup("Sources") {
+                    if state.allowedSources.isEmpty {
+                        ValueRow(label: "No source connected", value: "")
+                    }
+                    ForEach(state.allowedSources, id: \.self) { source in
+                        ValueRow(label: DomainLoaders.words(source), value: "Allowed")
+                    }
                 }
-                ForEach(state.allowedSources, id: \.self) { source in
-                    Text(DomainLoaders.words(source))
+                MobileGroup("Privacy") {
+                    ValueRow(label: "Core connection", value: "Your paired Mac only")
+                    ValueRow(label: "Internet", value: "Only when you ask")
                 }
-            }
-            Section {
-                Button("Remove pairing", role: .destructive) { confirmRemove = true }
-                    .disabled(!state.hasConnectionInput)
-            } footer: {
-                Text("Removes this phone's key and everything it shows. Pair again with a new code from the Mac.")
+                MobileGroup("Local model") {
+                    ValueRow(label: "Answering model", value: "Chosen on the Mac")
+                }
+                MobileGroup("Connected devices") {
+                    ValueRow(label: "This iPhone", value: state.linkState.text)
+                    Button("Check connection") { Task { await state.refreshConnection() } }
+                        .buttonStyle(.plain).font(AtlasStyle.body).foregroundStyle(AtlasStyle.accent)
+                        .padding(.vertical, 14)
+                        .disabled(!state.hasConnectionInput)
+                    Button("Remove pairing", role: .destructive) { confirmRemove = true }
+                        .buttonStyle(.plain).font(AtlasStyle.body)
+                        .padding(.bottom, 14)
+                        .disabled(!state.hasConnectionInput)
+                }
+                MobileGroup("Appearance") {
+                    ValueRow(label: "Appearance", value: "Follows this iPhone")
+                }
+                Text("Removing the pairing removes this phone's key and everything it shows. Pair again with a new code from the Mac.")
+                    .font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
             }
         }
-        .navigationTitle("Settings")
         .confirmationDialog("Remove this phone's pairing?", isPresented: $confirmRemove, titleVisibility: .visible) {
             Button("Remove pairing", role: .destructive) { state.forgetPairing() }
         }
     }
 }
 
-/// The phone's More list: every Mac destination that is not a tab.
-@MainActor
-struct MobileMoreList: View {
-    @ObservedObject var state: MobileState
-
-    var body: some View {
-        List(MobileDestination.phoneMore) { item in
-            NavigationLink {
-                mobileScreen(item, state: state)
-            } label: {
-                Label(item.rawValue, systemImage: item.symbol)
-            }
-        }
-        .navigationTitle("More")
-    }
-}
-
-/// The screen for one destination. Chat, Today, History and Activity keep their own views.
+/// The screen for one destination on the Mac rail (NA-10). Home, Today, Activity and Settings keep their own views.
 @MainActor
 @ViewBuilder
 func mobileScreen(_ item: MobileDestination, state: MobileState) -> some View {
     switch item {
-    case .chat: MobileChatView(state: state)
+    case .home: MobileHomeView(state: state)
     case .today: MobileTodayView(state: state)
-    case .history: MobileHistoryView(state: state)
-    case .activity: MobileActivityView(state: state)
-    case .home: MobileDomainView(state: state, title: "Home", load: DomainLoaders.home)
-    case .photos: MobileDomainView(state: state, title: "Photos", load: DomainLoaders.photos)
+    case .photos: MobileDomainView(state: state, title: "Photos", load: DomainLoaders.photos, emptyLine: "No photos yet.")
     case .documents: MobileDocumentsView(state: state)
-    case .health: MobileDomainView(state: state, title: "Health", load: DomainLoaders.health)
-    case .travel: MobileDomainView(state: state, title: "Travel", load: DomainLoaders.travel)
-    case .finance: MobileDomainView(state: state, title: "Finance", load: DomainLoaders.finance)
-    case .energy: MobileDomainView(state: state, title: "Home & Energy", load: DomainLoaders.energy)
+    case .health: MobileDomainView(state: state, title: "Health", load: DomainLoaders.health, emptyLine: "No health readings yet.")
+    case .travel: MobileDomainView(state: state, title: "Travel", load: DomainLoaders.travel, emptyLine: "Connect a travel source in Settings.")
+    case .finance: MobileDomainView(state: state, title: "Finance", load: DomainLoaders.finance, emptyLine: "No finance records yet.")
+    case .energy: MobileDomainView(state: state, title: "Home & Energy", load: DomainLoaders.energy, emptyLine: "No energy records yet.")
+    case .activity: MobileActivityView(state: state)
     case .settings: MobileSettingsView(state: state)
     }
 }

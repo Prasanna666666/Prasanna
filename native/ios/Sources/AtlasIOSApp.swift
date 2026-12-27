@@ -1,13 +1,123 @@
 import SwiftUI
 import UIKit
 
-/// The Mac app's approved colours (DesignSystem.swift AtlasStyle), adaptive light and dark.
+/// The Mac app's approved tokens (native/macos/Sources/AtlasMacUI/DesignSystem.swift AtlasStyle), adaptive light and dark.
+/// NA-50, NA-77: the same colours, sizes and spacing as the Mac screens. Views take them from here.
 enum AtlasStyle {
-    static let accent = Color(uiColor: UIColor { trait in
+    static let canvas = adaptive(light: (0.975, 0.958, 0.930), dark: (0.110, 0.112, 0.125))
+    static let tone = adaptive(light: (0.940, 0.918, 0.880), dark: (0.165, 0.168, 0.184))
+    static let text = adaptive(light: (0.094, 0.090, 0.106), dark: (0.930, 0.920, 0.900))
+    static let muted = adaptive(light: (0.420, 0.400, 0.380), dark: (0.640, 0.630, 0.620))
+    static let accent = adaptive(light: (0.150, 0.400, 1.000), dark: (0.420, 0.580, 1.000))
+    static let rule = Color(uiColor: UIColor { trait in
         trait.userInterfaceStyle == .dark
-            ? UIColor(red: 0.420, green: 0.580, blue: 1.000, alpha: 1)
-            : UIColor(red: 0.150, green: 0.400, blue: 1.000, alpha: 1)
+            ? UIColor(red: 0.930, green: 0.920, blue: 0.900, alpha: 0.12)
+            : UIColor(red: 0.094, green: 0.090, blue: 0.106, alpha: 0.10)
     })
+
+    static let columnWidth: CGFloat = 720
+    static let spacing: CGFloat = 36
+
+    static func display(_ size: CGFloat = 28) -> Font { .system(size: size, weight: .semibold) }
+    static let lead = Font.system(size: 16)
+    static let body = Font.system(size: 14)
+    static let caption = Font.system(size: 12)
+
+    private static func adaptive(light: (CGFloat, CGFloat, CGFloat), dark: (CGFloat, CGFloat, CGFloat)) -> Color {
+        Color(uiColor: UIColor { trait in
+            let c = trait.userInterfaceStyle == .dark ? dark : light
+            return UIColor(red: c.0, green: c.1, blue: c.2, alpha: 1)
+        })
+    }
+}
+
+/// The one title of a screen (NA-11, NA-50). No navigation large title is used.
+struct ScreenHeader: View {
+    let title: String
+    var body: some View {
+        Text(title).font(AtlasStyle.display()).foregroundStyle(AtlasStyle.text)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// A hairline divider: the only separator between rows (NA-51, no boxes).
+struct HairlineRule: View {
+    var body: some View { Rectangle().fill(AtlasStyle.rule).frame(height: 1) }
+}
+
+/// A single calm line for empty, unavailable and how-to-begin states (NA-43).
+struct QuietLine: View {
+    let text: String
+    var body: some View {
+        Text(text).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.muted)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Page frame: the warm canvas and one reading column, as the Mac CanvasPage.
+struct CanvasPage<Content: View>: View {
+    let content: Content
+    init(@ViewBuilder content: () -> Content) { self.content = content() }
+    var body: some View {
+        ScrollView {
+            content
+                .frame(maxWidth: AtlasStyle.columnWidth, alignment: .leading)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 24)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .background(AtlasStyle.canvas.ignoresSafeArea())
+    }
+}
+
+/// A titled group of hairline rows, with a caption above it and no box around it (NA-51).
+struct MobileGroup<Content: View>: View {
+    let title: String
+    let content: Content
+    init(_ title: String, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.content = content()
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
+                .padding(.bottom, 8)
+            content
+            HairlineRule()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// One plain line of text between hairlines.
+struct PlainRow: View {
+    let text: String
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HairlineRule()
+            Text(text).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.text)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 14)
+        }
+    }
+}
+
+/// A label and its value on one hairline row.
+struct ValueRow: View {
+    let label: String
+    let value: String
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HairlineRule()
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Text(label).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.text)
+                Spacer(minLength: 8)
+                Text(value).font(AtlasStyle.body).foregroundStyle(AtlasStyle.muted)
+                    .multilineTextAlignment(.trailing)
+            }
+            .padding(.vertical, 14)
+        }
+    }
 }
 
 @main
@@ -16,14 +126,6 @@ struct AtlasIOSApp: App {
     // NA-62: the pairing kept in the Keychain, if this phone is paired. No pairing means the
     // pairing screen is shown instead; no sample data or fake owner connection is ever built.
     @StateObject private var state = MobileState(session: PairedMac.restore())
-
-    init() {
-        // NA-50: titles about 28pt, semibold, as the Mac screens set them.
-        let appearance = UINavigationBarAppearance()
-        appearance.largeTitleTextAttributes = [.font: UIFont.systemFont(ofSize: 28, weight: .semibold)]
-        UINavigationBar.appearance().standardAppearance = appearance
-        UINavigationBar.appearance().scrollEdgeAppearance = appearance
-    }
 
     var body: some Scene {
         WindowGroup { AtlasMobileRoot(state: state) }
@@ -35,8 +137,7 @@ struct AtlasMobileRoot: View {
     @ObservedObject var state: MobileState
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.scenePhase) private var scenePhase
-    @State private var destination: MobileDestination = .chat
-    @State private var phoneTab: PhoneTab = .screen(.chat)
+    @State private var destination: MobileDestination? = .home
 
     var body: some View {
         Group {
@@ -44,31 +145,42 @@ struct AtlasMobileRoot: View {
                 PairingScreen(state: state)
             } else if sizeClass == .regular {
                 NavigationSplitView {
-                    List(MobileDestination.allCases) { item in
-                        Button {
-                            destination = item
-                        } label: {
-                            Label(item.rawValue, systemImage: item.symbol)
-                                .fontWeight(destination == item ? .semibold : .regular)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(destination == item ? .isSelected : [])
+                    List(MobileDestination.allCases, selection: $destination) { item in
+                        Label(item.rawValue, systemImage: item.symbol).tag(item)
                     }
                     .navigationTitle("Atlas")
                 } detail: {
-                    NavigationStack { mobileScreen(destination, state: state) }
+                    NavigationStack { mobileScreen(destination ?? .home, state: state) }
                 }
             } else {
-                // Phone: four tabs and a More list for the rest of the Mac rail.
-                TabView(selection: $phoneTab) {
-                    ForEach(MobileDestination.phoneTabs) { item in
-                        NavigationStack { mobileScreen(item, state: state) }
-                            .tabItem { Label(item.rawValue, systemImage: item.symbol) }
-                            .tag(PhoneTab.screen(item))
+                // NA-10, NA-60: the phone shows the same destinations as the Mac rail, as one list.
+                NavigationStack {
+                    CanvasPage {
+                        VStack(alignment: .leading, spacing: 0) {
+                            ScreenHeader(title: "Atlas")
+                                .padding(.bottom, 20)
+                            ForEach(MobileDestination.allCases) { item in
+                                NavigationLink {
+                                    mobileScreen(item, state: state)
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 0) {
+                                        HairlineRule()
+                                        HStack(spacing: 12) {
+                                            Label(item.rawValue, systemImage: item.symbol)
+                                                .font(AtlasStyle.lead).foregroundStyle(AtlasStyle.text)
+                                            Spacer()
+                                            Image(systemName: "chevron.right")
+                                                .font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
+                                        }
+                                        .padding(.vertical, 14)
+                                        .contentShape(Rectangle())
+                                    }
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            HairlineRule()
+                        }
                     }
-                    NavigationStack { MobileMoreList(state: state) }
-                        .tabItem { Label("More", systemImage: "ellipsis.circle") }
-                        .tag(PhoneTab.more)
                 }
             }
         }
@@ -91,13 +203,6 @@ struct AtlasMobileRoot: View {
             else { state.pauseForeground() }
         }
     }
-
-}
-
-/// Selection of the phone's tab bar: one of the four tabs, or the More list.
-enum PhoneTab: Hashable {
-    case screen(MobileDestination)
-    case more
 }
 
 @MainActor

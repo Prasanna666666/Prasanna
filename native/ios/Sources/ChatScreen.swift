@@ -5,42 +5,29 @@ import AVFoundation
 import Speech
 import AtlasMacClient
 
+/// Home on the phone, as on the Mac: a greeting, the briefing groups, and the one Ask field. Once a question is asked,
+/// the conversation replaces the greeting (HomeScreen.swift on the Mac).
 @MainActor
-struct MobileChatView: View {
+struct MobileHomeView: View {
     @ObservedObject var state: MobileState
     @State private var showSources = false
     @State private var showCitation = false
+    @State private var briefing: DomainPanel?
+    @State private var briefingNotice: String?
+    @State private var modelNotice: String?
     @StateObject private var voice = MobileVoiceInput()
+
+    /// The Core's briefing lines in the Mac's order: the first is the lead item, the next three are "For you today".
+    private var briefingLines: [String] { (briefing?.blocks ?? []).flatMap { $0.lines } }
+    private var digest: [String] { Array(briefingLines.dropFirst().prefix(3)) }
 
     var body: some View {
         VStack(spacing: 0) {
-            LinkStatusView(state: state).padding(.horizontal, 12).padding(.top, 8)
+            LinkStatusView(state: state).padding(.horizontal, 20).padding(.top, 8)
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 18) {
-                        if state.currentTurns.isEmpty {
-                            // NA-22, NA-23: the Home groups this paired phone can read, then one calm line when there is nothing.
-                            VStack(alignment: .leading, spacing: 18) {
-                                if !state.priorTurns.isEmpty {
-                                    VStack(alignment: .leading, spacing: 0) {
-                                        Text("Pick up where you left off")
-                                            .font(.footnote).foregroundStyle(.secondary).padding(.bottom, 6)
-                                        ForEach(state.priorTurns) { turn in
-                                            VStack(alignment: .leading, spacing: 2) {
-                                                Divider()
-                                                Text(turn.question).font(.body).lineLimit(1).padding(.vertical, 12)
-                                                Text(turn.task.map { $0.state.lifecycleLabel } ?? "Not confirmed")
-                                                    .font(.footnote).foregroundStyle(.secondary)
-                                            }
-                                        }
-                                    }
-                                }
-                                Text("Nothing needs your attention today. Ask Atlas a question to begin.")
-                                    .font(.body).foregroundStyle(.secondary)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.top, 28)
-                        }
+                    LazyVStack(alignment: .leading, spacing: 28) {
+                        if state.currentTurns.isEmpty { homeContent }
                         ForEach(Array(state.currentTurns)) { turn in
                             MobileTurnView(turn: turn, state: state) { index in
                                 showCitation = true
@@ -49,18 +36,19 @@ struct MobileChatView: View {
                             .id(turn.id)
                         }
                     }
-                    .frame(maxWidth: 740)
-                    .padding(18)
+                    .frame(maxWidth: AtlasStyle.columnWidth, alignment: .leading)
+                    .padding(20)
+                    .frame(maxWidth: .infinity)
                     Color.clear.frame(height: 1).id("bottom")
                 }
+                .refreshable { await loadHome() }
                 .onChange(of: state.turns.count) { _, _ in
                     withAnimation { proxy.scrollTo("bottom", anchor: .bottom) }
                 }
             }
             composer
         }
-        .navigationTitle("Chat")
-        .navigationBarTitleDisplayMode(.inline)
+        .background(AtlasStyle.canvas.ignoresSafeArea())
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button("New chat", systemImage: "square.and.pencil") { state.newChat() }
@@ -68,19 +56,76 @@ struct MobileChatView: View {
                     .disabled(state.unresolvedTurn != nil || state.isSubmitting)
             }
         }
+        .task { await loadHome() }
         .sheet(isPresented: $showSources) { sourceSheet }
-        .sheet(isPresented: $showCitation, onDismiss: { state.clearCitation() }) {
-            NavigationStack {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 12) {
-                        if let text = state.citationText { Text(text).textSelection(.enabled) }
-                        else { Text(state.citationNotice ?? "No current source is open.").foregroundStyle(.secondary) }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading).padding()
-                }
-                .navigationTitle("Source evidence")
-                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showCitation = false } } }
+        .sheet(isPresented: $showCitation, onDismiss: { state.clearCitation() }) { citationSheet }
+    }
+
+    /// NA-20, NA-22, NA-23: the greeting, the Mac's briefing groups, the earlier questions, and one calm line when there is nothing.
+    @ViewBuilder private var homeContent: some View {
+        ScreenHeader(title: greeting)
+        if let lead = briefingLines.first {
+            VStack(alignment: .leading, spacing: 0) {
+                PlainRow(text: lead)
+                HairlineRule()
             }
+        }
+        if !digest.isEmpty {
+            MobileGroup("For you today") {
+                ForEach(Array(digest.enumerated()), id: \.offset) { _, line in
+                    PlainRow(text: line)
+                }
+            }
+        }
+        if !state.priorTurns.isEmpty {
+            MobileGroup("Pick up where you left off") {
+                ForEach(Array(state.priorTurns.enumerated()), id: \.offset) { _, turn in
+                    VStack(alignment: .leading, spacing: 0) {
+                        HairlineRule()
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(turn.question).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.text).lineLimit(1)
+                            Text(turn.task.map { $0.state.lifecycleLabel } ?? "Not confirmed")
+                                .font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.vertical, 14)
+                    }
+                }
+            }
+        }
+        if let briefingNotice {
+            QuietLine(text: briefingNotice)
+        } else if briefingLines.isEmpty {
+            QuietLine(text: "Nothing needs your attention today. Ask Atlas a question to begin.")
+        }
+        if let modelNotice {
+            QuietLine(text: modelNotice)
+        }
+    }
+
+    private var greeting: String {
+        let hour = Calendar.current.component(.hour, from: Date())
+        if hour < 12 { return "Good morning" }
+        if hour < 18 { return "Good afternoon" }
+        return "Good evening"
+    }
+
+    /// The briefing and the model state come from the same paired client as the Mac screens; the Core decides what it returns.
+    private func loadHome() async {
+        let result = await DomainCall.run(state) { try await DomainLoaders.home($0) }
+        briefing = result.0
+        briefingNotice = result.1
+        modelNotice = await loadModelNotice()
+    }
+
+    /// NA-74: one plain line when the Core reports no installed model, or when the phone cannot read the model state.
+    private func loadModelNotice() async -> String? {
+        guard let client = state.nativeClient else { return nil }
+        do {
+            let choice = try await client.modelChoice()
+            return choice.eligible?.isEmpty == true ? "No local model is installed yet." : nil
+        } catch {
+            return "Model state is not available on this phone."
         }
     }
 
@@ -92,10 +137,10 @@ struct MobileChatView: View {
                     showSources = true
                 } label: {
                     Label("Sources \(state.selectedSources.count)", systemImage: "line.3.horizontal.decrease.circle")
-                        .font(.caption.weight(.medium))
+                        .font(AtlasStyle.caption.weight(.medium))
                 }
                 Spacer()
-                Toggle("Temporary", isOn: $state.temporary).font(.caption)
+                Toggle("Temporary", isOn: $state.temporary).font(AtlasStyle.caption)
                     .fixedSize(horizontal: true, vertical: false)
             }
             HStack(alignment: .bottom, spacing: 8) {
@@ -103,7 +148,14 @@ struct MobileChatView: View {
                 TextField("Ask Atlas…", text: $state.draft, axis: .vertical)
                     .lineLimit(1...5)
                     .textFieldStyle(.plain)
-                    .font(.body)
+                    .font(AtlasStyle.lead)
+                    .foregroundStyle(AtlasStyle.text)
+                    // NA-13: Return sends and Shift+Return starts a new line, as on the Mac Ask field.
+                    .onKeyPress(keys: [.return]) { press in
+                        if press.modifiers.contains(.shift) { return .ignored }
+                        if state.canSend { Task { await state.send() } }
+                        return .handled
+                    }
                     .accessibilityLabel("Question")
                 Button {
                     voice.toggle(state: state)
@@ -124,33 +176,55 @@ struct MobileChatView: View {
                 .accessibilityLabel("Send question")
                 .disabled(!state.canSend)
             }
-            Text("Model choice is controlled on the Mac. Actual model and response metrics appear with a confirmed answer.")
-                .font(.caption2).foregroundStyle(.secondary)
         }
-        .padding(.horizontal, 12).padding(.vertical, 10)
-        .overlay(alignment: .top) { Divider() }
+        .padding(.horizontal, 20).padding(.vertical, 10)
+        .background(AtlasStyle.canvas)
+        .overlay(alignment: .top) { HairlineRule() }
     }
 
     private var sourceSheet: some View {
         NavigationStack {
-            List {
-                Section {
-                    if state.allowedSources.isEmpty {
-                        Text("No qualified source permission was supplied for this device.")
-                            .foregroundStyle(.secondary)
+            CanvasPage {
+                VStack(alignment: .leading, spacing: 28) {
+                    ScreenHeader(title: "Sources for this question")
+                    MobileGroup("Sources") {
+                        if state.allowedSources.isEmpty {
+                            PlainRow(text: "No qualified source permission was supplied for this device.")
+                        }
+                        ForEach(state.allowedSources, id: \.self) { source in
+                            VStack(alignment: .leading, spacing: 0) {
+                                HairlineRule()
+                                Toggle(isOn: Binding(
+                                    get: { state.selectedSources.contains(source) },
+                                    set: { state.changeSource(source, include: $0) }
+                                )) {
+                                    Text(DomainLoaders.words(source)).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.text)
+                                }
+                                .padding(.vertical, 10)
+                            }
+                        }
                     }
-                    ForEach(state.allowedSources, id: \.self) { source in
-                        Toggle(source.capitalized, isOn: Binding(
-                            get: { state.selectedSources.contains(source) },
-                            set: { state.changeSource(source, include: $0) }
-                        ))
-                    }
-                } footer: {
                     Text("Choose only the sources for this question. The Core checks their current grants and device ceiling again when you send.")
+                        .font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
                 }
             }
-            .navigationTitle("Sources for this question")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showSources = false } } }
+        }
+    }
+
+    private var citationSheet: some View {
+        NavigationStack {
+            CanvasPage {
+                VStack(alignment: .leading, spacing: 28) {
+                    ScreenHeader(title: "Source evidence")
+                    if let text = state.citationText {
+                        Text(text).font(AtlasStyle.body).foregroundStyle(AtlasStyle.text).textSelection(.enabled)
+                    } else {
+                        QuietLine(text: state.citationNotice ?? "No current source is open.")
+                    }
+                }
+            }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showCitation = false } } }
         }
     }
 }
@@ -237,24 +311,24 @@ struct MobileTurnView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             // NA-51, NA-76: the question is plain text on the canvas, not a bubble.
-            Text(turn.question).font(.body.weight(.medium)).textSelection(.enabled)
+            Text(turn.question).font(AtlasStyle.body.weight(.semibold)).foregroundStyle(AtlasStyle.text).textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if state.isAuthorized, let answer = turn.answer {
                 MobileAnswerView(answer: answer, openCitation: openCitation)
             } else if let task = turn.task {
                 Label("Last observed: " + task.state.lifecycleLabel, systemImage: task.state == .completed ? "checkmark.circle" : "clock")
-                    .font(.subheadline.weight(.medium))
-                if !state.isAuthorized { Text("Current state unavailable.").font(.caption) }
-                if state.isAuthorized, task.cancelRequested { Text("Stop requested; waiting for the Core.").font(.caption) }
-                if state.isAuthorized, let step = task.nextStep { Text(step).font(.caption).foregroundStyle(.secondary) }
+                    .font(AtlasStyle.body.weight(.medium))
+                if !state.isAuthorized { Text("Current state unavailable.").font(AtlasStyle.caption) }
+                if state.isAuthorized, task.cancelRequested { Text("Stop requested; waiting for the Core.").font(AtlasStyle.caption) }
+                if state.isAuthorized, let step = task.nextStep { Text(step).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted) }
             } else if turn.abandoned {
                 EmptyView()
             } else {
                 Label("Request not yet confirmed", systemImage: "clock")
-                    .font(.subheadline)
+                    .font(AtlasStyle.body)
             }
             if let issue = turn.issue {
-                Text(issue).font(.caption).foregroundStyle(.secondary)
+                Text(issue).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
             }
             HStack(spacing: 16) {
                 if turn.taskID != nil {
@@ -271,7 +345,7 @@ struct MobileTurnView: View {
                     Button("Leave unconfirmed") { state.leaveUnconfirmed(turn.id) }
                 }
             }
-            .font(.subheadline)
+            .font(AtlasStyle.body)
         }
         .accessibilityElement(children: .contain)
     }
@@ -285,31 +359,31 @@ struct MobileAnswerView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Label("Atlas", systemImage: "sparkle")
-                .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-            Text(answer.answer).textSelection(.enabled)
+                .font(AtlasStyle.caption.weight(.semibold)).foregroundStyle(AtlasStyle.muted)
+            Text(answer.answer).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.text).textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if !answer.limitations.isEmpty {
                 DisclosureGroup("Limitations") {
                     ForEach(Array(answer.limitations.enumerated()), id: \.offset) { _, value in
-                        Text(value).font(.caption).foregroundStyle(.secondary)
+                        Text(value).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
                     }
-                }.font(.subheadline)
+                }.font(AtlasStyle.body)
             }
             if !answer.citations.isEmpty {
                 DisclosureGroup("Sources (\(answer.citations.count))") {
                     ForEach(Array(answer.citations.enumerated()), id: \.offset) { index, citation in
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(citation.evidence.sourceType.capitalized).font(.caption.weight(.semibold))
-                            if let quote = citation.quote { Text(quote).font(.footnote).textSelection(.enabled) }
+                            Text(citation.evidence.sourceType.capitalized).font(AtlasStyle.caption.weight(.semibold))
+                            if let quote = citation.quote { Text(quote).font(AtlasStyle.caption).textSelection(.enabled) }
                             if let openCitation {
                                 Button("Open source evidence") { openCitation(index) }
-                                    .font(.caption.weight(.medium))
+                                    .font(AtlasStyle.caption.weight(.medium))
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.vertical, 4)
                     }
-                }.font(.subheadline)
+                }.font(AtlasStyle.body)
             }
             DisclosureGroup("Details") {
                 VStack(alignment: .leading, spacing: 7) {
@@ -333,9 +407,9 @@ struct MobileAnswerView: View {
                         detail("Withheld: \(source.sourceType)", source.reasonCode)
                     }
                     Text("Only actual fields returned by the Core are shown. Unreported values are not estimated.")
-                        .font(.caption2).foregroundStyle(.secondary)
+                        .font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
                 }.padding(.top, 8)
-            }.font(.subheadline)
+            }.font(AtlasStyle.body)
         }
         .padding(.vertical, 6)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -343,9 +417,9 @@ struct MobileAnswerView: View {
 
     private func detail(_ name: String, _ value: String?) -> some View {
         HStack(alignment: .firstTextBaseline) {
-            Text(name).foregroundStyle(.secondary)
+            Text(name).foregroundStyle(AtlasStyle.muted)
             Spacer(minLength: 8)
             Text(value ?? "Unavailable").multilineTextAlignment(.trailing)
-        }.font(.caption)
+        }.font(AtlasStyle.caption)
     }
 }
