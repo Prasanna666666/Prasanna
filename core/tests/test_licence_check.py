@@ -54,8 +54,10 @@ def test_copyleft_is_refused(declared):
 
 def test_lgpl_and_other_unlisted_licences_are_refused_as_not_allowed():
     assert "not on the allow list" in verdict("pkg", "LGPL-2.1-or-later")
-    assert "not on the allow list" in verdict("pkg", "Zlib")
-    assert "not on the allow list" in verdict("pkg", "CC0-1.0")
+    assert verdict("pkg", "GPL-2.0-only") is not None  # copyleft is refused, by its own rule
+    # Zlib and CC0 are permissive and allowed since 27 Dec 2026 (numpy): see DECISIONS.md.
+    assert verdict("pkg", "Zlib") is None
+    assert verdict("pkg", "CC0-1.0") is None
 
 
 def test_no_declared_licence_is_unknown_and_refused():

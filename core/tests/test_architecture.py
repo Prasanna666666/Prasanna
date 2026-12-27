@@ -103,6 +103,7 @@ LAYER = {
     "briefing_inputs": 5,  # app-specific input ports with exact encrypted priority marks
     "source_watch": 1,
     "material_monitor": 1,  # pure reviewed material criteria and bounded cadence, no retrieval or action
+    "read_audit": 1,  # 27 Dec 2026: append-only, hash-chained read log; standard library only, writes no values (DECISIONS 27 Dec)
     "monitor_queue": 1,  # PRD-4-03 pure read-only queue ordering over monitor entries; standard library only
     "invoice_monitor": 5,  # existing invoice extraction plus current watched snapshot and content-free ledger
     "invoice_monitor_control": 5,  # owner plan lifecycle over the same read-only watcher and metadata state
@@ -274,7 +275,16 @@ def test_the_api_and_the_transport_cannot_reach_storage_retrieval_policy_or_a_mo
         "documents",
     }  # consent state is changed by the Core, never reached from the edge
     assert not (imports("api") & forbidden) and not (imports("transport") & (forbidden | {"service"}))
-    assert imports("api") <= {"contracts", "errors", "events", "identity", "reply_proof", "service", "__init__"}
+    assert imports("api") <= {
+        "contracts",
+        "errors",
+        "events",
+        "identity",
+        "read_audit",
+        "reply_proof",
+        "service",
+        "__init__",
+    }  # read_audit: the write-only read log
 
 
 @pytest.mark.criterion(8)

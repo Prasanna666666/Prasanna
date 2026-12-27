@@ -143,14 +143,14 @@ def launched(tmp_path, monkeypatch, request):
         link._client = atlas_core_link.AtlasClient(str(socket_path), world.key, atlas_core_link.WEBSITE_CLIENT, clock=world.clock)
         return link
 
-    class Server(atlas_web.ThreadingHTTPServer):
+    class Server(atlas_web.BoundedThreadingHTTPServer):  # the server main() builds (bounded thread count)
         def __init__(self, address, handler):
             super().__init__(("127.0.0.1", 0), handler)
             started["server"] = self
 
     monkeypatch.setattr(atlas_core_setup, "setup", setup)
     monkeypatch.setattr(atlas_core_link, "connect", connect)
-    monkeypatch.setattr(atlas_web, "ThreadingHTTPServer", Server)
+    monkeypatch.setattr(atlas_web, "BoundedThreadingHTTPServer", Server)
 
     def call(args, **kwargs):
         monkeypatch.setattr(sys, "argv", args[1:])

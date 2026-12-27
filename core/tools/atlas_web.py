@@ -530,6 +530,12 @@ class BoundedThreadingHTTPServer(ThreadingHTTPServer):
             self._slots.release()
 
 
+def _install_stop_signal(server: ThreadingHTTPServer) -> None:
+    """SIGTERM stops the server, on the main thread only (Python allows signal handlers there and nowhere else)."""
+    if threading.current_thread() is threading.main_thread():
+        signal.signal(signal.SIGTERM, lambda *_: _request_stop(server))
+
+
 def _request_stop(server: ThreadingHTTPServer) -> None:
     """SIGTERM: stop serving. The main loop then closes the server and the site, as Ctrl-C does. Called from a thread, because shutdown() waits for the loop."""
     threading.Thread(target=server.shutdown, daemon=True).start()
@@ -2382,7 +2388,7 @@ def main() -> int:
         site.tool_model = mail_gmail_web.local_tool_model(link)  # CHAT-01 / MAIL-09: the installed local model, when the Core lists one
     Handler.site = site
     server = BoundedThreadingHTTPServer((HOST, PORT), Handler)
-    signal.signal(signal.SIGTERM, lambda *_: _request_stop(server))
+    _install_stop_signal(server)
     link = f"http://{HOST}:{PORT}/?token={site.token}"
     print(f"Atlas is running. Open this link once:  {link}\nYour documents folder: {docs}\nStop with Ctrl-C.")
     _open_sign_in_link(options, link)

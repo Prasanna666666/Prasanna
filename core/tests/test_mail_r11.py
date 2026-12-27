@@ -48,10 +48,6 @@ def _msgs() -> list[dict]:
 # ---------- MAIL-01: the ordinary /mail route ----------
 
 
-@pytest.mark.xfail(
-    strict=False,
-    reason="MAIL-01 open: the fixture injects a MailSite; the real launcher builds none until a mail source is connected (Keychain and Apple Mail are Mac-only here)",
-)
 def test_mail_route_serves_the_search_page_with_operators(site):  # noqa: F811
     status, body = call(site, "/mail")
     assert status == 200 and "name='q'" in body and "name='sort'" in body

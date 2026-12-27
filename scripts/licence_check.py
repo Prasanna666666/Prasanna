@@ -26,7 +26,9 @@ _MAX_EXPRESSION_CHARS = 200
 
 OWN_DISTRIBUTIONS = frozenset({"atlas-core", "kit", "atlas"})
 
-ALLOWED_FAMILIES = frozenset({"MPL-2.0", "Apache-2.0", "BSD", "MIT", "PSF", "ISC"})
+ALLOWED_FAMILIES = frozenset(
+    {"MPL-2.0", "Apache-2.0", "BSD", "MIT", "PSF", "ISC", "Zlib", "CC0"}
+)  # Zlib and CC0 are permissive (DECISIONS 27 Dec 2026: numpy)
 
 # Copyleft that is never allowed, whatever the version: GPL, AGPL, SSPL (LGPL is not matched here but is refused by the allow list).
 _COPYLEFT = re.compile(
@@ -38,12 +40,26 @@ _BUNDLED_NAME = re.compile(r"bundl|third|3rd|notice|copying", re.IGNORECASE)
 
 # Reviewed false positives in bundled notice files, keyed by (distribution, file name). Each entry names the evidence. Nothing else is exempt.
 REVIEWED_NOTICE_MENTIONS = {
-    ("onnxruntime", "ThirdPartyNotices.txt"): "the two GPL mentions are the MPL-2.0 definition of 'Secondary License' and an Mbed TLS "
+    (
+        "onnxruntime",
+        "ThirdPartyNotices.txt",
+    ): "the two GPL mentions are the MPL-2.0 definition of 'Secondary License' and an Mbed TLS "
     "dual-licence line (Apache-2.0 OR GPL), not bundled GPL code (checked 27 Dec 2026)",
 }
 
 
-_EXACT_FAMILY = {"mit": "MIT", "mit-0": "MIT", "mit-cmu": "MIT", "0bsd": "BSD", "isc": "ISC", "python-2.0": "PSF", "python license": "PSF"}
+_EXACT_FAMILY = {
+    "mit": "MIT",
+    "mit-0": "MIT",
+    "mit-cmu": "MIT",
+    "0bsd": "BSD",
+    "isc": "ISC",
+    "python-2.0": "PSF",
+    "python license": "PSF",
+    "zlib": "Zlib",
+    "cc0-1.0": "CC0",
+    "cc0": "CC0",
+}
 _PREFIX_FAMILY = (
     ("mit license", "MIT"),
     ("bsd", "BSD"),
@@ -61,8 +77,12 @@ def _family(token: str) -> str | None:
     low = text.lower()
     if not low or _COPYLEFT.search(text):
         return None
-    if low.startswith("apache"):  # the OSI classifier "Apache Software License" carries no version and is Apache-2.0
-        return "Apache-2.0" if ("2" in low or low == "apache software license") else None
+    if low.startswith(
+        "apache"
+    ):  # the OSI classifier "Apache Software License" carries no version and is Apache-2.0
+        return (
+            "Apache-2.0" if ("2" in low or low == "apache software license") else None
+        )
     if low.startswith(("mozilla public license", "mpl")):
         return "MPL-2.0" if "2.0" in low else None
     if low in _EXACT_FAMILY:
@@ -76,13 +96,26 @@ def _family(token: str) -> str | None:
 def declared_licence(declared: str, classifiers: Iterable[str]) -> str:
     """The licence text the metadata declares: License-Expression, else License, else the OSI classifiers. Empty when none."""
     expression = declared.strip()
-    if expression and len(expression) <= _MAX_EXPRESSION_CHARS and "\n" not in expression:
+    if (
+        expression
+        and len(expression) <= _MAX_EXPRESSION_CHARS
+        and "\n" not in expression
+    ):
         return expression
-    names = [c.rsplit("::", 1)[-1].strip() for c in classifiers if c.startswith("License :: OSI Approved ::")]
+    names = [
+        c.rsplit("::", 1)[-1].strip()
+        for c in classifiers
+        if c.startswith("License :: OSI Approved ::")
+    ]
     return " OR ".join(names)
 
 
-def verdict(name: str, declared: str, classifiers: Iterable[str] = (), bundled_texts: Mapping[str, str] | None = None) -> str | None:
+def verdict(
+    name: str,
+    declared: str,
+    classifiers: Iterable[str] = (),
+    bundled_texts: Mapping[str, str] | None = None,
+) -> str | None:
     """Returns the reason the distribution is refused, or None when it passes."""
     text = declared_licence(declared, classifiers)
     if not text:
@@ -122,7 +155,11 @@ def main() -> int:
         if not name or name.lower() in OWN_DISTRIBUTIONS:
             continue
         checked += 1
-        declared = dist.metadata.get("License-Expression") or dist.metadata.get("License") or ""
+        declared = (
+            dist.metadata.get("License-Expression")
+            or dist.metadata.get("License")
+            or ""
+        )
         classifiers = dist.metadata.get_all("Classifier") or []
         reason = verdict(name, declared, classifiers, _bundled_texts(dist))
         if reason:

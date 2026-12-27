@@ -1405,6 +1405,13 @@ class TaskService:
         d.store.note(task_id, {"agent": agent}, d.clock())
         return agent
 
+    def _background_passages(self, token: PermitToken, refs: Any, read_prints: Any, passages: list[dict[str, Any]], searched: set[str]) -> None:
+        """UC-030: adds the changed items' passages for each permitted source, in place (the planner never sees their text)."""
+        for source in sorted(token.permitted):
+            current = read_prints(source)
+            passages.extend([] if current is None else self._item_passages(source, refs, token, current, lambda: True))
+            searched.add(source)
+
     def _agent_retrieve(self, task_id: str, token: PermitToken, question: str) -> Retrieved:
         """Run the planned steps: reads through the gate, actions through the Action Gateway as the owner's request. Progress is saved after
         every step; an action's idempotency key is its task and step, so a resumed run cannot do it twice."""
@@ -1424,10 +1431,7 @@ class TaskService:
         binding = {kind: list(grant) for kind, grant in token.grants.items()}
         refs, read_prints = prior.get("background_refs"), d.watch_fingerprints
         if refs and read_prints is not None and not passages:  # UC-030: the changed items themselves; the planner never sees their text
-            for source in sorted(token.permitted):
-                current = read_prints(source)
-                passages += [] if current is None else self._item_passages(source, refs, token, current, lambda: True)
-                searched.add(source)
+            self._background_passages(token, refs, read_prints, passages, searched)
 
         def search(source: str, query: str) -> None:
             read = self._step(task_id, lambda: self._retrieval.fetch(token, d.retriever, query, d.clock(), d.policy, d.clock, only=source))
@@ -1444,11 +1448,7 @@ class TaskService:
             return d.agent_act(action, payload, key, lambda: active() and not d.store.stopping(task_id))
 
         def save() -> None:
-            done = {step["source"] for step in agent["steps"] if step["tool"] == "search" and step["state"] == "done"}
-            rows = [
-                {**row, "state": "completed", "checked": True} if row["source_type"] in done else row
-                for row in d.store.checkpoint(task_id)[1].get("specialist_receipt", [])
-            ]
+            rows = _receipt_rows(d.store, task_id, agent)
             data = {
                 "agent": agent,
                 "recommendation": goal_workflow.recommendation(agent, sorted(searched)),
@@ -3049,3 +3049,12 @@ def _denied_now(decision: dict[str, Any], revoked: frozenset[str]) -> list[dict[
 def task_outcome_record(record: dict[str, object], version: str) -> dict[str, object]:
     """UC-016: the TaskRecord to serve for this contract version (1.1 adds the outcome of a finished task)."""
     return task_outcome.task_record_fields(record, version)
+
+
+def _receipt_rows(store: Any, task_id: str, agent: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The specialist receipt rows, with the sources that were searched marked completed and checked."""
+    done = {step["source"] for step in agent["steps"] if step["tool"] == "search" and step["state"] == "done"}
+    return [
+        {**row, "state": "completed", "checked": True} if row["source_type"] in done else row
+        for row in store.checkpoint(task_id)[1].get("specialist_receipt", [])
+    ]

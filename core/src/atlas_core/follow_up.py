@@ -408,6 +408,31 @@ class FollowUpMonitor:
                 row["next_check"] = (now + timedelta(days=3)).isoformat()
                 row["checks"] = row.get("checks", 0) + 1
 
+    def _record_items(self, ledger: dict[str, Any], by_marker: dict[str, Any], keys: dict[str, str], now: Any, yield_to: Callable[[], bool]) -> None:
+        """Stores each open signal as a ledger item, with its follow-up plan (at most MAX_MODEL_PLANS planned by the model)."""
+        for number, (marker, signal) in enumerate(by_marker.items()):
+            key = keys[marker]
+            ledger["items"][key] = {
+                "marker": marker,
+                "rule": signal.rule,
+                "status": "open",
+                **self._follow_plan(signal, now, number < MAX_MODEL_PLANS, yield_to),
+            }
+
+    def _first_review_refs(self, ledger: dict[str, Any]) -> None:
+        """Sets the tracked references on the first review: the permitted source's current items, bounded, with no owner scheduling."""
+        if ledger["refs"] is None:
+            prints = self.fingerprints() or {}
+            ledger["refs"] = {ident: row[0] for ident, row in list(prints.items())[:MAX_TRACKED]}
+            ledger["incomplete"] = len(prints) > MAX_TRACKED
+
+    def _snapshots(self, records: list[Any], now: Any, complete: bool) -> tuple[Snapshot, ...]:
+        """One snapshot per plan scope, holding that source's records (at most 128)."""
+        return tuple(
+            Snapshot(scope, now, complete or scope.source == GOALS, tuple(r for r in records if r.evidence.source == scope.source)[:128])
+            for scope in self.plan.scopes
+        )
+
     def tick(  # noqa: PLR0911 - one return per honest wake status
         self, *, online: bool, foreground_waiting: bool | Callable[[], bool] = False, trigger: str = "scheduled"
     ) -> Outcome:
@@ -425,10 +450,7 @@ class FollowUpMonitor:
         if yield_to():
             return Outcome("foreground", state)
         before = json.dumps(ledger, sort_keys=True)
-        if ledger["refs"] is None:  # the first review after setup: what the permitted source already holds, bounded, without the owner scheduling anything
-            prints = self.fingerprints() or {}
-            ledger["refs"] = {ident: row[0] for ident, row in list(prints.items())[:MAX_TRACKED]}
-            ledger["incomplete"] = len(prints) > MAX_TRACKED
+        self._first_review_refs(ledger)  # the first review after setup: what the permitted source already holds, bounded
         try:
             documents, versions, complete = self._documents(ledger["refs"], yield_to)
             steps = self._steps()
@@ -444,10 +466,7 @@ class FollowUpMonitor:
         if self._allowed() != allowed:
             return Outcome("scope_changed", state)
         records = [item for key, (item, _) in found.items() if key not in ledger["dismissed"]]
-        snapshots = tuple(
-            Snapshot(scope, now, complete or scope.source == GOALS, tuple(r for r in records if r.evidence.source == scope.source)[:128])
-            for scope in self.plan.scopes
-        )
+        snapshots = self._snapshots(records, now, complete)
         result = evaluate(self.plan, state, allowed, now, snapshots, online=online, trigger=trigger)
         by_marker = {signal.marker: signal for signal in result.signals}
         keys = {
@@ -457,14 +476,7 @@ class FollowUpMonitor:
             if signal.evidence[0] == item.evidence and signal.title == item.title
         }
         self._review_open(ledger, found, complete, now)
-        for number, (marker, signal) in enumerate(by_marker.items()):
-            key = keys[marker]
-            ledger["items"][key] = {
-                "marker": marker,
-                "rule": signal.rule,
-                "status": "open",
-                **self._follow_plan(signal, now, number < MAX_MODEL_PLANS, yield_to),
-            }
+        self._record_items(ledger, by_marker, keys, now, yield_to)
         ledger["items"] = dict(list(ledger["items"].items())[-MAX_ITEMS:])
         ledger["state"] = result.state.serialise()
         with self._lock:

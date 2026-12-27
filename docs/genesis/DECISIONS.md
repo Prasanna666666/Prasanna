@@ -1907,3 +1907,20 @@ Recommended option taken (owner rule). **PRD-4-18.** `core/src/atlas_core/provid
 
 - PRD-O04: the REQUIREMENTS row is Built. `docs/genesis/ATTACHMENT_FORMAT_SPEC.md` section 8 still said "stays Partly built" and is aligned to the row. Basis: the 20 Dec 2026 owner decision (selected attachments reach the model through the gate); the general Ask deferral stays in `policy-rules.json`.
 - Reschedule history (PRD-P05 open item, `memory.replace_commitment`): keep the current behaviour. A reschedule replaces the commitment and writes a deletion receipt in the same transaction, and the old version history is removed. Recommended path: the more privacy-protective option, consistent with the receipt. Reason: a reschedule is a replacement, not a correction, so the superseded wording is not kept. Reviewer may revisit if the owner asks for history on reschedules.
+
+## 27 Dec 2026: fix pass, recommended choices taken (reviewer, owner context: private local app)
+
+- Context: Atlas is a private local app, not distributed. GPL obligations arise on distribution, so the GPL finding on pillow-heif is recorded as a distribution risk, not a current blocker. The project licence, release signing and notarisation stay deferred until distribution is a question.
+- pillow-heif: moved from required dependencies to optional extra `heic` (core/pyproject.toml). The photo code already runs without it. Reason: its wheels bundle GPLv2 libx265, and the licence gate refuses that. Re-enable only with an LGPL-only build or an owner decision.
+- Licence gate: Zlib and CC0 added to the allow list (both permissive; numpy uses them). LGPL and GPL stay refused. The test that asserted Zlib and CC0 were refused now asserts the new policy.
+- Pillow advisory GHSA-rr9w-vmjp-9cg9 (no fixed version): accepted risk for a private local app, waiver kept in CI. Photos and HEIC input are the exposure; revisit when a fixed release exists.
+- ruff: pinned to 0.15.6 in core and kit, and in pre-commit (was >=0.5 and v0.6.9). CI's pin governs.
+- GitHub Actions: pinned to full commit SHAs with the version as a comment; gitleaks v2 has no patch tag, noted in the workflow.
+- fastembed: declared in the core dev extra. It downloads model weights on first use (network egress); acceptable for a private app, recorded here.
+- Bearer token over plain HTTP is refused unless the host is loopback (connector transport), per the security findings.
+- Owner decisions taken by recommended path, still open for review: LAN plaintext HTTP for pairing (kept, documented as a private-network choice); the recovery passphrase in the same Keychain as store keys (kept; off-device copy is the owner's); backup retention is not capped (kept; drill and verification gate remain).
+- Architecture: `read_audit` (standard library only, write-only read log) is mapped at layer 1, and the API layer may import it. Reason: the audit must be written from the API route; it holds no values and reaches no storage or policy module.
+- Stale marker removed: test_mail_r11 `test_mail_route_serves_the_search_page_with_operators` no longer needed its xfail (it passes). The Mac-only caveat in its reason is gone with it.
+- Long functions split to 50 logical lines or fewer (service `_agent_retrieve`, follow_up `tick`), by moving self-contained steps into named helpers. No behaviour change; goal, agent, follow-up and monitor tests pass.
+- Web server: SIGTERM stops the server on the main thread only; the mail test now patches the bounded server class production uses.
+- Known test-order note: test_photo_folder HEIC test passes alone and in the shard runs; it failed once in the first merged run and is not reproduced.
