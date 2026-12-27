@@ -12,13 +12,13 @@ import json
 import logging
 import re
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Protocol
 
-from . import ask_workforce, chat_plan, goal_workflow, insights, occasions, pages, skill_calls, skill_registry, task_outcome
+from . import ask_workforce, chat_plan, chat_web_tool, goal_workflow, insights, occasions, pages, skill_calls, skill_registry, task_outcome
 from .answer import (
     NO_EVIDENCE_TEXT,
     AnswerInput,
@@ -975,6 +975,8 @@ class Deps:
     # CHAT-01: whether a local model the given mode may use is imported and verifies now, before a question whose own words found nothing is planned
     model_eligible: Callable[[str | None], bool] | None = None
     personal_source_priority: Callable[[str, frozenset[str]], tuple[str, ...]] | None = None
+    chat_internet: Any = None  # the owner's "Internet for answers" switch (an object with get()); absent means off
+    web_search: Callable[[str], dict[str, Any]] | None = None  # the public-only search a web_lookup runs through (TaskService.public_only_search)
     owner_client_active: Callable[[str], bool] | None = None
     memory_facts: Callable[[str], list[dict[str, Any]]] | None = None  # PRD-P05: current saved facts that bear on a chat question
     memory_version: Callable[[str], int | None] | None = None  # the current version of one saved fact; None once it may no longer be used
@@ -1976,6 +1978,39 @@ class TaskService:
         priority = {source: number for number, source in enumerate(order) if source in ids}
         return sorted(passages, key=lambda p: priority.get(p["evidence"]["source_id"], len(order)))
 
+    def _answer_with_web(
+        self,
+        task_id: str,
+        token: PermitToken,
+        context: ModelContext,
+        answer: Any,
+        mode: str | None,
+        priority: str | None,
+        choice: str | None,
+        facts: tuple[str, ...],
+    ) -> tuple[Any, ModelContext, list[dict[str, float]], int]:
+        """web_lookup: the model may ask for a public lookup (at most two); each one runs through the personal-data filter, then the owner's switch,
+        then the public-only search, and its result goes back to the model as one line. Returns the answer, the context carrying the result lines,
+        the metrics of the answers this loop replaced, and the number of lookups. A reply that is not a call is returned unchanged."""
+        d = self._d
+        if not chat_web_tool.looks_like_call(answer.text):
+            return answer, context, [], 0
+        latest = [answer]
+        replaced: list[dict[str, float]] = []
+
+        def ask(lines: tuple[str, ...]) -> str:
+            replaced.append(dict(latest[0].metrics or {}))  # the answer this round replaces is counted here; the last one is counted by the skill loop
+            nxt = self._draft_step(task_id, token, replace(context, web=lines), mode, priority, choice)
+            latest[0] = nxt
+            return nxt.text
+
+        search = d.web_search if d.web_search is not None else chat_web_tool.no_search
+        outcome = chat_web_tool.answer(answer.text, ask, chat_web_tool.enabled_switch(d.chat_internet), search, personal_values=facts)
+        final = latest[0] if outcome.text == latest[0].text else replace(latest[0], text=outcome.text, citations=())
+        if not outcome.rounds and final is answer:
+            return answer, context, [], 0
+        return final, replace(context, web=outcome.lines), replaced, outcome.rounds
+
     def _answer_with_skills(
         self, task_id: str, token: PermitToken, rnd: _DraftRound, context: Any, answer: Any
     ) -> tuple[Any, Any, list[dict[str, Any]], int, dict[str, Any], list[dict[str, Any]]]:
@@ -1999,8 +2034,10 @@ class TaskService:
                 break
             added += found
             calls += 1
-            context = self._builder.build(
-                token, question, self._prioritize_personal_sources(task_id, question, ranked + added), d.clock(), facts=facts, turns=turns
+            context = replace(
+                self._builder.build(token, question, self._prioritize_personal_sources(task_id, question, ranked + added), d.clock(), facts=facts, turns=turns),
+                web_tool=context.web_tool,
+                web=context.web,
             )
             answer = self._draft_step(task_id, token, context, mode, priority, choice)
             measured.append(dict(answer.metrics or {}))
@@ -2025,14 +2062,19 @@ class TaskService:
             mode = saved.get("model_mode")
             choice = saved.get("model_choice")
             priority = "background" if d.store.record(task_id)["idempotency_key"].startswith("highlights-") else None
+            context = replace(context, web_tool=chat_web_tool.enabled(d.chat_internet))  # web_lookup is offered only while the owner's switch is on
             answer = self._draft_step(task_id, token, context, mode, priority, choice)
+            answer, context, web_measured, web_calls = self._answer_with_web(task_id, token, context, answer, mode, priority, choice, facts)
             rnd = _DraftRound(question, ranked, facts, turns, mode, priority, choice)
             answer, context, added, calls, limits, measured = self._answer_with_skills(task_id, token, rnd, context, answer)
+            measured = [*web_measured, *measured]
         except ModelUnavailable:
             self._fail(task_id, "model_unavailable")
             raise _Stop(d.store.record(task_id)) from None
         d.faults.hit("mid:drafted")
         payload = {**self._draft_payload(task_id, token, answer, context, added, calls, limits), **chat_record, "call_metrics": measured}
+        if web_calls:
+            payload["web_calls"] = web_calls  # a count only, never the query words or the result text
         self._commit_restricted(
             {source: list(grant) for source, grant in token.grants.items()},
             {p["evidence"]["source_type"] for p in ranked},
@@ -2833,7 +2875,9 @@ class TaskService:
                 | duplicate_view(records)
             )
             if result.get("state") == "ready" and not result.get("more_planned_bills"):  # PAGE-01: a truncated bill list gives no projection
-                projection = month_end_projection(result.get("statements", []), result.get("planned_bills", []), d.clock().astimezone(UTC).date(), result["currency"])
+                projection = month_end_projection(
+                    result.get("statements", []), result.get("planned_bills", []), d.clock().astimezone(UTC).date(), result["currency"]
+                )
                 result |= {"month_end": projection} if projection else {}
         except CalcError as error:
             result = {"state": "failed", **blank, "code": error.code}  # e.g. a duplicate mark that does not match its original: no figure is shown
@@ -3005,7 +3049,9 @@ class TaskService:
         _, token = d.policy.decide(sources, d.clock())
         if token is None or token.permitted != frozenset(sources):
             raise CoreError("source_denied")
-        context = self._builder.build(token, "Write a short card title and detail for each numbered line.", [], d.clock(), purpose="insight", facts=tuple(facts))
+        context = self._builder.build(
+            token, "Write a short card title and detail for each numbered line.", [], d.clock(), purpose="insight", facts=tuple(facts)
+        )
         with task_mode(None, choice=choice):  # no kind is pinned by the source count: the model's own choice of model decides (default chain when none)
             reply = self._model.plan(token, context, d.clock()).text
         if set(sources) - set(d.policy.revalidate(token, d.clock())[0]):
@@ -3486,7 +3532,9 @@ class TaskService:
         out = []
         for stored in self._d.store.events_after(task_id, after):
             event = stored
-            if (event["type"] == "partial_answer" and not draft_permitted) or (event["type"] == "final" and not self._used_types(task_id, event["answer"]) <= permitted):
+            if (event["type"] == "partial_answer" and not draft_permitted) or (
+                event["type"] == "final" and not self._used_types(task_id, event["answer"]) <= permitted
+            ):
                 event = {"seq": stored["seq"], "task_id": task_id, "type": "error", "error": user_error("source_denied", task_id)}
             elif event["type"] == "final":
                 answer = self.answer(task_id)

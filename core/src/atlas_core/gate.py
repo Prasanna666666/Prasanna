@@ -212,6 +212,8 @@ class ModelContext:
     turns: tuple[tuple[str, str], ...] = ()  # PRD-P04: earlier (question, answer) pairs of this conversation, oldest first
     today: str = ""  # agent_plan only: the date the plan is made on
     windows: tuple[tuple[str, str], ...] = ()  # agent_plan only (DSK-02): the app windows of the owner's desktop session while it is on
+    web_tool: bool = False  # the owner's "Internet for answers" is on: the answer may ask for web_lookup (offered only then)
+    web: tuple[str, ...] = ()  # the web_lookup results so far, one line each, quoted by the model only as data
 
     def __post_init__(self) -> None:
         if self._mint is not _CONTEXT_MINT:

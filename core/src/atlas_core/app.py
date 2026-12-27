@@ -676,6 +676,8 @@ class Core:
                 model_choice=self.model_choice.get,
                 model_eligible=self._model_eligible,
                 personal_source_priority=self._personal_source_priority,
+                chat_internet=self.chat_internet,  # the owner's "Internet for answers" switch: web_lookup is offered only while it is on
+                web_search=lambda query: self.service.public_only_search(query),  # the same public-only search and gates as the Search page
                 owner_client_active=self._active_owner_client,
                 memory_facts=self._memory_facts,
                 memory_version=self._memory_version,

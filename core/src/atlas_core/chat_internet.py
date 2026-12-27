@@ -84,16 +84,16 @@ def web_lookup(
     *,
     personal_values: Iterable[str] = (),
 ) -> dict[str, Any]:
-    """The model's own `web_lookup` call, run only when the owner's switch is on. Off: `{"status": "off"}` and `search` is never called.
+    """The model's own `web_lookup` call. The personal-data filter runs first, switch on or off. Off: `{"status": "off"}` and `search` is never called.
 
     The model chooses the query. Code checks it is a plain topic (`personal_data_refusal`), so no owner record, name, address or amount leaves;
     a refused query makes no request and raises CoreError("forbidden"). `search` is the existing public-only search
     (`TaskService.public_only_search`), which keeps the research gate and the egress guard. A refusal from it propagates as a CoreError."""
-    if not switch.get():
-        return {"status": OFF}
     if not isinstance(query, str) or not query.strip() or len(query) > MAX_QUERY_CHARS:
         raise CoreError("invalid_request")
     query = query.strip()
-    if personal_data_refusal(query, personal_values) is not None:
+    if personal_data_refusal(query, personal_values) is not None:  # the filter runs on every query, switch on or off
         raise CoreError("forbidden")
+    if not switch.get():
+        return {"status": OFF}
     return {"status": SEARCHED, "result": search(query)}
