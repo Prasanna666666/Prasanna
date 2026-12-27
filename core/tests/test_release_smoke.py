@@ -415,3 +415,14 @@ def test_packaged_egress_canary_qualifies_one_public_get_and_refuses_an_unusable
     sandboxed.result = b"<title>Unexpected reply</title><p>Not the reserved example page</p>"
     with pytest.raises(RuntimeFailure, match="bad_reply"):
         verify_packaged_public_egress(transport=sandboxed, resolve=public)
+
+
+def test_release_check_worker_imports_existing_core_and_kit_folders():
+    # Regression: a wrong parent index allowed core/kit/src (missing), so the owner's Mac denied the worker kit/src.
+    from pathlib import Path
+
+    import atlas_core.release_smoke as release_smoke
+
+    roots = [Path(p) for p in release_smoke._worker_module_roots()]
+    assert [p.is_dir() for p in roots] == [True, True]
+    assert (roots[1] / "kit" / "__init__.py").is_file() or (roots[1] / "kit").is_dir()

@@ -75,6 +75,11 @@ def _isolated_file_probe(launch: list[str], paths: tuple[Path, ...]) -> bytes:
     return result.stdout
 
 
+def _worker_module_roots() -> tuple[str, str]:
+    """The core and kit source folders of this checkout (parents[3] is the repository root for core/src/atlas_core/<file>.py)."""
+    return (str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parents[3] / "kit" / "src"))
+
+
 def _verify_native_private_reads(root: Path, *, strict_mlx_candidate: bool = False) -> None:
     """Check native private-file denial before a model qualifies for release."""
     root.mkdir(mode=0o700)
@@ -96,10 +101,7 @@ def _verify_native_private_reads(root: Path, *, strict_mlx_candidate: bool = Fal
     try:
         launch = sandbox.launch_prefix(
             (str(staged.resolve()),),
-            module_roots=(
-                str(Path(__file__).resolve().parents[1]),
-                str(Path(__file__).resolve().parents[2] / "kit" / "src"),
-            ),  # the worker imports both packages
+            module_roots=_worker_module_roots(),  # the worker imports both packages
             owner_scope=scope,
             python=sys.executable,
             **selection,
