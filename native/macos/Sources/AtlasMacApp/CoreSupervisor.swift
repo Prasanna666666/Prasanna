@@ -12,7 +12,7 @@ final class CoreSupervisor {
     /// The data folder for the Core; the same folder `apps/host/run_core.py` and `first_owner.py` use.
     static let dataDir = NSHomeDirectory() + "/Library/Application Support/Atlas/Core"
 
-    private let python = Self.repoPath + "/.venv/bin/python3"
+    private var python: String { CoreSupervisor.repoPath + "/.venv/bin/python3" }
     private var core: Process?
 
     /// Runs `apps/host/first_owner.py` once for this key. True only when it exits with status 0.
