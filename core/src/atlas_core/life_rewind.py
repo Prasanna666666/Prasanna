@@ -187,19 +187,18 @@ def _events(observations: list[Observation]) -> list[Event]:
     return sorted((_event(c, e) for c, e in groups.values()), key=lambda e: (e.day or date.max, _sequence(e.current[0])))
 
 
-def compare(snapshots: Iterable[Snapshot], first: Interval, second: Interval, *, domains: tuple[str, ...] = DOMAINS, through: date | None = None) -> Comparison:
-    """Compare disjoint inclusive periods. A scrub date filters the displayed timeline only, not the counts."""
+def _check_periods(first: Interval, second: Interval, domains: tuple[str, ...], through: date | None) -> None:
+    """Refuse overlapping periods, an empty or unsupported source list, and a timeline focus outside both periods."""
     if first.end >= second.start and second.end >= first.start:
         raise ValueError("Choose two non-overlapping periods so the same event is never counted twice.")
     if not domains or len(set(domains)) != len(domains) or set(domains) - set(DOMAINS):
         raise ValueError("Choose at least one supported source.")
     if through is not None and not min(first.start, second.start) <= through <= max(first.end, second.end):
         raise ValueError("Choose a timeline focus within the comparison.")
-    observations, coverage, notes = _observations(snapshots, domains)
-    events = _events(observations)
-    a = [e for e in events if e.day is not None and first.contains(e.day)]
-    b = [e for e in events if e.day is not None and second.contains(e.day)]
-    unresolved = [e for e in events if e.day is None]
+
+
+def _moved_out_notes(events: list[Event], first: Interval, second: Interval, notes: tuple[tuple[str, str], ...]) -> tuple[tuple[str, str], ...]:
+    """A note for corrections that moved an event out of both periods: not a second event, but never silently dropped."""
     # A correction that moves an event out of a period is not a second event, but it must not vanish silently.
     moved_out = [
         e
@@ -209,16 +208,33 @@ def compare(snapshots: Iterable[Snapshot], first: Interval, second: Interval, *,
         and not second.contains(e.day)
         and any(o.day is not None and (first.contains(o.day) or second.contains(o.day)) for o in e.earlier)
     ]
-    if moved_out:
-        notes = (
-            *notes,
-            (
-                "corrections",
-                f"{len(moved_out)} corrected event(s) now dated outside both periods: shown as corrections of the same event, not counted as separate events.",
-            ),
-        )
-    shown_a = tuple(e for e in a if through is None or (e.day is not None and e.day <= through))[:MAX_EVENTS]
-    shown_b = tuple(e for e in b if through is None or (e.day is not None and e.day <= through))[:MAX_EVENTS]
+    if not moved_out:
+        return notes
+    return (
+        *notes,
+        (
+            "corrections",
+            f"{len(moved_out)} corrected event(s) now dated outside both periods: shown as corrections of the same event, not counted as separate events.",
+        ),
+    )
+
+
+def _shown(events: list[Event], through: date | None) -> tuple[Event, ...]:
+    """The events on the displayed timeline up to the focus date, capped at the display limit."""
+    return tuple(e for e in events if through is None or (e.day is not None and e.day <= through))[:MAX_EVENTS]
+
+
+def compare(snapshots: Iterable[Snapshot], first: Interval, second: Interval, *, domains: tuple[str, ...] = DOMAINS, through: date | None = None) -> Comparison:
+    """Compare disjoint inclusive periods. A scrub date filters the displayed timeline only, not the counts."""
+    _check_periods(first, second, domains, through)
+    observations, coverage, notes = _observations(snapshots, domains)
+    events = _events(observations)
+    a = [e for e in events if e.day is not None and first.contains(e.day)]
+    b = [e for e in events if e.day is not None and second.contains(e.day)]
+    unresolved = [e for e in events if e.day is None]
+    notes = _moved_out_notes(events, first, second, notes)
+    shown_a = _shown(a, through)
+    shown_b = _shown(b, through)
     return Comparison(first, second, coverage, shown_a, shown_b, tuple(unresolved[:MAX_EVENTS]), len(a), len(b), len(unresolved), domains, through, notes)
 
 

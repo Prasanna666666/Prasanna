@@ -65,6 +65,42 @@ def _url_port(url: str) -> int | None:
         raise ProfileError("bad_port") from None
 
 
+def _check_host(host: Any) -> None:
+    """A profile host is a string of the allowed shape and length, or the profile is refused."""
+    if not isinstance(host, str) or not HOST.match(host) or len(host) > MAX_HOST:
+        raise ProfileError("bad_host")
+
+
+def _check_scheme(host: str, schemes: frozenset[str], login_url: str) -> None:
+    """One scheme only, plain http only for a local test host, and the sign-in address must use an allowed scheme."""
+    if not schemes <= {"https", "http"} or ("http" in schemes and "https" in schemes):
+        raise ProfileError("bad_scheme")
+    if "http" in schemes and host not in ("127.0.0.1", "localhost"):
+        raise ProfileError("http_only_for_local_test")
+    if urlsplit(login_url).scheme not in schemes:
+        raise ProfileError("login_url_scheme")
+
+
+def _check_login_fields(fields: Any) -> None:
+    """The sign-in form names exactly a username, a password and a submit control, each a non-empty string."""
+    if not isinstance(fields, dict) or set(fields) != {"username", "password", "submit"} or not all(isinstance(v, str) and v for v in fields.values()):
+        raise ProfileError("bad_login_fields")
+
+
+def _check_paths(paths: Any) -> None:
+    """Allowed paths are a short non-empty list of absolute paths."""
+    if not isinstance(paths, list) or not paths or len(paths) > MAX_PATHS or not all(isinstance(p, str) and p.startswith("/") for p in paths):
+        raise ProfileError("bad_allowed_paths")
+
+
+def _check_port(port: Any, login_port: int | None) -> None:
+    """An optional port must be a real port number, and the sign-in address must be on it."""
+    if port is not None and (not isinstance(port, int) or isinstance(port, bool) or not 1 <= port <= MAX_PORT):
+        raise ProfileError("bad_port")
+    if port is not None and login_port != port:
+        raise ProfileError("login_url_not_on_port")
+
+
 def profile_from(data: dict[str, Any]) -> SiteProfile:
     """Build one profile from its definition. Anything missing or malformed is refused with a code."""
     name, host, login_url = data.get("name"), data.get("host"), data.get("login_url")
@@ -72,26 +108,14 @@ def profile_from(data: dict[str, Any]) -> SiteProfile:
     schemes = frozenset(data.get("schemes") or ["https"])
     if not isinstance(name, str) or not NAME.match(name):
         raise ProfileError("bad_name")
-    if not isinstance(host, str) or not HOST.match(host) or len(host) > MAX_HOST:
-        raise ProfileError("bad_host")
+    _check_host(host)
     if not isinstance(login_url, str) or urlsplit(login_url).hostname != host:
         raise ProfileError("login_url_not_on_host")
-    if not schemes <= {"https", "http"} or ("http" in schemes and "https" in schemes):
-        raise ProfileError("bad_scheme")
-    if "http" in schemes and host not in ("127.0.0.1", "localhost"):
-        raise ProfileError("http_only_for_local_test")
-    if urlsplit(login_url).scheme not in schemes:
-        raise ProfileError("login_url_scheme")
-    if not isinstance(fields, dict) or set(fields) != {"username", "password", "submit"} or not all(isinstance(v, str) and v for v in fields.values()):
-        raise ProfileError("bad_login_fields")
-    if not isinstance(paths, list) or not paths or len(paths) > MAX_PATHS or not all(isinstance(p, str) and p.startswith("/") for p in paths):
-        raise ProfileError("bad_allowed_paths")
+    _check_scheme(host, schemes, login_url)
+    _check_login_fields(fields)
+    _check_paths(paths)
     port = data.get("port")
-    login_port = _url_port(login_url)
-    if port is not None and (not isinstance(port, int) or isinstance(port, bool) or not 1 <= port <= MAX_PORT):
-        raise ProfileError("bad_port")
-    if port is not None and login_port != port:
-        raise ProfileError("login_url_not_on_port")
+    _check_port(port, _url_port(login_url))
     return SiteProfile(name, host, login_url, dict(fields), tuple(paths), schemes, port)
 
 
@@ -109,8 +133,7 @@ def any_page_on(host: str) -> SiteProfile:
     """A profile for a site the owner has signed in to: every page on that one host over https, and nothing else.
     Used instead of a per-page list. Sign-in is done by the owner in the visible window, so no sign-in boxes are needed.
     Anything that changes something on the site still needs the owner's approval for that action."""
-    if not isinstance(host, str) or not HOST.match(host) or len(host) > MAX_HOST:
-        raise ProfileError("bad_host")
+    _check_host(host)
     return SiteProfile(host, host, f"https://{host}/", {}, ("/",), frozenset({"https"}))
 
 

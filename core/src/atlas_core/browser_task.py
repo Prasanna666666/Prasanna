@@ -79,6 +79,17 @@ def _constraint(item: Any, task: str) -> bool:
     return isinstance(bound, int | float) and not isinstance(bound, bool) and Decimal(str(bound)) in said
 
 
+def _plan_form_ok(form: Any, task: str, owner_urls: frozenset[str]) -> bool:
+    """A planned form names an allowed address and a short control, with short non-password fields."""
+    if not _keys(form, {"url", "control", "fields"}) or not _planned_url(form["url"], task, owner_urls) or not _short(form["control"]):
+        return False
+    fields = form["fields"]
+    if not isinstance(fields, dict) or not 1 <= len(fields) <= MAX_FIELDS:
+        return False
+    # A password field would be left out of the approved payload, so a draft may never fill one.
+    return all(_short(k) and _short(v) and "password" not in k.casefold() for k, v in fields.items())
+
+
 def check_plan(text: str, task: str, owner_urls: frozenset[str] = frozenset()) -> dict[str, Any] | None:  # noqa: PLR0911 - one return per refusal
     """The model's plan, or None when any part of it is not allowed (the whole plan is refused, never trimmed)."""
     try:
@@ -95,15 +106,8 @@ def check_plan(text: str, task: str, owner_urls: frozenset[str] = frozenset()) -
     if len(terms) > MAX_TERMS or len(limits) > MAX_TERMS or not all(_short(t) for t in terms) or not all(_constraint(c, task) for c in limits):
         return None
     form = plan.get("form")
-    if form is not None:
-        if not _keys(form, {"url", "control", "fields"}) or not _planned_url(form["url"], task, owner_urls) or not _short(form["control"]):
-            return None
-        fields = form["fields"]
-        if not isinstance(fields, dict) or not 1 <= len(fields) <= MAX_FIELDS:
-            return None
-        # A password field would be left out of the approved payload, so a draft may never fill one.
-        if not all(_short(k) and _short(v) and "password" not in k.casefold() for k, v in fields.items()):
-            return None
+    if form is not None and not _plan_form_ok(form, task, owner_urls):
+        return None
     return {"sources": sources, "terms": list(dict.fromkeys([*terms, *(c["label"] for c in limits)])), "constraints": limits, "form": form}
 
 

@@ -324,6 +324,35 @@ class MemoryStore:
                 raise CoreError("not_found")
             return evidence
 
+    def _matching_rows(self, query: str, query_key: str, exact_topic: bool, category: str | None) -> list[Any]:
+        """The stored rows for an exact topic or a category, narrowed to those whose text or topic matches the query, newest first."""
+        if exact_topic:
+            # The sqlite result contains just the exact topic's rows, never unrelated current fact text.
+            rows = self._conn.execute(
+                "SELECT * FROM memories WHERE topic IS NOT NULL AND atlas_topic_key(topic)=? ORDER BY updated_at DESC, memory_id",
+                (query_key,),
+            ).fetchall()
+        else:
+            rows = self._conn.execute(
+                "SELECT * FROM memories WHERE (? IS NULL OR category=?) ORDER BY updated_at DESC, memory_id",
+                (category, category),
+            ).fetchall()
+        return [row for row in rows if exact_topic or matches(row["text"], query) or (row["topic"] and matches(row["topic"], query))]
+
+    def _visible_matches(self, matching: list[Any], source_id: str | None, current_only: bool) -> list[dict[str, Any]]:
+        """The matches that the owner's source filter keeps, that may still be delivered and that have not expired by the check time."""
+        prior = self._prior_provenance(row["memory_id"] for row in matching) if current_only else None
+        found = []
+        for row in matching:
+            view = self._view(row, include_history=not current_only)
+            cited = self._source_provenance(view, current_only=current_only, prior=prior)
+            if source_id is None or any(identifier == source_id for identifier, _ in cited):
+                found.append((view, cited))
+        # Recheck expiry and provenance after assembling the matches, before any result leaves the store.
+        visible = [view for view, cited in found if self._can_deliver(view, cited)]
+        checked_at = self._clock()
+        return [item for item in visible if item["expires_at"] is None or _when(item["expires_at"]) > checked_at]
+
     def search(
         self,
         query: str = "",
@@ -342,29 +371,8 @@ class MemoryStore:
             query_key = _topic_key(query)
             if exact_topic and (not current_only or not query_key or source_id is not None):
                 raise CoreError("invalid_request")
-            if exact_topic:
-                # The sqlite result contains just the exact topic's rows, never unrelated current fact text.
-                rows = self._conn.execute(
-                    "SELECT * FROM memories WHERE topic IS NOT NULL AND atlas_topic_key(topic)=? ORDER BY updated_at DESC, memory_id",
-                    (query_key,),
-                ).fetchall()
-            else:
-                rows = self._conn.execute(
-                    "SELECT * FROM memories WHERE (? IS NULL OR category=?) ORDER BY updated_at DESC, memory_id",
-                    (category, category),
-                ).fetchall()
-            matching = [row for row in rows if exact_topic or matches(row["text"], query) or (row["topic"] and matches(row["topic"], query))]
-            prior = self._prior_provenance(row["memory_id"] for row in matching) if current_only else None
-            found = []
-            for row in matching:
-                view = self._view(row, include_history=not current_only)
-                cited = self._source_provenance(view, current_only=current_only, prior=prior)
-                if source_id is None or any(identifier == source_id for identifier, _ in cited):
-                    found.append((view, cited))
-            # Recheck expiry and provenance after assembling the matches, before any result leaves the store.
-            visible = [view for view, cited in found if self._can_deliver(view, cited)]
-            checked_at = self._clock()
-            visible = [item for item in visible if item["expires_at"] is None or _when(item["expires_at"]) > checked_at]
+            matching = self._matching_rows(query, query_key, exact_topic, category)
+            visible = self._visible_matches(matching, source_id, current_only)
             # limit=None is for in-process callers that must see every match (the due-date query); the default keeps the listing cap.
             shown = visible if limit is None else visible[:limit]
             return {"items": [self._public_view(item) for item in shown], "truncated": limit is not None and len(visible) > limit}

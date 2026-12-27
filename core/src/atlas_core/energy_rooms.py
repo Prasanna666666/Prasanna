@@ -76,6 +76,34 @@ class EnergyRooms:
             lambda: self._binding() == binding,
         )
 
+    def _fresh_evidence(self, binding: Any) -> Any:
+        """A fresh read of the meter report that must still match the permitted connection, or the request is denied."""
+        try:
+            evidence = report_evidence(self._report())
+        except EnergyReportError:
+            evidence = None
+        if evidence is None or self._binding() != binding:
+            raise CoreError("source_denied")
+        return evidence
+
+    @staticmethod
+    def _check_target(op: str, device: str, rows: list[dict[str, Any]], evidence: Any) -> None:
+        """A removal needs an existing assignment for the device; an assignment needs the meter to exist on the permitted connection."""
+        if op == "remove":
+            if not any(row["device"] == device for row in rows):
+                raise CoreError("not_found")
+        elif f"device:{device}" not in {meter.identity for meter in evidence.meters}:
+            raise CoreError("conflict")
+
+    def _with_meter(self, rows: list[dict[str, Any]], device: str, room: str) -> list[dict[str, Any]]:
+        """The rows with this device assigned to the room: the label is checked, its casing matches an existing room, and the meter limit holds."""
+        room = " ".join(room.split())
+        if not room or len(room) > MAX_ROOM_LABEL_LENGTH or any(ord(char) < MIN_PRINTABLE for char in room) or len(rows) >= MAX_METERS:
+            raise CoreError("invalid_request")
+        # Room label casing is consistent when adding another meter to the same owner-reviewed room.
+        room = next((row["room"] for row in rows if row["room"].casefold() == room.casefold()), room)
+        return [*rows, {"device": device, "room": room, "reviewed_on": self._today().isoformat()}]
+
     def change(self, body: dict[str, Any], owner_active: Callable[[], bool]) -> dict[str, Any]:
         revision, state = self._store.household(WORKSPACE)
         binding = self._binding()
@@ -87,31 +115,17 @@ class EnergyRooms:
         if type(body["revision"]) is not int or body["revision"] != revision or body["review"] != self._review(binding, revision):
             raise CoreError("conflict")
         # A fresh read confirms that this exact meter exists on the currently permitted connection.
-        try:
-            evidence = report_evidence(self._report())
-        except EnergyReportError:
-            evidence = None
-        if evidence is None or self._binding() != binding:
-            raise CoreError("source_denied")
+        evidence = self._fresh_evidence(binding)
         device = body["device"]
         current = state is None or state.get("binding") == binding
         rows = list((state or {}).get("assignments", [])) if current else []
         held = self._history(state, binding)
         if len(held) > MAX_HELD_LINKS:
             raise CoreError("conflict")  # never silently discard previous owner-reviewed associations
-        if body["op"] == "remove":
-            if not any(row["device"] == device for row in rows):
-                raise CoreError("not_found")
-        elif f"device:{device}" not in {meter.identity for meter in evidence.meters}:
-            raise CoreError("conflict")
+        self._check_target(body["op"], device, rows, evidence)
         rows = [row for row in rows if row["device"] != device]
         if body["op"] == "assign":
-            room = " ".join(body["room"].split())
-            if not room or len(room) > MAX_ROOM_LABEL_LENGTH or any(ord(char) < MIN_PRINTABLE for char in room) or len(rows) >= MAX_METERS:
-                raise CoreError("invalid_request")
-            # Room label casing is consistent when adding another meter to the same owner-reviewed room.
-            room = next((row["room"] for row in rows if row["room"].casefold() == room.casefold()), room)
-            rows.append({"device": device, "room": room, "reviewed_on": self._today().isoformat()})
+            rows = self._with_meter(rows, device, body["room"])
         saved = self._store.save_household(
             WORKSPACE,
             revision,

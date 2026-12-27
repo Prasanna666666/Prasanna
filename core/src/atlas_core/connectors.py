@@ -385,6 +385,44 @@ class ConnectorHub:
         return {"reversible": "never", "send": "always", "spend": "always", "unlock": "always"}[effect]
 
     # -- the owner's three moves ------------------------------------------------------------------------------------------------------------------
+    def _link_request(
+        self, entry: Any, fields: Mapping[str, str], reads: Collection[str] | None, writes: Collection[str] | None
+    ) -> tuple[dict[str, str], dict[str, list[str]]]:
+        """The checked credentials and allowed scopes of a link request; refused when a scope is not listed or a required field is empty."""
+        if not set(reads or ()) <= set(entry.read_scopes) or not set(writes or ()) <= {w["name"] for w in entry.writes}:
+            raise CoreError("invalid_request")
+        limits = {name: sorted(set(kept)) for name, kept in (("_reads", reads), ("_writes", writes)) if kept is not None}
+        credentials = {name: str(fields.get(name, "")) for name, _secret in FIELDS}
+        if not credentials["address"] or not credentials["token"]:
+            raise CoreError("invalid_request")
+        return credentials, limits
+
+    def _begin_link(self, connector_id: str, owner_active: Callable[[], bool], only_unlinked_verified: bool) -> tuple[int, Any]:
+        """Start a link attempt for this connector and return its number and adapter; refused when the owner is not active or an unlinked-only link finds one."""
+        with self._authority_lock:
+            if not owner_active():
+                raise CoreError("forbidden")
+            if only_unlinked_verified and self._credentials(connector_id) is not None:
+                raise CoreError("conflict")
+            attempt = self._link_revision.get(connector_id, 0) + 1
+            self._link_revision[connector_id] = attempt
+            return attempt, self._adapters[connector_id]
+
+    def _store_link(self, connector_id: str, credentials: dict[str, str], limits: dict[str, list[str]], verdict: str, account: str | None) -> None:
+        """Keep a verified link: the credentials, scopes and provider account are stored, and the old reads and health are reset. Caller holds the lock."""
+        self._health[connector_id] = "unverified"
+        self._gateway.revoke_connector(connector_id)
+        self._invalidate_reads(connector_id)
+        record = credentials | {"_link": uuid.uuid4().hex} | ({"_account": account} if account is not None else {}) | limits
+        self._count_link(connector_id)  # UC-052: counted before the record is kept, so a record that comes back byte for byte is still a later link
+        self._secrets.set(f"connector-{connector_id}", json.dumps(record))
+        self._revoked.discard(connector_id)
+        self._account_changed.discard(connector_id)
+        self._last_ok.pop(connector_id, None)
+        self._apply(connector_id, verdict)
+        if self._on_link_written is not None:
+            self._on_link_written(connector_id)  # UC-052: the new identity is visible now; an A -> B -> A switch is recorded even with no watch round between
+
     def link(
         self,
         connector_id: str,
@@ -397,20 +435,8 @@ class ConnectorHub:
     ) -> dict[str, Any]:
         """`reads` and `writes` are the scopes the owner allows this link (CON-01); None means every scope the catalogue lists for it."""
         entry = self._entry(connector_id)
-        if not set(reads or ()) <= set(entry.read_scopes) or not set(writes or ()) <= {w["name"] for w in entry.writes}:
-            raise CoreError("invalid_request")
-        limits = {name: sorted(set(kept)) for name, kept in (("_reads", reads), ("_writes", writes)) if kept is not None}
-        credentials = {name: str(fields.get(name, "")) for name, _secret in FIELDS}
-        if not credentials["address"] or not credentials["token"]:
-            raise CoreError("invalid_request")
-        with self._authority_lock:
-            if not owner_active():
-                raise CoreError("forbidden")
-            if only_unlinked_verified and self._credentials(connector_id) is not None:
-                raise CoreError("conflict")
-            attempt = self._link_revision.get(connector_id, 0) + 1
-            self._link_revision[connector_id] = attempt
-            adapter = self._adapters[connector_id]
+        credentials, limits = self._link_request(entry, fields, reads, writes)
+        attempt, adapter = self._begin_link(connector_id, owner_active, only_unlinked_verified)
         verdict = self._check_verdict(connector_id, credentials, adapter)
         account = self._account_digest(connector_id, credentials, adapter) if verdict == "ok" else None
         with self._authority_lock:
@@ -425,20 +451,7 @@ class ConnectorHub:
             if verdict == "unauthorised" or (only_unlinked_verified and verdict != "ok"):
                 # A refused re-link must not leave an earlier authority in force (ATLAS-CONN-085, CON-02).
                 return self._revoke_refused_relink(connector_id, entry, verdict)
-            self._health[connector_id] = "unverified"
-            self._gateway.revoke_connector(connector_id)
-            self._invalidate_reads(connector_id)
-            record = credentials | {"_link": uuid.uuid4().hex} | ({"_account": account} if account is not None else {}) | limits
-            self._count_link(connector_id)  # UC-052: counted before the record is kept, so a record that comes back byte for byte is still a later link
-            self._secrets.set(f"connector-{connector_id}", json.dumps(record))
-            self._revoked.discard(connector_id)
-            self._account_changed.discard(connector_id)
-            self._last_ok.pop(connector_id, None)
-            self._apply(connector_id, verdict)
-            if self._on_link_written is not None:
-                self._on_link_written(
-                    connector_id
-                )  # UC-052: the new identity is visible now; an A -> B -> A switch is recorded even with no watch round between
+            self._store_link(connector_id, credentials, limits, verdict, account)
             return self._describe(entry)
 
     def protect_connection(self, connector: str, path: Path, phrase: str, *, owner_active: Callable[[], bool]) -> dict[str, object]:

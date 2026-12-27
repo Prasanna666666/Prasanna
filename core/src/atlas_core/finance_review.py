@@ -140,26 +140,49 @@ def paper_kind(text: str) -> str | None:
     return next((kind for kind, words in _KINDS if words.search(heading)), None)
 
 
+def _labelled_lines(text: str) -> list[tuple[str, str, str, int]]:
+    """Every labelled line in the scanned part of a document: (label, value, whole matched line, line number)."""
+    return [(m.group(1).strip().casefold(), m.group(2), m.group(0), text.count("\n", 0, m.start()) + 1) for m in _LABELLED.finditer(text[:MAX_SCANNED])]
+
+
+def _with_label(lines: list[tuple[str, str, str, int]], labels: frozenset[str]) -> list[tuple[str, str, str, int]]:
+    """The labelled lines whose label is one of these."""
+    return [line for line in lines if line[0] in labels]
+
+
+def _paper_fields(kind: str, lines: list[tuple[str, str, str, int]]) -> tuple[list, list, list, list, list] | None:
+    """The labelled lines for each field of this kind of paper, or None when an amount or date is missing or stated twice, or a field repeats."""
+    payees, amounts, dates, ends = (_with_label(lines, labels) for labels in (_PAYEE, _AMOUNT[kind], _DATE[kind], _ENDS))
+    paid = _with_label(lines, _INVOICE_PAID) if kind == "invoice" else []
+    if len(amounts) != 1 or len(dates) != 1 or len(payees) > 1 or len(ends) > 1 or len(paid) > 1:
+        return None
+    return payees, amounts, dates, ends, paid
+
+
+def _paper_figures(kind: str, amounts: list, dates: list, ends: list, paid: list) -> tuple[tuple[Decimal, str], str, str, str] | None:
+    """(money, date, last date, paid date) read from the fields, or None when a figure is invalid or the dates are out of order."""
+    money, day = _money(amounts[0][1]), _day(dates[0][1])
+    last = _day(ends[0][1]) if kind == "contract" and ends else ""
+    paid_on = (_day(paid[0][1]) if paid else (day if kind == "receipt" else "")) or ""
+    if money is None or day is None or last is None or (last and last < day) or (paid and not paid_on):
+        return None
+    return money, day, last, paid_on
+
+
 def read_paper(source_id: str, version: str, name: str, text: str) -> Paper | None:
     """The one payment a document states, or None when its amount or date is missing, stated twice or ambiguous. An invoice's date is its due
     date; it is a payment date only when the invoice states a payment date of its own."""
     kind = paper_kind(text)
     if kind is None:
         return None
-    lines = [(m.group(1).strip().casefold(), m.group(2), m.group(0), text.count("\n", 0, m.start()) + 1) for m in _LABELLED.finditer(text[:MAX_SCANNED])]
-
-    def labelled(labels: frozenset[str]) -> list[tuple[str, str, str, int]]:
-        return [line for line in lines if line[0] in labels]
-
-    payees, amounts, dates, ends = (labelled(labels) for labels in (_PAYEE, _AMOUNT[kind], _DATE[kind], _ENDS))
-    paid = labelled(_INVOICE_PAID) if kind == "invoice" else []
-    if len(amounts) != 1 or len(dates) != 1 or len(payees) > 1 or len(ends) > 1 or len(paid) > 1:
+    fields = _paper_fields(kind, _labelled_lines(text))
+    if fields is None:
         return None
-    money, day = _money(amounts[0][1]), _day(dates[0][1])
-    last = _day(ends[0][1]) if kind == "contract" and ends else ""
-    paid_on = (_day(paid[0][1]) if paid else (day if kind == "receipt" else "")) or ""
-    if money is None or day is None or last is None or (last and last < day) or (paid and not paid_on):
+    payees, amounts, dates, ends, paid = fields
+    figures = _paper_figures(kind, amounts, dates, ends, paid)
+    if figures is None:
         return None
+    money, day, last, paid_on = figures
     used = [*payees, *amounts, *dates, *(ends if last else []), *paid]
     excerpts = [_clean(line[2], QUOTE + 1) for line in used]
     payee = _clean(payees[0][1]) if payees else ""
@@ -494,6 +517,31 @@ def _link_evidence(paper: Paper, tx: Tx) -> str:
     return _digest([paper.version, _stamp(tx)])
 
 
+def _single_exact(mine: list[Paper], free: list[Tx], noted: dict[str, tuple[str, Any, str, int]]) -> dict[str, list[Tx]]:
+    """The unclaimed payments that match each document exactly; a document the owner has decided on is offered none."""
+    return {
+        p.source_id: []
+        if noted[p.source_id][0] == "linked" or (noted[p.source_id][0] in ("settled", "manual") and noted[p.source_id][2] == p.version)
+        else _exact(p, [t for t in free if t.currency == p.currency])
+        for p in mine
+    }
+
+
+def _single_state(p: Paper, decision: str, evidence: str, tx: Tx | None, found: list[Tx], wanted: Counter) -> tuple[str, str, list[Tx]]:
+    """(state, reason, payments) for one receipt or invoice, from its saved decision and the payments that match it exactly."""
+    if decision == "settled" and evidence == p.version:
+        return "settled", "no_payment_expected", []
+    if decision == "linked" and tx is not None and evidence == _link_evidence(p, tx):
+        return "confirmed", "confirmed_by_owner", [tx]
+    if decision in ("linked", "settled") or (decision == "manual" and evidence != p.version):
+        return "needs_review", "evidence_changed", []
+    if len(found) == 1 and wanted[found[0].record_id] == 1:
+        return "matched", "matched_exactly", found
+    if found:
+        return "open", "several_possible_payments", []
+    return "open", "no_payment_recorded", []
+
+
 def _single_items(kind: str, papers: list[Paper], expenses: list[Tx], notes: Notes) -> list[Item]:
     """Receipts, or invoices. One recorded payment settles one document of each kind: a claimed payment is not offered again."""
     known = {t.record_id: t for t in expenses}
@@ -502,12 +550,7 @@ def _single_items(kind: str, papers: list[Paper], expenses: list[Tx], notes: Not
     linked = {p.source_id: known[n[1]] for p in mine if (n := noted[p.source_id])[0] == "linked" and n[1] in known}
     claimed = {t.record_id for t in linked.values()}
     free = [t for t in expenses if t.record_id not in claimed]
-    exact = {
-        p.source_id: []
-        if noted[p.source_id][0] == "linked" or (noted[p.source_id][0] in ("settled", "manual") and noted[p.source_id][2] == p.version)
-        else _exact(p, [t for t in free if t.currency == p.currency])
-        for p in mine
-    }
+    exact = _single_exact(mine, free, noted)
     wanted = Counter(t.record_id for found in exact.values() for t in found)
     taken = {
         found[0].record_id
@@ -517,20 +560,7 @@ def _single_items(kind: str, papers: list[Paper], expenses: list[Tx], notes: Not
     out = []
     for p in mine:
         decision, _, evidence, _ = noted[p.source_id]
-        found, tx = exact[p.source_id], linked.get(p.source_id)
-        records: list[Tx] = []
-        if decision == "settled" and evidence == p.version:
-            state, reason = "settled", "no_payment_expected"
-        elif decision == "linked" and tx is not None and evidence == _link_evidence(p, tx):
-            state, reason, records = "confirmed", "confirmed_by_owner", [tx]
-        elif decision in ("linked", "settled") or (decision == "manual" and evidence != p.version):
-            state, reason = "needs_review", "evidence_changed"
-        elif len(found) == 1 and wanted[found[0].record_id] == 1:
-            state, reason, records = "matched", "matched_exactly", found
-        elif found:
-            state, reason = "open", "several_possible_payments"
-        else:
-            state, reason = "open", "no_payment_recorded"
+        state, reason, records = _single_state(p, decision, evidence, linked.get(p.source_id), exact[p.source_id], wanted)
         pool = [t for t in free if t.currency == p.currency and t.record_id not in taken]
         out.append(_paper_item(p, _paper_view(p, state, reason), records, _candidates(p, pool)))
     return out
@@ -605,56 +635,87 @@ def _contract_state(
     return state, reason, paid, missing, shared
 
 
-def _contract_items(papers: list[Paper], txs: list[Tx], notes: Notes, today: str) -> list[Item]:
-    """A contract's monthly amount against the months the records cover. A month the records do not reach is unknown, not missed. A payment that
-    the terms of two contracts both cover is not counted for either: it is listed as overlapping until the owner links it to one of them."""
-    expenses = {t.record_id: t for t in txs if t.kind == "expense"}
-    contracts = [p for p in papers if p.kind == "contract"]
+def _contract_links(contracts: list[Paper], expenses: dict[str, Tx], notes: Notes) -> dict[str, tuple[str, str, Tx | None, bool]]:
+    """Each contract's saved decision, the expense it is linked to, and whether that link still matches the contract's current terms."""
     links: dict[str, tuple[str, str, Tx | None, bool]] = {}  # source id -> (decision, evidence, linked expense, linked and still the same)
     for p in contracts:
         decision, chosen, evidence, _ = notes.get(_item_id("paper", p.source_id), ("", None, "", 0))
         tx = expenses.get(chosen or "") if decision == "linked" else None
         links[p.source_id] = (decision, evidence, tx, tx is not None and evidence == _link_evidence(p, tx))
-    owners: dict[str, set[str]] = {}  # expense id -> the contracts the owner linked it to
+    return links
+
+
+def _contract_owners(contracts: list[Paper], links: dict[str, tuple[str, str, Tx | None, bool]]) -> dict[str, set[str]]:
+    """Expense id -> the contracts the owner linked it to (only links that still match)."""
+    owners: dict[str, set[str]] = {}
     for p in contracts:
         tx, ok = links[p.source_id][2], links[p.source_id][3]
         if tx is not None and ok:
             owners.setdefault(tx.record_id, set()).add(p.source_id)
+    return owners
 
-    def claims(p: Paper) -> list[Tx]:
-        decision, evidence, tx, ok = links[p.source_id]
-        payee = _payee_key(tx.merchant if tx is not None and ok else p.payee)
-        amount = tx.amount if tx is not None and ok else p.amount
-        if (decision in ("settled", "manual") and evidence == p.version) or not payee:
-            return []  # only the CURRENT settled/manual review releases this payment; changed terms still contend
-        found = (
-            t
-            for t in expenses.values()
-            if t.currency == p.currency and t.amount == amount and _payee_key(t.merchant) == payee and _in_term(p, t)
-            and p.source_id in owners.get(t.record_id, {p.source_id})
-        )  # fmt: skip
-        return sorted(found, key=lambda t: (t.day, t.record_id))
 
-    mine = {p.source_id: claims(p) for p in contracts}
+def _contract_claims(
+    p: Paper,
+    expenses: dict[str, Tx],
+    links: dict[str, tuple[str, str, Tx | None, bool]],
+    owners: dict[str, set[str]],
+) -> list[Tx]:
+    """The expenses this contract's terms cover, in date order. A current settled or manual review releases its payment from contention."""
+    decision, evidence, tx, ok = links[p.source_id]
+    payee = _payee_key(tx.merchant if tx is not None and ok else p.payee)
+    amount = tx.amount if tx is not None and ok else p.amount
+    if (decision in ("settled", "manual") and evidence == p.version) or not payee:
+        return []  # only the CURRENT settled/manual review releases this payment; changed terms still contend
+    found = (
+        t
+        for t in expenses.values()
+        if t.currency == p.currency and t.amount == amount and _payee_key(t.merchant) == payee and _in_term(p, t)
+        and p.source_id in owners.get(t.record_id, {p.source_id})
+    )  # fmt: skip
+    return sorted(found, key=lambda t: (t.day, t.record_id))
+
+
+def _contract_item(
+    p: Paper,
+    contracts: list[Paper],
+    expected: list[str],
+    same: list[Tx],
+    links: dict[str, tuple[str, str, Tx | None, bool]],
+    mine: dict[str, list[Tx]],
+    counted: Counter,
+) -> Item:
+    """The review item for one contract: its state, the months it is missing and the payments it is offered."""
+    decision, evidence, _, ok = links[p.source_id]
+    shared = [t for t in mine[p.source_id] if counted[t.record_id] > 1]
+    paid = [t for t in mine[p.source_id] if counted[t.record_id] == 1]
+    missing = [m for m in expected if m not in {t.month for t in paid}]
+    state, reason, paid, missing, shared = _contract_state(p, decision, evidence, ok, paid, missing, shared)
+    view = _paper_view(p, state, reason)
+    if state != "settled":
+        view |= {"missing_months": missing[-MAX_ROWS:], "more_missing_months": max(0, len(missing) - MAX_ROWS)}
+    view |= _overlap_view(shared, contracts, mine)
+    offered = _candidates(p, shared) if shared else _candidates(p, _latest_per_payee(same))  # an overlapping payment is offered to be linked
+    item = _paper_item(p, view, paid, offered)
+    if state == "open" and (paid or ok):
+        view["actions"].append("reopen")  # a wrong match with missing months can also be taken back
+    return item
+
+
+def _contract_items(papers: list[Paper], txs: list[Tx], notes: Notes, today: str) -> list[Item]:
+    """A contract's monthly amount against the months the records cover. A month the records do not reach is unknown, not missed. A payment that
+    the terms of two contracts both cover is not counted for either: it is listed as overlapping until the owner links it to one of them."""
+    expenses = {t.record_id: t for t in txs if t.kind == "expense"}
+    contracts = [p for p in papers if p.kind == "contract"]
+    links = _contract_links(contracts, expenses, notes)
+    owners = _contract_owners(contracts, links)
+    mine = {p.source_id: _contract_claims(p, expenses, links, owners) for p in contracts}
     counted = Counter(t.record_id for found in mine.values() for t in found)
     out = []
     for p in contracts:
-        decision, evidence, tx, ok = links[p.source_id]
-        same = [t for t in expenses.values() if t.currency == p.currency]
-        shared = [t for t in mine[p.source_id] if counted[t.record_id] > 1]
-        paid = [t for t in mine[p.source_id] if counted[t.record_id] == 1]
         expected = _expected_months(p, [t.month for t in txs if t.currency == p.currency], today)
-        missing = [m for m in expected if m not in {t.month for t in paid}]
-        state, reason, paid, missing, shared = _contract_state(p, decision, evidence, ok, paid, missing, shared)
-        view = _paper_view(p, state, reason)
-        if state != "settled":
-            view |= {"missing_months": missing[-MAX_ROWS:], "more_missing_months": max(0, len(missing) - MAX_ROWS)}
-        view |= _overlap_view(shared, contracts, mine)
-        offered = _candidates(p, shared) if shared else _candidates(p, _latest_per_payee(same))  # an overlapping payment is offered to be linked
-        item = _paper_item(p, view, paid, offered)
-        if state == "open" and (paid or ok):
-            view["actions"].append("reopen")  # a wrong match with missing months can also be taken back
-        out.append(item)
+        same = [t for t in expenses.values() if t.currency == p.currency]
+        out.append(_contract_item(p, contracts, expected, same, links, mine, counted))
     return out
 
 
@@ -912,23 +973,31 @@ _LABELS = {
 }
 
 
-def travel_paper(source_id: str, version: str, name: str, text: str) -> tuple[str, dict[str, Any] | None] | None:
-    """(kind, facts) for a travel quote or booking confirmation; facts is None when it does not state one clear price; None for other documents."""
+def _travel_kind(text: str) -> str | None:
+    """'booking' or 'quote' from the document's heading lines; None for any other document."""
     heading = " ".join([line for line in text[:MAX_SCANNED].splitlines() if line.strip()][:HEADING_LINES])
     if _BOOKING.search(heading):
-        kind = "booking"
-    elif _QUOTE.search(heading) and _TRAVEL.search(heading):
-        kind = "quote"
-    else:
-        return None
+        return "booking"
+    if _QUOTE.search(heading) and _TRAVEL.search(heading):
+        return "quote"
+    return None
+
+
+def _travel_labels(text: str) -> dict[str, list[tuple[str, int, str]]]:
+    """Every labelled value in the scanned part, grouped by the fact it states."""
     found: dict[str, list[tuple[str, int, str]]] = {key: [] for key in _LABELS}
     for match in _LABELLED.finditer(text[:MAX_SCANNED]):
         label = match.group(1).strip().casefold()
         for key, names in _LABELS.items():
             if label in names:
                 found[key].append((match.group(2), text.count("\n", 0, match.start()) + 1, match.group(0)))
+    return found
+
+
+def _travel_terms(found: dict[str, list[tuple[str, int, str]]]) -> tuple[dict[str, str], tuple[Decimal, str], Any, str] | None:
+    """The one price and its terms (fee, refund date), or None when the price, fee, date or cancellation terms are not clear."""
     if any(len(values) > 1 for values in found.values()) or len(found["total"]) + len(found["per_person"]) != 1:
-        return kind, None
+        return None
     one = {key: values[0][0] for key, values in found.items() if values}
     price = _money(one.get("total") or one["per_person"])
     fee = _money(one["fee"]) if "fee" in one else None
@@ -940,7 +1009,20 @@ def travel_paper(source_id: str, version: str, name: str, text: str) -> tuple[st
         or (until_text and until is None)
         or ("free_until" in one and "refund_until" in one)
     ):
+        return None
+    return one, price, fee, until
+
+
+def travel_paper(source_id: str, version: str, name: str, text: str) -> tuple[str, dict[str, Any] | None] | None:
+    """(kind, facts) for a travel quote or booking confirmation; facts is None when it does not state one clear price; None for other documents."""
+    kind = _travel_kind(text)
+    if kind is None:
+        return None
+    found = _travel_labels(text)
+    terms = _travel_terms(found)
+    if terms is None:
         return kind, None
+    one, price, fee, until = terms
     refundable = one.get("refundable", "").strip().casefold()
     used = sorted({(values[0][1], _clean(values[0][2], 200)) for values in found.values() if values})
     return kind, {

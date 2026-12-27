@@ -115,7 +115,49 @@ def _browser_host(url: str, allowed: frozenset[str], is_public: Callable[[str], 
     return host if is_public(host) else None
 
 
-def _validate_workflow(  # noqa: PLR0911 - one return per refusal
+def _check_open(
+    step: tuple[str, ...], allowed_hosts: frozenset[str], is_public: Callable[[str], bool], schemes: frozenset[str]
+) -> tuple[str, str, str] | WorkflowResult:
+    """An open step is checked: its address is well formed and its host is allowed, or the refusal for it."""
+    if len(step) != OPEN_STEP_FIELDS or not isinstance(step[1], str):
+        return WorkflowResult("failed", "unknown_step")
+    if _browser_host(step[1], allowed_hosts, is_public, schemes) is None:
+        return WorkflowResult("blocked", "destination_not_allowed")
+    return ("open", step[1], "")
+
+
+def _check_step(
+    step: tuple[str, ...],
+    checked: list[tuple[str, str, str]],
+    page_open: bool,
+    allowed_hosts: frozenset[str],
+    is_public: Callable[[str], bool],
+    schemes: frozenset[str],
+) -> tuple[str, str, str] | WorkflowResult:
+    """One step as (kind, value, typed text), or the refusal for it. Fill, press, sign-in and expect need an open page first."""
+    kind = step[0] if step else ""
+    if kind == "open":
+        return _check_open(step, allowed_hosts, is_public, schemes)
+    if not page_open and kind in ("fill", "press", "sign_in"):
+        return WorkflowResult("failed", "no_page_open")
+    if kind == "fill" and len(step) == FILL_STEP_FIELDS and all(isinstance(x, str) for x in step[1:]) and step[1] and len(step[2]) <= MAX_FIELD_CHARS:
+        return ("fill", step[1], step[2])
+    if kind in ("press", "sign_in") and len(step) == 2 and isinstance(step[1], str) and step[1]:  # noqa: PLR2004
+        return (kind, step[1], "")
+    if (
+        kind == "expect"
+        and len(step) == _EXPECT_STEP_LENGTH
+        and isinstance(step[1], str)
+        and step[1]
+        and len(step[1]) <= MAX_FIELD_CHARS
+        and checked
+        and checked[-1][0] in ("press", "sign_in")
+    ):
+        return ("expect", step[1], "")  # the owner's expected outcome of the act just before it
+    return WorkflowResult("failed", "unknown_step")
+
+
+def _validate_workflow(
     steps: Iterable[tuple[str, ...]],
     allowed_hosts: frozenset[str],
     is_public: Callable[[str], bool],
@@ -130,33 +172,11 @@ def _validate_workflow(  # noqa: PLR0911 - one return per refusal
     checked: list[tuple[str, str, str]] = []
     page_open = False
     for step in selected:
-        kind = step[0] if step else ""
-        if kind == "open":
-            if len(step) != OPEN_STEP_FIELDS or not isinstance(step[1], str):
-                return [], WorkflowResult("failed", "unknown_step")
-            if _browser_host(step[1], allowed_hosts, is_public, schemes) is None:
-                return [], WorkflowResult("blocked", "destination_not_allowed")
-            checked.append(("open", step[1], ""))
-            page_open = True
-            continue
-        if not page_open and kind in ("fill", "press", "sign_in"):
-            return [], WorkflowResult("failed", "no_page_open")
-        if kind == "fill" and len(step) == FILL_STEP_FIELDS and all(isinstance(x, str) for x in step[1:]) and step[1] and len(step[2]) <= MAX_FIELD_CHARS:
-            checked.append(("fill", step[1], step[2]))
-        elif kind in ("press", "sign_in") and len(step) == 2 and isinstance(step[1], str) and step[1]:  # noqa: PLR2004
-            checked.append((kind, step[1], ""))
-        elif (
-            kind == "expect"
-            and len(step) == _EXPECT_STEP_LENGTH
-            and isinstance(step[1], str)
-            and step[1]
-            and len(step[1]) <= MAX_FIELD_CHARS
-            and checked
-            and checked[-1][0] in ("press", "sign_in")
-        ):
-            checked.append(("expect", step[1], ""))  # the owner's expected outcome of the act just before it
-        else:
-            return [], WorkflowResult("failed", "unknown_step")
+        result = _check_step(step, checked, page_open, allowed_hosts, is_public, schemes)
+        if isinstance(result, WorkflowResult):
+            return [], result
+        page_open = page_open or result[0] == "open"
+        checked.append(result)
     return checked, None
 
 

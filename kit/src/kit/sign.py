@@ -16,10 +16,12 @@ WINDOW_SECONDS = 60
 
 
 def required() -> bool:
+    """True when platform signatures are required (ATLAS_REQUIRE_SIGNATURE is 1)."""
     return os.environ.get("ATLAS_REQUIRE_SIGNATURE") == "1"
 
 
 def key() -> bytes | None:
+    """The platform signing key from PLATFORM_KEY, or None when it is not set."""
     value = os.environ.get("PLATFORM_KEY", "")
     return value.encode() if value else None
 

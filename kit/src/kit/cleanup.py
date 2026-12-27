@@ -10,6 +10,7 @@ from . import db
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Command-line entry point: refuses to run without a database key, so nothing is removed unchecked. Returns the exit status."""
     args = sys.argv[1:] if argv is None else argv
     key = db.database_key()
     if key is None:

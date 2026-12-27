@@ -61,7 +61,8 @@ def _scopes(value: dict[str, object], name: str) -> tuple[str, ...] | None:
     return tuple(found)
 
 
-def _checked(value: object, allowed: frozenset[str]) -> ArchivedConnection:
+def _checked_fields(value: object, allowed: frozenset[str]) -> tuple[str, str, str]:
+    """The connector, address and token of an archived connection, each in its allowed form; anything else is refused."""
     if not isinstance(value, dict) or set(value) - {"reads", "writes"} != {"connector", "address", "token"}:
         raise CoreError("invalid_request")
     connector, address, token = (value[k] for k in ("connector", "address", "token"))
@@ -77,6 +78,11 @@ def _checked(value: object, allowed: frozenset[str]) -> ArchivedConnection:
         raise CoreError("invalid_request")
     if not isinstance(token, str) or not 1 <= len(token.encode("utf-8")) <= _MAX_TOKEN_BYTES or not token.isprintable():
         raise CoreError("invalid_request")
+    return connector, address, token
+
+
+def _checked_address(address: str) -> None:
+    """The address must be an https URL to a plain host, with no credentials, query or fragment, and a port in range."""
     try:
         split = urlsplit(address)
         if (
@@ -93,6 +99,11 @@ def _checked(value: object, allowed: frozenset[str]) -> ArchivedConnection:
             raise ValueError
     except ValueError:
         raise CoreError("invalid_request") from None
+
+
+def _checked(value: object, allowed: frozenset[str]) -> ArchivedConnection:
+    connector, address, token = _checked_fields(value, allowed)
+    _checked_address(address)
     return ArchivedConnection(connector, address, token, _scopes(value, "reads"), _scopes(value, "writes"))
 
 

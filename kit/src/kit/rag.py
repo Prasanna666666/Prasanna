@@ -43,6 +43,7 @@ def _fts(conn) -> bool:
 
 
 def chunks(text: str) -> list[str]:
+    """Split text into overlapping chunks of at most CHUNK characters, after collapsing whitespace."""
     text = " ".join(text.split())
     if len(text) <= CHUNK:
         return [text] if text else []
@@ -99,6 +100,7 @@ def reindex(conn, sources, fingerprint: str = "", stop=None) -> int:
 
 
 def terms(question: str) -> list[str]:
+    """The distinct search words in a question, in their first-seen order, without stop words (at most 12)."""
     seen, out = set(), []
     for raw in WORD.findall(question.lower()):
         w = raw.strip(".,'-")
