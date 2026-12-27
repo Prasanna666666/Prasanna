@@ -257,3 +257,12 @@ def test_the_model_chat_template_wraps_the_prompt_before_generation():
     engine._pair = ("M", Tokenizer())
     assert "".join(engine.stream("hi", 5)) == "ok"
     assert seen["prompt"] == "<turn>hi</turn>"
+
+
+def test_the_reasoning_block_is_removed_before_the_answer_is_parsed():
+    # Regression: the reasoning block before the JSON made the answer unparseable, so it was verified as uncited text.
+    from atlas_core.mlx_runtime import _without_thinking
+
+    raw = '<|channel>thought\nPlan: cite passage 1.\n<channel|>```json\n{"answer": "x", "citations": []}\n```'
+    assert _without_thinking(raw) == '```json\n{"answer": "x", "citations": []}\n```'
+    assert _without_thinking("plain text") == "plain text"

@@ -166,6 +166,14 @@ def _estimated_language(data: dict[str, Any]) -> LanguageIn:
     return LanguageIn(detected=tag.lower(), confidence=confidence)
 
 
+_THINKING = re.compile(r"<\|channel>.*?<channel\|>", re.DOTALL)  # Gemma 4 writes its reasoning in this block before the answer
+
+
+def _without_thinking(text: str) -> str:
+    """The model's reasoning block is not part of the answer; a reply left inside it would be parsed as uncited text."""
+    return _THINKING.sub("", text).replace("<channel|>", "").strip()
+
+
 def parse_answer(raw: str, context: ModelContext) -> ModelAnswer:
     """Never trusts the model: an unparseable reply is returned as plain uncited text (the Core then marks it unverified); a citation of a passage that does not exist is dropped."""
     match = _FENCE.search(raw)
@@ -333,4 +341,4 @@ class MlxRuntime:
         if first is not None:
             measured["first_token_ms"] = round((first - started) * 1000)
         measured.update(usage_numbers(getattr(self._engine, "last_usage", None)))
-        return replace(parse_answer("".join(parts), context), metrics=measured)
+        return replace(parse_answer(_without_thinking("".join(parts)), context), metrics=measured)
