@@ -25,6 +25,7 @@
  },
  "errors": {
   "invalid_request": "Atlas did not understand that request.",
+  "method_not_allowed": "That address does not take that kind of request.",
   "unsupported_version": "This app and Atlas speak different versions. Update the app or Atlas.",
   "unauthenticated": "This device is not recognised by Atlas.",
   "forbidden": "This device is not allowed to do that.",
