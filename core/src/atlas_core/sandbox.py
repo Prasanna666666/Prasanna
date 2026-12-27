@@ -208,7 +208,8 @@ def _mac_strict_profile(
             + _paths_literal(_ancestors((*runtime, *map(_real, read_roots))))
             + ")",  # folder names above the allowed roots, not their contents
             '(allow file-read-data (literal "/private/etc/passwd")(literal "/dev/dtracehelper"))',
-            '(allow file-read-data (subpath "/private/var/db/timezone"))',  # the system time-zone database (public data, read-only)
+            '(allow file-read-data (subpath "/private/var/db/timezone"))',
+            '(allow file-read-data (subpath "/usr/share/locale"))',  # the system language and character tables (public data, read-only)  # the system time-zone database (public data, read-only)
             '(allow ipc-posix-shm-read-data (ipc-posix-name "apple.shm.notification_center"))',
             "(allow system-info)",  # read-only system figures only (disk space, OS identifiers); no writes  # the user name Python reads at startup (read-only)
             "(allow file-read-data " + _paths(data_roots) + ")",
