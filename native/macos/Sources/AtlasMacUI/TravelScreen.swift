@@ -9,7 +9,7 @@ struct TravelScreen: View {
     var body: some View {
         CanvasPage {
             VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
-                ScreenHeader(title: "Travel", context: "Trips and updates from your sources. Suggestions are marked as such.")
+                ScreenHeader(title: "Travel")
                 content
             }
         }
@@ -20,7 +20,7 @@ struct TravelScreen: View {
         let sections = availableBriefingSections(model, areas: ["travel", "travel_updates", "connected_travel_updates"])
             .filter { !$0.items.isEmpty }
         if sections.isEmpty {
-            QuietLine(text: "Connect a travel source in Settings to see your trips and updates here.")
+            QuietLine(text: "Connect a travel source in Settings.")
         } else {
             VStack(alignment: .leading, spacing: 28) {
                 ForEach(sections) { section in
@@ -29,8 +29,8 @@ struct TravelScreen: View {
                             .padding(.bottom, 8)
                         ForEach(section.items) { item in
                             HairlineRule()
-                            Text(item.title).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.text)
-                                .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 14)
+                            Text(item.title).font(AtlasStyle.body).foregroundStyle(AtlasStyle.text)
+                                .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 10)
                         }
                         HairlineRule()
                     }

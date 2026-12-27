@@ -9,12 +9,19 @@ struct HomeScreen: View {
     var body: some View {
         CanvasPage {
             VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
-                ScreenHeader(title: greeting, context: dateLine)
-                AskField(model: model)
-                if model.turns.isEmpty {
-                    HomeItems(model: model)
+                ScreenHeader(title: greeting)
+                if model.allowedSources.isEmpty {
+                    QuietLine(text: "Connect a source in Settings.")
                 } else {
-                    AnswerPanel(model: model)
+                    AskField(model: model)
+                    if model.modelChoice == nil && model.connected {
+                        QuietLine(text: "No model is installed.")
+                    }
+                    if model.turns.isEmpty {
+                        HomeItems(model: model)
+                    } else {
+                        AnswerPanel(model: model)
+                    }
                 }
             }
         }
@@ -26,10 +33,6 @@ struct HomeScreen: View {
         if hour < 12 { return "Good morning" }
         if hour < 18 { return "Good afternoon" }
         return "Good evening"
-    }
-
-    private var dateLine: String {
-        Date().formatted(.dateTime.weekday(.wide).day().month(.wide))
     }
 }
 
@@ -67,14 +70,11 @@ struct AskField: View {
             }
             .padding(.horizontal, 24).padding(.vertical, 20)
             .background(AtlasStyle.tone, in: RoundedRectangle(cornerRadius: 18))
-            Text(scopeLine).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
+            if !model.selectedSources.isEmpty {
+                Text("Answers use: " + model.selectedSources.sorted().map(display).joined(separator: ", "))
+                    .font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
+            }
         }
-    }
-
-    private var scopeLine: String {
-        if !model.connected { return "The Core is unavailable, so Atlas cannot answer right now." }
-        if model.allowedSources.isEmpty { return "No source is connected yet. Connect one in Settings to ask about your data." }
-        return "Answers use: " + model.selectedSources.sorted().map(display).joined(separator: ", ")
     }
 }
 

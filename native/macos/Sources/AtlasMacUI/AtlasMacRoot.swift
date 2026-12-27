@@ -28,8 +28,10 @@ public struct AtlasMacRoot: View {
                     screen
                 } else {
                     CanvasPage {
-                        ScreenHeader(title: "Connect your private Core",
-                                     context: "No verified owner connection is supplied to this build.")
+                        VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
+                            ScreenHeader(title: "Atlas")
+                            QuietLine(text: "No owner connection is supplied to this build.")
+                        }
                     }
                 }
             }
@@ -41,7 +43,7 @@ public struct AtlasMacRoot: View {
         .sheet(item: $model.passage) { passage in
             VStack(alignment: .leading, spacing: 16) {
                 HStack {
-                    Text("Original passage").font(AtlasStyle.display(26)).foregroundStyle(AtlasStyle.text)
+                    Text("Original passage").font(AtlasStyle.display(20)).foregroundStyle(AtlasStyle.text)
                     Spacer()
                     Button("Done") { model.passage = nil }.keyboardShortcut(.cancelAction)
                 }
@@ -107,13 +109,12 @@ public struct AtlasMacRoot: View {
         case .today: TodayScreen(model: model)
         case .finance: FinanceScreen(model: model)
         case .travel: TravelScreen(model: model)
-        case .photos: DomainScreen(model: model, title: "Photos", context: "Your photo library, once a photo source is connected.",
-                                   areas: [], begin: "Connect a photo source in Settings to begin.")
-        case .documents: DomainScreen(model: model, title: "Documents", context: "Your indexed documents and mail.",
-                                      areas: [], begin: "Connect a document source in Settings to begin.")
+        case .photos: PhotosScreen(model: model)
+        case .documents: DomainScreen(model: model, title: "Documents", areas: [],
+                                      begin: "Connect a document source in Settings.")
         case .health: HealthScreen(model: model)
-        case .energy: DomainScreen(model: model, title: "Home & Energy", context: "Your home and energy use.",
-                                   areas: [], begin: "Connect a home or energy source in Settings to begin.")
+        case .energy: DomainScreen(model: model, title: "Home & Energy", areas: [],
+                                   begin: "Connect an energy source in Settings.")
         case .activity: ActivityScreen(model: model)
         case .settings: SettingsScreen(model: model)
         }

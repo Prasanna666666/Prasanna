@@ -167,6 +167,12 @@ public struct NativeCoreClient: Sendable {
         return try await post(ConversationList.self, "/v1/conversations/search", ["query": query, "view": view.rawValue])
     }
     public func briefing() async throws -> Briefing { try ownerOnly(); return try await get(Briefing.self, "/v1/briefing") }
+    /// Owner Finance summary (GET /v1/finance/summary, API 1.1). Computed by code; a denied source comes back as `state`.
+    public func financeSummary() async throws -> FinanceSummary { try ownerOnly(); return try await get(FinanceSummary.self, "/v1/finance/summary") }
+    /// Owner Health summary over all readings (GET /v1/health/summary, API 1.1). Computed by code.
+    public func healthSummary() async throws -> HealthSummary { try ownerOnly(); return try await get(HealthSummary.self, "/v1/health/summary") }
+    /// Owner photo timeline, metadata only (GET /v1/photos/timeline, API 1.1). A 404 means no photo source is configured.
+    public func photoTimeline() async throws -> PhotoTimeline { try ownerOnly(); return try await get(PhotoTimeline.self, "/v1/photos/timeline") }
     public func pendingApprovals() async throws -> PendingApprovalList { try ownerOnly(); return try await get(PendingApprovalList.self, "/v1/actions/pending") }
     public func review(_ entry: PendingApprovalList.Entry, now: Date = Date()) async throws -> ApprovalReview {
         try ownerOnly(); return try await review(id: entry.approvalId, action: entry.action, now: now)

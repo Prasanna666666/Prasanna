@@ -9,10 +9,10 @@ struct SettingsScreen: View {
     var body: some View {
         CanvasPage {
             VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
-                ScreenHeader(title: "Settings", context: "What Atlas can read and which model answers.")
+                ScreenHeader(title: "Settings")
                 group("Sources and access") {
                     if model.allowedSources.isEmpty {
-                        row("No source connected", "Atlas answers from its own Core only")
+                        row("No source connected", "")
                     } else {
                         ForEach(model.allowedSources, id: \.self) { source in
                             row(display(source), "Allowed")
@@ -25,7 +25,7 @@ struct SettingsScreen: View {
                 group("Connected devices") {
                     let devices = model.devices?.devices.filter { !$0.isRevoked } ?? []
                     if devices.isEmpty {
-                        row("No paired device", "Pair a device to read your tasks there")
+                        row("No paired device", "")
                     } else {
                         ForEach(devices) { device in
                             row(device.label, device.connection)

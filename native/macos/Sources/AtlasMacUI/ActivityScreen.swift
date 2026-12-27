@@ -9,7 +9,7 @@ struct ActivityScreen: View {
     var body: some View {
         CanvasPage {
             VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
-                ScreenHeader(title: "Activity", context: "Decisions waiting for you, and your tasks and their outcomes.")
+                ScreenHeader(title: "Activity")
                 content
             }
         }
@@ -23,7 +23,7 @@ struct ActivityScreen: View {
         let decisions = model.approvals?.items ?? []
         let tasks = model.history?.items ?? []
         if decisions.isEmpty && tasks.isEmpty {
-            QuietLine(text: "Nothing is waiting. Ask Atlas something on Home and it appears here.")
+            QuietLine(text: "Nothing is waiting.")
         } else {
             VStack(alignment: .leading, spacing: 36) {
                 if !decisions.isEmpty {

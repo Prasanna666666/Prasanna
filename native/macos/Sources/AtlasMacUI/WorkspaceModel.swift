@@ -46,6 +46,9 @@ final class WorkspaceModel: ObservableObject {
     @Published private(set) var connected = false
     @Published var message: String?
     @Published private(set) var briefing: Briefing?
+    @Published private(set) var finance: FinanceSummary?
+    @Published private(set) var health: HealthSummary?
+    @Published private(set) var photos: PhotoTimeline?
     @Published private(set) var history: ConversationList?
     @Published private(set) var approvals: PendingApprovalList?
     @Published private(set) var devices: DeviceList?
@@ -75,11 +78,13 @@ final class WorkspaceModel: ObservableObject {
     var running: Bool { activeTaskID != nil }
     var canAsk: Bool {
         connected && !running && !submitting && !waitingForRetry && !modelChanging && !refreshing &&
-        modelChoice != nil && !selectedSources.isEmpty && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+        modelChoice != nil && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
         draft.unicodeScalars.count <= 4000
     }
 
     private func describe(_ error: Error) {
+        // A reviewed item that changed is shown by the screen itself (it drops out on refresh), not as a banner.
+        if (error as? NativeCoreError) == .changed { return }
         message = (error as? NativeCoreError)?.errorDescription ?? "The operation could not be completed."
     }
 
@@ -259,6 +264,19 @@ final class WorkspaceModel: ObservableObject {
     func refreshToday() async {
         guard let core else { return }; briefing = nil
         do { briefing = try await core.briefing() } catch { describe(error) }
+    }
+    /// Restricted reads. A denied or empty domain comes back as a state; an error leaves the screen with its quiet line.
+    func refreshFinance() async {
+        guard let core else { return }; finance = nil
+        do { finance = try await core.financeSummary() } catch { describe(error) }
+    }
+    func refreshHealth() async {
+        guard let core else { return }; health = nil
+        do { health = try await core.healthSummary() } catch { describe(error) }
+    }
+    func refreshPhotos() async {
+        guard let core else { return }; photos = nil
+        do { photos = try await core.photoTimeline() } catch { describe(error) }
     }
     func refreshHistory() async {
         guard let core else { return }; history = nil

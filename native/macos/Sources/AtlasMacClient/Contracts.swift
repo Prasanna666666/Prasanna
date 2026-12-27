@@ -265,3 +265,38 @@ public struct HandoffControlResult: Decodable, Sendable {
     public let digest: String?
     public var reviewText: String?
 }
+
+// API 1.1 Finance, Health and Photo projections (core/contracts/atlas-contracts.1.1.schema.json).
+// Only the fields the screens show are decoded; amounts and dates stay as the Core wrote them.
+public struct FinanceSummary: Decodable, Sendable {
+    public struct CashFlow: Decodable, Sendable { public let month: String; public let currency: String; public let income: String?; public let expense: String?; public let net: String? }
+    public struct Unusual: Decodable, Sendable { public let day: String; public let category: String; public let currency: String; public let amount: String; public let typical: String? }
+    public struct PlannedBill: Decodable, Sendable { public let description: String; public let dueDate: String; public let amount: String; public let currency: String; public let paymentState: String? }
+    public let state: String
+    public let currency: String?
+    public let transactionCount: Int?
+    public let cashFlow: [CashFlow]?
+    public let unusual: [Unusual]?
+    public let plannedBills: [PlannedBill]?
+}
+
+public struct HealthSummary: Decodable, Sendable {
+    public struct Latest: Decodable, Sendable { public let date: String; public let value: String; public let basis: String? }
+    public struct Measure: Decodable, Sendable {
+        public let measure: String; public let unit: String; public let count: Int
+        public let latest: Latest?; public let minimum: String?; public let maximum: String?; public let average: String?
+    }
+    public let state: String
+    public let readingCount: Int?
+    public let measures: [Measure]?
+}
+
+public struct PhotoTimeline: Decodable, Sendable {
+    public struct Item: Decodable, Sendable { public let id: String; public let takenAt: String; public let kind: String; public let favourite: Bool? }
+    public struct Month: Decodable, Sendable { public let month: String; public let photos: Int; public let videos: Int }
+    /// `unavailable` has no other fields; `metadata_snapshot` carries the timeline.
+    public let state: String
+    public let totalInSnapshot: Int?
+    public let latest: [Item]?
+    public let months: [Month]?
+}

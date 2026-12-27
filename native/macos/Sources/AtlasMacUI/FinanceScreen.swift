@@ -1,7 +1,7 @@
 import AtlasMacClient
 import SwiftUI
 
-/// Finance: unusual spending and planned bills from the Core's briefing. Scheduled bills are never shown as confirmed payments.
+/// Finance: the owner's cash flow, unusual spending and planned bills, as the Core computed them.
 @MainActor
 struct FinanceScreen: View {
     @ObservedObject var model: WorkspaceModel
@@ -9,56 +9,66 @@ struct FinanceScreen: View {
     var body: some View {
         CanvasPage {
             VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
-                ScreenHeader(title: "Finance",
-                             context: "From your briefing. Planned bills are scheduled, not confirmed payments.")
+                ScreenHeader(title: "Finance")
                 content
             }
         }
-        .task { await model.refreshToday() }
+        .task { await model.refreshFinance() }
     }
 
     @ViewBuilder private var content: some View {
-        let sections = availableBriefingSections(model, areas: ["unusual_expenses", "planned_bills"])
-            .filter { !$0.items.isEmpty }
-        if sections.isEmpty {
-            QuietLine(text: "Connect a finance source in Settings to see your spending and bills here.")
-        } else {
+        switch model.finance?.state {
+        case .some("ready"):
             VStack(alignment: .leading, spacing: 28) {
-                ForEach(sections) { section in
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(label(section.area)).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
-                            .padding(.bottom, 8)
-                        ForEach(section.items) { item in
-                            HairlineRule()
-                            HStack(alignment: .firstTextBaseline, spacing: 16) {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(item.title).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.text)
-                                    if let typical = item.typical {
-                                        Text("Typical \(typical)").font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
-                                    }
-                                }
-                                Spacer()
-                                if let amount = item.amount {
-                                    Text(amountText(amount, currency: item.currency))
-                                        .font(AtlasStyle.lead).monospacedDigit().foregroundStyle(AtlasStyle.text)
-                                }
-                            }
-                            .padding(.vertical, 14)
+                if let flow = model.finance?.cashFlow, !flow.isEmpty {
+                    group("Cash flow") {
+                        ForEach(Array(flow.enumerated()), id: \.offset) { _, row in
+                            line(row.month, "\(row.currency) net \(row.net ?? "-")")
                         }
-                        HairlineRule()
+                    }
+                }
+                if let unusual = model.finance?.unusual, !unusual.isEmpty {
+                    group("Unusual spending") {
+                        ForEach(Array(unusual.enumerated()), id: \.offset) { _, row in
+                            line("\(row.category) · \(row.day)", "\(row.currency) \(row.amount)")
+                        }
+                    }
+                }
+                if let bills = model.finance?.plannedBills, !bills.isEmpty {
+                    group("Planned bills (scheduled, not confirmed)") {
+                        ForEach(Array(bills.enumerated()), id: \.offset) { _, bill in
+                            line("\(bill.description) · \(bill.dueDate)", "\(bill.currency) \(bill.amount)")
+                        }
                     }
                 }
             }
             .frame(maxWidth: AtlasStyle.columnWidth, alignment: .leading)
+        case .some("denied"):
+            QuietLine(text: "Finance is not allowed. Connect a finance source in Settings.")
+        case .none:
+            EmptyView()
+        default:
+            QuietLine(text: "No finance records yet.")
         }
     }
 
-    private func label(_ area: String) -> String {
-        area == "planned_bills" ? "Planned bills (scheduled)" : "Unusual spending"
+    private func group<Content: View>(_ title: String, @ViewBuilder _ content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted).padding(.bottom, 8)
+            content()
+            HairlineRule()
+        }
     }
 
-    private func amountText(_ amount: String, currency: String?) -> String {
-        if let currency { return "\(currency) \(amount)" }
-        return amount
+    private func line(_ label: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HairlineRule()
+            HStack(spacing: 16) {
+                Text(label).font(AtlasStyle.body).foregroundStyle(AtlasStyle.text)
+                Spacer()
+                Text(value).font(AtlasStyle.body).monospacedDigit().foregroundStyle(AtlasStyle.text)
+            }
+            .padding(.vertical, 10)
+        }
     }
 }

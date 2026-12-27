@@ -16,23 +16,25 @@ enum AtlasStyle {
     static let columnWidth: CGFloat = 720
     static let spacing: CGFloat = 36
 
-    static func display(_ size: CGFloat = 46) -> Font { .system(size: size, weight: .semibold, design: .serif) }
-    static let lead = Font.system(size: 19)
-    static let body = Font.system(size: 16)
-    static let caption = Font.system(size: 13)
+    static func display(_ size: CGFloat = 28) -> Font { .system(size: size, weight: .semibold) }
+    static let lead = Font.system(size: 16)
+    static let body = Font.system(size: 14)
+    static let caption = Font.system(size: 12)
 }
 
-/// The one large title of a screen and the single line of context under it.
+/// The one title of a screen. No context line.
 struct ScreenHeader: View {
     let title: String
-    let context: String
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(title).font(AtlasStyle.display()).foregroundStyle(AtlasStyle.text)
-                .accessibilityAddTraits(.isHeader)
-            Text(context).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.muted)
-        }
+        Text(title).font(AtlasStyle.display()).foregroundStyle(AtlasStyle.text)
+            .accessibilityAddTraits(.isHeader)
     }
+}
+
+/// A Core ISO-8601 timestamp as a short local date, or the raw text when it does not parse.
+func shortDate(_ value: String) -> String {
+    guard let date = timestamp(value) else { return value }
+    return date.formatted(.dateTime.day().month(.abbreviated).year())
 }
 
 /// A hairline divider. The only separator used between rows.
