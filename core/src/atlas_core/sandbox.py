@@ -91,6 +91,21 @@ class WorkerReadScope:
     sources: tuple[str, ...] = ()
 
 
+def _ancestors(paths: Sequence[str]) -> tuple[str, ...]:
+    """Every folder above the given paths, excluding the root, so Python can list the way to its own files (names only)."""
+    found: set[str] = set()
+    for path in paths:
+        parent = os.path.dirname(path)
+        while parent not in ("", "/") and parent not in found:
+            found.add(parent)
+            parent = os.path.dirname(parent)
+    return tuple(sorted(found))
+
+
+def _paths_literal(paths: Sequence[str]) -> str:
+    return "".join(f"(literal {json.dumps(path)})" for path in paths)
+
+
 def _paths(paths: Sequence[str]) -> str:
     return "".join(f"(subpath {json.dumps(path)})" for path in paths)
 
@@ -189,6 +204,8 @@ def _mac_strict_profile(
             "(version 1)(deny default)(deny network*)",
             "(allow file-read-metadata)",  # dyld/Python may inspect ancestors without consuming their data
             '(allow file-read-data (literal "/"))',  # Python opens the root folder at startup; only its top-level names are readable, not any file
+            "(allow file-read-data " + _paths_literal(_ancestors((*runtime, *map(_real, read_roots)))) + ")",  # folder names above the allowed roots, not their contents
+            '(allow file-read-data (literal "/private/etc/passwd")(literal "/dev/dtracehelper"))',  # the user name Python reads at startup (read-only)
             "(allow file-read-data " + _paths(data_roots) + ")",
             "(allow file-map-executable " + _paths(runtime) + ")",
             '(allow file-read-data (literal "/dev/null")(literal "/dev/random")(literal "/dev/urandom"))',
@@ -197,8 +214,8 @@ def _mac_strict_profile(
             '(allow sysctl-read (sysctl-name "hw.ncpu")(sysctl-name "hw.logicalcpu")(sysctl-name "hw.memsize")'
             '(sysctl-name "hw.pagesize")(sysctl-name "kern.osrelease")'
             # Hosted startup isolated these read-only OS/architecture identifiers.
-            '(sysctl-name "hw.machine")(sysctl-name "kern.osproductversion")(sysctl-name "kern.osvariant_status"))',
-            '(allow mach-lookup (global-name "com.apple.system.logger")(global-name "com.apple.logd"))',
+            '(sysctl-name "hw.machine")(sysctl-name "kern.osproductversion")(sysctl-name "kern.osvariant_status")(sysctl-name "kern.bootargs")(sysctl-name "kern.iossupportversion"))',
+            '(allow mach-lookup (global-name "com.apple.system.logger")(global-name "com.apple.logd")(global-name "com.apple.system.notification_center")(global-name "com.apple.system.opendirectoryd.libinfo"))',
             gpu_rules,
             _private_data_rules(owner_scope, read_roots),
         )
