@@ -69,7 +69,9 @@ class IsolatedEngine:
         own = os.path.realpath(os.path.dirname(os.path.dirname(__file__)))
         if not self._custom:
             # A caller's PYTHONPATH must never widen the model's file-read exceptions.
-            return (own,)
+            # The worker also imports the kit package from this checkout (its sibling kit/src), so that root is read-only code it needs.
+            kit = os.path.realpath(os.path.join(os.path.dirname(os.path.dirname(own)), "kit", "src"))
+            return (own, kit) if os.path.isdir(kit) else (own,)
         # The package's own root comes first: a stale copy of `atlas_core` on a caller's path (an editable install, say) must never be the one the worker imports.
         others = {os.path.realpath(p) for p in sys.path if p and os.path.isdir(p)} - {own}
         return (own, *sorted(others))

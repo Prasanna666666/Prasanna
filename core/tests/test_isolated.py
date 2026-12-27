@@ -521,6 +521,8 @@ def test_production_worker_does_not_inherit_extra_python_import_roots(tmp_path, 
     monkeypatch.setattr(sys, "path", [*sys.path, str(untrusted), "/"])
     production = IsolatedEngine()
     assert str(untrusted) not in production._module_roots() and "/" not in production._module_roots()
+    kit_src = os.path.realpath(os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(production._module_roots()[0]))), "kit", "src"))
+    assert os.path.isdir(kit_src) and kit_src in production._module_roots()  # the worker imports kit from this checkout
     profile = sandbox.mac_profile(module_roots=production._module_roots())
     assert str(untrusted) not in profile and '(subpath "/")' not in profile
     explicitly_custom = IsolatedEngine(allow_custom_engine=True)
