@@ -34,6 +34,10 @@ def _source(tmp_path: Path, licence: bool = True) -> Path:
     (source / "model-00001-of-00002.safetensors").write_bytes(b"w1" * 100)
     (source / "model-00002-of-00002.safetensors").write_bytes(b"w2" * 50)
     (source / "config.json").write_text("{}")
+    (source / "README.md").write_text("download notes")
+    (source / ".gitattributes").write_text("*.safetensors filter=lfs")
+    (source / ".cache").mkdir()
+    (source / ".cache" / "state.json").write_text("{}")
     if licence:
         (source / "LICENSE.txt").write_text("Apache License 2.0\nTERMS AND CONDITIONS\n")
     return source
@@ -89,3 +93,13 @@ def test_refuses_source_without_licence(tmp_path):
     source, key, pack = _source(tmp_path, licence=False), _key(tmp_path), tmp_path / "pack"
     with pytest.raises(SystemExit, match=r"LICENSE\.txt"):
         _run(_args(source, pack, key))
+
+
+def test_download_metadata_is_left_out_of_the_signed_pack(tmp_path):
+    source, key, pack = _source(tmp_path), _key(tmp_path), tmp_path / "pack"
+    _run(_args(source, pack, key))
+    model = pack / "gemma-4-26b-a4b-it-6bit"
+    assert not (model / "README.md").exists()
+    assert not (model / ".gitattributes").exists()
+    assert not (model / ".cache").exists()
+    assert _release_check(pack) == "0 verify-release-model-pack: ok 1"

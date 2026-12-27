@@ -51,14 +51,39 @@ def _load_key(path: Path) -> Ed25519PrivateKey:
     return key
 
 
-def _files(source: Path) -> list[dict[str, object]]:
-    entries = []
+ALLOWED_SUFFIXES = (
+    ".safetensors",
+    ".gguf",
+    ".json",
+    ".txt",
+    ".model",
+    ".jinja",
+)  # the verifier's list in models.py
+
+
+def _included(source: Path) -> tuple[list[Path], list[str]]:
+    """Model files the verifier accepts, and the names left out (hidden download metadata, READMEs, anything else)."""
+    kept, skipped = [], []
     for path in sorted(p for p in source.rglob("*") if p.is_file()):
-        relative = path.relative_to(source).as_posix()
-        entries.append(
-            {"path": relative, "sha256": _sha256(path), "size": path.stat().st_size}
-        )
-    return entries
+        relative = path.relative_to(source)
+        if any(
+            part.startswith(".") for part in relative.parts
+        ) or not path.name.lower().endswith(ALLOWED_SUFFIXES):
+            skipped.append(relative.as_posix())
+        else:
+            kept.append(path)
+    return kept, skipped
+
+
+def _files(source: Path, kept: list[Path]) -> list[dict[str, object]]:
+    return [
+        {
+            "path": path.relative_to(source).as_posix(),
+            "sha256": _sha256(path),
+            "size": path.stat().st_size,
+        }
+        for path in kept
+    ]
 
 
 def build(args: argparse.Namespace) -> None:
@@ -72,7 +97,8 @@ def build(args: argparse.Namespace) -> None:
         raise SystemExit(f"{pack} already has files; choose an empty folder")
 
     key = _load_key(Path(args.key_file).expanduser())
-    files = _files(source)
+    kept, skipped = _included(source)
+    files = _files(source, kept)
     licence = next(f for f in files if f["path"] == LICENCE_NAME)
     entry = {
         "model_id": args.model_id,
@@ -96,11 +122,18 @@ def build(args: argparse.Namespace) -> None:
     body = canonical(document)
 
     pack.mkdir(parents=True, exist_ok=True)
-    shutil.copytree(source, pack / args.model_id)
+    for item in kept:
+        target = pack / args.model_id / item.relative_to(source)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(item, target)
     (pack / "manifest.json").write_bytes(body)  # the signed bytes, exactly
     (pack / "manifest.sig").write_bytes(key.sign(body))
     (pack / "public.key").write_bytes(key.public_key().public_bytes_raw())
     print(f"signed {len(files)} files as model {args.model_id} in {pack}")
+    if skipped:
+        print(
+            f"left out {len(skipped)} files that are not model assets: {', '.join(skipped)}"
+        )
 
 
 def main(argv: list[str] | None = None) -> int:
