@@ -11,6 +11,10 @@ struct DocumentsScreen: View {
             VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
                 ScreenHeader(title: "Documents")
                 if model.allowedSources.contains("documents") {
+                    TextField("Search your documents", text: $model.documentQuery)
+                        .textFieldStyle(.plain).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.text)
+                        .frame(maxWidth: AtlasStyle.columnWidth, alignment: .leading)
+                        .onSubmit { Task { await model.searchDocuments() } }
                     results
                 } else {
                     QuietLine(text: "Connect a document source in Settings.")

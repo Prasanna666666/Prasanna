@@ -8,6 +8,7 @@ import AtlasMacClient
 @MainActor
 struct MobileChatView: View {
     @ObservedObject var state: MobileState
+    @State private var showSources = false
     @State private var showCitation = false
     @StateObject private var voice = MobileVoiceInput()
 
@@ -67,6 +68,7 @@ struct MobileChatView: View {
                     .disabled(state.unresolvedTurn != nil || state.isSubmitting)
             }
         }
+        .sheet(isPresented: $showSources) { sourceSheet }
         .sheet(isPresented: $showCitation, onDismiss: { state.clearCitation() }) {
             NavigationStack {
                 ScrollView {
@@ -85,6 +87,17 @@ struct MobileChatView: View {
     private var composer: some View {
         VStack(alignment: .leading, spacing: 6) {
             MobileAttachmentPreview(state: state)
+            HStack(spacing: 8) {
+                Button {
+                    showSources = true
+                } label: {
+                    Label("Sources \(state.selectedSources.count)", systemImage: "line.3.horizontal.decrease.circle")
+                        .font(.caption.weight(.medium))
+                }
+                Spacer()
+                Toggle("Temporary", isOn: $state.temporary).font(.caption)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
             HStack(alignment: .bottom, spacing: 8) {
                 MobileAttachmentControls(state: state)
                 TextField("Ask Atlas…", text: $state.draft, axis: .vertical)
@@ -116,6 +129,29 @@ struct MobileChatView: View {
         }
         .padding(.horizontal, 12).padding(.vertical, 10)
         .overlay(alignment: .top) { Divider() }
+    }
+
+    private var sourceSheet: some View {
+        NavigationStack {
+            List {
+                Section {
+                    if state.allowedSources.isEmpty {
+                        Text("No qualified source permission was supplied for this device.")
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(state.allowedSources, id: \.self) { source in
+                        Toggle(source.capitalized, isOn: Binding(
+                            get: { state.selectedSources.contains(source) },
+                            set: { state.changeSource(source, include: $0) }
+                        ))
+                    }
+                } footer: {
+                    Text("Choose only the sources for this question. The Core checks their current grants and device ceiling again when you send.")
+                }
+            }
+            .navigationTitle("Sources for this question")
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showSources = false } } }
+        }
     }
 }
 
