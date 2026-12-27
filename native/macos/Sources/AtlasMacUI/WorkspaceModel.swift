@@ -97,6 +97,7 @@ final class WorkspaceModel: ObservableObject {
         passage = nil; briefing = nil; history = nil; approvals = nil; approvalReview = nil
         do {
             connected = true; allowedSources = try await core.consent().allowedSources()
+            if allowedSources.isEmpty { await allowDefaultSources() }
             selectedSources.formIntersection(allowedSources)
             if selectedSources.isEmpty { selectedSources = Set(allowedSources) }
         } catch {
@@ -127,13 +128,14 @@ final class WorkspaceModel: ObservableObject {
     }
 
     /// UC-004 / DSK-02: `agent` asks the local model to work through the request in approved steps.
-    /// The one first-run choice: the owner allows documents once, so Ask has a source by default from then on.
-    func allowDocuments() async {
-        guard let core, !submitting else { return }
+    /// Owner direction: the chat has all the owner's permitted sources by default. Granted through the Core's consent route with the owner's signed request.
+    static let defaultSources = ["calendar", "contacts", "commitments", "documents", "finance", "health", "inventory", "mail", "notes", "photos", "projects", "travel", "admin"]
+
+    func allowDefaultSources() async {
+        guard let core, !submitting, allowedSources.isEmpty else { return }
         do {
-            allowedSources = try await core.allowSources(["documents"]).allowedSources()
+            allowedSources = try await core.allowSources(Self.defaultSources).allowedSources()
             selectedSources = Set(allowedSources)
-            message = nil
         } catch { describe(error) }
     }
 

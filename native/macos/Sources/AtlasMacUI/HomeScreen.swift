@@ -12,9 +12,6 @@ struct HomeScreen: View {
                 ScreenHeader(title: greeting)
                 AskField(model: model)
                 if model.allowedSources.isEmpty {
-                    QuietLine(text: "Allow Atlas to read your documents on this Mac.")
-                    Button("Allow") { Task { await model.allowDocuments() } }
-                        .buttonStyle(.borderedProminent).tint(AtlasStyle.accent)
                 } else {
                     if model.modelChoice == nil && model.connected {
                         QuietLine(text: "Model not reachable. See Settings.")
