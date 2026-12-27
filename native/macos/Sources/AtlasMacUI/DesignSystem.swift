@@ -87,6 +87,7 @@ extension TaskPhase {
 }
 
 /// Briefing sections whose data the Core actually returned (not refused or unavailable).
+@MainActor
 func availableBriefingSections(_ model: WorkspaceModel, areas: [String]? = nil) -> [Briefing.Section] {
     let sections = model.briefing?.latest?.sections ?? []
     return sections.filter { section in
