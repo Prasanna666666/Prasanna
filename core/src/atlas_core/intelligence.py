@@ -19,8 +19,9 @@ from functools import partial
 from time import monotonic
 from typing import Protocol
 
+from . import model_route
 from .events import SafeLog, new_id
-from .gate import ModelAnswer, ModelContext, ModelUnavailable, model_version, pinned_mode, pinned_model_choice, pinned_priority
+from .gate import ModelAnswer, ModelContext, ModelUnavailable, model_version, pinned_kind, pinned_mode, pinned_model_choice, pinned_priority
 from .models import ManifestEntry, ModelRejected, ModelStore, VerifiedModel, auto_roles
 
 ROUTE_POLICY_VERSION = "2"  # 2: Research mode starts on the primary; the deep tier joins the automatic chain only when approved (DECISIONS 8.3)
@@ -85,6 +86,7 @@ class Signals:
     priority: str = "interactive"  # or "background"
     needs: frozenset[str] = frozenset({"text"})  # capabilities required by the request's attachments, from their declared types
     choice: str = "auto"  # "auto", or the owner's explicit model id (UC-L09 / PRD-4-06): used alone, never substituted
+    kind: str | None = None  # under "auto" only: the closed question kind (quick, research, long) that picks the first model (model_route); never the text
 
 
 @dataclass(frozen=True)
@@ -118,6 +120,11 @@ class Router:
         chain = tuple(e.model_id for role in order for e in by_role.get(role, ()))
         if not chain:
             raise ModelUnavailable("capability_required")
+        if signals.kind in model_route.KINDS and signals.mode == "default":  # Auto picks by kind in the default mode; Research keeps its own chain (the deep tier first when approved)
+            capable = [{"model_id": e.model_id, "role": e.role} for e in sorted(self._entries.values(), key=lambda e: e.model_id) if need <= set(e.capabilities)]
+            mapped = model_route.choose_for_kind(signals.kind, capable).model_id
+            if mapped is not None:
+                chain = (mapped,) + tuple(m for m in chain if m != mapped)
         first = self._entries[chain[0]]
         return Route(
             chain,
@@ -347,6 +354,9 @@ class Gateway:
             signals = replace(
                 signals, choice=pinned_choice
             )  # UC-L09: the model choice the task was asked under is kept too; a later choice applies to the next task
+        if signals.choice == "auto":  # PRD-4-06: Auto picks the model by the kind of question; an explicit choice never reads the kind
+            kind = pinned_kind() or model_route.classify(context.question)
+            signals = replace(signals, kind=kind)
         ordering = pinned_priority()
         if ordering is not None:
             signals = replace(signals, priority=ordering)

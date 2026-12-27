@@ -139,18 +139,21 @@ class ModelGateway(Protocol):
 _TASK_MODE: ContextVar[str | None] = ContextVar("atlas_task_mode", default=None)
 _TASK_PRIORITY: ContextVar[str | None] = ContextVar("atlas_task_priority", default=None)
 _TASK_CHOICE: ContextVar[str | None] = ContextVar("atlas_task_model_choice", default=None)
+_TASK_KIND: ContextVar[str | None] = ContextVar("atlas_task_kind", default=None)
 
 
 @contextmanager
-def task_mode(mode: str | None, *, priority: str | None = None, choice: str | None = None) -> Iterator[None]:
+def task_mode(mode: str | None, *, priority: str | None = None, choice: str | None = None, kind: str | None = None) -> Iterator[None]:
     """UC-L09: the model mode and model choice a task was asked under, for the model calls made inside this block. A task keeps what was selected when it was asked, so a
     switch by the owner applies to the next task only; a task asked before they were recorded (None) follows the selection made now."""
     token = _TASK_MODE.set(mode)
     ordering = _TASK_PRIORITY.set(priority)
     selected = _TASK_CHOICE.set(choice)
+    kinded = _TASK_KIND.set(kind)
     try:
         yield
     finally:
+        _TASK_KIND.reset(kinded)
         _TASK_CHOICE.reset(selected)
         _TASK_PRIORITY.reset(ordering)
         _TASK_MODE.reset(token)
@@ -164,6 +167,11 @@ def pinned_mode() -> str | None:
 def pinned_priority() -> str | None:
     """Return the priority pinned for the current task, or None when none is pinned."""
     return _TASK_PRIORITY.get()
+
+
+def pinned_kind() -> str | None:
+    """The question kind (`quick`, `research` or `long`) set by the caller for the model calls in this block (e.g. insight wording), or None to classify the question."""
+    return _TASK_KIND.get()
 
 
 def pinned_model_choice() -> str | None:

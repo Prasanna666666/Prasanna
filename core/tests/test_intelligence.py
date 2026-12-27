@@ -81,9 +81,14 @@ def world(tmp_path: Path, specs=SPECS, sizes=None, **kw):
     return gw, rt, sig, store
 
 
+# under Auto a quick question goes to the text fallback (PRD-4-06, test_auto_routing_answers.py); these chain tests ask a research-kind question
+# so they keep testing the primary chain
+SOURCED = "Find sources for the synthetic bridge study"
+
+
 def context():
     _, token = PolicyEngine(InMemoryGrants([grant("documents")])).decide(["documents"], T0)
-    return ContextBuilder(labels()).build(token, "q", [passage(CORPUS[0], 0, 10)], T0), token
+    return ContextBuilder(labels()).build(token, SOURCED, [passage(CORPUS[0], 0, 10)], T0), token
 
 
 def test_default_uses_the_primary_and_the_answer_carries_its_identity(tmp_path):
@@ -563,7 +568,7 @@ def test_policy_is_checked_after_load_before_fallback_and_before_returning(tmp_p
     policy = PolicyEngine(InMemoryGrants([owner_grant]))
     _, permit = policy.decide(["documents"], T0)
     assert permit is not None
-    ctx = ContextBuilder(labels()).build(permit, "q", [passage(CORPUS[0], 0, 10)], T0)
+    ctx = ContextBuilder(labels()).build(permit, SOURCED, [passage(CORPUS[0], 0, 10)], T0)
     original_load = runtime.load
     completed = []
 
@@ -608,7 +613,7 @@ def test_foreground_model_stops_at_its_policy_lease_when_a_source_is_revoked(tmp
     policy = PolicyEngine(InMemoryGrants([owner_grant]))
     _, token = policy.decide(["documents"], T0)
     assert token is not None
-    ctx = ContextBuilder(labels()).build(token, "q", [passage(CORPUS[0], 0, 10)], T0)
+    ctx = ContextBuilder(labels()).build(token, SOURCED, [passage(CORPUS[0], 0, 10)], T0)
 
     def complete(_model_id, _context, _max_context, should_stop, max_new_tokens=None):
         owner_grant["revoked"] = True
@@ -628,7 +633,7 @@ def test_gate_rechecks_egress_even_if_the_gateway_does_not_run_the_model_callbac
     policy = PolicyEngine(InMemoryGrants([owner_grant]))
     _, token = policy.decide(["documents"], T0)
     assert token is not None
-    ctx = ContextBuilder(labels()).build(token, "q", [passage(CORPUS[0], 0, 10)], T0)
+    ctx = ContextBuilder(labels()).build(token, SOURCED, [passage(CORPUS[0], 0, 10)], T0)
 
     class AlternateGateway:
         def generate(self, _context):

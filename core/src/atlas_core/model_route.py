@@ -68,7 +68,13 @@ def choose(question: str, eligible: Sequence[Mapping[str, str]], choice: str = "
     `choice` is the owner's setting: `auto`, or one eligible model id. An explicit choice is returned as is, after checking it is eligible; it is never
     substituted, and a choice that is not eligible raises ValueError.
     """
-    kind = classify(question)
+    return choose_for_kind(classify(question), eligible, choice)
+
+
+def choose_for_kind(kind: str, eligible: Sequence[Mapping[str, str]], choice: str = "auto") -> KindChoice:
+    """Same as `choose`, for a kind already decided (e.g. insight wording, which is always `quick` or `research`). Never reads question text."""
+    if kind not in KINDS:
+        raise ValueError("unknown_kind")
     if choice != "auto":
         if choice not in {item.get("model_id") for item in eligible}:
             raise ValueError("model_not_eligible")
@@ -85,4 +91,4 @@ def choose(question: str, eligible: Sequence[Mapping[str, str]], choice: str = "
     return KindChoice(kind, None, "no_mapping")
 
 
-__all__ = ["KINDS", "KIND_ROLES", "LONG", "LONG_WORDS", "QUICK", "RESEARCH", "ROUTE_KIND_VERSION", "KindChoice", "classify", "choose"]
+__all__ = ["KINDS", "KIND_ROLES", "LONG", "LONG_WORDS", "QUICK", "RESEARCH", "ROUTE_KIND_VERSION", "KindChoice", "choose", "choose_for_kind", "classify"]
