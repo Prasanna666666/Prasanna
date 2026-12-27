@@ -77,7 +77,7 @@ private struct ApprovalSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            Text(display(review.action)).font(AtlasStyle.display(26)).foregroundStyle(AtlasStyle.text)
+            Text(display(review.action)).font(AtlasStyle.display()).foregroundStyle(AtlasStyle.text)
             Text("Expires \(review.expiresAt)").font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
             Text(review.responseText).font(AtlasStyle.body).foregroundStyle(AtlasStyle.text)
                 .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)

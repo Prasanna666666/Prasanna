@@ -43,16 +43,16 @@ public struct AtlasMacRoot: View {
         .sheet(item: $model.passage) { passage in
             VStack(alignment: .leading, spacing: 16) {
                 HStack {
-                    Text("Original passage").font(AtlasStyle.display(20)).foregroundStyle(AtlasStyle.text)
+                    Text("Original passage").font(AtlasStyle.display()).foregroundStyle(AtlasStyle.text)
                     Spacer()
                     Button("Done") { model.passage = nil }.keyboardShortcut(.cancelAction)
                 }
-                Text("\(display(passage.source)) · version \(passage.version)")
-                    .font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted).textSelection(.enabled)
                 ScrollView {
                     Text(passage.text).font(AtlasStyle.body).foregroundStyle(AtlasStyle.text)
                         .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                 }
+                Text("\(display(passage.source)) · version \(passage.version)")
+                    .font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted).textSelection(.enabled)
             }
             .padding(32).frame(minWidth: 520, minHeight: 380).background(AtlasStyle.canvas)
         }
