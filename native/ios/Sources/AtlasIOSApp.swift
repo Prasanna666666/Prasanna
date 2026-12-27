@@ -189,7 +189,7 @@ struct AtlasMobileRoot: View {
             } else if sizeClass == .regular {
                 NavigationSplitView {
                     List(MobileDestination.allCases, selection: $destination) { item in
-                        Label(item.rawValue, systemImage: item.symbol).tag(item)
+                        Label(item.tabTitle, systemImage: item.symbol).tag(item)
                     }
                     .navigationTitle("Atlas")
                 } detail: {
@@ -201,7 +201,7 @@ struct AtlasMobileRoot: View {
                 TabView(selection: $tab) {
                     ForEach(MobileDestination.phoneTabs) { item in
                         NavigationStack { mobileScreen(item, state: state) }
-                            .tabItem { Label(item.rawValue, systemImage: item.symbol) }
+                            .tabItem { Label(item.tabTitle, systemImage: item.symbol) }
                             .tag(MobileTab.screen(item))
                     }
                     NavigationStack { MobileMoreList(state: state) }

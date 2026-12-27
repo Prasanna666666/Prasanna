@@ -23,9 +23,18 @@ enum MobileDestination: String, CaseIterable, Identifiable {
     case home = "Home", today = "Today", photos = "Photos", documents = "Documents", mail = "Mail", health = "Health"
     case travel = "Travel", finance = "Finance", energy = "Home & Energy", activity = "Activity", settings = "Settings"
     var id: String { rawValue }
-    /// NA-60: the phone's tab bar; everything else sits under "More".
-    static let phoneTabs: [MobileDestination] = [.home, .today, .documents, .activity]
+    /// NA-60: the phone's tab bar, in order Today, Chat, Money, Me; everything else sits under "More".
+    static let phoneTabs: [MobileDestination] = [.today, .home, .finance, .settings]
     static let phoneMore: [MobileDestination] = allCases.filter { !phoneTabs.contains($0) }
+    /// The name the owner sees for the destinations renamed on the phone (Home is the Chat tab, Finance is Money, Settings is Me).
+    var tabTitle: String {
+        switch self {
+        case .home: return "Chat"
+        case .finance: return "Money"
+        case .settings: return "Me"
+        default: return rawValue
+        }
+    }
     var symbol: String {
         switch self {
         case .today: return "sun.max"

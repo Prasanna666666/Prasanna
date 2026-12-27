@@ -100,7 +100,7 @@ public struct AtlasMacRoot: View {
             HStack(spacing: 12) {
                 Image(systemName: destination.icon).frame(width: 20)
                     .foregroundStyle(selected ? AtlasStyle.accent : AtlasStyle.inkMuted)
-                Text(destination.rawValue).font(.system(size: 15, weight: selected ? .semibold : .regular))
+                Text(destination.sidebarTitle).font(.system(size: 15, weight: selected ? .semibold : .regular))
                     .foregroundStyle(selected ? AtlasStyle.inkText : AtlasStyle.inkMuted)
                 Spacer()
             }

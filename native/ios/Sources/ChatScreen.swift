@@ -5,57 +5,76 @@ import AVFoundation
 import Speech
 import AtlasMacClient
 
-/// Home on the phone, as on the Mac: the greeting, the weather line when the Core reports it, the first-run step (NA-47),
-/// the briefing groups, and the one Ask field. The conversation is read on the Chat screen (MobileChatView), not here.
+/// Chat, the phone's Chat tab: the model row, the first-run step (NA-47), the earlier questions, starter prompts on an
+/// empty chat, the mode chips and the one Ask field. The conversation is read on MobileChatView. Briefing and weather are on Today.
 @MainActor
 struct MobileHomeView: View {
     @ObservedObject var state: MobileState
-    @State private var briefing: DomainPanel?
-    @State private var briefingNotice: String?
+    @State private var modelLabel: String?
     @State private var modelNotice: String?
-    @State private var weatherLine: String?
 
-    /// The Core's briefing lines in the Mac's order: the first is the lead item, the next three are "For you today".
-    private var briefingLines: [String] { (briefing?.blocks ?? []).flatMap { $0.lines } }
-    private var digest: [String] { Array(briefingLines.dropFirst().prefix(3)) }
+    /// Starter prompts from the owner's app. Tapping one fills the Ask field; the owner sends it.
+    static let starterPrompts = [
+        "When is my package coming?",
+        "Write a polite mail to my landlord about a leaking tap",
+        "Help me plan my kitchen renovation",
+        "Save all energy bills of 2026 from my mail in iCloud, in Documents/Energy",
+    ]
+
+    /// Mode chips: each only sets a prompt prefix in the Ask field. Nothing else changes.
+    static let modeChips = [
+        ModeChip(label: "Think deeper", prefix: "Think deeper: "),
+        ModeChip(label: "My things", prefix: "About my things: "),
+        ModeChip(label: "Web", prefix: "Search the web: "),
+        ModeChip(label: "Coding", prefix: "Coding question: "),
+    ]
 
     var body: some View {
         VStack(spacing: 0) {
             LinkStatusView(state: state).padding(.horizontal, 20).padding(.top, 8)
+            if let modelLabel {
+                HStack(spacing: 12) {
+                    Text("Model").font(AtlasStyle.body).foregroundStyle(AtlasStyle.muted)
+                    Spacer(minLength: 8)
+                    Text(modelLabel).font(AtlasStyle.body).foregroundStyle(AtlasStyle.text)
+                }
+                .padding(.horizontal, 20).padding(.top, 10)
+                .accessibilityElement(children: .combine)
+            }
+            if let modelNotice {
+                QuietLine(text: modelNotice).padding(.horizontal, 20).padding(.top, 6)
+            }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 28) {
-                    homeContent
+                    chatContent
                 }
                 .frame(maxWidth: AtlasStyle.columnWidth, alignment: .leading)
                 .padding(20)
                 .frame(maxWidth: .infinity)
             }
-            .refreshable { await loadHome() }
+            .refreshable { await loadModel() }
+            modeChipRow
             MobileComposer(state: state)
         }
         .background(AtlasStyle.canvas.ignoresSafeArea())
-        .task { await loadHome() }
+        .task { await loadModel() }
     }
 
-    /// NA-20, NA-22, NA-23: the greeting, the weather line, the briefing groups, the earlier questions, and one calm line when there is nothing.
-    @ViewBuilder private var homeContent: some View {
-        ScreenHeader(title: greeting)
-        if let weatherLine {
-            Text(weatherLine).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.muted)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityLabel("Weather: \(weatherLine)")
-        }
+    @ViewBuilder private var chatContent: some View {
         if state.isFirstRun { firstRunStep }
-        if let lead = briefingLines.first {
-            VStack(alignment: .leading, spacing: 0) {
-                PlainRow(text: lead)
-                HairlineRule()
-            }
-        }
-        if !digest.isEmpty {
-            MobileGroup("For you today") {
-                ForEach(Array(digest.enumerated()), id: \.offset) { _, line in
-                    PlainRow(text: line)
+        if state.currentTurns.isEmpty && state.priorTurns.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(Self.starterPrompts, id: \.self) { prompt in
+                    Button {
+                        state.draft = prompt
+                    } label: {
+                        Text(prompt).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.text)
+                            .multilineTextAlignment(.leading)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(14)
+                            .background(RoundedRectangle(cornerRadius: 10).fill(AtlasStyle.tone))
+                    }
+                    .buttonStyle(.plain)
                 }
             }
         }
@@ -75,15 +94,7 @@ struct MobileHomeView: View {
                 }
             }
         }
-        chatLink
-        if let briefingNotice {
-            QuietLine(text: briefingNotice)
-        } else if briefingLines.isEmpty {
-            QuietLine(text: "Nothing needs your attention today. Ask Atlas a question to begin.")
-        }
-        if let modelNotice {
-            QuietLine(text: modelNotice)
-        }
+        if !state.currentTurns.isEmpty { chatLink }
     }
 
     /// NA-47: the first-run step, shown once until a source has been allowed from this phone.
@@ -97,7 +108,27 @@ struct MobileHomeView: View {
         }
     }
 
-    /// The Chat screen: the conversation column with the Ask field at the bottom, as the Mac chat.
+    /// The mode chips above the Ask field. A tap puts its prefix in front of the question; no mode is kept.
+    private var modeChipRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(Self.modeChips) { chip in
+                    Button {
+                        state.draft = chip.prefix + state.draft
+                    } label: {
+                        Text(chip.label).font(AtlasStyle.caption.weight(.medium)).foregroundStyle(AtlasStyle.text)
+                            .padding(.horizontal, 12).padding(.vertical, 7)
+                            .background(RoundedRectangle(cornerRadius: 8).fill(AtlasStyle.tone))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 20)
+        }
+        .padding(.top, 8)
+    }
+
+    /// The Chat screen link, shown only once there is a conversation to open.
     private var chatLink: some View {
         NavigationLink {
             MobileChatView(state: state)
@@ -105,7 +136,7 @@ struct MobileHomeView: View {
             VStack(alignment: .leading, spacing: 0) {
                 HairlineRule()
                 HStack(spacing: 12) {
-                    Text(state.currentTurns.isEmpty ? "Chat" : "Open this conversation")
+                    Text("Open this conversation")
                         .font(AtlasStyle.lead).foregroundStyle(AtlasStyle.accent)
                     Spacer()
                     Image(systemName: "chevron.right")
@@ -118,38 +149,25 @@ struct MobileHomeView: View {
         .buttonStyle(.plain)
     }
 
-    private var greeting: String {
-        let hour = Calendar.current.component(.hour, from: Date())
-        if hour < 12 { return "Good morning" }
-        if hour < 18 { return "Good afternoon" }
-        return "Good evening"
-    }
-
-    /// The briefing, the model state and the weather come from the same paired client as the Mac screens; the Core decides what it returns.
-    private func loadHome() async {
-        let result = await DomainCall.run(state) { try await DomainLoaders.home($0) }
-        briefing = result.0
-        briefingNotice = result.1
-        modelNotice = await loadModelNotice()
-        weatherLine = await loadWeather()
-    }
-
-    /// Weather line (GET /v1/weather): only when the Settings toggle is on and the Core reports it configured.
-    private func loadWeather() async -> String? {
-        guard AtlasPreferences.weatherLine, let client = state.nativeClient else { return nil }
-        return (try? await client.weather())?.line
-    }
-
-    /// NA-74: one plain line when the Core reports no installed model, or when the phone cannot read the model state.
-    private func loadModelNotice() async -> String? {
-        guard let client = state.nativeClient else { return nil }
+    /// The model row: Auto, or the installed model the Core reports. Hidden when the Core cannot be asked.
+    private func loadModel() async {
+        guard let client = state.nativeClient else { return }
         do {
             let choice = try await client.modelChoice()
-            return choice.eligible?.isEmpty == true ? "No local model is installed yet." : nil
+            modelLabel = choice.choice.lowercased() == "auto" ? "Auto" : choice.choice
+            modelNotice = choice.eligible?.isEmpty == true ? "No local model is installed yet." : nil
         } catch {
-            return "Model state is not available on this phone."
+            modelLabel = nil
+            modelNotice = "Model state is not available on this phone."
         }
     }
+}
+
+/// One mode chip: a label on the chip and the prompt prefix it adds.
+struct ModeChip: Identifiable {
+    let label: String
+    let prefix: String
+    var id: String { label }
 }
 
 /// The one Ask field with its controls, shared by Home and Chat (the Mac Ask field and composer).

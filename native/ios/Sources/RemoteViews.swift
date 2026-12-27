@@ -14,16 +14,52 @@ struct MobileTodayView: View {
     @ObservedObject var state: MobileState
     @State private var panel: DomainPanel?
     @State private var notice: String?
+    @State private var weather: WeatherReport?
 
     var body: some View {
         CanvasPage {
             VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
-                ScreenHeader(title: "Today")
+                header
+                weatherBlock
                 content
             }
         }
         .refreshable { await load() }
         .task { await load() }
+    }
+
+    /// The greeting for the local time, and today's date. No other header content.
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ScreenHeader(title: Self.greeting)
+            Text(Date().formatted(.dateTime.weekday(.wide).day().month(.wide)))
+                .font(AtlasStyle.lead).foregroundStyle(AtlasStyle.muted)
+        }
+    }
+
+    /// The clothing card and the weather tile. Both come only from the Core's configured weather (GET /v1/weather)
+    /// and only while the Settings toggle is on. Otherwise nothing is shown. The commute and host tiles have no Core source yet and are absent.
+    @ViewBuilder private var weatherBlock: some View {
+        if let weather, let line = weather.line, let tenths = weather.temperatureTenthsC {
+            VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("What to wear").font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
+                    Text(Self.clothing(tenths)).font(AtlasStyle.display(24)).foregroundStyle(AtlasStyle.text)
+                }
+                .padding(18)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 12).fill(AtlasStyle.tone))
+                .accessibilityElement(children: .combine)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Weather").font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
+                    Text(line).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.text)
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 12).fill(AtlasStyle.tone))
+                .accessibilityElement(children: .combine)
+            }
+        }
     }
 
     @ViewBuilder private var content: some View {
@@ -43,7 +79,30 @@ struct MobileTodayView: View {
 
     private var sections: [DomainBlock] { (panel?.blocks ?? []).filter { !$0.lines.isEmpty } }
 
+    private static var greeting: String {
+        let hour = Calendar.current.component(.hour, from: Date())
+        if hour < 12 { return "Good morning" }
+        if hour < 18 { return "Good afternoon" }
+        return "Good evening"
+    }
+
+    /// A clothing suggestion from the Core's temperature in tenths of a degree Celsius.
+    static func clothing(_ tenths: Int) -> String {
+        switch tenths {
+        case ..<50: return "A warm coat and a scarf"
+        case ..<120: return "A jacket or warm layers"
+        case ..<200: return "A light jacket or a sweater"
+        case ..<260: return "A T-shirt with a light layer"
+        default: return "Light, breathable clothes"
+        }
+    }
+
     private func load() async {
+        if AtlasPreferences.weatherLine, let client = state.nativeClient {
+            weather = try? await client.weather()
+        } else {
+            weather = nil
+        }
         let result = await DomainCall.run(state) { try await DomainLoaders.home($0) }
         panel = result.0
         notice = result.1
