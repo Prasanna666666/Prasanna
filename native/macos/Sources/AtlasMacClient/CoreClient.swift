@@ -205,6 +205,12 @@ public struct NativeCoreClient: Sendable {
         }
         return try await get(DocumentList.self, "/v1/library/documents")
     }
+    /// One of the apps' pages (GET /v1/pages/{page}, API 1.1). The Core gathers and combines the page; the reply is shown as sent.
+    public func page(_ name: CorePage) async throws -> PageSurface {
+        let reply = try await get(PageSurface.self, "/v1/pages/\(name.rawValue)")
+        guard reply.page == name.rawValue else { throw NativeCoreError.invalidResponse }
+        return reply
+    }
     /// Weather for the Home quiet line (GET /v1/weather). The owner only; a non-configured reply carries no values.
     public func weather() async throws -> WeatherReport { try ownerOnly(); return try await get(WeatherReport.self, "/v1/weather") }
     /// Mail items to act on (GET /v1/mail/useful, owner only). `state` is `not_connected` until a mailbox is configured.

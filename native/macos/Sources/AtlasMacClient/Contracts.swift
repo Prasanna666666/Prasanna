@@ -410,3 +410,128 @@ public struct ConnectorList: Decodable, Sendable {
     }
     public let connectors: [Connector]
 }
+
+// GET /v1/pages/{page} (API 1.1). The Core gathers, combines and processes each page; the apps only lay out the reply.
+/// The pages the apps show. The name is the only thing an app sends; any other page is never requested.
+public enum CorePage: String, CaseIterable, Sendable {
+    case today, money, health, photos, energy, travel, documents
+}
+
+/// One page as the Core returns it. `status` is `ok` or `no_source`; a `no_source` page carries no visuals.
+public struct PageSurface: Decodable, Sendable {
+    public let status: String
+    public let page: String
+    public let summary: [String: PageValue]
+    public let visuals: [PageVisual]
+    public let insights: [PageInsight]
+    public let modelUnavailable: Bool
+
+    private enum CodingKeys: String, CodingKey { case status, page, summary, visuals, insights, modelUnavailable }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        status = try c.decode(String.self, forKey: .status)
+        page = try c.decode(String.self, forKey: .page)
+        summary = try c.decodeIfPresent([String: PageValue].self, forKey: .summary) ?? [:]
+        visuals = try c.decodeIfPresent([PageVisual].self, forKey: .visuals) ?? []
+        insights = try c.decodeIfPresent([PageInsight].self, forKey: .insights) ?? []
+        modelUnavailable = try c.decodeIfPresent(Bool.self, forKey: .modelUnavailable) ?? false
+    }
+}
+
+/// One visual of a page. `kind` is ring, split, timeline, track, grid, list or carousel; an unknown kind is drawn as nothing.
+public struct PageVisual: Decodable, Sendable {
+    public let kind: String
+    public let title: String?
+    public let value: String?
+    public let items: [PageValue]
+
+    private enum CodingKeys: String, CodingKey { case kind, title, value, items }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        kind = try c.decode(String.self, forKey: .kind)
+        title = try c.decodeIfPresent(String.self, forKey: .title)
+        value = try c.decodeIfPresent(String.self, forKey: .value)
+        items = try c.decodeIfPresent([PageValue].self, forKey: .items) ?? []
+    }
+
+    /// The items that are objects, each as one row. Other items are skipped.
+    public var rows: [PageRow] {
+        items.enumerated().compactMap { index, item in
+            guard case .object(let fields) = item else { return nil }
+            return PageRow(id: index, fields: fields)
+        }
+    }
+}
+
+/// One item of a visual. Its text and numbers are the Core's; nothing here computes a figure.
+public struct PageRow: Identifiable, Sendable {
+    public let id: Int
+    public let fields: [String: PageValue]
+
+    public var label: String { text("label") ?? text("title") ?? text("name") ?? "" }
+    public var value: String { text("value") ?? text("text") ?? "" }
+    public var due: Bool { if case .bool(true)? = fields["due"] { return true }; return false }
+
+    public func text(_ key: String) -> String? { fields[key]?.text }
+    public func number(_ key: String) -> Double? { fields[key]?.number }
+
+    /// The item's other fields that carry text, in key order, for a drill-in.
+    public var details: [PageField] {
+        let shown: Set<String> = ["label", "title", "name", "value", "text", "due"]
+        return fields.keys.sorted().compactMap { key in
+            guard !shown.contains(key), let text = fields[key]?.text else { return nil }
+            return PageField(name: key, text: text)
+        }
+    }
+}
+
+public struct PageField: Identifiable, Sendable {
+    public let name: String
+    public let text: String
+    public var id: String { name }
+}
+
+/// One insight card the Core wrote: a title, a value and where it came from, or what to do next.
+public struct PageInsight: Decodable, Sendable {
+    public let kind: String?
+    public let title: String?
+    public let value: String?
+    public let detail: String?
+    public let source: String?
+    public let action: String?
+}
+
+/// A JSON value as the Core sent it. Used only to read text and numbers the Core put in a page.
+public enum PageValue: Decodable, Sendable, Equatable {
+    case string(String), number(Double), bool(Bool), null, array([PageValue]), object([String: PageValue])
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.singleValueContainer()
+        if c.decodeNil() { self = .null }
+        else if let b = try? c.decode(Bool.self) { self = .bool(b) }
+        else if let n = try? c.decode(Double.self) { self = .number(n) }
+        else if let s = try? c.decode(String.self) { self = .string(s) }
+        else if let a = try? c.decode([PageValue].self) { self = .array(a) }
+        else { self = .object(try c.decode([String: PageValue].self)) }
+    }
+
+    /// The text the Core wrote: a string as it is, a whole number without a decimal point. Nil for other kinds.
+    public var text: String? {
+        switch self {
+        case .string(let s): return s
+        case .number(let n): return n.rounded() == n ? String(Int(n)) : String(n)
+        default: return nil
+        }
+    }
+
+    /// A number, or a string the Core wrote as a plain number. Nil otherwise.
+    public var number: Double? {
+        switch self {
+        case .number(let n): return n
+        case .string(let s): return Double(s.trimmingCharacters(in: .whitespaces))
+        default: return nil
+        }
+    }
+}

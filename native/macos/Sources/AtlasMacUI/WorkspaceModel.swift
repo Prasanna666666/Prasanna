@@ -65,9 +65,8 @@ final class WorkspaceModel: ObservableObject {
     @Published var message: String?
     @Published private(set) var consentDebug = ""
     @Published private(set) var briefing: Briefing?
-    @Published private(set) var finance: FinanceSummary?
-    @Published private(set) var health: HealthSummary?
-    @Published private(set) var photos: PhotoTimeline?
+    /// The Core's pages, one entry per page the screen has loaded (GET /v1/pages/{page}).
+    @Published private(set) var pages: [CorePage: PageSurface] = [:]
     @Published private(set) var history: ConversationList?
     @Published private(set) var approvals: PendingApprovalList?
     @Published private(set) var devices: DeviceList?
@@ -81,11 +80,9 @@ final class WorkspaceModel: ObservableObject {
     @Published private(set) var updateBusy = false
     @Published private(set) var reviewBusy = false
     @Published private(set) var refreshing = false
-    @Published private(set) var energy: HomeEnergy?
     /// Home weather line. Nil unless the Core reported values; errors stay silent (no message, no placeholder).
     @Published private(set) var weather: WeatherReport?
     @Published private(set) var portfolio: ConnectedPortfolio?
-    @Published private(set) var documents: DocumentList?
     @Published private(set) var mail: MailUseful?
     @Published private(set) var library: LibraryResult?
     @Published var documentQuery = ""
@@ -417,29 +414,17 @@ final class WorkspaceModel: ObservableObject {
         guard let core else { return }; briefing = nil
         do { briefing = try await core.briefing() } catch { describe(error) }
     }
-    /// Restricted reads. A denied or empty domain comes back as a state; an error leaves the screen with its quiet line.
-    func refreshFinance() async {
-        guard let core else { return }; finance = nil
-        do { finance = try await core.financeSummary() } catch { describe(error) }
-    }
-    func refreshHealth() async {
-        guard let core else { return }; health = nil
-        do { health = try await core.healthSummary() } catch { describe(error) }
-    }
-    func refreshPhotos() async {
-        guard let core else { return }; photos = nil
-        do { photos = try await core.photoTimeline() } catch { describe(error) }
+    /// One page is one Core call. A failure leaves the page empty (the screen shows its next step).
+    func loadPage(_ page: CorePage) async {
+        guard let core else { return }
+        pages[page] = nil
+        do { pages[page] = try await core.page(page) } catch { describe(error) }
     }
     /// Home weather line. Skipped entirely when the Settings toggle is off; any error leaves no line.
     func refreshWeather() async {
         guard let core, AtlasPreferences.weatherLine else { weather = nil; return }
         weather = nil
         weather = try? await core.weather()
-    }
-    /// Home & Energy summary from the Core. A non-available status shows one plain line on the screen.
-    func refreshEnergy() async {
-        guard let core else { return }; energy = nil
-        do { energy = try await core.homeEnergy() } catch { describe(error) }
     }
     /// NA-48 probe. Errors are silent: the rail simply keeps Investments hidden.
     func refreshPortfolio() async {
@@ -453,13 +438,6 @@ final class WorkspaceModel: ObservableObject {
         guard !query.isEmpty, allowedSources.contains("documents") else { library = nil; return }
         do { library = try await core.librarySearch(query, scope: ["documents"]) }
         catch { library = nil; describe(error) }
-    }
-    /// NA-93: the Documents screen loads the Core's list of the owner's document names on open. No query is needed.
-    func loadDocuments() async {
-        guard let core else { return }
-        guard allowedSources.contains("documents") else { documents = nil; return }
-        do { documents = try await core.documentList() }
-        catch { documents = nil; describe(error) }
     }
     /// Mail: the Core's items to act on, loaded when the Mail screen opens. Only kind, sender, date, amount and due day are kept.
     func loadMail() async {

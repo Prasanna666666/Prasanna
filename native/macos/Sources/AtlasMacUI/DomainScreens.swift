@@ -1,7 +1,7 @@
 import AtlasMacClient
 import SwiftUI
 
-/// Documents: the Core's list of the owner's document names (NA-93), loaded on open. The search field (NA-42) is kept as restored on the branch.
+/// Documents: the Core's documents page (names and dates, newest first). The search field (NA-42) asks the Core a query and shows its results in place of the page.
 @MainActor
 struct DocumentsScreen: View {
     @ObservedObject var model: WorkspaceModel
@@ -15,13 +15,11 @@ struct DocumentsScreen: View {
                         .textFieldStyle(.plain).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.text)
                         .frame(maxWidth: AtlasStyle.columnWidth, alignment: .leading)
                         .onSubmit { Task { await model.searchDocuments() } }
-                    results
-                } else {
-                    NextStepButton(title: "Allow Documents in Settings") { model.openNextStep(.settings) }
                 }
+                results
             }
         }
-        .task { await model.loadDocuments() }
+        .task { await model.loadPage(.documents) }
     }
 
     @ViewBuilder private var results: some View {
@@ -42,77 +40,29 @@ struct DocumentsScreen: View {
                 }
                 .frame(maxWidth: AtlasStyle.columnWidth, alignment: .leading)
             }
-        } else if let documents = model.documents, !documents.documents.isEmpty {
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(documents.documents.enumerated()), id: \.offset) { _, item in
-                    HairlineRule()
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(item.title).font(AtlasStyle.body).foregroundStyle(AtlasStyle.text)
-                        if let modified = item.modified {
-                            Text(String(modified.prefix(10))).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 10)
-                }
-                HairlineRule()
-            }
-            .frame(maxWidth: AtlasStyle.columnWidth, alignment: .leading)
         } else {
-            NextStepButton(title: "Add documents in Settings") { model.openNextStep(.settings) }
+            PageSurfaceView(page: model.pages[.documents], nextStepTitle: "Add documents in Settings") {
+                model.openNextStep(.settings)
+            }
         }
     }
 }
 
-/// Home & Energy: the Core's energy summary (GET /v1/home/energy). One line when there is none.
+/// Home & Energy: the Core's energy page. The Core computes the split and the missing time; this screen lays out what it returns.
 @MainActor
 struct EnergyScreen: View {
     @ObservedObject var model: WorkspaceModel
-    @State private var open: DrillDetail?
 
     var body: some View {
         CanvasPage {
             VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
                 ScreenHeader(title: "Home & Energy")
-                if let energy = model.energy, energy.status == "available", let summary = energy.summary {
-                    VStack(alignment: .leading, spacing: 28) {
-                        // Hero: the measured share of the Core's total, with the split bar beneath. Tapping a part opens its values.
-                        let total = summary.measuredWh + summary.estimatedWh
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("Measured share").font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
-                            Text(total > 0 ? "\(Int((Double(summary.measuredWh) / Double(total) * 100).rounded())) %" : "–")
-                                .font(AtlasStyle.display(44)).monospacedDigit().foregroundStyle(AtlasStyle.text)
-                        }
-                        SplitBar(parts: [
-                            SplitBar.Part(label: "Measured", value: Double(summary.measuredWh), text: kWh(summary.measuredWh)),
-                            SplitBar.Part(label: "Estimated", value: Double(summary.estimatedWh), text: kWh(summary.estimatedWh)),
-                        ]) { part in
-                            open = energyDetail(part.label, summary)
-                        }
-                        if summary.missingSeconds > 0 {
-                            DataRow(label: "Missing data", value: "\(summary.missingSeconds / 60) min")
-                        }
-                    }
-                    .frame(maxWidth: AtlasStyle.columnWidth, alignment: .leading)
-                } else {
-                    NextStepButton(title: "Connect a home energy source in Settings") { model.openNextStep(.settings) }
+                PageSurfaceView(page: model.pages[.energy], nextStepTitle: "Connect a home energy source in Settings") {
+                    model.openNextStep(.settings)
                 }
             }
         }
-        .task { await model.refreshEnergy() }
-        .sheet(item: $open) { detail in
-            DrillView(detail: detail) { open = nil }.padding(40).frame(minWidth: 420)
-        }
-    }
-
-    private func kWh(_ wh: Int) -> String { String(format: "%.1f kWh", Double(wh) / 1000) }
-
-    /// The tapped bar's values from the Core's summary, plus its missing time when the Core reported any.
-    private func energyDetail(_ label: String, _ summary: HomeEnergy.Summary) -> DrillDetail {
-        let value = label == "Measured" ? summary.measuredWh : summary.estimatedWh
-        return DrillDetail(id: label, title: label, rows: DrillDetail.makeRows([
-            (label: "Energy", value: kWh(value)),
-            (label: "Missing data", value: summary.missingSeconds > 0 ? "\(summary.missingSeconds / 60) min" : nil),
-        ]))
+        .task { await model.loadPage(.energy) }
     }
 }
 

@@ -122,7 +122,7 @@ struct MobileTodayView: View {
         } else {
             weather = nil
         }
-        let result = await DomainCall.run(state) { try await DomainLoaders.home($0) }
+        let result = await DomainCall.run(state) { try await DomainLoaders.page(.today, $0) }
         panel = result.0
         notice = result.1
     }

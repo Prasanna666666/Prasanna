@@ -422,322 +422,80 @@ enum DomainCall {
     }
 }
 
-/// The Mac screens' data, read through the shared NativeCoreClient. Each loader is one existing route.
-/// Ordering, windows and insight arithmetic over the Core's fields. Each function returns nil or false where the Core gave no input.
-enum DomainOrder {
-    static func days(_ text: String?) -> Int? { text.flatMap { daysFromToday($0) } }
-
-    /// True when the Core's date falls in the next fourteen days, today included.
-    static func dueSoon(_ text: String?) -> Bool {
-        guard let d = days(text) else { return false }
-        return d >= 0 && d <= 14
-    }
-
-    static func daysLeftText(_ text: String?) -> String? {
-        guard let d = days(text), d >= 0 else { return nil }
-        return d == 0 ? "today" : "\(d) d"
-    }
-
-    static func usable(_ b: Briefing, areas: [String]?) -> [Briefing.Section] {
-        (b.latest?.sections ?? []).filter { s in
-            s.state != "not_permitted" && s.state != "unavailable" && (areas?.contains(s.area) ?? true)
-        }
-    }
-
-    /// Items with a date, soonest first; undated items follow in the Core's order.
-    static func timeline(_ sections: [Briefing.Section]) -> [Briefing.Item] {
-        sections.flatMap { $0.items }.enumerated().sorted { a, b in
-            let da = days(a.element.at)
-            let db = days(b.element.at)
-            switch (da, db) {
-            case let (x?, y?): return x == y ? a.offset < b.offset : x < y
-            case (_?, nil): return true
-            case (nil, _?): return false
-            default: return a.offset < b.offset
-            }
-        }.map { $0.element }
-    }
-
-    /// The soonest dated item not in the past; else the first new item; else the first item.
-    static func featured(_ sections: [Briefing.Section]) -> Briefing.Item? {
-        let items = sections.flatMap { $0.items }
-        let dated = items.compactMap { item -> (Int, Briefing.Item)? in
-            guard let d = days(item.at), d >= 0 else { return nil }
-            return (d, item)
-        }
-        if let soonest = dated.min(by: { $0.0 < $1.0 }) { return soonest.1 }
-        return items.first { $0.new } ?? items.first
-    }
-
-    /// The Core's date, and cost against typical when both amounts are Core numbers.
-    static func travelLine(_ item: Briefing.Item) -> String {
-        var parts: [String] = []
-        if let at = item.at { parts.append(String(at.prefix(10))) }
-        if let amount = item.amount {
-            parts.append([amount, item.currency ?? ""].filter { !$0.isEmpty }.joined(separator: " "))
-            if let spent = coreNumber(item.amount), let typical = coreNumber(item.typical), typical > 0 {
-                let delta = Int(((spent - typical) / typical * 100).rounded())
-                parts.append(delta == 0 ? "on typical" : "\(delta > 0 ? "+" : "")\(delta) % vs typical")
-            }
-        }
-        return parts.joined(separator: " · ")
-    }
-
-    /// The latest month in the first currency the Core reported.
-    static func latestMonth(_ flow: [FinanceSummary.CashFlow]) -> FinanceSummary.CashFlow? {
-        guard let currency = flow.first?.currency else { return nil }
-        return flow.filter { $0.currency == currency }.max { $0.month < $1.month }
-    }
-
-    /// Income minus expense as a share of income. Nil unless both Core values are present and income is positive.
-    static func savingsRatio(_ row: FinanceSummary.CashFlow) -> Double? {
-        guard let income = coreNumber(row.income), income > 0, let expense = coreNumber(row.expense) else { return nil }
-        return (income - expense) / income
-    }
-
-    /// Expense change against the month before, in percent. Nil when either month lacks an expense value.
-    static func expenseChange(_ flow: [FinanceSummary.CashFlow], _ latest: FinanceSummary.CashFlow) -> (percent: Int, previous: String)? {
-        guard let now = coreNumber(latest.expense) else { return nil }
-        let earlier = flow.filter { $0.currency == latest.currency && $0.month < latest.month && coreNumber($0.expense) != nil }
-        guard let prior = earlier.max(by: { $0.month < $1.month }), let before = coreNumber(prior.expense), before > 0 else { return nil }
-        return (Int(((now - before) / before * 100).rounded()), prior.month)
-    }
-}
-
+/// The phone's pages. Each page is one Core call (GET /v1/pages/{page}); the Core gathers and combines it.
+/// The phone only lays out the visuals and insights the reply carries, by kind. Search keeps its own route.
 enum DomainLoaders {
-    static func home(_ client: NativeCoreClient) async throws -> DomainPanel {
-        let b = try await client.briefing()
-        return todayPanel(b, areas: nil)
+    /// One page of the Core, laid out as a panel. Unknown visual kinds draw nothing.
+    static func page(_ page: CorePage, _ client: NativeCoreClient) async throws -> DomainPanel {
+        panel(try await client.page(page))
     }
 
-    static func travel(_ client: NativeCoreClient) async throws -> DomainPanel {
-        let b = try await client.briefing()
-        let sections = DomainOrder.usable(b, areas: ["travel", "travel_updates", "connected_travel_updates"])
+    /// Lays out a Core page: the first ring, split or range is the hero, timelines and grids are entries, lists are groups, carousels are insight cards.
+    static func panel(_ surface: PageSurface) -> DomainPanel {
         var panel = DomainPanel(note: nil, blocks: [])
-        panel.entries = DomainOrder.timeline(sections).map { item in
-            DomainEntry(id: item.id, title: item.title, subtitle: DomainOrder.travelLine(item),
-                        badge: DomainOrder.daysLeftText(item.at), due: DomainOrder.dueSoon(item.at), detail: itemDetail(item))
-        }
-        panel.entryStyle = .timeline
-        return panel
-    }
-
-    static func finance(_ client: NativeCoreClient) async throws -> DomainPanel {
-        let f = try await client.financeSummary()
-        let flow = f.cashFlow ?? []
-        let bills = f.plannedBills ?? []
-        var panel = DomainPanel(note: nil, blocks: [
-            DomainBlock(title: "Unusual", lines: (f.unusual ?? []).map { unusualLine($0) }),
-            DomainBlock(title: "Planned bills", lines: bills.map { billLine($0) }, details: bills.map { billDetail($0) }),
-        ])
-        if let latest = DomainOrder.latestMonth(flow) {
-            let ratio = DomainOrder.savingsRatio(latest)
-            panel.hero = DomainHero(title: "Savings rate · \(latest.month)",
-                                    value: ratio.map { "\(Int(($0 * 100).rounded())) %" } ?? "–",
-                                    kind: .ring(fraction: min(1, max(0, ratio ?? 0))), detail: moneyMonthDetail(latest))
-            var insights: [DomainInsight] = []
-            if let change = DomainOrder.expenseChange(flow, latest) {
-                let up = change.percent > 0
-                insights.append(DomainInsight(id: "change", title: "Expense vs \(change.previous)",
-                                              value: "\(up ? "+" : "")\(change.percent) %",
-                                              note: up ? "Higher than the month before" : "Lower than the month before",
-                                              status: up ? .watch : .good))
+        for visual in surface.visuals {
+            let rows = visual.rows
+            switch visual.kind {
+            case "ring":
+                if panel.hero == nil {
+                    panel.hero = DomainHero(title: visual.title ?? "", value: visual.value ?? "",
+                                            kind: .ring(fraction: rows.first?.number("fraction") ?? 0))
+                }
+            case "split":
+                let bars = rows.map { row in
+                    DomainBar(label: row.label, value: row.number("share") ?? row.number("value") ?? 0, text: row.value, detail: detail(row))
+                }
+                if panel.hero == nil {
+                    panel.hero = DomainHero(title: visual.title ?? "", value: visual.value ?? "", kind: .split(bars))
+                }
+            case "track":
+                let row = rows.first
+                if panel.hero == nil {
+                    panel.hero = DomainHero(title: visual.title ?? "", value: visual.value ?? "",
+                                            kind: .range(low: row?.number("low"), high: row?.number("high"), latest: row?.number("latest")))
+                }
+            case "timeline", "grid":
+                panel.entries += rows.map { row in
+                    DomainEntry(id: "\(row.id)-\(row.label)", title: row.label, subtitle: row.value, badge: row.text("badge"),
+                                due: row.due, detail: detail(row))
+                }
+                panel.entryStyle = visual.kind == "grid" ? .grid : .timeline
+            case "list":
+                panel.blocks.append(DomainBlock(title: visual.title ?? "", lines: rows.map { line($0) },
+                                                details: rows.map { detail($0) as DomainDetail? }))
+            case "carousel":
+                panel.insights += rows.map { row in
+                    DomainInsight(id: "\(row.id)-\(row.label)", title: row.label, value: row.value,
+                                  note: row.text("note") ?? "", detail: detail(row))
+                }
+            default:
+                break
             }
-            let soon = bills.filter { DomainOrder.dueSoon($0.dueDate) }
-            if !soon.isEmpty {
-                insights.append(DomainInsight(id: "bills", title: "Bills due in 14 days", value: "\(soon.count)",
-                                              note: soon.map { $0.description }.joined(separator: ", "), status: .good,
-                                              detail: DomainDetail(id: "bills", title: "Bills due in 14 days", lines: soon.map { billLine($0) })))
-            }
-            if latest.net != nil {
-                insights.append(DomainInsight(id: "net", title: "Net · \(latest.month)", value: "\(latest.net ?? "") \(latest.currency)",
-                                              note: "Income less expense for the month", status: .neutral, detail: moneyMonthDetail(latest)))
-            }
-            panel.insights = insights
         }
-        return panel
-    }
-
-    /// The month's Core values: income, expense and net, as far as the Core returned them.
-    static func moneyMonthDetail(_ c: FinanceSummary.CashFlow) -> DomainDetail {
-        let lines: [String?] = [
-            c.income.map { "Income: \($0) \(c.currency)" },
-            c.expense.map { "Expense: \($0) \(c.currency)" },
-            c.net.map { "Net: \($0) \(c.currency)" },
-            DomainOrder.savingsRatio(c).map { "Savings rate: \(Int(($0 * 100).rounded())) %" },
-        ]
-        return DomainDetail(id: c.month, title: c.month, lines: lines.compactMap { $0 })
-    }
-
-    static func billDetail(_ b: FinanceSummary.PlannedBill) -> DomainDetail {
-        DomainDetail(id: b.description, title: b.description, lines: ["Due: \(b.dueDate)", "Amount: \(b.currency) \(b.amount)"])
-    }
-
-    static func health(_ client: NativeCoreClient) async throws -> DomainPanel {
-        let h = try await client.healthSummary()
-        let measures = h.measures ?? []
-        var panel = DomainPanel(note: nil, blocks: [])
-        if let first = measures.first {
-            panel.hero = DomainHero(title: words(first.measure), value: first.latest.map { "\($0.value) \(first.unit)" } ?? "–",
-                                    kind: .range(low: coreNumber(first.minimum), high: coreNumber(first.maximum), latest: coreNumber(first.latest?.value)),
-                                    detail: measureDetail(first))
-            var insights: [DomainInsight] = []
-            if let latest = coreNumber(first.latest?.value), let average = coreNumber(first.average) {
-                let delta = latest - average
-                insights.append(DomainInsight(id: "direction", title: "Against average",
-                                              value: abs(delta) < 0.0001 ? "At average" : (delta > 0 ? "Above average" : "Below average"),
-                                              note: "Average \(first.average ?? "") \(first.unit)",
-                                              status: abs(delta) < 0.0001 ? .neutral : .watch))
-            }
-            if let lo = first.minimum, let hi = first.maximum {
-                insights.append(DomainInsight(id: "range", title: "Range", value: "\(lo) – \(hi)",
-                                              note: "\(first.unit) · lowest to highest", status: .neutral, detail: measureDetail(first)))
-            }
-            insights.append(DomainInsight(id: "count", title: "Readings", value: "\(first.count)", note: "In the Core's record", status: .neutral))
-            panel.insights = insights
-        }
-        panel.entries = measures.map { m in
-            DomainEntry(id: m.measure, title: words(m.measure),
-                        subtitle: m.latest.map { String($0.date.prefix(10)) } ?? "No reading",
-                        badge: m.latest.map { "\($0.value) \(m.unit)" }, detail: measureDetail(m))
-        }
-        panel.entryStyle = .list
-        return panel
-    }
-
-    static func photos(_ client: NativeCoreClient) async throws -> DomainPanel {
-        let p = try await client.photoTimeline()
-        let months = p.months ?? []
-        var panel = DomainPanel(note: nil, blocks: [])
-        let total = p.totalInSnapshot ?? months.reduce(0) { $0 + $1.photos + $1.videos }
-        if total > 0 { panel.hero = DomainHero(title: "In your library snapshot", value: "\(total)") }
-        var insights: [DomainInsight] = []
-        if let busiest = months.max(by: { ($0.photos + $0.videos) < ($1.photos + $1.videos) }), busiest.photos + busiest.videos > 0 {
-            insights.append(DomainInsight(id: "busiest", title: "Busiest month", value: busiest.month,
-                                          note: "\(busiest.photos + busiest.videos) items", status: .good, detail: photoMonthDetail(busiest)))
-        }
-        if let newest = months.max(by: { $0.month < $1.month }) {
-            insights.append(DomainInsight(id: "newest", title: "Latest month", value: "\(newest.photos + newest.videos)",
-                                          note: "\(newest.photos) photos, \(newest.videos) videos · \(newest.month)", status: .neutral,
-                                          detail: photoMonthDetail(newest)))
-        }
-        panel.insights = insights
-        panel.entries = (p.latest ?? []).map { item in
-            DomainEntry(id: item.id, title: String(item.takenAt.prefix(10)), subtitle: words(item.kind),
-                        detail: DomainDetail(id: item.id, title: item.takenAt, lines: [
-                            "Type: \(words(item.kind))",
-                            item.favourite == true ? "Favourite" : nil,
-                        ].compactMap { $0 }))
-        }
-        panel.entryStyle = .grid
-        return panel
-    }
-
-    static func photoMonthDetail(_ m: PhotoTimeline.Month) -> DomainDetail {
-        DomainDetail(id: m.month, title: m.month, lines: ["Photos: \(m.photos)", "Videos: \(m.videos)"])
-    }
-
-    static func energy(_ client: NativeCoreClient) async throws -> DomainPanel {
-        let e = try await client.homeEnergy()
-        var panel = DomainPanel(note: nil, blocks: [])
-        if let s = e.summary {
-            let total = s.measuredWh + s.estimatedWh
-            let missing = "Missing data: \(s.missingSeconds) s"
-            let bars = [
-                DomainBar(label: "Measured", value: Double(s.measuredWh), text: kWh(s.measuredWh),
-                          detail: DomainDetail(id: "measured", title: "Measured", lines: ["Measured: \(kWh(s.measuredWh))", missing])),
-                DomainBar(label: "Estimated", value: Double(s.estimatedWh), text: kWh(s.estimatedWh),
-                          detail: DomainDetail(id: "estimated", title: "Estimated", lines: ["Estimated: \(kWh(s.estimatedWh))", missing])),
-            ]
-            panel.hero = DomainHero(title: "Measured share",
-                                    value: total > 0 ? "\(Int((Double(s.measuredWh) / Double(total) * 100).rounded())) %" : "–",
-                                    kind: .split(bars))
-            if s.missingSeconds > 0 {
-                panel.insights = [DomainInsight(id: "missing", title: "Missing data", value: "\(s.missingSeconds / 60) min",
-                                                note: "Time without a reading", status: .watch)]
-            }
+        panel.insights += surface.insights.enumerated().map { index, insight in
+            DomainInsight(id: "insight-\(index)", title: insight.title ?? "", value: insight.value ?? "",
+                          note: insight.detail ?? insight.source ?? "")
         }
         return panel
     }
 
-    static func measureDetail(_ m: HealthSummary.Measure) -> DomainDetail {
-        let lines: [String?] = [
-            m.latest.map { "Latest: \($0.value) \(m.unit) on \($0.date)" },
-            m.minimum.map { "Lowest: \($0) \(m.unit)" },
-            m.average.map { "Average: \($0) \(m.unit)" },
-            m.maximum.map { "Highest: \($0) \(m.unit)" },
-            "Readings: \(m.count)",
-        ].compactMap { $0 }
-        return DomainDetail(id: m.measure, title: words(m.measure), lines: lines)
+    /// One item's drill-in: its value, then the other text the Core sent for it.
+    static func detail(_ row: PageRow) -> DomainDetail {
+        DomainDetail(id: "\(row.id)-\(row.label)", title: row.label,
+                     lines: ["Value: \(row.value)"] + row.details.map { "\(words($0.name)): \($0.text)" })
     }
 
-    /// A Core briefing item as its drill-in: date, amount, typical amount and priority, only where the Core gave them.
-    static func itemDetail(_ i: Briefing.Item) -> DomainDetail {
-        let amount = i.amount.map { ($0 + " " + (i.currency ?? "")).trimmingCharacters(in: .whitespaces) }
-        let lines: [String?] = [
-            i.at.map { "Date: \($0)" },
-            amount.map { "Amount: \($0)" },
-            i.typical.map { "Typical: \($0)" },
-            i.priority.isEmpty ? nil : "Priority: \(words(i.priority))",
-            i.new ? "New since the last briefing" : nil,
-        ].compactMap { $0 }
-        return DomainDetail(id: i.id, title: i.title, lines: lines)
+    static func line(_ row: PageRow) -> String {
+        [row.label, row.value].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
-    /// NA-93: the Core's list of the owner's document names, newest first. No query. The empty line is shown by the screen.
-    static func documents(_ client: NativeCoreClient) async throws -> DomainPanel {
-        let r = try await client.documentList()
-        return DomainPanel(note: nil, blocks: [
-            DomainBlock(title: "Newest first", lines: r.documents.map { $0.title }),
-        ])
-    }
-
+    /// The search route: the Core's documents matching a query. The empty line is shown by the screen.
     static func documents(_ client: NativeCoreClient, query: String) async throws -> DomainPanel {
         let r = try await client.librarySearch(query, scope: ["documents"])
         return DomainPanel(note: "State: \(words(r.state))", blocks: [
             DomainBlock(title: "Results", lines: r.results.map { "\($0.title) · \($0.excerpt)" }),
         ])
     }
-
-    /// Today's panel: the most useful item as the hero, one card per briefing area with its count.
-    static func todayPanel(_ b: Briefing, areas: [String]?) -> DomainPanel {
-        let sections = DomainOrder.usable(b, areas: areas).filter { !$0.items.isEmpty }
-        var panel = DomainPanel(note: b.nextAt.map { "Next: \($0)" }, blocks: [])
-        if let first = DomainOrder.featured(sections) {
-            panel.hero = DomainHero(title: "Most useful now", value: first.title, detail: itemDetail(first))
-        }
-        panel.entries = sections.map { s in
-            DomainEntry(id: s.area, title: words(s.area), subtitle: "\(s.items.count) items", badge: "\(s.items.count)",
-                        due: s.items.contains { DomainOrder.dueSoon($0.at) },
-                        detail: DomainDetail(id: s.area, title: words(s.area), lines: s.items.map { itemLine($0) }))
-        }
-        panel.entryStyle = .cards
-        return panel
-    }
-
-    static func itemLine(_ i: Briefing.Item) -> String {
-        let amount = i.amount.map { ($0 + " " + (i.currency ?? "")).trimmingCharacters(in: .whitespaces) }
-        return [i.title, amount, i.at].compactMap { $0 }.joined(separator: " · ")
-    }
-
-    static func cashFlowLine(_ c: FinanceSummary.CashFlow) -> String {
-        "\(c.month): in \(c.income ?? "–"), out \(c.expense ?? "–"), net \(c.net ?? "–") \(c.currency)"
-    }
-
-    static func unusualLine(_ u: FinanceSummary.Unusual) -> String {
-        "\(u.day) \(words(u.category)): \(u.amount) \(u.currency)"
-    }
-
-    static func billLine(_ b: FinanceSummary.PlannedBill) -> String {
-        "\(b.dueDate) \(b.description): \(b.amount) \(b.currency)"
-    }
-
-    static func measureLine(_ m: HealthSummary.Measure) -> String {
-        let latest = m.latest.map { "\($0.value) \(m.unit) on \($0.date)" } ?? "no reading"
-        return "\(words(m.measure)): \(latest) (\(m.count))"
-    }
-
-    static func kWh(_ wh: Int) -> String { String(format: "%.1f kWh", Double(wh) / 1000) }
 
     /// "unusual_expenses" becomes "Unusual expenses".
     static func words(_ value: String) -> String {
@@ -835,7 +593,7 @@ struct DomainSections: View {
 struct MobileDomainView: View {
     @ObservedObject var state: MobileState
     let title: String
-    let load: @Sendable (NativeCoreClient) async throws -> DomainPanel
+    let page: CorePage
     let emptyLine: String
     var nextStep: NextStep? = nil
     @State var panel: DomainPanel?
@@ -866,7 +624,8 @@ struct MobileDomainView: View {
     }
 
     private func reload() async {
-        let result = await DomainCall.run(state, load)
+        let page = self.page
+        let result = await DomainCall.run(state) { try await DomainLoaders.page(page, $0) }
         panel = result.0
         notice = result.1
     }
@@ -917,7 +676,7 @@ struct MobileDocumentsView: View {
     /// NA-93: the list of the owner's document names, loaded on open and on pull to refresh.
     private func reload() async {
         searched = false
-        let result = await DomainCall.run(state) { try await DomainLoaders.documents($0) }
+        let result = await DomainCall.run(state) { try await DomainLoaders.page(.documents, $0) }
         panel = result.0
         notice = result.1
     }
@@ -1290,17 +1049,17 @@ func mobileScreen(_ item: MobileDestination, state: MobileState) -> some View {
     switch item {
     case .home: MobileHomeView(state: state)
     case .today: MobileTodayView(state: state)
-    case .photos: MobileDomainView(state: state, title: "Photos", load: DomainLoaders.photos, emptyLine: "No photos yet.",
+    case .photos: MobileDomainView(state: state, title: "Photos", page: .photos, emptyLine: "No photos yet.",
                                    nextStep: NextStep(title: "Allow Photos in Settings", destination: .settings))
     case .documents: MobileDocumentsView(state: state)
     case .mail: MobileMailView(state: state)
-    case .health: MobileDomainView(state: state, title: "Health", load: DomainLoaders.health, emptyLine: "No health readings yet.",
+    case .health: MobileDomainView(state: state, title: "Health", page: .health, emptyLine: "No health readings yet.",
                                    nextStep: NextStep(title: "Add a health reading to see progress", destination: .home, draft: "Add a health reading: "))
-    case .travel: MobileDomainView(state: state, title: "Travel", load: DomainLoaders.travel, emptyLine: "Connect a travel source in Settings.",
+    case .travel: MobileDomainView(state: state, title: "Travel", page: .travel, emptyLine: "Connect a travel source in Settings.",
                                    nextStep: NextStep(title: "Connect a travel source in Settings", destination: .settings))
-    case .finance: MobileDomainView(state: state, title: "Money", load: DomainLoaders.finance, emptyLine: "No finance records yet.",
+    case .finance: MobileDomainView(state: state, title: "Money", page: .money, emptyLine: "No finance records yet.",
                                     nextStep: NextStep(title: "Import your bank transactions to see spending", destination: .settings))
-    case .energy: MobileDomainView(state: state, title: "Home & Energy", load: DomainLoaders.energy, emptyLine: "No energy records yet.",
+    case .energy: MobileDomainView(state: state, title: "Home & Energy", page: .energy, emptyLine: "No energy records yet.",
                                    nextStep: NextStep(title: "Connect a home energy source in Settings", destination: .settings))
     case .activity: MobileActivityView(state: state)
     case .settings: MobileSettingsView(state: state)
