@@ -352,7 +352,8 @@ def _run_fixture(core: Core, key: Ed25519PrivateKey, fixture: _Case, trial: int)
     record = core.service.run(identity)
     if record["state"] != "completed":  # the state and the task's own reason code only (no answer text); the owner's trace shows them
         reason = str(record.get("reason") or record.get("failure") or record.get("error") or "none")[:40]
-        raise RuntimeFailure(f"release_answer_not_completed:{record['state']}:{reason}")
+        steps = ",".join(str(event.get("type") or event.get("kind") or "?") for event in core.tasks.events_after(identity, 0))[:300]  # event type names only
+        raise RuntimeFailure(f"release_answer_not_completed:{record['state']}:{reason}:{steps}")
     return f"/v1/tasks/{identity}"
 
 
