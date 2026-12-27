@@ -248,8 +248,11 @@ class MlxEngine:
             raise RuntimeFailure("not_loaded")
         run = self._mod.stream_generate
         self.last_usage = {}
+        tokenizer = self._pair[1]
+        if callable(getattr(tokenizer, "apply_chat_template", None)):  # an instruction-tuned model stops its turn only inside its own chat template
+            prompt = tokenizer.apply_chat_template([{"role": "user", "content": prompt}], tokenize=False, add_generation_prompt=True)
         try:
-            for response in run(self._pair[0], self._pair[1], prompt=prompt, max_tokens=max_tokens):
+            for response in run(self._pair[0], tokenizer, prompt=prompt, max_tokens=max_tokens):
                 reported = {
                     "input_tokens": getattr(response, "prompt_tokens", None),
                     "output_tokens": getattr(response, "generation_tokens", None),

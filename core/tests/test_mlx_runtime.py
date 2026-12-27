@@ -237,3 +237,23 @@ def test_research_budget_lets_a_longer_reply_finish_and_the_default_cap_still_re
     with pytest.raises(RuntimeFailure) as refused:
         rt.complete("m1", ctx(), 32768)
     assert refused.value.args[0] == "output_too_long" and MAX_NEW_TOKENS == 1024
+
+
+def test_the_model_chat_template_wraps_the_prompt_before_generation():
+    # Regression: a raw prompt let the instruction-tuned model run to the token cap (output_too_long) instead of ending its turn.
+    seen = {}
+
+    class Tokenizer:
+        def apply_chat_template(self, messages, tokenize, add_generation_prompt):
+            assert tokenize is False and add_generation_prompt is True
+            return f"<turn>{messages[0]['content']}</turn>"
+
+    def stream_generate(model, tokenizer, prompt, max_tokens):
+        seen["prompt"] = prompt
+        yield SimpleNamespace(text="ok")
+
+    engine = MlxEngine(lambda name: SimpleNamespace(stream_generate=stream_generate))
+    engine._mod = SimpleNamespace(stream_generate=stream_generate)
+    engine._pair = ("M", Tokenizer())
+    assert "".join(engine.stream("hi", 5)) == "ok"
+    assert seen["prompt"] == "<turn>hi</turn>"
