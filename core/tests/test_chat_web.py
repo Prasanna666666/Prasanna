@@ -48,10 +48,10 @@ def test_an_empty_question_or_a_refused_one_starts_nothing():
     assert atlas_chat_web.start(core, "lease") is None  # the Core did not answer
 
 
-def test_a_running_task_refreshes_the_page():
+def test_a_running_task_offers_a_refresh_link_and_never_reloads_the_page():
     core, _ = link({"/v1/tasks/task-abc12345": {"task_id": "task-abc12345", "state": "running"}})
     out = atlas_chat_web.block(core, "task-abc12345", page="/?task=task-abc12345")
-    assert "http-equiv='refresh'" in out and "/?task=task-abc12345" in out and "Thinking" in out
+    assert "http-equiv" not in out and "<a href='/?task=task-abc12345'>Refresh</a>" in out and "Thinking" in out
 
 
 def test_a_finished_task_shows_the_answer_with_its_citations_escaped():

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
@@ -658,3 +659,63 @@ def test_a_backup_is_integrity_only_until_a_restore_drill_proves_that_same_backu
     assert backup.run_restore_drill(dest / backups_in(dest)[-1], PASS, tmp_path / "scratch2", data, clock).ok
     clock.now += timedelta(days=91)  # an old drill no longer counts
     assert checked(s.status())["recovery"] == "integrity_only"
+
+
+def settings_file(data) -> dict:
+    return json.loads((data / backup_schedule.SETTINGS_FILE).read_text(encoding="utf-8"))
+
+
+def test_the_daily_tick_runs_the_restore_drill_once_the_last_drill_is_thirty_days_old(setup):
+    """A scheduled backup that verifies also gets a restore drill (same run_restore_drill as the owner's drill command) once the last drill is 30 days old, so the 90-day gate stays open."""
+    data, dest, clock, engine = setup
+    s = schedule(data, engine, clock)
+    s.configure({"destination": str(dest), "daily_hour": 0})
+    first = clock.now
+    s.tick()
+    assert checked(s.status())["last_outcome"] == "backed_up"
+    assert backup.drill_proof(data, clock)[1] == first  # no drill had ever passed, so the first verified backup is drilled
+    assert checked(s.status())["recovery"] == "restore_verified"
+    clock.now = first + timedelta(days=29)
+    s.tick()
+    assert len(backups_in(dest)) == 2 and backup.drill_proof(data, clock)[1] == first  # not yet due
+    clock.now = first + timedelta(days=30)
+    s.tick()
+    assert len(backups_in(dest)) == 3 and backup.drill_proof(data, clock)[1] == clock.now
+
+
+class NoPhraseForDrill(KeyedBackups):
+    def drill(self, folder, scratch):
+        raise backup.BackupError("recovery_phrase_not_set")
+
+
+def test_a_scheduled_drill_without_the_passphrase_is_recorded_as_not_run_and_the_backup_stands(setup):
+    data, dest, clock, _ = setup
+    engine = NoPhraseForDrill(data, {"tasks.db": KEY + "t"}, {"model_record": "6b" * 32}, lambda: PASS, clock)
+    s = schedule(data, engine, clock)
+    s.configure({"destination": str(dest), "daily_hour": 0})
+    s.tick()
+    assert checked(s.status())["last_outcome"] == "backed_up" and len(backups_in(dest)) == 1
+    assert settings_file(data)["last_drill_outcome"] == "not_run_passphrase_not_available"
+    assert backup.drill_proof(data, clock) is None and checked(s.status())["recovery"] == "integrity_only"
+
+
+def test_a_backup_that_does_not_verify_is_never_drilled_by_the_tick(setup, monkeypatch):
+    data, dest, clock, _ = setup
+    drilled: list[Path] = []
+
+    class DrillSpy(KeyedBackups):
+        def drill(self, folder, scratch):
+            drilled.append(folder)
+            return super().drill(folder, scratch)
+
+    engine = DrillSpy(data, {"tasks.db": KEY + "t"}, {"model_record": "6b" * 32}, lambda: PASS, clock)
+
+    def unverified(folder):
+        raise backup.BackupError("hash_mismatch")
+
+    monkeypatch.setattr(engine, "verify", unverified)
+    s = schedule(data, engine, clock)
+    s.configure({"destination": str(dest), "daily_hour": 0})
+    s.tick()
+    assert checked(s.status())["last_outcome"] == "hash_mismatch" and drilled == []
+    assert backup.drill_proof(data, clock) is None and settings_file(data).get("last_drill_outcome") is None

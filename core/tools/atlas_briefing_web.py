@@ -850,10 +850,7 @@ def _step_block(link: Any, entry: Entry, task_id: str) -> str:
     if record is None or chat_web.asked_words(task_id, record) != step_question(entry):
         return f"<div class='next-step'>{button}</div>"
     if record.get("state") not in chat_web.TERMINAL:
-        return (
-            f"<div class='next-step' role='status'><meta http-equiv='refresh' content='{chat_web.REFRESH_SECONDS}'>"
-            "<p>Preparing from your permitted records.</p></div>"
-        )
+        return f"<div class='next-step' role='status'><p>Preparing from your permitted records.</p><p><a href='/today?step={_e(task_id)}'>Refresh</a></p></div>"
     answer = (link.task(task_id, "answer") if record.get("state") in ("completed", "partially_completed") else None) or {}
     text = str(answer.get("answer") or "").strip()
     quotes = " ".join(str(c.get("quote") or "") for c in _rows(answer.get("citations")))

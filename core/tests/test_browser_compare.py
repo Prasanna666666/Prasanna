@@ -189,7 +189,7 @@ def website(tmp_path):
 def finished(call, location):
     for _ in range(300):
         body = call("GET", location)[2]
-        if "http-equiv='refresh'" not in body:
+        if "Reading pages:" not in body:
             return body
         time.sleep(0.2)
     raise AssertionError("the comparison did not finish")
@@ -247,7 +247,7 @@ def test_progress_is_shown_and_stop_keeps_what_was_read_and_opens_nothing_more(w
     slow.release.set()
     assert site.browsing.jobs[key].finished.wait(10)
     body = call("GET", location)[2]
-    assert "Stopped. 1 of 2 pages were read" in body and "http-equiv='refresh'" not in body and "Sample shop B" not in body
+    assert "Stopped. 1 of 2 pages were read" in body and "Reading pages:" not in body and "Sample shop B" not in body
     assert slow.closed
 
 

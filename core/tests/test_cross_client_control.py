@@ -185,7 +185,7 @@ def test_a_lost_core_is_shown_as_reconnecting_then_disconnected_and_recovers(wor
     assert link.task(task_id, "") is not None and link.connection == "connected"
     client.down = True
     shown = chat_web.block(link, task_id, page="/home")
-    assert link.connection == "reconnecting" and "Reconnecting to the Core" in shown and "http-equiv='refresh'" in shown
+    assert link.connection == "reconnecting" and "Reconnecting to the Core" in shown and "http-equiv" not in shown and "<a href='/home'>Refresh</a>" in shown
     assert "180.00" not in shown  # nothing stale is shown as current
     for _ in range(atlas_core_link.RECONNECT_TRIES):
         shown = chat_web.block(link, task_id, page="/home")
