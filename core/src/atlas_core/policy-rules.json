@@ -336,5 +336,14 @@
         ]
       }
     }
+  },
+  "pages": {
+    "today": ["money", "wellbeing", "papers", "inbox", "travel"],
+    "money": ["money"],
+    "health": ["wellbeing"],
+    "photos": ["photos"],
+    "energy": ["energy"],
+    "travel": ["travel"],
+    "documents": ["papers"]
   }
 }

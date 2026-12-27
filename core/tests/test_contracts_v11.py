@@ -494,6 +494,14 @@ ALLOWED_FREE_TEXT = {
     # INS-01: insight card wording, written by the local model only from code-computed facts (value and action are computed or enumerated); owner or paired device, never logged.
     "InsightList/properties/cards/items/properties/title",
     "InsightList/properties/cards/items/properties/detail",
+    # PAGE-01: page visual titles and values are fixed templates or computed numbers and dates; item labels carry months, measure names, quote numbers or the owner's
+    # document names (the documents page). Insight card wording is the INS-01 wording above. Owner or enrolled paired device only; never logged.
+    "PageView/properties/visuals/items/properties/title",
+    "PageView/properties/visuals/items/properties/value",
+    "PageView/properties/visuals/items/properties/items/items/properties/label",
+    "PageView/properties/visuals/items/properties/items/items/properties/value",
+    "PageView/properties/insights/items/properties/title",
+    "PageView/properties/insights/items/properties/detail",
     # Mail useful items: the sender as the owner's mailbox shows it, owner local socket only, never logged (subject and body are never returned).
     "MailUseful/properties/items/items/properties/sender",
     # UC-061 / UC-062: the owner's task words and choices, and the checked plan made from them; owner only, local socket, never logged.
@@ -778,6 +786,7 @@ NEW_PATHS = {
     "/v1/insights",  # INS-01: owner or enrolled paired phone, GET only; 3 to 5 short cards, numbers from code
     "/v1/mail/useful",  # owner-only GET list of Mail items to act on (kind, sender, date); no query, no subject or body
     "/v1/library/documents",  # NA-93: owner-only GET list of indexed document names, no query; names and dates only
+    "/v1/pages/{page}",  # PAGE-01: owner or enrolled paired phone, GET only; one page per screen, numbers from code, model words the cards only
     "/v1/weather",  # owner-only, read-only weather: not_configured until a provider and location are set; no invented numbers
     "/v1/records/export",  # GDPR Art. 15 and 20: owner-only sealed export of every Health and Finance record, read-audited (no approval)
     "/v1/health",  # observability 5: unauthenticated liveness, {"ok": true} only (no identity, no content)

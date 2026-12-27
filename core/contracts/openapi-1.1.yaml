@@ -3018,6 +3018,40 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '405':
           $ref: '#/components/responses/ErrorVersioned'
+  /v1/pages/{page}:
+    get:
+      operationId: getPage
+      summary: One page per screen (today, money, health, photos, energy, travel, documents) built by the Core from every source the caller may see. Numbers are computed by code; the local model only words the insight cards. Owner or enrolled paired phone; no query. Status no_source with empty visuals when no source is granted or visible.
+      x-atlas-status: served by the Core (Pages, PAGE-01) under the grant of each source it reads
+      parameters:
+      - in: path
+        name: page
+        required: true
+        schema:
+          type: string
+          enum:
+          - today
+          - money
+          - health
+          - photos
+          - energy
+          - travel
+          - documents
+      - $ref: '#/components/parameters/ApiVersion'
+      responses:
+        '200':
+          description: The page. Empty visuals are never sent; status no_source means nothing was read.
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/PageView
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/mail/useful:
     get:
       operationId: listUsefulMail

@@ -119,6 +119,7 @@ TRIP_COMPARE = "/v1/travel/compare"  # API 1.1, owner-supplied values only
 WALL_TIME = "/v1/calendar/resolve-local-time"  # API 1.1, owner-only preview; never books anything
 COMPUTE = "/v1/compute"  # API 1.1 only
 RESEARCH = re.compile(r"^/v1/tasks/([A-Za-z0-9_-]{8,64})/research$")  # API 1.1 only
+PAGE = re.compile(r"^/v1/pages/(today|money|health|photos|energy|travel|documents)$")  # PAGE-01: API 1.1 only, GET; one page per screen
 FOUND = re.compile(r"^/v1/tasks/([A-Za-z0-9_-]{8,64})/found$")  # API 1.1 only: what Atlas found for a task whose answer could not be written (UC-L08)
 AGENT_RUN_PAUSE = re.compile(
     r"^/v1/agent-runs/([A-Za-z0-9_-]{8,64})/(pause|resume|reply)$"
@@ -790,7 +791,7 @@ class CoreApi:
             CHANGES_PAGE: lambda: self._changes_route(request, path, client),
         }
 
-    def _extension_pattern_route(self, request: Request, path: str, client: str, version: str) -> Response | None:  # noqa: PLR0911 - one return per route
+    def _extension_pattern_route(self, request: Request, path: str, client: str, version: str) -> Response | None:  # noqa: PLR0911, PLR0912 - one return per route
         research, records = RESEARCH.match(path), RECORDS.match(path)
         specialist = SPECIALIST_RECEIPT.match(path)
         if specialist is not None:
@@ -816,6 +817,8 @@ class CoreApi:
             return self._connector_move(request, connector.group(1), connector.group(2), client)
         if path.startswith(ADAPTERS):
             return self._adapter_route(request, path, client)
+        if page := PAGE.match(path):
+            return self._page(request, page.group(1), client, version)
         if records is not None:
             return self._records(request, records.group(1), client)
         return None if research is None else self._research(request, research.group(1), client, version)
@@ -1066,6 +1069,78 @@ class CoreApi:
         reply = self._reply(200, {"status": "ok", "cards": cards, "model_unavailable": model_unavailable}, "InsightList", "1.1")
         reply.delivery_guard = lambda: self._check_current_read(lambda: self._owner_or_paired(client))
         return reply
+
+    def _page(self, request: Request, page: str, client: str, version: str) -> Response:
+        """PAGE-01: one page per screen, built by the Core. Each source is read only when the caller may see it (the owner, or a paired device the
+        policy allows for that source) and only under its own grant; the insight cards are the INS-01 cards, worded by the local model without
+        changing a number. Owner or enrolled paired phone; GET only; no query."""
+        if version != "1.1":
+            raise CoreError("not_found")
+        if request.method != "GET":
+            raise _method_error(request)
+        if urlsplit(request.target).query:
+            raise CoreError("invalid_request")
+        if not self._owner_or_paired(client):
+            raise CoreError("forbidden")
+        owner = self._active_local_owner(client)
+        service = self._service
+
+        def may(area: str) -> bool:
+            return owner or service.device_may_ask([service.page_source(area)])
+
+        inputs = self._page_inputs(page, owner, may)
+        if not inputs:
+            return self._reply(200, service.page_body(page, {}, []) | {"model_unavailable": False}, "PageView", "1.1")
+        card_areas = [area for area in inputs if area in service.page_card_areas()]
+        sources = list(dict.fromkeys(service.page_source(area) for area in card_areas))
+        cards, model_unavailable = service.insight_cards(
+            money=inputs.get("money"),
+            documents=inputs.get("papers"),
+            mail=inputs.get("inbox"),
+            travel=inputs.get("travel"),
+            health=inputs.get("wellbeing"),
+            sources=sources,
+        )
+        body = service.page_body(page, inputs, cards) | {"model_unavailable": model_unavailable}
+        log.info("page served: page=%s areas=%d visuals=%d", page, len(inputs), len(body["visuals"]))
+        reply = self._reply(200, body, "PageView", "1.1")
+        reply.delivery_guard = lambda: self._check_current_read(lambda: self._owner_or_paired(client))
+        return reply
+
+    def _page_inputs(self, page: str, owner: bool, may: Callable[[str], bool]) -> dict[str, Any]:  # noqa: PLR0912 - one read per source area
+        """PAGE-01: the granted inputs of one page, each read under its own grant; an absent, denied or refused area is simply not in the result."""
+        service = self._service
+        inputs: dict[str, Any] = {}
+        areas = service.page_areas(page)
+        if "money" in areas and may("money"):
+            money = self._insight_read(service.finance_summary)
+            if money is not None and money.get("state") != "denied":
+                inputs["money"] = money
+        if "wellbeing" in areas and may("wellbeing"):
+            health = self._insight_read(lambda: service.health_summary(None))
+            if health is not None and health.get("state") != "denied":
+                inputs["wellbeing"] = health
+        if "papers" in areas and may("papers") and self._consent is not None:
+            listed = self._insight_read(self._consent.list_documents)
+            if listed is not None:
+                inputs["papers"] = list(next(iter(listed.values()), []))
+        if "inbox" in areas and owner and self._consent is not None:
+            mail = self._insight_read(self._consent.list_useful_mail)
+            if mail is not None and mail.get("state") == "available":
+                inputs["inbox"] = mail
+        if "travel" in areas and owner and self._travel_evidence_port is not None:
+            travel = self._insight_read(lambda: self._travel_evidence_port({"travellers": 1, "cancel_on": None})[0])
+            if travel is not None and travel.get("state") in ("ready", "partial"):
+                inputs["travel"] = travel
+        if "photos" in areas and owner and self._photo_timeline_port is not None:
+            photos = self._insight_read(lambda: self._photo_timeline_port({}))
+            if photos is not None and photos.get("state") == "metadata_snapshot":
+                inputs["photos"] = photos
+        if "energy" in areas and owner and self._connectors is not None:
+            energy = self._insight_read(self._connectors.home_energy)
+            if energy is not None and energy.get("summary"):
+                inputs["energy"] = energy
+        return inputs
 
     def _insight_read(self, load: Callable[[], Any]) -> Any:
         """One input for the insight cards: None when its grant or source is absent or refused (never a partial read)."""

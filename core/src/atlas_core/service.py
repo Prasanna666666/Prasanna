@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 import logging
-from . import insights
+from . import insights, pages
 from . import ask_workforce, chat_plan, goal_workflow, occasions, skill_calls, skill_registry, task_outcome
 from .answer import (
     NO_EVIDENCE_TEXT,
@@ -2938,6 +2938,22 @@ class TaskService:
     def insight_sources(self) -> dict[str, str]:
         """INS-01: the policy source name behind each insight area, so the edge asks for grants by name without writing them."""
         return dict(insights.SOURCES)
+
+    def page_areas(self, page: str) -> tuple[str, ...]:
+        """PAGE-01: the insight areas one page reads, as the policy data names them (pages.PAGE_AREAS)."""
+        return pages.PAGE_AREAS[page]
+
+    def page_source(self, area: str) -> str:
+        """PAGE-01: the policy source name behind one page area, so the edge asks for a grant by name."""
+        return pages.AREA_SOURCES[area]
+
+    def page_card_areas(self) -> tuple[str, ...]:
+        """PAGE-01: the areas whose INS-01 cards a page carries."""
+        return pages.CARD_AREAS
+
+    def page_body(self, page: str, inputs: dict[str, Any], cards: list[dict[str, str]]) -> dict[str, Any]:
+        """PAGE-01: the page body from the granted inputs and their computed cards (numbers from code; no model text is read here)."""
+        return pages.build(page, inputs, cards)
 
     def insight_cards(self, *, money, documents, mail, travel, health, sources: list[str]) -> tuple[list[dict[str, str]], bool]:
         """INS-01: the computed cards and, when the local model words them, its wording. Returns (cards, model_unavailable). The model can change

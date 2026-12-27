@@ -19174,6 +19174,243 @@
         }
       }
     },
+    "PageView": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "page",
+        "summary",
+        "visuals",
+        "insights",
+        "model_unavailable"
+      ],
+      "description": "PAGE-01: one page per screen, built by the Core from the sources the caller may see. Numbers are computed by code; the local model only words the insight cards (model_unavailable says so). status no_source means no source is granted or visible to the caller: visuals and insights are empty. Empty visuals are never sent.",
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "ok",
+            "no_source"
+          ]
+        },
+        "page": {
+          "type": "string",
+          "enum": [
+            "today",
+            "money",
+            "health",
+            "photos",
+            "energy",
+            "travel",
+            "documents"
+          ]
+        },
+        "summary": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Counts, months and exact sums computed by code for this page; only the keys of the page are present.",
+          "properties": {
+            "currency": {
+              "type": "string",
+              "pattern": "^[A-Z]{3}$"
+            },
+            "latest_month": {
+              "type": "string",
+              "pattern": "^[0-9]{4}-[0-9]{2}$"
+            },
+            "latest_total": {
+              "type": "string",
+              "pattern": "^-?[0-9]+[.][0-9]{2}$"
+            },
+            "transaction_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "months": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "reading_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "measures": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "document_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "dated": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "quotes": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "unread": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "total_in_snapshot": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "input_capped": {
+              "type": "boolean"
+            },
+            "measured_wh": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "estimated_wh": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "missing_seconds": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "cards": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "visuals": {
+          "type": "array",
+          "maxItems": 7,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "title",
+              "value",
+              "items"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "ring",
+                  "split",
+                  "timeline",
+                  "track",
+                  "grid",
+                  "list",
+                  "carousel"
+                ]
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              },
+              "value": {
+                "type": "string",
+                "maxLength": 120
+              },
+              "items": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 12,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "label",
+                    "value"
+                  ],
+                  "properties": {
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 60
+                    },
+                    "value": {
+                      "type": "string",
+                      "maxLength": 60
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "insights": {
+          "type": "array",
+          "maxItems": 5,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "title",
+              "value",
+              "detail",
+              "source",
+              "action"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "money",
+                  "papers",
+                  "inbox",
+                  "travel",
+                  "wellbeing"
+                ]
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              },
+              "value": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60,
+                "pattern": "^[-+A-Za-z0-9 .,:%/()\u20ac\u00a3$]{1,60}$",
+                "description": "Computed by code; never model text."
+              },
+              "detail": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              },
+              "source": {
+                "type": "string",
+                "enum": [
+                  "finance",
+                  "documents",
+                  "mail",
+                  "health"
+                ]
+              },
+              "action": {
+                "type": "string",
+                "enum": [
+                  "Open Money",
+                  "Open Documents",
+                  "Open Mail",
+                  "Open Travel",
+                  "Open Health"
+                ]
+              }
+            }
+          }
+        },
+        "model_unavailable": {
+          "type": "boolean",
+          "description": "True when the local model could not word the insight cards; the computed numbers are returned without its wording."
+        }
+      }
+    },
     "PairRequest": {
       "type": "object",
       "additionalProperties": false,

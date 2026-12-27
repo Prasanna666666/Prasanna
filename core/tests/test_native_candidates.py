@@ -224,8 +224,17 @@ def check_swift_routes(root: Path) -> list[str]:
     problems = []
     for method, literal in sorted(used):
         template = re.sub(r"\\\((?:[^()]|\([^()]*\))*\)", "{x}", literal)
-        if not any(m == method and _template_matches(template, p) for m, p in documented):
+        path, _, query = template.partition("?")  # the spec documents the path; a query string is checked against the operation's declared query parameters
+        matches = [p for m, p in documented if m == method and _template_matches(path, p)]
+        if not matches:
             problems.append(f"{method} {template} is called by the Swift client but not in openapi-1.1")
+            continue
+        declared = {
+            param["name"] for p in matches for param in paths[p][method.lower()].get("parameters", []) if isinstance(param, dict) and param.get("in") == "query"
+        }
+        for key in re.findall(r"([A-Za-z_]+)=", query):
+            if key not in declared:
+                problems.append(f"{method} {template} sends query parameter '{key}' that openapi-1.1 does not declare")
     return problems
 
 

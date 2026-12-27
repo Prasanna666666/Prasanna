@@ -1,0 +1,190 @@
+"""PAGE-01: one page per screen, built by the Core for GET /v1/pages/{page}.
+
+The api layer gathers each page's inputs under the owner's grants and the device rules (it reads only the areas the caller may see), and this module
+turns those inputs into the page summary and visuals. Every number, total, count and date is computed here or in the calculation modules it reads; the
+apps only draw what is returned. The insight cards and their wording come from `insights` (INS-01): the local model may reword a card, never change a
+number, and a model failure keeps the computed cards with `model_unavailable`. A visual with no items is hidden. No granted source gives status
+`no_source` with empty visuals.
+
+Which areas each page reads is policy data (the `pages` section of policy-rules.json), not a list written here.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from decimal import Decimal
+from typing import Any
+
+from . import insights
+from .health_calc import HEALTH_DOMAIN
+from .rules import load_rules
+
+_RULES = load_rules().raw
+PAGE_AREAS: Mapping[str, tuple[str, ...]] = {page: tuple(areas) for page, areas in _RULES["pages"].items()}
+PAGES = tuple(PAGE_AREAS)
+VISUAL_KINDS = ("ring", "split", "timeline", "track", "grid", "list", "carousel")
+# The insight areas whose INS-01 cards a page carries; the names are the insight areas (insights.KINDS), not source type names.
+CARD_AREAS = ("money", "wellbeing", "papers", "inbox", "travel")
+PAIR = 2  # the share is taken over the last two months
+MAX_ITEMS = 12  # a visual never carries more than this many items; the rest is left out, not cut silently
+MAX_LABEL = 60
+# The policy source behind each area (the grant the owner gives). `papers` and `travel` read the same document index.
+AREA_SOURCES: Mapping[str, str] = {
+    "money": insights.SOURCES["money"],
+    "wellbeing": HEALTH_DOMAIN,
+    "papers": insights.SOURCES["papers"],
+    "inbox": insights.SOURCES["inbox"],
+    "travel": insights.SOURCES["travel"],
+    "photos": _RULES["photo_timeline_source"],
+    "energy": "home",  # the connected home energy bridge; its own grant is the connector's
+}
+
+
+def _label(text: Any) -> str:
+    value = str(text)
+    return value if len(value) <= MAX_LABEL else value[: MAX_LABEL - 1] + "…"
+
+
+def _visual(kind: str, title: str, value: str, items: Sequence[Mapping[str, str]]) -> dict[str, Any] | None:
+    """A visual, or None when it has no items (an empty visual is hidden, never sent)."""
+    shown = [{"label": _label(item["label"]), "value": _label(item["value"])} for item in list(items)[:MAX_ITEMS] if item.get("label")]
+    if not shown:
+        return None
+    return {"kind": kind, "title": title, "value": value, "items": shown}
+
+
+def _keep(*visuals: dict[str, Any] | None) -> list[dict[str, Any]]:
+    return [visual for visual in visuals if visual is not None]
+
+
+def money_page(summary: Mapping[str, Any] | None) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Spending by month from the Finance summary's exact sums, and the latest month's share of the last two months."""
+    if not summary or summary.get("state") != "ready" or not summary.get("months"):
+        return {}, []
+    currency = str(summary.get("currency", "EUR"))
+    months = list(summary["months"])
+    latest = months[-1]
+    total = Decimal(str(latest["total"]))
+    out: dict[str, Any] = {
+        "currency": currency,
+        "latest_month": latest["month"],
+        "latest_total": f"{total:.2f}",
+        "transaction_count": int(summary.get("transaction_count", 0)),
+        "months": len(months),
+    }
+    timeline = _visual(
+        "timeline",
+        "Spending by month",
+        f"{currency} {total:,.2f}",
+        [{"label": m["month"], "value": f"{currency} {Decimal(str(m['total'])):,.2f}"} for m in reversed(months[-12:])],
+    )
+    ring = None
+    if len(months) >= PAIR:
+        before = Decimal(str(months[-2]["total"]))
+        if total + before:
+            share = (total / (total + before) * 100).quantize(Decimal("1"))
+            ring = _visual(
+                "ring",
+                "Share of the last two months",
+                f"{share}%",
+                [{"label": latest["month"], "value": f"{currency} {total:,.2f}"}, {"label": months[-2]["month"], "value": f"{currency} {before:,.2f}"}],
+            )
+    return out, _keep(timeline, ring)
+
+
+def wellbeing_page(summary: Mapping[str, Any] | None) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Latest reading per measure, as a grid; counts are the code's own."""
+    if not summary or summary.get("state") != "ready":
+        return {}, []
+    readings = int(summary.get("reading_count", 0))
+    measures = list(summary.get("measures", []))
+    grid = _visual(
+        "grid",
+        "Latest readings",
+        f"{readings} readings",
+        [{"label": f"{m['measure']} ({m['unit']})", "value": f"{m['latest']['value']} on {m['latest']['date']}"} for m in measures if m.get("latest")],
+    )
+    return {"reading_count": readings, "measures": len(measures)}, _keep(grid)
+
+
+def papers_page(documents: Sequence[Mapping[str, Any]] | None) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """The indexed document names and dates, newest first, as a list. Names and dates only: no text and no folder path."""
+    if documents is None:
+        return {}, []
+    listed = list(documents)
+    rows = [{"label": d["title"], "value": str(d["modified"])[:10] if d.get("modified") else "undated"} for d in listed]
+    out = {"document_count": len(listed), "dated": sum(1 for d in listed if d.get("modified"))}
+    return out, _keep(_visual("list", "Documents", str(len(listed)), rows))
+
+
+def travel_page(evidence: Mapping[str, Any] | None) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Travel quotes read from the owner's travel papers, and how many papers could not be read."""
+    if not evidence or evidence.get("state") not in ("ready", "partial"):
+        return {}, []
+    quotes, unread = list(evidence.get("quotes", [])), list(evidence.get("unread", []))
+    out = {"quotes": len(quotes), "unread": len(unread)}
+    rows = [{"label": f"Quote {index}", "value": str(quote.get("total", ""))} for index, quote in enumerate(quotes, 1)]
+    return out, _keep(_visual("list", "Travel quotes", str(len(quotes)), rows))
+
+
+def photos_page(timeline: Mapping[str, Any] | None) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Photos and videos per month from the metadata snapshot, newest first, as a carousel of months."""
+    if not timeline or timeline.get("state") != "metadata_snapshot":
+        return {}, []
+    months = list(timeline.get("months", []))
+    total = int(timeline.get("total_in_snapshot", 0))
+    out = {"total_in_snapshot": total, "input_capped": bool(timeline.get("input_capped", False))}
+    rows = [{"label": m["month"], "value": f"{m['photos']} photos, {m['videos']} videos"} for m in months]
+    return out, _keep(_visual("carousel", "Photos by month", str(total), rows))
+
+
+def energy_page(report: Mapping[str, Any] | None) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Measured and estimated energy for the report window, as a split; no advice."""
+    summary = (report or {}).get("summary")
+    if not summary:
+        return {}, []
+    measured, estimated = int(summary.get("measured_wh", 0)), int(summary.get("estimated_wh", 0))
+    out = {"measured_wh": measured, "estimated_wh": estimated, "missing_seconds": int(summary.get("missing_seconds", 0))}
+    split = _visual(
+        "split", "Energy in the window", f"{measured} Wh measured", [{"label": "Measured", "value": f"{measured} Wh"}, {"label": "Estimated", "value": f"{estimated} Wh"}]
+    )
+    return out, _keep(split)
+
+
+def today_page(cards: Sequence[Mapping[str, str]]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """The day's cards as a list, so the first screen shows what the other pages hold."""
+    rows = [{"label": card["title"], "value": card["value"]} for card in cards]
+    return {"cards": len(cards)}, _keep(_visual("list", "Today", str(len(cards)), rows))
+
+
+BUILDERS = {
+    "money": money_page,
+    "wellbeing": wellbeing_page,
+    "papers": papers_page,
+    "travel": travel_page,
+    "photos": photos_page,
+    "energy": energy_page,
+}
+
+
+def build(page: str, inputs: Mapping[str, Any], cards: Sequence[Mapping[str, str]]) -> dict[str, Any]:
+    """The page body: status, summary, visuals and insights. `inputs` holds only the areas that were granted and read; an empty `inputs` gives no_source.
+
+    `cards` are the insight cards the caller computed and worded from the same inputs (INS-01). `today` shows every granted area; any other page shows its one area.
+    """
+    if page not in PAGE_AREAS:
+        raise ValueError("unknown page")
+    if not inputs:
+        return {"status": "no_source", "page": page, "summary": {}, "visuals": [], "insights": []}
+    summary: dict[str, Any] = {}
+    visuals: list[dict[str, Any]] = []
+    if page == "today":
+        summary, visuals = today_page(cards)
+        for area in PAGE_AREAS[page]:
+            if area in inputs and area in BUILDERS:
+                visuals.extend(BUILDERS[area](inputs[area])[1])
+    else:
+        for area in PAGE_AREAS[page]:
+            if area in inputs:
+                summary, visuals = BUILDERS[area](inputs[area])
+    return {"status": "ok", "page": page, "summary": summary, "visuals": visuals, "insights": [dict(card) for card in cards]}
