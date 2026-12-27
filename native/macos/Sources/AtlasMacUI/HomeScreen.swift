@@ -46,7 +46,7 @@ struct AskField: View {
                     .font(.system(size: 22))
                     .lineLimit(1...6)
                     .foregroundStyle(AtlasStyle.text)
-                    .onKeyPress(.return) { press in
+                    .onKeyPress(keys: [.return]) { press in
                         if press.modifiers.contains(.shift) { return .ignored }
                         if model.canAsk { Task { await model.ask() } }
                         return .handled
