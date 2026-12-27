@@ -150,6 +150,7 @@ SCRIPT = """
 
 
 def text(value: object) -> str:
+    """Escape a value for safe use in HTML."""
     return escape(str(value), quote=True)
 
 
@@ -169,9 +170,11 @@ class Choice:
 
     @property
     def metric(self) -> str:
+        """Return the metric as a JSON pair of measure and unit."""
         return json.dumps([self.measure, self.unit])
 
     def dates(self) -> dict[str, str]:
+        """Return the first and last dates that are set."""
         return {name: value for name, value in (("first", self.first), ("last", self.last)) if value}
 
     def href(self, anchor: str = "history", path: str = "/health", **changes: str) -> str:
@@ -184,6 +187,7 @@ class Choice:
 
 
 def day(raw: object) -> date | None:
+    """Parse the date at the start of a value, or return None when it is not a date."""
     try:
         return date.fromisoformat(str(raw)[:10])
     except ValueError:
@@ -247,6 +251,7 @@ def read(post: Post | None, choice: Choice, pages: int = VIEW_PAGES) -> dict[str
 
 
 def medications_between(log: dict[str, Any] | None, choice: Choice) -> list[dict[str, Any]]:
+    """Return the medication log entries that fall within the chosen date range."""
     entries = (log or {}).get("entries", [])
     return [
         row for row in entries if (not choice.first or row["recorded_at"][:10] >= choice.first) and (not choice.last or row["recorded_at"][:10] <= choice.last)
@@ -254,6 +259,7 @@ def medications_between(log: dict[str, Any] | None, choice: Choice) -> list[dict
 
 
 def event_day(row: dict[str, Any]) -> str:
+    """Return the day an event happened on, from its start field or its date."""
     return str((row.get("fields") or {}).get("starts") or row.get("date") or "")[:10]
 
 
@@ -321,13 +327,16 @@ class _Scale:
     height: int
 
     def x(self, seconds: float) -> float:
+        """Map a time in seconds to an x position on the chart."""
         return round(LEFT + (seconds - self.start) / (self.end - self.start) * (self.width - LEFT - RIGHT), 1)
 
     def y(self, value: Decimal) -> float:
+        """Map a value to a y position on the chart, limited to the chart range."""
         share = min(max(float((value - self.marks[0]) / (self.marks[-1] - self.marks[0])), 0.0), 1.0)
         return round(self.height - BOTTOM - share * (self.height - TOP - BOTTOM), 1)
 
     def holds(self, value: Decimal) -> bool:
+        """Return True when a value lies within the chart range."""
         return self.marks[0] <= value <= self.marks[-1]
 
 

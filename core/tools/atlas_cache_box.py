@@ -34,6 +34,7 @@ class CacheLocked(Exception):
 
 
 def activate(key: bytes) -> None:
+    """Set the 256-bit key that unlocks the encrypted cache for this process."""
     global _box  # noqa: PLW0603 - one key per website process, set once at start-up
     if len(key) != 32:  # noqa: PLR2004
         raise ValueError("the cache key must be 256 bits")
@@ -41,11 +42,13 @@ def activate(key: bytes) -> None:
 
 
 def deactivate() -> None:
+    """Drop the cache key so the cache is locked again."""
     global _box  # noqa: PLW0603
     _box = None
 
 
 def locked() -> bool:
+    """Return True when no cache key is set and the cache cannot be read."""
     return _box is None
 
 
@@ -55,6 +58,7 @@ def key_from_keychain(items: KeychainItems | None = None) -> bytes:
 
 
 def seal(name: str, data: bytes) -> bytes:
+    """Encrypt data for the cache under a random nonce, bound to its name, and return the sealed bytes."""
     if _box is None:
         raise CacheLocked()
     nonce = os.urandom(NONCE_BYTES)

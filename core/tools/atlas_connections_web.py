@@ -384,6 +384,7 @@ def _receipt(text: str, extra: str = "") -> str:
 
 
 def page(link: Any, gmail: Gmail, receipt: str = "") -> bytes:
+    """Render the Connections page listing each connected service and what it may read or change."""
     body = (
         "<div class='content-head'><h1>Connections</h1>"
         "<p class='lead'>What Atlas is connected to, and what each connection may read or change. Nothing connects by itself.</p></div>"
@@ -542,4 +543,5 @@ def handle(path: str, form: Mapping[str, list[str]], link: Any) -> str:
 
 
 def gmail_receipt(text: str) -> str:
+    """Build the receipt text shown for a Gmail message."""
     return _receipt(text)

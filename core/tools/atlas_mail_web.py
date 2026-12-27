@@ -42,6 +42,8 @@ _ISO_DAY = re.compile(r"\d{4}-\d{2}-\d{2}\Z")
 
 @dataclass
 class MailSite:
+    """The mail services the mail pages use: messages, attachments, drafts and the send gateway."""
+
     messages: Callable[[], list[dict[str, Any]]] | None  # None: no mail source, so nothing is searched or previewed
     index: ms.AttachmentIndex | None
     drafts: mc.DraftStore
@@ -110,6 +112,7 @@ MAIL_PAGE_NOT_CONNECTED = (
 
 
 def first_value(params: dict[str, list[str]], key: str, default: str = "") -> str:
+    """Return the first value for a key, cut to the maximum field length."""
     return (params.get(key) or [default])[0][:MAX_MESSAGE_FIELD]
 
 
@@ -137,6 +140,8 @@ def search_form(params: dict[str, list[str]]) -> str:
 
 
 def search_page(mail: MailSite | None, params: dict[str, list[str]]) -> bytes:
+    """Render the mail search page for the given parameters."""
+
     def first(key: str, default: str = "") -> str:
         return first_value(params, key, default)
 
@@ -182,6 +187,7 @@ def search_page(mail: MailSite | None, params: dict[str, list[str]]) -> bytes:
 
 
 def valid_day(value: str) -> bool:
+    """Return True when a date is empty or a valid ISO day."""
     if not value:
         return True
     if not _ISO_DAY.match(value):
@@ -253,6 +259,7 @@ def _invalidate(mail: MailSite, draft_id: str) -> None:
 
 
 def delete_draft(mail: MailSite | None, draft_id: str) -> str:
+    """Delete a saved draft and return a notice."""
     if mail is None:
         return "Mail is not connected on this computer."
     try:
@@ -264,6 +271,7 @@ def delete_draft(mail: MailSite | None, draft_id: str) -> str:
 
 
 def drafts_page(mail: MailSite | None, notice: str = "", draft_id: str = "") -> bytes:
+    """Render the drafts page, optionally with a notice or a selected draft."""
     if mail is None:
         return _page("Drafts", NOT_CONNECTED + _notice(notice))
     current = mail.drafts.load(draft_id) if draft_id else None
@@ -303,6 +311,7 @@ def _draft_row(mail: MailSite, draft_id: str) -> str:
 
 
 def save_draft(mail: MailSite | None, form: dict[str, str]) -> str:
+    """Save a draft from the form and return a notice."""
     if mail is None:
         return "Mail is not connected on this computer."
     draft_id = (form.get("id") or "").strip() or _new_draft_id()
@@ -322,6 +331,7 @@ def _new_draft_id() -> str:
 
 
 def propose_page(mail: MailSite | None, draft_id: str) -> bytes:
+    """Render the review page for sending a draft."""
     if mail is None:
         return _page("Review send", NOT_CONNECTED)
     if mail.gateway is None:
@@ -345,6 +355,7 @@ def propose_page(mail: MailSite | None, draft_id: str) -> bytes:
 
 
 def approve(mail: MailSite | None, approval_id: str) -> str:
+    """Approve a pending send and return a notice about the result."""
     if mail is None or mail.gateway is None:
         return "Mail is not connected on this computer." if mail is None else f"Not sent. {NO_SENDER}"
     proposal = mail.proposals.pop(approval_id, None)

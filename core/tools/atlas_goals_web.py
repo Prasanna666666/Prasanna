@@ -241,6 +241,7 @@ def _new_goal() -> str:
 
 
 def page(link: Any, notice: str = "", task_id: str = "") -> bytes:
+    """Render the goals page with its list, an optional notice and an optional selected task."""
     found = link.fetch(LIST) if link is not None else None
     alert = f"<p class='card' role='status'><strong>{_e(notice)}</strong></p>" if notice else ""
     if found is None:

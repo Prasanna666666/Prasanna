@@ -60,6 +60,7 @@ def _document(body: str, notice: str = "") -> bytes:
 
 
 def page(link: Any, notice: str = "") -> bytes:
+    """Render the goal planning page, or an alert when the Core is not connected."""
     if link is None:
         return _document("<p role='alert'>Planning is unavailable: the Core is not connected.</p>")
     return _document(_goal_form(), notice)

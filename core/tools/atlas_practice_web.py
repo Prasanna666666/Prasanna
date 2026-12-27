@@ -26,6 +26,8 @@ MAX_ROUNDS = 12
 
 @dataclass
 class Round:
+    """One round of practice: the task, the reply and any change made."""
+
     task_id: str
     reply: str = ""
     change: str = ""
@@ -35,6 +37,8 @@ class Round:
 
 @dataclass
 class Session:
+    """A practice session: its kind, goal and rounds so far."""
+
     kind: str
     goal: str
     rounds: list[Round] = field(default_factory=list)
@@ -43,6 +47,8 @@ class Session:
 
 @dataclass
 class Practice:
+    """The practice state kept for the page: the current session, if any."""
+
     session: Session | None = None
 
 
@@ -83,6 +89,7 @@ def _collect(session: Session, link: Any) -> None:
 
 
 def draft_notes(session: Session) -> str:
+    """Build preparation notes from a practice session, with the facts quoted in it."""
     quotes = list(dict.fromkeys(quote for item in session.rounds for quote in item.quotes))
     lines = [f"Preparation notes: {KINDS[session.kind]}", f"Goal: {session.goal}", "", "Facts quoted from your sources:"]
     lines += [f"- {quote}" for quote in quotes] or ["- none"]
@@ -114,6 +121,7 @@ def _start_form() -> str:
 
 
 def page(state: Practice, link: Any, notice: str = "") -> bytes:
+    """Render the practice page for the current state."""
     if link is None:
         return _document("<p>The Core is not connected, so practice is not available.</p>", notice)
     session = state.session
@@ -194,6 +202,7 @@ def _keep_notes(session: Session, form: dict[str, str]) -> str:
 
 
 def handle(path: str, form: dict[str, str], state: Practice, link: Any) -> bytes:
+    """Handle a practice form post and return the page to show."""
     if link is None:
         return page(state, link)
     session = state.session

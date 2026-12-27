@@ -310,6 +310,7 @@ def _notification_row(item: dict[str, Any]) -> str:
 
 
 def notifications_page(link: Any, notice: str = "") -> bytes:
+    """Render the notifications page from the Core's notification list."""
     reply = link.fetch(NOTIFICATIONS) if link is not None else None
     if reply is None:
         return _page("Notifications", notice, "<p>Notifications are unavailable.</p>")
@@ -443,6 +444,7 @@ def _watcher_card(row: dict[str, Any]) -> str:
 
 
 def watchers_page(link: Any, notice: str = "") -> bytes:
+    """Render the page listing the sources that are being watched."""
     reply = link.fetch(WATCHERS) if link is not None else None
     if reply is None:
         return _page("Watched sources", notice, "<p>Watched sources are unavailable.</p>")
@@ -473,6 +475,7 @@ def _change_watcher(form: dict[str, str], link: Any) -> str:
 
 # ---- the routes --------------------------------------------------------------------------------------------------------------------------------------
 def get(path: str, query: dict[str, list[str]], link: Any) -> bytes:
+    """Route a GET request for the briefing pages to the right page renderer."""
     if path == "/notifications":
         return notifications_page(link)
     if path == "/notifications/duplicate":
@@ -737,10 +740,12 @@ def _hidden_until(row: dict[str, Any] | None, today: date) -> str:
 
 
 def kind_of(entry: Entry) -> str:
+    """Return the name of the mutable item kind an entry belongs to, or an empty string."""
     return next((name for name, (_, start) in MUTABLE.items() if entry[3].startswith(start)), "")
 
 
 def kind_ref(name: str) -> str:
+    """Return a stable reference for a mutable item kind, derived from its name."""
     return hashlib.sha256(f"kind:{name}".encode()).hexdigest()[:32]
 
 
@@ -864,6 +869,7 @@ def _step_block(link: Any, entry: Entry, task_id: str) -> str:
 
 
 def choice_failed() -> bytes:
+    """Render the page shown when a chosen briefing item cannot be changed."""
     return _page("Today", "", f"<p role='status'>Nothing was changed: that item is not listed now, or the choice could not be stored.</p>{_back()}")
 
 

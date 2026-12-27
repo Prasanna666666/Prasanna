@@ -99,16 +99,20 @@ class SampleShops:
         threading.Thread(target=self._httpd.serve_forever, daemon=True).start()
 
     def close(self) -> None:
+        """Shut down the local HTTP server and release its socket."""
         self._httpd.shutdown()
         self._httpd.server_close()
 
 
 def isolated_browser(port: int, paths: tuple[str, ...]) -> Browser:
+    """Create an isolated browser for the given port and allowed paths."""
     return WorkerBrowser([HOST], ["http"], port=port, paths=paths)
 
 
 @dataclass(frozen=True)
 class Offer:
+    """One shop offer with its price, delivery cost and terms."""
+
     name: str
     url: str
     price: tuple[str, Decimal] | None
@@ -117,6 +121,7 @@ class Offer:
     instruction_like: bool
 
     def total(self) -> tuple[str, Decimal] | None:
+        """Return the price plus delivery in one currency, or None when they cannot be added."""
         if self.price is None or self.delivery is None or self.price[0] != self.delivery[0]:
             return None
         return self.price[0], self.price[1] + self.delivery[1]
@@ -138,12 +143,15 @@ def _term(label: str, text: str) -> str:
 
 
 def offer_from(name: str, url: str, text: str, instruction_like: bool) -> Offer:
+    """Build an offer from a shop page's name, URL and text."""
     terms = tuple((label, _term(label, text)) for label in _TERMS)
     return Offer(name, url, _one_amount(_PRICE, text), _one_amount(_DELIVERY, text), terms, instruction_like)
 
 
 @dataclass
 class Job:
+    """One background comparison job with its offers, failures and state flags."""
+
     urls: tuple[str, ...]
     offers: list[Offer] = field(default_factory=list)
     failed: list[tuple[str, str]] = field(default_factory=list)  # (url, code)
@@ -164,6 +172,7 @@ class Comparisons:
         self.jobs: dict[str, Job] = {}
 
     def start(self) -> str:
+        """Return the key of a comparison job that is still running, or start a new one."""
         with self._lock:
             for key, job in self.jobs.items():
                 if not job.finished.is_set() and not job.cancelled.is_set():
@@ -217,6 +226,7 @@ class Comparisons:
             job.finished.set()
 
     def stop(self, key: str) -> bool:
+        """Cancel a running comparison job; return False if it is missing or already finished."""
         job = self.jobs.get(key)
         if job is None or job.finished.is_set():
             return False
@@ -224,6 +234,7 @@ class Comparisons:
         return True
 
     def block(self, key: str) -> str:
+        """Render the status block for a comparison job, showing progress or the result."""
         job = self.jobs.get(key)
         if job is None:
             return "<p role='alert'>That comparison is no longer kept. Ask again.</p>"
@@ -297,6 +308,7 @@ class Comparisons:
         )
 
     def close(self) -> None:
+        """Cancel every comparison job and close the shop connection."""
         for job in list(self.jobs.values()):
             job.cancelled.set()
         if self.shops is not None:
@@ -327,6 +339,7 @@ _SITE_NOTES = {
 
 
 def signed_sites(docs: Path) -> SignedSites:
+    """Return the signed-sites store kept in the docs folder, enabled by its switch."""
     return SignedSites(docs / ".atlas-sites", enabled=os.environ.get(SITES_SWITCH) == "1")
 
 

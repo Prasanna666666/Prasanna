@@ -55,9 +55,19 @@ _FINANCE_CURSOR = re.compile(r"(?:0|[1-9][0-9]{0,8}):[0-9a-f]{64}")
 
 
 class Link(Protocol):
-    def fetch(self, path: str) -> dict[str, Any] | None: ...
-    def post(self, path: str, body: dict[str, Any]) -> dict[str, Any] | None: ...
-    def citation(self, task_id: str, index: int) -> dict[str, Any] | None: ...
+    """What the rewind sources need from the Core link: fetch, post and citation."""
+
+    def fetch(self, path: str) -> dict[str, Any] | None:
+        """Fetch a read-only page from the Core, or return None when unavailable."""
+        ...
+
+    def post(self, path: str, body: dict[str, Any]) -> dict[str, Any] | None:
+        """Send a write to the Core and return its reply, or None when it failed."""
+        ...
+
+    def citation(self, task_id: str, index: int) -> dict[str, Any] | None:
+        """Return one citation for a task and index, or None when not found."""
+        ...
 
 
 def _day(value: object) -> date | None:

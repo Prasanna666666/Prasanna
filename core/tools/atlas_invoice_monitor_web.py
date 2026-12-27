@@ -10,6 +10,7 @@ from atlas_core.invoice_monitor import InvoiceMonitor
 
 
 def render(monitor: InvoiceMonitor | None) -> str:
+    """Render the invoice monitor card, or an empty string when the monitor is off."""
     if monitor is None:
         return ""  # optional, explicitly reviewed only
     return (
@@ -164,6 +165,7 @@ def _correction(form: dict[str, str]) -> dict[str, object]:
 
 
 def change(link: object, form: dict[str, str]) -> str:
+    """Handle an invoice monitor change form and return the notice to show."""
     if form.get("enabled") == "change":
         try:
             body: dict[str, object] = {"enabled": True, "change": _correction(form)}
@@ -191,6 +193,7 @@ def change(link: object, form: dict[str, str]) -> str:
 
 
 def receipt_reply(reply: dict | None) -> str:
+    """Render the receipt for an invoice monitor reply, or an empty string when there is none."""
     if not reply or not reply.get("enabled"):
         return ""
     status = _safe(str(reply.get("status", "unavailable")).replace("_", " "))

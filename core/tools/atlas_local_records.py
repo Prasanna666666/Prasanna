@@ -64,6 +64,7 @@ def load_export(folder: Path, domain: str) -> list[Record] | None:
 
 
 def health_payload(records: list[Record]) -> dict[str, Any] | None:
+    """Build the health payload from the records, or None when they are refused."""
     try:
         measures = summarise(records)
     except REFUSED:
@@ -72,6 +73,7 @@ def health_payload(records: list[Record]) -> dict[str, Any] | None:
 
 
 def finance_payload(records: list[Record]) -> dict[str, Any] | None:
+    """Build the finance payload from the records, or None when they are refused."""
     try:
         txs = transactions(records)
         codes = currencies(txs)
@@ -100,9 +102,11 @@ class ExportedRecords:
         # cannot see a revocation), so it refuses Health: the page shows not connected. health_payload is kept for a grant-checked caller.
         # R10 finding (Finance): an export is a stale copy that cannot see a Core withdrawal, so Finance is refused here too,
         # the same decision as Health. The page shows not connected until the Core link is up.
+        """Return None for every read: a local export cannot show owner grants or revocations."""
         return None
 
     def post(self, path: str, body: dict[str, Any]) -> dict[str, Any] | None:
+        """Create a travel record from a local post, but only for the travel path."""
         if path != TRAVEL_PATH:
             return None
         try:

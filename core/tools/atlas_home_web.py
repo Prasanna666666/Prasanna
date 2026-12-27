@@ -607,6 +607,7 @@ def _dates_save(form: dict[str, str], link: Any) -> str:
 
 
 def purchases_page(block: str = "", form: dict[str, str] | None = None) -> bytes:
+    """Render the purchases page, with an optional block and the values already typed."""
     values = form or {}
 
     def box(name: str, label: str, size: int = 120) -> str:
@@ -640,6 +641,7 @@ def purchases_page(block: str = "", form: dict[str, str] | None = None) -> bytes
 
 
 def handle_purchase(path: str, form: dict[str, str], link: Any) -> bytes:
+    """Route a purchases form post to its comparison or date action and return the page."""
     if path == "/purchases/compare":
         return purchases_page(comparison_result(form), form)
     if path == "/purchases/dates":
@@ -823,6 +825,7 @@ CALCULATIONS = {
 
 
 def compute_controls() -> str:
+    """Render the calculation choices and input boxes for the controls form."""
     options = "".join(f"<option value='{kind}'>{_e(label)}</option>" for kind, (label, _) in CALCULATIONS.items())
     boxes = "".join(
         f"<input name='{name}' maxlength='200' aria-label='{label}'> " for name, label in (("a", "First value"), ("b", "Second value"), ("c", "Third value"))

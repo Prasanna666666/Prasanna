@@ -82,6 +82,7 @@ def _save(home: Path, state: dict) -> None:
 
 
 def require_signers(home: Path) -> None:
+    """Refuse the update unless the signers file is present as a regular file."""
     try:
         info = (home / SIGNERS).lstat()
     except OSError:
@@ -91,6 +92,7 @@ def require_signers(home: Path) -> None:
 
 
 def require_signature(program: str, repo: Path, home: Path, commit: str) -> None:
+    """Refuse the update unless the commit carries a valid signature."""
     require_signers(home)
     try:
         _git(program, repo, "verify-commit", commit, config=signature_config(home))
@@ -99,6 +101,7 @@ def require_signature(program: str, repo: Path, home: Path, commit: str) -> None
 
 
 def schemas_at(program: str, repo: Path, commit: str) -> dict[str, int] | None:
+    """Return the data format versions recorded at a commit, or None when they cannot be read."""
     try:
         found = json.loads(_git(program, repo, "show", f"{commit}:{SCHEMAS}"))
     except (Refused, ValueError):
@@ -109,6 +112,7 @@ def schemas_at(program: str, repo: Path, commit: str) -> dict[str, int] | None:
 
 
 def require_compatible(data: dict[str, int] | None, understood: dict[str, int] | None) -> None:
+    """Refuse unless this version understands every data format version the update contains."""
     if understood is None or data is None:
         raise Refused("the version does not say which data formats it understands.")
     if any(understood.get(store, -1) < version for store, version in data.items()):
@@ -239,6 +243,7 @@ def prepare(program: str, repo: Path, home: Path, core_data: Path) -> bool:
 
 
 def rollback(program: str, repo: Path, home: Path) -> str:
+    """Roll the program back to the previous recorded version and return a notice."""
     state = _state(home)
     previous = state.get("previous")
     head = _head(program, repo)
@@ -253,6 +258,7 @@ def rollback(program: str, repo: Path, home: Path) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Run the update command with the given arguments and return its exit code."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("action", choices=("prepare", "confirm", "rollback", "git-env"))
     parser.add_argument("--repo", type=Path, default=Path.cwd())

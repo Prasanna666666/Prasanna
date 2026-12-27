@@ -29,6 +29,8 @@ class QueryError(ValueError):
 
 @dataclass(frozen=True)
 class Term:
+    """A search term: its casefolded text, and whether it is a phrase or a prefix."""
+
     text: str  # casefolded
     phrase: bool = False
     prefix: bool = False
@@ -36,16 +38,22 @@ class Term:
 
 @dataclass(frozen=True)
 class Not:
+    """A negated search expression."""
+
     operand: object
 
 
 @dataclass(frozen=True)
 class And:
+    """A search expression that needs all of its items."""
+
     items: tuple
 
 
 @dataclass(frozen=True)
 class Or:
+    """A search expression that needs any of its items."""
+
     items: tuple
 
 
@@ -93,14 +101,17 @@ class _Parser:
         self.at = 0
 
     def peek(self) -> str | None:
+        """Return the kind of the next token, or None at the end."""
         return self.tokens[self.at][0] if self.at < len(self.tokens) else None
 
     def take(self) -> tuple[str, str]:
+        """Consume and return the next token."""
         token = self.tokens[self.at]
         self.at += 1
         return token
 
     def parse(self):
+        """Parse the tokens into a search expression, raising an error when the search is empty."""
         if not self.tokens:
             raise QueryError("The search is empty.")
         node = self.or_expr()
@@ -111,6 +122,7 @@ class _Parser:
         return node
 
     def or_expr(self):
+        """Parse terms joined by OR."""
         items = [self.and_expr()]
         while self.peek() == "word" and self.tokens[self.at][1] == "OR":
             self.take()
@@ -120,6 +132,7 @@ class _Parser:
         return items[0] if len(items) == 1 else Or(tuple(items))
 
     def and_expr(self):
+        """Parse terms joined by AND, or by simply being next to each other."""
         items = []
         while self.peek() not in (None, ")") and not (self.peek() == "word" and self.tokens[self.at][1] == "OR"):
             items.append(self.unary())
@@ -128,6 +141,7 @@ class _Parser:
         return items[0] if len(items) == 1 else And(tuple(items))
 
     def unary(self):
+        """Parse an optional negation followed by an atom."""
         kind = self.peek()
         if kind == "neg":
             self.take()
@@ -137,6 +151,7 @@ class _Parser:
         return self.atom()
 
     def atom(self):
+        """Parse a bracketed group or a single word."""
         kind = self.peek()
         if kind == "(":
             self.take()

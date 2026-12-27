@@ -78,9 +78,11 @@ class Reading:
 
     @property
     def lowest(self) -> float | None:
+        """Return the lowest word score in the text, or None when there are no words."""
         return min((score for _, score in self.words), default=None)
 
     def where(self, offset: int) -> str:
+        """Return the page and line where a character offset in the text sits."""
         at = bisect.bisect_right(self.places, offset, key=lambda place: place[0]) - 1
         # the same breaks str.splitlines() uses, so a bare-CR or other-separator line is counted as the quote reader counts it
         line = f"line {len(LINE_BREAK.findall(self.text, 0, offset)) + 1}"
@@ -105,6 +107,7 @@ class Attached:
 
     @property
     def text(self) -> str:
+        """Return the corrected text when the user has fixed it, otherwise the text as read."""
         return self.reading.text if self.corrected is None else self.corrected
 
 
@@ -121,6 +124,7 @@ class Staged:
             del self._held[token]
 
     def put(self, item: Attached) -> str:
+        """Hold an attachment under a new random token and return that token."""
         token = secrets.token_hex(16)
         with self._lock:
             self._expire()
@@ -132,11 +136,13 @@ class Staged:
         return token
 
     def get(self, token: str) -> Attached | None:
+        """Return the held attachment for a token, or None if it is missing or expired."""
         with self._lock:
             self._expire()
             return self._held.get(token)
 
     def drop(self, token: str) -> None:
+        """Forget the held attachment for a token."""
         with self._lock:
             self._held.pop(token, None)
 
@@ -203,6 +209,7 @@ def open_picture(data: bytes) -> tuple[str, Image.Image]:
 
 
 def jpeg(picture: Image.Image, side: int = PREVIEW_SIDE) -> bytes:
+    """Make a small JPEG preview of a picture without copying its location or time data."""
     small = picture.copy()
     small.thumbnail((side, side))
     out = io.BytesIO()

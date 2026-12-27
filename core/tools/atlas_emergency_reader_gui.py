@@ -88,6 +88,7 @@ def _build_window(window, tk, ttk, filedialog) -> None:
 
 
 def main() -> int:
+    """Open the emergency reader window and return the exit code."""
     try:
         import tkinter as tk
         from tkinter import filedialog, ttk

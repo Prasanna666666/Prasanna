@@ -47,6 +47,7 @@ def _input(name: str, label: str, value: str = "", *, required: bool = True) -> 
 
 
 def new_trip_form() -> str:
+    """Render the form for planning a new trip."""
     return (
         "<details class='card'><summary>Plan a new trip</summary><form method='post' action='/travel/new'>"
         + _input("title", "Trip name")
@@ -108,6 +109,7 @@ def _move_form(trip: dict[str, Any], row: dict[str, Any], operation: str, label:
 
 
 def entries(trip: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return the validated itinerary entries saved on a trip."""
     fields = trip.get("fields") or {}
     return validate_wire(fields.get("itinerary_plan", "[]"), fields["starts"], fields.get("ends", ""))
 
@@ -171,6 +173,7 @@ def _evidence(row: dict[str, Any], bookings: list[dict[str, Any]] | None) -> str
 
 
 def panel(trip: dict[str, Any], bookings: list[dict[str, Any]] | None = None) -> str:
+    """Render the trip plan panel for a trip and its optional bookings."""
     if not isinstance(trip.get("id"), str) or type(trip.get("version")) is not int or trip["version"] < 1:
         return "<section class='card'><h3>Trip plan unavailable</h3><p>No saved trip revision was returned.</p></section>"
     try:
@@ -217,6 +220,7 @@ def panel(trip: dict[str, Any], bookings: list[dict[str, Any]] | None = None) ->
 
 
 def create(link: Any, form: dict[str, str]) -> tuple[str, str]:
+    """Create a trip from the form and return two strings: the outcome and a notice."""
     try:
         title, starts, ends = (form[name].strip() for name in ("title", "starts", "ends"))
         if not title or len(title) > MAX_TITLE or not title.isprintable() or instant(ends) <= instant(starts):
@@ -253,6 +257,7 @@ def _extras(form: dict[str, str], old: dict[str, Any] | None, bookings: list[dic
 def edit(  # noqa: PLR0912 - one branch per owner operation
     link: Any, trip: dict[str, Any], form: dict[str, str], bookings: list[dict[str, Any]] | None = None
 ) -> str:
+    """Apply an owner edit to a trip, refusing if the trip version has changed, and return a notice."""
     if str(trip.get("version")) != form.get("version"):
         return "Trip changed; open it again. Nothing changed."
     try:

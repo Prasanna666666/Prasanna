@@ -108,6 +108,7 @@ def _status(state: dict[str, Any] | None, *, blocked: bool = False) -> str:
 
 
 def page(state: dict[str, Any] | None, notice: str = "", *, running: bool = False, blocked: bool = False) -> bytes:
+    """Render the recovery page for the given state and notice."""
     alert = f"<p role='status'>{_e(notice)}</p>" if notice else ""
     status = (
         "<section class='panel'><h2>Verification in progress</h2><p>No fresh result yet. Atlas is not restoring anything.</p>"
@@ -164,10 +165,12 @@ class Verification:
         self._baseline: str | None = None
 
     def stage(self) -> str:
+        """Return the current stage of the verification."""
         with self._lock:
             return self._stage
 
     def start(self, link: Any) -> str:
+        """Start a verification unless one is running or closed; return the stage."""
         with self._lock:
             if self._stage in _RUNNING or self._stage in {"closed", "unconfirmed"}:
                 return self._stage
@@ -233,6 +236,7 @@ class Verification:
 
 
 def get(link: Any, job: Verification) -> bytes:
+    """Render the recovery page for a verification job's current stage."""
     stage = job.stage()
     if stage in _RUNNING:
         return page(None, _NOTICE[stage], running=True)

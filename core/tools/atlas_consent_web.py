@@ -25,6 +25,7 @@ LABELS = {
 
 
 def new_nonce() -> str:
+    """Return a new random token used once to protect a consent form."""
     return secrets.token_urlsafe(16)
 
 
@@ -80,6 +81,7 @@ def _source_body(state: dict[str, Any] | None) -> str:
 
 
 def page(state: dict[str, Any] | None, connected: bool, notice: str = "") -> str:
+    """Render the source permission page, with current source availability and an optional notice."""
     if notice == "Turned on.":
         notice = "Permission choice recorded. Current source availability is shown below."
     banner = f"<p class='card' role='status'>{html.escape(notice)}</p>" if notice else ""

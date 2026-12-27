@@ -422,6 +422,7 @@ def health_page(
     history: str = "",
     goals: str = "",
 ) -> bytes:
+    """Render the health page from the summary and whichever optional parts are given."""
     if summary is None:
         body = NOT_CONNECTED
     else:

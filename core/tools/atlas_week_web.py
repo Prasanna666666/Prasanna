@@ -99,6 +99,7 @@ def _options(values: Any, chosen: object = None) -> str:
 
 
 def amount(value: str, unit: str) -> str:
+    """Format a quantity with its unit, using the plural form for pieces."""
     return f"{value} {unit if unit != 'piece' else 'piece' if value == '1' else 'pieces'}"
 
 
@@ -364,6 +365,7 @@ def _home_food(plan: dict[str, Any]) -> str:
 
 
 def render(plan: dict[str, Any], today: date, notice: str = "", opened: str = "") -> str:
+    """Render the week plan with its meals and the foods list."""
     said = f"<p role='status'><strong>{_e(notice)}</strong></p>" if notice else ""
     foods = sorted({i["food"] for d in plan["days"] for m in d["meals"] for i in m["ingredients"]})
     listing = "<datalist id='week-foods'>" + "".join(f"<option value='{_e(f)}'></option>" for f in foods) + "</datalist>"
@@ -389,6 +391,7 @@ def _html(body: str) -> bytes:
 
 
 def page(link: Any, today: date, notice: str = "", opened: str = "") -> bytes:
+    """Render the week planning page from the Core's plan, or a not connected notice."""
     if link is None:
         return _html(empty_state("The Core is not connected", "Start Atlas with the Core connection to plan a week.", "/home", "Back to home"))
     plan = link.household(WEEK_API, None).get("result")

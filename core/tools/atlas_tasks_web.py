@@ -114,9 +114,12 @@ class _Web:
         self.thread: threading.Thread | None = None
 
     def busy(self) -> bool:
+        """Return True while the background work thread is alive."""
         return self.thread is not None and self.thread.is_alive()
 
     def work(self, call: Callable[[], Any]) -> None:
+        """Run a call in a background thread and keep its errors contained."""
+
         def guarded() -> None:
             try:
                 call()
@@ -129,6 +132,7 @@ class _Web:
         self.thread.start()
 
     def close(self) -> None:
+        """Cancel the running task and wait briefly for its thread to finish."""
         self.task.cancel()
         if self.thread is not None:
             self.thread.join(timeout=5)
@@ -160,9 +164,11 @@ class Tasks:
 
     @classmethod
     def from_environment(cls) -> Tasks:
+        """Build the task set from the browser and desktop environment switches."""
         return cls(browser_on=os.environ.get(BROWSER_SWITCH) == "1", desktop_on=os.environ.get(DESKTOP_SWITCH) == "1")
 
     def close(self) -> None:
+        """Close the web session if one is open."""
         if self.web is not None:
             self.web.close()
             self.web = None
@@ -179,6 +185,7 @@ class Tasks:
     # -- the owner's moves -----------------------------------------------------------------------------------------------------------------
 
     def handle(self, path: str, form: dict[str, str], site: Any) -> bytes:
+        """Handle a task action post, running work one at a time except for stop and take over."""
         kind, verb = path.removeprefix(ROUTE + "/").split("/", 1)
         # Stop and take control never wait behind a step or a start that is still running.
         with contextlib.nullcontext() if verb in ("stop", "takeover") else self._lock:
@@ -360,6 +367,7 @@ class Tasks:
     # -- the page ----------------------------------------------------------------------------------------------------------------------------
 
     def page(self, site: Any, notice: str = "") -> bytes:
+        """Render the tasks page with its browser and desktop sections."""
         status = f"<p role='status'>{_e(notice)}</p>" if notice else ""
         refresh = f"<p><a href='{ROUTE}'>Refresh</a> to see the latest progress.</p>" if self.web is not None and self.web.busy() else ""
         body = self._browser_section(site) + self._desktop_section()

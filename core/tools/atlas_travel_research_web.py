@@ -40,6 +40,7 @@ def _link(url: str) -> str:
 
 
 def form() -> str:
+    """Render the research form with one row per allowed source category."""
     rows = []
     for number in range(1, MAX + 1):
         options = "".join(
@@ -63,6 +64,7 @@ def _page(body: str) -> bytes:
 
 
 def research(link: Any, entered: dict[str, str]) -> bytes:
+    """Read the chosen source pages and return the research page."""
     sources = [{"category": entered.get(f"kind{i}", ""), "url": entered[f"url{i}"].strip()} for i in range(1, MAX + 1) if entered.get(f"url{i}", "").strip()]
     if link is None or not sources or any(row["category"] not in CATEGORIES for row in sources):
         return _page("<p>Choose at least one approved exact source page; no reading occurred.</p>")
@@ -98,6 +100,7 @@ def research(link: Any, entered: dict[str, str]) -> bytes:
 
 
 def compare_quotes(link: Any, entered: dict[str, str]) -> bytes:
+    """Compare two or three quotes by their exact IDs and return the comparison page."""
     ids = [entered.get(f"quote{i}", "").strip() for i in range(1, 4) if entered.get(f"quote{i}", "").strip()]
     if link is None or len(ids) < MIN_QUOTES or len(set(ids)) != len(ids) or any(not travel.QUOTE_ID.fullmatch(ident) for ident in ids):
         return _page("<p>Choose two or three distinct exact quote IDs.</p>")

@@ -49,12 +49,15 @@ class ScreenPage:
         self._screen = ScreenSummary(capturer if capturer is not None else _capturer(), summariser or _no_model)
 
     def turned_on(self) -> bool:
+        """Try to turn the screen summary on without an owner choice, and return whether it is on."""
         return self._screen.enable(by_owner=False)
 
     def on(self) -> None:
+        """Turn the screen summary on as the owner."""
         self._screen.enable(by_owner=True)
 
     def off(self) -> None:
+        """Turn the screen summary off."""
         self._screen.disable()
 
     def summarise(self) -> dict[str, Any]:
@@ -90,6 +93,7 @@ def _button(path: str, label: str) -> str:
 
 
 def page(state: ScreenPage, result: dict[str, Any] | None = None) -> bytes:
+    """Render the screen summary page for the current on or off state."""
     on = state.turned_on()
     status = "On. Ask for one summary when you want it. Nothing is read until you ask." if on else "Off. Nothing is read from the screen."
     controls = _button(OFF, "Turn off") + (_button(SUMMARY, "Summarise what I am looking at") if on else _button(ON, "Turn on"))

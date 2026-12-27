@@ -167,6 +167,7 @@ def _page_notice(version: int, rows: dict, examined: int, *, more: bool) -> str:
 
 
 def stamp(folder: Path) -> str | None:
+    """Return a stamp for the legacy photo library database, or None when it cannot be read."""
     db = folder.resolve() / "Aperture" / "data" / "aperture.db"
     try:
         if db.resolve() != db or not db.is_file():
@@ -178,6 +179,7 @@ def stamp(folder: Path) -> str | None:
 
 
 def read(folder: Path, maximum_bytes: int, stopped: Callable[[], bool], after: int = 0) -> tuple[dict[str, dict], str, int | None]:
+    """Read the legacy photo library database within the byte limit and return its rows and a note."""
     db = folder.resolve() / "Aperture" / "data" / "aperture.db"
     if stopped() or not db.is_file():
         return {}, "", None

@@ -55,6 +55,7 @@ def _e(value: object) -> str:
 
 
 def new_record_id() -> str:
+    """Return a new random identifier for a calendar record."""
     return "cal-" + secrets.token_hex(8)
 
 

@@ -886,6 +886,7 @@ def finance_page(  # noqa: PLR0913 - one optional part of the page per argument
     what_if: tuple[dict[str, str], dict[str, str]] | None = None,
     exceptions: str = "",
 ) -> bytes:
+    """Render the finance page from whichever optional parts are available."""
     parts = [_notice(notice), alerts]
     if summary is None:
         parts.append(NOT_CONNECTED)
@@ -932,6 +933,7 @@ def finance_page(  # noqa: PLR0913 - one optional part of the page per argument
 
 
 def finance_summary(fetch: Fetch | None) -> dict[str, Any] | None:
+    """Fetch the finance summary through the given function, or return None when unavailable."""
     if fetch is None:
         return None
     reply = fetch(SUMMARY_PATH)

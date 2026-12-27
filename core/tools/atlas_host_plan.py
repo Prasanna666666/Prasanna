@@ -38,6 +38,7 @@ class HostPlan:
 
     @property
     def socket(self) -> Path:
+        """Return the path of the Core socket inside the data folder."""
         return self.data_dir / "core.sock"
 
     @property
@@ -46,6 +47,7 @@ class HostPlan:
         return self.data_dir / "website.key"
 
     def core_arguments(self) -> list[str]:
+        """Return the command line that starts the Core for this host plan."""
         arguments = [str(self.python), "-m", "atlas_core.serve", "--data-dir", str(self.data_dir), "--socket", str(self.socket)]
         if self.documents is not None:
             arguments += ["--documents-source", f"documents={self.documents}"]

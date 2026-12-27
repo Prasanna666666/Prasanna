@@ -60,6 +60,8 @@ SIGN_IN = "https://accounts.google.com/"
 
 
 class Pick(NamedTuple):
+    """A chosen mail search result: its phrase, hash and subject."""
+
     phrase: str
     sha256: str
     subject: str
@@ -78,6 +80,7 @@ def _notice_for(error: BaseException) -> str:
 
 
 def search_page(connect: object, params: dict[str, list[str]]) -> bytes:
+    """Render the Gmail search page for the query in the request."""
     query = (params.get("q") or [""])[0][:200].strip()
     form = (
         "<form method='get' action='/mail/gmail'>"
@@ -104,6 +107,7 @@ def search_page(connect: object, params: dict[str, list[str]]) -> bytes:
 
 
 def read_page(connect: object, params: dict[str, list[str]]) -> bytes:
+    """Render one Gmail message from a ticket and position, or an error page."""
     ticket = (params.get("ticket") or [""])[0][:200]
     try:
         position = int((params.get("n") or ["0"])[0])

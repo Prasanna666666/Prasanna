@@ -37,7 +37,10 @@ def _e(value: object) -> str:
 
 # Same transient review/download lifecycle as the emergency packet; a different, attachment-capable sealed format.
 class Workflow(EmergencyWorkflow):
+    """The trip packet flow: it prepares a trip for copying and keeps its review tokens."""
+
     def prepare_trip(self, snapshot: dict[str, Any], selected: list[dict[str, Any]]) -> str:
+        """Store a trip snapshot for review and return a token for it."""
         import secrets
 
         from atlas_emergency_web import REVIEW_TTL, _Review
@@ -50,6 +53,7 @@ class Workflow(EmergencyWorkflow):
         return token
 
     def current_trip(self, token: str) -> dict[str, Any] | None:
+        """Return the trip stored under a token, or None when it is missing or expired."""
         import secrets
 
         with self._lock:
@@ -81,6 +85,7 @@ def _step(action: str, token: str, label: str) -> str:
 
 
 def page(link: Any, trip_id: str) -> Reply:
+    """Render the trip packet page for a trip, or a not found page."""
     record = travel._trip(link.fetch, trip_id) if link is not None and travel.TRIP_ID.fullmatch(trip_id) else None
     if record is None:
         return _page("<p>Trip unavailable. Nothing copied.</p><a href='/travel'>Back to trips</a>", status=404)
@@ -117,6 +122,7 @@ def _selected(record: dict[str, Any], form: dict[str, str], now: datetime) -> di
 
 
 def handle(path: str, form: dict[str, str], link: Any, flow: Workflow, now: datetime) -> Reply:  # noqa: PLR0911 - each explicit review step has its own receipt
+    """Handle a trip packet form post for cancelling, preparing or copying a packet."""
     token = form.get("token", "")
     if path == CANCEL:
         flow.cancel(token)

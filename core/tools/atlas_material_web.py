@@ -58,6 +58,7 @@ def _signal(signal: Signal) -> str:
 
 
 def render(plan: Plan | None, result: Outcome | None) -> str:
+    """Render the proactive monitoring card for a plan and its latest result."""
     if plan is None:
         return "<section class='card'><h2>Proactive monitoring</h2><p>No reviewed monitoring plan supplied. No sources are read here.</p></section>"
     if result is None or result.state.plan_id != plan.identity:

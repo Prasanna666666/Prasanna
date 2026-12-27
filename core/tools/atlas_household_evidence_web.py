@@ -71,6 +71,7 @@ def _proof(lines: list[dict[str, str]]) -> str:
 
 
 def source_picker(project: dict[str, Any]) -> str:
+    """Render the picker that lets the user read a selected original quote for a project."""
     return (
         "<details><summary>Read a selected original quote</summary><form method='post' action='/household/quote-review'>"
         + _hidden(project_id=project["id"], revision=project["revision"])
@@ -169,6 +170,7 @@ def selected_quote(action: str, form: dict[str, str], link: Any, read: Callable[
 
 
 def assistance(action: str, form: dict[str, str], link: Any, records: Callable[[Any, str], tuple[list[dict[str, Any]] | None, bool]]) -> str:
+    """Handle a household assistance request and return the resulting alert or page."""
     kind = form.get("kind", "")
     if kind not in QUESTIONS:
         return _alert("Choose rooms, shopping or care.")

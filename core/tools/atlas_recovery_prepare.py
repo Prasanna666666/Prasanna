@@ -19,6 +19,8 @@ MAX_PHRASE_BYTES = 512
 
 @dataclass(frozen=True)
 class Preparation:
+    """The outcome of preparing a recovery: success, a code and the manifest checksum."""
+
     ok: bool
     code: str
     manifest_sha256: str = ""
@@ -68,6 +70,7 @@ def _rehearse(folder: Path, phrase: str, before: str, scratch_parent: Path | Non
 
 
 def display(result: Preparation) -> str:
+    """Return the text shown for a preparation result."""
     if not result.ok:
         return f"Preparation unavailable ({result.code}). No verified manifest, counts or keys were retained."
     return "\n".join(
@@ -134,6 +137,7 @@ def _build_window(window, tk, ttk, filedialog) -> None:
 
 
 def main() -> int:
+    """Open the recovery preparation window and return the exit code."""
     try:
         import tkinter as tk
         from tkinter import filedialog, ttk

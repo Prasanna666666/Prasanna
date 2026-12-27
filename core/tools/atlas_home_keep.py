@@ -17,6 +17,8 @@ TASK = re.compile(r"[A-Za-z0-9_-]{8,64}")
 
 
 class Kept:
+    """Store the home page's kept task and draft in a file in the given folder."""
+
     def __init__(self, folder: Path) -> None:
         self._path = Path(folder).joinpath(*FILE)
         self._lock = threading.Lock()
@@ -27,6 +29,7 @@ class Kept:
         return not cache_box.locked() and not self._path.is_symlink() and not self._path.parent.is_symlink() and self._path.parent.parent.is_dir()
 
     def get(self) -> dict[str, str]:
+        """Return the kept task and draft, loading them from the file the first time."""
         with self._lock:
             if self._state is None:
                 saved = cache_box.load_json(self._path, NAME) if self._usable() else None
@@ -48,5 +51,6 @@ class Kept:
                     cache_box.save_json(self._path, NAME, state)
 
     def clear(self) -> None:
+        """Clear the attached item and the kept task and draft."""
         self.attached = ""
         self.keep(task="", draft="")

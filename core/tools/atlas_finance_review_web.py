@@ -439,6 +439,7 @@ def _plans(view: dict[str, Any], kept: dict[str, str], typed: dict[str, str]) ->
 
 
 def page(view: dict[str, Any] | None, kept: dict[str, str], notice: str = "", typed: dict[str, str] | None = None) -> bytes:
+    """Render the finance review page for the given view, keeping values the user typed."""
     if view is None:
         body = empty_state(
             "Finance review is not available",

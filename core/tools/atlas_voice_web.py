@@ -25,6 +25,7 @@ def _e(value: object) -> str:
 
 
 def voice_page(speech: SpeechInput | None) -> bytes:
+    """Render the voice input page, or a notice when voice is not available."""
     if speech is None:
         body = "<p role='status'><mark>Voice input is not available on this computer. Type your request instead.</mark></p>"
     else:
@@ -104,6 +105,7 @@ def review_location(speech: SpeechInput | None, form: dict[str, str]) -> str | N
 
 
 def read_json(payload: tuple[int, dict[str, Any]]) -> bytes:
+    """Encode a JSON response payload as UTF-8 bytes."""
     return json.dumps(payload[1]).encode("utf-8")
 
 

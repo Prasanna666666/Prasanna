@@ -364,6 +364,7 @@ class CoreLink:
         return value if isinstance(value, dict) else None
 
     def fetch(self, path: str) -> dict[str, Any] | None:
+        """Fetch a read-only page from the Core if the path is allowed, otherwise return None."""
         if path not in FETCH_PATHS and not any(
             page.fullmatch(path) for page in (TIMELINE_PAGE, ADMIN_PAGE, DUPLICATE_PAGE, RECORD_PAGE)
         ):  # PHO-01: a timeline page is reachable only by a valid cursor
@@ -559,6 +560,7 @@ class CoreLink:
         return value if isinstance(value, dict) else None
 
     def travel_create(self, payload: dict[str, Any], idempotency_key: str) -> dict[str, Any] | None:
+        """Ask the Core to create a travel record, using an idempotency key so a retry is safe."""
         body = {"action": "travel.create", "payload": dict(payload), "idempotency_key": idempotency_key}
         try:
             value = self._client.post_json("/v1/actions", body)
@@ -656,6 +658,7 @@ class CoreLink:
         return value if isinstance(value, dict) else None
 
     def post(self, path: str, body: dict[str, Any]) -> dict[str, Any] | None:
+        """Send an allowed write to the Core and return its reply, or None when the path is refused."""
         if path not in POST_PATHS and not any(shape.fullmatch(path) for shape in (TASK_CANCEL, PORTFOLIO_SAVE, AGENT_RUN)):
             return None
         client = (

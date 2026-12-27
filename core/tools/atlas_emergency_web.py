@@ -49,6 +49,8 @@ def _e(value: str) -> str:
 
 @dataclass(frozen=True)
 class Reply:
+    """An HTTP reply with its body, status code and content type."""
+
     body: bytes = field(repr=False)
     status: int = 200
     kind: str = "text/html; charset=utf-8"
@@ -89,6 +91,7 @@ class Workflow:
     def prepare(self, instructions: str) -> str:
         # The existing writer validates plain text and seals the exact UTF-8 bytes.
         # No clear note is retained in the workflow between requests.
+        """Seal the instructions into a packet and return a one-time token for the review."""
         packet, code = seal_packet(instructions)
         token = secrets.token_urlsafe(24)
         with self._lock:
@@ -97,6 +100,7 @@ class Workflow:
         return token
 
     def edit(self, token: str) -> str | None:
+        """Return the review for a token, or None when the token is no longer valid."""
         with self._lock:
             self._expire()
             review = self._review
@@ -106,6 +110,7 @@ class Workflow:
             return open_packet(review.packet, review.code)
 
     def export(self, token: str) -> tuple[str, str] | None:
+        """Return the export name and content for a token, or None when it is not valid."""
         with self._lock:
             self._expire()
             review = self._review
@@ -117,6 +122,7 @@ class Workflow:
             return review.code, download_token
 
     def download(self, token: str) -> bytes | None:
+        """Return the downloadable bytes for a token, or None when it is not valid."""
         with self._lock:
             self._expire()
             download = self._download
@@ -126,6 +132,7 @@ class Workflow:
             return download.packet
 
     def cancel(self, token: str) -> bool:
+        """Drop the review for a token; return True when the token matched and was dropped."""
         with self._lock:
             self._expire()
             if self._review is not None and secrets.compare_digest(self._review.token, token):
@@ -137,6 +144,7 @@ class Workflow:
             return False
 
     def close(self) -> None:
+        """Forget the current review and download."""
         with self._lock:
             self._review = None
             self._download = None
@@ -156,6 +164,7 @@ def _button(path: str, token: str, label: str) -> str:
 
 
 def page(note: str = "", error: str = "") -> Reply:
+    """Render the emergency instructions page, with an optional note or error."""
     alert = field_error("instructions-error", error) if error else ""
     attrs = field_error_attributes("instructions-error") if error else ""
     return _page(

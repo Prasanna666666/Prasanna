@@ -123,6 +123,7 @@ def _note_row(item: dict[str, str]) -> str:
 
 
 def apple_page(connected: bool, notice: str = "", docs: Path | None = None) -> bytes:
+    """Return the Apple page, with the reminder form only when Apple is connected."""
     if not connected:
         body = NOT_CONNECTED
     else:
@@ -182,6 +183,7 @@ def change(run: Run | None, kind: str, form: dict[str, str]) -> str:
 
 
 def undo(run_undo: Undo | None, form: dict[str, str]) -> str:
+    """Run the undo for a user action and return the notice text shown on the page."""
     if run_undo is None:
         return _notice(None, "")
     result = run_undo(form.get("action_id", "")[:16])

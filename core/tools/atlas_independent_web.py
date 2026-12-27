@@ -133,6 +133,7 @@ def _rewind_file(handler: Any, query: dict[str, list[str]]) -> None:
 
 
 def get(handler: Any, path: str, query: dict[str, list[str]]) -> bool:
+    """Route a GET request for the independent pages, returning True when it was handled."""
     if path == decision.PATH:
         selection = evidence.SelectedCitation.from_fields(query.get("task", [""])[0], query.get("n", [""])[0], query.get("version", [""])[0])
         supplied = any(key in query for key in ("task", "n", "version"))
@@ -177,7 +178,8 @@ def _today_post(handler: Any, path: str, read_form) -> bool:
     return True
 
 
-def post(handler: Any, path: str, read_form) -> bool:  # noqa: PLR0911, PLR0912 - one explicit bounded workspace route per branch
+def post(handler: Any, path: str, read_form) -> bool:  # noqa: PLR0911, PLR0912, PLR0915 - one explicit bounded workspace route per branch
+    """Route a POST request for the independent pages, returning True when it was handled."""
     if path in (briefing.CHOICE_PATH, briefing.STEP_PATH):
         return _today_post(handler, path, read_form)
     if path == rewind.ATTACH_ROUTE:
