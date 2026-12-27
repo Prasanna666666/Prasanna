@@ -159,6 +159,7 @@ struct MobileDomainView: View {
         List {
             DomainSections(panel: panel, notice: notice)
         }
+        .listStyle(.plain)
         .navigationTitle(title)
         .refreshable { await reload() }
         .task { await reload() }
@@ -193,6 +194,7 @@ struct MobileDocumentsView: View {
             }
             DomainSections(panel: panel, notice: notice)
         }
+        .listStyle(.plain)
         .navigationTitle("Documents")
     }
 

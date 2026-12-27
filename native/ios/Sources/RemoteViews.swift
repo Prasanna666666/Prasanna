@@ -7,48 +7,15 @@ struct MobileTodayView: View {
     @ObservedObject var state: MobileState
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                LinkStatusView(state: state)
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("On this device").font(.headline)
-                    HStack {
-                        metric("Requests in session", state.turns.count, "bubble.left")
-                        metric("Waiting", state.turns.filter(\.pending).count, "hourglass")
-                    }
-                    if let list = state.handoffs, state.isAuthorized {
-                        Label("\(list.handoffs.count) shared tasks" + (list.more ? " · more may be available" : ""), systemImage: "macmini")
-                            .font(.subheadline)
-                    } else {
-                        Label("Shared tasks unavailable", systemImage: "lock")
-                            .font(.subheadline).foregroundStyle(.secondary)
-                    }
-                    Text("These are counts from the active native session and the current signed handoff list, not your personal-life data.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }.panel()
-                VStack(alignment: .leading, spacing: 9) {
-                    Label("Private life briefing", systemImage: "lock.shield")
-                        .font(.headline)
-                    Text("Unavailable on this paired device").font(.title3.weight(.semibold))
-                    Text("The Core's full daily briefing is owner-local only. This build cannot show your health, finance, calendar, plans or decisions remotely. Open Atlas on the Mac.")
-                        .foregroundStyle(.secondary)
-                }.panel()
-            }
-            .frame(maxWidth: 740).padding()
+        // NA-40: the Core's briefing is owner-local and refused to the paired role, so Today shows one line.
+        List {
+            Text("Unavailable on this paired device. The daily briefing stays on your Mac.")
+                .font(.body).foregroundStyle(.secondary)
+            LinkStatusView(state: state)
         }
+        .listStyle(.plain)
         .navigationTitle("Today")
         .refreshable { await state.refreshConnection() }
-    }
-
-    private func metric(_ title: String, _ value: Int, _ symbol: String) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Image(systemName: symbol).foregroundStyle(Color.accentColor)
-            Text(String(value)).font(.largeTitle.bold()).monospacedDigit()
-            Text(title).font(.caption).foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 12))
     }
 }
 
@@ -79,7 +46,7 @@ struct MobileHistoryView: View {
                                 } label: {
                                     VStack(alignment: .leading, spacing: 3) {
                                         Text(entry.question).font(.body.weight(.medium)).lineLimit(2)
-                                        Text("Reported \(entry.state.title) · read-only")
+                                        Text("Reported \(entry.state.lifecycleLabel) · read-only")
                                             .font(.caption).foregroundStyle(.secondary)
                                     }
                                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -102,7 +69,7 @@ struct MobileHistoryView: View {
                 ForEach(state.turns.reversed()) { turn in
                     VStack(alignment: .leading, spacing: 4) {
                         Text(turn.question).lineLimit(2)
-                        Text(turn.task.map { "Last observed: " + $0.state.title } ?? "Unconfirmed")
+                        Text(turn.task.map { "Last observed: " + $0.state.lifecycleLabel } ?? "Unconfirmed")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
@@ -112,6 +79,7 @@ struct MobileHistoryView: View {
                     .foregroundStyle(.secondary)
             }
         }
+        .listStyle(.plain)
         .navigationTitle("History")
         .refreshable { await state.refreshConnection() }
         .sheet(isPresented: $showingHandoff, onDismiss: { state.closeHandoff(); selectedID = nil }) {
@@ -127,7 +95,7 @@ struct MobileHistoryView: View {
                                       let expiry = state.handoffExpiry, moment.date < expiry {
                                 Text("Task \(result.taskID)").font(.caption).foregroundStyle(.secondary)
                                     .textSelection(.enabled)
-                                Text(result.phase?.title ?? "Unknown")
+                                Text(result.phase?.lifecycleLabel ?? "Unknown")
                                 if let answer = result.answer {
                                     MobileAnswerView(answer: answer, openCitation: nil)
                                 } else {
@@ -170,7 +138,7 @@ struct MobileActivityView: View {
                 ForEach(state.turns.reversed()) { turn in
                     VStack(alignment: .leading, spacing: 7) {
                         Text(turn.question).lineLimit(2).fontWeight(.medium)
-                        Text(turn.task.map { "Last observed: " + $0.state.title } ?? "Core receipt not confirmed")
+                        Text(turn.task.map { "Last observed: " + $0.state.lifecycleLabel } ?? "Core receipt not confirmed")
                             .font(.caption).foregroundStyle(.secondary)
                         if let issue = turn.issue { Text(issue).font(.caption).foregroundStyle(.secondary) }
                         if let task = turn.task, state.isAuthorized, task.cancelRequested {
@@ -198,19 +166,12 @@ struct MobileActivityView: View {
                     .foregroundStyle(.secondary)
             }
         }
+        .listStyle(.plain)
         .navigationTitle("Activity")
         .refreshable {
             await state.refreshConnection()
             if let id = state.unresolvedTurn?.id, state.isAuthorized { await state.refreshTask(id) }
         }
-    }
-}
-
-private extension View {
-    @MainActor func panel() -> some View {
-        self.frame(maxWidth: .infinity, alignment: .leading)
-            .padding(16)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18))
     }
 }
 

@@ -19,10 +19,24 @@ struct MobileChatView: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 18) {
                         if state.currentTurns.isEmpty {
-                            VStack(alignment: .leading, spacing: 10) {
-                                Text("What matters today?").font(.largeTitle.weight(.semibold))
-                                Text("Ask Atlas using the sources permitted for this paired device.")
-                                    .foregroundStyle(.secondary)
+                            // NA-22, NA-23: the Home groups this paired phone can read, then one calm line when there is nothing.
+                            VStack(alignment: .leading, spacing: 18) {
+                                if !state.priorTurns.isEmpty {
+                                    VStack(alignment: .leading, spacing: 0) {
+                                        Text("Pick up where you left off")
+                                            .font(.footnote).foregroundStyle(.secondary).padding(.bottom, 6)
+                                        ForEach(state.priorTurns) { turn in
+                                            VStack(alignment: .leading, spacing: 2) {
+                                                Divider()
+                                                Text(turn.question).font(.body).lineLimit(1).padding(.vertical, 12)
+                                                Text(turn.task.map { $0.state.lifecycleLabel } ?? "Not confirmed")
+                                                    .font(.footnote).foregroundStyle(.secondary)
+                                            }
+                                        }
+                                    }
+                                }
+                                Text("Nothing needs your attention today. Ask Atlas a question to begin.")
+                                    .font(.body).foregroundStyle(.secondary)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.top, 28)
@@ -88,7 +102,8 @@ struct MobileChatView: View {
                 MobileAttachmentControls(state: state)
                 TextField("Ask Atlas…", text: $state.draft, axis: .vertical)
                     .lineLimit(1...5)
-                    .textFieldStyle(.roundedBorder)
+                    .textFieldStyle(.plain)
+                    .font(.body)
                     .accessibilityLabel("Question")
                 Button {
                     voice.toggle(state: state)
@@ -112,8 +127,8 @@ struct MobileChatView: View {
             Text("Model choice is controlled on the Mac. Actual model and response metrics appear with a confirmed answer.")
                 .font(.caption2).foregroundStyle(.secondary)
         }
-        .padding(12)
-        .background(.ultraThinMaterial)
+        .padding(.horizontal, 12).padding(.vertical, 10)
+        .overlay(alignment: .top) { Divider() }
     }
 
     private var sourceSheet: some View {
@@ -221,20 +236,19 @@ struct MobileTurnView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Spacer(minLength: 38)
-                Text(turn.question).textSelection(.enabled)
-                    .padding(12)
-                    .background(Color.accentColor.opacity(0.13), in: RoundedRectangle(cornerRadius: 16))
-            }
+            // NA-51, NA-76: the question is plain text on the canvas, not a bubble.
+            Text(turn.question).font(.body.weight(.medium)).textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
             if state.isAuthorized, let answer = turn.answer {
                 MobileAnswerView(answer: answer, openCitation: openCitation)
             } else if let task = turn.task {
-                Label("Last observed: " + task.state.title, systemImage: task.state == .completed ? "checkmark.circle" : "clock")
+                Label("Last observed: " + task.state.lifecycleLabel, systemImage: task.state == .completed ? "checkmark.circle" : "clock")
                     .font(.subheadline.weight(.medium))
                 if !state.isAuthorized { Text("Current state unavailable.").font(.caption) }
                 if state.isAuthorized, task.cancelRequested { Text("Stop requested; waiting for the Core.").font(.caption) }
                 if state.isAuthorized, let step = task.nextStep { Text(step).font(.caption).foregroundStyle(.secondary) }
+            } else if turn.abandoned {
+                EmptyView()
             } else {
                 Label("Request not yet confirmed", systemImage: "clock")
                     .font(.subheadline)
@@ -323,9 +337,8 @@ struct MobileAnswerView: View {
                 }.padding(.top, 8)
             }.font(.subheadline)
         }
-        .padding(12)
+        .padding(.vertical, 6)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
     }
 
     private func detail(_ name: String, _ value: String?) -> some View {

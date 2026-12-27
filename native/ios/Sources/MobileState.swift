@@ -49,9 +49,30 @@ enum MobileLinkState: Equatable {
         switch self {
         case .unavailable: return "Not connected to a paired Mac yet."
         case .checking: return "Checking the paired connection…"
-        case .authorized: return "Paired connection verified for the current read."
+        case .authorized: return "Private Core connected"
         case .reconnecting: return "Connection lost. Reconnecting; nothing is being sent again."
         case .failed(let reason): return reason
+        }
+    }
+}
+
+/// NA-31, NA-32: the lifecycle words the owner sees, as the Mac app shows them (DesignSystem.swift lifecycleLabel).
+extension TaskPhase {
+    var lifecycleLabel: String {
+        switch self {
+        case .requested: return "Received"
+        case .policyChecked: return "Checking access"
+        case .queued: return "Waiting"
+        case .running: return "Working"
+        case .retrieved: return "Searching sources"
+        case .drafted: return "Preparing an answer"
+        case .verified: return "Checking the answer"
+        case .waitingForOwner: return "Waiting for you"
+        case .completed: return "Completed"
+        case .partiallyCompleted: return "Completed with limitations"
+        case .failed: return "Failed"
+        case .cancelled: return "Cancelled"
+        case .expired: return "Expired"
         }
     }
 }
@@ -101,17 +122,22 @@ final class MobileState: ObservableObject {
 
     init(session: MobileSession? = nil) {
         self.session = session
+        // NA-21: the Ask field works with the default sources (this phone's permitted ceiling) from the start.
+        self.selectedSources = Set(session?.allowedSources ?? [])
     }
 
     var allowedSources: [String] { session?.allowedSources.sorted() ?? [] }
     var isAuthorized: Bool { linkState == .authorized && foreground }
     var currentTurns: ArraySlice<MobileTurn> { turns.dropFirst(currentConversationStart) }
+    /// NA-22: questions from earlier conversations in this session, newest first, for "Pick up where you left off".
+    var priorTurns: [MobileTurn] { Array(turns.prefix(currentConversationStart).reversed().prefix(3)) }
     var unresolvedTurn: MobileTurn? { turns.last(where: { $0.pending }) }
+    /// NA-21, NA-73: Ask is always available; with no source it replies without calling the Core, so only a Core call needs the link.
     var canSend: Bool {
-        isAuthorized && !isSubmitting && attachment == nil && unresolvedTurn == nil
+        !isSubmitting && attachment == nil && unresolvedTurn == nil
             && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && draft.unicodeScalars.count <= 4000 && !selectedSources.isEmpty
-            && selectedSources.isSubset(of: Set(allowedSources))
+            && draft.unicodeScalars.count <= 4000
+            && (selectedSources.isEmpty || (isAuthorized && selectedSources.isSubset(of: Set(allowedSources))))
     }
     var hasConnectionInput: Bool { session != nil }
     /// The shared signed client for the paired role. Domain screens use it; the Core decides what it returns.
@@ -217,6 +243,14 @@ final class MobileState: ObservableObject {
     func send() async {
         guard canSend else { return }
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        if selectedSources.isEmpty {
+            // NA-73: no source is connected, so the reply is local and the Core is not called.
+            let request = TaskRequest(objective: text, sourceScope: [], followUpOf: nil, temporary: temporary)
+            turns.append(MobileTurn(id: UUID(), request: request, task: nil, answer: nil,
+                                    issue: "No source is connected yet.", abandoned: true))
+            draft = ""
+            return
+        }
         let prior: String?
         if let latest = currentTurns.last?.task, latest.state.hasAnswer { prior = latest.taskId }
         else { prior = nil }

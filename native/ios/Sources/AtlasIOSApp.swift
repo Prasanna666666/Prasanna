@@ -1,4 +1,14 @@
 import SwiftUI
+import UIKit
+
+/// The Mac app's approved colours (DesignSystem.swift AtlasStyle), adaptive light and dark.
+enum AtlasStyle {
+    static let accent = Color(uiColor: UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(red: 0.420, green: 0.580, blue: 1.000, alpha: 1)
+            : UIColor(red: 0.150, green: 0.400, blue: 1.000, alpha: 1)
+    })
+}
 
 @main
 @MainActor
@@ -6,6 +16,14 @@ struct AtlasIOSApp: App {
     // NA-62: the pairing kept in the Keychain, if this phone is paired. No pairing means the
     // pairing screen is shown instead; no sample data or fake owner connection is ever built.
     @StateObject private var state = MobileState(session: PairedMac.restore())
+
+    init() {
+        // NA-50: titles about 28pt, semibold, as the Mac screens set them.
+        let appearance = UINavigationBarAppearance()
+        appearance.largeTitleTextAttributes = [.font: UIFont.systemFont(ofSize: 28, weight: .semibold)]
+        UINavigationBar.appearance().standardAppearance = appearance
+        UINavigationBar.appearance().scrollEdgeAppearance = appearance
+    }
 
     var body: some Scene {
         WindowGroup { AtlasMobileRoot(state: state) }
@@ -54,7 +72,7 @@ struct AtlasMobileRoot: View {
                 }
             }
         }
-        .tint(Color(red: 0.08, green: 0.40, blue: 0.36))
+        .tint(AtlasStyle.accent)
         .privacySensitive()
         .overlay {
             if scenePhase != .active {
@@ -89,18 +107,13 @@ struct LinkStatusView: View {
         VStack(alignment: .leading, spacing: 5) {
             Label(state.linkState.text, systemImage: state.isAuthorized ? "checkmark.shield" : "lock.shield")
                 .font(.footnote.weight(.medium))
-            if !state.isAuthorized {
-                Text("Atlas requires the existing verified, enrolled private connection. No public host, cloud model or owner credential is used.")
-                    .font(.caption).foregroundStyle(.secondary)
-                if state.hasConnectionInput {
-                    Button("Check connection") { Task { await state.refreshConnection() } }
-                        .font(.caption.weight(.semibold))
-                }
+            // NA-04: a failure is one plain line and one Try again control.
+            if case .failed = state.linkState, state.hasConnectionInput {
+                Button("Try again") { Task { await state.refreshConnection() } }
+                    .font(.caption.weight(.semibold))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
         .accessibilityElement(children: .combine)
     }
 }

@@ -172,8 +172,7 @@ struct MobileAttachmentPreview: View {
                 Text("Selected locally only. This paired-device build has no qualified attachment question route. Remove the attachment to send text.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            .padding(10)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+            .padding(.vertical, 6)
         }
         if let notice = state.attachmentNotice {
             Text(notice).font(.caption).foregroundStyle(.secondary)
