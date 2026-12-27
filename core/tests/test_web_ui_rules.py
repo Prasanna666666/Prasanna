@@ -124,3 +124,36 @@ def test_page_with_no_source_shows_one_button_only():
 def test_page_with_no_core_shows_the_same_one_button():
     html = atlas_page_web.block(None, "travel")
     assert html.count("<a ") == 1 and "href='/consent'" in html
+
+
+_TRIPS = [
+    {"id": "t1", "title": "Lisbon week", "latitude": 38.72, "longitude": -9.14, "detail": "Flight booked"},
+    {"id": "t2", "title": "No place yet", "latitude": None, "longitude": None, "detail": "Draft"},
+    {"id": "t3", "title": "Kyoto", "latitude": "35.01", "longitude": "135.77", "detail": "Hotel in Gion"},
+    {"id": "t4", "title": "Bad", "latitude": 120, "longitude": 10, "detail": "Out of range"},
+    {"id": "t5", "title": "Only longitude", "latitude": 10, "detail": "Missing latitude"},
+]
+
+
+def test_travel_map_draws_one_pin_per_item_with_coordinates_and_skips_the_rest():
+    value = {"status": "ok", "page": "travel", "visuals": [{"kind": "map", "title": "Trips", "value": "", "items": _TRIPS}]}
+    html = atlas_page_web.block(_FakeLink(value), "travel")
+    assert "data-kind='map'" in html and html.count("class='pin'") == 2
+    assert html.count("class='pin-detail'") == 2 and html.count("<ol class='map-legend'>") == 1
+    assert "Lisbon week" in html and "Kyoto" in html and "Hotel in Gion" in html
+    assert "No place yet" not in html and "Out of range" not in html and "Only longitude" not in html
+    # Lisbon: x = (-9.14 + 180) / 360 * 1000 = 474.6, y = (90 - 38.72) / 180 * 500 = 142.4
+    assert "cx='474.6' cy='142.4'" in html
+
+
+def test_travel_map_draws_no_pins_and_no_legend_when_nothing_has_a_place():
+    value = {"status": "ok", "page": "travel", "visuals": [{"kind": "map", "title": "Trips", "items": [_TRIPS[1]]}]}
+    html = atlas_page_web.block(_FakeLink(value), "travel")
+    assert "class='pin'" not in html and "map-legend" not in html and "<svg" in html
+
+
+def test_travel_map_has_no_outside_url_script_or_form():
+    value = {"status": "ok", "page": "travel", "visuals": [{"kind": "map", "title": "Trips", "items": _TRIPS}]}
+    html = atlas_page_web.block(_FakeLink(value), "travel")
+    assert "http" not in html and "//" not in html and "src=" not in html
+    assert "<script" not in html and "<form" not in html and "<input" not in html
