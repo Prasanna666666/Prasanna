@@ -171,6 +171,9 @@ struct MobileAttachmentPreview: View {
                 }
             }
             .padding(.vertical, 6)
+            // No Core route sends an image yet, so the photo is held here and Send stays off.
+            Text("Answers about photos need a vision model. This photo is not sent yet.")
+                .font(.caption).foregroundStyle(.secondary)
         }
         if let notice = state.attachmentNotice {
             Text(notice).font(.caption).foregroundStyle(.secondary)

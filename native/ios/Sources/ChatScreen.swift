@@ -368,6 +368,8 @@ final class MobileVoiceInput: ObservableObject {
             try session.setActive(true, options: .notifyOthersOnDeactivation)
             let request = SFSpeechAudioBufferRecognitionRequest()
             request.shouldReportPartialResults = true
+            // Transcribe on the phone when this language supports it; audio is not sent to a server then.
+            request.requiresOnDeviceRecognition = recognizer.supportsOnDeviceRecognition
             let input = engine.inputNode
             input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { buffer, _ in
                 request.append(buffer)
@@ -379,7 +381,10 @@ final class MobileVoiceInput: ObservableObject {
             task = recognizer.recognitionTask(with: request) { result, error in
                 Task { @MainActor in
                     if let result { state.draft = result.bestTranscription.formattedString }
-                    if error != nil || result?.isFinal == true { self.stop() }
+                    let final = result?.isFinal == true
+                    if error != nil || final { self.stop() }
+                    // The finished transcript is sent as a normal question, through the same gate as the Send button.
+                    if final, state.canSend { await state.send() }
                 }
             }
         } catch {
