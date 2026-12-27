@@ -66,6 +66,7 @@ from .calendar_plan import suggestions as calendar_suggestions
 from .capabilities import CoreState, asks_first, registry
 from .changes import ChangeLog
 from .connected_portfolio import summarize as connected_portfolio_summary
+from .connector_transport import request as connector_request
 from .connectors import Adapter, ConnectorHub, SecretStore, catalogue
 from .consent import ConsentService, IndexingChoice
 from .designation import SCHEMA_VERSION as designation_schema
@@ -158,6 +159,7 @@ from .tasks import TaskStore
 from .transport import PrivateSocketUnavailable, UnixServer, serve_unix
 from .updater import UpdateOperations
 from .watchers import Notification, NotificationCenter, storage_pressure
+from .weather import CONFIG_FILE, HTTP_OK, LOCATION_CACHE, OpenMeteoProvider, WeatherError, WeatherService
 from .web import EngineFactory, WebReader
 from .workspace import Workspace
 from .x_timeline import TimelineSession
@@ -169,6 +171,14 @@ CLOSE_DRAIN_SECONDS = 10.0  # how long close() waits for requests in flight befo
 WATCH_SECONDS = 60  # how often the watchers look for what needs the owner's attention
 RETRY_BASE_SECONDS = 0.05  # the pause between rounds of a worker loop, and the first retry wait after a failure
 RETRY_CAP_SECONDS = 30.0  # a loop that keeps failing waits at most this long between attempts
+
+
+def _open_meteo_fetch(url: str) -> bytes:
+    """GET one fixed Open-Meteo URL with the bounded, host-bound transport. Any non-200 answer is a provider error with no text."""
+    status, body = connector_request("GET", url, {"Accept": "application/json"}, None, require_public=True)
+    if status != HTTP_OK:
+        raise WeatherError("provider_error")
+    return body
 
 
 def retry_delay(failures: int) -> float:
@@ -998,6 +1008,7 @@ class Core:
             health_entry=lambda body, grant, owner_active: self._add_health_reading(c, body, grant, owner_active),
             restricted_grant=self.access.grant_id,
             read_audit=self.read_audit.record,
+            weather=WeatherService(c.data_dir / CONFIG_FILE, OpenMeteoProvider(_open_meteo_fetch, c.data_dir / LOCATION_CACHE)).status,
             subject_export=self._export_subject_records,
             x_timeline=c.x_timeline,
             calendar_plan=self._calendar_windows if self.edits is not None else None,

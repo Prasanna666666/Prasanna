@@ -3,21 +3,30 @@
 Atlas never invents weather. With no provider wired in, or with no owner location or provider key saved, the answer is the closed
 status `not_configured` and carries no numbers. The owner's location and provider key are read from one owner config file under the
 data folder (`weather.json`, owner-readable only). Neither value is returned, logged or put in an error message. This module makes no
-network call itself: a live provider is an outside input (the owner's chosen provider and location) and is not part of this change.
+network call itself: the network fetch is injected. `OpenMeteoProvider` (Open-Meteo, no key) is the provider the app wires in; the app supplies
+the fetch function, so this module imports no network library.
 """
 
 from __future__ import annotations
 
 import json
 import math
+import os
+from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
+from urllib.parse import urlencode
 
 NOT_CONFIGURED, OK, PROVIDER_ERROR = "not_configured", "ok", "provider_error"
 STATUSES = (NOT_CONFIGURED, OK, PROVIDER_ERROR)  # closed: the route answers one of these and nothing else
 CONDITIONS = ("clear", "cloudy", "rain", "snow", "fog", "storm", "other")  # closed categories: a provider text is never returned
 CONFIG_FILE = "weather.json"  # under the data folder: {"location": "...", "provider_key": "..."}
+LOCATION_CACHE = "weather_location.json"  # under the data folder: the geocoded latitude and longitude of the saved location
+GEOCODE_URL = "https://geocoding-api.open-meteo.com/v1/search"
+FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
+Fetch = Callable[[str], bytes]  # GET a URL and return the body; raises on any failure
 
 
 class WeatherError(Exception):
@@ -62,15 +71,20 @@ def load_settings(path: Path) -> WeatherSettings | None:
     return WeatherSettings(location.strip(), key.strip())
 
 
+MIN_TEMPERATURE_C, MAX_TEMPERATURE_C = -90.0, 60.0
+MAX_OBSERVED_LENGTH = 40
+HTTP_OK = 200
+
+
 def _reading_ok(reading: WeatherReading) -> bool:
     return (
         isinstance(reading, WeatherReading)
         and isinstance(reading.temperature_c, float)
         and math.isfinite(reading.temperature_c)
-        and -90.0 <= reading.temperature_c <= 60.0
+        and MIN_TEMPERATURE_C <= reading.temperature_c <= MAX_TEMPERATURE_C
         and reading.condition in CONDITIONS
         and isinstance(reading.observed_at, str)
-        and 0 < len(reading.observed_at) <= 40
+        and 0 < len(reading.observed_at) <= MAX_OBSERVED_LENGTH
     )
 
 
@@ -96,3 +110,94 @@ class WeatherService:
             "condition": reading.condition,
             "observed_at": reading.observed_at,
         }
+
+
+_CONDITION_BY_CODE: dict[int, str] = {
+    **dict.fromkeys((0, 1), "clear"),
+    **dict.fromkeys((2, 3), "cloudy"),
+    **dict.fromkeys((45, 48), "fog"),
+    **dict.fromkeys((*range(51, 68), *range(80, 83)), "rain"),  # drizzle, rain, freezing rain and rain showers
+    **dict.fromkeys((*range(71, 78), 85, 86), "snow"),  # snow and snow showers
+    **dict.fromkeys((95, 96, 99), "storm"),
+}
+
+
+def condition_for_code(code: int) -> str:
+    """Map a WMO weather code (as Open-Meteo reports it) to the closed condition list. Unknown codes are `other`."""
+    return _CONDITION_BY_CODE.get(code, "other")
+
+
+def _finite(value: Any) -> float:
+    if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
+        raise WeatherError("provider_error")
+    return float(value)
+
+
+class OpenMeteoProvider:
+    """Open-Meteo: no key (the saved key is never sent). The saved location is geocoded once and its coordinates are cached in the
+    data folder; the forecast then gives the current temperature and weather code. Every failure is the same WeatherError with no text
+    from the provider, the location or the key."""
+
+    def __init__(self, fetch: Fetch, cache_path: Path, now: Callable[[], datetime] = lambda: datetime.now(UTC)) -> None:
+        self._fetch, self._cache, self._now = fetch, cache_path, now
+
+    def current(self, location: str, key: str) -> WeatherReading:
+        try:
+            latitude, longitude = self._coordinates(location)
+            body = json.loads(
+                self._get(FORECAST_URL + "?" + urlencode({"latitude": latitude, "longitude": longitude, "current": "temperature_2m,weather_code"}))
+            )
+            current = body["current"]
+            code = current["weather_code"]
+            if isinstance(code, bool) or not isinstance(code, int):
+                raise WeatherError("provider_error")
+            temperature = _finite(current["temperature_2m"])
+            observed = self._now().astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+            return WeatherReading(temperature, condition_for_code(code), observed)
+        except WeatherError:
+            raise WeatherError("provider_error") from None
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError):  # network, JSON, or a missing field: never carry the text
+            raise WeatherError("provider_error") from None
+
+    def _get(self, url: str) -> bytes:
+        try:
+            return self._fetch(url)
+        except WeatherError:
+            raise
+        except Exception:  # noqa: BLE001 - the injected fetch may raise anything; its text is never kept
+            raise WeatherError("provider_error") from None
+
+    def _coordinates(self, location: str) -> tuple[float, float]:
+        cached = self._read_cache(location)
+        if cached is not None:
+            return cached
+        name = location.split(",", maxsplit=1)[0].strip()
+        if not name:
+            raise WeatherError("provider_error")
+        body = json.loads(self._get(GEOCODE_URL + "?" + urlencode({"name": name, "count": 1})))
+        results = body.get("results")
+        if not isinstance(results, list) or not results or not isinstance(results[0], dict):
+            raise WeatherError("provider_error")
+        latitude, longitude = _finite(results[0].get("latitude")), _finite(results[0].get("longitude"))
+        self._write_cache(location, latitude, longitude)
+        return latitude, longitude
+
+    def _read_cache(self, location: str) -> tuple[float, float] | None:
+        try:
+            value = json.loads(self._cache.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        if not isinstance(value, dict) or value.get("location") != location:
+            return None
+        try:
+            return _finite(value.get("latitude")), _finite(value.get("longitude"))
+        except WeatherError:
+            return None
+
+    def _write_cache(self, location: str, latitude: float, longitude: float) -> None:
+        temporary = self._cache.with_suffix(".tmp")
+        try:
+            temporary.write_text(json.dumps({"location": location, "latitude": latitude, "longitude": longitude}), encoding="utf-8")
+            os.replace(temporary, self._cache)
+        except OSError:
+            pass  # the coordinates are still used for this answer; the next answer geocodes again
