@@ -114,8 +114,7 @@ public struct AtlasMacRoot: View {
         case .health: HealthScreen(model: model)
         case .energy: DomainScreen(model: model, title: "Home & Energy", context: "Your home and energy use.",
                                    areas: [], begin: "Connect a home or energy source in Settings to begin.")
-        case .activity: DomainScreen(model: model, title: "Activity", context: "Tasks, decisions and outcomes.",
-                                     areas: [], begin: "Activity appears here once you ask Atlas something.")
+        case .activity: ActivityScreen(model: model)
         case .settings: DomainScreen(model: model, title: "Settings", context: "Sources, models and devices.",
                                      areas: [], begin: "Settings appear here once the Core is connected.")
         }
