@@ -45,6 +45,7 @@ def _view(items: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def unavailable(reason: str = "not_configured") -> dict[str, Any]:
+    """Return a placeholder briefing result that marks the input as unavailable for the given reason."""
     return {"state": "not_permitted" if reason == "not_permitted" else "unavailable", "reason": reason, "items": []}
 
 
@@ -53,6 +54,8 @@ def _utc(clock: datetime) -> str:
 
 
 class PriorityBriefingMail:
+    """Source of priority mail for the morning briefing, with the owner choices it honours."""
+
     def __init__(
         self,
         store: RecordStore,
@@ -63,6 +66,8 @@ class PriorityBriefingMail:
         self._store, self._grant, self._find, self._clock = store, current_grant, find, clock
 
     def mark(self, source_id: str, include: bool, owner_active: Callable[[], bool] = lambda: True) -> dict[str, bool]:
+        """Set whether one priority mail source is included in the briefing, after checking the owner is active."""
+
         def check_owner() -> None:
             if not owner_active():
                 raise CoreError("forbidden")
@@ -95,6 +100,7 @@ class PriorityBriefingMail:
         return {"included": True}
 
     def collect(self) -> dict[str, Any]:
+        """Collect the priority mail for the briefing, or an unavailable result when no grant applies."""
         grant, now = self._grant(), self._clock()
         if grant is None:
             return unavailable("not_permitted")
@@ -114,6 +120,7 @@ class PriorityBriefingMail:
 
 
 def connected_weather(raw: object, now: datetime) -> dict[str, Any]:
+    """Convert a raw weather report into the briefing weather view, validating its fields."""
     if not isinstance(raw, dict):
         return unavailable("unconfirmed")
     area, degree, condition = raw.get("area"), raw.get("temperature_tenths_c"), raw.get("condition")
@@ -131,6 +138,7 @@ def connected_weather(raw: object, now: datetime) -> dict[str, Any]:
 
 
 def connected_travel(raw: object, now: datetime) -> dict[str, Any]:
+    """Convert a raw travel report into the briefing travel view, validating its updates."""
     updates = raw.get("updates") if isinstance(raw, dict) else None
     if not isinstance(updates, list) or len(updates) > _MAX_TRAVEL_REPORT:
         return unavailable("unconfirmed")
@@ -170,6 +178,8 @@ _DUE = re.compile(r"^[ \t]*(?:due date|payment due|due)[ \t]*:[ \t]*([0-9]{4}-[0
 
 @dataclass(frozen=True)
 class Obligation:
+    """A bill or obligation expected soon: its payee and amount."""
+
     payee: str
     amount: Decimal
     currency: str

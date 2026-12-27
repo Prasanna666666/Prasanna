@@ -38,6 +38,8 @@ SHOWN_TEXT = re.compile(r"[^\x00-\x1f]{0,200}\Z")
 
 
 class ExportOmissions(TypedDict):
+    """Counts of health export rows left out, by reason: outside the period or unsupported."""
+
     outside_period: int
     unsupported: int
     unreadable: int
@@ -49,6 +51,7 @@ Omission = Literal["outside_period", "unsupported", "unreadable"]
 class _HealthParser(DefusedXMLParser):
     def defused_start_doctype_decl(self, name: str, sysid: str | None, pubid: str | None, _has_internal_subset: bool) -> None:
         # Apple's declaration describes the file structure. Never resolve an external subset.
+        """Refuse a document type declaration that is not the expected health data declaration."""
         if name != "HealthData" or sysid is not None or pubid is not None:
             raise CoreError("invalid_request")
 
@@ -58,6 +61,7 @@ class _PermittedReader:
         self.handle, self.permitted, self.used = handle, permitted, 0
 
     def read(self, length: int = -1) -> bytes:
+        """Read up to a length of bytes from the health export, respecting permission and size limits."""
         if not self.permitted():
             raise CoreError("source_denied")
         limit = MAX_BYTES - self.used + 1
@@ -99,7 +103,9 @@ def _row_digest(attributes: dict[str, str]) -> str:
 class _ByteReader(Protocol):
     """The part of a readable file that the digest needs: any reader that yields bytes, including the permitted reader."""
 
-    def read(self, length: int = -1) -> bytes: ...
+    def read(self, length: int = -1) -> bytes:
+        """Read up to a length of bytes from the health export stream."""
+        ...
 
 
 def _file_digest(reader: _ByteReader) -> str:

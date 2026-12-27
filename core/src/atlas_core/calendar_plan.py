@@ -18,6 +18,8 @@ MAX_AHEAD = timedelta(days=180)
 
 @dataclass(frozen=True)
 class Window:
+    """A time window with a start and an end instant."""
+
     starts: datetime
     ends: datetime
     minutes: int
@@ -35,6 +37,7 @@ def _instant(raw: object) -> datetime | None:
 
 
 def selection(body: Mapping[str, Any], now: datetime) -> Window:
+    """Read the requested calendar window from a request body, using the minutes and native calendar where given."""
     start, end, minutes = _instant(body.get("starts")), _instant(body.get("ends")), body.get("minutes")
     native = body.get("apple_calendar")
     if (

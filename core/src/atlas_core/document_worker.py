@@ -317,6 +317,7 @@ def _shared_runtime_files() -> list[str]:
 
 
 def extract_binary(suffix: str, data: bytes, *, yield_to: Callable[[], bool] | None = None) -> Extracted:
+    """Extract text from binary document data of a known suffix, yielding to the owner when asked."""
     if suffix not in BINARY_FORMATS:
         raise ExtractionError("unsupported_format")
     if len(data) > MAX_BYTES:
@@ -381,6 +382,7 @@ def _parser_roots() -> list[str]:
 
 
 def main(suffix: str) -> int:
+    """Run the document worker for a suffix: read the document from standard input and write the reply."""
     try:
         if sys.platform.startswith("linux"):
             sandbox.install_filesystem_deny(module_roots=_parser_roots())  # SEC-04: before the document is read, no store, key or owner file is readable

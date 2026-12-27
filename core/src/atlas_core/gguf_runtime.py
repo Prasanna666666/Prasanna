@@ -25,6 +25,7 @@ class GgufEngine:
         self.last_usage: dict[str, float] = {}
 
     def load(self, path: str, context_tokens: int = DEFAULT_CONTEXT) -> None:
+        """Load a GGUF model file with a context size, unloading any model already loaded."""
         if type(context_tokens) is not int or not 1 <= context_tokens <= DEFAULT_CONTEXT:
             raise RuntimeFailure("context_too_large")
         self.unload()
@@ -39,12 +40,14 @@ class GgufEngine:
             raise RuntimeFailure("load_failed") from None
 
     def unload(self) -> None:
+        """Unload the model and clear its context size and usage."""
         model, self._model = self._model, None
         self._context = 0
         if model is not None:
             model.close()
 
     def stream(self, prompt: str, max_tokens: int) -> Iterator[str]:
+        """Stream the tokens generated for a prompt, up to a maximum number of tokens."""
         model = self._model
         self.last_usage = {}
         if model is None:
@@ -76,12 +79,14 @@ class GgufRuntime(MlxRuntime):
         super().__init__(self._isolated)
 
     def load(self, verified: VerifiedModel, context_tokens: int = DEFAULT_CONTEXT) -> None:
+        """Load a verified llama.cpp model with a context size limited to the model's own maximum."""
         if verified.entry.runtime != "llama_cpp":
             raise RuntimeFailure("wrong_runtime")
         self._isolated.load_with_context(str(verified.root), min(context_tokens, verified.entry.context_tokens))
         self._loaded = {verified.entry.model_id}
 
     def unload(self, model_id: str) -> None:
+        """Unload a model by its ID if it is loaded."""
         if model_id in self._loaded:
             self._isolated.close()
             self._loaded.discard(model_id)
@@ -96,9 +101,11 @@ class LocalModelRuntimes:
         self._active: ModelRuntime | None = None
 
     def load(self, verified: VerifiedModel) -> None:
+        """Load a verified model with the default context size."""
         self.load_with_context(verified, DEFAULT_CONTEXT)
 
     def load_with_context(self, verified: VerifiedModel, context_tokens: int) -> None:
+        """Load a verified model with a given context size, rejecting runtimes other than MLX and llama.cpp."""
         if verified.entry.runtime not in {"mlx", "llama_cpp"}:
             raise RuntimeFailure("wrong_runtime")
         active, self._active = self._active, None
@@ -113,15 +120,18 @@ class LocalModelRuntimes:
         self._active = adapter
 
     def loaded(self) -> frozenset[str]:
+        """Return the IDs of the models currently loaded."""
         return self._active.loaded() if self._active is not None else frozenset()
 
     def unload(self, model_id: str) -> None:
+        """Unload the active model when it matches the given ID."""
         if self._active is not None:
             self._active.unload(model_id)
 
     def complete(
         self, model_id: str, context: ModelContext, max_context: int, should_stop: Callable[[], bool] = lambda: False, max_new_tokens: int | None = None
     ) -> ModelAnswer:
+        """Complete a prompt with the active model, raising an error when none is loaded."""
         if self._active is None:
             raise RuntimeFailure("not_loaded")
         if max_new_tokens is None:

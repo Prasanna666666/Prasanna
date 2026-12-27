@@ -48,11 +48,27 @@ FOCUS_QUESTION = (
 
 
 class GoalMemory(Protocol):
-    def search(self, query: str = "", source_id: str | None = None, *, category: str | None = None, limit: int | None = 200) -> dict[str, Any]: ...
-    def get(self, memory_id: str) -> dict[str, Any]: ...
-    def goal_plan(self, memory_id: str) -> tuple[int, dict[str, Any]]: ...
-    def save_goal_plan(self, memory_id: str, expected_version: int, plan: dict[str, Any], *, owner_active: Callable[[], bool]) -> int: ...
-    def remember(self, text: str, *, expires_at: str | None = None, category: str | None = None, owner_active: Callable[[], bool]) -> dict[str, Any]: ...
+    """Store of goal memory entries, supporting search, lookup, plan storage and remembering."""
+
+    def search(self, query: str = "", source_id: str | None = None, *, category: str | None = None, limit: int | None = 200) -> dict[str, Any]:
+        """Search goal memory entries by query, source and category, up to a limit."""
+        ...
+
+    def get(self, memory_id: str) -> dict[str, Any]:
+        """Return the memory entry with the given ID."""
+        ...
+
+    def goal_plan(self, memory_id: str) -> tuple[int, dict[str, Any]]:
+        """Return the plan of a goal with its version."""
+        ...
+
+    def save_goal_plan(self, memory_id: str, expected_version: int, plan: dict[str, Any], *, owner_active: Callable[[], bool]) -> int:
+        """Save the plan of a goal if the expected version still matches and the owner is active."""
+        ...
+
+    def remember(self, text: str, *, expires_at: str | None = None, category: str | None = None, owner_active: Callable[[], bool]) -> dict[str, Any]:
+        """Store a new memory entry with its text, expiry and category when the owner is active."""
+        ...
 
 
 def _title(text: str) -> str:
@@ -159,6 +175,8 @@ def _candidate_line(goal: dict[str, Any], item: dict[str, Any] | None) -> str:
 
 
 class GoalBook:
+    """Book of goals with their milestones, plans and links to work."""
+
     def __init__(  # noqa: PLR0913 - explicit ports: memory, source citation and binding, preview, task ownership, clock, and the local model
         self,
         memory: GoalMemory,
@@ -275,6 +293,7 @@ class GoalBook:
         return out, plan_revision(plan)
 
     def goal(self, goal_id: str) -> dict[str, Any]:
+        """Return the goal with the given ID, raising an error when the record is not a goal."""
         record = self._memory.get(goal_id)
         if record.get("category") != "goal":
             raise CoreError("not_found")
@@ -397,6 +416,7 @@ class GoalBook:
 
     # -- writing ---------------------------------------------------------------------------------------------------------------------------------
     def create(self, body: dict[str, Any], owner_active: Callable[[], bool]) -> dict[str, Any]:
+        """Create a goal with its milestones and text when the owner is active."""
         milestones = [_new_milestone(item) for item in body.get("milestones", [])]  # refused before anything is saved
         made = self._memory.remember(body["text"], expires_at=body.get("expires_at"), category="goal", owner_active=owner_active)
         plan = {"priority": body.get("priority", "medium"), "milestones": milestones}
@@ -535,6 +555,14 @@ def _needed(body: dict[str, Any], name: str) -> Any:
 class GoalPort(Protocol):
     """What the API needs for the owner's goals (implemented by `GoalBook`)."""
 
-    def listing(self, cursor: str | None = None) -> dict[str, Any]: ...
-    def create(self, body: dict[str, Any], owner_active: Callable[[], bool]) -> dict[str, Any]: ...
-    def change(self, body: dict[str, Any], client: str, owner_active: Callable[[], bool]) -> dict[str, Any]: ...
+    def listing(self, cursor: str | None = None) -> dict[str, Any]:
+        """Return a page of goals listed from a cursor."""
+        ...
+
+    def create(self, body: dict[str, Any], owner_active: Callable[[], bool]) -> dict[str, Any]:
+        """Create a goal from the request body when the owner is active."""
+        ...
+
+    def change(self, body: dict[str, Any], client: str, owner_active: Callable[[], bool]) -> dict[str, Any]:
+        """Change a goal for a client from the request body when the owner is active."""
+        ...

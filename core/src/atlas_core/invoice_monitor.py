@@ -37,6 +37,8 @@ _DUE_LINE = re.compile(r"^[ \t]*(?:due date|payment due|due)[ \t]*:[ \t]*([0-9]{
 
 @dataclass(frozen=True)
 class Receipt:
+    """A record of one invoice seen by the monitor: its marker and source."""
+
     marker: str
     source_id: str
     raw_sha: str
@@ -45,6 +47,8 @@ class Receipt:
 
 @dataclass(frozen=True)
 class Ledger:
+    """Ledger of the invoice monitor: its state and the references it holds."""
+
     state: State
     refs: dict[str, str]
     incomplete: bool = False

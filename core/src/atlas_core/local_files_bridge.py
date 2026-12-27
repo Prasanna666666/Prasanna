@@ -23,6 +23,8 @@ MAX_FILES = 5000  # a listing stops here and says so, rather than running on
 
 
 class LocalFilesBridge:
+    """Local HTTP bridge that serves files from a folder to the local app."""
+
     def __init__(self, folder: Path, port: int = 0) -> None:
         self.folder = folder.resolve()
         self.token = secrets.token_urlsafe(24)
@@ -32,9 +34,11 @@ class LocalFilesBridge:
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
 
     def start(self) -> None:
+        """Start the bridge's server thread."""
         self._thread.start()
 
     def stop(self) -> None:
+        """Stop the bridge server and close it."""
         self._server.shutdown()
         self._server.server_close()
 

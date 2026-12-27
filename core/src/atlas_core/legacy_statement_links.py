@@ -80,6 +80,7 @@ def _matches_statement(statement: Record, transaction: Record, currency: str) ->
 
 
 def statement_members_digest(rows: list[Record]) -> str:
+    """Return the digest of the statement member rows, sorted and encoded in a fixed way."""
     wire = sorted(
         (row.record_id, row.date, row.fields["currency"], row.fields.get("legacy_direction", row.fields["kind"]), row.fields["amount"]) for row in rows
     )

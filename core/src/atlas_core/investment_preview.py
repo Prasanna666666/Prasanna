@@ -23,6 +23,8 @@ _FIELDS = {"position_id", "account_id", "pie_id", "instrument_id", "currency", "
 
 @dataclass(frozen=True)
 class Preview:
+    """Preview of an investment portfolio: its allocation and performance."""
+
     allocation: AllocationSnapshot
     performance: Performance | None
     fees: FeeScenario | None = None
@@ -65,6 +67,7 @@ def _valuation_date(raw: Any, today: date) -> date:
 
 
 def preview(document: bytes, today: date) -> Preview:
+    """Build the investment preview from a portfolio document as of a date, refusing oversized input."""
     if len(document) > MAX_BYTES:
         raise SnapshotError("input_too_large")
     try:
@@ -153,6 +156,7 @@ def payload(result: Preview) -> dict[str, Any]:
 
 
 def run(stdin: BinaryIO, stdout: TextIO, stderr: TextIO, today: date) -> int:
+    """Run the investment preview from standard input and write its JSON result, returning an exit code."""
     try:
         result = preview(stdin.read(MAX_BYTES + 1), today)
     except SnapshotError as error:

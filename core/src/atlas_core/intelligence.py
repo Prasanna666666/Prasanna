@@ -39,12 +39,23 @@ class Preempted(Exception):
 class ModelRuntime(Protocol):
     """What the gateway needs from an inference engine. `complete` may raise RuntimeFailure; `load` is given only verified, read-only files."""
 
-    def load(self, verified: VerifiedModel) -> None: ...
-    def unload(self, model_id: str) -> None: ...
-    def loaded(self) -> frozenset[str]: ...
+    def load(self, verified: VerifiedModel) -> None:
+        """Load a verified model into the engine."""
+        ...
+
+    def unload(self, model_id: str) -> None:
+        """Unload the model with the given ID from the engine."""
+        ...
+
+    def loaded(self) -> frozenset[str]:
+        """Return the IDs of the models loaded in the engine."""
+        ...
+
     def complete(
         self, model_id: str, context: ModelContext, max_context: int, should_stop: Callable[[], bool], max_new_tokens: int | None = None
-    ) -> ModelAnswer: ...  # max_new_tokens is passed only when a route sets one (Research mode)
+    ) -> ModelAnswer:
+        """Complete a prompt with the loaded model."""
+        ...  # max_new_tokens is passed only when a route sets one (Research mode)
 
 
 @dataclass(frozen=True)
@@ -59,6 +70,8 @@ class Signals:
 
 @dataclass(frozen=True)
 class Route:
+    """Model route: the ordered chain of model IDs to try and the reason for the choice."""
+
     chain: tuple[str, ...]  # model ids in order of preference
     reason: str
     policy_version: str = ROUTE_POLICY_VERSION
@@ -78,6 +91,7 @@ class Router:
         self._deep_approved = deep_approved  # set only by a passed pre-registered evaluation (DECISIONS 8.3); False until one exists
 
     def route(self, signals: Signals) -> Route:
+        """Choose the model chain for a request from its mode, priority and needs."""
         if signals.mode not in MODES or signals.priority not in ("interactive", "background"):
             raise ModelUnavailable("unknown_mode")
         need = set(signals.needs)
@@ -111,7 +125,11 @@ class Router:
 
 
 class MemoryProbe(Protocol):
-    def available_bytes(self) -> int: ...
+    """Probe for the memory currently available."""
+
+    def available_bytes(self) -> int:
+        """Return the bytes of memory currently available."""
+        ...
 
 
 class Scheduler:
@@ -128,6 +146,7 @@ class Scheduler:
         self.peak = 0
 
     def acquire(self, kind: str, timeout: float | None = None) -> bool:
+        """Take a slot for a kind of model run, waiting up to a timeout, and report whether it was taken."""
         if kind not in self._running:
             raise ValueError(kind)
         with self._cond:
@@ -153,6 +172,7 @@ class Scheduler:
         return sum(self._running.values()) < self._max_parallel
 
     def release(self, kind: str) -> None:
+        """Release a slot for a kind of model run."""
         with self._cond:
             self._running[kind] -= 1
             self._cond.notify_all()
@@ -160,6 +180,8 @@ class Scheduler:
 
 @dataclass(frozen=True)
 class DegradationStep:
+    """One step of the memory degradation order: the action to take and its detail."""
+
     action: str  # one of ORDER
     detail: str = ""
 
@@ -174,6 +196,7 @@ class DegradationPlanner:
         self._done = 0
 
     def next_step(self, missing_bytes: int) -> DegradationStep:
+        """Return the next degradation step needed to cover the missing bytes of memory."""
         if missing_bytes <= 0:
             self._done = 0
             return DegradationStep("none")
@@ -182,6 +205,7 @@ class DegradationPlanner:
         return DegradationStep(step)
 
     def reset(self) -> None:
+        """Reset the degradation steps so the order starts again."""
         self._done = 0
 
 
@@ -302,6 +326,7 @@ class Gateway:
             self._host_background_hold = held
 
     def generate(self, context: ModelContext) -> ModelAnswer:
+        """Generate an answer for a context using the route chosen from current signals."""
         signals = self._signals()
         pinned = pinned_mode()
         if pinned is not None and pinned != signals.mode:

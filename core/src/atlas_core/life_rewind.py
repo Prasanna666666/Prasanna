@@ -36,11 +36,14 @@ class EvidenceRef:
 
     @property
     def key(self) -> str:
+        """Return a stable key that identifies the evidence reference."""
         return hashlib.sha256(json.dumps([self.domain, self.source_id, self.version, self.locator, self.kind]).encode()).hexdigest()
 
 
 @dataclass(frozen=True)
 class Observation:
+    """An observation from a source: its evidence reference and event identity."""
+
     evidence: EvidenceRef
     event_id: str  # stable logical identity within this original source
     title: str
@@ -51,6 +54,8 @@ class Observation:
 
 @dataclass(frozen=True)
 class Snapshot:
+    """Snapshot of a domain at a point in time: the domain, its state and its values."""
+
     domain: str
     state: str
     observations: tuple[Observation, ...] = ()
@@ -59,6 +64,8 @@ class Snapshot:
 
 @dataclass(frozen=True)
 class Interval:
+    """A closed range of calendar days with a start and an end."""
+
     start: date
     end: date
 
@@ -67,11 +74,14 @@ class Interval:
             raise ValueError("Choose an end date on or after the start.")
 
     def contains(self, day: date) -> bool:
+        """Report whether a day falls inside the interval."""
         return self.start <= day <= self.end
 
 
 @dataclass(frozen=True)
 class Event:
+    """A change event in a domain: its current and earlier observations."""
+
     current: tuple[Observation, ...]
     earlier: tuple[Observation, ...]
     day: date | None
@@ -80,11 +90,14 @@ class Event:
 
     @property
     def domains(self) -> tuple[str, ...]:
+        """Return the sorted domains covered by the current observations of an event."""
         return tuple(sorted({o.evidence.domain for o in self.current}))
 
 
 @dataclass(frozen=True)
 class Comparison:
+    """A comparison between two intervals of days."""
+
     first: Interval
     second: Interval
     coverage: tuple[tuple[str, str], ...]
@@ -101,6 +114,8 @@ class Comparison:
 
 @dataclass(frozen=True)
 class OriginalEvidence:
+    """Evidence for an original source: its reference and title."""
+
     ref: EvidenceRef
     title: str
     excerpt: str

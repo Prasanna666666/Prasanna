@@ -78,6 +78,8 @@ class ActionNotPerformed(Exception):
 
 @dataclass(frozen=True)
 class ActionSpec:
+    """Static description of a gated action, including the effects it has on the owner's data."""
+
     name: str
     effects: frozenset[str]
     handler: Handler
@@ -103,6 +105,8 @@ class ActionSpec:
 
 @dataclass(frozen=True)
 class Outcome:
+    """Result of proposing or running an action: its status, reason code and any approval details."""
+
     status: str  # done | needs_approval | refused | failed
     code: str = ""
     action_id: str | None = None
@@ -115,6 +119,8 @@ class Outcome:
 
 @dataclass
 class Approval:
+    """A pending approval request bound to one exact action payload and expiry."""
+
     approval_id: str
     binding: str
     category: int
@@ -138,6 +144,8 @@ def _history_cursor(cursor: str | None) -> int | None:
 
 @dataclass(frozen=True)
 class AuditEntry:
+    """One link in the tamper-evident action audit log, with its sequence number and time."""
+
     seq: int
     at: str
     action: str
@@ -164,6 +172,7 @@ def anchored(history: list[AuditEntry], anchor: tuple[int, str] | None) -> bool:
 
 
 def binding_of(name: str, payload: dict[str, Any]) -> str:
+    """Return the hex digest that binds an action name and its payload together."""
     return hashlib.sha256(name.encode() + b"\n" + _canonical(payload)).hexdigest()
 
 
@@ -191,6 +200,7 @@ class AuditFile:
         self._path = path
 
     def append(self, entry: AuditEntry) -> None:
+        """Append one entry to the on-disk audit file without following links."""
         fd = os.open(self._path, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
         with os.fdopen(fd, "a") as handle:
             _owned_journal(handle.fileno())
@@ -199,6 +209,7 @@ class AuditFile:
             os.fsync(handle.fileno())
 
     def load(self) -> list[AuditEntry] | None:
+        """Read the audit file and return its entries, or None when the hash chain does not check out."""
         try:
             entries = [AuditEntry(**json.loads(line)) for line in _raw_journal(self._path).decode("utf-8").splitlines() if line.strip()]
         except (ValueError, TypeError, OSError):
@@ -299,6 +310,7 @@ class IdempotencyFile(_ProtectedJournal):
     serves no actions rather than forget an action it already ran."""
 
     def append(self, name: str, key: str, digest: str, outcome: Outcome, at: str | None = None) -> None:
+        """Store a receipt row for an executed action, with its name, key, digest and outcome."""
         row: dict[str, Any] = {"name": name, "key": key, "digest": digest, "status": outcome.status, "code": outcome.code, "action_id": outcome.action_id}
         if at is not None:
             row["at"] = at
@@ -376,6 +388,7 @@ class ApprovalFile(_ProtectedJournal):
     before the next append and ignored on replay; any other bad line makes the state untrusted."""
 
     def append(self, approval: Approval) -> None:
+        """Store an approval row, recording whether it was declined."""
         row = {
             "id": approval.approval_id,
             "binding": approval.binding,
@@ -439,17 +452,42 @@ def _allowed_transition(before: Approval, after: Approval) -> bool:
 class ReceiptBook(Protocol):
     """Durable, encrypted action receipts: what an executed action's undo needs (its name, payload and result), so undo works after a restart."""
 
-    def bind_action_approval(self, name: str, key: str, digest: str, approval_id: str, category: int) -> None: ...
-    def action_approval(self, name: str, key: str, digest: str) -> tuple[str, int] | None: ...
-    def put_receipt(self, action_id: str, name: str, payload: dict[str, Any], result: dict[str, Any]) -> None: ...
-    def receipt(self, action_id: str) -> tuple[str, dict[str, Any], dict[str, Any], bool] | None: ...
-    def mark_undone(self, action_id: str) -> None: ...
-    def begin_undo(self, action_id: str) -> bool: ...
-    def clear_undo(self, action_id: str) -> None: ...
-    def undo_pending(self, action_id: str) -> bool: ...
+    def bind_action_approval(self, name: str, key: str, digest: str, approval_id: str, category: int) -> None:
+        """Record that an approval ID is bound to an action name, key and payload digest in a category."""
+        ...
+
+    def action_approval(self, name: str, key: str, digest: str) -> tuple[str, int] | None:
+        """Return the approval ID and category bound to an action name, key and digest, or None."""
+        ...
+
+    def put_receipt(self, action_id: str, name: str, payload: dict[str, Any], result: dict[str, Any]) -> None:
+        """Save the result of an executed action under its action ID."""
+        ...
+
+    def receipt(self, action_id: str) -> tuple[str, dict[str, Any], dict[str, Any], bool] | None:
+        """Return the saved name, payload, result and undone flag for an action ID, or None."""
+        ...
+
+    def mark_undone(self, action_id: str) -> None:
+        """Flag a stored action receipt as undone."""
+        ...
+
+    def begin_undo(self, action_id: str) -> bool:
+        """Mark an undo as started for an action, returning False if one is already pending."""
+        ...
+
+    def clear_undo(self, action_id: str) -> None:
+        """Clear the pending-undo marker for an action."""
+        ...
+
+    def undo_pending(self, action_id: str) -> bool:
+        """Report whether an undo is currently pending for an action."""
+        ...
 
 
 class ActionGateway:
+    """Gate that checks, approves, runs and audits every owner-facing action."""
+
     def __init__(
         self,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
@@ -485,12 +523,14 @@ class ActionGateway:
         self.prompts = 0  # approvals asked of the owner; reversible local work never moves it
 
     def configure_reversible_policy(self, read: Callable[[], bool], save: Callable[[bool], None]) -> None:
+        """Attach the stored setting that controls whether reversible actions are allowed."""
         with self._lock:
             if self._registry_sealed:
                 raise ValueError("action registry is sealed")
             self._read_reversible, self._save_reversible = read, save
 
     def reversible_policy(self, allowed: bool | None = None) -> dict[str, bool]:
+        """Return the current reversible-action policy, optionally changing it first."""
         with self._lock:
             if allowed is not None:
                 if self._save_reversible is None:
@@ -512,6 +552,7 @@ class ActionGateway:
 
     # -- registry ---------------------------------------------------------------------------------------------------------------------------
     def register(self, spec: ActionSpec) -> None:
+        """Add an action specification to the gateway under its name."""
         with self._lock:
             if self._registry_sealed:
                 raise ValueError("action registry is sealed")
@@ -526,12 +567,15 @@ class ActionGateway:
 
     @property
     def clock(self) -> Callable[[], datetime]:
+        """Return the time source the gateway uses for expiry and timestamps."""
         return self._clock
 
     def specs(self) -> list[ActionSpec]:
+        """Return all registered action specifications sorted by name."""
         return [self._specs[n] for n in sorted(self._specs)]
 
     def revoke_connector(self, connector: str) -> None:
+        """Revoke every stored approval that depends on a connector."""
         with self._lock:
             self._revoked.add(connector)
 
@@ -569,6 +613,7 @@ class ActionGateway:
             self._log("web.wikipedia_search", outcome, "", fingerprint, None)
 
     def verify_audit(self) -> bool:
+        """Check that the audit log hash chain is intact."""
         return _chain_ok(self.audit)
 
     # -- approvals: the owner-facing half ---------------------------------------------------------------------------------------------------
@@ -658,6 +703,7 @@ class ActionGateway:
             return True
 
     def workflow_cancelling(self, key: str) -> bool:
+        """Report whether a cancellation has been requested for a workflow key."""
         with self._lock:
             return (_WORKFLOW_CANCEL, key) in self._idem
 
@@ -679,11 +725,13 @@ class ActionGateway:
             return True
 
     def workflow_stop_signalled(self, key: str) -> bool:
+        """Report whether a stop signal has been raised for a workflow key."""
         with self._workflow_control:
             return key in self._workflow_stop_signals
 
     def stop_running_workflow(self, key: str, *, owner_active: Callable[[], bool]) -> str:
         # Signal before waiting for a currently active handler's gateway lock.
+        """Ask a running workflow to stop and report whether the stop was requested or left unconfirmed."""
         with self._workflow_control:
             if not owner_active():
                 return "unconfirmed"
@@ -712,6 +760,7 @@ class ActionGateway:
             return dict(done.result)
 
     def start_workflow(self, key: str) -> bool:
+        """Mark a workflow key as started, returning False if it is already running or stopping."""
         with self._workflow_control:
             if key in self._running_workflows:
                 return False
@@ -719,6 +768,7 @@ class ActionGateway:
             return True
 
     def finish_workflow(self, key: str) -> None:
+        """Clear the running state of a workflow key once it has ended."""
         with self._workflow_control:
             self._running_workflows.discard(key)
             self._workflow_stop_signals.discard(key)
@@ -737,6 +787,7 @@ class ActionGateway:
         _preview: bool = False,
         dispatch_condition: Callable[[], bool] | None = None,
     ) -> Outcome:
+        """Check an action request against its spec and policy and return done, needs approval, refused or failed."""
         spec = self._specs.get(name)
         digest = hashlib.sha256(_canonical(payload)).hexdigest()
         with self._lock:
@@ -905,6 +956,7 @@ class ActionGateway:
             return "already_undone" if done.undone else "done"
 
     def undo(self, action_id: str, *, owner_active: Callable[[], bool] = lambda: True) -> Outcome:
+        """Reverse a completed reversible action by its action ID, if policy and owner state allow it."""
         with self._lock:
             if self._durability_uncertain:
                 return Outcome("failed", "action_state_unavailable")
@@ -1103,12 +1155,16 @@ class ActionGateway:
 
 @dataclass(frozen=True)
 class WorkflowApproval:
+    """Approval that a workflow step is waiting on, with the step index and the gateway outcome."""
+
     step_index: int
     outcome: Outcome  # contains the gateway's exact payload, expiry, category and prompt ID
 
 
 @dataclass
 class WorkflowReport:
+    """Final summary of a workflow run: its status and the steps completed so far."""
+
     status: str  # completed | cancelled | failed_rolled_back | failed_partial
     completed: list[str] = field(default_factory=list)
     compensated: list[str] = field(default_factory=list)
@@ -1158,11 +1214,13 @@ def preview_workflow_approval(
 
 
 def workflow_first_outcome(gateway: ActionGateway, key: str, name: str, payload: dict[str, Any]) -> Outcome | None:
+    """Return the recorded outcome of a workflow first step, or None if it has not run."""
     key_hash = hashlib.sha256(key.encode()).hexdigest()
     return gateway.workflow_recorded_step(name, f"{_WORKFLOW_KEY_PREFIX}{key_hash}:0", payload)
 
 
 def workflow_approval_matches(gateway: ActionGateway, key: str, name: str, payload: dict[str, Any], approval_id: str) -> bool:
+    """Check that a pending workflow approval still matches the exact name, key, payload and approval ID."""
     pending = gateway.pending_approval(approval_id)
     if pending is None:
         return False

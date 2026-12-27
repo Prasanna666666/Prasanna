@@ -52,6 +52,7 @@ class UnsafeEvent(ValueError):
 
 
 def new_id() -> str:
+    """Return a new random identifier as hex text."""
     return uuid.uuid4().hex
 
 
@@ -60,10 +61,13 @@ def _to_logger(line: str) -> None:
 
 
 class SafeLog:
+    """Log writer that emits structured events to a sink without sensitive fields."""
+
     def __init__(self, sink: Callable[[str], None] = _to_logger) -> None:
         self._sink = sink
 
     def emit(self, event: str, component: str, correlation_id: str, **fields: Any) -> None:
+        """Emit one structured event with its component and correlation ID to the sink."""
         record = {"event": event, "component": component, "correlation_id": correlation_id, **fields}
         try:
             validate("SafeEvent", record, "1.1")  # a superset of 1.0: the 1.1 events (model.routed, consent.changed, egress.decision) are logged too

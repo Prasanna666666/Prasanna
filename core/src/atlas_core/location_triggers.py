@@ -36,6 +36,7 @@ DISCLOSURE = {
 
 
 def distance_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    """Return the great-circle distance in metres between two points given in degrees."""
     p1, p2 = math.radians(lat1), math.radians(lat2)
     dp, dl = p2 - p1, math.radians(lon2 - lon1)
     a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
@@ -44,6 +45,8 @@ def distance_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
 
 @dataclass(frozen=True)
 class Trigger:
+    """A location trigger: its ID, centre point, radius and whether it fires on arrival or leaving."""
+
     trigger_id: str
     lat: float
     lon: float
@@ -61,6 +64,8 @@ def _coordinate(value: Any, limit: float) -> float:
 
 
 class LocationTriggers:
+    """Store of location triggers, with the owner's consent to use location."""
+
     def __init__(self) -> None:
         self._triggers: dict[str, Trigger] = {}
         self._acknowledged: int | None = None
@@ -71,9 +76,11 @@ class LocationTriggers:
 
     @staticmethod
     def disclosure() -> dict[str, Any]:
+        """Return the disclosure text for location use, unchanged from the built-in version."""
         return dict(DISCLOSURE)
 
     def add(self, trigger_id: str, lat: float, lon: float, radius_m: float, on: str) -> Trigger:
+        """Add a location trigger with its centre, radius and direction, after validating each value."""
         if not trigger_id or on not in {"arrive", "leave"}:
             raise CoreError("invalid_request")
         radius = _coordinate(radius_m, MAX_RADIUS_M)
@@ -89,6 +96,7 @@ class LocationTriggers:
         return trigger
 
     def enable(self, trigger_id: str, *, by_owner: bool, acknowledged_version: int | None) -> bool:
+        """Enable a trigger when the owner has acknowledged the current disclosure version."""
         with self._lock:
             trigger = self._triggers.get(trigger_id)
             if not by_owner or trigger is None or acknowledged_version != DISCLOSURE_VERSION:
@@ -98,6 +106,7 @@ class LocationTriggers:
             return True
 
     def disable(self, trigger_id: str) -> None:
+        """Disable a trigger by its ID."""
         with self._lock:
             trigger = self._triggers.get(trigger_id)
             if trigger is not None:
@@ -110,6 +119,7 @@ class LocationTriggers:
             self._acknowledged = None
 
     def wants_location(self) -> bool:
+        """Report whether any enabled trigger needs the location."""
         with self._lock:
             return self._acknowledged == DISCLOSURE_VERSION and any(t.enabled for t in self._triggers.values())
 
@@ -144,6 +154,7 @@ class LocationTriggers:
         return out
 
     def status(self) -> dict[str, Any]:
+        """Return the location trigger status with the disclosure version and the trigger list."""
         return {"disclosure_version": DISCLOSURE_VERSION, "wants_location": self.wants_location(), "triggers": self.listing()}
 
     def configure(self, body: Mapping[str, Any], *, owner_active: Callable[[], bool]) -> dict[str, Any]:
@@ -165,6 +176,7 @@ class LocationTriggers:
         return self.status()
 
     def listing(self) -> list[dict[str, Any]]:
+        """Return the list of location triggers."""
         with self._lock:
             return [
                 {"id": t.trigger_id, "on": t.on, "radius_m": t.radius_m, "enabled": t.enabled}

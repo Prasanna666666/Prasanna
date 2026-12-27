@@ -115,6 +115,8 @@ class BackupError(Exception):
 
 @dataclass(frozen=True)
 class VerifyResult:
+    """Result of checking a backup: whether it is valid and the list of problems found."""
+
     ok: bool
     problems: tuple[str, ...]
     authenticated: bool  # True only if the passphrase was given and the manifest MAC and every database checked out
@@ -125,6 +127,8 @@ class VerifyResult:
 
 @dataclass
 class RestoreReport:
+    """Result of a restore: the target folder and the size in bytes of each restored file."""
+
     target: Path
     files: dict[str, int] = field(default_factory=dict)  # file name -> bytes
     rows: dict[str, dict[str, int]] = field(default_factory=dict)  # database -> table -> rows, as verified after the copy
@@ -141,6 +145,7 @@ def _unb64(text: str) -> bytes:
 
 
 def sha256_file(path: Path) -> str:
+    """Return the SHA-256 hex digest of a file, read in chunks."""
     h = hashlib.sha256()
     with path.open("rb") as f:
         while block := f.read(1 << 20):
@@ -683,6 +688,7 @@ class _OwnedNode:
     revision: tuple[int, int, int, int, int] | None = None
 
     def unchanged(self, path: Path) -> bool:
+        """Report whether a file still matches the digest recorded for it."""
         try:
             info = path.lstat()
             return _node_identity(info) == self.identity and (self.revision is None or _file_revision(info) == self.revision)
@@ -950,6 +956,8 @@ DRILL_VALID_DAYS = 90
 
 @dataclass(frozen=True)
 class DrillResult:
+    """Result of a restore drill: whether it passed and a code naming any failure."""
+
     ok: bool
     code: str = ""
 

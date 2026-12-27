@@ -45,6 +45,8 @@ FILL_STEP_FIELDS = 3
 
 
 class Browser(Protocol):
+    """Browser interface for opening pages and submitting forms."""
+
     def open(self, url: str) -> tuple[str, str]:
         """Returns the final URL (after redirects) and the page's visible text."""
         ...
@@ -77,6 +79,8 @@ def _form_terms(action: str, method: str, text: str, entries: list[list[str]]) -
 
 @dataclass(frozen=True)
 class Page:
+    """A page the browser has loaded: its URL and visible text."""
+
     url: str
     text: str
     trust: str = "untrusted"
@@ -86,6 +90,8 @@ class Page:
 
 @dataclass
 class WorkflowResult:
+    """Result of a browser workflow: its status and a code explaining it."""
+
     status: str  # completed | blocked | failed
     code: str = ""
     pages: list[Page] = field(default_factory=list)
@@ -403,17 +409,21 @@ class FakeBrowser:
         self.sent: list[dict[str, Any]] = []  # what pressing a control actually sent
 
     def open(self, url: str) -> tuple[str, str]:
+        """Open a URL in the fake browser, following any configured redirect, and return the final URL and text."""
         self.opened.append(url)
         final = self.redirects.get(url, url)
         self.current, self.typed = final, {}
         return final, self.pages.get(final, "")
 
     def fill(self, selector: str, value: str) -> None:
+        """Record a value typed into a form field in the fake browser."""
         self.typed[selector] = value
 
     def press(self, selector: str, expect: dict[str, Any] | None = None) -> tuple[str, str]:
+        """Submit the fake form, recording what was sent, and return the page URL and confirmation text."""
         self.sent.append({"url": self.current, "selector": selector, "fields": dict(self.typed)})
         return self.current, "Thank you"
 
     def form(self, selector: str) -> tuple[str, str, str, list[list[str]]]:
+        """Return the form details of the fake page: URL, method, page text and typed field entries."""
         return self.current, "POST", self.pages.get(self.current, ""), [[k, v] for k, v in self.typed.items()]

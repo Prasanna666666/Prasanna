@@ -34,8 +34,15 @@ TWO = 2
 
 
 class WorkspaceStore(Protocol):
-    def household(self, name: str) -> tuple[int, dict[str, Any] | None]: ...
-    def save_household(self, name: str, expected: int, state: dict[str, Any], owner_active: Callable[[], bool]) -> int | None: ...
+    """Store that holds the household workspace state with a revision for safe writes."""
+
+    def household(self, name: str) -> tuple[int, dict[str, Any] | None]:
+        """Return the revision and state of the household workspace."""
+        ...
+
+    def save_household(self, name: str, expected: int, state: dict[str, Any], owner_active: Callable[[], bool]) -> int | None:
+        """Save the household state if the expected revision still matches and the owner is active."""
+        ...
 
 
 def _line(text: str) -> str:
@@ -157,6 +164,7 @@ def _new_quote(state: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
 
 
 def change_projects(state: dict[str, Any], body: dict[str, Any]) -> None:
+    """Apply a project change from the request body to the household state."""
     op = body["op"]
     if op == "project":
         if len(state["projects"]) >= MAX_PROJECTS:
@@ -210,6 +218,7 @@ class Household:
         return revision, state if state is not None else meal_week.empty() if name == WEEK else {"projects": [], "next": 1}
 
     def read(self, name: str) -> dict[str, Any]:
+        """Read the named household view, such as the energy rooms view."""
         if name == "energy_rooms":
             if self._energy_rooms is None:
                 raise CoreError("not_found")
@@ -225,6 +234,7 @@ class Household:
         }
 
     def change(self, name: str, body: dict[str, Any], owner_active: Callable[[], bool]) -> dict[str, Any]:
+        """Change the named household view from the request body when the owner is active."""
         if name == "energy_rooms":
             if self._energy_rooms is None:
                 raise CoreError("not_found")

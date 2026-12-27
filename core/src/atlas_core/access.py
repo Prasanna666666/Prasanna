@@ -35,13 +35,19 @@ class PermissionEvidence:
 
 
 class OSPermissionProvider(Protocol):
-    def current(self, source_type: str) -> PermissionEvidence: ...
+    """Platform seam that reports the operating-system permission state for each source type."""
+
+    def current(self, source_type: str) -> PermissionEvidence:
+        """Return the platform's present, positive evidence of whether a source type may be read."""
+        ...
 
 
 class AccessCheck(Protocol):
     """What a source adapter asks before it starts, scans, indexes, searches or reads."""
 
-    def permitted(self, source_type: str) -> bool: ...
+    def permitted(self, source_type: str) -> bool:
+        """Return True when the operating system currently allows reading the given source type."""
+        ...
 
 
 class FakeOSPermissions:
@@ -55,9 +61,11 @@ class FakeOSPermissions:
         self.calls: list[str] = []
 
     def set(self, source_type: str, state: str) -> None:
+        """Set the scripted permission state held for one source type."""
         self._state[source_type] = state
 
     def current(self, source_type: str) -> PermissionEvidence:
+        """Return the scripted evidence for a source type and log that the check happened."""
         self.calls.append(source_type)
         if self.fail:
             raise OSError("provider unavailable")
@@ -69,10 +77,13 @@ class AllowAll:
     """TEST ONLY: an access check that always permits. Production code must be given a SourceAccess; there is no default."""
 
     def permitted(self, source_type: str) -> bool:
+        """Always report the source type as permitted, for tests that do not exercise denial."""
         return True
 
 
 class SourceAccess:
+    """Grant source that combines the policy engine with the live operating-system permission check."""
+
     def __init__(
         self,
         designations: DesignationStore,
@@ -90,6 +101,7 @@ class SourceAccess:
 
     def account_held(self, source: str) -> bool:
         # The Apple account-review hold was removed with the Mac app (MAC-DROP-01); no hold can be set, so it is never active.
+        """Report that no account is held for the source type, so the source is not account-backed."""
         return False
 
     # -- the OS side ------------------------------------------------------------------------------------------------------------------------------
@@ -110,6 +122,7 @@ class SourceAccess:
 
     # -- GrantSource: what the policy engine reads ------------------------------------------------------------------------------------------------------
     def grants_for(self, source_type: str) -> list[dict[str, Any]]:
+        """Return the current grant records that cover a source type, or an empty list when policy cannot decide."""
         try:
             return self._grants_for(source_type)
         except StoreCorrupt:
@@ -141,6 +154,7 @@ class SourceAccess:
         return self.grant_id(source_type) is not None
 
     def grant_id(self, source_type: str) -> str | None:
+        """Return the identifier of the first grant that covers a source type, or None when none applies."""
         _, token = self._policy.decide([source_type], self._clock())
         return None if token is None else token.grants[source_type][0]
 
@@ -153,11 +167,13 @@ class SourceAccess:
         return {source for source, grant in checked.items() if active.get(source) == grant and not self.account_held(source)}
 
     def require(self, source_type: str) -> None:
+        """Raise an error unless the source type is currently permitted."""
         if not self.permitted(source_type):
             raise PermissionRevoked([{"source_type": source_type, "reason_code": "grant_revoked"}])
 
     # -- the owner-facing state (the 1.1 ConsentState shape; not served) ------------------------------------------------------------------------------------
     def consent_state(self) -> dict[str, Any]:
+        """Build the consent summary, including the operating-system access state of each designable source type."""
         types = self._designations.designable()
         # Observe losses during a status read without invoking an operating-system prompt.
         for source_type in types:

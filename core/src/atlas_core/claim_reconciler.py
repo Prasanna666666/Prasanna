@@ -12,12 +12,15 @@ from typing import Any
 
 @dataclass(frozen=True)
 class Claim:
+    """A claim made by one agent, with its value and the evidence behind it."""
+
     agent: str
     value: Any
     evidence: tuple[str, ...]
 
 
 def reconcile(claims: list[Claim]) -> dict[str, Any]:
+    """Reconcile agent claims into one result, reporting which claims lack evidence."""
     if not claims:
         return {"status": "no_claims"}
     unsupported = [c.agent for c in claims if not c.evidence]

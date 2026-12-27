@@ -128,17 +128,20 @@ def merge(data_dir: Path, frozen: Path, older: str | None) -> str | None:
 
 
 def count(encoded: str | None) -> int | None:
+    """Count the devices recorded in an encoded device history, or None when there is no history."""
     if encoded is None:
         return None
     return sum(len(group["devices"]) for group in _history(encoded))
 
 
 def bind(value: str) -> bytes:
+    """Return a digest of a device history value, after checking that it is valid."""
     _history(value)
     return hashlib.sha256(value.encode("utf-8")).hexdigest().encode("ascii")
 
 
 def retained_value(data_dir: Path, read: Callable[[], str | None]) -> str | None:
+    """Return the retained device history value from the private marker, falling back to the reader."""
     marker = read_private(data_dir, MARKER, 64, enforce_private=False)
     if marker is None:
         return None

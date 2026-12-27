@@ -86,8 +86,13 @@ OUTCOMES = frozenset(
 class BackupEngine(Protocol):
     """Makes and authenticates backups of one data folder using its store keys and the recovery passphrase."""
 
-    def make(self, destination: Path) -> Path: ...
-    def verify(self, folder: Path) -> VerifyResult: ...
+    def make(self, destination: Path) -> Path:
+        """Create a backup in the destination folder and return the path of the new backup."""
+        ...
+
+    def verify(self, folder: Path) -> VerifyResult:
+        """Check a backup folder and return its verification result."""
+        ...
 
 
 @dataclass
@@ -106,6 +111,7 @@ class KeyedBackups:
         return {**self.keys, **self.history_keys()}
 
     def make(self, destination: Path, *, owner_active: Callable[[], bool] = lambda: True) -> Path:
+        """Create a backup in the destination folder while the owner is active and return its path."""
         return create_backup(
             self.data_dir,
             destination,
@@ -117,6 +123,7 @@ class KeyedBackups:
         )
 
     def make_with_memory(self, destination: Path, expected: str, *, owner_active: Callable[[], bool] = lambda: True) -> Path:
+        """Create a backup that also records the expected memory state and return its path."""
         return create_backup(
             self.data_dir,
             destination,
@@ -129,6 +136,7 @@ class KeyedBackups:
         )
 
     def verify(self, folder: Path) -> VerifyResult:
+        """Check a backup folder with the stored passphrase and database keys."""
         return verify_backup(folder, self.passphrase(), db_keys=self.db_keys)
 
     def drill(self, folder: Path, scratch: Path) -> DrillResult:
@@ -232,6 +240,7 @@ class BackupSchedule:
 
     # ---- what the owner sees and sets --------------------------------------------------------------------------------------------------------------
     def status(self, refused: str | None = None) -> dict[str, Any]:
+        """Return the backup schedule status, including the destination state and any refusal."""
         s = self._state
         state = destination_state(s["destination"], self._data_dir)
         out: dict[str, Any] = {
@@ -405,6 +414,7 @@ class BackupSchedule:
         return "backed_up"
 
     def backup_now(self, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:
+        """Start a backup now under the lock, checking the owner is active, and return the result."""
         with self._lock:
             outcome = self._run(owner_active)
             if outcome == "backup_authority_ended" or not owner_active():

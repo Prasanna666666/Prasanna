@@ -81,6 +81,7 @@ def _document(raw: bytes, suffix: str) -> dict[str, Any]:
 
 
 def run(args: list[str], stream: BinaryIO, out: TextIO) -> int:
+    """Run an attachment review command line and write its JSON result to the output stream, returning an exit code."""
     try:
         document = len(args) == _DOCUMENT_ARGUMENTS and args[0] == "document" and args[1] in BINARY_FORMATS
         if not document and args not in (["list"], ["message"]) and (len(args) != _PREVIEW_ARGUMENTS or args[0] != "preview"):

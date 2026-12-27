@@ -166,6 +166,7 @@ def _listing(items: Sequence[str]) -> str:
 
 
 def place_words(where: dict[str, Any]) -> str:
+    """Describe where a record or field lives in words suitable for the owner."""
     kind = where["kind"]
     if kind == "record_fields":
         return f"the record's {_listing(where['fields'])}" if where["fields"] else "the record"

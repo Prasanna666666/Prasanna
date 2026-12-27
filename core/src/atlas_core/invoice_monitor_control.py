@@ -139,6 +139,7 @@ class InvoiceMonitorControl:
     def configure(  # noqa: PLR0912 - one refusal per reviewed bound
         self, body: dict[str, Any], owner: str, owner_active: Callable[[], bool]
     ) -> dict[str, Any]:
+        """Configure the invoice monitor from the request body, refusing any change outside the reviewed bounds."""
         if not owner_active() or not self._owner_current(owner):
             raise CoreError("forbidden")
         if body == {"enabled": False}:
@@ -222,11 +223,13 @@ class InvoiceMonitorControl:
         return self.view()[0]
 
     def note(self, grant: str, rule: str, refs: Mapping[str, str], *, left_out: bool) -> None:
+        """Record a note about a monitor rule and the references it used, when the monitor is current."""
         monitor = self._current()
         if monitor is not None:
             monitor.note(grant, rule, refs, left_out=left_out)
 
     def tick(self, foreground_waiting: Callable[[], bool]) -> None:
+        """Run one monitor step when no foreground work is waiting and the monitor is current."""
         monitor = self._current()
         if monitor is not None:
             monitor.tick(online=True, foreground_waiting=foreground_waiting)
@@ -257,6 +260,7 @@ class InvoiceMonitorControl:
         return [head, *follow_up_entries(rows)]
 
     def view(self) -> tuple[dict[str, Any], Callable[[], bool]]:
+        """Return the monitor view and a check that the owner is still current."""
         monitor = self._current()
         ready = self._binding() is not None
         if monitor is None:

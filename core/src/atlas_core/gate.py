@@ -24,7 +24,11 @@ _CONTEXT_MINT = object()
 
 
 class Retriever(Protocol):
-    def search(self, source_type: str, query: str) -> Iterable[dict[str, Any]]: ...
+    """Retriever that searches source material for passages of one source type."""
+
+    def search(self, source_type: str, query: str) -> Iterable[dict[str, Any]]:
+        """Search source material for one source type and return the matching passages."""
+        ...
 
 
 class SourceLabels:
@@ -36,6 +40,7 @@ class SourceLabels:
         self._sources, self._rules = sources, rules or load_rules()
 
     def of(self, passage: dict[str, Any]) -> str | None:
+        """Return the sensitivity label of the source a passage claims as evidence, or None when unknown."""
         claimed = passage["evidence"]
         source = self._sources.get(claimed["source_id"])
         if source is None or source.source_type != claimed["source_type"]:
@@ -69,6 +74,7 @@ class SourceLabels:
         return self.of_source(source)
 
     def of_source(self, source: StoredSource) -> str | None:
+        """Return the sensitivity label of a source, or None when the label is not recognised."""
         label = source.sensitivity or self._rules.sensitivity_of(source.source_type)
         return label if label in self._rules.raw["sensitivity_order"] else None
 
@@ -123,7 +129,11 @@ PLANNING = ("plan", "agent_plan", "goal_step")  # contexts that propose work and
 
 
 class ModelGateway(Protocol):
-    def generate(self, context: ModelContext) -> ModelAnswer: ...
+    """Model gateway that generates an answer from a model context."""
+
+    def generate(self, context: ModelContext) -> ModelAnswer:
+        """Generate an answer from a model context."""
+        ...
 
 
 _TASK_MODE: ContextVar[str | None] = ContextVar("atlas_task_mode", default=None)
@@ -152,6 +162,7 @@ def pinned_mode() -> str | None:
 
 
 def pinned_priority() -> str | None:
+    """Return the priority pinned for the current task, or None when none is pinned."""
     return _TASK_PRIORITY.get()
 
 
@@ -162,11 +173,14 @@ def pinned_model_choice() -> str | None:
 
 @dataclass
 class ObservedGateway:
+    """Model gateway that records each context it is given before passing it to the wrapped gateway."""
+
     gateway: ModelGateway
     seen: list[ModelContext] = field(default_factory=list)
     identities: list[tuple[str, str, str] | None] = field(default_factory=list)
 
     def generate(self, context: ModelContext) -> ModelAnswer:
+        """Record the context and generate an answer through the wrapped gateway."""
         self.seen.append(context)
         answer = self.gateway.generate(context)
         self.identities.append(answer.identity)
@@ -175,6 +189,8 @@ class ObservedGateway:
 
 @dataclass(frozen=True)
 class ModelContext:
+    """The context sent to a model: the question and the passages it may use."""
+
     question: str
     passages: tuple[dict[str, Any], ...]
     truncated: bool
@@ -194,6 +210,7 @@ class ModelContext:
             raise PolicyViolation("context_not_built_by_gate")
 
     def revalidate(self) -> None:
+        """Re-check the context is still allowed and raise an error if it is not."""
         if self._revalidate is not None:
             self._revalidate()
 
@@ -210,6 +227,8 @@ class ModelContext:
 
 @dataclass(frozen=True)
 class Retrieved:
+    """Passages retrieved for a question, with the count of items left out as too sensitive."""
+
     passages: list[dict[str, Any]]
     excluded_sensitive: int = 0  # items left out because they are more sensitive than the grant covers
     searched_types: tuple[str, ...] = ()
@@ -217,6 +236,8 @@ class Retrieved:
 
 
 class GatedRetrieval:
+    """Retrieval that fetches passages only from sources the grant allows."""
+
     def __init__(self, labels: SourceLabels) -> None:
         self._labels = labels
 
@@ -270,6 +291,8 @@ class GatedRetrieval:
 
 
 class ContextBuilder:
+    """Build the model context from retrieved passages within the labels and rules."""
+
     def __init__(self, labels: SourceLabels, rules: Rules | None = None) -> None:
         self._labels, self._budget = labels, (rules or load_rules()).limit("context_chars")
 
@@ -285,6 +308,7 @@ class ContextBuilder:
         turns: tuple[tuple[str, str], ...] = (),
         windows: Sequence[tuple[str, str]] = (),
     ) -> ModelContext:
+        """Build the model context from the question, passages and rules, keeping only what is allowed."""
         kept: list[dict[str, Any]] = []
         used = 0
         for passage in passages:
@@ -334,6 +358,8 @@ class GatedModel:
         return self.generate(token, context, now)
 
     def generate(self, token: PermitToken, context: ModelContext, now: datetime) -> ModelAnswer:
+        """Generate an answer for a context under a permit, re-checking authority before and during the call."""
+
         def current() -> None:
             self._authorize(token, context, now)
 

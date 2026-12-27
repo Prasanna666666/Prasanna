@@ -36,6 +36,7 @@ class Interval:
         return Interval(self.low + other.low, self.high + other.high)
 
     def scale(self, months: int) -> Interval:
+        """Scale the interval by a number of months."""
         return Interval(self.low * months, self.high * months)
 
 
@@ -59,6 +60,8 @@ class Evidence:
 
 @dataclass(frozen=True)
 class Assumption:
+    """One assumption in a decision: its interval and the evidence behind it."""
+
     interval: Interval | None = None
     evidence: Evidence | None = None
 
@@ -71,6 +74,8 @@ class Assumption:
 
 @dataclass(frozen=True)
 class Option:
+    """One option in a decision: its name and its upfront cost assumption."""
+
     name: str
     upfront: Assumption
     monthly: Assumption
@@ -79,6 +84,8 @@ class Option:
 
 @dataclass(frozen=True)
 class Choice:
+    """The choice being made: its title, the months it covers and its options."""
+
     title: str
     months: int
     currency: str
@@ -108,6 +115,8 @@ def _check_evidence(option: Option, currency: str) -> None:
 
 @dataclass(frozen=True)
 class Outcome:
+    """Result of one option: its total cost interval for the choice."""
+
     option: Option
     total_cost: Interval | None
     total_time: Interval | None
@@ -130,6 +139,8 @@ def outcomes(choice: Choice) -> tuple[Outcome, ...]:
 
 @dataclass(frozen=True)
 class Recommendation:
+    """Recommended option for a decision, with the reason it was chosen."""
+
     winner: str | None
     reason: str
 

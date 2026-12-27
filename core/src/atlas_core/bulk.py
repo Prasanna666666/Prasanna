@@ -71,6 +71,8 @@ def _digest(plan: dict[str, Any]) -> str:
 
 
 class BulkOperations:
+    """Bulk operations that preview, run and undo a set of gated actions together."""
+
     def __init__(self, gateway: ActionGateway, store: RecordStore, clock: Callable[[], datetime] = lambda: datetime.now(UTC)) -> None:
         self._gateway, self._store, self._clock, self._lock = gateway, store, clock, threading.Lock()
         self._previews: dict[str, _Preview] = {}
@@ -135,6 +137,7 @@ class BulkOperations:
 
     # -- the three steps ------------------------------------------------------------------------------------------------------------------------
     def preview(self, request: dict[str, Any], *, owner: str | None = None) -> dict[str, Any]:
+        """Preview a bulk request by checking it and building its plan without running anything."""
         self._check_request(request)
         plan = self._plan(request)
         digest, now = _digest(plan), self._clock()
@@ -166,6 +169,7 @@ class BulkOperations:
     def execute(
         self, preview_id: str, set_digest: str, count: int, *, owner: str | None = None, owner_active: Callable[[], bool] = lambda: True
     ) -> dict[str, Any]:
+        """Run a bulk request, record each step's result and return the bulk outcome."""
         now = self._clock()
         with self._lock:
             preview = self._previews.get(preview_id)
@@ -230,6 +234,7 @@ class BulkOperations:
             return {"status": "recorded", "bulk_id": bulk_id, "confirmed_ids": [record for record, _ in done], "undo_available": bool(done) and not undone}
 
     def undo(self, bulk_id: str, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:
+        """Undo a finished bulk operation by its ID, reversing the steps that succeeded."""
         with self._lock:
             if not owner_active():
                 raise CoreError("forbidden")

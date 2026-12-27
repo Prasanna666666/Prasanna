@@ -76,6 +76,7 @@ _CASES = {
 
 
 def category(goal: str) -> str:
+    """Return the category of a goal from the words it contains."""
     tokens = set("".join(char.lower() if char.isalnum() else " " for char in goal).split())
     scores = {name: len(tokens & words) for name, words in _CASES.items()}
     highest = max(scores.values(), default=0)
@@ -280,6 +281,7 @@ class _Snapshots:
         self._sources = sources
 
     def get(self, source_id: str) -> StoredSource | None:
+        """Return the stored source with the given ID, or None when it is not held."""
         return self._sources.get(source_id)
 
 
@@ -472,6 +474,7 @@ def too_vague(goal: str) -> bool:
 
 
 def is_background(idempotency_key: str) -> bool:
+    """Report whether an idempotency key marks a background task."""
     return idempotency_key.startswith(BACKGROUND_PREFIX)
 
 
@@ -524,6 +527,7 @@ def agent_plan(
 
 
 def agent_incomplete(agent: Mapping[str, Any]) -> bool:
+    """Report whether an agent has not yet been accepted or has any step not done."""
     return not agent["accepted"] or any(step["state"] != "done" for step in agent["steps"])
 
 

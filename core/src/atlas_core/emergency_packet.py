@@ -75,6 +75,7 @@ def seal_packet(instructions: str) -> tuple[bytes, str]:
 
 
 def read_packet(file: Path, code: str) -> str:
+    """Read and decode an emergency packet file using its code, refusing unsafe file types."""
     descriptor = os.open(file, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
     with os.fdopen(descriptor, "rb") as stream:
         if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
@@ -150,6 +151,7 @@ def _write(file: Path) -> int:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    """Write or read an emergency packet from the command line and return an exit code."""
     parser = argparse.ArgumentParser(description="Write or read an Atlas emergency packet without connecting to Atlas.")
     parser.add_argument("file", type=Path)
     parser.add_argument("--write", action="store_true", help="type, review and save a new packet instead of reading one")

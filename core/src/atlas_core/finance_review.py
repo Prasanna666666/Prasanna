@@ -136,6 +136,7 @@ def _day(text: str) -> str | None:
 
 
 def paper_kind(text: str) -> str | None:
+    """Return the kind of paper a document text appears to be, or None when it is not recognised."""
     heading = " ".join([line for line in text[:MAX_SCANNED].splitlines() if line.strip()][:HEADING_LINES])
     return next((kind for kind, words in _KINDS if words.search(heading)), None)
 
@@ -936,6 +937,7 @@ def plan_change(ledger: Ledger, papers: Papers, asked: Mapping[str, Any], grant:
 
 
 def review(source: StoredRecords, papers: Papers, asked: Mapping[str, Any], grant: str, today: date) -> dict[str, Any]:
+    """Review the finance ledger against the papers and return the review result for the owner's question."""
     return workspace(Ledger(*source.finance_ledger()), papers, asked, grant, today.isoformat())
 
 

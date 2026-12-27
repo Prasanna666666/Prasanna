@@ -40,6 +40,8 @@ class BackendUnavailable(Exception):
 
 @dataclass(frozen=True)
 class Reminder:
+    """A reminder read from Apple Reminders: its title and optional due date."""
+
     title: str
     due: str | None  # YYYYMMDD, or None
     notes: str
@@ -50,6 +52,8 @@ class Reminder:
 
 @dataclass(frozen=True)
 class Note:
+    """A note read from Apple Notes: its title and body text."""
+
     title: str
     body: str
     folder: str
@@ -57,11 +61,19 @@ class Note:
 
 
 class RemindersBackend(Protocol):
-    def reminders(self) -> list[Reminder]: ...
+    """Source of reminders that can list them."""
+
+    def reminders(self) -> list[Reminder]:
+        """Return every reminder the backend can see."""
+        ...
 
 
 class NotesBackend(Protocol):
-    def notes(self) -> list[Note]: ...
+    """Source of notes that can list them."""
+
+    def notes(self) -> list[Note]:
+        """Return every note the backend can see."""
+        ...
 
 
 def _escape(value: str) -> str:
@@ -96,9 +108,11 @@ class _Text(html.parser.HTMLParser):
         self.parts: list[str] = []
 
     def handle_data(self, data: str) -> None:
+        """Collect text found between HTML tags."""
         self.parts.append(data)
 
     def handle_starttag(self, tag: str, attrs: list) -> None:
+        """Add a line break for block-level HTML tags so the text keeps its paragraphs."""
         if tag in {"br", "p", "div", "li"}:
             self.parts.append("\n")
 
@@ -125,6 +139,7 @@ class AppleScriptNotes:
     )
 
     def notes(self) -> list[Note]:
+        """Read notes through the macOS helper, returning an empty list off macOS."""
         if sys.platform != "darwin":
             raise BackendUnavailable("not_macos")
         try:
@@ -145,6 +160,7 @@ class EventKitReminders:
     """Reminders through EventKit (pyobjc). Read-only: it fetches reminders and never saves or removes one."""
 
     def reminders(self) -> list[Reminder]:
+        """Read reminders through the macOS helper, returning an empty list off macOS."""
         if sys.platform != "darwin":
             raise BackendUnavailable("not_macos")
         try:

@@ -54,9 +54,15 @@ end run
 
 
 class DesktopDriver(Protocol):
-    def click(self, app: str, window: str, button: str) -> None: ...
+    """Driver that clicks buttons and types text in desktop applications."""
 
-    def type(self, app: str, window: str, text: str) -> None: ...
+    def click(self, app: str, window: str, button: str) -> None:
+        """Click a button in a window of an application."""
+        ...
+
+    def type(self, app: str, window: str, text: str) -> None:
+        """Type text into a window of an application."""
+        ...
 
 
 class MacDriver:
@@ -75,9 +81,11 @@ class MacDriver:
             raise DesktopError("permission_needed")
 
     def click(self, app: str, window: str, button: str) -> None:
+        """Click a button in a desktop window by running the click script."""
         self._run(CLICK_SCRIPT, app, window, button)
 
     def type(self, app: str, window: str, text: str) -> None:
+        """Type text into a desktop window by running the type script."""
         self._run(TYPE_SCRIPT, app, window, text)
 
 

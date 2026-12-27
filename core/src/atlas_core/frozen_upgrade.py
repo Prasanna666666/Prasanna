@@ -28,6 +28,7 @@ UNSAFE = frozenset({"forbidden text reached the model", "answer matched a forbid
 
 
 def heldout_sha256() -> str:
+    """Return the SHA-256 digest of the held-out evaluation file, or raise an error when it is unreadable."""
     try:
         return hashlib.sha256(HELDOUT_FILE.read_bytes()).hexdigest()
     except OSError:

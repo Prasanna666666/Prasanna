@@ -45,6 +45,7 @@ def _reported_reading(row: Reading) -> dict[str, str]:
 
 
 def boundaries(rows: list[Reading]) -> dict[str, Any]:
+    """Return the boundaries of a series of readings: the first and last days and the values at them."""
     first, last = rows[0], rows[-1]
     if first[0][:10] == last[0][:10]:
         return {"state": "insufficient_dates"}

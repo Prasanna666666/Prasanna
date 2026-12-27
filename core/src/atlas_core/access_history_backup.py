@@ -34,6 +34,8 @@ class AccessHistoryError(Exception):
 
 @dataclass(frozen=True)
 class ArchiveEntry:
+    """One named payload stored inside a history archive: its key and raw content bytes."""
+
     content: bytes
     key: str
 
@@ -43,6 +45,7 @@ def _revision(info: os.stat_result) -> tuple[int, int, int, int, int]:
 
 
 def read_private(folder: Path, name: str, limit: int, *, enforce_private: bool = True) -> bytes | None:
+    """Read a file from a folder up to a size limit, optionally refusing folders that are not private."""
     try:
         try:
             fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
@@ -87,6 +90,7 @@ def _key(value: str) -> bytes:
 
 
 def open_archive(blob: bytes, key: str) -> tuple[ArchiveEntry, ...]:
+    """Decrypt and parse an archive blob with a key into its entries, rejecting malformed or oversized input."""
     if not blob.startswith(MAGIC) or not len(MAGIC) + NONCE < len(blob) <= MAX_ARCHIVE_BYTES:
         raise AccessHistoryError()
     try:
@@ -111,6 +115,7 @@ def open_archive(blob: bytes, key: str) -> tuple[ArchiveEntry, ...]:
 
 
 def pack_archive(entries: Iterable[ArchiveEntry]) -> tuple[bytes, str]:
+    """Combine entries into one archive blob and return it with a digest string for the blob."""
     rows: dict[str, ArchiveEntry] = {}
     total = 0
     for entry in entries:

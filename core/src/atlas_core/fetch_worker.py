@@ -42,6 +42,7 @@ class IsolatedTransport(UrllibTransport):
     command: tuple[str, ...] = (sys.executable, "-P", "-B", "-m", "atlas_core.fetch_worker")
 
     def get(self, url: str, max_bytes: int, *, address: str, deadline: float, still_allowed: Callable[[], None] | None = None) -> Response:
+        """Fetch a URL through the confined worker with a byte limit and deadline, stopping if still not allowed."""
         seconds = deadline - monotonic()
         if seconds <= 0:
             raise OSError("deadline")
@@ -128,6 +129,7 @@ def _gate() -> None:
 
 
 def main() -> int:
+    """Run the fetch worker: confine it, read a request from standard input and write the reply."""
     confined = confine()
     request = json.loads(sys.stdin.buffer.readline())
     response = UrllibTransport().get(

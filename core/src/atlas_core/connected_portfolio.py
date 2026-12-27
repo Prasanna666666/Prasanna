@@ -73,6 +73,7 @@ def _prices(raw_prices: list[object], captured: datetime, held: set[tuple[str, s
 
 
 def summarize(raw: Mapping[str, Any], now: datetime) -> dict[str, Any]:
+    """Summarise a connected portfolio report, marking it complete only when its coverage says so."""
     try:
         if raw.keys() != _SNAPSHOT_FIELDS or not isinstance(raw.get("coverage"), str) or raw["coverage"] not in _COVERAGE:
             raise SnapshotError("invalid_shape")

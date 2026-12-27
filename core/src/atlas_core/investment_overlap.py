@@ -17,6 +17,8 @@ _IDENTIFIER = re.compile(r"[A-Za-z0-9._:-]{1,100}")
 
 @dataclass(frozen=True)
 class OverlapRow:
+    """One instrument's overlap across funds: its ID and the funds that hold it."""
+
     instrument_id: str
     fund_ids: tuple[str, ...]
     known_bps: int
@@ -24,6 +26,8 @@ class OverlapRow:
 
 @dataclass(frozen=True)
 class FundOverlap:
+    """Overlap of one fund: its own value and the disclosed value in basis points."""
+
     fund_value_bps: int
     disclosed_value_bps: int
     overlapping_count: int

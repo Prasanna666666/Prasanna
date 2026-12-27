@@ -44,6 +44,8 @@ class DeviceError(Exception):
 
 @dataclass(frozen=True)
 class Offer:
+    """A pairing offer shown to the owner: its one-time code, the core fingerprint and when it expires."""
+
     code: str  # shown once to the owner (a QR code on screen); never stored in the clear
     core_fingerprint: str
     expires_at: datetime
@@ -66,13 +68,16 @@ class CoreIdentity:
 
     @property
     def fingerprint(self) -> str:
+        """Return the hex fingerprint of the core public key."""
         return hashlib.sha256(self._key.public_key().public_bytes_raw()).hexdigest()
 
     @property
     def public_key(self) -> Ed25519PublicKey:
+        """Return the core public key."""
         return self._key.public_key()
 
     def prove(self, device_key: Ed25519PublicKey, nonce: str) -> bytes:
+        """Sign a device key and nonce with the core key to prove the core identity."""
         return self._key.sign(device_key.public_bytes_raw() + nonce.encode())
 
     def sign_reply(self, message: bytes) -> bytes:
@@ -94,6 +99,8 @@ def verify_core(pinned_fingerprint: str, core_public_key: Ed25519PublicKey, proo
 
 
 class DeviceDirectory:
+    """Directory of paired devices, kept in the client registry and saved to a file."""
+
     def __init__(self, registry: ClientRegistry, identity: CoreIdentity, path: Path, clock: Callable[[], datetime] = lambda: datetime.now(UTC)) -> None:
         self._registry, self._identity, self._path, self._clock = registry, identity, path, clock
         self._lock = threading.Lock()
@@ -104,6 +111,7 @@ class DeviceDirectory:
         write_durably(self._path, json.dumps(self._devices))
 
     def open_offer(self, by_client: str) -> Offer:
+        """Open a pairing offer for a client and return it with a one-time code."""
         with self._lock:
             if not self._registry.is_owner(by_client):
                 raise DeviceError("owner_only")
@@ -142,6 +150,7 @@ class DeviceDirectory:
 
     def devices(self) -> list[dict[str, str | bool | None]]:
         # The durable signing registry is authoritative even when the optional display timestamp wasn't saved.
+        """Return the paired devices with their state and expiry."""
         now = self._clock()
         with self._lock:
             return [
@@ -166,6 +175,7 @@ class DeviceDirectory:
         return "online" if now - seen <= OFFLINE_AFTER else "offline"
 
     def revoke(self, by_client: str, device_id: str) -> None:
+        """Revoke a paired device on behalf of a client."""
         with self._lock:
             if not self._registry.is_owner(by_client):
                 raise DeviceError("owner_only")

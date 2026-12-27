@@ -20,6 +20,7 @@ def _bump(into: dict[str, int], key: str, amount: int) -> None:
 
 
 def build_coverage(source_types: Iterable[str], providers: Mapping[str, Provider], now: datetime) -> dict[str, Any]:
+    """Build a coverage report that says how many sources were searched and whether any are unknown or scanning."""
     searched = total = 0
     unknown = scanning = False
     pending: dict[str, int] = {}

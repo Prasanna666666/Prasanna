@@ -20,6 +20,8 @@ _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}\Z")
 
 @dataclass(frozen=True)
 class Attribution:
+    """Attribution of an investment result over a period, with its currency and start date."""
+
     currency: str
     start: str
     end: str

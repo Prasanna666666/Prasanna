@@ -20,10 +20,12 @@ def _matches(value: Any, pattern: re.Pattern[str]) -> bool:
 
 
 def setpoint(value: Any) -> bool:
+    """Report whether a value is a whole temperature in tenths of a degree within the allowed range."""
     return type(value) is int and MIN_TENTHS <= value <= MAX_TENTHS
 
 
 def states(raw: dict[str, Any], now: datetime) -> list[dict[str, Any]]:
+    """Return the device states from a raw report, validated and timestamped."""
     if set(raw) != {"devices"} or not isinstance(raw["devices"], list) or len(raw["devices"]) > MAX_DEVICES:
         raise EnergyReportError("invalid_device_state")
     found: set[str] = set()
@@ -45,6 +47,7 @@ def states(raw: dict[str, Any], now: datetime) -> list[dict[str, Any]]:
 
 
 def accepts(payload: dict[str, Any]) -> bool:
+    """Report whether a payload has the fields a device command needs."""
     return (
         set(payload) - {"scheduled_link", "scheduled_owner"} == {"id", "version", "target_tenths_c", "expected_tenths_c"}
         and ("scheduled_link" in payload) == ("scheduled_owner" in payload)
@@ -58,6 +61,7 @@ def accepts(payload: dict[str, Any]) -> bool:
 
 
 def receipt(payload: dict[str, Any], reply: dict[str, Any]) -> dict[str, Any] | None:
+    """Build the receipt for a device command from the payload and the device reply, or None if it is not confirmed."""
     if (
         reply.get("done") is not True
         or reply.get("id") != payload["id"]

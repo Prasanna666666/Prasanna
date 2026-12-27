@@ -81,6 +81,7 @@ def _refund(offer: dict[str, Any], now: datetime) -> dict[str, Any]:
 
 
 def quote_preview(report: Any, quote_id: str, now: datetime) -> dict[str, Any]:
+    """Build the preview of a booking quote from the offers in a report, validated against the quote ID and time."""
     offers = report.get("offers") if isinstance(report, dict) else None
     if not isinstance(offers, list) or len(offers) > MAX_OFFERS:
         return {"status": "unavailable"}

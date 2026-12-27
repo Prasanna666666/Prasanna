@@ -108,6 +108,8 @@ _WORD = re.compile(
 
 @dataclass(frozen=True)
 class Found:
+    """A document found in the watched folder: its relative path and size."""
+
     rel_path: str
     size: int
     mtime: float | None  # None: the file system gave no usable time (counted in coverage; ordered after every file that has one)
@@ -152,6 +154,7 @@ class Scanner:
 
     @property
     def file_limit(self) -> int:
+        """Return the maximum number of files the document index will scan."""
         return self._max_files
 
     def _open_dir(self, parts: tuple[str, ...]) -> int:
@@ -304,6 +307,7 @@ def iso_utc(epoch: float | None) -> str | None:
 
 
 def terms(query: str) -> list[str]:
+    """Return the sorted search terms found in a query."""
     return sorted(set(_query_words(query)))
 
 
@@ -330,7 +334,9 @@ class ChangeFeed(Protocol):
     lists the folder and compares it with the stored snapshot; a platform event stream (with its own event id as the cursor) can stand behind
     the same interface. Every feed reads names, sizes and times only, through the guarded scanner."""
 
-    def changes(self, known: Snapshot, cursor: str | None) -> tuple[list[Change], str | None, bool]: ...
+    def changes(self, known: Snapshot, cursor: str | None) -> tuple[list[Change], str | None, bool]:
+        """Return the document changes since a known snapshot, starting from a cursor."""
+        ...
 
 
 def _unobserved(name: str, blocked: set[str], limited: bool) -> bool:
@@ -367,6 +373,7 @@ class SnapshotFeed:
         self._scanner, self._yield_to = scanner, yield_to
 
     def changes(self, known: Snapshot, cursor: str | None) -> tuple[list[Change], str | None, bool]:
+        """Return the document changes since a known snapshot, scanning the folder and diffing against it."""
         found, cut_off = self._scanner.walk(yield_to=self._yield_to) if self._yield_to is not None else self._scanner.walk()
         changes = diff_snapshot(known, found, cut_off, yield_to=self._yield_to)
         # A snapshot has at most one change per path, unlike an event feed. Remove vanished
@@ -509,10 +516,12 @@ class IndexStore:
                 self._transaction(lambda: self._set_meta("paused", reason))
 
     def rebuild_state(self) -> str:
+        """Return the current document index rebuild state under the lock."""
         with self._lock:
             return self._meta("cache_rebuild", "idle")
 
     def request_cache_rebuild(self) -> str:
+        """Request a rebuild of the document cache and return the rebuild state."""
         with self._lock:
             state = self.rebuild_state()
             if state not in ("queued", "rebuilding"):
@@ -521,6 +530,7 @@ class IndexStore:
             return state
 
     def begin_cache_rebuild(self) -> None:
+        """Mark the start of a document cache rebuild under the lock."""
         with self._lock:
             if self.rebuild_state() != "queued":
                 return
@@ -533,6 +543,7 @@ class IndexStore:
             self._transaction(reset)
 
     def finish_cache_rebuild(self, pending: int) -> None:
+        """Mark the end of a document cache rebuild with the number of pending changes."""
         with self._lock:
             if pending == 0 and self.rebuild_state() == "rebuilding":
                 self._transaction(lambda: self._set_meta("cache_rebuild", "finished"))
@@ -692,12 +703,14 @@ class IndexStore:
                 raise
 
     def unreadable(self, limit: int = TRIAGE_LIMIT, *, offset: int = 0) -> tuple[list[dict[str, Any]], bool]:
+        """Return the unreadable documents up to a limit, starting from an offset."""
         raise NotImplementedError
 
     def _unreadable_count(self) -> int:
         raise NotImplementedError
 
     def unreadable_page(self, limit: int, offset: int) -> tuple[list[dict[str, Any]], int, tuple[int, int]]:
+        """Return one page of unreadable documents with the total count and the page range."""
         with self._lock:
             rows, _ = self.unreadable(limit, offset=offset)
             total = self._unreadable_count()
@@ -826,6 +839,7 @@ class DocumentIndex(IndexStore):
             raise
 
     def close(self) -> None:
+        """Close the document index database connection."""
         self._conn.close()
 
     # -- plumbing ----------------------------------------------------------------------------------------------------------------------------
@@ -837,6 +851,7 @@ class DocumentIndex(IndexStore):
             raise PermissionRevoked([{"source_type": self.source_type, "reason_code": "grant_revoked"}])
 
     def scan_budget(self) -> dict[str, Any]:
+        """Return the current document scan budget."""
         self._require()
         with self._lock:
             return {
@@ -849,6 +864,7 @@ class DocumentIndex(IndexStore):
             }
 
     def change_scan_budget(self, amount: int, commit_if_current: Callable[[Callable[[], None]], bool]) -> dict[str, Any]:
+        """Change the document scan budget to a new amount when it is within the allowed range."""
         if not MIN_SCAN_FILES <= amount <= MAX_FILES:
             raise ValueError("scan_budget_invalid")
         with self._watch_lock, self._lock:
@@ -1227,6 +1243,7 @@ class DocumentIndex(IndexStore):
 
     # -- coverage: what was searched, and what was not --------------------------------------------------------------------------------------------------
     def coverage(self) -> dict[str, Any]:
+        """Return a coverage report of the indexed documents."""
         with self._lock:
             # Cached until this connection changes a row (every index write, scan, arrival and pause is one); the generation alone does not cover status writes.
             revision = self._conn.total_changes
@@ -1329,6 +1346,7 @@ class DocumentIndex(IndexStore):
 
     @property
     def ocr_drafts_available(self) -> bool:
+        """Report whether automatic OCR drafts are available for the document source."""
         return self._automatic_ocr is not None and self._access.permitted(self.source_type)
 
     def search_ocr_drafts(self, query: str) -> list[dict[str, Any]]:
@@ -1413,6 +1431,7 @@ class DocumentIndex(IndexStore):
                 raise
 
     def is_ocr_reviewed(self, file_id: str, page: int, version: str, lines: list[dict[str, Any]]) -> bool:
+        """Report whether an OCR result for a file page and version has been reviewed by the owner."""
         with self._lock:
             return bool(lines) and self._checked_ocr(file_id, page, version) == self.ocr_text_digest(lines)
 
@@ -1460,6 +1479,7 @@ class DocumentIndex(IndexStore):
     @staticmethod
     def ocr_text_digest(lines: list[dict[str, Any]]) -> str:
         # Validated lines cannot contain a newline; joining is unambiguous in UTF-8.
+        """Return a digest of the text of OCR lines, for checking reviewed text is unchanged."""
         return sha256_text("\n".join(line["text"] for line in lines))
 
     def _scan_snapshot_row(self, file_id: str):

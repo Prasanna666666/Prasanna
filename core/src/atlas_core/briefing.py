@@ -61,6 +61,7 @@ def briefing_id(period: str) -> str:
 
 
 def item_id(key: str) -> str:
+    """Return a stable item identifier derived from a key."""
     return "i" + hashlib.sha256(key.encode()).hexdigest()[:31]
 
 
@@ -317,6 +318,7 @@ class BriefingSources:
         self.optional_sections = dict(optional_sections or {})
 
     def collect(self, now: datetime, cadence: str, tz: tzinfo | None, selected: Iterable[str] = AREAS) -> dict[str, dict[str, Any]]:
+        """Collect the briefing areas selected for a cadence and time zone, returning each area's content."""
         wanted = set(selected)
         restricted = wanted & {"unusual_expenses", "planned_bills"}
         stamp = self.finance_stamp() if self.finance_stamp is not None and restricted else None

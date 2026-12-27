@@ -43,6 +43,8 @@ _SIZE_BYTES = 8
 
 @dataclass(frozen=True)
 class Catalogue:
+    """Catalogue of legacy sets: its file path and the old key, if any."""
+
     path: Path
     old_key: str | None = None
 

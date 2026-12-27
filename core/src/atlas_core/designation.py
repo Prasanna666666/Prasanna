@@ -56,6 +56,8 @@ class Intent:
 
 @dataclass(frozen=True)
 class Pending:
+    """A pending designation change: its sequence number and head hash."""
+
     seq: int
     head: str
     intent: Intent | None  # None: an ordinary change (an enable or a decline), which is dropped, never replayed, if it did not commit
@@ -63,6 +65,8 @@ class Pending:
 
 @dataclass(frozen=True)
 class AnchorRecord:
+    """The newest committed designation record: its sequence number and head hash."""
+
     seq: int  # the newest (sequence, head hash) the store has durably committed AND recorded here
     head: str
     pending: Pending | None = None  # a change that was recorded as intended and is not yet recorded as committed
@@ -74,19 +78,29 @@ class RollbackAnchor(Protocol):
     exactly one change behind an unfinished one, resolved by the recorded intent. On the production platform this is a secure-storage item (OS keychain; WP3.6, NOT implemented or verified here);
     in CI it is `InMemoryAnchor`, a deterministic fake that only models the contract."""
 
-    def read(self) -> AnchorRecord | None: ...
+    def read(self) -> AnchorRecord | None:
+        """Return the committed designation anchor, or None when there is none."""
+        ...
 
-    def initialize(self, seq: int, head: str) -> None: ...  # first record of a new store; does nothing if a record already exists
+    def initialize(self, seq: int, head: str) -> None:
+        """Create the first anchor record of a new store."""
+        ...  # first record of a new store; does nothing if a record already exists
 
-    def prepare(
-        self, seq: int, head: str, intent: Intent | None
-    ) -> None: ...  # refused unless seq is ahead and nothing else is pending (or the same restriction is replayed)
+    def prepare(self, seq: int, head: str, intent: Intent | None) -> None:
+        """Record a pending designation change with its sequence, head and intent."""
+        ...  # refused unless seq is ahead and nothing else is pending (or the same restriction is replayed)
 
-    def commit(self, seq: int, head: str) -> None: ...  # the pending change becomes the committed record
+    def commit(self, seq: int, head: str) -> None:
+        """Make the pending change the committed anchor record."""
+        ...  # the pending change becomes the committed record
 
-    def abort(self) -> None: ...  # drop the pending record (the change did not happen)
+    def abort(self) -> None:
+        """Drop the pending change because it did not happen."""
+        ...  # drop the pending record (the change did not happen)
 
-    def reset(self) -> None: ...  # the owner starts over with a new, empty store
+    def reset(self) -> None:
+        """Clear the designation store so the owner can start over with an empty one."""
+        ...  # the owner starts over with a new, empty store
 
 
 class RecordAnchor:
@@ -106,17 +120,20 @@ class RecordAnchor:
         """Hook for tests and platforms to refuse an operation (raise OSError); the default allows everything."""
 
     def read(self) -> AnchorRecord | None:
+        """Return the committed designation anchor under the guard, or None when there is none."""
         with self._guard:
             self._gate("read")
             return self._load()
 
     def initialize(self, seq: int, head: str) -> None:
+        """Create the first anchor record under the guard, doing nothing if one already exists."""
         with self._guard:
             self._gate("initialize")
             if self._load() is None:
                 self._save(AnchorRecord(seq, head))
 
     def prepare(self, seq: int, head: str, intent: Intent | None) -> None:
+        """Record a pending designation change under the guard."""
         with self._guard:
             self._gate("prepare")
             current = self._load()
@@ -129,6 +146,7 @@ class RecordAnchor:
             self._save(AnchorRecord(current.seq, current.head, Pending(seq, head, intent)))
 
     def commit(self, seq: int, head: str) -> None:
+        """Commit the pending change under the guard."""
         with self._guard:
             self._gate("commit")
             current = self._load()
@@ -137,6 +155,7 @@ class RecordAnchor:
             self._save(AnchorRecord(seq, head))
 
     def abort(self) -> None:
+        """Drop the pending change under the guard."""
         with self._guard:
             self._gate("abort")
             current = self._load()
@@ -144,6 +163,7 @@ class RecordAnchor:
                 self._save(AnchorRecord(current.seq, current.head))
 
     def reset(self) -> None:
+        """Clear the designation store under the guard."""
         with self._guard:
             self._gate("reset")
             self._save(None)
@@ -223,6 +243,8 @@ def _grant_digest(row: Any) -> str:
 
 
 class DesignationStore:
+    """Store of the owner's source designations, kept in an encrypted database with an integrity anchor."""
+
     def __init__(self, path: Path, key: str | None, clock: Callable[[], datetime] = _now, rules: Rules | None = None, *, anchor: RollbackAnchor) -> None:
         self._rules, self._clock, self._anchor = rules or load_rules(), clock, anchor
         self._adapters: frozenset[str] = frozenset()
@@ -240,6 +262,7 @@ class DesignationStore:
                 self._conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('head', ?)", (f"0:{GENESIS}",))
 
     def close(self) -> None:
+        """Close the designation database connection."""
         self._conn.close()
 
     # -- what can be designated -----------------------------------------------------------------------------------------------------------------
@@ -258,6 +281,7 @@ class DesignationStore:
         )
 
     def source_configured(self, source_type: str) -> bool:
+        """Report whether a source type is configured for the owner."""
         return self._configured_sources is None or source_type in self._configured_sources
 
     def allow_configured_sources(self, source_types: Iterable[str]) -> None:
@@ -427,6 +451,7 @@ class DesignationStore:
             self._anchor_do(lambda: self._anchor.initialize(0, GENESIS), "anchor_unavailable")
 
     def health(self) -> str:
+        """Return the health of the designation store: ok when it can be read, otherwise a failure code."""
         try:
             self.verify()
         except StoreCorrupt:
@@ -601,6 +626,7 @@ class DesignationStore:
             self._audit(source_type, "enabled", "enabled", grant_id, "os_permission_seen")
 
     def os_was_granted(self, source_type: str) -> bool:
+        """Report whether the operating system has granted access to a source type."""
         with self._lock:
             row = self._conn.execute(
                 "SELECT 1 FROM audit a JOIN state s ON a.source_type=s.source_type AND a.grant_id=s.grant_id "
@@ -738,6 +764,7 @@ class DesignationStore:
         return {"entries": entries, "has_earlier": len(rows) > 30}  # noqa: PLR2004 - fixed response size
 
     def latest_grants(self, source_types: Iterable[str]) -> list[dict[str, Any]]:
+        """Return the latest grant record for each of the given source types."""
         out: list[dict[str, Any]] = []
         for source_type in source_types:
             grants = self.grants_for(source_type)
