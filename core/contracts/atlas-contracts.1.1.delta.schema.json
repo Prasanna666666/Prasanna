@@ -382,7 +382,8 @@
     "ListCursor",
     "OwnerRecordExport",
     "OwnerRecordExported",
-    "Liveness"
+    "Liveness",
+    "WeatherStatus"
   ],
   "$defs": {
     "HandoffControl": {
@@ -27544,6 +27545,87 @@
           }
         }
       }
+    },
+    "WeatherStatus": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status"
+      ],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "not_configured",
+            "ok",
+            "provider_error"
+          ]
+        },
+        "temperature_c": {
+          "type": "number",
+          "minimum": -90,
+          "maximum": 60
+        },
+        "condition": {
+          "type": "string",
+          "enum": [
+            "clear",
+            "cloudy",
+            "rain",
+            "snow",
+            "fog",
+            "storm",
+            "other"
+          ]
+        },
+        "observed_at": {
+          "type": "string",
+          "format": "date-time",
+          "maxLength": 40
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "ok"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "required": [
+              "temperature_c",
+              "condition",
+              "observed_at"
+            ]
+          },
+          "else": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "temperature_c"
+                  ]
+                },
+                {
+                  "required": [
+                    "condition"
+                  ]
+                },
+                {
+                  "required": [
+                    "observed_at"
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ]
     },
     "Liveness": {
       "type": "object",

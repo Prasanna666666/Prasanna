@@ -109,6 +109,7 @@ HEALTH_ERASE_READING = "/v1/health/readings/erase"  # GDPR Art. 17: permanent er
 RECORDS_EXPORT = "/v1/records/export"
 FINANCE_ERASE_ENTRY = "/v1/finance/entry/erase"  # GDPR Art. 17: permanent erasure of one owner Finance record (category 3: approval of the exact id)
 DIAGNOSTICS = "/v1/diagnostics"  # API 1.1, owner-only content-free readiness checks
+WEATHER = "/v1/weather"  # API 1.1, owner-only, read-only: not_configured until an owner provider and location are set; never invented weather
 TRIP_PACKING_IMPORT = "/v1/travel/packing-import/preview"
 TRAVEL_RESEARCH = "/v1/travel/research"
 TRIP_COMPARE = "/v1/travel/compare"  # API 1.1, owner-supplied values only
@@ -467,6 +468,7 @@ class _ApiPorts(TypedDict, total=False):
     goals: GoalPort | None
     fact_proposals: ProposalPort | None
     diagnostics: Callable[[], dict[str, Any]] | None
+    weather: Callable[[], dict[str, Any]] | None  # GET /v1/weather: the WeatherService status; absent means not_configured
     health_entry: Callable[[dict[str, Any], str, Callable[[], bool]], dict[str, Any]] | None
     read_audit: Callable[[str, str, int], None] | None  # the owner's access log for Finance and Health reads: (domain, route label, item count)
     # the owner's sealed export: writes it after its access-log line, given the audit callable
@@ -533,6 +535,7 @@ class CoreApi:
         self._task_plan = ports.get("task_plan")
         self._briefing, self._watchers, self._diagnostics = ports.get("briefing"), ports.get("watchers"), ports.get("diagnostics")
         self._obligations = ports.get("obligations")
+        self._weather_port = ports.get("weather")
         self._invoice_monitor = ports.get("invoice_monitor")
         self._places, self._place_fix = ports.get("places"), ports.get("place_fix")
         self._briefing_authority = ports.get("briefing_authority", lambda: lambda: True)
@@ -692,6 +695,7 @@ class CoreApi:
             DOCUMENT_SCAN_BUDGET: lambda: self._document_scan_budget(request, client),
             DOCUMENT_FOLDER: lambda: self._document_folder(request, client),
             DIAGNOSTICS: lambda: self._diagnostic_status(request, client),
+            WEATHER: lambda: self._weather(request, client),
             HOST_PRESSURE: lambda: self._host_pressure_report(request, client),
             TRIP_COMPARE: lambda: self._trip_compare(request, client),
             TRAVEL_RESEARCH: lambda: self._travel_research(request, client),
@@ -1707,6 +1711,14 @@ class CoreApi:
         if self._diagnostics is None:
             raise CoreError("not_found")
         return self._reply(200, self._diagnostics(), "DiagnosticChecks", "1.1")
+
+    def _weather(self, request: Request, client: str) -> Response:
+        if request.method != "GET":
+            raise _method_error(request)
+        if not self._registry.is_owner(client):
+            raise CoreError("forbidden")
+        body = {"status": "not_configured"} if self._weather_port is None else self._weather_port()
+        return self._reply(200, body, "WeatherStatus", "1.1")
 
     def _shopping_purchase_preview(self, request: Request, client: str) -> Response:
         return self._quote_preview(request, client, shopping=True)
