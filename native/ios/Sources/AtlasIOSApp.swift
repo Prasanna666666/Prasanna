@@ -4,16 +4,15 @@ import UIKit
 /// The Mac app's approved tokens (native/macos/Sources/AtlasMacUI/DesignSystem.swift AtlasStyle), adaptive light and dark.
 /// NA-50, NA-77: the same colours, sizes and spacing as the Mac screens. Views take them from here.
 enum AtlasStyle {
-    static let canvas = adaptive(light: (0.975, 0.958, 0.930), dark: (0.110, 0.112, 0.125))
-    static let tone = adaptive(light: (0.940, 0.918, 0.880), dark: (0.165, 0.168, 0.184))
-    static let text = adaptive(light: (0.094, 0.090, 0.106), dark: (0.930, 0.920, 0.900))
-    static let muted = adaptive(light: (0.420, 0.400, 0.380), dark: (0.640, 0.630, 0.620))
-    static let accent = adaptive(light: (0.150, 0.400, 1.000), dark: (0.420, 0.580, 1.000))
-    static let rule = Color(uiColor: UIColor { trait in
-        trait.userInterfaceStyle == .dark
-            ? UIColor(red: 0.930, green: 0.920, blue: 0.900, alpha: 0.12)
-            : UIColor(red: 0.094, green: 0.090, blue: 0.106, alpha: 0.10)
-    })
+    /// Website palette (core/tools/atlas_style.py): canvas #f4f6f3 / #121716, surface-2 #eceee9 / #252e2b.
+    static let canvas = adaptive(light: (0.957, 0.965, 0.953), dark: (0.071, 0.090, 0.086))
+    static let tone = adaptive(light: (0.925, 0.933, 0.914), dark: (0.145, 0.180, 0.169))
+    static let text = adaptive(light: (0.090, 0.137, 0.135), dark: (0.953, 0.957, 0.937))
+    static let muted = adaptive(light: (0.322, 0.376, 0.365), dark: (0.667, 0.714, 0.698))
+    /// Brand green: #14675c light, #8ad5c2 dark. Used for accent, the one Ask button and selected states.
+    static let accent = adaptive(light: (0.078, 0.404, 0.361), dark: (0.541, 0.835, 0.761))
+    /// Hairline line colour: #dbe0db light, #323c39 dark.
+    static let rule = adaptive(light: (0.859, 0.878, 0.859), dark: (0.196, 0.235, 0.224))
 
     static let columnWidth: CGFloat = 720
     static let spacing: CGFloat = 36

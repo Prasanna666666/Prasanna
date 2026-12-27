@@ -13,16 +13,21 @@ private func adaptive(light: (CGFloat, CGFloat, CGFloat, CGFloat), dark: (CGFloa
 
 /// Atlas visual tokens. Views take colour, type and spacing from here; no literal values elsewhere.
 enum AtlasStyle {
-    /// The sidebar is always the deep ink foundation (spec 2.3), in both appearances.
-    static let ink = Color(red: 0.063, green: 0.071, blue: 0.094)
-    static let inkText = Color(red: 0.930, green: 0.920, blue: 0.900)
-    static let inkMuted = Color(red: 0.930, green: 0.920, blue: 0.900).opacity(0.55)
-    static let canvas = adaptive(light: (0.975, 0.958, 0.930, 1), dark: (0.110, 0.112, 0.125, 1))
-    static let tone = adaptive(light: (0.940, 0.918, 0.880, 1), dark: (0.165, 0.168, 0.184, 1))
-    static let text = adaptive(light: (0.094, 0.090, 0.106, 1), dark: (0.930, 0.920, 0.900, 1))
-    static let muted = adaptive(light: (0.420, 0.400, 0.380, 1), dark: (0.640, 0.630, 0.620, 1))
-    static let accent = adaptive(light: (0.150, 0.400, 1.000, 1), dark: (0.420, 0.580, 1.000, 1))
-    static let rule = adaptive(light: (0.094, 0.090, 0.106, 0.10), dark: (0.930, 0.920, 0.900, 0.12))
+    /// The sidebar is the website's green rail (#0f2b27 light, #0c1211 dark), with rail-ink #e9f2ee and rail-muted #a5bdb6.
+    static let ink = adaptive(light: (0.059, 0.169, 0.153, 1), dark: (0.047, 0.071, 0.067, 1))
+    static let inkText = Color(red: 0.914, green: 0.949, blue: 0.933)
+    static let inkMuted = Color(red: 0.647, green: 0.741, blue: 0.714)
+    /// Selected sidebar items use the dark-mode accent (#8ad5c2): it stays legible on the always-dark rail.
+    static let railAccent = Color(red: 0.541, green: 0.835, blue: 0.761)
+    /// Website palette (core/tools/atlas_style.py): light #f4f6f3 / dark #121716 canvas, surface-2 #eceee9 / #252e2b tone.
+    static let canvas = adaptive(light: (0.957, 0.965, 0.953, 1), dark: (0.071, 0.090, 0.086, 1))
+    static let tone = adaptive(light: (0.925, 0.933, 0.914, 1), dark: (0.145, 0.180, 0.169, 1))
+    static let text = adaptive(light: (0.090, 0.137, 0.135, 1), dark: (0.953, 0.957, 0.937, 1))
+    static let muted = adaptive(light: (0.322, 0.376, 0.365, 1), dark: (0.667, 0.714, 0.698, 1))
+    /// Brand green: #14675c light, #8ad5c2 dark. Used for accent, the one Ask button and selected states.
+    static let accent = adaptive(light: (0.078, 0.404, 0.361, 1), dark: (0.541, 0.835, 0.761, 1))
+    /// Hairline line colour: #dbe0db light, #323c39 dark.
+    static let rule = adaptive(light: (0.859, 0.878, 0.859, 1), dark: (0.196, 0.235, 0.224, 1))
 
     static let columnWidth: CGFloat = 720
     static let spacing: CGFloat = 36
