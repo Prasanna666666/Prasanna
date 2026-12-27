@@ -113,8 +113,7 @@ public struct AtlasMacRoot: View {
                                    areas: [], begin: "Connect a photo source in Settings to begin.")
         case .documents: DomainScreen(model: model, title: "Documents", context: "Your indexed documents and mail.",
                                       areas: [], begin: "Connect a document source in Settings to begin.")
-        case .health: DomainScreen(model: model, title: "Health", context: "Your health records, shared only with your permission.",
-                                   areas: [], begin: "Health stays off until you allow it in Settings.")
+        case .health: HealthScreen(model: model)
         case .energy: DomainScreen(model: model, title: "Home & Energy", context: "Your home and energy use.",
                                    areas: [], begin: "Connect a home or energy source in Settings to begin.")
         case .activity: DomainScreen(model: model, title: "Activity", context: "Tasks, decisions and outcomes.",
