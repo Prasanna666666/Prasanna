@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import atlas_emergency_web as emergency
 import atlas_letter_web as letters
 import atlas_mail_gmail_web as mail
+
 from atlas_core.official_letter import read_letter
 
 

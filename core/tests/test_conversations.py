@@ -202,7 +202,7 @@ def test_malformed_requests_are_refused_and_the_routes_exist_only_in_1_1(h):
     ):
         status, out = h.json("POST", path, body, version=V)
         assert status == 400 and out["code"] == "invalid_request", body
-    assert h.json("GET", SEARCH, version=V)[0] == 400
+    assert h.json("GET", SEARCH, version=V)[0] == (405 if V == "1.1" else 400)  # API 1.1: a wrong method is method_not_allowed
     assert h.json("POST", SEARCH, {"query": "", "view": "all"})[0] == 404  # 1.0 has no history routes
 
 

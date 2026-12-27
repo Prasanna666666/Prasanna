@@ -379,7 +379,7 @@ def test_malformed_memory_requests_are_refused_by_the_strict_contract(mworld):
         assert e.value.code == "invalid_request", (path, body)
     with pytest.raises(atlas_client.ClientError) as e:
         owner._json("GET", "/v1/memory/search")
-    assert e.value.code == "invalid_request"
+    assert e.value.code == "method_not_allowed"
     assert [(m["text"], m["version"]) for m in owner.search_memory("")["items"]] == [(MARKER, 1)]
 
 
