@@ -1959,3 +1959,7 @@ Recorded from the owner's chat. Requirements for these decisions are the NA rows
 ## 27 Dec 2026: no search boxes, forms, text boxes or chat toggles (owner direction)
 
 Owner rule, recorded as NA-80 to NA-84: no search boxes, no forms or form fields, no text box except the Ask field, no settings toggles in the chat, no boxes or cards around content on Mac or iOS. Recommended path taken: pairing becomes one paste action; Documents shows the Core list; the chat uses the default sources.
+
+## 27 Dec 2026: no-box rules relaxed to guidance (owner direction)
+
+The owner said the app is local and for the owner only, and that the strict UI boundaries are too many. NA-80 to NA-84 are guidance, not hard limits. The Documents search field and the iPhone chat switches are restored (commit b53ce4fa). The pairing paste action stays, since it replaces a form the owner did not need.
