@@ -268,7 +268,8 @@
         "attended_events",
         "packing_checklist",
         "itinerary_plan",
-        "document_ref"
+        "document_ref",
+        "destination"
       ],
       "required": [
         "starts"
@@ -285,7 +286,7 @@
         "starts",
         "ends"
       ],
-      "text_limits": {"visited_places": 1600, "attended_events": 1600},
+      "text_limits": {"visited_places": 1600, "attended_events": 1600, "destination": 80},
       "not_indexed": ["document_ref", "packing_checklist", "itinerary_plan"]
     },
     "inventory": {

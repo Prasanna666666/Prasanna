@@ -19,6 +19,9 @@ from html import escape
 from typing import Any
 
 import atlas_trip_workspace as trip_plan
+from atlas_consent_web import active_sources
+from atlas_core import trip_destination_chat
+from atlas_core_link import CONSENT_PATH
 from atlas_shell import PLUG, close_shell, empty_state, open_shell
 from atlas_style import CSS as _CSS  # one stylesheet for every page
 
@@ -545,6 +548,35 @@ def _receipt_time(link: Any, action_id: str) -> str:
     rows = page.get("receipts") if isinstance(page, dict) else None
     at = rows[0].get("at") if isinstance(rows, list) and rows and isinstance(rows[0], dict) else None
     return str(at) if at else "time not recorded"
+
+
+def trip_destination_reply(link: Any, question: str) -> str | None:
+    """The chat's one-sentence trip destination. None when the sentence is not one (nothing is read). Otherwise the one line the owner
+    reads: the trip's records are read page by page, the destination is written by `travel.edit` once, and nothing changes unless
+    exactly one trip matches. Without the Travel grant nothing is read or changed."""
+    today = datetime.now(UTC).astimezone().date()
+    if link is None or trip_destination_chat.parse(question, today) is None:
+        return None
+    granted = "travel" in active_sources(link.fetch(CONSENT_PATH))
+    rows: list[dict[str, Any]] = []
+    path = TRIPS_PATH
+    for _ in range(MAX_PAGES if granted else 0):
+        listed = link.fetch(path)
+        if not isinstance(listed, dict) or not isinstance(listed.get("records"), list):
+            return "The trips could not be read, so nothing changed."
+        for record in listed["records"]:
+            if isinstance(record, dict):
+                fields = record.get("fields") if isinstance(record.get("fields"), dict) else {}
+                rows.append({"id": record.get("id"), "title": record.get("title"), "starts": fields.get("starts"), "destination": fields.get("destination"), "version": record.get("version")})
+        if not listed.get("next_cursor"):
+            break
+        path = f"{TRIPS_PATH}?cursor={listed['next_cursor']}"
+    outcome = trip_destination_chat.plan(question, rows, today, granted)
+    if outcome is None or outcome.edit is None:
+        return outcome.reply if outcome else None
+    edit = outcome.edit
+    value = link.travel_edit({"id": edit.record_id, "expected_version": edit.expected_version, "fields": {"destination": edit.destination}}, "travel-dest-" + secrets.token_hex(16))
+    return outcome.reply if value and value.get("status") == "done" else "The trip changed or Atlas refused the edit, so nothing changed."
 
 
 def _tick_result(link: Any, trip_id: str, version: str, item: str, nonce: str) -> tuple[str, str]:

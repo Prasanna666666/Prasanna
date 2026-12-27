@@ -145,6 +145,7 @@ LAYER = {
     "legacy_projects": 5,  # reversible owner-only project creation over the action gateway and edits store
     "recordstore": 4,
     "trip_compare": 4,
+    "trip_destination_chat": 4,  # one sentence in chat sets a trip destination: pure parse, one write through the Travel store (recordstore, layer 4)
     "travel_itinerary": 1,  # pure owner itinerary validation and conflict arithmetic
     "travel_research": 2,  # deliberately scoped evidence preparation via service ports
     "trip_packet": 1,  # isolated authenticated packet format, no authority or transport

@@ -966,6 +966,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def _fixed_rules(self, question: str, *, ticked: bool, chat: dict[str, Any]) -> bool:
         """The fallback without a model-chosen lookup. False when no fixed rule applies, so the usual Core task answers."""
+        # TRIP-DEST: "my trip to Lisbon is 14 March" sets that trip's destination; any other sentence passes on untouched
+        if (trip_reply := travel_web.trip_destination_reply(self.site.core_link, question)) is not None:
+            self._home({}, f"<p role='status'>{html.escape(trip_reply)}</p>", question)
+            return True
         # MAIL-01 / MAIL-02: a clear mail request is answered from the connected mail by fixed rules, never by a model
         request = mail_search.parse_request(question)
         if request is not None and mail_gmail_web.connected(self.site.mail_connect):
