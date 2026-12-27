@@ -7,7 +7,7 @@ All data is synthetic (invented sentinels in `tests/conftest.py`); no test needs
 ## Commands (from `core/`)
 | What | Command | Expected |
 |---|---|---|
-| Install | `pip install -e ../kit[secure] -e .[dev]` | no error |
+| Install | `pip install -e "../kit[secure]" -e ".[dev]"` | no error |
 | Lint / format / types | `ruff check . && ruff format --check . && mypy src` | `All checks passed!`, files already formatted, `Success: no issues found` |
 | All tests | `python -m pytest -q -p no:cacheprovider` | a pass with no failures; count is per run (3631 collected in core, 20 Dec 2026) |
 | One criterion | `python -m pytest -q -k "policy"` etc. | per file |

@@ -1,4 +1,4 @@
-# Atlas native iPhone and iPad client (source candidate)
+# Atlas native iPhone and iPad client (source candidate, not compiled here)
 
 This is a native SwiftUI iOS/iPadOS 17 app target, not a WebView, website wrapper or signed release. Open
 `AtlasIOS.xcodeproj` on a Mac with Xcode 15 or later. It depends only on the shared Foundation

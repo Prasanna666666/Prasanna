@@ -1,6 +1,6 @@
 # Replacement document reader: local candidate, not installed
 
-> **Status (20 Dec 2026):** the Mac app is dropped. This XPC candidate is a dropped-path design record. It was never wired into product startup and is not a gate for the product (owner direction, `CLAUDE.md`).
+> **Status (24 Dec 2026):** native Mac clients are in scope again (see [DECISIONS.md](../../docs/genesis/DECISIONS.md), status line at the top). This XPC candidate was written during the 20 Dec 2026 Mac-app drop and is a design record. It was never wired into product startup, it is not bundled by the current package build, and its qualification is not evidence for the native clients.
 
 The existing launcher aborts before the interpreter on two hosted macOS
 versions. This candidate replaces its transport, not its privacy policy.
@@ -26,8 +26,8 @@ only those pipes and its OS temporary directory. A missing signed qualification
 marker disables the listener. Neither the listener nor its worker is bundled
 by the current package build.
 
-On an Apple-silicon build host, `python3 scripts/stage_document_reader_candidate.py
-<bundled-python-runtime> <new-candidate.xpc>` stages the fixed listener and its
+On an Apple-silicon build host, the staging script `scripts/stage_document_reader_candidate.py` (not in repo since 20 Dec 2026, so this historical command no longer runs) was used as
+`python3 scripts/stage_document_reader_candidate.py <bundled-python-runtime> <new-candidate.xpc>` to stage the fixed listener and its
 embedded-Python worker alongside a relocatable runtime. It does not sign, install,
 launch or mark the candidate qualified. App Sandbox inheritance alone is not
 qualification: the worker still refuses to read files if its own temp directory

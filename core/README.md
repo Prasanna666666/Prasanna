@@ -13,9 +13,9 @@ This README describes the current repository layout; it is not an acceptance sta
 - docs/: technical contracts, provider/runtime evidence, acceptance records, developer reports and historical package snapshots.
 - bench/ and evals/: synthetic overhead/ingestion measurements and proposed evaluation thresholds. These are not target-Mac model performance results.
 
-## Web and app tasks (UC-061, UC-062)
+## Web and app tasks (UC-061, UC-062): legacy route
 
-The local website's `/do` page runs a task in the local browser or in one TextEdit or Notes window. Both are off by default. Start the website with `ATLAS_BROWSER_TASKS=1` and, with the Core connected and the Internet switch on, the owner can start a browser task; `ATLAS_DESKTOP_TASKS=1` turns on desktop tasks. Sending a form and every desktop click or type waits for the owner's approval of the exact payload. The plan comes from the installed local model through the Core's owner-only `POST /v1/task-plan`, which returns a plan only after checking it; with no model, or a plan that fails the checks, fixed rules over the owner's form fields are used and the page says so.
+The `/do` page ("Web and app tasks") is a legacy route. It is still served for existing users and tests, but it has no entry in the website's sidebar or quick find (`core/tools/atlas_shell.py`). The Spaces screen and the Tasks navigation entry were removed from the website by owner decision (21 Dec 2026; [DECISIONS.md](../docs/genesis/DECISIONS.md)). The page runs a task in the local browser or in one TextEdit or Notes window. Both are off by default. Start the website with `ATLAS_BROWSER_TASKS=1` and, with the Core connected and the Internet switch on, the owner can start a browser task; `ATLAS_DESKTOP_TASKS=1` turns on desktop tasks. Sending a form and every desktop click or type waits for the owner's approval of the exact payload. The plan comes from the installed local model through the Core's owner-only `POST /v1/task-plan`, which returns a plan only after checking it; with no model, or a plan that fails the checks, fixed rules over the owner's form fields are used and the page says so.
 
 ## Important current boundaries
 
@@ -32,7 +32,7 @@ The local website's `/do` page runs a task in the local browser or in one TextEd
 From core/:
 
 ```sh
-pip install -e ../kit[secure] -e .[dev]
+pip install -e "../kit[secure]" -e ".[dev]"
 ruff check .
 ruff format --check .
 mypy src

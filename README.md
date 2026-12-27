@@ -11,6 +11,8 @@ does not scan or index your files or inbox on startup. Ask uses sources you
 choose and cites the original material it actually checks. Optional connections
 and indexing are separate choices.
 
+**Native apps status (24 Dec 2026, owner direction):** the native Mac, iPhone and iPad clients and the always-on home Mac mini Core are in scope again. The Swift sources in `apps/` and `native/` are source candidates: in this repository they have not been compiled, tested, run or seen on a device. The 20 Dec 2026 removal of the Mac app is superseded only for these items. The localhost website is a development and alternate surface, not native acceptance evidence. Decision record: [docs/genesis/DECISIONS.md](docs/genesis/DECISIONS.md) (status line at the top).
+
 Start with the [single live acceptance register](docs/genesis/CLOSURE_REGISTER.md) for all current requirement and feature approvals, and the [canonical product and design documentation](docs/genesis/README.md) for scope. The repository includes development code and tests, not a verified native installer. Historical review notes are not current status.
 
 ## Run the website
@@ -25,7 +27,7 @@ Start with the [single live acceptance register](docs/genesis/CLOSURE_REGISTER.m
 
 ```
 python3 -m venv .venv
-.venv/bin/pip install -e ./kit[secure] -e ./core[dev]
+.venv/bin/pip install -e "./kit[secure]" -e "./core[dev]"
 .venv/bin/python3 core/tools/atlas_web.py --docs /path/to/your/documents
 ```
 
@@ -36,20 +38,30 @@ The launch above starts the chat, photos and the portal only. Health, Finance an
 not set up either link yet (see `docs/genesis/DECISIONS.md`, finding 3, 21 Dec 2026).
 
 On a Mac the site also keeps owner labels and saved photo data encrypted with a key in the Keychain. Elsewhere it prints that these are
-off and runs without them. The Tasks and Spaces screens were removed by owner decision (21 Dec 2026).
+off and runs without them. The Spaces screen was removed by owner decision (21 Dec 2026). The Tasks page (`/do`) is still served for existing users but has no sidebar or quick-find entry (see [core/README.md](core/README.md)).
 
 ## Features and status
 
 The finalized features (photos, documents, finance, health, travel, and the mail and browser connectors) and their status are listed in [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md), the single source of truth.
 
-The earlier Docker/Ollama stack (`atlas/`, `library/`, `finance/`) and the Mac app (`app/`, `ios/`, `images/`) have been removed. Do not use them as an installation procedure.
+The earlier Docker/Ollama stack (`atlas/`, `library/`, `finance/`) and the earlier Mac app folders (`app/`, `ios/`, `images/`) were removed on 20 Dec 2026. The native sources now live in `native/` and `apps/` (see the status above). Do not use the removed folders as an installation procedure.
 
 ## How it is built (for developers)
 | Folder | What it is |
 |---|---|
+| `apps/` | Native client sources (`AtlasClient/`, the shared Swift kit) and the home Mac host scripts (`host/`). Source candidates; see [apps/README.md](apps/README.md). |
 | `core/` | Atlas service, permissions, local data, contracts and automated checks. See [Atlas Core](core/README.md). |
-| `scripts/` | Repository tools: requirements status, code map, import and migration helpers |
-| `kit/` | What every part shares: encrypted database, local model client, no-network guard, retrieval |
+| `docs/` | Requirements, the Genesis design set, decisions, and legacy records in `docs/legacy/`. Start at [docs/README.md](docs/README.md). |
+| `kit/` | What every part shares: encrypted database, local model client, no-network guard, retrieval. See [kit/README.md](kit/README.md). |
+| `native/` | Native SwiftUI sources: `macos/` (Mac) and `ios/` (iPhone and iPad). Source candidates; see [native/macos/README.md](native/macos/README.md) and [native/ios/README.md](native/ios/README.md). |
+| `scripts/` | Repository tools: requirements status, code map, import and migration helpers, and the Mac launcher and rollback scripts |
+| `.github/` | Hidden on Unix: CI workflows (`workflows/ci.yml`) and the shared core-test action |
+| `.claude/` | Hidden on Unix: Claude Code project settings and skills |
 
 Current decisions and architecture are in [Genesis](docs/genesis/README.md).
 The shared review is [PR #8](https://github.com/Prasanna666666/Prasanna/pull/8).
+
+## Project files
+
+- Licence: MIT, see [LICENSE](LICENSE).
+- Contributing: [CONTRIBUTING.md](CONTRIBUTING.md). Security reports and the local-only model: [SECURITY.md](SECURITY.md). Dated changes: [CHANGELOG.md](CHANGELOG.md).

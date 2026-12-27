@@ -1,6 +1,6 @@
-# Atlas native Mac candidate
+# Atlas native Mac (source candidate, not compiled here)
 
-This is a SwiftUI desktop candidate, not an embedded website. The four destinations are full-window Home chat, a separate Today briefing, Past chats, and explicit Activity review. The typed client uses the existing API 1.1 request shapes in `core/contracts/atlas-contracts.1.1.schema.json` and `openapi-1.1.yaml`. The current repository's Python reference client is `core/client/atlas_client.py`; the formerly removed native Swift client is historical evidence only, not imported as a qualified connection.
+This is a SwiftUI desktop source candidate, not compiled or run here, and not an embedded website. The four destinations are full-window Home chat, a separate Today briefing, Past chats, and explicit Activity review. The typed client uses the existing API 1.1 request shapes in `core/contracts/atlas-contracts.1.1.schema.json` and `openapi-1.1.yaml`. The current repository's Python reference client is `core/client/atlas_client.py`; the formerly removed native Swift client is historical evidence only, not imported as a qualified connection.
 
 ## Integration boundary
 
