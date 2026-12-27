@@ -65,3 +65,5 @@ The shared review is [PR #8](https://github.com/Prasanna666666/Prasanna/pull/8).
 
 - Licence: MIT, see [LICENSE](LICENSE).
 - Contributing: [CONTRIBUTING.md](CONTRIBUTING.md). Security reports and the local-only model: [SECURITY.md](SECURITY.md). Dated changes: [CHANGELOG.md](CHANGELOG.md).
+
+**Gmail connect (MAIL-09):** Settings can connect Gmail only when the Core data folder holds your public Google desktop client ID, in `~/Library/Application Support/Atlas/Core/gmail_client.json` as `{"client_id": "YOUR_ID.apps.googleusercontent.com"}`. This is not a secret, and no client secret is ever used or stored: the sign-in uses PKCE over a random 127.0.0.1 port with the read-only Gmail scope. Without the file, Gmail connect shows as not configured and nothing else changes. The file is read at each start and is never committed to the repository.

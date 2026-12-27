@@ -12,8 +12,10 @@ from __future__ import annotations
 import hashlib
 import hmac
 import importlib.util
+import json
 import os
 import plistlib
+import re
 import stat
 import subprocess  # nosec B404 - subprocess or XML import: every call uses a fixed argument list, no shell
 import sys
@@ -424,13 +426,33 @@ def _replacement_anchor_scope(data_dir: Path, designation_key: str) -> str | Non
         raise HostUnavailable("The replacement access scope could not be verified.") from None
 
 
-def _desktop_mail_clients(options: HostOptions) -> dict[str, str]:
-    providers = (("gmail", options.gmail_desktop_client), ("outlook", options.outlook_desktop_client))
+GMAIL_CLIENT_FILE = "gmail_client.json"  # in the Core data folder: {"client_id": "..."}; the public desktop client ID, never a secret (MAIL-09)
+_GOOGLE_CLIENT_ID = re.compile(r"[A-Za-z0-9_-]{1,140}[.]apps[.]googleusercontent[.]com")
+
+
+def _gmail_desktop_client(data_dir: Path) -> str | None:
+    """The owner's public Google desktop client ID from the Core data folder, or None. A missing, unreadable or malformed file is not configured; a file with any key other than client_id (a client secret included) is refused and its values are not kept."""
+    path = data_dir / GMAIL_CLIENT_FILE
+    try:
+        if path.is_symlink() or not path.is_file():
+            return None
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(raw, dict) or set(raw) != {"client_id"} or not isinstance(raw["client_id"], str):
+        return None
+    client_id = raw["client_id"].strip()
+    return client_id if _GOOGLE_CLIENT_ID.fullmatch(client_id) else None
+
+
+def _desktop_mail_clients(options: HostOptions, data_dir: Path) -> dict[str, str]:
+    gmail = options.gmail_desktop_client if options.gmail_desktop_client is not None else _gmail_desktop_client(data_dir)
+    providers = (("gmail", gmail), ("outlook", options.outlook_desktop_client))
     return {name: value for name, value in providers if value is not None}
 
 
-def _configured_desktop_connectors(options: HostOptions) -> dict[str, Any]:
-    return {"mail_public_clients": _desktop_mail_clients(options), "x_timeline": TimelineSession() if options.allow_metered_x_reads else None}
+def _configured_desktop_connectors(options: HostOptions, data_dir: Path) -> dict[str, Any]:
+    return {"mail_public_clients": _desktop_mail_clients(options, data_dir), "x_timeline": TimelineSession() if options.allow_metered_x_reads else None}
 
 
 def build_config(data_dir: Path, socket_path: Path, bootstrap_code: str | None, options: HostOptions | None = None, env: HostEnv | None = None) -> CoreConfig:
@@ -449,7 +471,7 @@ def build_config(data_dir: Path, socket_path: Path, bootstrap_code: str | None, 
     records, closers = _restricted_stores(data_dir, keys)
     permissions = OwnStorePermissions(frozenset({MONEY_DOMAIN, HEALTH_DOMAIN}), FolderPermissions(folders))
     return CoreConfig(
-        **_configured_desktop_connectors(options),
+        **_configured_desktop_connectors(options, data_dir),
         data_dir=data_dir,
         socket_path=socket_path,
         task_key=keys["task-store"],
