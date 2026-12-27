@@ -12,6 +12,7 @@ import contextlib
 import hashlib
 import json
 import os
+import secrets
 import tempfile
 import threading
 from collections import defaultdict, deque
@@ -20,6 +21,9 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
 from pathlib import Path
 from typing import Any
+
+from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from .errors import CoreError
 
@@ -197,11 +201,40 @@ def _held_from(raw: Any) -> Notification | None:
     return Notification(raw["kind"], raw["record_id"], raw["priority"], raw["dedupe_key"], raw.get("suggested_action"), raw.get("grant_id"))
 
 
+_SEAL_MAGIC = b"ATNF1"  # the file format: magic, a 12-byte nonce, then the AES-256-GCM sealed JSON state
+_SEAL_NONCE_BYTES = 12
+_SEAL_KEY_BYTES = 32
+_SEAL_AAD = b"atlas notifications file v1"  # binds the blob to this file's use
+
+
+def seal_state(state: dict[str, Any], key: bytes) -> bytes:
+    nonce = secrets.token_bytes(_SEAL_NONCE_BYTES)
+    return _SEAL_MAGIC + nonce + AESGCM(key).encrypt(nonce, json.dumps(state).encode("utf-8"), _SEAL_AAD)
+
+
+def read_notification_file(path: Path, key: bytes) -> dict[str, Any] | None:
+    """The saved notification state, or None when the file is missing, not sealed with this key, or damaged."""
+    try:
+        blob = path.read_bytes()
+    except OSError:
+        return None
+    head = len(_SEAL_MAGIC) + _SEAL_NONCE_BYTES
+    if not blob.startswith(_SEAL_MAGIC) or len(blob) < head:
+        return None
+    try:
+        plain = AESGCM(key).decrypt(blob[len(_SEAL_MAGIC) : head], blob[head:], _SEAL_AAD)
+        data = json.loads(plain.decode("utf-8"))
+    except (InvalidTag, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
 class NotificationCenter(Notifier):
     """The Core's durable notifications (UC-L25): the same quiet-hours and once-only rules as `Notifier`, kept in a file in the data folder so that a
     restart neither forgets what was delivered (no notification twice) nor what the owner read or dismissed. Each kind is a category the owner can turn
     off; an offer in a category that is off is not delivered, kept or remembered. Every kept notification carries a kind, a record id and a priority,
-    never content, so the file and a push payload say nothing private."""
+    never content, so a push payload says nothing private. The file itself is sealed (AES-256-GCM, a key derived from the designation key), so the
+    kinds and record ids it holds are not readable from the data folder (PRIV-P3)."""
 
     def __init__(
         self,
@@ -209,25 +242,37 @@ class NotificationCenter(Notifier):
         deliver: Callable[[dict[str, str]], None] | None = None,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         grant_current: Callable[[str, str, str | None], bool] | None = None,
+        *,
+        key: bytes,
     ) -> None:
         super().__init__(self._record, clock)
         self._grant_current = grant_current
         self._path, self._push, self._lock = path, deliver, threading.RLock()
+        if not isinstance(key, bytes) or len(key) != _SEAL_KEY_BYTES:
+            raise ValueError("notification_key_invalid")
+        self._key = key  # PRIV-P3: the state file is sealed with this key, never written as plain JSON
         self._items: list[dict[str, Any]] = []
         self._off: set[str] = set()
         self._recent_keys: deque[str] = deque()
         self._pending_push: list[Notification] = []
         self._load()
 
-    def _load(self) -> None:
+    def _read_state(self) -> tuple[Any, bool]:
+        """The saved state and whether it came from a file written before sealing (read once; the next save replaces it, sealed)."""
+        state = read_notification_file(self._path, self._key)
+        if state is not None or not self._path.is_file():
+            return state, False
         try:
-            raw = json.loads(self._path.read_text(encoding="utf-8"))
-        except FileNotFoundError:
-            return
+            return json.loads(self._path.read_text(encoding="utf-8")), True
         except (OSError, ValueError):
-            raw = {}  # a damaged file: start empty rather than fail the Core (at worst a notification is shown again)
+            return None, False  # damaged, or sealed with another key: start empty rather than fail the Core
+
+    def _load(self) -> None:
+        if not self._path.exists():
+            return
+        raw, legacy = self._read_state()
         if not isinstance(raw, dict):
-            raw = {}
+            raw = {}  # a damaged file: start empty rather than fail the Core (at worst a notification is shown again)
 
         def listed(name: str) -> list[Any]:  # a field of the wrong type is damage too: it reads as empty, never as a start-up failure
             value = raw.get(name)
@@ -243,6 +288,8 @@ class NotificationCenter(Notifier):
             if isinstance(i, dict) and i.get("kind") in CATEGORIES and i.get("state") in ITEM_STATES and isinstance(i.get("record_id"), str)
         ]
         self.held = [n for n in (_held_from(h) for h in listed("held")) if n is not None]
+        if legacy:
+            self._save()  # replace the plain-text file with the sealed one at once
 
     def _save(self) -> None:
         state = {
@@ -261,11 +308,12 @@ class NotificationCenter(Notifier):
                 for n in self.held
             ],
         }
-        fd, scratch = tempfile.mkstemp(prefix=".atlas-notifications-", dir=self._path.parent)
+        blob = seal_state(state, self._key)
+        fd, scratch = tempfile.mkstemp(prefix=".atlas-notifications-", dir=self._path.parent)  # owner-only (0600) from creation
         temporary = Path(scratch)
         try:
-            with os.fdopen(fd, "w", encoding="utf-8") as handle:
-                json.dump(state, handle)
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(blob)
                 handle.flush()
                 os.fsync(handle.fileno())
             temporary.replace(self._path)

@@ -73,8 +73,8 @@ def test_owner_settings_enable_crossing_and_turn_off_with_signed_core(tmp_path):
             assert web.call("POST", "/places/fix", fix)[0] == 204
         notices = [n for n in core.notifications.listing()["notifications"] if n["kind"] == "place_reminder"]
         assert len(notices) == 1 and notices[0]["record_id"] == "place1" and notices[0]["suggested_action"] is None
-        stored = (tmp_path / "core" / "notifications.json").read_text()
-        assert "1.2345" not in stored and "2.3456" not in stored and "2.1234" not in stored
+        stored = (tmp_path / "core" / "notifications.json").read_bytes()  # sealed (PRIV-P3): the coordinates are not in the file either
+        assert b"1.2345" not in stored and b"2.3456" not in stored and b"2.1234" not in stored
         assert web.call("POST", "/places", {"action": "turn_off"})[0] == 303
         assert json.loads(web.call("GET", "/places/status")[1]) == {"wants_location": False}
         assert b"watchPosition" not in web.call("GET", "/settings")[1]

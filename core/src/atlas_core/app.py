@@ -475,8 +475,13 @@ class Core:
     def _build_task_services(self, c: CoreConfig) -> None:
         models = ModelStore(c.data_dir / "models", c.manifest, c.model_record_key)
         self.models = models
+        notification_key = hmac.new(c.designation_key.encode(), b"atlas notifications file v1", hashlib.sha256).digest()  # PRIV-P3: the state file is sealed
         self.notifications = NotificationCenter(
-            c.data_dir / "notifications.json", c.notify, lambda: c.clock().astimezone(c.timezone), self._notification_grant_current
+            c.data_dir / "notifications.json",
+            c.notify,
+            lambda: c.clock().astimezone(c.timezone),
+            self._notification_grant_current,
+            key=notification_key,
         )
         self.places = LocationTriggers()  # UC-037: in memory only, so every start has all place reminders off
         self._external_watch_ids = tuple(sorted(catalogue())) if c.secrets is not None and c.edits_key is not None else ()

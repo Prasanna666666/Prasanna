@@ -320,7 +320,7 @@ def test_an_item_seen_before_is_not_new_an_unusual_expense_is_reported_once_and_
 
 def test_a_briefing_notification_is_content_free_and_held_through_quiet_hours(tmp_path):
     clock, sources, pushed = Clock(FRIDAY.replace(hour=5, minute=50)), Sources(), []
-    center = NotificationCenter(tmp_path / "notifications.json", pushed.append, clock)
+    center = NotificationCenter(tmp_path / "notifications.json", pushed.append, clock, key=bytes(range(32)))
     svc = BriefingService(tmp_path, sources.bundle(), clock, center.offer, tz=UTC)
     svc.set_schedule({"schedule": {"cadence": "daily", "hour": 6}})
     clock.at(hour=6, minute=0)
@@ -1056,7 +1056,7 @@ def test_a_notification_file_with_wrong_typed_fields_starts_empty_instead_of_fai
     for damaged in ({"seen": 1}, {"off": 5}, {"seen": None}, {"items": "x", "held": {"a": 1}}):
         path = tmp_path / "notifications.json"
         path.write_text(json.dumps(damaged))
-        center = NotificationCenter(path)  # must not raise: a damaged file never stops the Core from starting
+        center = NotificationCenter(path, key=bytes(range(32)))  # must not raise: a damaged file never stops the Core from starting
         assert center.listing()["notifications"] == []
         assert center.held == []
 
