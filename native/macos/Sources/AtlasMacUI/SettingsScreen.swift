@@ -20,6 +20,10 @@ struct SettingsScreen: View {
                         }
                     }
                 }
+                group("Privacy") {
+                    row("Core connection", "This Mac only")
+                    row("Internet", "Only when you ask")
+                }
                 group("Local model") {
                     row("Answering model", model.modelChoice.map { display($0.choice) } ?? "Not reported")
                 }
@@ -32,6 +36,9 @@ struct SettingsScreen: View {
                             row(device.label, device.connection)
                         }
                     }
+                }
+                group("Appearance") {
+                    row("Appearance", "Light")
                 }
             }
         }
