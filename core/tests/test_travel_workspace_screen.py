@@ -3,9 +3,8 @@ costs and refunds recomputed from editable assumptions, booking documents attach
 
 from __future__ import annotations
 
-import html
 import json
-import re
+import secrets
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -85,12 +84,13 @@ class Bench:
         (record,) = self.link.fetch("/v1/records/travel")["records"]
         return workspace.entries(record)
 
-    def forms(self, page: str, stop_id: str, operation: str) -> dict[str, str]:
-        for form in re.findall(r"<form method='post' action='/travel/itinerary'[^>]*>.*?</form>", page, re.S):
-            fields = {k: html.unescape(v) for k, v in re.findall(r"<input type='hidden' name='([a-z_]+)' value='([^']*)'>", form)}
-            if fields.get("entry") == stop_id and f"value='{operation}'" in form:
-                return fields | {"operation": operation}
-        raise AssertionError((stop_id, operation))
+    def record(self) -> dict:
+        (record,) = self.link.fetch("/v1/records/travel")["records"]
+        return record
+
+    def operation(self, stop_id: str, operation: str, **extra: str) -> dict[str, str]:
+        """The fields the removed stop form carried, built directly for the owner operation."""
+        return {"version": str(self.record()["version"]), "entry": stop_id, "operation": operation, "nonce": secrets.token_hex(16)} | extra
 
     def close(self) -> None:
         self.web.close()
@@ -105,20 +105,21 @@ def bench(tmp_path):
 
 
 def test_the_day_shows_a_map_and_a_straight_line_conflict_and_reorder_and_settle_resolve_it(bench):
+    # The itinerary editor and its stop panel were removed from Travel (1039ab7f, no forms): the page draws trip cards and the map only.
     page = bench.web.call("GET", "/travel?trip=trip-1")
-    assert "<svg" in page and "aria-label='Map of 2 trip stops in time order'" in page and "in a straight line" in page
-    assert "too far apart for the time between them" in page and "no map route or live travel time has been checked" in page
+    assert "Map of 2 trip stops" not in page and "action='/travel/itinerary'" not in page and "data-reorder" not in page
     rows = bench.rows()
     assert 30 < distance_km(*rows) < 36
-    form = bench.forms(page, "museum", "after") | {"after": "match"}
-    page = bench.web.call("POST", "/travel/itinerary", form)
-    assert "Trip stop saved" in page
+    assert [c["kind"] for c in conflicts(rows)] == ["too_far"]  # 30 minutes is still too short for the distance
+    # The owner operations still run through the Core-backed edit, without the removed form.
+    reorder = bench.operation("museum", "after", after="match")
+    assert workspace.edit(bench.link, bench.record(), reorder) == "Trip stop saved. Undo from Actions."
     first, second = bench.rows()
     assert (first["id"], second["id"]) == ("match", "museum") and second["starts"] == "2027-01-03T12:30:00+01:00"
     assert second["ends"] == "2027-01-03T13:30:00+01:00"
-    assert [c["kind"] for c in conflicts(bench.rows())] == ["too_far"]  # 30 minutes is still too short for the distance
-    page = bench.web.call("POST", "/travel/itinerary", bench.forms(page, "museum", "shift") | {"minutes": "60"})
-    assert conflicts(bench.rows()) == [] and "No overlaps or short assumed buffers" in page
+    assert [c["kind"] for c in conflicts(bench.rows())] == ["too_far"]
+    assert workspace.edit(bench.link, bench.record(), bench.operation("museum", "shift", minutes="60")) == "Trip stop saved. Undo from Actions."
+    assert conflicts(bench.rows()) == []
 
 
 def test_costs_and_refunds_come_from_the_owners_documents_and_follow_the_assumptions(bench):
@@ -131,32 +132,40 @@ def test_costs_and_refunds_come_from_the_owners_documents_and_follow_the_assumpt
     assert (b["total"], b["cancellation"], b["loss"]) == ("220.00", "nonrefundable", "220.00")
     assert (stay["total"], stay["kind"], stay["refund"], stay["loss"]) == ("300.00", "booking", "300.00", "0")
     assert view["lowest_ids"] == [b["source_id"]] and [u["name"] for u in view["unread"]] == ["vague.txt"]
-    page = bench.web.call("POST", "/travel/assumptions", {"trip": "trip-1", "travellers": "3", "cancel_on": "2027-01-05"})
-    assert "361.50 EUR" in page and "330.00 EUR" in page and "Lowest quote in this currency" in page
-    assert "the stated refund window has passed" in page and "Price per person: EUR 120.50" in page
+    # The assumptions form was removed from Travel (1039ab7f); the recomputation is checked in the Core with the new assumptions.
+    moved_on = bench.link.post("/v1/travel/evidence", {"travellers": 3, "cancel_on": "2027-01-05"})
+    by_name = {q["name"]: q for q in moved_on["quotes"]}
+    assert (by_name["flight-a.txt"]["total"], by_name["flight-b.txt"]["total"]) == ("361.50", "330.00")
+    assert by_name["flight-a.txt"]["cancellation"] == "window_passed" and moved_on["lowest_ids"] == [by_name["flight-b.txt"]["source_id"]]
+    page = bench.web.call("GET", "/travel?trip=trip-1")
+    assert "action='/travel/assumptions'" not in page and "Lowest quote in this currency" not in page and "Synthetic Air" not in page
     assert "Plumbing" not in page
 
 
 def test_a_booking_document_is_attached_to_a_stop_persists_and_is_withheld_when_it_changes(bench):
+    # The stop form with its booking select was removed from Travel (1039ab7f); the attach runs through the Core-backed edit.
     page = bench.web.call("GET", "/travel?trip=trip-1")
+    assert "name='evidence'" not in page and "action='/travel/itinerary'" not in page and "Booking reference" not in page
     stay = next(q for q in bench.link.post("/v1/travel/evidence", {"travellers": 1})["quotes"] if q["name"] == "stay.txt")
+    bookings = [stay]
     row = bench.rows()[0]
-    form = bench.forms(page, "museum", "save") | {k: str(v) for k, v in row.items() if k != "id"}
-    page = bench.web.call("POST", "/travel/itinerary", form | {"evidence": stay["source_id"], "operation": "save"})
+    fields = {k: str(v) for k, v in row.items() if k not in ("id", "evidence_id", "evidence_version", "evidence_name")}
+    save = bench.operation("museum", "save", evidence=stay["source_id"]) | fields
+    assert workspace.edit(bench.link, bench.record(), save, bookings) == "Trip stop saved. Undo from Actions."
     saved = bench.rows()[0]
     assert (saved["evidence_id"], saved["evidence_version"], saved["evidence_name"]) == (stay["source_id"], stay["version"], "stay.txt")
-    assert "Booking document: stay.txt</summary>" in page and "Booking reference: SYN-42" in page
-    page = bench.web.call(
-        "POST", "/travel/itinerary", bench.forms(page, "museum", "save") | {k: str(v) for k, v in saved.items() if k != "id"} | {"evidence": "missing"}
-    )
-    assert "Stop not changed" in page and bench.rows()[0] == saved
+    assert "Booking reference: SYN-42" in workspace.panel(bench.record(), bookings)
+    missing = bench.operation("museum", "save", evidence="missing") | {k: str(v) for k, v in saved.items() if k not in ("id", "evidence_id", "evidence_version", "evidence_name")}
+    assert workspace.edit(bench.link, bench.record(), missing, bookings) == "Stop not changed: enter valid offset times inside the trip and a transfer buffer."
+    assert bench.rows()[0] == saved
     (bench.world.docs / "stay.txt").write_text(DOCUMENTS["stay.txt"].replace("300.00", "999.00"), encoding="utf-8")
     index = bench.core.indexes["documents"]
     index.scan()
     while index.run(20)["pending"]:
         pass
-    page = bench.web.call("GET", "/travel?trip=trip-1")
-    assert "It has changed or cannot be read now" in page and "Booking reference: SYN-42</li></ul></details></article>" not in page
+    changed = bench.link.post("/v1/travel/evidence", {"travellers": 1})["quotes"]
+    shown = workspace.panel(bench.record(), [q for q in changed if q["kind"] == "booking"])
+    assert "It has changed or cannot be read now" in shown and "Booking reference: SYN-42" not in shown
 
 
 def test_without_the_documents_permission_no_document_is_read(tmp_path):
@@ -164,8 +173,9 @@ def test_without_the_documents_permission_no_document_is_read(tmp_path):
     try:
         view = bench.link.post("/v1/travel/evidence", {"travellers": 1})
         assert view["state"] == "off" and view["quotes"] == [] and view["unread"] == []
+        # The per-trip documents notice lived in the removed costs section (1039ab7f); the Travel page draws cards and the map only.
         page = bench.web.call("GET", "/travel?trip=trip-1")
-        assert "Atlas may not read your documents" in page and "Synthetic Air" not in page
+        assert "Synthetic Air" not in page and "Synthetic Inn" not in page and "Booking reference" not in page
     finally:
         bench.close()
 
@@ -198,9 +208,10 @@ def test_in_a_real_browser_a_stop_is_dragged_after_another(bench):
             context.add_cookies([{"name": atlas_web.COOKIE, "value": bench.web.site.token, "domain": "127.0.0.1", "path": "/"}])
             page = context.new_page()
             page.goto(f"http://127.0.0.1:{bench.web.server.server_port}/travel?trip=trip-1")
-            assert page.locator("svg[role=img]").count() >= 1
-            page.locator("article[data-stop=museum]").drag_to(page.locator("article[data-stop=match]"))
-            page.wait_for_selector("text=Trip stop saved")
+            # Stop drag-to-reorder and its itinerary forms were removed from Travel (1039ab7f): no drag targets, no stop forms.
+            assert page.locator(".trip-card").count() >= 1
+            assert page.locator("article[data-stop]").count() == 0 and page.locator("form[data-reorder]").count() == 0
+            assert page.locator("form[action='/travel/itinerary']").count() == 0
         finally:
             browser.close()
-    assert [r["id"] for r in bench.rows()] == ["match", "museum"]
+    assert [r["id"] for r in bench.rows()] == ["museum", "match"]  # nothing was reordered by the page
