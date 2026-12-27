@@ -197,6 +197,48 @@ def display_value(measure: str, unit: str, value: Decimal) -> str:
     return format(value, "f")
 
 
+TREND_DAYS = 30  # the window of the page's health trend
+TREND_BLOCK = 7  # the trend shows the mean of each block of this many days
+TREND_MIN = 7  # fewer readings of the chosen measure in the window give no trend
+
+
+def thirty_day_trend(records: Iterable[Record], today: date) -> dict[str, Any]:
+    """The 30-day trend of the measure with the most readings in the window, as the mean of each 7-day block (computed by code, rounded only as the measure
+    is shown). Needs at least TREND_MIN readings of that measure; otherwise {}. A block with no reading is reported as empty, never filled in."""
+    start = today - timedelta(days=TREND_DAYS - 1)
+    groups: dict[tuple[str, str], list[tuple[date, Decimal]]] = {}
+    for record in records:
+        if record.domain != HEALTH_DOMAIN:
+            continue
+        try:
+            day = date.fromisoformat(utc_recorded_date(record.date)[:10])
+            value = Decimal(record.fields["value"])
+        except (ValueError, KeyError, InvalidOperation):
+            continue
+        if start <= day <= today:
+            groups.setdefault((record.fields["measure"], record.fields["unit"]), []).append((day, value))
+    if not groups:
+        return {}
+    (measure, unit), rows = max(groups.items(), key=lambda item: (len(item[1]), item[0]))
+    if len(rows) < TREND_MIN:
+        return {}
+    blocks: list[dict[str, Any]] = []
+    for index in range(-(-TREND_DAYS // TREND_BLOCK)):
+        first = start + timedelta(days=index * TREND_BLOCK)
+        last = min(first + timedelta(days=TREND_BLOCK - 1), today)
+        values = [value for day, value in rows if first <= day <= last]
+        mean = sum(values, Decimal(0)) / len(values) if values else None
+        blocks.append(
+            {
+                "from": first.isoformat(),
+                "through": last.isoformat(),
+                "count": len(values),
+                "mean": display_value(measure, unit, mean) if mean is not None else None,
+            }
+        )
+    return {"measure": measure, "unit": unit, "readings": len(rows), "blocks": blocks}
+
+
 def quality_mark(known: Limits | None, value: Decimal, middle: Decimal | None) -> str | None:
     """Why a reading deserves a second look, or None. `middle` is the median of the owner's own readings, when there are enough to compare."""
     if known is None:

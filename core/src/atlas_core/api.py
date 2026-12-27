@@ -1137,7 +1137,8 @@ class CoreApi:
         if "wellbeing" in areas and may("wellbeing"):
             health = self._insight_read(lambda: service.health_summary(None))
             if health is not None and health.get("state") != "denied":
-                inputs["wellbeing"] = health
+                trend = self._insight_read(service.health_trend)  # PAGE-01: the 30-day trend, under the same grant; {} with fewer than seven readings
+                inputs["wellbeing"] = health | ({"trend": trend} if trend else {})
         if "papers" in areas and may("papers") and self._consent is not None:
             listed = self._insight_read(self._consent.list_documents)
             if listed is not None:

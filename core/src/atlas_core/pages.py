@@ -24,6 +24,18 @@ _RULES = load_rules().raw
 PAGE_AREAS: Mapping[str, tuple[str, ...]] = {page: tuple(areas) for page, areas in _RULES["pages"].items()}
 PAGES = tuple(PAGE_AREAS)
 VISUAL_KINDS = ("ring", "split", "timeline", "track", "grid", "list", "carousel")
+MAX_VISUALS = 16  # the today page holds every granted area's visuals; the contract (PageView) bounds the list at this
+# PAGE-01 visual titles. A visual the Core cannot compute from its data is not sent; its name goes to `missing` with the input it needs.
+TITLE_CATEGORY = "Spending by category"
+TITLE_PROJECTION = "Month-end balance"
+TITLE_TREND = "30-day trend"
+TITLE_PLACES = "Places and events"
+MISSING_NEEDS: Mapping[str, str] = {
+    "spending_by_category": "Categorised transactions: give each Finance transaction a category; uncategorised ones are not counted here.",
+    "month_end_projection": "A stated bank statement balance and at least one planned bill in the same currency, in the Finance records.",
+    "health_trend_30_days": "At least 7 readings of one health measure in the last 30 days.",
+    "places_and_events": "Place names and event labels for the photos; the Core stores only rounded coordinates and file details today.",
+}
 # The insight areas whose INS-01 cards a page carries; the names are the insight areas (insights.KINDS), not source type names.
 CARD_AREAS = ("money", "wellbeing", "papers", "inbox", "travel")
 ATTACHMENT_PAGES: tuple[str, ...] = tuple(_RULES.get("page_attachment_pages", ()))  # pages that show mail attachment facts (policy data)
@@ -94,7 +106,31 @@ def money_page(summary: Mapping[str, Any] | None) -> tuple[dict[str, Any], list[
                 f"{share}%",
                 [{"label": latest["month"], "value": f"{currency} {total:,.2f}"}, {"label": months[-2]["month"], "value": f"{currency} {before:,.2f}"}],
             )
-    return out, _keep(timeline, ring)
+    donut = None
+    categories = summary.get("categories")
+    if categories and categories.get("rows"):
+        donut = _visual(
+            "ring",
+            TITLE_CATEGORY,
+            f"{currency} {Decimal(str(categories['total'])):,.2f}",
+            [{"label": row["category"], "value": f"{currency} {Decimal(str(row['total'])):,.2f}"} for row in categories["rows"]],
+        )
+    projection = summary.get("month_end")
+    if projection:
+        owed = Decimal(str(projection["bills_due"]))
+        ahead = _visual(
+            "list",
+            TITLE_PROJECTION,
+            f"{currency} {Decimal(str(projection['projected'])):,.2f}",
+            [
+                {"label": f"Stated balance on {projection['as_of']}", "value": f"{currency} {Decimal(str(projection['balance'])):,.2f}"},
+                {"label": f"Planned bills due by {projection['month_end']} ({projection['bill_count']})", "value": f"{currency} {owed:,.2f}"},
+                {"label": f"Expected at {projection['month_end']}", "value": f"{currency} {Decimal(str(projection['projected'])):,.2f}"},
+            ],
+        )
+    else:
+        ahead = None
+    return out, _keep(timeline, ring, donut, ahead)
 
 
 def wellbeing_page(summary: Mapping[str, Any] | None) -> tuple[dict[str, Any], list[dict[str, Any]]]:
@@ -109,7 +145,22 @@ def wellbeing_page(summary: Mapping[str, Any] | None) -> tuple[dict[str, Any], l
         f"{readings} readings",
         [{"label": f"{m['measure']} ({m['unit']})", "value": f"{m['latest']['value']} on {m['latest']['date']}"} for m in measures if m.get("latest")],
     )
-    return {"reading_count": readings, "measures": len(measures)}, _keep(grid)
+    trend = summary.get("trend")
+    track = None
+    if trend:
+        track = _visual(
+            "track",
+            f"{TITLE_TREND}: {trend['measure']} ({trend['unit']})",
+            f"{trend['readings']} readings",
+            [
+                {
+                    "label": f"{block['from']} to {block['through']}",
+                    "value": f"{block['mean']} from {block['count']} readings" if block["mean"] else "no readings",
+                }
+                for block in trend["blocks"]
+            ],
+        )
+    return {"reading_count": readings, "measures": len(measures)}, _keep(grid, track)
 
 
 def papers_page(documents: Sequence[Mapping[str, Any]] | None) -> tuple[dict[str, Any], list[dict[str, Any]]]:
@@ -151,7 +202,10 @@ def energy_page(report: Mapping[str, Any] | None) -> tuple[dict[str, Any], list[
     measured, estimated = int(summary.get("measured_wh", 0)), int(summary.get("estimated_wh", 0))
     out = {"measured_wh": measured, "estimated_wh": estimated, "missing_seconds": int(summary.get("missing_seconds", 0))}
     split = _visual(
-        "split", "Energy in the window", f"{measured} Wh measured", [{"label": "Measured", "value": f"{measured} Wh"}, {"label": "Estimated", "value": f"{estimated} Wh"}]
+        "split",
+        "Energy in the window",
+        f"{measured} Wh measured",
+        [{"label": "Measured", "value": f"{measured} Wh"}, {"label": "Estimated", "value": f"{estimated} Wh"}],
     )
     return out, _keep(split)
 
@@ -160,7 +214,10 @@ def attachments_visual(page: str, attachments: Sequence[Mapping[str, Any]], curr
     """Attachment facts as a visual: on the money page, the bills with an amount and their exact total; on the documents page, every attachment."""
     if page == "money":
         priced = [a for a in attachments if a.get("amount")]
-        rows = [{"label": a["name"], "value": " ".join(part for part in (f"{currency} {a['amount']}", f"due {a['due']}" if a.get("due") else "") if part)} for a in priced]
+        rows = [
+            {"label": a["name"], "value": " ".join(part for part in (f"{currency} {a['amount']}", f"due {a['due']}" if a.get("due") else "") if part)}
+            for a in priced
+        ]
         return _keep(_visual("list", "Bills in mail attachments", f"{currency} {total_amount(priced):,.2f}", rows))
     rows = [
         {"label": a["name"], "value": " · ".join(part for part in (a.get("sender"), a.get("date"), f"due {a['due']}" if a.get("due") else None) if part)}
@@ -191,6 +248,26 @@ BUILDERS = {
 }
 
 
+def missing_visuals(page: str, inputs: Mapping[str, Any], visuals: Sequence[Mapping[str, Any]]) -> list[dict[str, str]]:
+    """The visuals this page would show with the input it has, that the Core cannot compute: each with the one input it needs. Nothing is invented."""
+    titles = [str(visual["title"]) for visual in visuals]
+    out: list[dict[str, str]] = []
+
+    def lack(name: str, present: bool) -> None:
+        if present:
+            out.append({"visual": name, "needs": MISSING_NEEDS[name]})
+
+    shown = PAGE_AREAS.get(page, ())  # the areas the page reads (policy data)
+    if "money" in inputs and "money" in shown:
+        lack("spending_by_category", TITLE_CATEGORY not in titles)
+        lack("month_end_projection", TITLE_PROJECTION not in titles)
+    if "wellbeing" in inputs and "wellbeing" in shown:
+        lack("health_trend_30_days", not any(title.startswith(TITLE_TREND) for title in titles))
+    if "photos" in inputs and "photos" in shown:
+        lack("places_and_events", True)
+    return out
+
+
 def build(page: str, inputs: Mapping[str, Any], cards: Sequence[Mapping[str, str]]) -> dict[str, Any]:
     """The page body: status, summary, visuals and insights. `inputs` holds only the areas that were granted and read; an empty `inputs` gives no_source.
 
@@ -199,7 +276,7 @@ def build(page: str, inputs: Mapping[str, Any], cards: Sequence[Mapping[str, str
     if page not in PAGE_AREAS:
         raise ValueError("unknown page")
     if not inputs:
-        return {"status": "no_source", "page": page, "summary": {}, "visuals": [], "insights": []}
+        return {"status": "no_source", "page": page, "summary": {}, "visuals": [], "insights": [], "missing": []}
     summary: dict[str, Any] = {}
     visuals: list[dict[str, Any]] = []
     if page == "today":
@@ -218,7 +295,14 @@ def build(page: str, inputs: Mapping[str, Any], cards: Sequence[Mapping[str, str
     if attached and page in ATTACHMENT_PAGES:
         currency = str(summary.get("currency", "EUR")) if page == "money" else "EUR"
         visuals.extend(attachments_visual(page, attached, currency))
-    return {"status": "ok", "page": page, "summary": summary, "visuals": visuals, "insights": [dict(card) for card in cards]}
+    return {
+        "status": "ok",
+        "page": page,
+        "summary": summary,
+        "visuals": visuals,
+        "insights": [dict(card) for card in cards],
+        "missing": missing_visuals(page, inputs, visuals),
+    }
 
 
 def _attachments_of(inputs: Mapping[str, Any]) -> list[Mapping[str, Any]]:

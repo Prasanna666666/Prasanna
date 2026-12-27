@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from calendar import monthrange
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
@@ -221,6 +222,51 @@ def by_category(txs: Iterable[Tx], month: str, kind: str = "expense") -> dict[st
         if t.kind == kind and t.month == month:
             groups[t.category].append(t)
     return {c: total(v) for c, v in sorted(groups.items())}
+
+
+UNCATEGORISED = "uncategorised"  # the category a transaction without one is given (not a category: the donut leaves it out)
+CATEGORY_ROWS = 12  # the donut shows at most this many categories; the total still counts every categorised expense
+
+
+def category_view(txs: Iterable[Tx], month: str) -> dict[str, Any]:
+    """Categorised expenses of one month: each category's exact total, largest first, and the exact total of all categorised expenses. Empty when none is categorised."""
+    totals = {c: t for c, t in by_category(txs, month).items() if c and c != UNCATEGORISED}
+    if not totals:
+        return {}
+    rows = sorted(totals.items(), key=lambda item: (-item[1], item[0]))
+    return {
+        "rows": [{"category": c[:120], "total": str(t)} for c, t in rows[:CATEGORY_ROWS]],
+        "more": len(rows) > CATEGORY_ROWS,
+        "total": str(sum(totals.values(), Decimal(0))),
+    }
+
+
+def month_end_projection(statements: Iterable[Mapping[str, Any]], bills: Iterable[Mapping[str, Any]], today: date, currency: str) -> dict[str, Any]:
+    """The balance expected at the end of this month: the latest stated closing balance in one currency, less the planned bills in that currency that fall
+    after its date and up to the month end. Only with both a stated balance and planned bills; a bill already matched to a payment is not counted again."""
+    stated = [s for s in statements if s.get("currency") == currency and s.get("closing") is not None and s.get("period_end")]
+    if not stated:
+        return {}
+    latest = max(stated, key=lambda s: str(s["period_end"]))
+    as_of = str(latest["period_end"])[:DAY_LENGTH]
+    last_day = monthrange(today.year, today.month)[1]
+    month_end = date(today.year, today.month, last_day).isoformat()
+    due = [
+        b for b in bills if b.get("currency") == currency and "matching_expense_id" not in b and as_of < str(b.get("due_date", ""))[:DAY_LENGTH] <= month_end
+    ]
+    if not due:
+        return {}
+    balance = Decimal(str(latest["closing"]))
+    owed = sum((abs(Decimal(str(b["amount"]))) for b in due), Decimal(0))
+    return {
+        "currency": currency,
+        "as_of": as_of,
+        "balance": f"{balance:.2f}",
+        "bills_due": f"{owed:.2f}",
+        "bill_count": len(due),
+        "month_end": month_end,
+        "projected": f"{balance - owed:.2f}",
+    }
 
 
 def previous_month(month: str) -> str:

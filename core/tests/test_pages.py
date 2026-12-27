@@ -66,7 +66,7 @@ def _page(h: Harness, page: str) -> tuple[int, dict]:
 
 def test_no_inputs_is_no_source_with_empty_visuals_and_insights():
     body = pages.build("money", {}, [])
-    assert body == {"status": "no_source", "page": "money", "summary": {}, "visuals": [], "insights": []}
+    assert body == {"status": "no_source", "page": "money", "summary": {}, "visuals": [], "insights": [], "missing": []}
 
 
 def test_an_empty_visual_is_hidden_never_sent():
@@ -99,7 +99,7 @@ def test_no_grant_returns_no_source_on_every_page(tmp_path):
     for page in pages.PAGES:
         status, body = _page(h, page)
         assert status == 200, page
-        assert body == {"status": "no_source", "page": page, "summary": {}, "visuals": [], "insights": [], "model_unavailable": False}
+        assert body == {"status": "no_source", "page": page, "summary": {}, "visuals": [], "insights": [], "missing": [], "model_unavailable": False}
 
 
 def test_documents_grant_reaches_only_the_documents_page(tmp_path):
@@ -212,6 +212,6 @@ def test_every_page_answers_in_the_contract_shape(tmp_path, page):
     h.w.service.finance_summary = lambda: _money("100.00", "80.00")
     h.w.service.health_summary = lambda days=None: _health()
     _, body = _page(h, page)
-    assert set(body) == {"status", "page", "summary", "visuals", "insights", "model_unavailable"}
+    assert set(body) == {"status", "page", "summary", "visuals", "insights", "missing", "model_unavailable"}
     assert body["page"] == page
     assert all(visual["items"] for visual in body["visuals"])

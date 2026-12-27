@@ -500,6 +500,10 @@ ALLOWED_FREE_TEXT = {
     "PageView/properties/visuals/items/properties/value",
     "PageView/properties/visuals/items/properties/items/items/properties/label",
     "PageView/properties/visuals/items/properties/items/items/properties/value",
+    # PAGE-01: the owner's own transaction category name, shown on the money page donut only; owner or paired device, never logged.
+    "FinanceSummary/properties/categories/properties/rows/items/properties/category",
+    # PAGE-01: the input a visual needs, a fixed sentence per visual name (pages.MISSING_NEEDS); never an owner's record text.
+    "PageView/properties/missing/items/properties/needs",
     "PageView/properties/insights/items/properties/title",
     "PageView/properties/insights/items/properties/detail",
     # Mail useful items: the sender as the owner's mailbox shows it, owner local socket only, never logged (subject and body are never returned).

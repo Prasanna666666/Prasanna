@@ -9,6 +9,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+import logging
 import re
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -17,9 +18,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, Protocol
 
-import logging
-from . import insights, pages
-from . import ask_workforce, chat_plan, goal_workflow, occasions, skill_calls, skill_registry, task_outcome
+from . import ask_workforce, chat_plan, goal_workflow, insights, occasions, pages, skill_calls, skill_registry, task_outcome
 from .answer import (
     NO_EVIDENCE_TEXT,
     AnswerInput,
@@ -49,11 +48,13 @@ from .finance_calc import (
     by_category,
     by_month,
     cash_flow,
+    category_view,
     counted_total,
     duplicate_view,
     finance_archive_page,
     historical_documents,
     historical_holdings,
+    month_end_projection,
     month_over_month,
     monthly_evidence,
     only,
@@ -83,7 +84,7 @@ from .gate import (
 from .goal_workflow import prepare_goal, reviewed_line_refs
 from .goals import GoalPort  # noqa: F401 - re-exported for the API edge
 from .health_calc import HEALTH_DOMAIN, summarise, utc_recorded_date
-from .health_history import history_page
+from .health_history import history_page, thirty_day_trend
 from .ingredient_check import check_label
 from .intelligence import RuntimeFailure, partial_answers
 from .investment_preview import SnapshotError
@@ -2831,6 +2832,9 @@ class TaskService:
                 | planned_bills(records, counted, links=links, grant=grant)
                 | duplicate_view(records)
             )
+            if result.get("state") == "ready" and not result.get("more_planned_bills"):  # PAGE-01: a truncated bill list gives no projection
+                projection = month_end_projection(result.get("statements", []), result.get("planned_bills", []), d.clock().astimezone(UTC).date(), result["currency"])
+                result |= {"month_end": projection} if projection else {}
         except CalcError as error:
             result = {"state": "failed", **blank, "code": error.code}  # e.g. a duplicate mark that does not match its original: no figure is shown
         if MONEY_DOMAIN not in d.policy.revalidate(token, d.clock())[0]:
@@ -2877,6 +2881,7 @@ class TaskService:
             ),  # computed by code: more than three times the median of the earlier expenses in the same category (still counted)
             "months": [{"month": m, "total": str(t)} for m, t in list(spending.items())[-FINANCE_MONTH_LIMIT:]],
             "latest": latest,
+            **({"categories": categories} if (categories := category_view(primary, month)) else {}),  # PAGE-01: the latest month's categorised expenses
             "budgets": budgets,
             "statements": statements,
             **({"omitted_counts": beyond_view} if beyond_view else {}),
@@ -2884,6 +2889,20 @@ class TaskService:
             **recent_monthly_charges(txs),
             "computed_by_code": True,
         }
+
+    def health_trend(self, *, permit: PermitToken | None = None) -> dict[str, Any]:
+        """PAGE-01: the 30-day trend of one health measure, by code, under a current grant for exactly the Health domain. {} when there are fewer than
+        seven readings, the grant is absent or it is withdrawn before the answer leaves; nothing here advises."""
+        d = self._d
+        if d.health_records is None:
+            raise CoreError("not_found")
+        token = self._summary_permit(HEALTH_DOMAIN, permit)
+        if token is None:
+            return {}
+        trend = thirty_day_trend(d.health_records(), d.clock().astimezone(UTC).date())
+        if HEALTH_DOMAIN not in d.policy.revalidate(token, d.clock())[0]:
+            return {}
+        return trend
 
     def health_summary(self, days: int | None = None, *, permit: PermitToken | None = None) -> dict[str, Any]:
         """Health readings summarised by code (API 1.1): per measure and unit the exact latest, minimum and maximum and a rounded, labelled average, each reading marked measured, estimated or unlabelled. Served only
