@@ -58,11 +58,11 @@ struct OwnerLaunchView: View {
         }
         if OwnerEnrolment.enrolmentDoneFor != pending.clientID {
             let publicKey = signer.publicKey.rawRepresentation.base64EncodedString()
-            guard await CoreSupervisor.shared.enrol(clientID: pending.clientID, publicKey: publicKey) else {
-                message = "Atlas could not set up its Core for this Mac. Make sure Atlas is in your home folder as atlas, then press Try again."
-                return
+            // first_owner.py refuses when an owner already exists (an earlier setup). The signed consent check below decides
+            // whether this key is accepted, so a refusal here is not fatal.
+            if await CoreSupervisor.shared.enrol(clientID: pending.clientID, publicKey: publicKey) {
+                OwnerEnrolment.markEnrolmentDone(clientID: pending.clientID)
             }
-            OwnerEnrolment.markEnrolmentDone(clientID: pending.clientID)
         }
         guard await CoreSupervisor.shared.ensureRunning() else {
             message = "The Atlas Core did not start. Make sure Atlas is in your home folder as atlas, then press Try again."
