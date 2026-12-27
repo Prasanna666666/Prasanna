@@ -177,6 +177,22 @@ RETRY_BASE_SECONDS = 0.05  # the pause between rounds of a worker loop, and the 
 RETRY_CAP_SECONDS = 30.0  # a loop that keeps failing waits at most this long between attempts
 
 
+def _travel_trip_rows(edits: Any, access: Any) -> list[dict[str, Any]]:
+    """The Travel records as the trip helpers read them. Empty without the Travel grant: no trip data is read for a source not granted."""
+    if edits is None or access.grant_id("travel") is None:
+        return []
+    return [
+        {
+            "id": stored.record.record_id,
+            "title": stored.record.title,
+            "starts": stored.record.fields.get("starts"),
+            "destination": stored.record.fields.get("destination"),
+            "journey_status": stored.record.fields.get("journey_status", "planned"),
+        }
+        for stored in edits.in_domain("travel")
+    ]
+
+
 def _open_meteo_fetch(url: str) -> bytes:
     """GET one fixed Open-Meteo URL with the bounded, host-bound transport. Any non-200 answer is a provider error with no text."""
     status, body = connector_request("GET", url, {"Accept": "application/json"}, None, require_public=True)
@@ -444,6 +460,7 @@ class _ModelChoice:
 
 class Core:
     _weather_provider: WeatherProvider | None = None  # test seam; None uses the same Open-Meteo provider as the home weather
+    _place_fetch: Callable[[str], bytes] | None = None  # test seam for the trip map geocoding; None uses the Open-Meteo fetch
     """Top-level application object that wires together the stores, indexes and services of Atlas."""
 
     def __init__(self, config: CoreConfig) -> None:
@@ -1010,6 +1027,7 @@ class Core:
             finance_review=self._finance_review,
             travel_evidence=self._travel_evidence,
             trip_weather=self._trip_weather,
+            trip_map=self._trip_map,
             bank_statement_import=self._import_bank_statement,
             saved_portfolio=self._saved_portfolio,
             connected_portfolio=self._connected_portfolio,
@@ -1403,21 +1421,22 @@ class Core:
     def _trip_weather(self) -> list[dict[str, Any]]:
         """Weather at each upcoming trip's destination (Travel records with a destination and a date). Needs the Travel grant, a provider and the
         owner's provider key; otherwise []. The destination name is what the provider receives; the home city is never used here."""
-        if self.edits is None or self.access.grant_id("travel") is None:
+        rows = _travel_trip_rows(self.edits, self.access)
+        if not rows:
             return []
         provider = self._weather_provider or OpenMeteoProvider(_open_meteo_fetch, self.config.data_dir / LOCATION_CACHE)
         today = self.clock().astimezone(self.config.timezone).date()
-        rows = [
-            {
-                "id": stored.record.record_id,
-                "title": stored.record.title,
-                "starts": stored.record.fields.get("starts"),
-                "destination": stored.record.fields.get("destination"),
-                "journey_status": stored.record.fields.get("journey_status", "planned"),
-            }
-            for stored in self.edits.in_domain("travel")
-        ]
         return trip_weather.weather_facts(rows, provider, self.config.data_dir / CONFIG_FILE, today)
+
+    def _trip_map(self, facts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Map pins for the Travel page: one per planned trip with a destination that geocodes. Needs the Travel grant (checked by _travel_trip_rows).
+        Only the destination name is sent to the geocoding service; the coordinates are cached under the data folder by name. `facts` are the
+        trip weather facts, used only for the pin detail."""
+        rows = _travel_trip_rows(self.edits, self.access)
+        if not rows:
+            return []
+        fetch = self._place_fetch or _open_meteo_fetch
+        return trip_weather.map_pins(rows, facts, fetch, self.config.data_dir / trip_weather.PLACES_FILE)
 
     def _travel_evidence(self, body: dict[str, Any]) -> tuple[dict[str, Any], Callable[[], bool]]:
         """SCR-05: the owner's travel quotes and booking documents, read only under the current Documents grant."""

@@ -133,6 +133,24 @@ def _finite(value: Any) -> float:
     return float(value)
 
 
+def geocode(place: str, fetch: Fetch) -> tuple[float, float]:
+    """Open-Meteo geocoding of one place name: the first match's latitude and longitude. Only the name before the first comma is sent.
+    Any failure, including no match, is a WeatherError with no text from the provider or the place; no coordinates are ever invented."""
+    name = place.split(",", maxsplit=1)[0].strip()
+    if not name:
+        raise WeatherError("provider_error")
+    try:
+        body = json.loads(fetch(GEOCODE_URL + "?" + urlencode({"name": name, "count": 1})))
+        results = body.get("results")
+        if not isinstance(results, list) or not results or not isinstance(results[0], dict):
+            raise WeatherError("provider_error")
+        return _finite(results[0].get("latitude")), _finite(results[0].get("longitude"))
+    except WeatherError:
+        raise WeatherError("provider_error") from None
+    except Exception:  # noqa: BLE001 - the fetch or the JSON may fail in any way; its text is never kept
+        raise WeatherError("provider_error") from None
+
+
 class OpenMeteoProvider:
     """Open-Meteo: no key (the saved key is never sent). The saved location is geocoded once and its coordinates are cached in the
     data folder; the forecast then gives the current temperature and weather code. Every failure is the same WeatherError with no text
@@ -171,14 +189,7 @@ class OpenMeteoProvider:
         cached = self._read_cache(location)
         if cached is not None:
             return cached
-        name = location.split(",", maxsplit=1)[0].strip()
-        if not name:
-            raise WeatherError("provider_error")
-        body = json.loads(self._get(GEOCODE_URL + "?" + urlencode({"name": name, "count": 1})))
-        results = body.get("results")
-        if not isinstance(results, list) or not results or not isinstance(results[0], dict):
-            raise WeatherError("provider_error")
-        latitude, longitude = _finite(results[0].get("latitude")), _finite(results[0].get("longitude"))
+        latitude, longitude = geocode(location, self._get)
         self._write_cache(location, latitude, longitude)
         return latitude, longitude
 

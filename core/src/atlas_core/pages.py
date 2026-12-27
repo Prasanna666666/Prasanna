@@ -23,7 +23,7 @@ from .rules import load_rules
 _RULES = load_rules().raw
 PAGE_AREAS: Mapping[str, tuple[str, ...]] = {page: tuple(areas) for page, areas in _RULES["pages"].items()}
 PAGES = tuple(PAGE_AREAS)
-VISUAL_KINDS = ("ring", "split", "timeline", "track", "grid", "list", "carousel")
+VISUAL_KINDS = ("ring", "split", "timeline", "track", "grid", "list", "carousel", "map")
 MAX_VISUALS = 16  # the today page holds every granted area's visuals; the contract (PageView) bounds the list at this
 # PAGE-01 visual titles. A visual the Core cannot compute from its data is not sent; its name goes to `missing` with the input it needs.
 TITLE_CATEGORY = "Spending by category"
@@ -41,6 +41,9 @@ CARD_AREAS = ("money", "wellbeing", "papers", "inbox", "travel")
 ATTACHMENT_PAGES: tuple[str, ...] = tuple(_RULES.get("page_attachment_pages", ()))  # pages that show mail attachment facts (policy data)
 TRIPS_KEY = "trips"  # the input key of the weather facts at upcoming trips (grant-checked by the api); it is not a page area
 TRIP_PAGES = ("travel", "today")
+MAP_KEY = "trip_map"  # the input key of the Travel map pins (trip_weather.map_pins, one per planned trip with a destination); it is not a page area
+MAP_PAGE = "travel"  # the map shows on the Travel page only
+MAP_ITEM_KEYS = ("id", "title", "latitude", "longitude", "detail")
 ATTACHMENTS_KEY = "attachments"  # the input key the api passes the attachment facts under; it is not a page area and carries no card
 PAIR = 2  # the share is taken over the last two months
 MAX_ITEMS = 12  # a visual never carries more than this many items; the rest is left out, not cut silently
@@ -232,6 +235,14 @@ def trips_visual(trips: Sequence[Mapping[str, Any]]) -> dict[str, Any] | None:
     return _visual("list", "Trips", str(len(rows)), rows)
 
 
+def trip_map_visual(pins: Sequence[Mapping[str, Any]]) -> dict[str, Any] | None:
+    """The trip pins as a map visual. Each item is one trip: its id, title, coordinates from the geocoder and a short detail; a pin is never invented here."""
+    items = [{key: pin[key] for key in MAP_ITEM_KEYS} for pin in list(pins)[:MAX_ITEMS]]
+    if not items:
+        return None
+    return {"kind": "map", "title": "Trips on the map", "value": str(len(items)), "items": items}
+
+
 def today_page(cards: Sequence[Mapping[str, str]]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """The day's cards as a list, so the first screen shows what the other pages hold."""
     rows = [{"label": card["title"], "value": card["value"]} for card in cards]
@@ -291,6 +302,9 @@ def build(page: str, inputs: Mapping[str, Any], cards: Sequence[Mapping[str, str
     trips = inputs.get(TRIPS_KEY)
     if trips and page in TRIP_PAGES:
         visuals.extend(_keep(trips_visual(list(trips))))
+    pins = inputs.get(MAP_KEY)
+    if pins and page == MAP_PAGE:
+        visuals.extend(_keep(trip_map_visual(list(pins))))
     attached = _attachments_of(inputs)
     if attached and page in ATTACHMENT_PAGES:
         currency = str(summary.get("currency", "EUR")) if page == "money" else "EUR"

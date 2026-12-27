@@ -85,7 +85,7 @@ def test_money_page_computes_the_timeline_and_the_share_in_code():
 
 
 def test_visuals_are_closed_kinds_and_items_are_capped():
-    assert set(pages.VISUAL_KINDS) == {"ring", "split", "timeline", "track", "grid", "list", "carousel"}
+    assert set(pages.VISUAL_KINDS) == {"ring", "split", "timeline", "track", "grid", "list", "carousel", "map"}
     rows = [{"title": f"doc {n}.txt", "modified": "2026-12-01T09:00:00Z"} for n in range(30)]
     _, visuals = pages.papers_page(rows)
     assert visuals[0]["kind"] == "list" and len(visuals[0]["items"]) == pages.MAX_ITEMS and visuals[0]["value"] == "30"

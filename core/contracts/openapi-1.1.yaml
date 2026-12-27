@@ -3063,7 +3063,7 @@ paths:
       - $ref: '#/components/parameters/ApiVersion'
       responses:
         '200':
-          description: The page. Empty visuals are never sent; status no_source means nothing was read.
+          description: The page. Empty visuals are never sent; status no_source means nothing was read. The travel page may carry a visual of kind map (its items are trip pins with id, title, latitude, longitude and detail); a pin exists only for a planned trip whose destination geocodes, and never carries invented coordinates.
           headers: *id001
           content:
             application/json:

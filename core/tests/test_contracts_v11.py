@@ -496,14 +496,21 @@ ALLOWED_FREE_TEXT = {
     "InsightList/properties/cards/items/properties/detail",
     # PAGE-01: page visual titles and values are fixed templates or computed numbers and dates; item labels carry months, measure names, quote numbers or the owner's
     # document names (the documents page). Insight card wording is the INS-01 wording above. Owner or enrolled paired device only; never logged.
-    "PageView/properties/visuals/items/properties/title",
-    "PageView/properties/visuals/items/properties/value",
-    "PageView/properties/visuals/items/properties/items/items/properties/label",
-    "PageView/properties/visuals/items/properties/items/items/properties/value",
+    "PageView/properties/visuals/items/anyOf/0/properties/title",
+    "PageView/properties/visuals/items/anyOf/0/properties/value",
+    "PageView/properties/visuals/items/anyOf/0/properties/items/items/properties/label",
+    "PageView/properties/visuals/items/anyOf/0/properties/items/items/properties/value",
     # PAGE-01: the owner's own transaction category name, shown on the money page donut only; owner or paired device, never logged.
     "FinanceSummary/properties/categories/properties/rows/items/properties/category",
     # PAGE-01: the input a visual needs, a fixed sentence per visual name (pages.MISSING_NEEDS); never an owner's record text.
     "PageView/properties/missing/items/properties/needs",
+    # PAGE-01 Travel map: the pin title is the owner's trip title or destination name, the detail is the trip's start date and computed weather line;
+    # the pin id is the owner's trip record id. Owner or enrolled paired device on the Travel page only, never logged.
+    "PageView/properties/visuals/items/anyOf/1/properties/title",
+    "PageView/properties/visuals/items/anyOf/1/properties/value",
+    "PageView/properties/visuals/items/anyOf/1/properties/items/items/properties/id",
+    "PageView/properties/visuals/items/anyOf/1/properties/items/items/properties/title",
+    "PageView/properties/visuals/items/anyOf/1/properties/items/items/properties/detail",
     "PageView/properties/insights/items/properties/title",
     "PageView/properties/insights/items/properties/detail",
     # Mail useful items: the sender as the owner's mailbox shows it, owner local socket only, never logged (subject and body are never returned).
