@@ -235,6 +235,20 @@ class Retrieved:
     capped_types: tuple[str, ...] = ()  # PRD-Q09: source types whose search returned its full result limit, so more may exist and were not read
 
 
+def _revalidate_source(policy: PolicyEngine, token: PermitToken, source_type: str, moment: datetime) -> None:
+    """Re-check the grants immediately before a source is read: a revocation stops the next read."""
+    current, denied = policy.revalidate(token, moment)
+    if source_type not in current or denied:
+        raise PermissionRevoked(denied)
+
+
+def _at_result_limit(retriever: Retriever, source_type: str, returned: int) -> bool:
+    limit = getattr(retriever, "result_limit", None)
+    if callable(limit):  # one retriever over several indexes: each source has its own limit
+        limit = limit(source_type)
+    return limit is not None and returned >= limit
+
+
 class GatedRetrieval:
     """Retrieval that fetches passages only from sources the grant allows."""
 
@@ -265,29 +279,41 @@ class GatedRetrieval:
                 break
             moment = clock() if clock is not None else now
             if policy is not None:
-                current, denied = policy.revalidate(token, moment)
-                if source_type not in current or denied:
-                    raise PermissionRevoked(denied)
+                _revalidate_source(policy, token, source_type, moment)
             if not token.allows(source_type, moment):
                 continue
-            returned = 0
-            for passage in retriever.search(source_type, query):
-                if stopped is not None and stopped():
-                    break
-                if (only is not None and passage["evidence"]["source_type"] != only) or not token.allows(passage["evidence"]["source_type"], moment):
-                    raise PolicyViolation("retriever_returned_denied_source")
-                returned += 1
-                if not token.allows_item(passage["evidence"]["source_type"], self._labels.of(passage), moment):
-                    excluded += 1
-                    continue
-                out.append(passage)
-            limit = getattr(retriever, "result_limit", None)
-            if callable(limit):  # one retriever over several indexes: each source has its own limit
-                limit = limit(source_type)
-            if limit is not None and returned >= limit:
+            left_out, returned = self._read_source(token, retriever, source_type, query, only, stopped, moment, out)
+            excluded += left_out
+            if _at_result_limit(retriever, source_type, returned):
                 capped.append(source_type)
             searched.append(source_type)
         return Retrieved(out, excluded, tuple(searched), tuple(capped))
+
+    def _read_source(  # noqa: PLR0913 - one source's read, under the same token, clock and cancellation as fetch
+        self,
+        token: PermitToken,
+        retriever: Retriever,
+        source_type: str,
+        query: str,
+        only: str | None,
+        stopped: Callable[[], bool] | None,
+        moment: datetime,
+        out: list[dict[str, Any]],
+    ) -> tuple[int, int]:
+        """Append the passages one source allows to ``out``. Returns (items left out as too sensitive, passages returned)."""
+        excluded = 0
+        returned = 0
+        for passage in retriever.search(source_type, query):
+            if stopped is not None and stopped():
+                break
+            if (only is not None and passage["evidence"]["source_type"] != only) or not token.allows(passage["evidence"]["source_type"], moment):
+                raise PolicyViolation("retriever_returned_denied_source")
+            returned += 1
+            if not token.allows_item(passage["evidence"]["source_type"], self._labels.of(passage), moment):
+                excluded += 1
+                continue
+            out.append(passage)
+        return excluded, returned
 
 
 class ContextBuilder:

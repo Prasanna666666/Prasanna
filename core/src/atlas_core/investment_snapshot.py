@@ -100,24 +100,18 @@ def _target(allocations: Mapping[str, int] | None) -> dict[str, int]:
     return target
 
 
-def allocation_snapshot(holdings: Iterable[Holding], as_of: date, allocations: Mapping[str, int] | None = None) -> AllocationSnapshot:
-    """Compare actual portfolio shares to an optional explicit target, without rebalancing.
-
-    Shares round half up to whole basis points. If there are multiple currencies
-    or no positive single-currency total, suppress the combined value and shares.
-    """
-    target = _target(allocations)
+def _group_lots(holdings: Iterable[Holding], as_of: date) -> tuple[dict[str, int], dict[tuple[str, str], list[Holding]]]:
+    """Total value per currency, and the de-duplicated holdings per (instrument, currency)."""
     totals: dict[str, int] = defaultdict(int)
     lots: dict[tuple[str, str], list[Holding]] = defaultdict(list)
     for holding in unique_holdings(holdings, as_of):
         totals[holding.currency] += holding.value_minor
         lots[holding.instrument_id, holding.currency].append(holding)
-    currency = next(iter(totals)) if len(totals) == 1 else None
-    total = totals[currency] if currency is not None else None
-    status = "empty" if not totals else "missing_fx" if currency is None else "no_positive_total" if not total else "priced_snapshot"
-    if currency is not None and total:
-        for missing in target.keys() - {instrument for instrument, _ in lots}:
-            lots[missing, currency] = []
+    return totals, lots
+
+
+def _exposures(lots: Mapping[tuple[str, str], list[Holding]], target: Mapping[str, int], total: int | None) -> list[Exposure]:
+    """Each instrument's value, actual share and gap to its target, in sorted order."""
     exposures = []
     for (instrument, denomination), rows in sorted(lots.items()):
         value = sum(row.value_minor for row in rows)
@@ -129,6 +123,24 @@ def allocation_snapshot(holdings: Iterable[Holding], as_of: date, allocations: M
                 tuple(sorted((row.account_id, row.pie_id, row.position_id) for row in rows)),
             )
         )  # fmt: skip
+    return exposures
+
+
+def allocation_snapshot(holdings: Iterable[Holding], as_of: date, allocations: Mapping[str, int] | None = None) -> AllocationSnapshot:
+    """Compare actual portfolio shares to an optional explicit target, without rebalancing.
+
+    Shares round half up to whole basis points. If there are multiple currencies
+    or no positive single-currency total, suppress the combined value and shares.
+    """
+    target = _target(allocations)
+    totals, lots = _group_lots(holdings, as_of)
+    currency = next(iter(totals)) if len(totals) == 1 else None
+    total = totals[currency] if currency is not None else None
+    status = "empty" if not totals else "missing_fx" if currency is None else "no_positive_total" if not total else "priced_snapshot"
+    if currency is not None and total:
+        for missing in target.keys() - {instrument for instrument, _ in lots}:
+            lots[missing, currency] = []
+    exposures = _exposures(lots, target, total)
     return AllocationSnapshot(as_of, dict(sorted(totals.items())), total, currency, tuple(exposures), status)
 
 

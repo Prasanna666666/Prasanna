@@ -1061,21 +1061,31 @@ def _travel_labels(text: str) -> dict[str, list[tuple[str, int, str]]]:
 
 def _travel_terms(found: dict[str, list[tuple[str, int, str]]]) -> tuple[dict[str, str], tuple[Decimal, str], Any, str] | None:
     """The one price and its terms (fee, refund date), or None when the price, fee, date or cancellation terms are not clear."""
-    if any(len(values) > 1 for values in found.values()) or len(found["total"]) + len(found["per_person"]) != 1:
+    if not _single_price_found(found):
         return None
     one = {key: values[0][0] for key, values in found.items() if values}
     price = _money(one.get("total") or one["per_person"])
     fee = _money(one["fee"]) if "fee" in one else None
     until_text = one.get("free_until") or one.get("refund_until")
     until = _day(until_text) if until_text else None
-    if (
-        price is None
-        or ("fee" in one and (fee is None or fee[1] != price[1]))
-        or (until_text and until is None)
-        or ("free_until" in one and "refund_until" in one)
-    ):
+    if _terms_unclear(one, price, fee, until_text, until):
         return None
     return one, price, fee, until
+
+
+def _single_price_found(found: dict[str, list[tuple[str, int, str]]]) -> bool:
+    """Each label was found at most once, and exactly one price (total or per person) was found."""
+    return not any(len(values) > 1 for values in found.values()) and len(found["total"]) + len(found["per_person"]) == 1
+
+
+def _terms_unclear(one: dict[str, str], price: tuple[Decimal, str] | None, fee: tuple[Decimal, str] | None, until_text: str | None, until: Any) -> bool:
+    """True when the price is missing, the fee is unreadable or in another currency, the date is unreadable, or both refund terms are stated."""
+    return (
+        price is None
+        or ("fee" in one and (fee is None or fee[1] != price[1]))
+        or bool(until_text and until is None)
+        or ("free_until" in one and "refund_until" in one)
+    )
 
 
 def travel_paper(source_id: str, version: str, name: str, text: str) -> tuple[str, dict[str, Any] | None] | None:

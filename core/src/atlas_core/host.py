@@ -333,16 +333,21 @@ def _model_configuration(data_dir: Path, options: HostOptions, env: HostEnv) -> 
         raise LocalRuntimeUnavailable("the packaged local model cannot select an alternate worker profile")
     mlx = MlxRuntime(IsolatedEngine("mlx", owner_scope=scope, strict_mlx_candidate=options.require_strict_local_model))
     if options.allow_signed_gguf:
-        if options.running_release_version is not None or options.update_root is not None or options.manifest_pubkey is None:
-            raise LocalRuntimeUnavailable("alternate local runtime requires an owner-managed host and a model signing key")
-        if importlib.util.find_spec("llama_cpp") is None:
-            raise LocalRuntimeUnavailable("the requested alternate local runtime is not installed")
-        admitted = Manifest(entry for entry in manifest.entries() if entry.runtime in {"mlx", "llama_cpp"})
-        if not any(entry.runtime == "llama_cpp" for entry in admitted.entries()):
-            raise LocalRuntimeUnavailable("no signed alternate local model is approved for this host")
-        return admitted, LocalModelRuntimes(mlx, GgufRuntime(owner_scope=scope))
+        return _alternate_runtime(manifest, options, mlx, scope)
     admitted = Manifest(entry for entry in manifest.entries() if entry.runtime == "mlx")
     return admitted, mlx
+
+
+def _alternate_runtime(manifest: Manifest, options: HostOptions, mlx: MlxRuntime, scope: WorkerReadScope) -> tuple[Manifest, ModelRuntime]:
+    """The owner-managed host's second local adapter (llama.cpp): only with a signing key, an installed runtime and an approved signed model."""
+    if options.running_release_version is not None or options.update_root is not None or options.manifest_pubkey is None:
+        raise LocalRuntimeUnavailable("alternate local runtime requires an owner-managed host and a model signing key")
+    if importlib.util.find_spec("llama_cpp") is None:
+        raise LocalRuntimeUnavailable("the requested alternate local runtime is not installed")
+    admitted = Manifest(entry for entry in manifest.entries() if entry.runtime in {"mlx", "llama_cpp"})
+    if not any(entry.runtime == "llama_cpp" for entry in admitted.entries()):
+        raise LocalRuntimeUnavailable("no signed alternate local model is approved for this host")
+    return admitted, LocalModelRuntimes(mlx, GgufRuntime(owner_scope=scope))
 
 
 _MAX_BUNDLE_METADATA = 64_000

@@ -372,10 +372,8 @@ def _readable_cell(value: object, shortened: object) -> dict[str, object]:
     return {"text": cleaned, "partial": bool(shortened) or cleaned != text}
 
 
-def _table_page(conn: sqlite3.Connection, kind: str, table: str, offset: int) -> dict[str, object]:
-    if table not in _BROWSE_BY_KIND[kind]:
-        raise MigrationError("vault_table_not_readable")
-    sql_table = _identifier(table)
+def _browse_columns(conn: sqlite3.Connection, table: str, sql_table: str) -> tuple[list[Any], set[Any], list[str]]:
+    """The table's schema, its column names, and the browsable columns it has. Refuses a table that is not a plain CREATE TABLE."""
     exists = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name=? COLLATE BINARY", (table,)).fetchone()
     if exists is None or not str(exists[0]).upper().startswith("CREATE TABLE "):
         raise MigrationError("vault_table_not_readable")
@@ -384,17 +382,31 @@ def _table_page(conn: sqlite3.Connection, kind: str, table: str, offset: int) ->
     fields = [name for name in _BROWSE_FIELDS[table] if name in present]
     if not fields:
         raise MigrationError("vault_table_not_readable")
-    primary = [row[1] for row in sorted(schema, key=lambda row: row[5]) if row[5]]
-    order = ", ".join(_identifier(name) for name in primary) if primary else "ROWID"
-    total = int(conn.execute(f"SELECT count(*) FROM {sql_table}").fetchone()[0])  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
-    if offset and offset >= total:
-        raise MigrationError("vault_page_changed")
+    return schema, present, fields
+
+
+def _page_select(fields: list[str]) -> list[str]:
+    """Per column: a bounded text prefix (NULL for blobs) and a flag saying whether the cell was cut or holds a NUL."""
     select: list[str] = []
     for field in map(_identifier, fields):
         select.append(
             f"CASE WHEN typeof({field})='blob' THEN NULL ELSE substr(CAST({field} AS TEXT),1,{CELL}) END,"
             f"CASE WHEN typeof({field})='blob' OR instr(CAST({field} AS BLOB),x'00')>0 OR length(CAST({field} AS TEXT))>{CELL} THEN 1 ELSE 0 END"
         )
+    return select
+
+
+def _table_page(conn: sqlite3.Connection, kind: str, table: str, offset: int) -> dict[str, object]:
+    if table not in _BROWSE_BY_KIND[kind]:
+        raise MigrationError("vault_table_not_readable")
+    sql_table = _identifier(table)
+    schema, present, fields = _browse_columns(conn, table, sql_table)
+    primary = [row[1] for row in sorted(schema, key=lambda row: row[5]) if row[5]]
+    order = ", ".join(_identifier(name) for name in primary) if primary else "ROWID"
+    total = int(conn.execute(f"SELECT count(*) FROM {sql_table}").fetchone()[0])  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
+    if offset and offset >= total:
+        raise MigrationError("vault_page_changed")
+    select = _page_select(fields)
     rows = conn.execute(f"SELECT {','.join(select)} FROM {sql_table} ORDER BY {order} LIMIT ? OFFSET ?", (PAGE, offset)).fetchall()  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
     return {
         "table": table,
@@ -428,23 +440,32 @@ def browse_legacy_vault(archive: Path, phrase: str, table: str, offset: int = 0,
 NOTE_BYTES = 16_384
 
 
-def _read_exact_excerpt(conn: sqlite3.Connection, row_id: int, selection: str) -> str:
+def _excerpt_target(selection: str) -> tuple[str, str, str, str]:
+    """The (origin kind, table, column, refusal code) an excerpt selection reads."""
     if selection == "finance_note":
-        kind, table, column, refused = MONEY_DOMAIN, "notes", "body", "vault_note_unavailable"
-    elif selection == "library_case":
-        kind, table, column, refused = "library", "cases", "summary", "vault_case_unavailable"
-    else:
-        raise MigrationError("vault_table_not_readable")
-    if _legacy_origin(_original_schema(conn)) != kind:
-        raise MigrationError(refused)
+        return MONEY_DOMAIN, "notes", "body", "vault_note_unavailable"
+    if selection == "library_case":
+        return "library", "cases", "summary", "vault_case_unavailable"
+    raise MigrationError("vault_table_not_readable")
+
+
+def _excerpt_column_ok(conn: sqlite3.Connection, table: str, column: str) -> bool:
+    """The table is a plain CREATE TABLE whose only key is an INTEGER id, and it has the column."""
     definition = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name=? COLLATE BINARY", (table,)).fetchone()
     if definition is None or not str(definition[0]).upper().startswith("CREATE TABLE "):
+        return False
+    schema = conn.execute(f"PRAGMA table_info({_identifier(table)})").fetchall()
+    key = [row for row in schema if row[5]]
+    return len(key) == 1 and key[0][1] == "id" and str(key[0][2]).upper() == "INTEGER" and column in {row[1] for row in schema}
+
+
+def _read_exact_excerpt(conn: sqlite3.Connection, row_id: int, selection: str) -> str:
+    kind, table, column, refused = _excerpt_target(selection)
+    if _legacy_origin(_original_schema(conn)) != kind:
+        raise MigrationError(refused)
+    if not _excerpt_column_ok(conn, table, column):
         raise MigrationError(refused)
     table_q, column_q = _identifier(table), _identifier(column)
-    schema = conn.execute(f"PRAGMA table_info({table_q})").fetchall()
-    key = [row for row in schema if row[5]]
-    if len(key) != 1 or key[0][1] != "id" or str(key[0][2]).upper() != "INTEGER" or column not in {row[1] for row in schema}:
-        raise MigrationError(refused)
     row = conn.execute(
         f"SELECT CASE WHEN typeof({column_q})='text' AND length(CAST({column_q} AS BLOB)) <= ? THEN {column_q} END "  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
         f"FROM {table_q} WHERE id=? AND typeof(id)='integer'",
@@ -804,19 +825,25 @@ def _search_private_label(value: object, *, field: str) -> str | None:
     return value
 
 
-def _legacy_title_search(conn: sqlite3.Connection, kind: str, table: str, query: str) -> dict[str, object]:
-    if table not in _BROWSE_BY_KIND[kind] or table not in _SEARCH_LABELS:
-        raise MigrationError("vault_title_search_unavailable")
+def _searchable_labels(conn: sqlite3.Connection, table: str, table_q: str) -> tuple[list[str], str]:
+    """The searchable label columns the table has, and its primary key name. Refuses a table that is not a plain, keyed CREATE TABLE."""
     definition = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name=? COLLATE BINARY", (table,)).fetchone()
     if definition is None or not str(definition[0]).upper().startswith("CREATE TABLE "):
         raise MigrationError("vault_title_search_unavailable")
-    table_q = _identifier(table)
     schema = conn.execute(f"PRAGMA table_info({table_q})").fetchall()
     primary, fields = [row for row in schema if row[5]], {row[1] for row in schema}
     labels = [field for field in _SEARCH_LABELS[table] if field in fields]
     primary_name, primary_type = ("sha256", "TEXT") if table == "finance_docs" else ("id", "INTEGER")
     if len(primary) != 1 or primary[0][1] != primary_name or str(primary[0][2]).upper() != primary_type or not labels:
         raise MigrationError("vault_title_search_unavailable")
+    return labels, primary_name
+
+
+def _legacy_title_search(conn: sqlite3.Connection, kind: str, table: str, query: str) -> dict[str, object]:
+    if table not in _BROWSE_BY_KIND[kind] or table not in _SEARCH_LABELS:
+        raise MigrationError("vault_title_search_unavailable")
+    table_q = _identifier(table)
+    labels, primary_name = _searchable_labels(conn, table, table_q)
     order = _identifier(primary_name)
     if table == "finance_docs" and conn.execute(f"SELECT 1 FROM {table_q} WHERE {order} IS NULL LIMIT 1").fetchone():  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
         # A nullable SQLite TEXT primary key can share an indistinguishable sort position. Don't guess its browse page.
@@ -971,8 +998,14 @@ def _library_case_hashes(conn: sqlite3.Connection, case_id: int) -> dict[str, tu
     ).fetchone()
     if row is None or not isinstance(row[0], str) or not re.fullmatch(r"[a-f0-9]{20}", row[0]) or not isinstance(row[1], str):
         raise MigrationError(_CASE_RECOVERY_REFUSED)
+    member_ids = _case_member_ids(row[1])
+    return _validate_library_case_members(conn, member_ids, row[0])
+
+
+def _case_member_ids(members: str) -> list[int]:
+    """The case's member ids: a non-empty list of distinct positive 64-bit integers, or a refusal."""
     try:
-        member_ids = json.loads(row[1])
+        member_ids = json.loads(members)
     except (ValueError, RecursionError):
         raise MigrationError(_CASE_RECOVERY_REFUSED) from None
     if (
@@ -982,7 +1015,7 @@ def _library_case_hashes(conn: sqlite3.Connection, case_id: int) -> dict[str, tu
         or len(set(member_ids)) != len(member_ids)
     ):
         raise MigrationError(_CASE_RECOVERY_REFUSED)
-    return _validate_library_case_members(conn, member_ids, row[0])
+    return member_ids
 
 
 def _validate_library_case_members(conn: sqlite3.Connection, member_ids: list[int], binding: str) -> dict[str, tuple[str, str]]:

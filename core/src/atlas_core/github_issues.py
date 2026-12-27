@@ -34,13 +34,39 @@ _ISSUES = """query ReadAtlasIssueMetadata($owner: String!, $repo: String!, $limi
 Transport = Callable[[str, str, dict[str, str], bytes | None], tuple[int, bytes]]
 
 
+def _graphql_connection(response: bytes | str, name: str) -> tuple[str, dict[str, Any] | None]:  # noqa: PLR0911 - early refusals at every provider boundary
+    """The repository's issues connection from a GraphQL response: (verdict, connection), connection None when refused.
+
+    Provider error contents are never exposed or consumed, and partial GraphQL data is never trusted.
+    """
+    try:
+        raw = json.loads(response)
+    except (ValueError, RecursionError):
+        return "unreachable", None
+    if not isinstance(raw, dict):
+        return "unreachable", None
+    if raw.get("errors"):
+        return "unreachable", None
+    data = raw.get("data")
+    found = data.get("repository") if isinstance(data, dict) else None
+    if not isinstance(found, dict) or not isinstance(found.get("nameWithOwner"), str) or found["nameWithOwner"].casefold() != name.casefold():
+        return "unauthorised", None
+    connection = found.get("issues")
+    if not isinstance(connection, dict):
+        return "unreachable", None
+    paging = connection.get("pageInfo")
+    if not isinstance(paging, dict) or type(paging.get("hasNextPage")) is not bool:
+        return "unreachable", None
+    return "ok", connection
+
+
 class GitHubIssuesAdapter:
     """Adapter that reads open issues from a GitHub repository in read-only mode."""
 
     def __init__(self, transport: Transport = request) -> None:
         self._transport = transport
 
-    def _checked_query(self, credentials: Mapping[str, str], *, verify: bool) -> tuple[str, dict[str, Any]]:  # noqa: PLR0911 - early refusals at every provider boundary
+    def _checked_query(self, credentials: Mapping[str, str], *, verify: bool) -> tuple[str, dict[str, Any]]:
         match = REPO.fullmatch(credentials.get("address", ""))
         token = credentials.get("token", "")
         if match is None or match[2] in {".", ".."} or not TOKEN.fullmatch(token):
@@ -56,28 +82,13 @@ class GitHubIssuesAdapter:
             return "unauthorised", {}
         if status != HTTP_OK:
             return "unreachable", {}
-        try:
-            raw = json.loads(response)
-        except (ValueError, RecursionError):
-            return "unreachable", {}
-        if not isinstance(raw, dict):
-            return "unreachable", {}
-        if raw.get("errors"):
-            return "unreachable", {}  # never expose or consume provider error contents and never trust partial GraphQL data
-        data = raw.get("data")
-        found = data.get("repository") if isinstance(data, dict) else None
         name = f"{owner}/{repo}"
-        if not isinstance(found, dict) or not isinstance(found.get("nameWithOwner"), str) or found["nameWithOwner"].casefold() != name.casefold():
-            return "unauthorised", {}
-        connection = found.get("issues")
-        if not isinstance(connection, dict):
-            return "unreachable", {}
-        paging = connection.get("pageInfo")
-        if not isinstance(paging, dict) or type(paging.get("hasNextPage")) is not bool:
-            return "unreachable", {}
+        outcome, connection = _graphql_connection(response, name)
+        if connection is None:
+            return outcome, {}
         if verify:
             return "ok", {}
-        return "ok", {"repository": name, "nodes": connection.get("nodes"), "more": paging["hasNextPage"]}
+        return "ok", {"repository": name, "nodes": connection.get("nodes"), "more": connection["pageInfo"]["hasNextPage"]}
 
     def check(self, credentials: Mapping[str, str]) -> str:
         """Check the GitHub credentials and return the verdict of the check."""

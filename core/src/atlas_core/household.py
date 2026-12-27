@@ -195,15 +195,20 @@ def change_projects(state: dict[str, Any], body: dict[str, Any]) -> None:
             raise CoreError("invalid_request")
         project["quotes"].append(_new_quote(state, body))
     elif op in ("choose", "remove_quote"):
-        if body["quote_id"] not in {q["id"] for q in project["quotes"]} and not (op == "choose" and body["quote_id"] is None):
-            raise CoreError("not_found")
-        if op == "choose":
-            project["chosen"] = body["quote_id"]
-        else:
-            project["quotes"] = [q for q in project["quotes"] if q["id"] != body["quote_id"]]
-            project["chosen"] = None if project["chosen"] == body["quote_id"] else project["chosen"]
+        _choose_or_remove_quote(project, op, body["quote_id"])
     else:
         raise CoreError("invalid_request")
+
+
+def _choose_or_remove_quote(project: dict[str, Any], op: str, quote_id: Any) -> None:
+    """Choose a quote (or clear the choice with None), or remove a quote and any choice of it."""
+    if quote_id not in {q["id"] for q in project["quotes"]} and not (op == "choose" and quote_id is None):
+        raise CoreError("not_found")
+    if op == "choose":
+        project["chosen"] = quote_id
+    else:
+        project["quotes"] = [q for q in project["quotes"] if q["id"] != quote_id]
+        project["chosen"] = None if project["chosen"] == quote_id else project["chosen"]
 
 
 class Household:

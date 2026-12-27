@@ -112,22 +112,18 @@ def _evaluate(root: Path, key: Path, record_key: bytes, *, strict_mlx_candidate:
     return reports[0] | {"heldout": reports[1], "timings": _timings(calls)}
 
 
-def verify_frozen_upgrade(
-    active: Path, candidate: Path, key: Path, record_key: bytes, *, strict_mlx_candidate: bool = False, rollback: bool = False
-) -> dict[str, Any]:
-    """Refuse the change unless the candidate is no worse than the active model on the frozen and held-out sets and within the latency rule.
-    Returns the measurements of both, for the owner's qualification record. A rollback may proceed when the active model cannot be run at all."""
-    if set_sha256() != FROZEN_SET or heldout_sha256() != HELDOUT_SET:
-        raise RuntimeFailure("release_regression_fixture_unavailable")
-    selection = {"strict_mlx_candidate": True} if strict_mlx_candidate else {}
-    first: dict[str, Any] | None
+def _evaluate_active(active: Path, key: Path, record_key: bytes, rollback: bool, selection: dict[str, Any]) -> dict[str, Any] | None:
+    """The active model's measurements; None only for a rollback where the active model cannot be run at all."""
     try:
-        first = _evaluate(active, key, record_key, **selection)
+        return _evaluate(active, key, record_key, **selection)
     except Exception:
         if not rollback:
             raise
-        first = None
-    second = _evaluate(candidate, key, record_key, **selection)
+        return None
+
+
+def _check_candidate(first: dict[str, Any] | None, second: dict[str, Any]) -> None:
+    """Refuse a candidate that is worse than the active model on either set, or slower beyond the latency rule."""
     if first is not None and (first["calls"] != second["calls"] or first.get("heldout", {}).get("calls") != second.get("heldout", {}).get("calls")):
         raise RuntimeFailure("release_regression_model_unavailable")
     compare_frozen_runs(first, second)
@@ -136,4 +132,18 @@ def verify_frozen_upgrade(
     old, new = (first or {}).get("timings"), second.get("timings")
     if old and new and old["warm_p50_ms"] and new["warm_p50_ms"] and new["warm_p50_ms"] > max(WARM_FLOOR_MS, WARM_FACTOR * old["warm_p50_ms"]):
         raise RuntimeFailure("release_latency_regression")
+
+
+def verify_frozen_upgrade(
+    active: Path, candidate: Path, key: Path, record_key: bytes, *, strict_mlx_candidate: bool = False, rollback: bool = False
+) -> dict[str, Any]:
+    """Refuse the change unless the candidate is no worse than the active model on the frozen and held-out sets and within the latency rule.
+    Returns the measurements of both, for the owner's qualification record. A rollback may proceed when the active model cannot be run at all."""
+    if set_sha256() != FROZEN_SET or heldout_sha256() != HELDOUT_SET:
+        raise RuntimeFailure("release_regression_fixture_unavailable")
+    selection = {"strict_mlx_candidate": True} if strict_mlx_candidate else {}
+    first = _evaluate_active(active, key, record_key, rollback, selection)
+    second = _evaluate(candidate, key, record_key, **selection)
+    _check_candidate(first, second)
+    old, new = (first or {}).get("timings"), second.get("timings")
     return {"sets": {"frozen": FROZEN_SET, "heldout": HELDOUT_SET}, "active": old, "candidate": new}

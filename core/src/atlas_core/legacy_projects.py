@@ -19,26 +19,37 @@ MIN_PROJECTS, MAX_PROJECTS = 2, 20
 MAX_TITLE, MAX_TITLE_BYTES = 120, 480
 
 
+def _title_and_identity_ok(identity: Any, title: Any, done: Any) -> bool:
+    return (
+        type(identity) is int
+        and 1 <= identity <= 2**63 - 1
+        and type(done) is bool
+        and isinstance(title, str)
+        and 1 <= len(title) <= MAX_TITLE
+        and len(title.encode("utf-8", errors="surrogatepass")) <= MAX_TITLE_BYTES
+        and title == title.strip()
+        and not any(unicodedata.category(char).startswith("C") for char in title)
+    )
+
+
+def _due_ok(due: Any) -> bool:
+    """An empty due date, or a canonical ISO calendar date."""
+    if not isinstance(due, str):
+        return False
+    if not due:
+        return True
+    try:
+        return date.fromisoformat(due).isoformat() == due
+    except ValueError:
+        return False
+
+
 def _project(item: dict[str, Any], digest: str, created: str) -> Record:
     if not isinstance(item, dict) or set(item) != {"id", "title", "due_on", "done"}:
         raise StoreError("invalid")
     identity, title, due, done = item["id"], item["title"], item["due_on"], item["done"]
-    if (
-        type(identity) is not int
-        or not 1 <= identity <= 2**63 - 1
-        or type(done) is not bool
-        or not isinstance(title, str)
-        or not 1 <= len(title) <= MAX_TITLE
-        or len(title.encode("utf-8", errors="surrogatepass")) > MAX_TITLE_BYTES
-        or title != title.strip()
-        or any(unicodedata.category(char).startswith("C") for char in title)
-    ):
+    if not _title_and_identity_ok(identity, title, done) or not _due_ok(due):
         raise StoreError("invalid")
-    try:
-        if not isinstance(due, str) or (due and date.fromisoformat(due).isoformat() != due):
-            raise ValueError
-    except ValueError:
-        raise StoreError("invalid") from None
     return Record(
         f"legacy-task-{digest}-{identity}",
         "projects",
@@ -108,29 +119,37 @@ _MAX_CASE_MEMBERS = 100
 _CASE_FIELDS = {"database_sha256", "case_id", "catalogue_members", "title", "date"}
 
 
+def _case_identity_ok(identity: Any, digest: Any, count: Any, title: Any, created: Any) -> bool:
+    """The case's ids, digest, catalogue count, title and canonical ISO date are all well formed."""
+    return (
+        type(identity) is int
+        and 1 <= identity <= 2**63 - 1
+        and type(count) is int
+        and 1 <= count <= _MAX_CASE_MEMBERS
+        and isinstance(digest, str)
+        and re.fullmatch(r"[a-f0-9]{64}", digest) is not None
+        and isinstance(created, str)
+        and isinstance(title, str)
+        and 1 <= len(title) <= MAX_TITLE
+        and title == title.strip()
+        and not any(unicodedata.category(char).startswith("C") for char in title)
+        and _iso_date_ok(created)
+    )
+
+
+def _iso_date_ok(text: str) -> bool:
+    try:
+        return date.fromisoformat(text).isoformat() == text
+    except ValueError:
+        return False
+
+
 def _case_project(payload: dict[str, Any]) -> Record:
     if set(payload) != _CASE_FIELDS:
         raise StoreError("invalid")
     identity, digest, count, title, created = (payload[key] for key in ("case_id", "database_sha256", "catalogue_members", "title", "date"))
-    if (
-        type(identity) is not int
-        or not 1 <= identity <= 2**63 - 1
-        or type(count) is not int
-        or not 1 <= count <= _MAX_CASE_MEMBERS
-        or not isinstance(digest, str)
-        or not re.fullmatch(r"[a-f0-9]{64}", digest)
-        or not isinstance(created, str)
-        or not isinstance(title, str)
-        or not 1 <= len(title) <= MAX_TITLE
-        or title != title.strip()
-        or any(unicodedata.category(char).startswith("C") for char in title)
-    ):
+    if not _case_identity_ok(identity, digest, count, title, created):
         raise StoreError("invalid")
-    try:
-        if date.fromisoformat(created).isoformat() != created:
-            raise ValueError
-    except ValueError:
-        raise StoreError("invalid") from None
     return Record(
         f"legacy-case-{digest}-{identity}",
         "projects",

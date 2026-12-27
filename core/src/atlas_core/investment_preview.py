@@ -68,32 +68,8 @@ def _valuation_date(raw: Any, today: date) -> date:
 
 def preview(document: bytes, today: date) -> Preview:
     """Build the investment preview from a portfolio document as of a date, refusing oversized input."""
-    if len(document) > MAX_BYTES:
-        raise SnapshotError("input_too_large")
-    try:
-        content = json.loads(document.decode("utf-8"), object_pairs_hook=_unique_pairs)
-    except SnapshotError:
-        raise
-    except (ValueError, RecursionError):
-        raise SnapshotError("invalid_json") from None
-    if (
-        not isinstance(content, dict)
-        or not {"version", "priced_on", "positions"} <= content.keys()
-        or content.keys()
-        - {
-            "version",
-            "priced_on",
-            "positions",
-            "target_bps",
-            "performance_periods",
-            "fee_scenario",
-            "benchmark",
-            "fund_compositions",
-            "performance_attribution",
-            "fx",
-        }
-    ):
-        raise SnapshotError("invalid_snapshot")
+    content = _load_document(document)
+    _check_snapshot_shape(content)
     if type(content["version"]) is not int or content["version"] != 1:
         raise SnapshotError("unsupported_version")
     priced_on = _valuation_date(content["priced_on"], today)
@@ -110,12 +86,52 @@ def preview(document: bytes, today: date) -> Preview:
         converted, assumptions = apply_fx(content["fx"], holdings, priced_on, MAX_VALUE_MINOR)
         report = allocation_snapshot(converted, priced_on, target)
         allocation = replace(report, totals_by_currency=allocation.totals_by_currency)
+    periods, fees, benchmark, overlap, attribution = _optional_sections(content, allocation)
+    return Preview(allocation, periods, fees, benchmark, overlap, attribution, assumptions, by_account(holdings, priced_on))
+
+
+def _load_document(document: bytes) -> dict[str, Any]:
+    """Decode the portfolio document, refusing oversized or malformed input."""
+    if len(document) > MAX_BYTES:
+        raise SnapshotError("input_too_large")
+    try:
+        content = json.loads(document.decode("utf-8"), object_pairs_hook=_unique_pairs)
+    except SnapshotError:
+        raise
+    except (ValueError, RecursionError):
+        raise SnapshotError("invalid_json") from None
+    return content
+
+
+_SNAPSHOT_FIELDS = frozenset(
+    {
+        "version",
+        "priced_on",
+        "positions",
+        "target_bps",
+        "performance_periods",
+        "fee_scenario",
+        "benchmark",
+        "fund_compositions",
+        "performance_attribution",
+        "fx",
+    }
+)
+
+
+def _check_snapshot_shape(content: object) -> None:
+    if not isinstance(content, dict) or not {"version", "priced_on", "positions"} <= content.keys() or content.keys() - _SNAPSHOT_FIELDS:
+        raise SnapshotError("invalid_snapshot")
+
+
+def _optional_sections(content: dict[str, Any], allocation: AllocationSnapshot) -> tuple[Any, Any, Any, Any, Any]:
+    """Performance, fees, benchmark, overlap and attribution, each present only when its key is in the document."""
     periods = time_weighted(content["performance_periods"], allocation) if "performance_periods" in content else None
     fees = compare_fees(content["fee_scenario"], allocation) if "fee_scenario" in content else None
     benchmark = compare_benchmark(content["benchmark"], periods) if "benchmark" in content else None
     overlap = disclosed_overlap(content["fund_compositions"], allocation) if "fund_compositions" in content else None
     attribution = attributed_change(content["performance_attribution"], periods) if "performance_attribution" in content else None
-    return Preview(allocation, periods, fees, benchmark, overlap, attribution, assumptions, by_account(holdings, priced_on))
+    return periods, fees, benchmark, overlap, attribution
 
 
 def _account(account_id: str, snapshot: AllocationSnapshot) -> dict[str, Any]:

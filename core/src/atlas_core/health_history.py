@@ -337,6 +337,17 @@ def _page_readings(rows: list[Any], marks: Mapping[str, Any], offset: int, head:
     }
 
 
+def _page_position(request: dict[str, Any], every: list[Any], undated: int, grant: str, total: int) -> tuple[str, int] | None:
+    """The revision the page is read against and its offset: 0, or the offset a cursor resumes at. None when the cursor is stale."""
+    revision, offset = _revision(every, undated, request, grant), 0
+    if "cursor" in request:
+        resumed = _cursor_offset(request["cursor"], revision, total)
+        if resumed is None:
+            return None
+        offset = resumed
+    return revision, offset
+
+
 def history_page(records: Iterable[Record], request: dict[str, Any], grant: str) -> dict[str, Any]:
     """One page of readings, newest first. The figures beside the readings describe the whole chosen period, not only this page."""
     measure, unit = request["measure"], request["unit"]
@@ -348,12 +359,10 @@ def history_page(records: Iterable[Record], request: dict[str, Any], grant: str)
     compared = known is not None and known.steady and len(every) >= MIN_COMPARED
     middle = Decimal(median(row.value for row in every)) if compared else None
     rows = [row for row in every if (first is None or row.day >= first) and (last is None or row.day <= last)]
-    revision, offset = _revision(every, undated, request, grant), 0
-    if "cursor" in request:
-        resumed = _cursor_offset(request["cursor"], revision, len(rows))
-        if resumed is None:
-            return {"state": "changed"}
-        offset = resumed
+    located = _page_position(request, every, undated, grant, len(rows))
+    if located is None:
+        return {"state": "changed"}
+    revision, offset = located
     marks = {row.record.record_id: mark for row in rows if (mark := quality_mark(known, row.value, middle)) is not None}
     head = {
         "state": "ready" if rows else "empty",
