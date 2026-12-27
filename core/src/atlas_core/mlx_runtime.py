@@ -282,8 +282,10 @@ class MlxRuntime:
         return frozenset(self._loaded)
 
     def complete(
-        self, model_id: str, context: ModelContext, max_context: int, should_stop: Callable[[], bool] = lambda: False, max_new_tokens: int = MAX_NEW_TOKENS
+        self, model_id: str, context: ModelContext, max_context: int, should_stop: Callable[[], bool] = lambda: False, max_new_tokens: int | None = None
     ) -> ModelAnswer:
+        if max_new_tokens is None:  # the ModelRuntime protocol: None means the route sets no cap, so the runtime default applies
+            max_new_tokens = MAX_NEW_TOKENS
         if model_id not in self._loaded:
             raise RuntimeFailure("not_loaded")
         prompt = build_prompt(context)

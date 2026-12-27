@@ -47,7 +47,7 @@ runs:
       run: python tools/scan_artefacts.py "$GITHUB_WORKSPACE/${{ inputs.artefacts }}"
     - name: Publish the report
       id: upload
-      uses: actions/upload-artifact@v4  # runs only when the scan passed (the default success() condition): a log that failed the privacy scan is never published
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2; runs only when the scan passed (the default success() condition): a log that failed the privacy scan is never published
       with:
         name: core-test-artefacts-${{ inputs.label }}
         path: ${{ github.workspace }}/${{ inputs.artefacts }}

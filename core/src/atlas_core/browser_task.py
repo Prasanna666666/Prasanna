@@ -263,7 +263,7 @@ class BrowserTask:
         entry: dict[str, Any] = {"url": url, "status": "unavailable", "terms": {}, "instruction_like": False}
         try:
             done = run_browser_workflow(
-                recorder,  # type: ignore[arg-type] - an open step only opens
+                recorder,  # type: ignore[arg-type]  # an open step only opens
                 [("open", url)],
                 allowed_hosts=self._hosts,
                 gateway=self._gateway,
