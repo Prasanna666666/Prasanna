@@ -20,6 +20,15 @@ struct SettingsScreen: View {
                         }
                     }
                 }
+                group("Connectors") {
+                    if let list = model.connectors, !list.connectors.isEmpty {
+                        ForEach(list.connectors) { connector in
+                            row(connector.title, Self.connectorState(connector))
+                        }
+                    } else {
+                        row("No connectors reported", "")
+                    }
+                }
                 group("Privacy") {
                     row("Core connection", "This Mac only")
                     row("Internet", "Only when you ask")
@@ -45,6 +54,18 @@ struct SettingsScreen: View {
         .task {
             await model.refreshUpdate()
             await model.loadDevices()
+            await model.loadConnectors()
+        }
+    }
+
+    /// Plain words for the Core's connector state. A link that lost its sign-in or changed account asks for a sign-in.
+    static func connectorState(_ connector: ConnectorList.Connector) -> String {
+        let signIn = connector.problem == "unauthorised" || connector.problem == "identity_changed"
+        switch connector.state {
+        case "connected": return "Connected"
+        case "needs_attention": return signIn ? "Needs your sign-in" : "Needs attention"
+        case "not_connected": return connector.problem == "identity_changed" ? "Needs your sign-in" : "Not connected"
+        default: return "Not connected"
         }
     }
 

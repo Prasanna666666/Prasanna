@@ -213,6 +213,9 @@ struct MobileSettingsView: View {
                 Button("Check connection") { Task { await state.refreshConnection() } }
                     .disabled(!state.hasConnectionInput)
             }
+            Section("Connectors") {
+                Text("Connectors are set up and checked on your Mac.").foregroundStyle(.secondary)
+            }
             Section("Sources this phone may ask for") {
                 if state.allowedSources.isEmpty {
                     Text("None").foregroundStyle(.secondary)

@@ -279,6 +279,10 @@ public struct NativeCoreClient: Sendable {
     public func devices() async throws -> DeviceList {
         try ownerOnly(); return try await get(DeviceList.self, "/v1/devices")
     }
+    /// Connector listing (GET /v1/connectors). The Core answers only the local owner.
+    public func connectors() async throws -> ConnectorList {
+        try ownerOnly(); return try await get(ConnectorList.self, "/v1/connectors")
+    }
     /// Owner selects the specific enrolled paired device. Existing Core
     /// decides whether the task can be shared and for how long.
     public func shareHandoff(taskID: String, deviceID: String, control: Bool = false) async throws -> HandoffShared {

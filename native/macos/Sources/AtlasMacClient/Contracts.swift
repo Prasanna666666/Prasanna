@@ -329,3 +329,15 @@ public struct ConnectedPortfolio: Decodable, Sendable {
     public let instruments: [Instrument]?
     public let totalsByCurrency: [String: Int]?
 }
+/// Connector listing (GET /v1/connectors, owner only). `state` is connected, not_connected or needs_attention;
+/// `problem` says why a link needs attention (for example unauthorised or identity_changed).
+public struct ConnectorList: Decodable, Sendable {
+    public struct Connector: Decodable, Identifiable, Sendable {
+        public let id: String
+        public let title: String
+        public let summary: String?
+        public let state: String
+        public let problem: String?
+    }
+    public let connectors: [Connector]
+}

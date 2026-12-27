@@ -55,6 +55,7 @@ final class WorkspaceModel: ObservableObject {
     @Published private(set) var history: ConversationList?
     @Published private(set) var approvals: PendingApprovalList?
     @Published private(set) var devices: DeviceList?
+    @Published private(set) var connectors: ConnectorList?
     @Published private(set) var desktop: DesktopSessionStatus?
     @Published private(set) var desktopWindows: DesktopWindowList?
     @Published private(set) var handoffBusy = false
@@ -404,6 +405,10 @@ final class WorkspaceModel: ObservableObject {
         guard let core, !handoffBusy else { return }
         handoffBusy = true; defer { handoffBusy = false }; devices = nil
         do { devices = try await core.devices() } catch { describe(error) }
+    }
+    func loadConnectors() async {
+        guard let core else { return }
+        do { connectors = try await core.connectors() } catch { connectors = nil; describe(error) }
     }
     func shareTask(_ taskID: String, device: DeviceList.Device, control: Bool = false) async {
         guard let core, !handoffBusy, devices?.devices.contains(where: { $0.deviceId == device.deviceId && !$0.isRevoked }) == true else { return }
