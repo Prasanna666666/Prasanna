@@ -22,7 +22,8 @@ public struct AtlasMacRoot: View {
                     }
                     .padding(.horizontal, 56).padding(.vertical, 14)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(AtlasStyle.tone)
+                    // NA-51: no filled band behind the message; a hairline rule only.
+                    .overlay(alignment: .bottom) { HairlineRule() }
                 }
                 if model.hasConnection {
                     screen

@@ -315,6 +315,12 @@ struct MobileTurnView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             if state.isAuthorized, let answer = turn.answer {
                 MobileAnswerView(answer: answer, openCitation: openCitation)
+                // NA-32: the final state stays under the answer, as on the Mac.
+                if let task = turn.task, task.state.terminal {
+                    Text(task.state.lifecycleLabel)
+                        .font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
+                        .accessibilityLabel("Final state: \(task.state.lifecycleLabel)")
+                }
             } else if let task = turn.task {
                 Label("Last observed: " + task.state.lifecycleLabel, systemImage: task.state == .completed ? "checkmark.circle" : "clock")
                     .font(AtlasStyle.body.weight(.medium))

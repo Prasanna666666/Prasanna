@@ -28,7 +28,8 @@ struct ActivityScreen: View {
             VStack(alignment: .leading, spacing: 36) {
                 if !decisions.isEmpty {
                     VStack(alignment: .leading, spacing: 0) {
-                        Text("Waiting for you").font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
+                        // NA-11: body-weight label, not a second heading.
+                        Text("Waiting for you").font(AtlasStyle.body).foregroundStyle(AtlasStyle.muted)
                             .padding(.bottom, 8)
                         ForEach(decisions) { entry in
                             HairlineRule()

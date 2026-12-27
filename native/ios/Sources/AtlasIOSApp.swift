@@ -80,7 +80,8 @@ struct MobileGroup<Content: View>: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(title).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
+            // NA-11: body-weight group label, not a heading style.
+            Text(title).font(AtlasStyle.body).foregroundStyle(AtlasStyle.muted)
                 .padding(.bottom, 8)
             content
             HairlineRule()
@@ -153,34 +154,14 @@ struct AtlasMobileRoot: View {
                     NavigationStack { mobileScreen(destination ?? .home, state: state) }
                 }
             } else {
-                // NA-10, NA-60: the phone shows the same destinations as the Mac rail, as one list.
-                NavigationStack {
-                    CanvasPage {
-                        VStack(alignment: .leading, spacing: 0) {
-                            ScreenHeader(title: "Atlas")
-                                .padding(.bottom, 20)
-                            ForEach(MobileDestination.allCases) { item in
-                                NavigationLink {
-                                    mobileScreen(item, state: state)
-                                } label: {
-                                    VStack(alignment: .leading, spacing: 0) {
-                                        HairlineRule()
-                                        HStack(spacing: 12) {
-                                            Label(item.rawValue, systemImage: item.symbol)
-                                                .font(AtlasStyle.lead).foregroundStyle(AtlasStyle.text)
-                                            Spacer()
-                                            Image(systemName: "chevron.right")
-                                                .font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
-                                        }
-                                        .padding(.vertical, 14)
-                                        .contentShape(Rectangle())
-                                    }
-                                }
-                                .buttonStyle(.plain)
-                            }
-                            HairlineRule()
-                        }
+                // NA-10, NA-60: a bottom tab bar with the main destinations; "More" holds the rest.
+                TabView {
+                    ForEach(MobileDestination.phoneTabs) { item in
+                        NavigationStack { mobileScreen(item, state: state) }
+                            .tabItem { Label(item.rawValue, systemImage: item.symbol) }
                     }
+                    NavigationStack { MobileMoreList(state: state) }
+                        .tabItem { Label("More", systemImage: "ellipsis.circle") }
                 }
             }
         }
@@ -201,6 +182,40 @@ struct AtlasMobileRoot: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await state.resumeForeground() } }
             else { state.pauseForeground() }
+        }
+    }
+}
+
+/// NA-60: the phone's "More" tab, listing the destinations that are not in the tab bar.
+@MainActor
+struct MobileMoreList: View {
+    @ObservedObject var state: MobileState
+    var body: some View {
+        CanvasPage {
+            VStack(alignment: .leading, spacing: 0) {
+                ScreenHeader(title: "More")
+                    .padding(.bottom, 20)
+                ForEach(MobileDestination.phoneMore) { item in
+                    NavigationLink {
+                        mobileScreen(item, state: state)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 0) {
+                            HairlineRule()
+                            HStack(spacing: 12) {
+                                Label(item.rawValue, systemImage: item.symbol)
+                                    .font(AtlasStyle.lead).foregroundStyle(AtlasStyle.text)
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
+                            }
+                            .padding(.vertical, 14)
+                            .contentShape(Rectangle())
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+                HairlineRule()
+            }
         }
     }
 }

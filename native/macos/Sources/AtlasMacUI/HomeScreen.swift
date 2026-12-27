@@ -111,7 +111,8 @@ struct AskField: View {
                     .accessibilityLabel("Remove attachment")
                 }
                 .padding(.horizontal, 10).padding(.vertical, 6)
-                .background(Capsule().fill(AtlasStyle.canvas).overlay(Capsule().stroke(AtlasStyle.muted.opacity(0.4))))
+                // NA-51: no box around the chip; a hairline rule only.
+                .overlay(alignment: .bottom) { HairlineRule() }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             if !model.selectedSources.isEmpty {
@@ -190,7 +191,8 @@ struct HomeItems: View {
 
     private func section(_ title: String, _ lines: [HomeGroups.Line]) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(title).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
+            // NA-11: body-weight label, not a second heading.
+            Text(title).font(AtlasStyle.body).foregroundStyle(AtlasStyle.muted)
                 .padding(.bottom, 6)
             ForEach(lines) { line in
                 HairlineRule()

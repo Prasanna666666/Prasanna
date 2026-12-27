@@ -140,15 +140,30 @@ final class WorkspaceModel: ObservableObject {
             let found = try? await core.answer(id)
             if let index = turns.firstIndex(where: { $0.taskID == id }) { turns[index].answer = found }
         }
-        do { modelChoice = try await core.modelChoice() } catch { modelChoice = nil; describe(error) }
+        do {
+            modelChoice = try await core.modelChoice()
+            // NA-74: Auto is the default until the owner picks another model; only when a local model is installed.
+            if let choice = modelChoice, choice.choice != "auto", !ownerPickedModel,
+               let eligible = choice.eligible, !eligible.isEmpty {
+                _ = await setModel("auto")
+            }
+        } catch { modelChoice = nil; describe(error) }
         await refreshPortfolio()
     }
 
+    /// NA-74: the owner's own model pick, remembered so the Auto default never overrides it.
+    private var ownerPickedModel: Bool { UserDefaults.standard.bool(forKey: Self.ownerPickedModelKey) }
+
     func chooseModel(_ id: String) async {
-        guard let core, !modelChanging, !running else { return }
+        if await setModel(id) { UserDefaults.standard.set(true, forKey: Self.ownerPickedModelKey) }
+    }
+
+    @discardableResult
+    private func setModel(_ id: String) async -> Bool {
+        guard let core, !modelChanging, !running else { return false }
         modelChanging = true; defer { modelChanging = false }
-        do { modelChoice = try await core.chooseModel(id) }
-        catch { modelChoice = try? await core.modelChoice(); describe(error) }
+        do { modelChoice = try await core.chooseModel(id); return true }
+        catch { modelChoice = try? await core.modelChoice(); describe(error); return false }
     }
 
     func newChat() {
@@ -164,6 +179,8 @@ final class WorkspaceModel: ObservableObject {
     /// Set once the automatic default grant has succeeded, so later launches do not grant again (a withdrawal stays withdrawn).
     /// The app clears it when a new owner is enrolled.
     static let defaultSourcesGrantedKey = "atlas.native.defaultSourcesGranted"
+    /// NA-74: set once the owner picks a model in Settings; until then Ask uses Auto.
+    static let ownerPickedModelKey = "atlas.native.ownerPickedModel"
 
     /// NA-47: true only until a source has ever been allowed on this Mac. A later withdrawal does not bring Get Started back.
     var isFirstRun: Bool { !UserDefaults.standard.bool(forKey: Self.defaultSourcesGrantedKey) }

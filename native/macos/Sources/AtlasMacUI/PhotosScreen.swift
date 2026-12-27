@@ -50,7 +50,8 @@ struct PhotosScreen: View {
 
     private func group<Content: View>(_ title: String, @ViewBuilder _ content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(title).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted).padding(.bottom, 8)
+            // NA-11: a plain body-weight label, not a second heading; the ScreenHeader is the only heading.
+            Text(title).font(AtlasStyle.body).foregroundStyle(AtlasStyle.muted).padding(.bottom, 8)
             content()
             HairlineRule()
         }
