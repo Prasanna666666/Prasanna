@@ -38,10 +38,54 @@ def test_local_provider_connection_pins_the_checked_address_and_ignores_proxy_en
         return wire
 
     monkeypatch.setattr(transport.socket, "create_connection", connect)
-    assert transport.request("GET", "http://bridge.local:8080/atlas/v1/ping", {"Authorization": "Bearer sample"}, None) == (200, b"{}")
+    # No bearer header here: a bearer token is never sent over plain http off this computer (see test_bearer_token_never_travels_over_plain_http_off_this_computer).
+    assert transport.request("GET", "http://bridge.local:8080/atlas/v1/ping", {}, None) == (200, b"{}")
     assert seen == [("192.168.0.41", 8080)]
     sent = b"".join(wire.requests)
     assert b"GET /atlas/v1/ping HTTP/1.1" in sent and b"Host: bridge.local:8080" in sent
+
+
+def test_bearer_token_never_travels_over_plain_http_off_this_computer(monkeypatch):
+    monkeypatch.setattr(transport, "_dns", lambda _host, _deadline: ["192.168.0.41"])
+
+    def should_not_dial(*_args):
+        pytest.fail("A bearer token must be refused before any connection is opened")
+
+    monkeypatch.setattr(transport.socket, "create_connection", should_not_dial)
+    with pytest.raises(OSError, match="address_not_permitted"):
+        transport.request("GET", "http://192.168.0.41:8080/atlas/v1/ping", {"Authorization": "Bearer sample"}, None)
+    with pytest.raises(OSError, match="address_not_permitted"):
+        transport.request("GET", "http://bridge.local:8080/atlas/v1/ping", {"authorization": "Bearer sample"}, None)
+
+
+def test_bearer_token_is_accepted_over_loopback_http(monkeypatch):
+    seen = []
+
+    def connect(target, timeout):
+        seen.append(target)
+        return Wire(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}")
+
+    monkeypatch.setattr(transport.socket, "create_connection", connect)
+    monkeypatch.setattr(
+        transport, "_dns", lambda host, _deadline: {"127.0.0.1": ["127.0.0.1"], "localhost": ["127.0.0.1"], "[::1]": ["::1"], "::1": ["::1"]}[host]
+    )
+    for url in ("http://127.0.0.1:8765/mcp", "http://localhost:8765/mcp", "http://[::1]:8765/mcp"):
+        assert transport.request("POST", url, {"Authorization": "Bearer sample"}, b"{}") == (200, b"{}")
+    assert seen == [("127.0.0.1", 8765), ("127.0.0.1", 8765), ("::1", 8765)]
+
+
+def test_bearer_token_over_https_is_not_stopped_by_the_plain_http_guard(monkeypatch):
+    class Reached(Exception):
+        pass
+
+    class FakeConnection:
+        def __init__(self, *_args, **_kwargs):
+            raise Reached()  # the request got past the plain-http guard and reached connection setup
+
+    monkeypatch.setattr(transport, "_DirectConnection", FakeConnection)
+    monkeypatch.setattr(transport, "_dns", lambda _host, _deadline: ["192.168.0.41"])
+    with pytest.raises(Reached):
+        transport.request("GET", "https://192.168.0.41/mcp", {"Authorization": "Bearer sample"}, None)
 
 
 def test_plain_bridge_requires_all_addresses_to_be_private_before_connect(monkeypatch):

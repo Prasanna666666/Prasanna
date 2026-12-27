@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlsplit
 
+from .connector_transport import loopback_host
 from .connector_transport import request as urllib_transport
 from .connectors import ADDRESS, ConnectorHub, Entry, Transport, catalogue
 from .errors import CoreError
@@ -66,6 +67,9 @@ class McpAdapter:
         address = credentials.get("address", "")
         if not self._destination_ok(address):
             raise OSError("destination_not_allowed")
+        parts = urlsplit(address)
+        if parts.scheme != "https" and not loopback_host(parts.hostname or ""):
+            raise OSError("destination_not_allowed")  # the bearer token below must never go over plain http off this computer
         body = json.dumps({"jsonrpc": "2.0", "id": next(self._ids), "method": method, "params": params}).encode()
         headers = {"Authorization": f"Bearer {credentials.get('token', '')}", "Accept": "application/json", "Content-Type": "application/json"}
         status, raw = self._transport("POST", address, headers, body)

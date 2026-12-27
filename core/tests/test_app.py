@@ -534,3 +534,23 @@ def test_a_listener_that_wont_stop_cannot_exceed_the_core_shutdown_deadline(tmp_
     finally:
         release.set()
         w.close()
+
+
+def test_the_development_bootstrap_bypass_is_off_by_default_and_no_production_path_sets_it():
+    import dataclasses
+
+    from atlas_core import host
+
+    default = {field.name: field.default for field in dataclasses.fields(CoreConfig)}["open_bootstrap"]
+    assert default is False  # a first owner must present the one-time bootstrap code unless a developer opts in explicitly
+    root = Path(__file__).resolve().parents[2]
+    for source in [
+        Path(host.__file__),
+        *root.glob("core/src/**/*.py"),
+        *root.glob("core/tools/*.py"),
+        *root.glob("apps/**/*.py"),
+        *(f for f in root.glob("scripts/*") if f.is_file()),
+    ]:
+        text = source.read_text(encoding="utf-8", errors="ignore")
+        assert "open_bootstrap=True" not in text and "open_bootstrap = True" not in text, source  # no production source turns the bypass on; only tests do
+    assert "open_bootstrap" not in Path(host.__file__).read_text(encoding="utf-8")

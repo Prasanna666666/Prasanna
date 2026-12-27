@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 
 import pytest
@@ -274,3 +275,21 @@ def test_installation_needs_the_owners_request_and_an_approved_verified_registra
         s.install(hub, CONFIG.name, fake)  # not requested by the owner
     assert refused.value.code == "forbidden"
     assert s.install(hub, CONFIG.name, fake, by_owner=True) is not None
+
+
+def test_a_bearer_token_is_never_sent_over_plain_http_off_this_computer():
+    sent = []
+
+    def transport(method, url, headers, body):
+        sent.append(url)
+        return 200, b"{}"
+
+    off_host = dict(CREDENTIALS, address="http://192.168.0.41:8765/mcp")
+    adapter = McpAdapter(
+        dataclasses.replace(CONFIG, destinations=frozenset({"127.0.0.1", "192.168.0.41"})), transport
+    )  # the private address IS on the destination list, so only the plain-http bearer rule stops it
+    with pytest.raises(OSError):
+        adapter._rpc("tools/list", {}, off_host)  # refused by the destination list before any send, and never over plain http
+    assert sent == []
+    assert adapter._rpc("tools/list", {}, CREDENTIALS)[0] == 200  # loopback http is allowed
+    assert sent == [ADDRESS]

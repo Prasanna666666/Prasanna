@@ -42,6 +42,16 @@ def _private(host: str) -> bool:
     return host == "localhost" or host.endswith((".local", ".ts.net")) or _private_ip(host)
 
 
+def loopback_host(host: str) -> bool:
+    """True for this computer's own names only: localhost, 127.0.0.1, ::1 (and the rest of 127/8 and ::1)."""
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
 def _parts(url: str) -> SplitResult:
     parts = urlsplit(url)
     if (
@@ -166,6 +176,10 @@ def request(
         if not (host is not None):
             raise RuntimeError("invariant violated")
         secure = parts.scheme == "https"
+        if not secure and not loopback_host(host) and any(k.lower() == "authorization" for k in headers):
+            raise OSError(
+                "address_not_permitted"
+            )  # a bearer token never travels over plain http, even to a private address; only this computer's own loopback may take it
         addresses = _dns(host, deadline)
         if require_public and (not secure or not all(_public_destination(address) for address in addresses)):
             raise OSError("address_not_permitted")

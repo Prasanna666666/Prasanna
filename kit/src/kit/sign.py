@@ -28,11 +28,15 @@ def _mac(secret: bytes, method: str, path: str, stamp: int) -> str:
     return hmac.new(secret, f"{method.upper()}\n{path}\n{stamp}".encode(), hashlib.sha256).hexdigest()
 
 
+class SigningKeyUnavailable(RuntimeError):
+    """Raised when a request must be signed but no platform key is available. An unsigned request must never go out as if it were signed."""
+
+
 def sign(method: str, path: str, secret: bytes | None = None, now: float | None = None) -> dict[str, str]:
-    """The header to send, or nothing when there is no secret."""
+    """The signature header to send. Refuses (raises SigningKeyUnavailable) when there is no key: fail closed, never return an unsigned value."""
     secret = secret if secret is not None else key()
     if secret is None:
-        return {}
+        raise SigningKeyUnavailable("The platform signing key is missing or unreadable; the request was not sent.")
     stamp = int(now if now is not None else time.time())
     return {HEADER: f"{stamp}.{_mac(secret, method, path, stamp)}"}
 
