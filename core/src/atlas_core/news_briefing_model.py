@@ -103,6 +103,30 @@ def _rank(rows: list[dict[str, Any]], interest: str) -> list[dict[str, Any]]:
     return sorted((row for row in rows if key(row)[0]), key=key, reverse=True)
 
 
+def _request_quotes(quotes: QuotePort, text: str, digest: str, question: str, current: Callable[[], bool]) -> tuple[str | None, Any]:
+    """The model's reply, or the failure status when the model could not answer."""
+    _current(current)
+    try:
+        reply = quotes(text, digest, question, current)
+    except CoreError as exc:
+        _current(current)
+        return ("model_unavailable" if exc.code == "model_unavailable" else "not_verified"), None
+    _current(current)
+    return None, reply
+
+
+def _unique_extracts(reply: dict[str, Any], candidates: list[dict[str, Any]]) -> list[dict[str, str]]:
+    """Quotes that name exactly one candidate, in the order the model gave them."""
+    extracts = []
+    for quote in dict.fromkeys(reply.get("quotes", [])):
+        if not isinstance(quote, str) or not quote.strip():
+            continue
+        matches = [row for row in candidates if quote in row["title"] or quote in row.get("publisher_excerpt", "")]
+        if len(matches) == 1:
+            extracts.append({"id": matches[0]["id"], "quote": quote})
+    return extracts
+
+
 def _extract(candidates: list[dict[str, Any]], interest: str, quotes: QuotePort | None, current: Callable[[], bool]) -> tuple[str, list[dict[str, str]]]:
     """The existing runtime verifies exact citations; only uniquely attributable title/excerpt extracts leave this module."""
     if not candidates:
@@ -115,22 +139,12 @@ def _extract(candidates: list[dict[str, Any]], interest: str, quotes: QuotePort 
     if len(text.encode("utf-8")) > MAX_MODEL_BYTES:
         return "not_verified", []
     question = f"Select exact source quotes relevant to this news interest: {interest}. Use only the selected evidence; no unsupported claims."
-    _current(current)
-    try:
-        reply = quotes(text, digest, question, current)
-    except CoreError as exc:
-        _current(current)
-        return ("model_unavailable" if exc.code == "model_unavailable" else "not_verified"), []
-    _current(current)
+    failure, reply = _request_quotes(quotes, text, digest, question, current)
+    if failure is not None:
+        return failure, []
     if reply.get("status") != "verified_quotes" or reply.get("original_sha256") != digest:
         return "not_verified", []
-    extracts = []
-    for quote in dict.fromkeys(reply.get("quotes", [])):
-        if not isinstance(quote, str) or not quote.strip():
-            continue
-        matches = [row for row in candidates if quote in row["title"] or quote in row.get("publisher_excerpt", "")]
-        if len(matches) == 1:
-            extracts.append({"id": matches[0]["id"], "quote": quote})
+    extracts = _unique_extracts(reply, candidates)
     return ("verified_quotes", extracts[:MAX_QUOTES]) if extracts else ("not_verified", [])
 
 

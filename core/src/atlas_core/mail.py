@@ -438,6 +438,27 @@ class MailIndex(IndexStore):
             return False  # keep the previous generation and don't infer deletions from preemption
         return True
 
+    def _check_page(self, page: Any, pages: int, window: tuple[str, str] | None) -> None:
+        """A page of the wrong shape ends the scan before anything is written."""
+        if not _valid_page(page):
+            raise MailError("malformed_listing")  # nothing has been written: the previous index stands, and this scan never completes
+        if (page.window is not None and self.source_type != "calendar") or (pages > 1 and page.window != window):
+            raise MailError("malformed_listing")
+
+    @staticmethod
+    def _admit_page(heap: list[tuple[float, str, int, Listed]], items: Any, work: int, malformed: int) -> tuple[int, int]:
+        """Keep the newest valid entries of one page; count the malformed ones. Returns the work and malformed counts."""
+        for raw in items[:PAGE_SIZE]:
+            work += 1
+            item = _valid_entry(raw)
+            if item is None:
+                malformed += 1
+                continue
+            heapq.heappush(heap, (_epoch_or_floor(item.date), item.message_id, work, item))
+            if len(heap) > MAX_MESSAGES:
+                heapq.heappop(heap)
+        return work, malformed
+
     def _list_bounded(self, *, yield_to: Callable[[], bool] | None = None) -> tuple[list[Listed], int, bool, tuple[str, str] | None] | None:
         """The newest MAX_MESSAGES VALID entries of the mailbox, by consuming bounded pages, plus how many entries were malformed, plus whether the mailbox was NOT fully admitted.
         Memory is bounded by MAX_MESSAGES and work by MAX_LIST_WORK (and the number of pages by a fixed count), whatever the adapter returns. Everything the adapter returns is
@@ -457,21 +478,10 @@ class MailIndex(IndexStore):
             self._require()
             pages += 1
             page = self._mailbox.list_page(cursor, PAGE_SIZE, yield_to)
-            if not _valid_page(page):
-                raise MailError("malformed_listing")  # nothing has been written: the previous index stands, and this scan never completes
-            if (page.window is not None and self.source_type != "calendar") or (pages > 1 and page.window != window):
-                raise MailError("malformed_listing")
+            self._check_page(page, pages, window)
             window = page.window
             over = over or page.coverage_limited or len(page.items) > PAGE_SIZE  # a larger page is never consumed past the limit
-            for raw in page.items[:PAGE_SIZE]:
-                work += 1
-                item = _valid_entry(raw)
-                if item is None:
-                    malformed += 1
-                    continue
-                heapq.heappush(heap, (_epoch_or_floor(item.date), item.message_id, work, item))
-                if len(heap) > MAX_MESSAGES:
-                    heapq.heappop(heap)
+            work, malformed = self._admit_page(heap, page.items, work, malformed)
             cursor = page.next_cursor
             if cursor is None:
                 exhausted = True

@@ -146,20 +146,15 @@ def _holding(row: sqlite3.Row, as_of: str, main: str) -> Record:
     return Record(f"legacy-holding-{int(row['id'])}", MONEY_DOMAIN, day, name, fields)
 
 
-def _finance_document(row: sqlite3.Row, as_of: str, main: str) -> Record:
-    del as_of
-    identity = str(row["sha256"])
-    if not re.fullmatch(r"[a-f0-9]{64}", identity):
-        raise ValueError("invalid_document_digest")
-    present = frozenset(row.keys())
-    stamp = _day(row["doc_date"]) if row["doc_date"] not in (None, "") else ""
+def _document_title(row: sqlite3.Row, present: frozenset[str]) -> str:
     candidate = str(row["title"] or "").strip() if "title" in present else ""
     title = candidate or "Financial document"
     if len(title) > _LEGACY_DOCUMENT_LABEL_MAX or not title.isprintable():
         raise ValueError("unmappable_document_title")
-    fields = {"kind": "historical_document"}
-    if row["total_minor"] is not None:
-        fields["amount"] = _minor_text(row["total_minor"])
+    return title
+
+
+def _document_currency(row: sqlite3.Row, present: frozenset[str], main: str, stamp: str, fields: dict[str, str]) -> None:
     currency = row["currency"] if "currency" in present else None
     if currency not in (None, ""):
         if not isinstance(currency, str) or not _CODE.fullmatch(currency):
@@ -168,10 +163,29 @@ def _finance_document(row: sqlite3.Row, as_of: str, main: str) -> Record:
     elif stamp and "amount" in fields:
         # Keep identical previously allowed rows importable. Incomplete rows have no inferred currency.
         fields["currency"] = main
+
+
+def _finance_fields(row: sqlite3.Row, present: frozenset[str], main: str, stamp: str) -> dict[str, str]:
+    fields = {"kind": "historical_document"}
+    if row["total_minor"] is not None:
+        fields["amount"] = _minor_text(row["total_minor"])
+    _document_currency(row, present, main, stamp, fields)
     if "vat_minor" in present and row["vat_minor"] is not None:
         fields["archived_vat"] = _minor_text(row["vat_minor"])
     if "due_date" in present and row["due_date"]:
         fields["archived_due_date"] = _day(row["due_date"])
+    return fields
+
+
+def _finance_document(row: sqlite3.Row, as_of: str, main: str) -> Record:
+    del as_of
+    identity = str(row["sha256"])
+    if not re.fullmatch(r"[a-f0-9]{64}", identity):
+        raise ValueError("invalid_document_digest")
+    present = frozenset(row.keys())
+    stamp = _day(row["doc_date"]) if row["doc_date"] not in (None, "") else ""
+    title = _document_title(row, present)
+    fields = _finance_fields(row, present, main, stamp)
     return Record(f"legacy-doc-{identity}", MONEY_DOMAIN, stamp, title, fields)
 
 

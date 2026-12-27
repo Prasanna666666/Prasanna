@@ -182,8 +182,7 @@ def choose_path(confidence: float, direct_ok: bool = True) -> str:
     return "direct" if direct_ok else "ask_owner"
 
 
-def _check_task(t: TaskContract, by_id: Mapping[str, TaskContract], registry: Registry) -> None:
-    agent = registry.get(t.role)
+def _check_agent(t: TaskContract, agent: Any) -> None:
     if agent is None or not agent.healthy:
         raise PlanRejected("unknown_or_unhealthy_agent")
     if t.task_type not in agent.tasks:
@@ -192,14 +191,23 @@ def _check_task(t: TaskContract, by_id: Mapping[str, TaskContract], registry: Re
         raise PlanRejected("sensitivity_above_agent_ceiling")
     if not t.sources <= agent.sources or not t.tools <= agent.tools:
         raise PlanRejected("authority_above_agent_registration")
-    if t.parent is not None:
-        parent = by_id.get(t.parent)
-        if parent is None:
-            raise PlanRejected("unknown_parent")
-        if parent.sensitivity not in SENSITIVITY:
-            raise PlanRejected("sensitivity_above_agent_ceiling")
-        if not (t.sources <= parent.sources and t.tools <= parent.tools) or SENSITIVITY.index(t.sensitivity) > SENSITIVITY.index(parent.sensitivity):
-            raise PlanRejected("child_exceeds_parent")  # a child inherits no more authority than its parent
+
+
+def _check_parent(t: TaskContract, by_id: Mapping[str, TaskContract]) -> None:
+    if t.parent is None:
+        return
+    parent = by_id.get(t.parent)
+    if parent is None:
+        raise PlanRejected("unknown_parent")
+    if parent.sensitivity not in SENSITIVITY:
+        raise PlanRejected("sensitivity_above_agent_ceiling")
+    if not (t.sources <= parent.sources and t.tools <= parent.tools) or SENSITIVITY.index(t.sensitivity) > SENSITIVITY.index(parent.sensitivity):
+        raise PlanRejected("child_exceeds_parent")  # a child inherits no more authority than its parent
+
+
+def _check_task(t: TaskContract, by_id: Mapping[str, TaskContract], registry: Registry) -> None:
+    _check_agent(t, registry.get(t.role))
+    _check_parent(t, by_id)
     if any(d not in by_id or d == t.task_id for d in t.depends_on):
         raise PlanRejected("bad_dependency")
 
@@ -386,6 +394,26 @@ class _Run:
         self.executors, self.options = executors, options
         self.deadline = options.clock() + timedelta(seconds=options.total_seconds)
 
+    def _after_attempt(self, contract: TaskContract, result: Any, outcome: Any, deadline: float, retries: int) -> bool:
+        """Record the outcome of one attempt. True when the task is settled; False when a transient failure may be retried."""
+        if outcome.kind in ("expired", "cancelled"):
+            result.state, result.code = outcome.kind, ("deadline" if outcome.kind == "expired" else "")
+            return True  # the executor is abandoned, never waited for; its late result is discarded and it is not run again
+        if outcome.kind == "transient":
+            if result.attempts > retries:
+                result.state, result.code = "failed", "retries_exhausted"
+                return True
+            return False
+        if outcome.kind in ("failed", "invalid_output"):
+            result.state, result.code = "failed", "executor_failed" if outcome.kind == "failed" else "invalid_output"
+            return True
+        result.output_checked = self.options.output_check is not None or self.options.context_output_check is not None
+        if contract.high_impact:
+            self._verify(contract, result, outcome.value, deadline)
+        else:
+            result.output, result.state = outcome.value, "completed"
+        return True
+
     def execute(self, contract: TaskContract) -> None:
         """Run one task: gather its dependencies' outputs, call its executor and record the result."""
         result = self.report.tasks[contract.task_id]
@@ -404,23 +432,8 @@ class _Run:
                 return
             result.state, result.attempts = "running", result.attempts + 1
             outcome = self._call(contract, inputs, deadline)
-            if outcome.kind in ("expired", "cancelled"):
-                result.state, result.code = outcome.kind, ("deadline" if outcome.kind == "expired" else "")
-                return  # the executor is abandoned, never waited for; its late result is discarded and it is not run again
-            if outcome.kind == "transient":
-                if result.attempts > retries:
-                    result.state, result.code = "failed", "retries_exhausted"
-                    return
-                continue
-            if outcome.kind in ("failed", "invalid_output"):
-                result.state, result.code = "failed", "executor_failed" if outcome.kind == "failed" else "invalid_output"
+            if self._after_attempt(contract, result, outcome, deadline, retries):
                 return
-            result.output_checked = self.options.output_check is not None or self.options.context_output_check is not None
-            if contract.high_impact:
-                self._verify(contract, result, outcome.value, deadline)
-            else:
-                result.output, result.state = outcome.value, "completed"
-            return
 
     def _verify(self, contract: TaskContract, result: TaskResult, output: Any, deadline: datetime) -> None:
         verifier = self.options.verifier

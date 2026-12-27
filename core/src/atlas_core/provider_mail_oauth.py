@@ -82,16 +82,20 @@ def _authorization_url(attempt: _Attempt) -> str:
     return endpoint + "?" + urlencode(fields)
 
 
-def _returned_code(callback: str, attempt: _Attempt) -> str:
+def _callback_fields(callback: str, attempt: _Attempt) -> list[tuple[str, str]]:
     try:
         if len(callback) > _MAX_CALLBACK_BYTES or any(not char.isascii() or not char.isprintable() or char.isspace() for char in callback):
             raise ValueError
         parts = urlsplit(callback)
         if callback.partition("?")[0] != attempt.redirect or parts.fragment or parts.username is not None or not parts.query:
             raise ValueError
-        fields = parse_qsl(parts.query, keep_blank_values=True, max_num_fields=12, strict_parsing=True)
+        return parse_qsl(parts.query, keep_blank_values=True, max_num_fields=12, strict_parsing=True)
     except ValueError:
         raise OSError("mail_sign_in_callback_invalid") from None
+
+
+def _returned_code(callback: str, attempt: _Attempt) -> str:
+    fields = _callback_fields(callback, attempt)
     values = dict(fields)
     state = values.get("state", "")
     if len(fields) != len(values) or not state.isascii() or not secrets.compare_digest(state, attempt.state):

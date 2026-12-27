@@ -135,6 +135,24 @@ def _publisher_category(node: Element) -> str | None:
     return next(iter(recognized)) if len(recognized) == 1 else None
 
 
+def _out_of_scope(title: str, url: str, published: datetime | None, now: datetime, windowed: bool) -> bool:
+    if not title or len(title) > MAX_TITLE or not url or len(url) > MAX_URL or published is None:
+        return True
+    return windowed and not now - MAX_AGE <= published <= now
+
+
+def _item_extras(node: Element, fields: dict[str, Element], published: datetime, now: datetime) -> dict[str, str]:
+    extras: dict[str, str] = {}
+    if kind := _publisher_category(node):
+        extras["publisher_category"] = kind
+    source = next((fields[name] for name in ("description", "summary") if name in fields), None)
+    if excerpt := _source_excerpt(source):
+        extras["publisher_excerpt"] = excerpt
+    if (updated := _published(_text(fields.get("updated")))) is not None and published < updated <= now:
+        extras["reported_updated_at"] = updated.isoformat()
+    return extras
+
+
 def _item(node: Element, now: datetime, *, windowed: bool = True) -> dict[str, str] | None:
     fields = _children(node)
     title = _text(fields.get("title"))
@@ -142,7 +160,7 @@ def _item(node: Element, now: datetime, *, windowed: bool = True) -> dict[str, s
     published = _published(_text(fields.get(date_field)))
     link = fields.get("link")
     url = _article_url((link.get("href") or _text(link)) if link is not None else "")
-    if not title or len(title) > MAX_TITLE or not url or len(url) > MAX_URL or published is None or (windowed and not now - MAX_AGE <= published <= now):
+    if _out_of_scope(title, url, published, now, windowed):
         return None
     result = {
         "id": hashlib.sha256(url.encode()).hexdigest()[:24],
@@ -151,13 +169,7 @@ def _item(node: Element, now: datetime, *, windowed: bool = True) -> dict[str, s
         "reported_date_kind": "updated" if date_field == "updated" else "published",
         "source_url": url,
     }
-    if kind := _publisher_category(node):
-        result["publisher_category"] = kind
-    source = next((fields[name] for name in ("description", "summary") if name in fields), None)
-    if excerpt := _source_excerpt(source):
-        result["publisher_excerpt"] = excerpt
-    if (updated := _published(_text(fields.get("updated")))) is not None and published < updated <= now:
-        result["reported_updated_at"] = updated.isoformat()
+    result.update(_item_extras(node, fields, published, now))
     return result
 
 

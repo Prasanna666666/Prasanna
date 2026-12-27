@@ -114,6 +114,22 @@ def _identity(row: Any) -> str:
     return identity
 
 
+def _unique_identities(rows: list[Any]) -> list[str]:
+    ids: list[str] = []
+    for row in rows:
+        identity = _identity(row)
+        if identity in ids:
+            raise OSError("provider_search_result_unavailable")
+        ids.append(identity)
+    return ids
+
+
+def _partial_result(raw: dict[str, Any], endpoint: Any, ids: list[str]) -> bool:
+    total = raw.get("total_count")
+    more_total = isinstance(total, int) and not isinstance(total, bool) and total > len(ids)
+    return bool(any(raw.get(key) for key in endpoint.partial_keys) or more_total or len(ids) == _PAGE_SIZE)
+
+
 class ProviderNativeSearch:
     """Searches native provider endpoints through the given transport, accepting only known endpoints."""
 
@@ -153,16 +169,9 @@ class ProviderNativeSearch:
         rows = raw.get(endpoint.rows)
         if not isinstance(rows, list) or len(rows) > _PAGE_SIZE:
             raise OSError("provider_search_result_unavailable")
-        ids: list[str] = []
-        for row in rows:
-            identity = _identity(row)
-            if identity in ids:
-                raise OSError("provider_search_result_unavailable")
-            ids.append(identity)
+        ids = _unique_identities(rows)
         # Provider next-page links are never followed, and a short list is not proof of entire-account coverage.
         if not current():
             raise OSError("provider_connection_unavailable")
-        total = raw.get("total_count")
-        more_total = isinstance(total, int) and not isinstance(total, bool) and total > len(ids)
-        partial = bool(any(raw.get(key) for key in endpoint.partial_keys) or more_total or len(ids) == _PAGE_SIZE)
+        partial = _partial_result(raw, endpoint, ids)
         return NativeSearchSelection(kind, provider, generation, tuple(ids), partial)

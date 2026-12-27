@@ -176,19 +176,28 @@ class Candidate:
     previous_amount: int | None = None
     previous_evidence: Evidence | None = None
 
-    def __post_init__(self) -> None:
+    def _check_identity(self) -> None:
         if not _identity(self.identity) or not _identity(self.topic) or self.kind not in KINDS or not _text(self.title, 180) or type(self.open) is not bool:
             raise MonitorError("invalid_candidate")
         if self.deadline is not None and type(self.deadline) is not date:
             raise MonitorError("invalid_deadline")
+
+    def _check_amounts(self) -> None:
         if (self.currency is None) != (self.amount is None):
             raise MonitorError("invalid_candidate_amount")
         if self.currency is not None and (not _CURRENCY.fullmatch(self.currency) or not _integer(self.amount, 0, MAX_AMOUNT)):
             raise MonitorError("invalid_candidate_amount")
+
+    def _check_previous(self) -> None:
         if (self.previous_amount is None) != (self.previous_evidence is None):
             raise MonitorError("invalid_previous")
         if self.previous_amount is not None and (self.amount is None or not _integer(self.previous_amount, 0, MAX_AMOUNT)):
             raise MonitorError("invalid_previous")
+
+    def __post_init__(self) -> None:
+        self._check_identity()
+        self._check_amounts()
+        self._check_previous()
 
 
 @dataclass(frozen=True)
@@ -222,15 +231,24 @@ class State:
     seen: tuple[str, ...] = ()
     resolved: bool = False
 
-    def __post_init__(self) -> None:
+    def _check_counts(self) -> None:
         if not _identity(self.plan_id) or not _integer(self.runs, 0, 24) or type(self.resolved) is not bool or not _integer(self.signals_today, 0, 8):
             raise MonitorError("invalid_state")
+
+    def _check_days(self) -> None:
         if self.last_poll is not None and not _aware(self.last_poll):
             raise MonitorError("invalid_state")
         if (self.day is not None and type(self.day) is not date) or (self.day is None and (self.runs or self.signals_today)):
             raise MonitorError("invalid_state")
+
+    def _check_seen(self) -> None:
         if len(self.seen) > MAX_SEEN or len(set(self.seen)) != len(self.seen) or not all(_HASH.fullmatch(value) for value in self.seen):
             raise MonitorError("invalid_state")
+
+    def __post_init__(self) -> None:
+        self._check_counts()
+        self._check_days()
+        self._check_seen()
 
     def serialise(self) -> dict[str, object]:
         """Return the monitor state as a plain dictionary for storage."""
@@ -244,6 +262,18 @@ class State:
             "resolved": self.resolved,
         }
 
+    @staticmethod
+    def _check_restored_scalars(identity: object, runs: object, signals_today: object, resolved: object) -> None:
+        if not isinstance(identity, str) or type(runs) is not int or type(signals_today) is not int or type(resolved) is not bool:
+            raise MonitorError("invalid_state")
+
+    @staticmethod
+    def _check_restored_collections(last: object, day: object, seen: object) -> None:
+        if (last is not None and not isinstance(last, str)) or (day is not None and not isinstance(day, str)):
+            raise MonitorError("invalid_state")
+        if not isinstance(seen, list) or not all(isinstance(value, str) for value in seen):
+            raise MonitorError("invalid_state")
+
     @classmethod
     def restore(cls, raw: Mapping[str, object]) -> State:
         """Rebuild a monitor state from a stored dictionary, rejecting unexpected or missing keys."""
@@ -251,12 +281,8 @@ class State:
         if set(raw) != set(keys):
             raise MonitorError("invalid_state")
         identity, last, day, runs, signals_today, seen, resolved = (raw[key] for key in keys)
-        if not isinstance(identity, str) or type(runs) is not int or type(signals_today) is not int or type(resolved) is not bool:
-            raise MonitorError("invalid_state")
-        if (last is not None and not isinstance(last, str)) or (day is not None and not isinstance(day, str)):
-            raise MonitorError("invalid_state")
-        if not isinstance(seen, list) or not all(isinstance(value, str) for value in seen):
-            raise MonitorError("invalid_state")
+        cls._check_restored_scalars(identity, runs, signals_today, resolved)
+        cls._check_restored_collections(last, day, seen)
         try:
             return cls(
                 identity, datetime.fromisoformat(last) if last else None, date.fromisoformat(day) if day else None, runs, signals_today, tuple(seen), resolved

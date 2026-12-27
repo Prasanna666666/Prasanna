@@ -815,6 +815,31 @@ def _import_model_command(args: list[str], out: TextIO, install: ModelImporter |
     return EXIT_OK
 
 
+def _pack_usage(command: str, stage: bool, checkable: bool) -> str:
+    suffix = " <destination>" if stage else (" [data-dir [reviewed-sha256]]" if checkable else "")
+    return f"usage: {command} <source-folder> <public-key>{suffix}\n"
+
+
+def _pack_count(command: str, args: list[str], *, stage: bool, capacity: bool, replacement: bool, expected: str | None) -> int:
+    """Run the named pack command on its arguments; the count it reports on success."""
+    source, key = Path(args[0]), Path(args[1])
+    if stage:
+        return stage_release_model_pack(source, Path(args[2]), key)
+    if command == "check-release-inference":
+        return verify_offline_sourced_answer(source, key)
+    if command == "check-release-strict-inference":
+        return verify_offline_sourced_answer(source, key, strict_mlx_candidate=True)
+    return preflight_model_pack(
+        source,
+        key,
+        verify_digests=capacity or command == "verify-release-model-pack",
+        destination=Path(args[2]) if capacity else None,
+        replacement=replacement,
+        expected=expected,
+        release=command == "verify-release-model-pack",
+    )
+
+
 def _check_pack_command(command: str, args: list[str], out: TextIO) -> int:
     stage = command == "stage-release-model-pack"
     replacement = command == "check-replacement-model-pack"
@@ -824,27 +849,10 @@ def _check_pack_command(command: str, args: list[str], out: TextIO) -> int:
         args = args[:-1]
     capacity = (command == "check-model-pack" and len(args) == MODEL_ARGS) or replacement
     if len(args) != PACK_PREFLIGHT_ARGS + int(stage or capacity):
-        suffix = " <destination>" if stage else (" [data-dir [reviewed-sha256]]" if checkable else "")
-        out.write(f"usage: {command} <source-folder> <public-key>{suffix}\n")
+        out.write(_pack_usage(command, stage, checkable))
         return EXIT_USAGE
     try:
-        source, key = Path(args[0]), Path(args[1])
-        if stage:
-            count = stage_release_model_pack(source, Path(args[2]), key)
-        elif command == "check-release-inference":
-            count = verify_offline_sourced_answer(source, key)
-        elif command == "check-release-strict-inference":
-            count = verify_offline_sourced_answer(source, key, strict_mlx_candidate=True)
-        else:
-            count = preflight_model_pack(
-                source,
-                key,
-                verify_digests=capacity or command == "verify-release-model-pack",
-                destination=Path(args[2]) if capacity else None,
-                replacement=replacement,
-                expected=expected,
-                release=command == "verify-release-model-pack",
-            )
+        count = _pack_count(command, args, stage=stage, capacity=capacity, replacement=replacement, expected=expected)
     except (ModelUnavailable, RuntimeFailure):
         out.write(f"{command}: refused offline_inference_unavailable\n")
         return EXIT_REFUSED

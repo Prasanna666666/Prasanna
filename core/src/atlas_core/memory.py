@@ -401,6 +401,20 @@ class MemoryStore:
             raise CoreError("conflict") from None
         return row["updated_at"], memory_id
 
+    def _settings_matches(self, rows: Any, query: str) -> list[tuple[dict[str, Any], Any]]:
+        """Rows that match the query and can be delivered, up to one page past the page size (enough to know there is more)."""
+        found = []
+        for row in rows:
+            if not matches(row["text"], query) and not (row["topic"] and matches(row["topic"], query)):
+                continue
+            view = self._view(row)
+            cited = self._source_provenance(view, current_only=False)
+            if self._can_deliver(view, cited):
+                found.append((view, cited))
+                if len(found) > SETTINGS_PAGE_SIZE:
+                    break
+        return found
+
     def settings_page(self, query: str, category: str | None = None, cursor: str | None = None) -> dict[str, Any]:
         """Review one page of owner-visible facts. The cursor is invalid after edits, expiry, restart or a different filter."""
         if category is not None and category not in MEMORY_CATEGORIES:
@@ -414,16 +428,7 @@ class MemoryStore:
                 "ORDER BY updated_at DESC, memory_id",
                 (category, category, updated, updated, updated, memory_id),
             )
-            found = []
-            for row in rows:
-                if not matches(row["text"], query) and not (row["topic"] and matches(row["topic"], query)):
-                    continue
-                view = self._view(row)
-                cited = self._source_provenance(view, current_only=False)
-                if self._can_deliver(view, cited):
-                    found.append((view, cited))
-                    if len(found) > SETTINGS_PAGE_SIZE:
-                        break
+            found = self._settings_matches(rows, query)
             visible = [view for view, cited in found if self._can_deliver(view, cited)]
             now = self._clock()
             page = [view for view in visible if view["expires_at"] is None or _when(view["expires_at"]) > now][:SETTINGS_PAGE_SIZE]

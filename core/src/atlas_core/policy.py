@@ -92,10 +92,10 @@ class PolicyEngine:
     def __init__(self, grants: GrantSource, rules: Rules | None = None) -> None:
         self._grants, self._rules = grants, rules or load_rules()
 
-    def decide(
-        self, requested: Sequence[str], now: datetime, purpose: str = PURPOSE, *, original_grants: Mapping[str, tuple[str, ...]] | None = None
-    ) -> tuple[dict[str, Any], PermitToken | None]:
-        """A PolicyDecision for the requested source types and, when something is allowed, the token that proves it. Default is deny."""
+    def _judge_each(
+        self, requested: Sequence[str], now: datetime, purpose: str, original_grants: Mapping[str, tuple[str, ...]] | None
+    ) -> tuple[list[str], list[dict[str, str]], list[str], dict[str, tuple[str, str]]]:
+        """The permitted source types, the denied ones with their reason, the grant ids, and the grant each permitted type is bound to."""
         permitted: list[str] = []
         denied: list[dict[str, str]] = []
         grant_ids: list[str] = []
@@ -110,6 +110,13 @@ class PolicyEngine:
                 bound[source_type] = (grant_id or "", ceiling or "")
             else:
                 denied.append({"source_type": source_type, "reason_code": reason})
+        return permitted, denied, grant_ids, bound
+
+    def decide(
+        self, requested: Sequence[str], now: datetime, purpose: str = PURPOSE, *, original_grants: Mapping[str, tuple[str, ...]] | None = None
+    ) -> tuple[dict[str, Any], PermitToken | None]:
+        """A PolicyDecision for the requested source types and, when something is allowed, the token that proves it. Default is deny."""
+        permitted, denied, grant_ids, bound = self._judge_each(requested, now, purpose, original_grants)
         decision: dict[str, Any] = {
             "decision": "allow" if permitted else "deny",
             "policy_version": self._rules.version,

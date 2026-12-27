@@ -160,6 +160,54 @@ class PhotoIndex:
     def _set_meta(self, key: str, value: str) -> None:
         self._conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", (key, value))
 
+    def _scan_entries(self, entries: list[Entry], known: dict[str, tuple[Any, str]], yield_to: Any) -> tuple[list[tuple[Any, ...]], set[str]] | None:
+        """New or changed photos, and every photo id present in the folder. None when a foreground request asks the run to stop."""
+        changed: list[tuple[Any, ...]] = []
+        present: set[str] = set()
+        for entry in entries:
+            if yield_to is not None and yield_to():  # a foreground request (or memory pressure) wins: nothing is written, the scan is asked again later
+                self._scan_requested = True
+                return None
+            record = entry.record
+            kind, taken = record.fields["kind"], record.fields["taken"]
+            version = hashlib.sha256(f"{record.record_id}|{kind}|{taken}".encode()).hexdigest()
+            present.add(record.record_id)
+            if known.get(record.record_id) == (entry.stat_key, version):
+                continue  # same file (size and modified time) as last time: its stored details stand
+            changed.append(self._changed_row(entry, kind, taken, version))
+        return changed, present
+
+    def _changed_row(self, entry: Entry, kind: str, taken: str, version: str) -> tuple[Any, ...]:
+        details = file_details(entry.path, kind, entry.relative)  # read only for new or changed files
+        if not self._precise_location:
+            details = coarse_location(details)  # PRIV-P4: the stored place is rounded before anything is written
+        return (
+            entry.record.record_id,
+            kind,
+            taken,
+            version,
+            _epoch(taken),
+            entry.stat_key,
+            json.dumps(details, sort_keys=True),
+            *_columns(taken, details),
+        )
+
+    def _write_scan(self, changed: list[tuple[Any, ...]], gone: list[tuple[str]], truncated: bool) -> None:
+        self._conn.execute("BEGIN")
+        try:
+            self._conn.executemany(
+                "INSERT OR REPLACE INTO photos (id, kind, taken, version, epoch, stat, details, size_bytes, latitude, longitude, captured, haystack) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                changed,
+            )
+            self._conn.executemany("DELETE FROM photos WHERE id=?", gone)
+            self._set_meta("scan_state", "truncated" if truncated else "done")
+            self._set_meta("paused", "")  # a finished scan is no longer paused: the pause reason is cleared, not shown after a resumed scan
+            self._conn.execute("COMMIT")
+        except BaseException:
+            self._conn.execute("ROLLBACK")
+            raise
+
     def run(self, _batch: int = 10, *, yield_to: Any = None) -> dict[str, Any]:
         """Bring the rows up to date with the folder, if the owner's grant is current. Unchanged photos are kept as they are;
         only new or changed photos are written, and photos no longer in the folder are removed. The whole run holds the index
@@ -173,34 +221,12 @@ class PhotoIndex:
             self._scan_requested = False
             self._last_scan = now
             known = {i: (stat, version) for i, stat, version in self._conn.execute("SELECT id, stat, version FROM photos")}
-            changed, present = [], set()
             entries = read_entries(self._folder)
             truncated = len(entries) >= MAX_FILES  # the folder was cut at the read bound: photos beyond it were not seen, so none is removed
-            for entry in entries:
-                if yield_to is not None and yield_to():  # a foreground request (or memory pressure) wins: nothing is written, the scan is asked again later
-                    self._scan_requested = True
-                    return {}
-                record = entry.record
-                kind, taken = record.fields["kind"], record.fields["taken"]
-                version = hashlib.sha256(f"{record.record_id}|{kind}|{taken}".encode()).hexdigest()
-                present.add(record.record_id)
-                if known.get(record.record_id) == (entry.stat_key, version):
-                    continue  # same file (size and modified time) as last time: its stored details stand
-                details = file_details(entry.path, kind, entry.relative)  # read only for new or changed files
-                if not self._precise_location:
-                    details = coarse_location(details)  # PRIV-P4: the stored place is rounded before anything is written
-                changed.append(
-                    (
-                        record.record_id,
-                        kind,
-                        taken,
-                        version,
-                        _epoch(taken),
-                        entry.stat_key,
-                        json.dumps(details, sort_keys=True),
-                        *_columns(taken, details),
-                    )
-                )
+            scanned = self._scan_entries(entries, known, yield_to)
+            if scanned is None:
+                return {}
+            changed, present = scanned
             if not self._access.permitted(self.source_type):  # revoked while the folder was read: write nothing
                 return {}
             gone = [] if truncated else [(i,) for i in known if i not in present]
@@ -208,20 +234,7 @@ class PhotoIndex:
                 self._set_meta("scan_state", "truncated" if truncated else "done")
                 self._set_meta("paused", "")
                 return {"indexed": 0, "removed": 0}
-            self._conn.execute("BEGIN")
-            try:
-                self._conn.executemany(
-                    "INSERT OR REPLACE INTO photos (id, kind, taken, version, epoch, stat, details, size_bytes, latitude, longitude, captured, haystack) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    changed,
-                )
-                self._conn.executemany("DELETE FROM photos WHERE id=?", gone)
-                self._set_meta("scan_state", "truncated" if truncated else "done")
-                self._set_meta("paused", "")  # a finished scan is no longer paused: the pause reason is cleared, not shown after a resumed scan
-                self._conn.execute("COMMIT")
-            except BaseException:
-                self._conn.execute("ROLLBACK")
-                raise
+            self._write_scan(changed, gone, truncated)
         return {"indexed": len(changed), "removed": len(gone)}
 
     def coverage(self) -> dict[str, Any]:
@@ -258,6 +271,37 @@ class PhotoIndex:
             row = self._conn.execute("SELECT details FROM photos WHERE id=?", (source_id,)).fetchone()
         return None if row is None else json.loads(row[0])
 
+    @staticmethod
+    def _filter_sql(
+        kind: str | None,
+        since: str | None,
+        until: str | None,
+        min_bytes: int | None,
+        max_bytes: int | None,
+        near: tuple[float, float, float] | None,
+        words: Sequence[str],
+    ) -> tuple[list[str], list[Any]]:
+        """The WHERE clauses and their values, in the order the filters are given."""
+        pairs = [
+            ("kind=?", kind),
+            ("size_bytes>=?", min_bytes),
+            ("size_bytes<=?", max_bytes),
+            ("COALESCE(captured, taken)>=?", since),
+            ("COALESCE(captured, taken)<=?", until),
+        ]
+        clauses = [clause for clause, value in pairs if value is not None]
+        args: list[Any] = [value for _, value in pairs if value is not None]
+        if near is not None:  # a bounding box first; the exact distance is checked below
+            lat0, lon0, radius = near
+            dlat = radius / KM_PER_DEGREE
+            dlon = radius / (KM_PER_DEGREE * max(math.cos(math.radians(lat0)), 1e-6))
+            clauses.append("latitude BETWEEN ? AND ? AND longitude BETWEEN ? AND ?")
+            args.extend([lat0 - dlat, lat0 + dlat, lon0 - dlon, lon0 + dlon])
+        for word in words:  # every word must appear in the photo's details, case-insensitively
+            clauses.append("instr(haystack, ?) > 0")
+            args.append(word.lower())
+        return clauses, args
+
     def find(  # noqa: PLR0913 - one keyword per filter the owner can set
         self,
         *,
@@ -273,32 +317,7 @@ class PhotoIndex:
         """Photos that match every filter given, newest first. Time is when the photo was taken (its EXIF capture time when it has one,
         else the file's modified time). Size is the file's size in bytes. Location is (latitude, longitude, radius in km) and needs GPS in the file.
         Each result carries its file name, time, size and location, so a result can be shown without reading the file again."""
-        clauses: list[str] = []
-        args: list[Any] = []
-        if kind is not None:
-            clauses.append("kind=?")
-            args.append(kind)
-        if min_bytes is not None:
-            clauses.append("size_bytes>=?")
-            args.append(min_bytes)
-        if max_bytes is not None:
-            clauses.append("size_bytes<=?")
-            args.append(max_bytes)
-        if since is not None:
-            clauses.append("COALESCE(captured, taken)>=?")
-            args.append(since)
-        if until is not None:
-            clauses.append("COALESCE(captured, taken)<=?")
-            args.append(until)
-        if near is not None:  # a bounding box first; the exact distance is checked below
-            lat0, lon0, radius = near
-            dlat = radius / KM_PER_DEGREE
-            dlon = radius / (KM_PER_DEGREE * max(math.cos(math.radians(lat0)), 1e-6))
-            clauses.append("latitude BETWEEN ? AND ? AND longitude BETWEEN ? AND ?")
-            args.extend([lat0 - dlat, lat0 + dlat, lon0 - dlon, lon0 + dlon])
-        for word in words:  # every word must appear in the photo's details, case-insensitively
-            clauses.append("instr(haystack, ?) > 0")
-            args.append(word.lower())
+        clauses, args = self._filter_sql(kind, since, until, min_bytes, max_bytes, near, words)
         where = " WHERE " + " AND ".join(clauses) if clauses else ""
         order = " ORDER BY COALESCE(captured, taken) DESC, id DESC"
         # without a distance filter the database keeps only the newest `limit` rows; with one, the exact check comes first
@@ -312,18 +331,7 @@ class PhotoIndex:
         for source_id, row_kind, when, size, lat, lon, raw in rows:
             if near is not None and (lat is None or _km(lat, lon, near[0], near[1]) > near[2]):
                 continue
-            found.append(
-                {
-                    "source_id": source_id,
-                    "kind": row_kind,
-                    "taken": when,
-                    "file_name": details_of(raw).get("file_name", ""),
-                    "date_source": _date_source(details_of(raw).get("exif_datetimeoriginal")),
-                    "size_bytes": size or 0,
-                    "latitude": lat,
-                    "longitude": lon,
-                }
-            )
+            found.append(_found_row(source_id, row_kind, when, size, lat, lon, raw))
             if len(found) >= limit:
                 break
         return found
@@ -476,3 +484,16 @@ def _epoch(stamp: str) -> float:
     from datetime import datetime
 
     return datetime.fromisoformat(stamp).timestamp()
+
+
+def _found_row(source_id: Any, row_kind: str, when: Any, size: Any, lat: Any, lon: Any, raw: Any) -> dict[str, Any]:
+    return {
+        "source_id": source_id,
+        "kind": row_kind,
+        "taken": when,
+        "file_name": details_of(raw).get("file_name", ""),
+        "date_source": _date_source(details_of(raw).get("exif_datetimeoriginal")),
+        "size_bytes": size or 0,
+        "latitude": lat,
+        "longitude": lon,
+    }

@@ -67,24 +67,28 @@ class LocalCalendarPort(Protocol):
         """Remove the block if it still matches the expected block and the current check allows it."""
 
 
+def _identifiers_ok(calendar: Any, grant: Any) -> bool:
+    return isinstance(calendar, str) and bool(_ID.fullmatch(calendar)) and isinstance(grant, str) and bool(_ID.fullmatch(grant))
+
+
+def _text_ok(title: Any, starts: Any, ends: Any) -> bool:
+    return (
+        isinstance(title, str)
+        and 1 <= len(title) <= _MAX_TITLE
+        and title == title.strip()
+        and title.isprintable()
+        and isinstance(starts, str)
+        and bool(_STAMP.fullmatch(starts))
+        and isinstance(ends, str)
+        and bool(_STAMP.fullmatch(ends))
+    )
+
+
 def _validate(payload: dict[str, Any]) -> CalendarBlock:
     if set(payload) != {"calendar", "title", "starts", "ends", "grant"}:
         raise CoreError("invalid_request")
     calendar, title, starts, ends, grant = (payload[key] for key in ("calendar", "title", "starts", "ends", "grant"))
-    if (
-        not isinstance(calendar, str)
-        or not _ID.fullmatch(calendar)
-        or not isinstance(grant, str)
-        or not _ID.fullmatch(grant)
-        or not isinstance(title, str)
-        or not 1 <= len(title) <= _MAX_TITLE
-        or title != title.strip()
-        or not title.isprintable()
-        or not isinstance(starts, str)
-        or not _STAMP.fullmatch(starts)
-        or not isinstance(ends, str)
-        or not _STAMP.fullmatch(ends)
-    ):
+    if not (_identifiers_ok(calendar, grant) and _text_ok(title, starts, ends)):
         raise CoreError("invalid_request")
     try:
         start, end = datetime.fromisoformat(starts), datetime.fromisoformat(ends)
