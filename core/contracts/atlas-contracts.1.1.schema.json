@@ -17678,6 +17678,49 @@
         }
       }
     },
+    "OwnerRecordErase": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "pattern": "^[A-Za-z0-9._-]{1,120}$",
+          "description": "The owner record to erase for good (a Finance or Health record id)."
+        },
+        "approval_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{16}$",
+          "description": "The owner's approval of exactly this id (category 3). Without it the answer is needs_approval and nothing is erased."
+        }
+      }
+    },
+    "OwnerRecordErased": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "status"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "pattern": "^[A-Za-z0-9._-]{1,120}$"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "erased"
+          ]
+        }
+      }
+    },
     "OwnerHealthCSV": {
       "type": "object",
       "additionalProperties": false,

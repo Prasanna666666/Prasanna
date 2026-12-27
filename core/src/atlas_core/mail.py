@@ -567,6 +567,15 @@ class MailIndex(IndexStore):
             "UPDATE msgs SET status='pending', reason=NULL, content_sha=NULL, sender=NULL, date=NULL, subject=NULL, body=NULL WHERE status='indexed'"
         )
 
+    def forget(self, record_id: str) -> None:
+        """GDPR Art. 17: erase one record's stored text, status and postings from this index (a record source keeps its id as the message id)."""
+
+        def wipe() -> None:
+            self._conn.execute("DELETE FROM postings WHERE key IN (SELECT message_id FROM msgs WHERE message_id=? OR source_id=?)", (record_id, record_id))
+            self._conn.execute("DELETE FROM msgs WHERE message_id=? OR source_id=?", (record_id, record_id))
+
+        self._transaction(wipe)
+
     def purge(self) -> None:
         """Drop every stored message and status: used when the source is revoked or re-designated."""
 

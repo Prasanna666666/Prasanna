@@ -13,7 +13,7 @@ from .actions import ActionGateway, ActionNotPerformed, ActionSpec
 from .errors import CoreError
 from .legacy_projects import register_legacy_project_action
 from .records import LOCAL_EDIT_DOMAINS, Record
-from .recordstore import RecordStore, StoreError
+from .recordstore import RESTRICTED_ERASE_DOMAINS, RecordStore, StoreError
 
 Sender = Callable[[dict[str, Any]], dict[str, Any]]
 PURGE_EFFECTS = frozenset({"local_irreversible"})
@@ -44,8 +44,30 @@ def _erase_record(purge: Callable[[str], None]) -> Callable[[dict[str, Any]], di
     return run
 
 
-def register_record_actions(gateway: ActionGateway, store: RecordStore, outbox: Sender | None = None, purge: Callable[[str], None] | None = None) -> None:
-    """`purge(record_id)` is the platform's irreversible removal and `outbox` the platform's sender: an action that needs one is registered only if one is given, so a Core without them cannot even propose it."""
+def _erase_restricted(erase: Callable[[str, str], None], domain: str) -> Callable[[dict[str, Any]], dict[str, Any]]:
+    """Finance and Health erasure (GDPR Art. 17): one approval-gated `<domain>.erase` per restricted domain. A refusal (unknown or already erased id) changes nothing."""
+
+    def run(payload: dict[str, Any]) -> dict[str, Any]:
+        if set(payload) != {"id"} or not isinstance(payload["id"], str):
+            raise ActionNotPerformed("invalid")
+        try:
+            erase(domain, payload["id"])
+        except StoreError as refused:
+            raise ActionNotPerformed(refused.code) from None
+        return {"id": payload["id"]}
+
+    return run
+
+
+def register_record_actions(
+    gateway: ActionGateway,
+    store: RecordStore,
+    outbox: Sender | None = None,
+    purge: Callable[[str], None] | None = None,
+    erase_restricted: Callable[[str, str], None] | None = None,
+) -> None:
+    """`purge(record_id)` is the platform's irreversible removal and `outbox` the platform's sender: an action that needs one is registered only if one is given, so a Core without them cannot even propose it.
+    `erase_restricted(domain, record_id)` erases a Finance or Health record for good; those `<domain>.erase` actions exist only when it is given."""
 
     def create(domain: str) -> Callable[[dict[str, Any]], dict[str, Any]]:
         def run(p: dict[str, Any]) -> dict[str, Any]:
@@ -91,6 +113,9 @@ def register_record_actions(gateway: ActionGateway, store: RecordStore, outbox: 
         register_local(f"{domain}.archive", soft_delete(domain))
         if purge is not None:
             gateway.register(ActionSpec(f"{domain}.erase", PURGE_EFFECTS, _erase_record(purge)))
+    if erase_restricted is not None:  # `erase_restricted(domain, record_id)`: Finance and Health only, approval-gated like every category 3 action
+        for domain in sorted(RESTRICTED_ERASE_DOMAINS):
+            gateway.register(ActionSpec(f"{domain}.erase", PURGE_EFFECTS, _erase_restricted(erase_restricted, domain)))
     register_legacy_project_action(gateway, store)
     if outbox is not None:
         gateway.register(ActionSpec("calendar.send_invitation", frozenset({"external_send"}), outbox))

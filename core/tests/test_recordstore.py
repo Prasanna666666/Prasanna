@@ -104,6 +104,12 @@ def test_the_store_survives_a_restart_is_encrypted_and_never_removes_anything(tm
             "DELETE FROM BRIEFING_PRIORITY_MAIL WHERE SOURCE_ID=?",
             "DELETE FROM APPROVAL_QUEUE WHERE EXPIRES_UTC <= ? OR APPROVAL_ID = ?",
             "DELETE FROM APPROVAL_QUEUE WHERE EXPIRES_UTC <= ?",
+            # GDPR Art. 17: the one sanctioned removal of owner-record rows. `erase` deletes one record's content, its history and the rows that hold
+            # it, and leaves only an `erased_records` receipt (id, domain, time). Nothing else in the store is removed.
+            "DELETE FROM RECORDS WHERE RECORD_ID=?",
+            "DELETE FROM HISTORY WHERE RECORD_ID=?",
+            "DELETE FROM RECORD_ORIGINS WHERE RECORD_ID=?",
+            "DELETE FROM FINANCE_REVIEW_NOTES WHERE RECORD_ID=?",
         )
         for statement in removable:
             source = source.replace(statement, "")

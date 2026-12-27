@@ -76,10 +76,12 @@ CREATE INDEX IF NOT EXISTS approval_queue_expiry ON approval_queue (expires_utc)
 CREATE TABLE IF NOT EXISTS heating_program (slot INTEGER PRIMARY KEY CHECK(slot=1), program TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS household_workspace (name TEXT PRIMARY KEY, revision INTEGER NOT NULL, state TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS record_origins (record_id TEXT PRIMARY KEY, origin TEXT NOT NULL);  -- UC-018: where an imported record came from (JSON), kept beside the record
+CREATE TABLE IF NOT EXISTS erased_records (record_id TEXT PRIMARY KEY, domain TEXT NOT NULL, erased_at TEXT NOT NULL);  -- GDPR Art. 17: the receipt of an erasure (id and time only, never content)
 
 
 """
 
+RESTRICTED_ERASE_DOMAINS = frozenset({MONEY_DOMAIN, HEALTH_DOMAIN})  # the owner-only erasure actions for Finance and Health (approval-gated)
 DUPLICATE_ORIGIN = "owner_finance_duplicate"  # the history origin of a duplicate mark: it never makes an owner entry unremovable
 
 MAX_OTHER_FILES = 20  # other imported files remembered for one reading
@@ -925,6 +927,32 @@ class RecordStore:
         self._write_rows("delete", _dump(current.record), current.record, True, current.version + 1, "owner_finance_remove")
         return "removed"
 
+    def erase(self, record_id: str, domain: str) -> None:
+        """Erase for good (GDPR Art. 17): the record's content leaves `records` and `history`, and the rows that point at it or hold its
+        content in this store are removed. Only an id, a domain and a time stay in `erased_records` as the receipt. Never undoable.
+        The derived index is a separate file: the caller clears it after this commit (`MailIndex.forget`); a scan reconciles it if interrupted."""
+        with self._lock:
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                self._erase_rows(record_id, domain)
+                self._conn.execute("COMMIT")
+            except BaseException:
+                self._conn.execute("ROLLBACK")
+                raise
+
+    def _erase_rows(self, record_id: str, domain: str) -> None:
+        if self._conn.execute("SELECT 1 FROM erased_records WHERE record_id=?", (record_id,)).fetchone() is not None:
+            raise StoreError("already_erased")
+        row = self._conn.execute("SELECT domain FROM records WHERE record_id=?", (record_id,)).fetchone()
+        if row is None or row["domain"] != domain:
+            raise StoreError("not_found")
+        self._conn.execute("DELETE FROM records WHERE record_id=?", (record_id,))
+        self._conn.execute("DELETE FROM history WHERE record_id=?", (record_id,))
+        self._conn.execute("DELETE FROM record_origins WHERE record_id=?", (record_id,))
+        self._conn.execute("DELETE FROM finance_review_notes WHERE record_id=?", (record_id,))
+        self._conn.execute("UPDATE bill_payment_links SET expense_id=NULL WHERE expense_id=?", (record_id,))
+        self._conn.execute("INSERT INTO erased_records (record_id, domain, erased_at) VALUES (?,?,?)", (record_id, domain, self._clock().isoformat()))
+
     def _repeats_of(self, identity: str) -> bool:
         rows = self._conn.execute("SELECT fields FROM records WHERE domain=? AND deleted=0", (MONEY_DOMAIN,))
         return any(json.loads(row["fields"]).get(DUPLICATE_OF) == identity for row in rows)
@@ -1308,6 +1336,12 @@ class StoredRecords:
         if self.domain != MONEY_DOMAIN:
             raise StoreError("wrong_domain")
         return self._store.mark_finance_duplicate(identity, original, commit_if_permitted)
+
+    def erase_owner_record(self, record_id: str) -> None:
+        """GDPR Art. 17 for Finance and Health records: the store's rows. The caller then clears the derived index (`MailIndex.forget`)."""
+        if self.domain not in RESTRICTED_ERASE_DOMAINS:
+            raise StoreError("wrong_domain")
+        self._store.erase(record_id, self.domain)
 
     def remove_owner_finance(self, identity: str, commit_if_permitted: Callable[[Callable[[], None]], bool]) -> str:
         if self.domain != MONEY_DOMAIN:
