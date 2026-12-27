@@ -28,7 +28,8 @@ def _agent_modules() -> list[Path]:
 
 
 def test_an_executor_receives_only_its_contract_and_its_inputs():
-    assert [f.name for f in dataclasses.fields(TaskContext)] == ["contract", "inputs"]  # no gateway, registry, plan or store
+    names = [f.name for f in dataclasses.fields(TaskContext)]
+    assert names == ["contract", "inputs", "abandoned"]  # no gateway, registry, plan or store; only the abandoned flag from the supervisor
 
 
 def test_the_supervisor_itself_cannot_act_or_reach_the_network():

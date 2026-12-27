@@ -679,3 +679,27 @@ def test_a_manifest_revision_outside_the_closed_form_is_not_named_and_nothing_is
     gw = Gateway(store, Router(manifest.entries()), FakeRuntime(), signals=Signals)
     answer = gw.generate(context()[0])
     assert answer.identity[0] == "prim" and answer.version is None
+
+
+def test_a_slow_model_load_does_not_hold_the_host_pressure_update(tmp_path, monkeypatch):
+    """F4: the model load ran while the scheduler condition was held, so set_host_background_hold waited for the whole load. The load now runs without the lock; the host-pressure update returns while the load is still open."""
+    gw, rt, *_ = world(tmp_path)
+    loading, release = threading.Event(), threading.Event()
+    real_load = rt.load
+
+    def slow_load(verified):
+        loading.set()
+        release.wait(10)  # the load stays open until the test lets it finish
+        real_load(verified)
+
+    monkeypatch.setattr(rt, "load", slow_load)
+    worker = threading.Thread(target=lambda: gw.generate(context()[0]), daemon=True)
+    worker.start()
+    try:
+        assert loading.wait(5)
+        updated = threading.Event()
+        threading.Thread(target=lambda: (gw.set_host_background_hold(True), updated.set()), daemon=True).start()
+        assert updated.wait(2), "set_host_background_hold waited for the model load"
+    finally:
+        release.set()
+        worker.join(10)

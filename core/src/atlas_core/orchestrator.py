@@ -39,6 +39,10 @@ class Transient(Exception):
     """An executor's way of saying a failure may succeed on retry (a worker crash, a busy model). Anything else is final."""
 
 
+class StepAbandoned(Exception):
+    """Raised by an executor's side-effect guard once the supervisor has given up on the step (its deadline passed or the owner cancelled)."""
+
+
 class PlanRejected(ValueError):
     """The plan does not fit the registry. Carries a code."""
 
@@ -99,10 +103,18 @@ class TaskResult:
 
 @dataclass(frozen=True)
 class TaskContext:
-    """All an executor receives: its contract and the outputs of its declared dependencies. Not the plan, not other tasks, not the registry."""
+    """All an executor receives: its contract, the outputs of its declared dependencies and the abandoned flag of its step. Not the plan, not other tasks, not the registry.
+
+    `abandoned` turns true once the supervisor has stopped waiting for this step. The step thread cannot be stopped, so every external action an
+    executor takes calls `check_active()` first, and a late step is refused instead of acting after the run reported it expired or cancelled."""
 
     contract: TaskContract
     inputs: Mapping[str, Any]
+    abandoned: Callable[[], bool] = lambda: False
+
+    def check_active(self) -> None:
+        if self.abandoned():
+            raise StepAbandoned(self.contract.task_id)
 
 
 Executor = Callable[[TaskContext], Any]
@@ -284,18 +296,24 @@ def supervise(
     clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     poll: float = POLL_SECONDS,
     name: str = "atlas-agent-step",
+    abandon: threading.Event | None = None,
 ) -> Supervised:
     """Run one agent step in its own daemon thread and wait only until `deadline` or the owner's cancel. Python cannot safely stop a thread, so a
-    blocked step is ABANDONED: the caller moves on, and nothing it returns later is used. A step that returns after its deadline is expired, not
-    completed. Used by the orchestrator's own runs and by the Core task path (TaskService) for retrieval and drafting."""
+    blocked step is ABANDONED: the caller moves on, nothing it returns later is used, and `abandon` (when given) is set at that moment so the
+    step's own side-effect guard refuses any action it has not yet taken. A step that returns after its deadline is expired, not completed. Used by
+    the orchestrator's own runs and by the Core task path (TaskService) for retrieval and drafting."""
     cutoff = time.monotonic() + max(0.0, (deadline - clock()).total_seconds())
 
     def ended() -> Supervised | None:
         if cancelled():
-            return Supervised("cancelled")
-        if clock() >= deadline or time.monotonic() >= cutoff:
-            return Supervised("expired")
-        return None
+            stop: Supervised | None = Supervised("cancelled")
+        elif clock() >= deadline or time.monotonic() >= cutoff:
+            stop = Supervised("expired")
+        else:
+            return None
+        if abandon is not None:
+            abandon.set()
+        return stop
 
     if (stop := ended()) is not None:
         return stop
@@ -382,12 +400,14 @@ class _Run:
     def _call(self, contract: TaskContract, inputs: Mapping[str, Any], task_deadline: datetime) -> _Outcome:
         """Run under the same deadline across every attempt and any required verification."""
         context_check = self.options.context_output_check
+        abandoned = threading.Event()
         done = supervise(
-            lambda: self.executors[contract.role](TaskContext(contract, deepcopy(inputs) if context_check else inputs)),
+            lambda: self.executors[contract.role](TaskContext(contract, deepcopy(inputs) if context_check else inputs, abandoned.is_set)),
             deadline=task_deadline,
             cancelled=self.options.cancelled,
             clock=self.options.clock,
             name=f"atlas-task-{contract.task_id}",
+            abandon=abandoned,
         )
         if done.kind == "crashed":
             return _Outcome("transient" if isinstance(done.error, Transient) else "failed")
