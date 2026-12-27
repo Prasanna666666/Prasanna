@@ -494,6 +494,29 @@ class AtlasClient:
                 return
             time.sleep(0.05)
 
+    def stream_window(self, task_id: str, after: int = 0, window: float = 1.0) -> list[dict[str, Any]]:
+        """Events with seq > after that the Core sends within `window` seconds, for a page that refreshes itself. The stream is closed when the window
+        ends; a frame cut short by the end is not kept, so the caller asks again from the last seq it holds."""
+        response = self.with_timeout(window)._call("GET", f"/v1/tasks/{task_id}/events?after={after}")
+        events: list[dict[str, Any]] = []
+        deadline = time.monotonic() + window
+        try:
+            if response.status != 200:  # noqa: PLR2004
+                return events
+            while time.monotonic() < deadline:
+                line = response.readline()
+                if not line:
+                    break
+                if line.startswith(b"data: "):
+                    event = json.loads(line[6:])
+                    if isinstance(event, dict):
+                        events.append(event)
+        except (OSError, ValueError, http.client.HTTPException):
+            pass  # the window ended mid-frame: the whole frames read so far are kept
+        finally:
+            self._done(response)
+        return events
+
     def answer(self, task_id: str) -> dict[str, Any]:
         return self._json("GET", f"/v1/tasks/{task_id}/answer")
 

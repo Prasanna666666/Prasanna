@@ -94,6 +94,7 @@ MODEL_WAIT_SECONDS = 120.0  # the Core's local model writes during this one call
 CONSENT_PATH = "/v1/consent"
 ENABLEABLE = frozenset({"documents", "finance", "health", "photos"})
 NONCE = re.compile(r"[A-Za-z0-9_-]{8,64}")
+DRAFT_WINDOW = 1.0  # seconds one page refresh waits for new answer text (partial_answer events) from the Core
 POST_PATHS = frozenset(
     {
         "/v1/desktop/session",  # DSK-01: turn the desktop session on, pause, resume or stop it
@@ -283,6 +284,16 @@ class CoreLink:
             return None
         self._verified, self._lost = True, 0
         return value if isinstance(value, dict) else None
+
+    def draft_events(self, task_id: str, after: int, window: float = DRAFT_WINDOW) -> list[dict[str, Any]]:
+        """The owner's task events after `after` that the Core sends within a short window: the answer text as it is written (partial_answer). Signed GET only;
+        an empty list when the Core has nothing new or cannot answer."""
+        if not TASK_ID.fullmatch(task_id) or after < 0:
+            return []
+        try:
+            return self._client.stream_window(task_id, after, window)
+        except ClientError:
+            return []
 
     def agent_pause(self, task_id: str, action: str) -> bool:
         """UC-004: pause or resume the owner's own agent run at its next step boundary. The route takes no body."""

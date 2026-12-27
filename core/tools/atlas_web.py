@@ -906,7 +906,7 @@ class Handler(BaseHTTPRequestHandler):
         self.site.home_kept.keep(draft=str(form.get("draft", "")))
         self._send(204, b"", "text/plain")
 
-    def _chat_post(self) -> None:  # noqa: PLR0911, PLR0912  (one branch per way of asking)
+    def _chat_post(self) -> None:  # noqa: C901, PLR0911, PLR0912  (one branch per way of asking)
         try:
             # keep_blank: an emptied words box is submitted as attached_text= and must clear the saved correction, not vanish as an absent field (PRD-4-06)
             form = read_form(self, attach_web.MAX_FORM, keep_blank=True)
@@ -914,11 +914,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(400, b"The question is too large or not valid.", "text/plain")
         question = str(form.get("q", ""))
         self.site.home_kept.keep(draft="")  # sent: the words are no longer unsent
-        too_long = chat_web.length_notice(question)
-        if too_long:
-            return self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"notice": too_long})})
         filters, refusal = chat_web.filters_from_form(form)  # SRC-08: with a filter, the Core searches instead of writing an answer
         asking = not (refusal or filters or form.get("search_only"))
+        if asking:  # no length refusal in the chat (the Core decides); default sources are asked for on first use, each on its own
+            chat_web.grant_defaults(self.site.core_link)
+            if chat_web.no_source_connected(self.site.core_link):
+                return self._home({}, "<p role='status'>No source is connected yet.</p>", question)
         if asking and (form.get("attached") or form.get("file")):  # DOC-02: the question is about the file on it
             return self._ask_attached(question, {key: str(value) for key, value in form.items()})
         if asking and form.get("attach"):  # a file was chosen but not yet attached (no script): nothing is asked without it

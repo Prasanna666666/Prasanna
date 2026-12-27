@@ -26,6 +26,9 @@ class FakeClient:
         self.posts.append((path, body))
         return self.replies.get("POST " + path)
 
+    def stream_window(self, task_id, after=0, window=1.0):  # no events unless a test sets them
+        return []
+
 
 def link(replies):
     client = FakeClient(replies)

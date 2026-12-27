@@ -22,7 +22,7 @@ from urllib.parse import quote, quote_plus, urlencode
 import atlas_attachment_web
 import atlas_memory_web
 import atlas_speech_playback_web as playback_web
-from atlas_consent_web import active_sources
+from atlas_consent_web import active_sources, new_nonce
 from atlas_core_link import CONSENT_PATH, DOMAIN_ASK, FILE_ASK
 from atlas_query import QueryError, compile_query
 from atlas_search import MAX_QUERY_CHARS, _text_units
@@ -33,12 +33,15 @@ from atlas_core.document_formats import ExtractionError, TextExtractor
 from atlas_core.documents import source_id_for
 from atlas_core.evidence import StoredSource
 from atlas_core.exact import ExactError, parse_date
+from atlas_core.permission_recovery import statuses
 from atlas_core.recommendation import build as build_recommendation
 from atlas_core.task_outcome import NEXT_STEP_TEXT, OUTCOMES, outcome_of
 from atlas_core.tasks import progress
 
 TASK_ID = re.compile(r"[A-Za-z0-9_-]{8,64}")
 SOURCES = ["documents", "mail", "photos"]  # the Core grants only what the owner allowed; anything else is refused by the Core
+DEFAULT_SOURCES = ("documents", "finance", "health")  # granted on first use, each asked on its own (the Mac does the same)
+ALL_SOURCES = (*SOURCES, "finance", "health")  # every source a chat question may be scoped to
 TERMINAL = frozenset({"completed", "partially_completed", "failed", "cancelled", "expired"})
 QUESTION_LIMIT = 500
 LIMITATION_TEXT = {
@@ -57,7 +60,6 @@ LIMITATION_TEXT = {
     "status_unproven": "the status could not be checked",
     "sources_disagree": "the sources state different figures",
 }
-VERIFY_TEXT = {"verified": "verified", "partially_verified": "partially verified", "unverified": "not verified", "failed": "verification failed"}
 
 
 def _e(value: Any) -> str:
@@ -76,7 +78,39 @@ def _connected(link: Any) -> list[str]:
     """The sources the owner has connected. Asking only these keeps their saved facts usable; the Core still checks every permission."""
     fetch = getattr(link, "fetch", None)
     allowed = active_sources(fetch(CONSENT_PATH)) if fetch is not None else set()
-    return [source for source in SOURCES if source in allowed] or SOURCES
+    return [source for source in ALL_SOURCES if source in allowed] or SOURCES
+
+
+_ASKED: set[str] = set()  # default sources already asked in this run of the website: each is asked at most once per run
+_GRANT_LOCK = threading.Lock()
+
+
+def grant_defaults(link: Any) -> None:
+    """First use: each default source the owner has never granted or withdrawn is asked for on its own, through the Core's consent route, so one the
+    Core refuses (Finance and Health wait for a passed restore drill) does not block the others. A source with a grant row, on or withdrawn, is left as it is."""
+    if link is None:
+        return
+    with _GRANT_LOCK:
+        state = link.fetch(CONSENT_PATH)
+        if not isinstance(state, dict):
+            return
+        held = {row.get("source_type") for row in state.get("grants") or [] if isinstance(row, dict)}
+        for source in DEFAULT_SOURCES:
+            if source in held or source in _ASKED:
+                continue
+            _ASKED.add(source)
+            link.enable(source, new_nonce())
+
+
+def no_source_connected(link: Any) -> bool:
+    """True only when the Core's consent state was read and no source is granted: the one case where the chat says so (the Mac's rule)."""
+    if link is None:
+        return False
+    state = link.fetch(CONSENT_PATH)
+    if not isinstance(state, dict) or statuses(state) is None:
+        return False  # the Core did not return a well-formed consent state: nothing is said
+    granted = {row.get("source_type") for row in state.get("grants") or [] if isinstance(row, dict) and row.get("revoked") is False}
+    return not (granted & set(ALL_SOURCES))
 
 
 AGENT_SECONDS = 600  # an agent run keeps its time across a restart of the Core
@@ -86,7 +120,7 @@ AGENT_PREFIX = "agent-"  # mirrors atlas_core.goal_workflow.AGENT_PREFIX
 def start(link: Any, question: str, *, follow: str = "", temporary: bool = False, agent: bool = False) -> str | None:
     """Submit the question as a task, continuing the conversation of `follow` when given (PRD-P04). Returns the task id, or None when the question is empty or too long, or the Core refused or did not answer."""
     text = question.strip()
-    if not text or length_notice(text):
+    if not text:  # no length refusal in the chat: the Core decides what it accepts
         return None
     body: dict[str, Any] = {
         "objective": text,
@@ -110,6 +144,39 @@ def start(link: Any, question: str, *, follow: str = "", temporary: bool = False
             _TURNS.pop(next(iter(_TURNS)))
         _TURNS[task_id] = (text, follow if "follow_up_of" in body else "")
     return task_id
+
+
+_DRAFTS: dict[str, dict[str, Any]] = {}  # task id -> {"seq": last sequence number read, "text": the answer so far, "blocked": a source was withdrawn}
+_DRAFTS_LOCK = threading.Lock()
+
+
+def draft_text(link: Any, task_id: str) -> str:
+    """The answer as the Core is writing it: its partial_answer events in order. Each read starts after the last sequence number kept, so no text is
+    shown twice. A source withdrawn during the answer (an error event) blocks the text for this task: nothing is shown until the final answer."""
+    reader = getattr(link, "draft_events", None)
+    if reader is None or not TASK_ID.fullmatch(task_id):
+        return ""
+    with _DRAFTS_LOCK:
+        if task_id not in _DRAFTS:
+            while len(_DRAFTS) >= TURNS_KEPT:
+                _DRAFTS.pop(next(iter(_DRAFTS)))
+        state = _DRAFTS.setdefault(task_id, {"seq": 0, "text": "", "blocked": False})
+        for event in reader(task_id, state["seq"]):
+            seq = event.get("seq")
+            if type(seq) is not int or seq <= state["seq"]:
+                continue
+            state["seq"] = seq
+            if event.get("type") == "error":
+                state["blocked"], state["text"] = True, ""
+            elif event.get("type") == "partial_answer" and isinstance(event.get("delta"), str) and not state["blocked"]:
+                state["text"] += event["delta"]
+        return "" if state["blocked"] else str(state["text"])
+
+
+def forget_draft(task_id: str) -> None:
+    """A finished task keeps no draft text here: the final answer is the only copy shown."""
+    with _DRAFTS_LOCK:
+        _DRAFTS.pop(task_id, None)
 
 
 def _where(locator: Any) -> str:
@@ -221,9 +288,6 @@ def _missing(answer: dict[str, Any]) -> str:
         for item in answer.get(key) or []:
             if isinstance(item, dict):
                 items.append(f"{_e(item.get('source_type'))}: {text} ({_e(item.get('reason_code'))})")
-    status = VERIFY_TEXT.get(str((answer.get("verification") or {}).get("status")))
-    if status and status != VERIFY_TEXT.get("verified"):  # a passed check is not a limit
-        items.insert(0, f"Checking: {_e(status)}")
     notes = _limitations(answer)
     if not (items == [] and _passed(answer)):
         items.extend(notes)
@@ -405,10 +469,16 @@ def block(link: Any, task_id: str, *, page: str, playback: Any = None) -> str:
     if record.get("state") == "waiting_for_owner":
         return earlier + asked + _waiting(link, task_id, record)
     if record.get("state") not in TERMINAL:
+        draft = draft_text(link, task_id)  # the answer text growing in the answer position; the final answer replaces it
+        shown = (
+            f"<div class='answer draft'><p class='reply' style='white-space: pre-wrap'>{_e(draft)}</p><p role='status'><small>Writing</small></p></div>"
+            if draft
+            else "<p role='status'>Thinking. The answer appears here when it is ready.</p>"
+        )
         return (
             f"{earlier}{asked}"
             "<div id='answer-live' data-state='running'>"
-            "<p role='status'>Thinking. The answer appears here when it is ready.</p>"
+            + shown
             + refresh_link(quote(page, safe="/?=&"))
             + steps_block(link, task_id, record)
             + _progress(record)
@@ -416,6 +486,7 @@ def block(link: Any, task_id: str, *, page: str, playback: Any = None) -> str:
             "<button type='submit'>Stop after the current step</button></form>"
             "</div>" + f"<script>{LIVE_SCRIPT}</script>"
         )
+    forget_draft(task_id)
     how = _progress(record) + steps_block(link, task_id, record)
     if record.get("state") == "completed":  # the reply comes first; how the task went is one click away
         how += _outcome(record)
