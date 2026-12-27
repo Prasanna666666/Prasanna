@@ -26,6 +26,14 @@ def test_the_launcher_updates_the_code_before_starting_and_keeps_the_saved_folde
     assert "--no-index" not in text
 
 
+def test_the_launcher_starts_the_core_before_the_website_command():
+    lines = LAUNCHER.read_text().splitlines()
+    core = next(n for n, line in enumerate(lines) if "apps/host/run_core.py" in line and "--data-dir" in line)
+    website = next(n for n, line in enumerate(lines) if "core/tools/atlas_core_setup.py --core-data" in line)
+    assert core < website
+    assert "core.sock" in "\n".join(lines[:website]) and "kill -0" in "\n".join(lines[:website])  # waits for the socket; only starts when none is up
+
+
 def test_the_launcher_uses_the_saved_folder_without_asking(tmp_path):
     home = tmp_path / "home"
     docs = tmp_path / "docs"

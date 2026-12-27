@@ -16,6 +16,7 @@ import contextlib
 import os
 import secrets
 import select
+import socket
 import subprocess
 import sys
 import time
@@ -148,6 +149,19 @@ def core_command(python: str, data_dir: Path, socket_path: Path, documents: Path
     return command
 
 
+def _listening(socket_path: Path) -> bool:
+    """True when a Core accepts connections on its socket now. A socket file left by a Core that has stopped does not count."""
+    if not socket_path.is_socket():
+        return False
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as probe:
+        probe.settimeout(1.0)
+        try:
+            probe.connect(str(socket_path))
+        except OSError:
+            return False
+    return True
+
+
 def run(python: str, core_data: Path, website: list[str]) -> int:
     """Start the Core, then the website with the Core link. The Core stops when the website stops."""
     core_data.mkdir(parents=True, exist_ok=True)
@@ -162,7 +176,10 @@ def run(python: str, core_data: Path, website: list[str]) -> int:
         # MAIL-09: the registered public Google desktop client ID (not a secret) lets the Core sign in to Gmail for answers about one message
         if gmail_client := os.environ.get("ATLAS_GMAIL_DESKTOP_CLIENT", "").strip():
             command += ["--gmail-desktop-client", gmail_client]
-        core = setup(command, socket_path, key_path)
+        if _listening(socket_path) and (core_data / ENROLLED_MARKER).exists():
+            pass  # the launcher started this Core in the background and it is already enrolled: link to it, start nothing
+        else:
+            core = setup(command, socket_path, key_path)
         link = ["--core-socket", str(socket_path), "--core-key", str(key_path)]
     except HostStartRefused as refused:
         print(observe(None, refused.state).explanation, flush=True)

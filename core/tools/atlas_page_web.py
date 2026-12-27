@@ -1,7 +1,7 @@
 """PAGE-01 on the website: one page per screen, read from the Core's GET /v1/pages/{page}.
 
 The Core computes every number and the visuals; this module only draws them. A page with no granted source (status `no_source`), or with the
-Core not connected, shows one button for the next step and nothing else. Visuals with no items are never sent by the Core, so none is drawn here.
+Core not connected, shows only a blank visual frame: no text, no button. Visuals with no items are never sent by the Core, so none is drawn here.
 Bar lengths are proportions of the largest item, read from the Core's own value text; no figure is computed here.
 """
 
@@ -24,7 +24,6 @@ TITLES = {
     "travel": "Travel",
     "documents": "Documents",
 }
-NEXT_STEP = ("/consent", "Allow sources")  # the one button shown when there is nothing to draw
 TITLE_CATEGORY_PREFIX, TREND_PREFIX = "Spending by category", "30-day trend"  # the Core's visual titles (pages.py) that these screens draw
 _NUMBER = re.compile(r"-?[0-9][0-9,]*(?:\.[0-9]+)?")
 
@@ -163,19 +162,19 @@ def core_visuals(fetch: Any, name: str, title_prefix: str) -> str:
     )
 
 
-def _connect(name: str) -> str:
-    """The one line shown when there is nothing to draw: "Connect <page>" and the Allow button. No paragraph."""
-    return f"<p class='connect'>Connect {_e(TITLES[name])} <a class='btn' href='{NEXT_STEP[0]}'>Allow</a></p>"
+def _empty() -> str:
+    """The empty state: one blank visual frame in the shape of a data visual. No text, no button, no paragraph."""
+    return "<section class='visual empty-frame' data-kind='empty' aria-hidden='true'><div class='frame'></div></section>"
 
 
 def block(link: Any, name: str) -> str:
-    """The page body for one Core page. Only the visuals the Core returned are drawn; with none, the one "Connect" line."""
+    """The page body for one Core page. Only the visuals the Core returned are drawn; with none, one blank frame."""
     value = link.fetch(f"/v1/pages/{name}") if link is not None else None
     if not isinstance(value, dict) or value.get("status") != "ok":
-        return _connect(name)
+        return _empty()
     visuals = [v for v in value.get("visuals", []) if isinstance(v, dict)]
     if not visuals:
-        return _connect(name)
+        return _empty()
     return "".join(_visual(v, k) for k, v in enumerate(visuals))
 
 
@@ -214,4 +213,5 @@ PAGE_CSS = (
     ".donut{width:100%;height:auto}.donut-legend{list-style:none;margin:0;padding:0;display:grid;gap:6px}"
     ".donut-legend li{display:grid;grid-template-columns:12px 1fr auto;gap:8px;align-items:center;font-size:14px}"
     ".donut-legend i{display:block;width:12px;height:12px;border-radius:3px}.donut-legend b{color:var(--accent)}"
+    ".empty-frame .frame{min-height:180px;border-radius:8px;background:var(--surface-2)}"
 )

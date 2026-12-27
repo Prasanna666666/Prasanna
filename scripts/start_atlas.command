@@ -66,4 +66,24 @@ echo "Starting Atlas. Open the link it prints once. Close this window to stop."
 RECORDS_ARGS=()
 if [ -n "$ATLAS_RECORDS_DIR" ]; then RECORDS_ARGS=(--records "$ATLAS_RECORDS_DIR"); fi
 CORE_DATA="$HOME/Library/Application Support/Atlas/Core"
+# The Core starts in the background before the website, and the website links to it without a second command.
+# Idempotent: nothing starts when a Core socket is already here. The first run has no enrolled owner yet, so the website's own
+# set-up (core/tools/atlas_core_setup.py) starts and enrols the Core; later runs start it here and wait until its socket is up.
+CORE_SOCKET="$CORE_DATA/core.sock"
+CORE_PID=""
+trap '[ -n "$CORE_PID" ] && kill "$CORE_PID" 2>/dev/null' EXIT
+if [ ! -S "$CORE_SOCKET" ] && [ -f "$CORE_DATA/website.enrolled" ]; then
+  GMAIL_ARGS=()
+  if [ -n "$ATLAS_GMAIL_DESKTOP_CLIENT" ]; then GMAIL_ARGS=(--gmail-desktop-client "$ATLAS_GMAIL_DESKTOP_CLIENT"); fi
+  mkdir -p "$CORE_DATA"
+  "$ENV/bin/python3" apps/host/run_core.py --data-dir "$CORE_DATA" --wait-seconds 0 -- \
+    --documents-source "documents=$DOCS" --photos-source "photos=${PHOTOS:-$DOCS}" "${GMAIL_ARGS[@]}" \
+    >"$CORE_DATA/core.log" 2>&1 </dev/null &
+  CORE_PID=$!
+  for _ in $(seq 1 60); do
+    if [ -S "$CORE_SOCKET" ]; then echo "Core is running."; break; fi
+    if ! kill -0 "$CORE_PID" 2>/dev/null; then echo "The Core did not start; the website runs without it."; CORE_PID=""; break; fi
+    sleep 1
+  done
+fi
 "$ENV/bin/python3" core/tools/atlas_core_setup.py --core-data "$CORE_DATA" -- --docs "$DOCS" "${PHOTO_ARGS[@]}" "${RECORDS_ARGS[@]}" --open $FIRST_RUN
