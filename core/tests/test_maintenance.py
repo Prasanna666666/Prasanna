@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import threading
 import time
 from functools import partial
 from pathlib import Path
@@ -204,8 +205,9 @@ class _Items:
     item whose name ends so reads back wrong after any write. With `path`, the items live in a JSON file and `crash_at` kills the process
     (os._exit) at the Nth write, so no exception handler runs: a real interruption. `add_if_absent` counts as a write when it adds."""
 
-    def __init__(self, existing=None, fail_write_at=None, fail_delete=False, lie_on=None, path=None, crash_at=None, pause_at=None):
+    def __init__(self, existing=None, fail_write_at=None, fail_delete=False, lie_on=None, path=None, crash_at=None, pause_at=None, release=None):
         self.path = path
+        self.release = release
         self.store = dict(existing or {}) if path is None or not path.exists() else json.loads(path.read_text())
         self.writes, self.fail_write_at, self.fail_delete, self.lie_on, self.crash_at = 0, fail_write_at, fail_delete, lie_on, crash_at
         self.pause_at = pause_at
@@ -232,9 +234,11 @@ class _Items:
             os._exit(9)
         if self.writes == self.fail_write_at:
             raise OSError("keychain write failed")
-        if self.writes == self.pause_at:  # a live restore, mid-transaction: says so, then takes its time
+        if self.writes == self.pause_at:  # a live restore, mid-transaction: says so, then holds until the test releases it
             self.path.with_suffix(".paused").touch()
-            time.sleep(1.5)
+            deadline = time.monotonic() + 30
+            while not self.release.exists() and time.monotonic() < deadline:
+                time.sleep(0.01)
         self._load()
         self.store[service] = value
         self._save()
@@ -490,7 +494,7 @@ from pathlib import Path
 sys.path.insert(0, sys.argv[3])
 from test_maintenance import _Items, BUNDLE
 from atlas_core.maintenance import provision_staged
-items = _Items(path=Path(sys.argv[1]), pause_at=int(sys.argv[2]))
+items = _Items(path=Path(sys.argv[1]), pause_at=int(sys.argv[2]), release=Path(sys.argv[6]))
 provision_staged(items, BUNDLE, Path(sys.argv[4]), Path(sys.argv[5]))
 """
 
@@ -508,18 +512,32 @@ def test_a_start_during_a_live_restore_waits_for_it_and_never_recovers_its_trans
     store, target, lock = tmp_path / "keychain.json", tmp_path / "restored", tmp_path / "account.lock"
     target.mkdir()
     _Items(OLD, path=store)
-    run = [sys.executable, "-c", _LIVE_RESTORE, str(store), str(pause_at), str(Path(__file__).parent), str(target), str(lock)]
+    release = store.with_suffix(".release")
+    run = [sys.executable, "-c", _LIVE_RESTORE, str(store), str(pause_at), str(Path(__file__).parent), str(target), str(lock), str(release)]
     restore = subprocess.Popen(run, stderr=subprocess.PIPE)
     marker = store.with_suffix(".paused")
     deadline = time.monotonic() + 30
     while not marker.exists() and time.monotonic() < deadline:
-        time.sleep(0.02)
+        time.sleep(0.01)
     assert marker.exists(), "the restore reached its pause"
-    items, started = _Items(path=store), time.monotonic()
-    keys = keyrestore.open_keys(items, target, lock, lambda: {k: items.read(k) for k in NEW})
-    waited = time.monotonic() - started
+    items = _Items(path=store)
+    outcome: dict = {}
+
+    def start_core() -> None:  # the Core's start, which must wait for the restore's account lock
+        try:
+            outcome["keys"] = keyrestore.open_keys(items, target, lock, lambda: {k: items.read(k) for k in NEW})
+        except BaseException as error:  # reported to the test thread below
+            outcome["error"] = error
+
+    starting = threading.Thread(target=start_core, daemon=True)
+    starting.start()
+    starting.join(0.5)
+    assert starting.is_alive(), "the start must not finish while the live restore still holds the lock"
+    release.touch()  # the restore may now finish its transaction
+    starting.join(30)
+    assert not starting.is_alive() and "error" not in outcome, outcome.get("error")
     assert restore.wait(timeout=30) == 0, restore.stderr.read() if restore.stderr else ""
-    assert waited > 0.5 and keys == NEW  # it waited for the live restore, then read the new set
+    assert outcome["keys"] == NEW  # it waited for the live restore, then read the new set
     assert items.store == _after(target)
 
 

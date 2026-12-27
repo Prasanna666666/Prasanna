@@ -220,8 +220,15 @@ def test_connections_are_bounded_and_the_server_recovers_when_they_close(served)
     assert status is None  # a third connection is closed without being served
     for sock in held:
         sock.close()
-    time.sleep(0.3)
-    _still_healthy(path, key, world)
+    deadline = time.monotonic() + 5.0  # the freed slots are taken back by the server's own threads: poll until it serves again
+    while True:
+        try:
+            _still_healthy(path, key, world)
+            break
+        except AssertionError:
+            if time.monotonic() > deadline:
+                raise
+            time.sleep(0.01)
 
 
 def test_a_live_sockets_path_is_never_unlinked_but_a_stale_one_is_replaced(tmp_path):

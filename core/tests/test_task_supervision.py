@@ -118,9 +118,12 @@ def test_a_step_that_keeps_crashing_is_retried_a_bounded_number_of_times_then_en
 def test_a_model_step_still_running_at_the_deadline_ends_the_task_as_expired_and_its_late_answer_is_discarded(tmp_path):
     w = World(tmp_path, [grant("documents")])
 
+    step_returned = threading.Event()
+
     def hang() -> None:
         w.clock.advance(600)  # the task's 120-second budget runs out while the model is still working
         RELEASE.wait(30)
+        step_returned.set()
 
     w.model.on_call = hang
     record, _ = w.service.submit(request(seconds=120))
@@ -130,7 +133,7 @@ def test_a_model_step_still_running_at_the_deadline_ends_the_task_as_expired_and
     assert (final["state"], final["terminal_reason"]) == ("expired", "expired")
     assert _errors(w, record["task_id"]) == ["task_expired"] and _finals(w, record["task_id"]) == 0
     RELEASE.set()  # the abandoned step now returns: nothing it produced is used
-    time.sleep(0.1)
+    assert step_returned.wait(10), "the abandoned step never returned"
     assert w.store.record(record["task_id"])["state"] == "expired" and w.store.checkpoint(record["task_id"])[0] == "retrieved"
 
 
