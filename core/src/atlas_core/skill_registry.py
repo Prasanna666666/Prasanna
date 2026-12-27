@@ -30,6 +30,8 @@ class CallRefused(ValueError):
 
 @dataclass(frozen=True)
 class Call:
+    """A parsed skill call: the skill name and its arguments."""
+
     skill: str
     args: dict[str, Any]
 
@@ -93,6 +95,7 @@ def parse(text: str, bundle: skills.Bundle) -> Call:
 
 
 def dispatch(call: Call, handlers: Mapping[str, Callable[[dict[str, Any]], Any]]) -> Any:
+    """Run the handler registered for the call's skill with the call's arguments, and return its result."""
     handler = handlers.get(call.skill)
     if handler is None:
         raise CallRefused("not_wired")

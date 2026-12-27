@@ -41,6 +41,7 @@ class ProviderMailConnect:
         self._active: _SignIn | None = None
 
     def begin(self, owner: str, provider: str, client_id: str, *, owner_current: Callable[[], bool]) -> str:
+        """Start connecting a mail provider for the owner and return the link to open, if the owner is current."""
         if not owner or provider not in {"gmail", "outlook"} or not owner_current():
             raise OSError("mail_sign_in_unavailable")
         with self._lock:
@@ -85,6 +86,7 @@ class ProviderMailConnect:
             self._sessions.learn_account(pending.owner, pending.provider, owner_current=owner_current)  # outside the lock: one provider request
 
     def status(self, owner: str, provider: str, *, owner_current: Callable[[], bool]) -> MailLinkStatus:
+        """Return the mail link status for the owner and provider, refusing if the owner is no longer current."""
         with self._lock:
             pending = self._active
             if not owner_current():
@@ -124,6 +126,7 @@ class ProviderMailConnect:
         return identity, raw, lambda: self._sessions.may_deliver(owner, provider, ticket) and owner_current()
 
     def history_saved(self) -> bool:
+        """Return whether the connection history has been saved."""
         return self._sessions.history_saved()
 
     def forget_history(self, owner: str, provider: str) -> bool:
@@ -152,6 +155,7 @@ class ProviderMailConnect:
         return cleared, revoked
 
     def close(self) -> None:
+        """Cancel any pending connection and close the session store."""
         with self._lock:
             pending, self._active = self._active, None
             self._sessions.close()
@@ -177,6 +181,7 @@ class DesktopMailPort:
         self._answer, self._compare, self._domain = answer, compare, domain
 
     def close(self) -> None:
+        """Close the connection store."""
         self._connect.close()
 
     def _check_fields(self, owner: str, provider: str) -> dict[str, Any]:
@@ -198,6 +203,7 @@ class DesktopMailPort:
         body: dict[str, Any],
         current: Callable[[], bool],
     ) -> tuple[dict[str, Any], Callable[[], bool]]:
+        """Make a request to the provider, failing with a connection error when the owner is no longer current."""
         if not current():
             raise OSError("mail_connection_unavailable")
         client_id = self._client_ids.get(provider)

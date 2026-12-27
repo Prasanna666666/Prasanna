@@ -36,6 +36,8 @@ def _framework() -> ModuleType:  # pragma: no cover - imports Apple's framework;
 
 
 class MacSpeechRecogniser:
+    """Speech recogniser that uses the macOS speech framework for a locale, with an injectable framework for tests."""
+
     def __init__(self, locale: str = DEFAULT_LOCALE, *, framework: ModuleType | None = None, timeout: float = RECOGNITION_TIMEOUT_SECONDS) -> None:
         self._framework = framework if framework is not None else _framework()
         self._timeout = timeout

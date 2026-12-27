@@ -63,6 +63,7 @@ def _require_update_authority(owner_active: Callable[[], bool]) -> None:
 
 
 def parse_version(text: str) -> tuple[int, int, int]:
+    """Parse a dotted version string into its three numeric parts, rejecting anything else."""
     match = _VERSION.match(text)
     if match is None:
         raise UpdateError("bad_version")
@@ -83,6 +84,8 @@ def _require_compatible(data: Mapping[str, int], understood: Mapping[str, int] |
 
 @dataclass(frozen=True)
 class Release:
+    """A signed release: its version, the digest of its files and its size."""
+
     version: str
     sha256: str
     size: int
@@ -104,6 +107,7 @@ def _schemas(value: object) -> tuple[tuple[str, int], ...] | None:
 
 
 def verify_release(manifest: bytes, signature: bytes, public_key: Ed25519PublicKey) -> Release:
+    """Verify a release manifest with its signature and public key, and return the release it describes."""
     try:
         public_key.verify(signature, manifest)
     except InvalidSignature:
@@ -274,6 +278,7 @@ class Installer:
         return self.root / name
 
     def version_at(self, name: str) -> str | None:
+        """Return the version a named link points to, or None when the link is missing or is not a link."""
         link = self._link(name)
         if not link.is_symlink():
             return None
@@ -284,6 +289,7 @@ class Installer:
         return path.parts[1] if folder.is_dir() and not folder.is_symlink() and not folder.parent.is_symlink() else None
 
     def current_version(self) -> str | None:
+        """Return the version the current link points to."""
         return self.version_at("current")
 
     def _point(self, name: str, version: str) -> None:
@@ -580,6 +586,7 @@ class UpdateOperations:
         self.backup = backup  # takes AND verifies a backup of the owner's data; True only when both succeeded. Attached by the Core when it has scheduled backups; None: nothing is installed
 
     def status(self) -> dict[str, object]:
+        """Return the status of the updater: the current and previous versions and its state."""
         installed, previous = self._installer.current_version(), self._installer.version_at("previous")
         return {"installed": installed, "can_roll_back": previous is not None and installed != previous}
 
@@ -626,6 +633,7 @@ class UpdateOperations:
         target.seek(0)
 
     def install_from(self, folder: Path, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, object]:
+        """Install a release from the folder, if the owner is still active, and return the result."""
         with self._switch_lock:
             _require_update_authority(owner_active)
             return self._install_checked(folder, owner_active)
@@ -692,6 +700,7 @@ class UpdateOperations:
             return {"installed": version, "restart_needed": True}
 
     def rollback(self, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, object]:
+        """Roll back to the previous version, if the owner is still active, and return the result."""
         with self._switch_lock:
             _require_update_authority(owner_active)
             data_schemas = self.data_schemas

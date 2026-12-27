@@ -42,6 +42,8 @@ _HTTP_OK = 200
 
 @dataclass(frozen=True)
 class MailCredentials:
+    """Credentials for a mail provider: the provider, the granted scope and when they stop being valid."""
+
     provider: str
     scope: str
     valid_until: float
@@ -133,6 +135,8 @@ def _is_token(value: Any) -> TypeGuard[str]:
 
 
 class DesktopMailOAuth:
+    """OAuth sign-in for mail providers from the desktop, tracking one pending attempt at a time."""
+
     def __init__(self, *, transport: Callable[..., tuple[int, bytes]] = request, clock: Callable[[], float] = monotonic) -> None:
         self._transport, self._clock = transport, clock
         self._attempt: _Attempt | None = None
@@ -140,6 +144,7 @@ class DesktopMailOAuth:
         self._lock = threading.Lock()
 
     def begin(self, owner: str, provider: str, client_id: str, port: int, *, current: Callable[[], bool]) -> str:
+        """Start an OAuth sign-in for the owner and provider on the given port and return the sign-in address."""
         if (
             not owner
             or not current()
@@ -160,6 +165,7 @@ class DesktopMailOAuth:
             return _authorization_url(self._attempt)
 
     def cancel(self, owner: str) -> None:
+        """Cancel the pending sign-in attempt for the owner, if there is one."""
         with self._lock:
             if self._attempt is not None and self._attempt.owner == owner:
                 self._attempt = None
@@ -182,6 +188,7 @@ class DesktopMailOAuth:
             return attempt, code
 
     def finish(self, owner: str, callback: str, *, current: Callable[[], bool]) -> MailCredentials:
+        """Complete a sign-in from its callback, exchange the code for credentials and return them."""
         attempt, code = self._consume(owner, callback, current)
         try:
             return self._exchange(attempt, code, current)

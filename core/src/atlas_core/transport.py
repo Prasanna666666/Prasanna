@@ -71,11 +71,13 @@ class LocalHandler(BaseHTTPRequestHandler):
     allowed: frozenset[int] = frozenset()
 
     def setup(self) -> None:
+        """Set up the connection and record whether the peer's user identifier is allowed."""
         super().setup()
         uid = peer_uid(self.request)
         self._peer_ok = uid is not None and uid in self.allowed
 
     def log_message(self, format: str, *args: object) -> None:
+        """Ignore request log messages so that they are not written out."""
         return
 
     def _serve(self) -> None:
@@ -138,6 +140,8 @@ class LocalHandler(BaseHTTPRequestHandler):
 
 
 def make_handler(api: CoreApi, allowed_uids: Iterable[int], read_timeout: float = READ_TIMEOUT) -> type[BaseHTTPRequestHandler]:
+    """Build the request handler class for the API, allowing only the given user identifiers and the read timeout."""
+
     class Handler(LocalHandler):
         timeout = read_timeout  # a client that stops sending (headers or declared body) is dropped instead of holding a thread forever
 
@@ -152,6 +156,8 @@ MAX_SOCKET_PATH = 103 if sys.platform == "darwin" else 107  # sun_path is 104 by
 
 
 class UnixServer(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+    """A threaded server listening on a Unix socket, with a limit on concurrent requests."""
+
     daemon_threads = True
 
     def __init__(self, path: str, handler: type[BaseHTTPRequestHandler], max_connections: int = MAX_CONNECTIONS) -> None:
@@ -161,6 +167,7 @@ class UnixServer(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
         super().__init__(path, handler)
 
     def process_request(self, request: Connection, client_address: object) -> None:
+        """Accept a request only if a concurrency slot is free, otherwise refuse it."""
         if not self._slots.acquire(blocking=False):  # every slot busy: refuse by closing, without reading or replying (bounds threads and memory)
             self.shutdown_request(request)
             return
@@ -175,6 +182,7 @@ class UnixServer(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
             raise
 
     def process_request_thread(self, request: Connection, client_address: object) -> None:
+        """Process one request in its own thread, releasing its concurrency slot afterwards."""
         try:
             super().process_request_thread(request, client_address)
         finally:

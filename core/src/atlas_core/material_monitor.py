@@ -51,6 +51,8 @@ def _aware(value: datetime) -> bool:
 
 @dataclass(frozen=True)
 class Scope:
+    """A source and binding that a monitor plan covers."""
+
     source: str
     binding: str
 
@@ -61,6 +63,8 @@ class Scope:
 
 @dataclass(frozen=True)
 class Rule:
+    """A monitoring rule: the identity, topic and kind of change it watches for."""
+
     identity: str
     topic: str
     kind: str
@@ -84,6 +88,8 @@ class Rule:
 
 @dataclass(frozen=True)
 class Plan:
+    """A reviewed monitoring plan with its identity, reviewed revision and covered scopes."""
+
     identity: str
     reviewed_revision: str
     scopes: tuple[Scope, ...]
@@ -126,6 +132,8 @@ class Plan:
 
 @dataclass(frozen=True)
 class Evidence:
+    """A reference to one source item: its source, its id and its version digest."""
+
     source: str
     source_id: str
     version_sha256: str
@@ -145,6 +153,8 @@ class Evidence:
 
 @dataclass(frozen=True)
 class Candidate:
+    """A candidate change found for a rule, with its identity, topic and title."""
+
     identity: str
     topic: str
     title: str
@@ -174,6 +184,8 @@ class Candidate:
 
 @dataclass(frozen=True)
 class Snapshot:
+    """The result of reading one scope, with the read time and whether the read was complete."""
+
     scope: Scope
     read_at: datetime
     complete: bool
@@ -212,6 +224,7 @@ class State:
             raise MonitorError("invalid_state")
 
     def serialise(self) -> dict[str, object]:
+        """Return the monitor state as a plain dictionary for storage."""
         return {
             "plan_id": self.plan_id,
             "last_poll": self.last_poll.isoformat() if self.last_poll else None,
@@ -224,6 +237,7 @@ class State:
 
     @classmethod
     def restore(cls, raw: Mapping[str, object]) -> State:
+        """Rebuild a monitor state from a stored dictionary, rejecting unexpected or missing keys."""
         keys = ("plan_id", "last_poll", "day", "runs", "signals_today", "seen", "resolved")
         if set(raw) != set(keys):
             raise MonitorError("invalid_state")
@@ -244,6 +258,8 @@ class State:
 
 @dataclass(frozen=True)
 class Eligibility:
+    """Whether a monitor may run now and, if not, when it may next run."""
+
     status: str
     next_at: datetime | None = None
 
@@ -315,6 +331,8 @@ def eligible(plan: Plan, state: State, allowed: Mapping[str, str], now: datetime
 
 @dataclass(frozen=True)
 class Signal:
+    """A detected change: its marker, the rule that matched and its priority."""
+
     marker: str
     rule: str
     priority: int
@@ -328,6 +346,8 @@ class Signal:
 
 @dataclass(frozen=True)
 class Outcome:
+    """The result of a monitor run: its status, the new state and the signals raised."""
+
     status: str
     state: State
     signals: tuple[Signal, ...] = ()

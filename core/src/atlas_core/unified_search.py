@@ -19,6 +19,7 @@ FILTER_KEYS = frozenset({"kind", "since", "until", "min_bytes", "max_bytes", "ne
 
 
 def terms(query: str) -> list[str]:
+    """Split a query into its non-empty words."""
     return [word for word in query.split() if word]
 
 

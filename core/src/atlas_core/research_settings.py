@@ -16,6 +16,8 @@ from .service import ResearchGate
 
 
 class ResearchSettings:
+    """Owner-controlled research settings, saved to a file: whether web research is enabled and its template."""
+
     def __init__(
         self,
         path: Path,
@@ -46,14 +48,17 @@ class ResearchSettings:
         return template, ResearchGate(self._make(template), True)
 
     def snapshot(self) -> ResearchGate:
+        """Return a snapshot of the current research gate."""
         with self._lock:
             return self._gate
 
     def status(self) -> dict[str, str | bool | None]:
+        """Return whether research is enabled and the current template, as a status dictionary."""
         with self._lock:
             return {"enabled": self._gate.enabled and self._gate.gateway is not None, "template": self._template}
 
     def set(self, value: str | None) -> dict[str, str | bool | None]:
+        """Set the research template from the value, validate it, save the settings and return the new status."""
         try:
             template, gate = self._configured(value)
         except ValueError:

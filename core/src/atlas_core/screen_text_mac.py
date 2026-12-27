@@ -35,6 +35,8 @@ def _vision() -> ModuleType:  # pragma: no cover - imports Apple's framework; on
 
 
 class MacScreenText:
+    """Reads text from the screen on macOS using the vision framework, with an injectable runner for tests."""
+
     def __init__(self, *, vision: ModuleType | None = None, run: Callable[..., Any] = subprocess.run, timeout: float = CAPTURE_TIMEOUT_SECONDS) -> None:
         self._vision = vision if vision is not None else _vision()
         self._run = run

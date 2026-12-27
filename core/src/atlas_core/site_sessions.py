@@ -208,6 +208,7 @@ class _SignIn:
         self.finished = False
 
     def observe(self, context: Any, page: Any) -> None:
+        """Record the page's state for the context, ignoring a page that is loading or has closed."""
         with contextlib.suppress(Exception):  # a page that is loading or closed: the last answer stands
             asking = page.locator("input[type=password]:visible").count() > 0
             held = _held(context.storage_state())
@@ -358,6 +359,7 @@ class SignedSites:
         return profile
 
     def add(self, host: str) -> None:
+        """Add a host to the signed-in sites, refusing when the feature is turned off."""
         if not self.enabled:
             raise SessionError("turned_off")
         name = host.strip().lower()
@@ -368,6 +370,7 @@ class SignedSites:
         save_json_state(self.root / "sites.json", {"hosts": sorted({*self._added(), name})}, durable=True)
 
     def signed_in(self) -> list[str]:
+        """Return the hosts that have a saved sign-in in the passes folder."""
         return signed_in(self.root / "passes")
 
     def sign_in(self, host: str) -> None:

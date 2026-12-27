@@ -72,6 +72,8 @@ class ModelRejected(Exception):
 
 @dataclass(frozen=True)
 class FileDigest:
+    """The relative path, SHA-256 digest and size of one file in a model folder."""
+
     path: str  # relative to the model's folder, no '..', no absolute path
     sha256: str
     size: int
@@ -79,6 +81,8 @@ class FileDigest:
 
 @dataclass(frozen=True)
 class ManifestEntry:
+    """One model entry in the signed manifest: its identifier, role and runtime."""
+
     model_id: str
     role: str
     runtime: str
@@ -178,6 +182,7 @@ def parse_entry(raw: Any) -> ManifestEntry:
 
 
 def canonical(manifest: dict[str, Any]) -> bytes:
+    """Return the manifest version and entries as canonical bytes for signature checking."""
     return json.dumps({"manifest_version": manifest["manifest_version"], "entries": manifest["entries"]}, sort_keys=True, separators=(",", ":")).encode()
 
 
@@ -194,6 +199,7 @@ class Manifest:
 
     @classmethod
     def from_signed(cls, document: bytes, signature: bytes, public_key: Ed25519PublicKey) -> Manifest:
+        """Verify the manifest signature with the public key and parse the signed document."""
         try:
             public_key.verify(signature, document)
         except InvalidSignature:
@@ -211,20 +217,24 @@ class Manifest:
 
     @classmethod
     def from_files(cls, root: Path, public_key: Path) -> Manifest:
+        """Load a manifest and its signature from a folder and verify them against the public key file."""
         key = Ed25519PublicKey.from_public_bytes(public_key.read_bytes())
         return cls.from_signed((root / "manifest.json").read_bytes(), (root / "manifest.sig").read_bytes(), key)
 
     def get(self, model_id: str) -> ManifestEntry:
+        """Return the manifest entry for the model, rejecting identifiers that are not in the manifest."""
         entry = self._entries.get(model_id)
         if entry is None:
             raise ModelRejected("not_in_manifest")
         return entry
 
     def entries(self) -> list[ManifestEntry]:
+        """Return all manifest entries sorted by model identifier."""
         return sorted(self._entries.values(), key=lambda e: e.model_id)
 
 
 def sha256_file(path: Path) -> str:
+    """Return the SHA-256 hex digest of a file, read in blocks."""
     digest = hashlib.sha256()
     with path.open("rb") as handle:
         for block in iter(lambda: handle.read(_CHUNK), b""):

@@ -39,6 +39,7 @@ class _OneAllowedRead:
         self.count = 0
 
     def get(self, url: str, max_bytes: int, *, address: str, deadline: float, still_allowed: Callable[[], None] | None = None) -> Response:
+        """Return the fixed response for the single allowed URL; any other URL or a second request is refused."""
         if url != _URL or self.count != 0:
             raise RuntimeFailure("release_public_egress_unexpected_destination")
         self.count += 1
@@ -125,6 +126,7 @@ def _exercise(core: Core, owner: Ed25519PrivateKey, phone: Ed25519PrivateKey, co
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Command-line entry point for the release egress check; it takes no arguments and returns an exit code."""
     if sys.argv[1:] if argv is None else argv:
         return 2
     try:

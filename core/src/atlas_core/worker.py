@@ -46,6 +46,7 @@ class _Inbox:
         self._latest_stream: threading.Event | None = None
 
     def put(self, command: dict[str, Any]) -> None:
+        """Queue a command for the worker, setting its cancel signal when the command is a cancel."""
         with self._condition:
             op = command.get("op")
             if op == "cancel":
@@ -59,6 +60,7 @@ class _Inbox:
             self._condition.notify()
 
     def take(self) -> tuple[dict[str, Any], threading.Event | None]:
+        """Wait for the next command and return it with its cancel signal, if it has one."""
         with self._condition:
             self._condition.wait_for(lambda: bool(self._pending))
             return self._pending.popleft()
@@ -75,6 +77,7 @@ class _Channel:
         threading.Thread(target=self._read, daemon=True).start()
 
     def send(self, message: dict[str, Any]) -> None:
+        """Write a message to the output as one JSON line and flush it."""
         with self._lock:
             self._out.write(json.dumps(message) + "\n")
             self._out.flush()
@@ -90,6 +93,7 @@ class _Channel:
         self._inbox.put({"op": "quit"})
 
     def next(self) -> tuple[dict[str, Any], threading.Event | None]:
+        """Return the next queued command, waiting if there is none."""
         return self._inbox.take()
 
 
@@ -138,6 +142,7 @@ def _handle(engine: Any, channel: _Channel, command: dict[str, Any], cancel: thr
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Command-line entry point for the worker: it parses the arguments, runs the worker and returns an exit code."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--engine", default="mlx")
     parser.add_argument("--allow-custom-engine", action="store_true")

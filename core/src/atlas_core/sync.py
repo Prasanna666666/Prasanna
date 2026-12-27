@@ -51,6 +51,8 @@ CACHE_TTL = timedelta(days=7)
 
 @dataclass(frozen=True)
 class QueuedOp:
+    """A queued operation from a device: its operation identifier, its name and its payload."""
+
     op_id: str
     name: str
     payload: dict[str, Any]
@@ -58,6 +60,8 @@ class QueuedOp:
 
 @dataclass(frozen=True)
 class OpResult:
+    """The result of one queued operation: its identifier, its status and an optional code."""
+
     op_id: str
     status: str  # applied | duplicate | conflict | rejected
     code: str = ""
@@ -71,6 +75,7 @@ class OfflineQueue:
         self.ops: list[QueuedOp] = []
 
     def add(self, op_id: str, name: str, payload: dict[str, Any]) -> None:
+        """Queue an operation by name, refusing any name that is not a queue operation."""
         if name not in QUEUE_OPS:
             raise ValueError("not an operation a device may queue")  # approval-gated actions are not in the vocabulary at all
         if any(o.op_id == op_id for o in self.ops):
@@ -79,6 +84,8 @@ class OfflineQueue:
 
 
 class SyncService:
+    """Applies operations queued by devices in order, skipping duplicates and reporting conflicts."""
+
     def __init__(self, gateway: ActionGateway, registry: ClientRegistry, version_of: Callable[[str], int | None], receipts: Path | None = None) -> None:
         self._gateway, self._registry, self._version_of = gateway, registry, version_of
         self._applied: dict[tuple[str, str], OpResult] = {}  # (device, op id) -> its recorded result
@@ -112,6 +119,7 @@ class SyncService:
         return hashlib.sha256(json.dumps([op.name, op.payload], sort_keys=True, default=str).encode()).hexdigest()
 
     def apply(self, device_id: str, ops: list[QueuedOp]) -> list[OpResult]:
+        """Apply the queued operations from a known device and return the result of each."""
         if not self._registry.known(device_id) or self._is_revoked(device_id) or len(ops) > MAX_OPS:
             return [OpResult(o.op_id, "rejected", "device_not_allowed") for o in ops]
         with self._lock:
@@ -169,6 +177,8 @@ class SyncService:
 
 @dataclass(frozen=True)
 class CachePolicy:
+    """The cache rules for a device: the domains it may keep, its expiry and whether to wipe on revocation."""
+
     domains: frozenset[str]
     expires_at: datetime
     wipe_on_revocation: bool = True
@@ -176,6 +186,8 @@ class CachePolicy:
 
 @dataclass(frozen=True)
 class CacheDirective:
+    """What a device should do with its cache: the domains it may keep and whether to wipe the cache."""
+
     keep: frozenset[str]  # the domains the device may still read from its cache
     wipe: bool  # the device must purge its cache for this owner
     reason: str  # "" while usable; otherwise "revoked", "unknown" or "expired"

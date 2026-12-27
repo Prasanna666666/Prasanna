@@ -60,6 +60,7 @@ _ONE_GROUP = re.compile(_GROUP, re.IGNORECASE)
 
 
 def empty() -> dict[str, Any]:
+    """Return a blank meal-week state with no start date and no avoided groups."""
     return {
         "week_start": None,
         "avoid": [],
@@ -81,6 +82,7 @@ def _bad() -> CoreError:
 
 
 def food_name(raw: str) -> str:
+    """Normalise a food name to lower-case single-spaced text, rejecting names that are empty, long or unsafe."""
     name = " ".join(unicodedata.normalize("NFC", raw).lower().split())
     if not 1 <= len(name) <= MAX_NAME or "|" in name or not name.isprintable():
         raise _bad()
@@ -112,6 +114,7 @@ def servings_count(value: Any) -> int:
 
 
 def from_milli(value: int) -> str:
+    """Format a value held in thousandths as a decimal string, dropping trailing zeros."""
     whole, part = divmod(value, MILLI)
     return str(whole) if part == 0 else f"{whole}.{part:03d}".rstrip("0")
 
@@ -130,6 +133,7 @@ def saved_constraints(preferences: Iterable[str]) -> list[dict[str, str]]:
 
 
 def constraints(state: dict[str, Any], preferences: Iterable[str]) -> list[dict[str, str]]:
+    """Combine the saved preference constraints with the groups the owner has chosen to avoid."""
     saved = saved_constraints(preferences)
     known = {row["group"] for row in saved}
     return saved + [{"group": group, "from": "chosen", "words": ""} for group in state["avoid"] if group not in known]

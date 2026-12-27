@@ -117,18 +117,32 @@ FAIL_REASON = {"failed": "citation_failed"}
 
 
 def format_passage_location(where: dict[str, Any]) -> str:
+    """Return a human-readable location for a passage, built from its place fields."""
     return place_words(where)
 
 
 class WorkspacePort(Protocol):
-    def list(self, space: str) -> dict[str, Any]: ...
-    def save(self, body: dict[str, Any]) -> dict[str, Any]: ...
-    def preview_record(self, space: str, reference: str, version: int) -> dict[str, Any]: ...
-    def open(self, space: str, item_id: str) -> dict[str, Any]: ...
-    def remove(self, space: str, item_id: str) -> dict[str, bool]: ...
+    """The port the workspace service provides: listing, saving, previewing, opening and removing items."""
+
+    def list(self, space: str) -> dict[str, Any]:
+        """List the items in a workspace space."""
+
+    def save(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Save a workspace item from the request body."""
+
+    def preview_record(self, space: str, reference: str, version: int) -> dict[str, Any]:
+        """Preview a stored record in a space at the given version."""
+
+    def open(self, space: str, item_id: str) -> dict[str, Any]:
+        """Open one workspace item by its identifier."""
+
+    def remove(self, space: str, item_id: str) -> dict[str, bool]:
+        """Remove one workspace item by its identifier and report whether it was removed."""
 
 
 class DirectMailPort(Protocol):
+    """The port for direct mail requests made on the owner's behalf."""
+
     def request(
         self,
         owner: str,
@@ -136,30 +150,62 @@ class DirectMailPort(Protocol):
         operation: str,
         body: dict[str, Any],
         current: Callable[[], bool],
-    ) -> tuple[dict[str, Any], Callable[[], bool]]: ...
+    ) -> tuple[dict[str, Any], Callable[[], bool]]:
+        """Make a direct mail request for the owner; return the result and a check that the owner is still current."""
 
 
 class SelectedAttachmentPort(Protocol):
-    def available(self, owner_current: Callable[[], bool]) -> bool: ...
-    def answer_available(self) -> bool: ...
-    def may_deliver(self, owner: str, ticket: str) -> bool: ...
-    def request(self, operation: str, owner: str, body: dict[str, Any], owner_current: Callable[[], bool]) -> dict[str, Any]: ...
+    """The port for reviewing and delivering attachments that the owner has selected."""
+
+    def available(self, owner_current: Callable[[], bool]) -> bool:
+        """Return whether selected-attachment review is available to the owner."""
+
+    def answer_available(self) -> bool:
+        """Return whether an answer based on selected attachments is available."""
+
+    def may_deliver(self, owner: str, ticket: str) -> bool:
+        """Return whether a selected attachment ticket may be delivered to the owner."""
+
+    def request(self, operation: str, owner: str, body: dict[str, Any], owner_current: Callable[[], bool]) -> dict[str, Any]:
+        """Run a selected-attachment operation for the owner and return its result."""
 
 
 class ConsentPort(Protocol):
     """What the API needs for the owner's consent and the index status (implemented by `consent.ConsentService`; every call is audited and single-use by request id)."""
 
-    def state(self) -> dict[str, Any]: ...
-    def recent_access_changes(self) -> dict[str, Any]: ...
-    def enable(self, sources: list[str], request_id: str) -> dict[str, Any]: ...
-    def revoke(self, grant_id: str, request_id: str) -> dict[str, Any]: ...
-    def index_status(self) -> dict[str, Any]: ...
-    def document_scan_source(self) -> str: ...
-    def document_scan_budget(self, amount: int | None = None, expected_grant: str | None = None) -> dict[str, Any]: ...
-    def move_documents(self, folder: str) -> dict[str, Any]: ...
-    def unreadable_files(self) -> dict[str, Any]: ...
-    def unreadable_page(self, source: str, cursor: str | None) -> dict[str, Any]: ...
-    def unreadable_file(self, file_id: str) -> dict[str, Any]: ...
+    def state(self) -> dict[str, Any]:
+        """Return the current state of the access controls."""
+
+    def recent_access_changes(self) -> dict[str, Any]:
+        """Return the recent changes to access grants."""
+
+    def enable(self, sources: list[str], request_id: str) -> dict[str, Any]:
+        """Enable access to the given sources under a request identifier."""
+
+    def revoke(self, grant_id: str, request_id: str) -> dict[str, Any]:
+        """Revoke the access grant with this identifier under a request identifier."""
+
+    def index_status(self) -> dict[str, Any]:
+        """Return the status of the document and mail indexes."""
+
+    def document_scan_source(self) -> str:
+        """Return the source used for the document scan."""
+
+    def document_scan_budget(self, amount: int | None = None, expected_grant: str | None = None) -> dict[str, Any]:
+        """Return the document scan budget, optionally setting its amount for the expected grant."""
+
+    def move_documents(self, folder: str) -> dict[str, Any]:
+        """Move the document index to the given folder."""
+
+    def unreadable_files(self) -> dict[str, Any]:
+        """Return the summary of files that could not be read."""
+
+    def unreadable_page(self, source: str, cursor: str | None) -> dict[str, Any]:
+        """Return one page of unreadable files for a source, starting at the cursor."""
+
+    def unreadable_file(self, file_id: str) -> dict[str, Any]:
+        """Return the details of one unreadable file."""
+
     def unreadable_scan_input(
         self,
         file_id: str,
@@ -168,26 +214,49 @@ class ConsentPort(Protocol):
         *,
         prepare: bool = False,
         is_owner_current: Callable[[], bool] = lambda: True,
-    ) -> dict[str, Any]: ...
-    def search_document_ocr_drafts(self, query: str) -> dict[str, Any]: ...
-    def change_document_ocr_review(self, request: dict[str, Any], is_owner_current: Callable[[], bool]) -> dict[str, bool]: ...
-    def retry_unreadable_file(self, file_id: str) -> dict[str, Any]: ...
-    def fetch_scope(self) -> list[str]: ...
-    def fetch(self, query: str, filters: Mapping[str, Any] | None = None) -> dict[str, Any]: ...
-    def request_index_run(self) -> dict[str, Any]: ...
+    ) -> dict[str, Any]:
+        """Return the scan input recorded for an unreadable document."""
+
+    def search_document_ocr_drafts(self, query: str) -> dict[str, Any]:
+        """Search the drafts produced by document OCR for the query."""
+
+    def change_document_ocr_review(self, request: dict[str, Any], is_owner_current: Callable[[], bool]) -> dict[str, bool]:
+        """Change the review state of a document OCR draft, if the owner is still current."""
+
+    def retry_unreadable_file(self, file_id: str) -> dict[str, Any]:
+        """Retry reading one unreadable file."""
+
+    def fetch_scope(self) -> list[str]:
+        """Return the sources that the fetch operation may use."""
+
+    def fetch(self, query: str, filters: Mapping[str, Any] | None = None) -> dict[str, Any]:
+        """Fetch the items that match the query and filters."""
+
+    def request_index_run(self) -> dict[str, Any]:
+        """Request an index run and return its status."""
 
 
 class HeatingSchedulePort(Protocol):
-    def status(self) -> dict[str, Any]: ...
-    def arm(self, request: dict[str, Any], *, owner: str) -> dict[str, Any]: ...
-    def stop(self, expected: str, *, owner: str) -> dict[str, Any]: ...
+    """The port for the heating schedule: its status, arming, stopping, reading and changing."""
+
+    def status(self) -> dict[str, Any]:
+        """Return the heating schedule status."""
+
+    def arm(self, request: dict[str, Any], *, owner: str) -> dict[str, Any]:
+        """Arm the heating schedule with the request, for the owner."""
+
+    def stop(self, expected: str, *, owner: str) -> dict[str, Any]:
+        """Stop the heating schedule if it matches the expected state, for the owner."""
 
 
 class HouseholdPort(Protocol):
     """UC-065 / UC-066: the owner's week and household projects (implemented by `household.Household`)."""
 
-    def read(self, name: str) -> dict[str, Any]: ...
-    def change(self, name: str, body: dict[str, Any], owner_active: Callable[[], bool]) -> dict[str, Any]: ...
+    def read(self, name: str) -> dict[str, Any]:
+        """Read the named item."""
+
+    def change(self, name: str, body: dict[str, Any], owner_active: Callable[[], bool]) -> dict[str, Any]:
+        """Change the named item with the body, if the owner is still active."""
 
 
 class OpsPort(Protocol):
@@ -200,42 +269,95 @@ class OpsPort(Protocol):
         *,
         owner_active: Callable[[], bool],
         library_case: bool = False,
-    ) -> dict[str, Any]: ...
+    ) -> dict[str, Any]:
+        """Copy a legacy project group into the current store."""
+
     def act(
         self, action: str, payload: dict[str, Any], idempotency_key: str, approval_id: str | None, *, owner_active: Callable[[], bool] = lambda: True
-    ) -> dict[str, Any]: ...
-    def stop_preparation(self, request_key: str, *, owner_active: Callable[[], bool]) -> dict[str, Any]: ...
-    def save_preparation(self, request: dict[str, Any], *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]: ...
-    def travel_workflow(self, request: dict[str, Any], *, apply: bool, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]: ...
-    def plan_preview(self, request: dict[str, Any]) -> dict[str, Any]: ...
-    def plan_run(self, request: dict[str, Any], *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]: ...
-    def approve(self, approval_id: str, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]: ...
-    def approval_history(self, query: str, cursor: str | None = None) -> dict[str, Any]: ...
-    def pending_approvals(self, cursor: str | None = None) -> dict[str, Any]: ...
-    def review_approval(self, approval_id: str) -> dict[str, Any]: ...
-    def decline(self, approval_id: str) -> dict[str, Any]: ...
-    def undo(self, action_id: str, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]: ...
-    def receipts(self) -> dict[str, Any]: ...
-    def receipt_page(self, cursor: str | None = None, action_id: str | None = None) -> dict[str, Any]: ...
-    def reversible_policy(self, allowed: bool | None = None) -> dict[str, bool]: ...
-    def sync(self, device_id: str, ops: list[dict[str, Any]]) -> dict[str, Any]: ...
-    def attention(self) -> dict[str, Any]: ...
-    def paperwork_deadlines(self, today: date) -> dict[str, int] | None: ...
-    def records(self, domain: str, cursor: str | None = None) -> dict[str, Any]: ...
-    def bulk_preview(self, request: dict[str, Any], *, owner: str | None = None) -> dict[str, Any]: ...
+    ) -> dict[str, Any]:
+        """Run an action through the gateway and return its outcome."""
+
+    def stop_preparation(self, request_key: str, *, owner_active: Callable[[], bool]) -> dict[str, Any]:
+        """Stop a booking preparation identified by its request key."""
+
+    def save_preparation(self, request: dict[str, Any], *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:
+        """Save a booking preparation request, if the owner is still active."""
+
+    def travel_workflow(self, request: dict[str, Any], *, apply: bool, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:
+        """Prepare or apply a travel workflow request, depending on the apply flag."""
+
+    def plan_preview(self, request: dict[str, Any]) -> dict[str, Any]:
+        """Preview a plan for the request without running it."""
+
+    def plan_run(self, request: dict[str, Any], *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:
+        """Run a plan for the request, if the owner is still active."""
+
+    def approve(self, approval_id: str, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:
+        """Approve a pending approval, if the owner is still active."""
+
+    def approval_history(self, query: str, cursor: str | None = None) -> dict[str, Any]:
+        """Return one page of approval history that matches the query."""
+
+    def pending_approvals(self, cursor: str | None = None) -> dict[str, Any]:
+        """Return one page of approvals waiting for the owner."""
+
+    def review_approval(self, approval_id: str) -> dict[str, Any]:
+        """Return the review of one approval."""
+
+    def decline(self, approval_id: str) -> dict[str, Any]:
+        """Decline a pending approval."""
+
+    def undo(self, action_id: str, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:
+        """Undo a completed action, if the owner is still active."""
+
+    def receipts(self) -> dict[str, Any]:
+        """Return the action receipts."""
+
+    def receipt_page(self, cursor: str | None = None, action_id: str | None = None) -> dict[str, Any]:
+        """Return one page of action receipts, optionally for one action."""
+
+    def reversible_policy(self, allowed: bool | None = None) -> dict[str, bool]:
+        """Read or set whether reversible actions are allowed."""
+
+    def sync(self, device_id: str, ops: list[dict[str, Any]]) -> dict[str, Any]:
+        """Apply queued operations from a device and return the results."""
+
+    def attention(self) -> dict[str, Any]:
+        """Return the items that need the owner's attention."""
+
+    def paperwork_deadlines(self, today: date) -> dict[str, int] | None:
+        """Return the counts of paperwork deadlines as of the given date, or None when there are none."""
+
+    def records(self, domain: str, cursor: str | None = None) -> dict[str, Any]:
+        """Return one page of records in a domain."""
+
+    def bulk_preview(self, request: dict[str, Any], *, owner: str | None = None) -> dict[str, Any]:
+        """Preview a bulk action from the request without running it."""
+
     def bulk_execute(
         self, preview_id: str, set_digest: str, count: int, *, owner: str | None = None, owner_active: Callable[[], bool] = lambda: True
-    ) -> dict[str, Any]: ...
-    def bulk_status(self, bulk_id: str) -> dict[str, Any]: ...
-    def bulk_undo(self, bulk_id: str, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]: ...
+    ) -> dict[str, Any]:
+        """Execute a previewed bulk action."""
+
+    def bulk_status(self, bulk_id: str) -> dict[str, Any]:
+        """Return the status of a bulk action."""
+
+    def bulk_undo(self, bulk_id: str, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:
+        """Undo a bulk action, if the owner is still active."""
 
 
 class ChangesPort(Protocol):
     """What the API needs for "what changed since I last looked" (implemented by `changes.ChangeLog`)."""
 
-    def authorization_snapshot(self) -> Callable[[], bool]: ...
-    def summary(self) -> dict[str, Any]: ...
-    def page(self, cursor: str | None) -> dict[str, Any]: ...
+    def authorization_snapshot(self) -> Callable[[], bool]:
+        """Return a check that reports whether the owner's authorisation still holds."""
+
+    def summary(self) -> dict[str, Any]:
+        """Return the summary of the current state."""
+
+    def page(self, cursor: str | None) -> dict[str, Any]:
+        """Return one page starting at the cursor."""
+
     def seen(
         self,
         through_seq: int,
@@ -244,23 +366,35 @@ class ChangesPort(Protocol):
         *,
         owner_active: Callable[[], bool] = lambda: True,
         grants_current: Callable[[], bool] = lambda: True,
-    ) -> dict[str, Any]: ...
+    ) -> dict[str, Any]:
+        """Mark an item as seen and return the result."""
 
 
 class DevicesPort(Protocol):
     """What the API needs for device pairing and revocation (implemented by `operations.DeviceOperations`)."""
 
-    def authenticate_reply(self, message: bytes) -> tuple[str, str] | None: ...
-    def offer(self, by_client: str) -> dict[str, Any]: ...
-    def pair(self, body: dict[str, Any]) -> dict[str, Any]: ...
-    def listing(self) -> dict[str, Any]: ...
-    def revoke(self, by_client: str, device_id: str) -> dict[str, Any]: ...
+    def authenticate_reply(self, message: bytes) -> tuple[str, str] | None:
+        """Return the core's public key and a signature over the message, or None when signing is not set up."""
+
+    def offer(self, by_client: str) -> dict[str, Any]:
+        """Open a pairing offer for a client."""
+
+    def pair(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Pair a device from the request body."""
+
+    def listing(self) -> dict[str, Any]:
+        """Return the paired devices."""
+
+    def revoke(self, by_client: str, device_id: str) -> dict[str, Any]:
+        """Revoke a paired device for a client."""
 
 
 class ConnectorsPort(Protocol):
     """What the API needs for connectors (implemented by `connectors.ConnectorHub`)."""
 
-    def listing(self) -> dict[str, Any]: ...
+    def listing(self) -> dict[str, Any]:
+        """Return the connector listing."""
+
     def link(
         self,
         connector_id: str,
@@ -269,113 +403,216 @@ class ConnectorsPort(Protocol):
         owner_active: Callable[[], bool] = lambda: True,
         reads: Collection[str] | None = None,
         writes: Collection[str] | None = None,
-    ) -> dict[str, Any]: ...
-    def check(self, connector_id: str, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]: ...
-    def unlink(self, connector_id: str, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]: ...
-    def protect_connection(self, connector: str, path: Path, phrase: str, *, owner_active: Callable[[], bool]) -> dict[str, object]: ...
-    def preview_protected_connection(self, path: Path, phrase: str, *, owner_active: Callable[[], bool]) -> dict[str, object]: ...
-    def reconnect_protected_connection(self, path: Path, phrase: str, review: str, address: str, *, owner_active: Callable[[], bool]) -> dict[str, Any]: ...
-    def watcher_binding(self, connector_id: str) -> str | None: ...
-    def home_energy(self, change_at: datetime | None = None) -> dict[str, Any]: ...
-    def home_device_state(self) -> dict[str, Any]: ...
-    def work_projects(self) -> dict[str, Any]: ...
-    def github_issues(self) -> dict[str, Any]: ...
-    def travel_booking_preview(self, quote_id: str, clock: Callable[[], datetime]) -> dict[str, Any]: ...
-    def shopping_purchase_preview(self, quote_id: str, clock: Callable[[], datetime]) -> dict[str, Any]: ...
+    ) -> dict[str, Any]:
+        """Link a connector using the request body."""
+
+    def check(self, connector_id: str, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:
+        """Check a connector's status, if the owner is still active."""
+
+    def unlink(self, connector_id: str, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:
+        """Unlink a connector, if the owner is still active."""
+
+    def protect_connection(self, connector: str, path: Path, phrase: str, *, owner_active: Callable[[], bool]) -> dict[str, object]:
+        """Protect a connection with a phrase at the given path, if the owner is still active."""
+
+    def preview_protected_connection(self, path: Path, phrase: str, *, owner_active: Callable[[], bool]) -> dict[str, object]:
+        """Preview a protected connection at the path with the phrase, without saving it."""
+
+    def reconnect_protected_connection(self, path: Path, phrase: str, review: str, address: str, *, owner_active: Callable[[], bool]) -> dict[str, Any]:
+        """Reconnect a protected connection using its review and address."""
+
+    def watcher_binding(self, connector_id: str) -> str | None:
+        """Return the watcher bound to a connector, or None when there is none."""
+
+    def home_energy(self, change_at: datetime | None = None) -> dict[str, Any]:
+        """Return the home energy summary, as of an optional change time."""
+
+    def home_device_state(self) -> dict[str, Any]:
+        """Return the state of the home devices."""
+
+    def work_projects(self) -> dict[str, Any]:
+        """Return the work projects summary."""
+
+    def github_issues(self) -> dict[str, Any]:
+        """Return the GitHub issues summary."""
+
+    def travel_booking_preview(self, quote_id: str, clock: Callable[[], datetime]) -> dict[str, Any]:
+        """Return the preview of a travel booking for a quote, as of the clock time."""
+
+    def shopping_purchase_preview(self, quote_id: str, clock: Callable[[], datetime]) -> dict[str, Any]:
+        """Return the preview of a shopping purchase for a quote, as of the clock time."""
 
 
 class NotificationsPort(Protocol):
     """What the API needs for the owner's in-app notifications (implemented by `watchers.NotificationCenter`)."""
 
-    def listing(self) -> dict[str, Any]: ...
-    def read(self, item_id: str, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]: ...
-    def dismiss(self, item_id: str, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]: ...
-    def set_category(self, category: str, on: bool, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]: ...
+    def listing(self) -> dict[str, Any]:
+        """Return the listing of items."""
+
+    def read(self, item_id: str, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:
+        """Read one item by its identifier, if the owner is still active."""
+
+    def dismiss(self, item_id: str, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:
+        """Dismiss one item by its identifier, if the owner is still active."""
+
+    def set_category(self, category: str, on: bool, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:
+        """Turn a category on or off for the owner, if the owner is still active."""
 
 
 class XTimelinePort(Protocol):
     """Owner-confirmed metered read boundary; no task, stored credential or shared model context."""
 
-    def preview(self, owner: str, account: str, *, owner_active: Callable[[], bool]) -> dict[str, object]: ...
-    def read(self, owner: str, body: dict[str, str], *, owner_active: Callable[[], bool]) -> dict[str, object]: ...
+    def preview(self, owner: str, account: str, *, owner_active: Callable[[], bool]) -> dict[str, object]:
+        """Preview the owner's account before a read."""
+
+    def read(self, owner: str, body: dict[str, str], *, owner_active: Callable[[], bool]) -> dict[str, object]:
+        """Read the owner's account with the given body, if the owner is still active."""
 
 
 class WebPort(Protocol):
     """What the API needs for reading a page the owner chose (implemented by `web.WebReader`)."""
 
-    def stop_wikipedia(self, owner: str, key: str) -> dict[str, bool]: ...
-    def search_wikipedia(self, owner: str, key: str, query: str, authorized: Callable[[], bool]) -> tuple[dict[str, object], Callable[[], bool]]: ...
-    def hosts(self) -> dict[str, Any]: ...
-    def permission_generation(self) -> int: ...
-    def add(self, host: str, *, owner_active: Callable[[], bool] | None = None) -> dict[str, Any]: ...
-    def remove(self, host: str, *, owner_active: Callable[[], bool] | None = None) -> dict[str, Any]: ...
-    def read(self, url: str, *, as_feed: bool = False, outline: bool = False, request_active: Callable[[], bool] | None = None) -> dict[str, Any]: ...
+    def stop_wikipedia(self, owner: str, key: str) -> dict[str, bool]:
+        """Stop a Wikipedia workflow identified by its key."""
+
+    def search_wikipedia(self, owner: str, key: str, query: str, authorized: Callable[[], bool]) -> tuple[dict[str, object], Callable[[], bool]]:
+        """Search Wikipedia for the query under the key, if the authorisation still holds."""
+
+    def hosts(self) -> dict[str, Any]:
+        """Return the hosts that may be read."""
+
+    def permission_generation(self) -> int:
+        """Return the current generation number of the permissions."""
+
+    def add(self, host: str, *, owner_active: Callable[[], bool] | None = None) -> dict[str, Any]:
+        """Add a host to the allowed hosts, if the owner is still active."""
+
+    def remove(self, host: str, *, owner_active: Callable[[], bool] | None = None) -> dict[str, Any]:
+        """Remove a host from the allowed hosts, if the owner is still active."""
+
+    def read(self, url: str, *, as_feed: bool = False, outline: bool = False, request_active: Callable[[], bool] | None = None) -> dict[str, Any]:
+        """Read a URL, optionally as a feed or as an outline, within the request."""
 
 
 class UpdatesPort(Protocol):
     """What the API needs for updates (implemented by `updater.UpdateOperations`). A failure raises an object with a `code`."""
 
-    def status(self) -> dict[str, Any]: ...
-    def install_from(self, folder: Any, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]: ...
-    def verify_selected_app(self, version: str) -> dict[str, Any]: ...
-    def rollback(self, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]: ...
+    def status(self) -> dict[str, Any]:
+        """Return the status of the app updater."""
+
+    def install_from(self, folder: Any, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:
+        """Install an update from the folder, if the owner is still active."""
+
+    def verify_selected_app(self, version: str) -> dict[str, Any]:
+        """Verify the selected app at the given version."""
+
+    def rollback(self, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:
+        """Roll back to the previous app version, if the owner is still active."""
 
 
 class BackupsPort(Protocol):
     """What the API needs for the owner's scheduled backups (implemented by `backup_schedule.BackupSchedule`)."""
 
-    def status(self, refused: str | None = None) -> dict[str, Any]: ...
-    def configure(self, body: Mapping[str, Any], *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]: ...
-    def backup_now(self, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]: ...
-    def verify_now(self, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]: ...
+    def status(self, refused: str | None = None) -> dict[str, Any]:
+        """Return the status of the backup, with an optional refusal reason."""
+
+    def configure(self, body: Mapping[str, Any], *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:
+        """Configure the backup settings from the body, if the owner is still active."""
+
+    def backup_now(self, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:
+        """Start a backup now, if the owner is still active."""
+
+    def verify_now(self, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:
+        """Verify the latest backup now, if the owner is still active."""
 
 
 class BriefingPort(Protocol):
     """What the API needs for the owner's scheduled briefing (implemented by `briefing.BriefingService`)."""
 
-    def view(self) -> dict[str, Any]: ...
-    def set_schedule(self, body: Mapping[str, Any], *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]: ...
+    def view(self) -> dict[str, Any]:
+        """Return the backup schedule view."""
+
+    def set_schedule(self, body: Mapping[str, Any], *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:
+        """Set the backup schedule from the body, if the owner is still active."""
 
 
 class WatchersPort(Protocol):
     """What the API needs for the source watchers (implemented by `source_watch.SourceWatchers`)."""
 
-    def listing(self) -> dict[str, Any]: ...
-    def configure(self, body: Mapping[str, Any], *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]: ...
+    def listing(self) -> dict[str, Any]:
+        """Return the listing of watchers."""
+
+    def configure(self, body: Mapping[str, Any], *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:
+        """Configure a watcher from the body, if the owner is still active."""
 
 
 class InvoiceMonitorPort(Protocol):
     """Owner-only reviewed invoice due-date monitor, no new source or action port."""
 
-    def configure(self, body: dict[str, Any], owner: str, owner_active: Callable[[], bool]) -> dict[str, Any]: ...
-    def view(self) -> tuple[dict[str, Any], Callable[[], bool]]: ...
+    def configure(self, body: dict[str, Any], owner: str, owner_active: Callable[[], bool]) -> dict[str, Any]:
+        """Configure the items from the body for the owner, if the owner is still active."""
+
+    def view(self) -> tuple[dict[str, Any], Callable[[], bool]]:
+        """Return the current view and the check that the owner is still active."""
 
 
 class LocationPort(Protocol):
     """What the API needs for place reminders (implemented by `location_triggers.LocationTriggers`)."""
 
-    def status(self) -> dict[str, Any]: ...
-    def configure(self, body: Mapping[str, Any], *, owner_active: Callable[[], bool]) -> dict[str, Any]: ...
+    def status(self) -> dict[str, Any]:
+        """Return the current status."""
+
+    def configure(self, body: Mapping[str, Any], *, owner_active: Callable[[], bool]) -> dict[str, Any]:
+        """Configure the settings from the body, if the owner is still active."""
 
 
 class OccasionPort(Protocol):
     """What the API needs for UC-024 occasions: the owner's dates, preferences, open commitments and closing one-offs. Drafts are never sent here."""
 
-    def listing(self) -> dict[str, Any]: ...
-    def remember_date(self, person: str, kind: str, on: date, *, yearly: bool) -> dict[str, Any]: ...
-    def remember_preference(self, person: str, preference: str) -> dict[str, Any]: ...
-    def mark_done(self, memory_id: str) -> dict[str, Any]: ...
-    def prepare_draft(self, memory_id: str, to: list[str], subject: str, body: str) -> dict[str, Any]: ...
-    def drafts(self) -> dict[str, Any]: ...
-    def open_draft(self, draft_id: str) -> dict[str, Any]: ...
-    def edit_draft(self, draft_id: str, to: list[str], subject: str, body: str) -> dict[str, Any]: ...
-    def preferences(self) -> dict[str, Any]: ...
-    def discard_held(self, memory_id: str) -> dict[str, Any]: ...
-    def discard_draft(self, draft_id: str) -> dict[str, Any]: ...
-    def reschedule(self, memory_id: str, on: date, expected_version: int) -> dict[str, Any]: ...
-    def erases_on_done(self, memory_id: str) -> bool: ...
-    def erases_on_discard(self, memory_id: str) -> bool: ...
-    def repair_held(self, memory_id: str, expected_version: int, person: str, kind: str, on: date, *, yearly: bool) -> dict[str, Any]: ...
+    def listing(self) -> dict[str, Any]:
+        """Return the listing of the entries."""
+
+    def remember_date(self, person: str, kind: str, on: date, *, yearly: bool) -> dict[str, Any]:
+        """Remember an important date for a person, optionally recurring every year."""
+
+    def remember_preference(self, person: str, preference: str) -> dict[str, Any]:
+        """Remember a preference for a person."""
+
+    def mark_done(self, memory_id: str) -> dict[str, Any]:
+        """Mark a remembered occasion as done."""
+
+    def prepare_draft(self, memory_id: str, to: list[str], subject: str, body: str) -> dict[str, Any]:
+        """Prepare a draft message for an occasion, with its recipients, subject and body."""
+
+    def drafts(self) -> dict[str, Any]:
+        """Return the prepared drafts."""
+
+    def open_draft(self, draft_id: str) -> dict[str, Any]:
+        """Open one prepared draft by its identifier."""
+
+    def edit_draft(self, draft_id: str, to: list[str], subject: str, body: str) -> dict[str, Any]:
+        """Replace the recipients, subject and body of a prepared draft."""
+
+    def preferences(self) -> dict[str, Any]:
+        """Return the remembered preferences."""
+
+    def discard_held(self, memory_id: str) -> dict[str, Any]:
+        """Discard a held occasion by its memory identifier."""
+
+    def discard_draft(self, draft_id: str) -> dict[str, Any]:
+        """Discard one prepared draft by its identifier."""
+
+    def reschedule(self, memory_id: str, on: date, expected_version: int) -> dict[str, Any]:
+        """Move a remembered occasion to a new date, if the expected version matches."""
+
+    def erases_on_done(self, memory_id: str) -> bool:
+        """Return whether marking the occasion done would erase it."""
+
+    def erases_on_discard(self, memory_id: str) -> bool:
+        """Return whether discarding the occasion would erase it."""
+
+    def repair_held(self, memory_id: str, expected_version: int, person: str, kind: str, on: date, *, yearly: bool) -> dict[str, Any]:
+        """Repair a held occasion with the corrected person, kind and date, if the expected version matches."""
 
 
 MEMORY_WRITES = frozenset({"remember", "correct", "set_expiry", "delete", "replace_commitment", "delete_at_version", "delete_reviewed_source"})
@@ -424,29 +661,36 @@ class OccasionsAdapter:
         return OccasionsAdapter(memory, self._today, drafts)
 
     def listing(self) -> dict[str, Any]:
+        """Return the listing of the entries, using today's date."""
         return occasions.listing(self._memory, self._today())
 
     def remember_date(self, person: str, kind: str, on: date, *, yearly: bool) -> dict[str, Any]:
+        """Remember an important date for a person through the occasions module."""
         return occasions.remember_date(self._memory, person, kind, on, yearly=yearly)
 
     def remember_preference(self, person: str, preference: str) -> dict[str, Any]:
+        """Remember a preference for a person through the occasions module."""
         return occasions.remember_preference(self._memory, person, preference)
 
     def mark_done(self, memory_id: str) -> dict[str, Any]:
+        """Mark a remembered occasion as done through the occasions module."""
         return occasions.mark_done(self._memory, memory_id)
 
     def drafts(self) -> dict[str, Any]:
+        """Return the open drafts, raising not-found when drafts are not enabled."""
         if self._drafts is None:
             raise CoreError("not_found")
         active = occasions.open_ids(self._memory, self._today())
         return {"drafts": occasions.draft_list(self._drafts, active)}
 
     def open_draft(self, draft_id: str) -> dict[str, Any]:
+        """Open one draft, raising not-found when drafts are not enabled."""
         if self._drafts is None:
             raise CoreError("not_found")
         return occasions.draft_open(self._drafts, draft_id)
 
     def edit_draft(self, draft_id: str, to: list[str], subject: str, body: str) -> dict[str, Any]:
+        """Edit a draft's recipients, subject and body, raising not-found when drafts are not enabled."""
         if self._drafts is None:
             raise CoreError("not_found")
         try:
@@ -455,26 +699,33 @@ class OccasionsAdapter:
             raise CoreError("invalid_request") from None
 
     def preferences(self) -> dict[str, Any]:
+        """Return the remembered preferences as a list."""
         return {"preferences": occasions.preference_list(self._memory)}
 
     def discard_held(self, memory_id: str) -> dict[str, Any]:
+        """Discard a held occasion through the occasions module."""
         return occasions.discard_held(self._memory, memory_id)
 
     def erases_on_done(self, memory_id: str) -> bool:
+        """Return whether marking the occasion done would erase it."""
         return occasions.erases_on_done(self._memory, memory_id)
 
     def erases_on_discard(self, memory_id: str) -> bool:
+        """Return whether discarding the occasion would erase it."""
         return occasions.erases_on_discard(self._memory, memory_id)
 
     def repair_held(self, memory_id: str, expected_version: int, person: str, kind: str, on: date, *, yearly: bool) -> dict[str, Any]:
+        """Repair a held occasion through the occasions module."""
         return occasions.repair_held(self._memory, memory_id, expected_version, person, kind, on, yearly=yearly)
 
     def discard_draft(self, draft_id: str) -> dict[str, Any]:
+        """Discard a draft, raising not-found when drafts are not enabled."""
         if self._drafts is None:
             raise CoreError("not_found")
         return occasions.discard_draft(self._drafts, draft_id)
 
     def reschedule(self, memory_id: str, on: date, expected_version: int) -> dict[str, Any]:
+        """Move a remembered occasion to a new date through the occasions module."""
         moved = occasions.reschedule(self._memory, memory_id, on, expected_version)  # committed: the date has moved
         if self._drafts is not None:
             with contextlib.suppress(OSError, ValueError, CoreError):
@@ -498,16 +749,24 @@ class OccasionsAdapter:
 class ModePort(Protocol):
     """The owner's selected model mode (`default` or `research`); kept by the composition root and read by the gateway on every call."""
 
-    def get(self) -> str: ...
-    def set(self, mode: str) -> None: ...
+    def get(self) -> str:
+        """Return the owner's current model choice."""
+
+    def set(self, mode: str) -> None:
+        """Set the mode."""
 
 
 class ModelChoicePort(Protocol):
     """The owner's model choice: `auto`, or one eligible local model id. Eligible means imported, verified and usable now (PRD-4-06)."""
 
-    def get(self) -> str: ...
-    def set(self, choice: str) -> None: ...
-    def eligible(self) -> list[dict[str, str]]: ...
+    def get(self) -> str:
+        """Return the owner's model choice."""
+
+    def set(self, choice: str) -> None:
+        """Set the owner's model choice."""
+
+    def eligible(self) -> list[dict[str, str]]:
+        """Return the local models the owner may choose from."""
 
 
 FINANCE_BUDGET_LIMIT = 50
@@ -615,6 +874,7 @@ class FaultInjector:
         self.passed: list[str] = []
 
     def hit(self, name: str) -> None:
+        """Record that a named checkpoint was reached, and fail there if it was armed."""
         self.passed.append(name)
         if name in self.armed:
             self.armed.discard(name)
@@ -675,6 +935,8 @@ EGRESS_REASON = {
 
 @dataclass
 class Deps:
+    """The dependencies the task service needs: its store, its policy, its retriever and the other ports."""
+
     store: TaskStore
     policy: PolicyEngine
     retriever: Retriever
@@ -762,6 +1024,8 @@ def _merged(reads: list[Retrieved]) -> Retrieved:
 
 
 class TaskService:
+    """Runs the owner's tasks: practice, submission, cancellation, expiry, handoffs and receipts."""
+
     def __init__(self, deps: Deps) -> None:
         self._d = deps
         labels = self._labels = SourceLabels(deps.sources)
@@ -770,6 +1034,7 @@ class TaskService:
         self._practice = PracticeSessions(PracticeCoach(deps.sources, deps.policy, deps.model, deps.clock))
 
     def practice(self, owner: str, body: dict[str, Any] | None, owner_current: Callable[[], bool]) -> tuple[dict[str, Any], Callable[[], bool]]:
+        """Handle a practice request for the owner, refusing if the owner is no longer current."""
         if not owner_current():
             raise CoreError("forbidden")
         return self._practice.view(owner) if body is None else self._practice.request(owner, body, owner_current)
@@ -780,11 +1045,13 @@ class TaskService:
         return load_rules().device_may_ask(sources)
 
     def creator(self, task_id: str) -> str | None:
+        """Return the owner who created a task, or None when the task has no creator."""
         return self._d.store.creator(task_id)
 
     def submit(
         self, request: dict[str, Any], client: str | None = None, *, watched: dict[str, Any] | None = None, changed: dict[str, str] | None = None
     ) -> tuple[dict[str, Any], bool]:
+        """Submit a task request: check its source scope against the policy, then store and start it."""
         d, now = self._d, self._d.clock()
         decision, token = d.policy.decide(request["source_scope"], now)
         initial: dict[str, Any] | None = {"watched_review": watched} if watched is not None else None
@@ -854,6 +1121,7 @@ class TaskService:
         return out
 
     def is_temporary(self, task_id: str) -> bool:
+        """Return whether a task's conversation is temporary."""
         return bool(self._conversation_of(task_id).get("temporary"))
 
     def _uses_memory(self, task_id: str) -> bool:
@@ -987,6 +1255,7 @@ class TaskService:
         )  # the safe answer commits with the state
 
     def cancel(self, task_id: str) -> dict[str, Any]:
+        """Cancel a task immediately and return its record."""
         return self._d.store.request_cancel(task_id, self._d.clock())  # an immediate cancellation and its event commit together
 
     def recover(self) -> list[tuple[str, str]]:
@@ -998,6 +1267,7 @@ class TaskService:
         return done
 
     def expire_due(self) -> list[str]:
+        """Expire the tasks that are due and return their identifiers."""
         return self._d.store.expire_due(self._d.clock())
 
     # -- running -----------------------------------------------------------------------------------------------------------------------------
@@ -1223,6 +1493,7 @@ class TaskService:
         return current is not None and current(watched["source"], watched["grant"], watched["rule"])
 
     def enqueue_watch_review(self, source: str, grant: str, rule: str, raw_refs: dict[str, str], day: str) -> None:
+        """Queue a watch review for a source, grant and rule, if the policy allows it."""
         d = self._d
         watched = {"source": source, "grant": grant, "rule": rule, "refs": raw_refs}
         _, permit = d.policy.decide([source], d.clock())
@@ -1519,6 +1790,7 @@ class TaskService:
         return rows
 
     def specialist_receipt(self, task_id: str, owner: str) -> dict[str, Any]:
+        """Return the receipt of a specialist task for its owner, if the owner created the task."""
         d = self._d
         if d.store.creator(task_id) != owner or (d.owner_client_active is not None and not d.owner_client_active(owner)):
             raise CoreError("not_found")
@@ -1801,6 +2073,7 @@ class TaskService:
 
     # -- reading (what the API serves) -----------------------------------------------------------------------------------------------------
     def get(self, task_id: str) -> dict[str, Any]:
+        """Return the stored record of a task."""
         return self._d.store.record(task_id)
 
     def source_read_stamp(self, scope: list[str], *, derive: bool = True) -> tuple[tuple[str, tuple[str, ...]], ...]:
@@ -2345,6 +2618,7 @@ class TaskService:
         return results, stale
 
     def finance_month_evidence(self, request: dict[str, Any]) -> dict[str, Any]:
+        """Return the evidence for a finance month, if finance records are available."""
         d = self._d
         if d.finance_records is None:
             raise CoreError("not_found")
@@ -2360,6 +2634,7 @@ class TaskService:
         return result if MONEY_DOMAIN in d.policy.revalidate(token, d.clock())[0] else {"state": "denied"}
 
     def finance_archive(self, request: dict[str, Any]) -> dict[str, Any]:
+        """Return the finance archive for a request, if finance records are available."""
         d = self._d
         if d.finance_records is None:
             raise CoreError("not_found")
@@ -2616,6 +2891,7 @@ class TaskService:
 
     @staticmethod
     def preview_legacy_packing(body: dict[str, Any]) -> dict[str, Any]:
+        """Preview a packing list from a legacy file at the given path and place, without saving it."""
         path, place, start = Path(body["path"]), body["place"], body["start"]
         if "vault_passphrase" in body and "key" in body:
             raise CoreError("invalid_request")
@@ -2629,21 +2905,25 @@ class TaskService:
 
     @staticmethod
     def news_briefing(today: date) -> dict[str, Any]:
+        """Return the news briefing for a date."""
         return briefing_payload(today)
 
     @staticmethod
     def travel_research(
         body: dict[str, Any], read: Callable[[str], dict[str, Any]], quotes: Callable[..., dict[str, Any]] | None, current: Callable[[], bool]
     ) -> dict[str, Any]:
+        """Prepare a travel research request from the body, reading through the given quotes and checks."""
         return prepare_travel_research(body, read, quotes, current)
 
     def news_model_briefing(
         self, body: dict[str, Any], now: datetime, public: FeedPort, quotes: QuotePort | None, current: Callable[[], bool]
     ) -> dict[str, Any]:
+        """Prepare a news briefing that the local model writes, from the body and the current time."""
         return prepare_news_briefing(body, now, lambda text: self.news_file_preview(text, now), public, quotes, current)
 
     @staticmethod
     def news_file_preview(text: str, now: datetime) -> dict[str, Any]:
+        """Preview a news feed file by parsing its text as of the given time."""
         try:
             return parse_feed(text, now)  # in the parser's own process
         except ParserUnavailable:
@@ -2654,6 +2934,7 @@ class TaskService:
     @staticmethod
     @staticmethod
     def portfolio_preview(document: bytes, today: date) -> dict[str, Any]:
+        """Preview an investment portfolio document as of today."""
         try:
             return investment_payload(investment_preview(document, today)) | {"snapshot_sha256": hashlib.sha256(document).hexdigest()}
         except SnapshotError:
@@ -2661,6 +2942,7 @@ class TaskService:
 
     @staticmethod
     def ingredient_check(label: str, exclusions: list[str]) -> dict[str, Any]:
+        """Check a food label against the exclusions the owner lists."""
         try:
             return check_label(label, exclusions)
         except ValueError:
@@ -2668,10 +2950,12 @@ class TaskService:
 
     @staticmethod
     def compare_trips(raw: bytes) -> dict[str, Any]:
+        """Compare the trips in the raw document."""
         return compare_trips(raw)
 
     @staticmethod
     def wall_time(local_minute: str, time_zone: str) -> dict[str, Any]:
+        """Resolve a local wall-clock minute in the given time zone."""
         try:
             result = resolve_wall_time(local_minute, time_zone)
         except WallTimeError:
@@ -2728,6 +3012,7 @@ class TaskService:
         return {"evidence": evidence, "location": location(evidence, source), "text": text[:limit], "truncated": len(text) > limit}
 
     def memory_citation(self, task_id: str, index: int, expected_version: str) -> tuple[dict[str, Any], str]:
+        """Return the citation of a memory for a task, checking the expected version."""
         if self.is_temporary(task_id):  # PRD-P05 temporary chat: nothing is saved to memory from a temporary conversation
             raise CoreError("conflict", task_id)
         passage = self.passage(task_id, index)
@@ -2768,6 +3053,7 @@ class TaskService:
         return {"items": items, "more": omitted > 0, "retention": CONVERSATION_RETENTION, **counted}
 
     def create_handoff(self, task_id: str, device_id: str, *, authorized: Callable[[], bool] = lambda: True, control: bool = False) -> dict[str, Any]:
+        """Create a handoff of a task to a device, if the owner authorises it."""
         record = self.get(task_id)
         now = self._d.clock()
         grants = self._handoff_grants(record["source_scope"], now)
@@ -2780,6 +3066,7 @@ class TaskService:
         return {"task_id": task_id, "expires_at": expiry.isoformat(timespec="seconds")}
 
     def revoke_handoff(self, task_id: str, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, bool]:
+        """Revoke the handoff of a task, if the owner is still active."""
         self._d.store.revoke_handoff(task_id, owner_active=owner_active)
         return {"revoked": True}
 
@@ -2806,6 +3093,7 @@ class TaskService:
         return self._current_handoff(row) is not None and self._d.store.handoffs(device, self._d.clock(), row["task_id"]) == [row]
 
     def handoff_list(self, device_id: str) -> tuple[dict[str, Any], Callable[[], bool]]:
+        """Return the handoffs for a device, with the check that the owner is still current."""
         rows = self._d.store.handoffs(device_id, self._d.clock())
         result, admitted = [], []
         for row in rows:
@@ -2827,6 +3115,7 @@ class TaskService:
         return {"handoffs": result[:20], "more": len(result) > 20}, current  # noqa: PLR2004 - fixed response size
 
     def handoff_read(self, task_id: str, device_id: str) -> tuple[dict[str, Any], Callable[[], bool]]:
+        """Return a task's handoff for a device, with the check that the owner is still current."""
         rows = self._d.store.handoffs(device_id, self._d.clock(), task_id)
         record = self._current_handoff(rows[0]) if rows else None
         if record is None:
@@ -2943,6 +3232,7 @@ class TaskService:
         return frozenset(p["evidence"]["source_type"] for p in passages) | _cited_types(envelope)
 
     def receipt(self, task_id: str) -> dict[str, Any]:
+        """Return the receipt of a task."""
         return self._d.store.receipt(task_id)
 
     def guard_delivery(self, task_id: str, event: dict[str, Any]) -> dict[str, Any]:

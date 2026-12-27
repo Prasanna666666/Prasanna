@@ -13,6 +13,8 @@ from typing import Any
 
 @dataclass(frozen=True)
 class PermissionStatus:
+    """The permission state of one source: its status and whether a grant was recorded."""
+
     source: str
     status: str
     grant_recorded: bool
@@ -20,6 +22,7 @@ class PermissionStatus:
 
     @property
     def readable(self) -> bool:
+        """Return whether the source is available to read."""
         return self.status == "available"
 
 

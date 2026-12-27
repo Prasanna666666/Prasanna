@@ -34,6 +34,8 @@ DAYS_AHEAD_FOR_BILL = 3
 
 @dataclass(frozen=True)
 class Notification:
+    """A notification for the owner: its kind, its dedupe key and its details."""
+
     kind: str  # bill_due | calendar_conflict | possible_duplicate | unusual_transaction | storage_pressure | custom
     record_id: str
     priority: str  # normal | urgent
@@ -146,6 +148,7 @@ class Notifier:
         self.held: list[Notification] = []
 
     def offer(self, notification: Notification) -> str:
+        """Offer a notification unless it is a duplicate, and return how it was handled."""
         if notification.dedupe_key in self._seen:
             return "duplicate"
         if _quiet(self._clock()) and notification.priority != URGENT:
@@ -208,6 +211,7 @@ _SEAL_AAD = b"atlas notifications file v1"  # binds the blob to this file's use
 
 
 def seal_state(state: dict[str, Any], key: bytes) -> bytes:
+    """Encrypt the watcher state under a fresh nonce with the key, and return the sealed bytes."""
     nonce = secrets.token_bytes(_SEAL_NONCE_BYTES)
     return _SEAL_MAGIC + nonce + AESGCM(key).encrypt(nonce, json.dumps(state).encode("utf-8"), _SEAL_AAD)
 
@@ -364,6 +368,7 @@ class NotificationCenter(Notifier):
         return self._items.copy(), self.held.copy(), self._recent_keys.copy(), self._seen.copy()
 
     def enabled(self, category: str) -> bool:
+        """Return whether a notification category is enabled for the owner."""
         with self._lock:
             return category in CATEGORIES and category not in self._off
 
@@ -371,6 +376,7 @@ class NotificationCenter(Notifier):
         return grant_id is None if self._grant_current is None else self._grant_current(kind, record_id, grant_id)
 
     def offer(self, notification: Notification) -> str:
+        """Offer a notification to the owner if its category is known and visible, and return how it was handled."""
         with self._lock:
             if notification.kind not in CATEGORIES or not self._visible(notification.kind, notification.record_id, notification.grant_id):
                 return "refused"
@@ -383,6 +389,7 @@ class NotificationCenter(Notifier):
             return outcome
 
     def release_held(self) -> int:
+        """Release the held notifications that may now be delivered, and return how many were released."""
         with self._lock:
             snapshot = self._delivery_snapshot()
             self.held = [n for n in self.held if self._visible(n.kind, n.record_id, n.grant_id)]
@@ -420,12 +427,15 @@ class NotificationCenter(Notifier):
             return self.listing()
 
     def read(self, item_id: str, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:
+        """Mark a notification as read, if the owner is still active."""
         return self._mark(item_id, "read", owner_active)
 
     def dismiss(self, item_id: str, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:
+        """Dismiss a notification, if the owner is still active."""
         return self._mark(item_id, "dismissed", owner_active)
 
     def set_category(self, category: str, on: bool, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:
+        """Turn a notification category on or off, if the owner is still active."""
         with self._lock:
             if category not in CATEGORIES:
                 raise CoreError("invalid_request")

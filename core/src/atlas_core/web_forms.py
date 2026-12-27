@@ -59,6 +59,7 @@ class _Forms(HTMLParser):
         self.current_partial = False
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        """Start an HTML tag, tracking inert elements and collecting the form values it contains."""
         values = dict(attrs)
         if self.inert_depth or _suppressed(tag, values):
             if tag not in _VOID:
@@ -83,6 +84,7 @@ class _Forms(HTMLParser):
                 self.current.append({"kind": typ, "required": "required" in values})
 
     def handle_endtag(self, tag: str) -> None:
+        """End an HTML tag, closing the inert element it matches."""
         if self.inert_depth:
             if self.inert_depth[-1] == tag:
                 self.inert_depth.pop()

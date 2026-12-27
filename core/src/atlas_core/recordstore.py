@@ -97,6 +97,8 @@ class StoreError(Exception):
 
 @dataclass(frozen=True)
 class Stored:
+    """A stored record with its version and whether it has been deleted."""
+
     record: Record
     version: int
     deleted: bool
@@ -141,6 +143,8 @@ def _stored(row: Any) -> Stored:
 
 
 class RecordStore:
+    """SQLite store of owner records by domain, with versions, history, approvals, receipts, anchors and undo state."""
+
     def __init__(self, path: Path, key: str | None, domains: frozenset[str], clock: Callable[[], datetime] = _now) -> None:
         self._domains, self._clock, self._lock = domains, clock, threading.RLock()
         self._path, self._key = path, key
@@ -174,6 +178,7 @@ class RecordStore:
                 self._conn.execute(f"PRAGMA synchronous={previous}")
 
     def action_approval(self, name: str, key: str, digest: str) -> tuple[str, int] | None:
+        """Return the approval stored for this action, key and digest as a pair, or None when none is stored."""
         with self._lock:
             row = self._conn.execute(
                 "SELECT approval_id, category FROM approval_receipts WHERE name=? AND intent_key=? AND payload_digest=?", (name, key, digest)
@@ -181,6 +186,7 @@ class RecordStore:
         return None if row is None else (str(row["approval_id"]), int(row["category"]))
 
     def briefing_mail_marks(self, grant: str, now: str) -> list[tuple[str, str]]:
+        """Return the briefing mail marks of a grant still in force at the time, as source and time pairs."""
         with self._lock:
             rows = self._conn.execute(
                 "SELECT source_id, version FROM briefing_priority_mail WHERE grant_id=? AND expires_utc>? ORDER BY source_id",
@@ -198,6 +204,7 @@ class RecordStore:
         *,
         before_commit: Callable[[], None] = lambda: None,
     ) -> bool:
+        """Set or clear a briefing mail mark in one immediate transaction, rolling back if the change fails."""
         with self._lock:
             self._conn.execute("BEGIN IMMEDIATE")
             try:
@@ -216,6 +223,7 @@ class RecordStore:
                 raise
 
     def unmark_briefing_mail(self, source_id: str, *, before_commit: Callable[[], None] = lambda: None) -> None:
+        """Remove the briefing mail mark for a source, calling the hook just before the change is committed."""
         with self._lock:
             self._conn.execute("BEGIN IMMEDIATE")
             try:
@@ -228,6 +236,7 @@ class RecordStore:
                 raise
 
     def save_approval_draft(self, approval_id: str, expires_utc: str, action: str, body: dict[str, Any], now: str, limit: int) -> bool:
+        """Save or replace the draft body of an approval, with its expiry and action."""
         with self._lock:
             self._conn.execute("DELETE FROM approval_queue WHERE expires_utc <= ?", (now,))
             total = self._conn.execute("SELECT COUNT(*) FROM approval_queue").fetchone()[0]
@@ -237,6 +246,7 @@ class RecordStore:
             return True
 
     def approval_drafts(self, now: str) -> list[tuple[str, str, str]]:
+        """Return the approval drafts that have not expired by the given time, as id, expiry and action."""
         with self._lock:
             rows = self._conn.execute(
                 "SELECT approval_id, expires_utc, action FROM approval_queue WHERE expires_utc > ? ORDER BY expires_utc, approval_id", (now,)
@@ -244,15 +254,18 @@ class RecordStore:
             return [(str(row[0]), str(row[1]), str(row[2])) for row in rows]
 
     def approval_draft(self, approval_id: str) -> dict[str, Any] | None:
+        """Return the saved action and body of an approval draft, or None when there is none."""
         with self._lock:
             row = self._conn.execute("SELECT action, body FROM approval_queue WHERE approval_id = ?", (approval_id,)).fetchone()
             return dict(json.loads(row[1]), action=row[0]) if row is not None else None
 
     def prune_approval_drafts(self, now: str, approval_id: str | None = None) -> None:
+        """Delete expired approval drafts, or the single draft for the given approval identifier."""
         with self._lock:
             self._conn.execute("DELETE FROM approval_queue WHERE expires_utc <= ? OR approval_id = ?", (now, approval_id))
 
     def put_receipt(self, action_id: str, name: str, payload: dict[str, Any], result: dict[str, Any]) -> None:
+        """Store the receipt of an executed action with its name, payload and result."""
         with self._lock:
             self._conn.execute(
                 "INSERT INTO receipts (action_id, name, payload, result) VALUES (?,?,?,?)",
@@ -260,6 +273,7 @@ class RecordStore:
             )
 
     def receipt(self, action_id: str) -> tuple[str, dict[str, Any], dict[str, Any], bool] | None:
+        """Return the stored receipt for an action as name, payload, result and undo flag, or None."""
         with self._lock:
             row = self._conn.execute("SELECT name, payload, result, undone FROM receipts WHERE action_id=?", (action_id,)).fetchone()
         return None if row is None else (str(row["name"]), json.loads(row["payload"]), json.loads(row["result"]), row["undone"] == _UNDONE)
@@ -267,6 +281,7 @@ class RecordStore:
     # -- the audit anchor (ATLAS-ACT-019): the last audit entry's sequence and digest, kept OUTSIDE the audit file, so a deleted or truncated
     # audit is told apart from a first run ----------------------------------------------------------------------------------------------------
     def set_audit_anchor(self, seq: int, digest: str) -> None:
+        """Store the audit chain anchor as a sequence number and a digest."""
         with self._lock:
             self._conn.execute(
                 "INSERT INTO audit_anchor (one, seq, digest) VALUES (1,?,?) ON CONFLICT(one) DO UPDATE SET seq=excluded.seq, digest=excluded.digest",
@@ -274,16 +289,19 @@ class RecordStore:
             )
 
     def audit_anchor(self) -> tuple[int, str] | None:
+        """Return the stored audit chain anchor as a sequence number and digest, or None."""
         with self._lock:
             row = self._conn.execute("SELECT seq, digest FROM audit_anchor WHERE one=1").fetchone()
         return None if row is None else (int(row["seq"]), str(row["digest"]))
 
     def action_intent_anchor(self) -> tuple[int, str] | None:
+        """Return the stored action-intent anchor as a byte count and digest, or None."""
         with self._lock:
             row = self._conn.execute("SELECT byte_count, digest FROM action_intent_anchor WHERE one=1").fetchone()
         return None if row is None else (int(row["byte_count"]), str(row["digest"]))
 
     def set_action_intent_anchor(self, size: int, digest: str) -> None:
+        """Store the action-intent anchor as a byte count and digest, replacing the single stored row."""
         with self._lock:
             count = self._conn.execute(
                 "INSERT INTO action_intent_anchor (one, byte_count, digest) VALUES (1,?,?) "
@@ -296,11 +314,13 @@ class RecordStore:
                 raise StoreError("action_intent_state_corrupt")
 
     def action_approval_anchor(self) -> tuple[int, str] | None:
+        """Return the stored action-approval anchor as a byte count and digest, or None."""
         with self._lock:
             row = self._conn.execute("SELECT byte_count, digest FROM action_approval_anchor WHERE one=1").fetchone()
         return None if row is None else (int(row["byte_count"]), str(row["digest"]))
 
     def set_action_approval_anchor(self, size: int, digest: str) -> None:
+        """Store the action-approval anchor as a byte count and digest, replacing the single stored row."""
         with self._lock:
             count = self._conn.execute(
                 "INSERT INTO action_approval_anchor (one, byte_count, digest) VALUES (1,?,?) "
@@ -313,10 +333,12 @@ class RecordStore:
                 raise StoreError("action_intent_state_corrupt")
 
     def has_action_receipts(self) -> bool:
+        """Return whether any action receipt has been stored."""
         with self._lock:
             return self._conn.execute("SELECT 1 FROM receipts LIMIT 1").fetchone() is not None
 
     def mark_undone(self, action_id: str) -> None:
+        """Mark a receipt as undone."""
         with self._lock:
             self._conn.execute("UPDATE receipts SET undone=1 WHERE action_id=?", (action_id,))
 
@@ -324,37 +346,45 @@ class RecordStore:
     # compensation provably did nothing, replaced by the undone mark when it is confirmed. A receipt still holding the intent after an interruption
     # has an unknown outcome and is never compensated a second time. Stored in the same column (2); a build that predates it reads it as undone.
     def begin_undo(self, action_id: str) -> bool:
+        """Mark a receipt's undo as pending and return whether the change was made."""
         with self._lock:
             return self._conn.execute(f"UPDATE receipts SET undone={_UNDO_PENDING} WHERE action_id=? AND undone=0", (action_id,)).rowcount == 1  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
 
     def clear_undo(self, action_id: str) -> None:
+        """Clear a pending undo on a receipt so that it is no longer marked as in progress."""
         with self._lock:
             self._conn.execute(f"UPDATE receipts SET undone=0 WHERE action_id=? AND undone={_UNDO_PENDING}", (action_id,))  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
 
     def undo_pending(self, action_id: str) -> bool:
+        """Return whether a receipt's undo is still pending."""
         with self._lock:
             row = self._conn.execute("SELECT undone FROM receipts WHERE action_id=?", (action_id,)).fetchone()
         return row is not None and row["undone"] == _UNDO_PENDING
 
     # -- bulk runs (UC-035): which action each item of one bulk change became, so the whole run can be undone, item by item, after a restart --------
     def put_bulk(self, bulk_id: str, items: list[list[str]]) -> None:
+        """Store a bulk run with its items."""
         with self._lock:
             self._conn.execute("INSERT INTO bulk_runs (bulk_id, items) VALUES (?,?)", (bulk_id, json.dumps(items)))
 
     def bulk(self, bulk_id: str) -> tuple[list[list[str]], bool] | None:
+        """Return a bulk run's items and whether it has been undone, or None when the run is unknown."""
         with self._lock:
             row = self._conn.execute("SELECT items, undone FROM bulk_runs WHERE bulk_id=?", (bulk_id,)).fetchone()
         return None if row is None else (json.loads(row["items"]), bool(row["undone"]))
 
     def mark_bulk_undone(self, bulk_id: str) -> None:
+        """Mark a bulk run as undone."""
         with self._lock:
             self._conn.execute("UPDATE bulk_runs SET undone=1 WHERE bulk_id=?", (bulk_id,))
 
     def close(self) -> None:
+        """Close the database connection."""
         self._conn.close()
 
     # -- the "last looked" baseline (UC-005): the history position and the indexed sources' content hashes the owner last saw, durable here ------
     def baseline(self, owner: str) -> tuple[int, str, dict[str, list[str]]] | None:
+        """Return the owner's baseline as a sequence number, time and sources, or None when none is set."""
         with self._lock:
             row = self._conn.execute("SELECT seq, at, sources FROM baseline WHERE owner=?", (owner,)).fetchone()
         return None if row is None else (int(row["seq"]), str(row["at"]), json.loads(row["sources"]))
@@ -367,6 +397,7 @@ class RecordStore:
         *,
         before_commit: Callable[[], None] = lambda: None,
     ) -> str:
+        """Set the owner's baseline sequence and sources, with the current time, in one immediate transaction."""
         at = self._clock().isoformat()
         with self._lock:
             self._conn.execute("BEGIN IMMEDIATE")
@@ -387,6 +418,7 @@ class RecordStore:
         return at
 
     def latest_seq(self) -> int:
+        """Return the highest sequence number in the history, or 0 when the history is empty."""
         with self._lock:
             return int(self._conn.execute("SELECT coalesce(max(seq), 0) FROM history").fetchone()[0])
 
@@ -430,6 +462,7 @@ class RecordStore:
 
     # -- reading --------------------------------------------------------------------------------------------------------------------------------
     def get(self, record_id: str, *, include_deleted: bool = False, domain: str | None = None) -> Stored:
+        """Return a stored record and its state, optionally including deleted ones; raise when it is missing."""
         with self._lock:
             row = self._conn.execute("SELECT * FROM records WHERE record_id=?", (record_id,)).fetchone()
         if row is None or (row["deleted"] and not include_deleted) or (domain is not None and row["domain"] != domain):
@@ -437,6 +470,7 @@ class RecordStore:
         return _stored(row)
 
     def in_domain(self, domain: str) -> list[Stored]:
+        """Return the live records in a domain, in the order the query gives."""
         with self._lock:
             rows = self._conn.execute("SELECT * FROM records WHERE domain=? AND deleted=0 ORDER BY date, record_id", (domain,)).fetchall()
         return [_stored(row) for row in rows]
@@ -463,6 +497,7 @@ class RecordStore:
         return total, revision, [_stored(row) for row in rows]
 
     def history(self, record_id: str) -> list[dict[str, Any]]:
+        """Return the change history of one record, one entry per change."""
         with self._lock:
             rows = self._conn.execute("SELECT seq, version, op, at, origin, undone FROM history WHERE record_id=? ORDER BY seq", (record_id,)).fetchall()
         return [dict(r) for r in rows]
@@ -526,6 +561,7 @@ class RecordStore:
         return dict(row) if row is not None else {"revision": 0, "meals": "", "fitness": ""}
 
     def wellness_plan(self, draft: dict[str, Any] | None, commit_if_permitted: Callable[[Callable[[], None]], bool]) -> dict[str, Any]:
+        """Return the wellness plan, or save a draft to it when the change is permitted."""
         with self._lock:
             if draft is None:
                 return self._wellness_plan()
@@ -553,6 +589,7 @@ class RecordStore:
                 raise
 
     def medication_log(self, before: str | None = None) -> dict[str, Any]:
+        """Return one page of the medication log, with the entries before the optional cursor."""
         header = "SELECT id, recorded_at, name, note FROM medication_log "
         order = "ORDER BY recorded_at DESC, id DESC LIMIT 51"
         with self._lock:
@@ -573,6 +610,7 @@ class RecordStore:
             return [dict(row) for row in rows if row is not None]
 
     def change_medication_log(self, payload: dict[str, Any], commit_if_permitted: Callable[[Callable[[], None]], bool]) -> str:
+        """Apply a change to the medication log if it is permitted, in one transaction."""
         with self._lock:
             self._conn.execute("BEGIN IMMEDIATE")
             try:
@@ -614,6 +652,7 @@ class RecordStore:
             return row is None or (type(row[0]) is int and row[0] == 1)
 
     def set_reversible_writes(self, allowed: bool) -> None:
+        """Store whether reversible writes are allowed, refusing any value that is not a boolean."""
         if type(allowed) is not bool:
             raise StoreError("invalid_preference")
         with self._lock:
@@ -714,11 +753,13 @@ class RecordStore:
         return {r["plan_id"]: (r["expense_id"], r["revision"]) for r in self._conn.execute("SELECT * FROM bill_payment_links")}
 
     def read_heating_program(self) -> dict[str, Any] | None:
+        """Return the saved heating program, or None when none is stored."""
         with self._lock:
             row = self._conn.execute("SELECT program FROM heating_program WHERE slot=1").fetchone()
             return json.loads(row["program"]) if row else None
 
     def write_heating_program(self, program: dict[str, Any] | None) -> None:
+        """Save the heating program, or delete it when None is given."""
         with self._lock:
             if program is None:
                 self._conn.execute("DELETE FROM heating_program WHERE slot=1")
@@ -774,11 +815,13 @@ class RecordStore:
                     self._conn.execute("ROLLBACK")
 
     def saved_portfolio(self) -> tuple[int, bytes | None]:
+        """Return the saved portfolio revision and document, with the document None when none is stored."""
         with self._lock:
             row = self._conn.execute("SELECT revision, document FROM saved_portfolio WHERE slot=1").fetchone()
             return (0, None) if row is None else (int(row["revision"]), row["document"])
 
     def change_saved_portfolio(self, expected: int, document: bytes | None, commit_if_permitted: Callable[[Callable[[], None]], bool]) -> int:
+        """Replace the saved portfolio if the expected revision matches and the change is permitted."""
         with self._lock:
             self._conn.execute("BEGIN IMMEDIATE")
             try:
@@ -805,6 +848,7 @@ class RecordStore:
                 raise
 
     def finance_for_review(self) -> tuple[list[Record], dict[str, tuple[str | None, int]]]:
+        """Return the finance records and per-identity review state for review, read in one transaction."""
         with self._lock:
             self._conn.execute("BEGIN")
             try:
@@ -865,6 +909,7 @@ class RecordStore:
         )
 
     def change_bill_payment(self, request: dict[str, str], grant: str, commit_if_permitted: Callable[[Callable[[], None]], bool]) -> dict[str, str]:
+        """Apply a bill payment change under the grant, if it is permitted, in one transaction."""
         with self._lock:
             self._conn.execute("BEGIN IMMEDIATE")
             try:
@@ -1065,6 +1110,7 @@ class RecordStore:
         return target
 
     def create_reviewed_projects(self, records: list[Record], authorized: Callable[[], bool]) -> list[int]:
+        """Create the reviewed project records if the authority still allows it, returning their sequence numbers."""
         for record in records:
             self._check(record)
             if record.domain != "projects":
@@ -1104,6 +1150,7 @@ class RecordStore:
         return result
 
     def can_undo_reviewed_projects(self, sequences: list[int]) -> bool:
+        """Return whether the reviewed project group with these sequence numbers can still be undone."""
         with self._lock:
             try:
                 self._checked_project_group(sequences)
@@ -1112,6 +1159,7 @@ class RecordStore:
             return True
 
     def undo_reviewed_projects(self, sequences: list[int], receipt: str | None = None) -> None:
+        """Undo a reviewed project group by its sequence numbers, recording the receipt when one is given."""
         with self._lock:
             self._conn.execute("BEGIN IMMEDIATE")
             try:
@@ -1136,6 +1184,7 @@ class RecordStore:
         origin: str = "owner",
         domain: str | None = None,
     ) -> int:
+        """Update a record if its version matches the expected version, recording the change in the history."""
         with self._lock:
             current = self.get(record_id, domain=domain)
             if current.version != expected_version:
@@ -1174,6 +1223,7 @@ class RecordStore:
         return row
 
     def undo_available(self, seq: int) -> bool:
+        """Return whether the change at this sequence number can be undone."""
         with self._lock:
             try:
                 self._undoable_history(seq)
@@ -1225,35 +1275,42 @@ class StoredRecords:
 
     @property
     def records(self) -> dict[str, Record]:
+        """Return this domain's live records keyed by record identifier."""
         return {s.record.record_id: s.record for s in self._store.in_domain(self.domain)}
 
     def owner_wellness_plan(self, draft: dict[str, Any] | None, commit_if_permitted: Callable[[Callable[[], None]], bool]) -> dict[str, Any]:
+        """Return or save the owner's wellness plan, which is only available in the health domain."""
         if self.domain != HEALTH_DOMAIN:
             raise StoreError("wrong_domain")
         return self._store.wellness_plan(draft, commit_if_permitted)
 
     def health_goals(self) -> tuple[int, list[dict[str, str]]]:
+        """Return the health goals and their revision, which is only available in the health domain."""
         if self.domain != HEALTH_DOMAIN:
             raise StoreError("wrong_domain")
         revision, state = self._store.household("health_goals")
         return revision, [] if state is None else state["goals"]
 
     def save_health_goals(self, expected: int, goals: list[dict[str, str]], commit_if_permitted: Callable[[Callable[[], None]], bool]) -> int:
+        """Save the health goals if the expected revision matches and the change is permitted, in the health domain."""
         if self.domain != HEALTH_DOMAIN:
             raise StoreError("wrong_domain")
         return self._store.save_health_goals(expected, goals, commit_if_permitted)
 
     def owner_medication_log(self, before: str | None = None) -> dict[str, Any]:
+        """Return one page of the owner's medication log, in the health domain."""
         if self.domain != HEALTH_DOMAIN:
             raise StoreError("wrong_domain")
         return self._store.medication_log(before)
 
     def owner_medication_entries(self, ids: list[str]) -> list[dict[str, Any]]:
+        """Return the owner's medication log entries with the given identifiers, in the health domain."""
         if self.domain != HEALTH_DOMAIN:
             raise StoreError("wrong_domain")
         return self._store.medication_entries(ids)
 
     def change_owner_medication_log(self, entry: dict[str, Any], commit_if_permitted: Callable[[Callable[[], None]], bool]) -> str:
+        """Apply a change to the owner's medication log if it is permitted, in the health domain."""
         if self.domain != HEALTH_DOMAIN:
             raise StoreError("wrong_domain")
         return self._store.change_medication_log(entry, commit_if_permitted)
@@ -1266,6 +1323,7 @@ class StoredRecords:
         origin: str = "owner_health_csv",
         origins: dict[str, str] | None = None,
     ) -> int:
+        """Import the owner's health records together, in the health domain."""
         if self.domain != HEALTH_DOMAIN:
             raise StoreError("wrong_domain")
         return self._store.import_owner_rows(records, commit_if_permitted, domain=HEALTH_DOMAIN, origin=origin, origins=origins)
@@ -1277,6 +1335,7 @@ class StoredRecords:
         return self._store.record_origin(record_id, HEALTH_DOMAIN)
 
     def import_legacy_finance(self, records: list[Record], validate_before_commit: Callable[[], bool]) -> int:
+        """Import legacy finance records together after the validation check passes, in the money domain."""
         if self.domain != MONEY_DOMAIN:
             raise StoreError("wrong_domain")
 
@@ -1289,6 +1348,7 @@ class StoredRecords:
         return self._store.import_owner_rows(records, confirm, domain=MONEY_DOMAIN, origin="legacy_finance_migration")
 
     def add_owner_finance(self, record: Record, commit_if_permitted: Callable[[Callable[[], None]], bool]) -> int:
+        """Add an owner finance record if the change is permitted, in the money domain; return its sequence."""
         if self.domain != MONEY_DOMAIN:
             raise StoreError("wrong_domain")
         return self._store.import_owner_rows([record], commit_if_permitted, domain=MONEY_DOMAIN, origin="owner_finance_entry")
@@ -1300,42 +1360,51 @@ class StoredRecords:
         return self._store.import_owner_rows(records, commit_if_permitted, domain=MONEY_DOMAIN, origin="bank_statement_import")
 
     def saved_portfolio(self) -> tuple[int, bytes | None]:
+        """Return the saved portfolio revision and document, in the money domain."""
         if self.domain != MONEY_DOMAIN:
             raise StoreError("wrong_domain")
         return self._store.saved_portfolio()
 
     def change_saved_portfolio(self, expected: int, document: bytes | None, commit_if_permitted: Callable[[Callable[[], None]], bool]) -> int:
+        """Replace the saved portfolio if the revision matches and the change is permitted, in the money domain."""
         if self.domain != MONEY_DOMAIN:
             raise StoreError("wrong_domain")
         return self._store.change_saved_portfolio(expected, document, commit_if_permitted)
 
     def finance_for_review(self) -> tuple[list[Record], dict[str, tuple[str | None, int]]]:
+        """Return the finance records and their review state for review, in the money domain."""
         if self.domain != MONEY_DOMAIN:
             raise StoreError("wrong_domain")
         return self._store.finance_for_review()
 
     def finance_ledger(self) -> FinanceLedger:
+        """Return the finance ledger for the money domain."""
         if self.domain != MONEY_DOMAIN:
             raise StoreError("wrong_domain")
         return self._store.finance_ledger()
 
     def change_finance_review(self, plan: Callable[..., FinanceChange], commit_if_permitted: Callable[[Callable[[], None]], bool]) -> None:
+        """Apply a finance review change built by the plan callable, if it is permitted, in the money domain."""
         if self.domain != MONEY_DOMAIN:
             raise StoreError("wrong_domain")
         self._store.change_finance_review(plan, commit_if_permitted)
 
     def change_bill_payment(self, request: dict[str, str], grant: str, commit_if_permitted: Callable[[Callable[[], None]], bool]) -> dict[str, str]:
+        """Apply a bill payment change under the grant, if it is permitted, in the money domain."""
         if self.domain != MONEY_DOMAIN:
             raise StoreError("wrong_domain")
         return self._store.change_bill_payment(request, grant, commit_if_permitted)
 
     def document_ref(self, record_id: str) -> str:
+        """Return the document reference stored on a record, or an empty string when there is none."""
         return self._store.get(record_id, domain=self.domain).record.fields.get(DOCUMENT_REF, "")
 
     def set_document_ref(self, record_id: str, reference: str, commit_if_permitted: Callable[[Callable[[], None]], bool]) -> None:
+        """Set the document reference on a record if the change is permitted."""
         self._store.set_document_ref(record_id, self.domain, reference, commit_if_permitted)
 
     def mark_finance_duplicate(self, identity: str, original: str | None, commit_if_permitted: Callable[[Callable[[], None]], bool]) -> str:
+        """Mark a finance record as a duplicate of an original, if the change is permitted."""
         if self.domain != MONEY_DOMAIN:
             raise StoreError("wrong_domain")
         return self._store.mark_finance_duplicate(identity, original, commit_if_permitted)
@@ -1347,11 +1416,13 @@ class StoredRecords:
         self._store.erase(record_id, self.domain)
 
     def remove_owner_finance(self, identity: str, commit_if_permitted: Callable[[Callable[[], None]], bool]) -> str:
+        """Remove a finance record for the owner, if the change is permitted."""
         if self.domain != MONEY_DOMAIN:
             raise StoreError("wrong_domain")
         return self._store.remove_manual_finance(identity, commit_if_permitted)
 
     def put(self, record: Record) -> None:
+        """Store a migrated record, translating store errors into record errors."""
         try:
             self._store.create(record, origin="migration")
         except StoreError as error:
@@ -1377,6 +1448,7 @@ class StoredRecords:
             return
 
     def list_page(self, cursor: str | None, limit: int) -> Any:
+        """Return one page of this domain's records that can be indexed, starting at the cursor."""
         items = sorted(
             (s for s in self._store.in_domain(self.domain) if self._can_index(s.record)), key=lambda s: (s.record.date, s.record.record_id), reverse=True
         )
@@ -1386,6 +1458,7 @@ class StoredRecords:
         return ListPage(listed, str(start + limit) if start + limit < len(items) else None)
 
     def read(self, message_id: str) -> dict[str, str] | None:
+        """Return a stored record in this domain as a message, or None if it is missing or in another domain."""
         try:
             record = self._store.get(message_id).record
             return as_message(record) if record.domain == self.domain and self._can_index(record) else None

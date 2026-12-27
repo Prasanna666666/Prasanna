@@ -14,40 +14,51 @@ RULES_FILE = Path(__file__).with_name("policy-rules.json")
 
 @dataclass(frozen=True)
 class Rules:
+    """The policy rules loaded from the rules file, with typed accessors for each setting."""
+
     raw: dict[str, Any]
 
     @property
     def version(self) -> str:
+        """Return the policy version."""
         return str(self.raw["policy_version"])
 
     def rank(self, sensitivity: str) -> int:
+        """Return the position of a sensitivity level in the sensitivity order."""
         return list(self.raw["sensitivity_order"]).index(sensitivity)
 
     def sensitivity_of(self, source_type: str) -> str | None:
+        """Return the sensitivity level of a source type, or None when it is not listed."""
         entry = self.raw["source_types"].get(source_type)
         return None if entry is None else str(entry["sensitivity"])
 
     @property
     def mail_index_source(self) -> str:
+        """Return the source type used for the mail index."""
         return str(self.raw["mail_index_source"])
 
     @property
     def document_index_source(self) -> str:
+        """Return the source type used for the document index."""
         return str(self.raw["document_index_source"])
 
     @property
     def account_bound_sources(self) -> frozenset[str]:
+        """Return the source types that are bound to an account."""
         return frozenset(self.raw.get("account_bound_sources", ()))
 
     @property
     def photo_timeline_source(self) -> str:
+        """Return the source type used for the photo timeline."""
         return str(self.raw["photo_timeline_source"])
 
     @property
     def cache_rebuild_sources(self) -> frozenset[str]:
+        """Return the source types whose caches may be rebuilt."""
         return frozenset(self.raw.get("cache_rebuild_sources", ()))
 
     def is_restricted(self, source_type: str) -> bool:
+        """Return whether a source type is listed as a restricted domain."""
         return source_type in self.raw["restricted_domains"]
 
     def is_consent_only(self, source_type: str) -> bool:
@@ -55,6 +66,7 @@ class Rules:
         return bool(self.raw["source_types"].get(source_type, {}).get("consent_only", False))
 
     def deferred_to(self, source_type: str) -> str | None:
+        """Return the decision a source type is deferred to, or None when it is not deferred."""
         decision = self.raw["deferred"].get(source_type)
         return None if decision is None else str(decision)
 
@@ -64,10 +76,12 @@ class Rules:
         return all(s in allowed for s in requested)
 
     def limit(self, name: str) -> int:
+        """Return the named limit from the rules."""
         return int(self.raw["limits"][name])
 
     @property
     def attachment_type(self) -> str:
+        """Return the attachment type named in the disclosures."""
         return str(self.raw["disclosures"]["attachment_type"])
 
     def discloses_attachments(self, requested: Sequence[str]) -> bool:
@@ -76,13 +90,16 @@ class Rules:
 
     @property
     def measured_languages(self) -> frozenset[str]:
+        """Return the set of measured languages, lower-cased."""
         return frozenset(str(x).lower() for x in self.raw["language"]["measured"])
 
     @property
     def low_confidence_below(self) -> float:
+        """Return the confidence threshold below which language results are treated as low confidence."""
         return float(self.raw["language"]["low_confidence_below"])
 
 
 @lru_cache(maxsize=1)
 def load_rules(path: Path = RULES_FILE) -> Rules:
+    """Load and parse the policy rules from the rules file."""
     return Rules(json.loads(path.read_text(encoding="utf-8")))

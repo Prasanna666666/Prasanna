@@ -32,6 +32,7 @@ _ACKNOWLEDGEMENT = "up_to_five_metered_post_reads"
 
 
 def accepts_id(value: str) -> bool:
+    """Return whether a value is a well-formed identifier."""
     return _ID.fullmatch(value) is not None
 
 
@@ -140,6 +141,7 @@ class TimelineSession:
         self._next_read = 0.0
 
     def preview(self, owner: str, account: str, *, owner_active: Callable[[], bool]) -> dict[str, object]:
+        """Preview an X timeline account for the owner, refusing a malformed account identifier."""
         if not accepts_id(account):
             raise CoreError("invalid_request")
         with self._mutex:
@@ -154,6 +156,7 @@ class TimelineSession:
         return {"account": account, "limit": MAX_POSTS, "ticket": ticket, "expires_in": _PREVIEW_SECONDS, "may_use_credits": True}
 
     def read(self, owner: str, body: dict[str, str], *, owner_active: Callable[[], bool]) -> dict[str, object]:
+        """Read the X timeline for the owner with the given body, if the owner is still active."""
         if body["credit_consent"] != _ACKNOWLEDGEMENT:
             raise CoreError("forbidden")
 

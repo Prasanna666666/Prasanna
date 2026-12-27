@@ -35,6 +35,8 @@ UNAUTHORISED = (401, 403)
 
 @dataclass(frozen=True)
 class McpServerConfig:
+    """Configuration for one MCP server: its name, the catalogue connector it serves and its allowed hosts."""
+
     name: str
     connector_id: str  # the catalogue entry it serves
     destinations: frozenset[str]  # the hosts its address may name
@@ -52,6 +54,8 @@ def _check_config(config: McpServerConfig, entries: Mapping[str, Entry]) -> None
 
 
 class McpAdapter:
+    """Store the server configuration, the transport and the approval check used by this adapter."""
+
     def __init__(self, config: McpServerConfig, transport: Transport = urllib_transport, approved: Callable[[], bool] = lambda: False) -> None:
         self.config = config
         self._approved = approved
@@ -91,6 +95,7 @@ class McpAdapter:
         return {"items": [t for t in texts if isinstance(t, str)]}
 
     def check(self, credentials: Mapping[str, str]) -> str:
+        """Check the server is reachable by listing its tools, and return the status it reports."""
         try:
             status, data = self._rpc("tools/list", {}, credentials)
         except OSError:
@@ -101,12 +106,14 @@ class McpAdapter:
         return "ok" if status == HTTP_OK and isinstance(tools, list) else "unreachable"
 
     def read(self, scope: str, credentials: Mapping[str, str]) -> dict[str, Any]:
+        """Call the read tool mapped to this scope and return its result; unmapped scopes are refused."""
         tool = self.config.read_tools.get(scope)
         if tool is None:
             raise OSError("tool_not_allowed")
         return self._call_tool(tool, {}, credentials)
 
     def act(self, action: str, payload: dict[str, Any], credentials: Mapping[str, str]) -> dict[str, Any]:
+        """Call the write tool mapped to this action with the payload; unmapped actions are refused."""
         tool = self.config.write_tools.get(action)
         if tool is None:
             raise OSError("tool_not_allowed")
@@ -145,6 +152,7 @@ class McpServers:
         self._lock = threading.Lock()
 
     def declare(self, config: McpServerConfig, *, by_owner: bool = False) -> None:
+        """Register a server configuration after validating it; only the owner may declare one."""
         if not by_owner:
             raise CoreError("forbidden")  # no model-created or unverified connector: only the owner's own request registers one
         _check_config(config, self._entries)
@@ -182,6 +190,7 @@ class McpServers:
         return {"name": name, "verdict": verdict, "missing_tools": missing, "digest": digest}
 
     def listing(self) -> list[dict[str, Any]]:
+        """Return the registered servers as dictionaries for display."""
         with self._lock:
             return [
                 {
@@ -196,6 +205,7 @@ class McpServers:
             ]
 
     def approve(self, name: str, *, by_owner: bool, digest: str | None = None) -> bool:
+        """Approve a registered server if the owner asked and the digest matches the checked form."""
         with self._lock:
             config = self._configs.get(name)
             if not by_owner or config is None:
@@ -207,6 +217,7 @@ class McpServers:
             return True
 
     def revoke(self, name: str, hub: ConnectorHub | None = None) -> None:
+        """Withdraw approval from a server and clear its verified status."""
         with self._lock:
             self._approved.discard(name)
             self._verified.pop(name, None)
@@ -237,23 +248,28 @@ class McpOwnerPort:
         self._servers, self._hub, self._transport = servers, hub, transport
 
     def listing(self) -> dict[str, Any]:
+        """Return the adapter listing as a dictionary under an adapters key."""
         return {"adapters": self._servers.listing()}
 
     def declare(self, body: Mapping[str, Any]) -> dict[str, Any]:
+        """Parse a server declaration from the request body and register it on the owner's behalf."""
         reads, writes = _pairs(body["read_tools"], "scope"), _pairs(body["write_tools"], "action")
         config = McpServerConfig(str(body["name"]), str(body["connector"]), frozenset(body["destinations"]), reads, writes)
         self._servers.declare(config, by_owner=True)
         return self._row(config.name)
 
     def verify(self, name: str, address: str, token: str) -> dict[str, Any]:
+        """Verify a server's address and token by connecting to it and return the result."""
         return self._servers.verify(name, {"address": address, "token": token}, self._transport)
 
     def approve(self, name: str, digest: str) -> dict[str, Any]:
+        """Approve a verified server for the given digest and return its current row."""
         if not self._servers.approve(name, by_owner=True, digest=digest):
             raise CoreError("forbidden")  # unverified, or not the form that was checked
         return self._row(name)
 
     def install(self, name: str) -> dict[str, Any]:
+        """Install an approved server into the connector hub and return its current row."""
         self._servers.install(self._hub, name, self._transport, by_owner=True)  # refused unless approved and verified
         return self._row(name)
 

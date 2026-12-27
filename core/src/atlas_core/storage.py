@@ -43,6 +43,8 @@ NEVER = ("delete_original", "delete_task", "delete_grant", "delete_backup")
 
 @dataclass(frozen=True)
 class StorageReport:
+    """Storage usage: bytes by category, free bytes and total bytes."""
+
     bytes_by_category: dict[str, int]
     free_bytes: int
     total_bytes: int

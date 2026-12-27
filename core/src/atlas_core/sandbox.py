@@ -85,6 +85,8 @@ def _real(path: str) -> str:
 
 @dataclass(frozen=True)
 class WorkerReadScope:
+    """The read scope of a worker: its state and the sources it may read."""
+
     state: str
     sources: tuple[str, ...] = ()
 
@@ -274,6 +276,7 @@ def mac_document_profile(read_roots: Sequence[str], read_files: Sequence[str], e
 
 
 def document_launch_prefix(read_roots: Sequence[str], read_files: Sequence[str], python: str) -> list[str]:
+    """Return the command prefix that launches a document worker, confining its reads to the given roots and files."""
     if sys.platform == "darwin":
         exe = "/usr/bin/sandbox-exec"
         if not os.access(exe, os.X_OK):

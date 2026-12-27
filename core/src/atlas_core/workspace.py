@@ -25,6 +25,8 @@ def _brief(title: str) -> str:
 
 
 class Workspace:
+    """The workspace that saves, lists, opens, previews and removes items across the task and record stores."""
+
     def __init__(
         self, tasks: TaskStore, ask: TaskService, records: RecordStore | None, clock: Callable[[], datetime], grant: Callable[[str], str | None]
     ) -> None:
@@ -52,6 +54,7 @@ class Workspace:
         return _brief(self.tasks.objective(reference))
 
     def save(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Save a workspace item for a space from the request body, checking its kind and reference."""
         space, kind, reference = body["space"], body["kind"], body["reference"]
         marker = {"version": body["version"]} if kind == "record" else {"index": body["citation_index"], "sha": body["expected_version"]}
         if kind == "record":
@@ -77,6 +80,7 @@ class Workspace:
             return hidden
 
     def list(self, space: str) -> dict[str, Any]:
+        """List the items in a space, refusing a space that is not known."""
         if space not in SOURCES:
             raise CoreError("invalid_request")
         pointers = self.tasks.space_items(space)
@@ -94,6 +98,7 @@ class Workspace:
         return {"item_id": row["item_id"], "kind": row["kind"], "available": False}
 
     def open(self, space: str, item_id: str) -> dict[str, Any]:
+        """Open one item in a space, after checking the owner's grant for that space."""
         original = self.grant(SOURCES[space])
         rows = [row for row in self.tasks.space_items(space) if row["item_id"] == item_id]
         if len(rows) != 1:
@@ -109,6 +114,7 @@ class Workspace:
         return result
 
     def preview_record(self, space: str, reference: str, version: int) -> dict[str, Any]:
+        """Preview a stored record in a space at the given version."""
         title = self._record(space, reference, version)
         if not (self.records is not None):
             raise RuntimeError("invariant violated")
@@ -123,6 +129,7 @@ class Workspace:
         return {"space": space, "reference": reference, "title": title, "version": version, "fields": fields}
 
     def discover(self, space: str) -> dict[str, Any]:
+        """Return the discoverable items in a space that is backed by records."""
         if space not in RECORD_SPACES or self.records is None:
             return {"items": [], "more": False}
         today = self.clock().date()
@@ -152,5 +159,6 @@ class Workspace:
         return {"items": selected, "more": len(ordered) > DISCOVERY_LIMIT}
 
     def remove(self, space: str, item_id: str) -> dict[str, bool]:
+        """Remove one item from a space."""
         self.tasks.remove_space_item(space, item_id)
         return {"removed": True}

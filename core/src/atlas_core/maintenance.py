@@ -704,6 +704,7 @@ def switch_owner_model_generation(
     lock: Path | None = None,
     strict_mlx_candidate: bool = False,
 ) -> int:
+    """Move the owner's data to a new model generation, reserving the key first and recording it afterwards."""
     reservation = keyrestore.reserve(data_dir)
     try:
         record_key = _owner_model_record_key(data_dir, items, lock)
@@ -1073,6 +1074,7 @@ def _strict_model_arguments(argv: list[str]) -> tuple[list[str], bool]:
 
 
 def main() -> int:  # pragma: no cover  (the platform wiring: the real Keychain, only meaningful on the owner's machine)
+    """Command-line entry point that runs maintenance with the real Keychain and returns an exit code."""
     try:
         args, strict_mlx_candidate = _strict_model_arguments(sys.argv[1:])
     except ValueError:

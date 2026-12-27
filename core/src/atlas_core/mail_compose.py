@@ -42,6 +42,8 @@ Sender = Callable[[list[str], str, str], dict[str, Any]]
 
 
 class ComposeError(Exception):
+    """Error raised for a draft operation, carrying a short machine-readable code."""
+
     def __init__(self, code: str) -> None:
         super().__init__(code)
         self.code = code
@@ -101,6 +103,7 @@ class DraftStore:
             self._write_ids([*known, draft_id])
 
     def load(self, draft_id: str) -> dict[str, Any] | None:
+        """Return the stored draft with this id, or None when no draft file exists."""
         path = self._path(draft_id)
         if not path.is_file():
             return None
@@ -148,6 +151,7 @@ class DraftStore:
             raise
 
     def delete(self, draft_id: str, *, owner_active: Callable[[], bool] = lambda: True) -> bool:
+        """Delete the draft and its manifest entry, unless the owner was revoked before the commit point."""
         if not owner_active():  # revoked before the commit point: the draft file and the manifest stay
             raise CoreError("forbidden")
         try:

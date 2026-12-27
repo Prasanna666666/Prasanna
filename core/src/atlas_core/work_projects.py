@@ -128,6 +128,7 @@ def _qualified(dependency: str) -> bool:
 
 
 def project_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
+    """Build a snapshot of the work projects from the payload, refusing a payload with unexpected keys."""
     rows = payload.get("projects")
     if set(payload) != {"projects", "more"} or not isinstance(rows, list) or len(rows) > MAX_PROJECTS or type(payload["more"]) is not bool:
         raise ValueError("invalid_project_report")

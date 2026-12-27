@@ -115,6 +115,8 @@ def _identity(row: Any) -> str:
 
 
 class ProviderNativeSearch:
+    """Searches native provider endpoints through the given transport, accepting only known endpoints."""
+
     def __init__(self, transport: Callable[..., tuple[int, bytes]] = request) -> None:
         self._transport = transport
 
@@ -143,6 +145,7 @@ class ProviderNativeSearch:
         *,
         current: Callable[[], bool],
     ) -> NativeSearchSelection:
+        """Run a native provider search on an allowed endpoint and session, and return the raw results."""
         endpoint = _ENDPOINTS.get(provider)
         if endpoint is None or endpoint.kind != kind or endpoint.scope != scope or not _SESSION_IDS.fullmatch(generation):
             raise OSError("provider_search_scope_unavailable")

@@ -36,6 +36,8 @@ EngineFactory = Callable[[frozenset[str], dict[str, str]], Browser]  # (the allo
 
 
 class WebReader:
+    """Reads public web pages for the owner, with a host allow list and access checks, from the data folder."""
+
     def __init__(
         self,
         data_dir: Path,
@@ -54,11 +56,13 @@ class WebReader:
         self._access_generation = 0
 
     def stop_wikipedia(self, owner: str, key: str) -> dict[str, bool]:
+        """Stop a Wikipedia workflow for the owner by its key."""
         if self._wikipedia is None:
             raise CoreError("not_found")
         return self._wikipedia.stop(owner, key)
 
     def search_wikipedia(self, owner: str, key: str, query: str, authorized: Callable[[], bool]) -> tuple[dict[str, object], Callable[[], bool]]:
+        """Search Wikipedia for the query under the key, if the authorisation still holds."""
         if self._wikipedia is None:
             raise CoreError("not_found")
         return self._wikipedia.start(owner, key, query, lambda url, current: self.read(url, request_active=current), authorized)
@@ -76,6 +80,7 @@ class WebReader:
 
     # -- the owner's list ---------------------------------------------------------------------------------------------------------------------------
     def hosts(self) -> dict[str, Any]:
+        """Return the allowed hosts, or an empty list when the host file cannot be read."""
         try:
             data = json.loads(self._path.read_text())
         except (OSError, ValueError):
@@ -97,6 +102,7 @@ class WebReader:
             raise CoreError("internal_error") from None
 
     def permission_generation(self) -> int:
+        """Return the generation number of the web access permissions."""
         with self._lock:
             return self._access_generation
 
@@ -106,6 +112,7 @@ class WebReader:
             raise CoreError("forbidden")
 
     def add(self, host: str, *, owner_active: Callable[[], bool] | None = None) -> dict[str, list[str]]:
+        """Add a host to the allowed hosts, if the owner is still active, and return the list."""
         name = host.strip().lower()
         self._active(owner_active)
         if not HOST.match(name) or not self._public_addresses(name):
@@ -120,6 +127,7 @@ class WebReader:
         return self.hosts()
 
     def remove(self, host: str, *, owner_active: Callable[[], bool] | None = None) -> dict[str, list[str]]:
+        """Remove a host from the allowed hosts, if the owner is still active, and return the list."""
         with self._lock:
             self._active(owner_active)
             current = self.hosts()["hosts"]
@@ -130,9 +138,11 @@ class WebReader:
 
     # -- reading ----------------------------------------------------------------------------------------------------------------------------------
     def read_feed(self, url: str, *, request_active: Callable[[], bool] | None = None) -> dict[str, object]:
+        """Read a feed URL as a feed and return its content."""
         return self.read(url, as_feed=True, request_active=request_active)
 
     def read(self, url: str, *, as_feed: bool = False, outline: bool = False, request_active: Callable[[], bool] | None = None) -> dict[str, object]:
+        """Read a URL, optionally as a feed or an outline, while the request is still active."""
         self._active(request_active)
         try:
             parts = urlsplit(url)

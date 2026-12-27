@@ -83,6 +83,8 @@ class Listed:
 
 @dataclass(frozen=True)
 class ListPage:
+    """One page of mailbox listings with the cursor for the next page and coverage flags."""
+
     items: list[Listed]
     next_cursor: str | None  # None: this was the last page
     coverage_limited: bool = False  # the provider reached a bound or sampled only a window
@@ -119,9 +121,11 @@ class Mailbox(Protocol):
     never relies on it: it examines up to a fixed amount of work (MAX_LIST_WORK entries) whatever the order, keeps the newest of what it saw, and reports the scan incomplete when
     the mailbox was not fully seen. An adapter that DOES list newest first therefore gets the newest messages admitted, and one that does not still gets the newest of its window."""
 
-    def list_page(self, cursor: str | None, limit: int) -> ListPage: ...
+    def list_page(self, cursor: str | None, limit: int) -> ListPage:
+        """Return one page of message listings from the mailbox, starting after the cursor."""
 
-    def read(self, message_id: str) -> dict[str, Any] | None: ...
+    def read(self, message_id: str) -> dict[str, Any] | None:
+        """Return the full stored message for this id, or None when it is not in the mailbox."""
 
 
 class InMemoryMailbox:
@@ -147,6 +151,7 @@ class InMemoryMailbox:
         return sorted(ids, key=lambda i: (_epoch_or_floor(self.messages[i].get("date")), i), reverse=True)
 
     def list_page(self, cursor: str | None, limit: int) -> ListPage:
+        """Return a page of the fake mailbox listings and count the call."""
         self.lists += 1
         start = int(cursor or 0)
         ids = self._sequence()
@@ -158,6 +163,7 @@ class InMemoryMailbox:
         return ListPage(items, str(end) if end < len(ids) else None)
 
     def read(self, message_id: str) -> dict[str, Any] | None:
+        """Return the stored fake message for this id and count the read."""
         self.reads += 1
         return self._stored(message_id) if message_id in self.messages else None
 
@@ -172,6 +178,8 @@ class InMemoryMailbox:
 
 @dataclass(frozen=True)
 class Parsed:
+    """A parsed message with its sender, date, subject and body text."""
+
     message_id: str
     sender: str
     date: str
@@ -180,13 +188,16 @@ class Parsed:
     sort_ts: float | None
 
     def text(self) -> str:
+        """Return the message as one text block of header lines followed by the body."""
         return "\n".join((f"From: {self.sender}", f"Date: {self.date}", f"Subject: {self.subject}", self.body))
 
     def parts(self) -> dict[str, tuple[int, int]]:
+        """Map the header and body parts of the text to their start and end offsets."""
         head = len(f"From: {self.sender}\nDate: {self.date}\nSubject: {self.subject}")
         return {"headers": (0, head), "body": (head + 1, len(self.text()))}
 
     def header_spans(self) -> list[tuple[int, int]]:
+        """Return the start and end offsets of each header line in the text."""
         spans, start = [], 0
         for line in (f"From: {self.sender}", f"Date: {self.date}", f"Subject: {self.subject}"):
             spans.append((start, start + len(line)))
@@ -254,6 +265,7 @@ def _field(raw: dict[str, Any], key: str, *, multiline: bool = False, limit: int
 
 
 def to_epoch(stamp: str) -> float:
+    """Convert an ISO timestamp to Unix seconds, treating a naive time as UTC."""
     moment = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
     return (moment if moment.tzinfo else moment.replace(tzinfo=UTC)).timestamp()
 
@@ -312,6 +324,8 @@ class _Guarded:
         self._mailbox, self._guard = mailbox, guard
 
     def list_page(self, cursor: str | None, limit: int, yield_to: Callable[[], bool] | None = None) -> ListPage:
+        """Return one page of listings, with checkpoints that stop early when the caller asks to yield."""
+
         def checkpoint() -> None:
             self._guard()
             if yield_to is not None and yield_to():
@@ -324,6 +338,7 @@ class _Guarded:
         return page
 
     def read(self, message_id: str) -> dict[str, Any] | None:
+        """Return a message through the guarded mailbox read, stopping if authority has been lost."""
         self._guard()
         method = getattr(self._mailbox, "read_guarded", None)
         message = method(message_id, self._guard) if callable(method) else self._mailbox.read(message_id)
@@ -331,6 +346,7 @@ class _Guarded:
         return message
 
     def supports_attachment_snapshot(self) -> bool:
+        """Report whether the underlying mailbox can provide attachment snapshots."""
         return callable(getattr(self._mailbox, "attachment_snapshot", None))
 
     def review_snapshot(self, message_id: str, version: str, checkpoint: Callable[[], None]) -> bytes:
@@ -398,6 +414,7 @@ class MailIndex(IndexStore):
             raise
 
     def close(self) -> None:
+        """Close the underlying database connection."""
         self._conn.close()
 
     def _require(self) -> None:
@@ -591,6 +608,7 @@ class MailIndex(IndexStore):
 
     # -- coverage ------------------------------------------------------------------------------------------------------------------------------------------
     def coverage(self) -> dict[str, Any]:
+        """Summarise indexed message counts by status and by reason for coverage reporting."""
         with self._lock:
             counts = {r["status"]: r["n"] for r in self._conn.execute("SELECT status, count(*) AS n FROM msgs GROUP BY status")}
             reasons = {r["reason"]: r["n"] for r in self._conn.execute("SELECT reason, count(*) AS n FROM msgs WHERE reason IS NOT NULL GROUP BY reason")}
@@ -678,6 +696,7 @@ class MailIndex(IndexStore):
         return parsed.subject, parsed.date, str(row["content_sha"])
 
     def attachment_review_available(self, current_authority: Callable[[], bool]) -> bool:
+        """Report whether attachment review is possible, given the mailbox and the current authority."""
         return self._mailbox.supports_attachment_snapshot() and self._attachment_allowed(current_authority)
 
     def review_attachment_choices(self, source_id: str, expected_body: str, current_authority: Callable[[], bool]) -> dict[str, Any]:
@@ -706,6 +725,7 @@ class MailIndex(IndexStore):
         )
 
     def attachment_search_targets(self, limit: int, current_authority: Callable[[], bool]) -> tuple[tuple[MailboxAttachmentTarget, ...], bool]:
+        """Return up to limit attachment search targets that the current authority allows."""
         self._require_attachment(current_authority)
         with self._lock:
             rows = self._conn.execute(
@@ -724,6 +744,7 @@ class MailIndex(IndexStore):
         current_authority: Callable[[], bool],
         before_deadline: Callable[[], bool],
     ) -> tuple[str, str, list[dict[str, Any]], list[dict[str, Any]], bool]:
+        """Search one message's attachment for the pattern and return the matches and scan counts."""
         raw = self._attachment_bytes(target.source_id, target.body_version, current_authority, expected_listing=target.listing_version)
         found, scans, partial = search_mailbox_snapshot(raw, pattern, lambda: self._attachment_allowed(current_authority), before_deadline)
         row = self._attachment_row(target.source_id)
@@ -738,6 +759,7 @@ class MailIndex(IndexStore):
         selection: SelectedAttachment,
         current_authority: Callable[[], bool],
     ) -> ReviewedAttachment:
+        """Review the selected attachment of a mailbox message from a snapshot of its bytes."""
         return review_selected_attachment(
             selection,
             read_message_snapshot=lambda: self._attachment_bytes(

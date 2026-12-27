@@ -314,6 +314,7 @@ class SourceWatchers:
             return entry is not None and entry["background_runs"] and self.permits_notification(source, grant)
 
     def preparation_current(self, source: str, grant: str, rule: str) -> bool:
+        """Return whether a prepared watch for this source, grant and rule is still current."""
         with self._lock:
             entry = self._state.get(source)
             return (
@@ -561,6 +562,7 @@ class SourceWatchers:
         }
 
     def listing(self) -> dict[str, Any]:
+        """Return the listing of watchers, with their rows as of now."""
         with self._lock:
             now = self._clock()
             return {"watchers": [self._row(t, now) for t in self._types]}

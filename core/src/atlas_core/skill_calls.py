@@ -32,6 +32,7 @@ def parse_model_text(text: str) -> skill_registry.Call | None:
 
 
 def looks_like_call(text: str) -> bool:
+    """Return whether the text parses as a skill call; a refused parse counts as not a call."""
     try:
         skill_registry.parse(text, _bundle())
     except skill_registry.CallRefused as refused:

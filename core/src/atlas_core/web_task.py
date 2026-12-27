@@ -30,6 +30,8 @@ PREFIX = "web."
 
 
 class TaskError(Exception):
+    """Error raised for a web task problem, carrying a short code."""
+
     def __init__(self, code: str) -> None:
         super().__init__(code)
         self.code = code

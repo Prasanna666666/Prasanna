@@ -56,6 +56,8 @@ _REASON_CODE = {"unsupported_format": "format_not_supported"}  # registry reason
 
 
 class MailSearchError(Exception):
+    """Error raised for an invalid or unsupported mail search, carrying a short code."""
+
     def __init__(self, code: str) -> None:
         super().__init__(code)
         self.code = code
@@ -66,14 +68,18 @@ class MailSearchError(Exception):
 
 @dataclass(frozen=True)
 class Query:
+    """A parsed mail search with its required words and excluded words."""
+
     words: tuple[str, ...]
     excluded: tuple[str, ...]
 
     def patterns(self, terms: Iterable[str]) -> list[re.Pattern[str]]:
+        """Compile case-insensitive whole-word regular expressions for the given terms."""
         return [re.compile(r"(?<!\w)" + re.escape(t) + r"(?!\w)", re.IGNORECASE) for t in terms]
 
 
 def parse_query(text: str) -> Query:
+    """Parse a search string into a Query, rejecting empty or over-long input."""
     if not isinstance(text, str) or not text.strip():
         raise MailSearchError("empty_query")
     if len(text) > MAX_QUERY_CHARS:
@@ -240,6 +246,7 @@ class _Reader:
         self.after_exclusion = False
 
     def read(self) -> MailRequest:
+        """Parse all tokens and return the resulting mail request."""
         while self.at < len(self.tokens):
             self._step()
         return self._request()
@@ -382,6 +389,8 @@ def parse_request(text: str) -> MailRequest | None:
 
 @dataclass
 class Attachment:
+    """An attachment's name with whether it was searched and, if not, the reason."""
+
     name: str
     status: str  # "searched" or "not_searched"
     reason: str = ""
@@ -501,6 +510,7 @@ class AttachmentIndex:
         return record["attachments"]
 
     def forget(self, message_id: str) -> bool:
+        """Delete the index file for one message and report whether one existed."""
         path = self._path(message_id)
         try:
             path.unlink()
@@ -509,6 +519,7 @@ class AttachmentIndex:
         return True
 
     def clear(self) -> int:
+        """Delete every index file under the root and return how many were removed."""
         removed = 0
         if self.root.is_dir():
             for path in self.root.glob("*.idx"):
@@ -548,6 +559,8 @@ def from_original(message_id: str, raw: bytes) -> dict[str, Any]:
 
 @dataclass(frozen=True)
 class Filters:
+    """Optional search filters, such as an ISO date range and a sender match."""
+
     since: str | None = None  # ISO date, inclusive
     until: str | None = None  # ISO date, inclusive
     sender: str | None = None  # contains, case-insensitive

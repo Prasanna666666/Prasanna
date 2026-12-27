@@ -71,6 +71,7 @@ class KeychainItems:
         self._account, self._run = account or getpass.getuser(), runner
 
     def read(self, service: str) -> str | None:
+        """Return the keychain password stored under the service name, or None when no entry exists."""
         done = self._run([SECURITY_TOOL, "find-generic-password", "-a", self._account, "-s", service, "-w"], capture_output=True, text=True, check=False)
         if done.returncode == NOT_FOUND:
             return None
@@ -79,12 +80,14 @@ class KeychainItems:
         return _decode(str(done.stdout).strip())
 
     def write(self, service: str, value: str) -> None:
+        """Store the value under the service name in the macOS keychain, replacing any existing entry."""
         command = f"add-generic-password -U -a {shlex.quote(self._account)} -s {shlex.quote(service)} -w {_encode(value)}\n"
         done = self._run([SECURITY_TOOL, "-i"], input=command, capture_output=True, text=True, check=False)
         if done.returncode != 0:
             raise KeychainError("write")
 
     def delete(self, service: str) -> None:
+        """Remove the keychain entry for the service name; a missing entry is not an error."""
         done = self._run([SECURITY_TOOL, "delete-generic-password", "-a", self._account, "-s", service], capture_output=True, text=True, check=False)
         if done.returncode not in (0, NOT_FOUND):
             raise KeychainError("delete")
@@ -174,15 +177,18 @@ class KeychainSecrets:
         return f"atlas-install-{self._scope}-{name}"
 
     def get(self, name: str) -> str | None:
+        """Return the named secret from the keychain, or None when it is absent or unreadable."""
         try:
             return self._items.read(self._service(name))
         except KeychainError:
             return None
 
     def set(self, name: str, value: str) -> None:
+        """Store the named secret in the keychain under this service's account."""
         self._items.write(self._service(name), value)
 
     def delete(self, name: str) -> None:
+        """Remove the named secret from the keychain."""
         self._items.delete(self._service(name))
 
 
@@ -244,6 +250,7 @@ class FolderPermissions:
         self._clock = clock or (lambda: datetime.now(UTC))
 
     def current(self, source_type: str) -> PermissionEvidence:
+        """Return the permission evidence for a source type from its recorded folder and state."""
         path, state = self._folders.get(source_type), UNKNOWN
         if path is not None:
             try:
@@ -605,9 +612,11 @@ class EmlxMailbox:
         return "emlx." + hashlib.sha256(os.sep.join(parts).encode()).hexdigest()[:24]
 
     def list_page(self, cursor: str | None, limit: int) -> ListPage:
+        """Return one page of message listings, starting after the given cursor."""
         return self.list_page_guarded(cursor, limit, lambda: None)
 
     def list_page_guarded(self, cursor: str | None, limit: int, checkpoint: Callable[[], None]) -> ListPage:
+        """Return one page of listings, calling the checkpoint during the scan so it can stop early."""
         if cursor is None:
             self._scan(checkpoint)
         checkpoint()
@@ -628,9 +637,11 @@ class EmlxMailbox:
         return ListPage(items, f"{generation}:{end}" if end < total else None, limited)
 
     def read(self, message_id: str) -> dict[str, Any] | None:
+        """Return the stored message with this id, or None when it is unknown."""
         return self.read_guarded(message_id, lambda: None)
 
     def read_guarded(self, message_id: str, checkpoint: Callable[[], None]) -> dict[str, Any] | None:
+        """Return the stored message with this id, calling the checkpoint first and reading under the lock."""
         checkpoint()
         with self._lock:
             parts = self._by_id.get(message_id)

@@ -69,6 +69,7 @@ def _classify(left: dict[Key, list[str]], right: dict[Key, list[str]]) -> dict[s
 
 
 def reconcile_statement(document: bytes, today: date) -> dict[str, Any]:
+    """Reconcile a bank statement document against the owner's records as of today, and return the result."""
     try:
         raw = json.loads(document, object_pairs_hook=_unique_pairs)
     except (ValueError, RecursionError):

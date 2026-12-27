@@ -68,6 +68,8 @@ _NAME = re.compile(r"[^a-z0-9]+")
 
 @dataclass(frozen=True)
 class Entry:
+    """A photo folder entry: its record, its path and its path relative to the folder."""
+
     record: Record
     path: Path
     relative: str
@@ -279,4 +281,5 @@ class FolderPhotos:
         self._folder = folder
 
     def metadata_snapshot(self) -> list[Record]:
+        """Return the metadata records read from the photo folder."""
         return read_folder(self._folder)

@@ -17,6 +17,8 @@ _TRUSTED_HOSTS = frozenset({"openai.com", "help.openai.com", "learn.chatgpt.com"
 
 @dataclass(frozen=True)
 class Source:
+    """A news source: its address, its publisher and its role in the briefing."""
+
     url: str
     publisher: str
     role: str
@@ -24,6 +26,8 @@ class Source:
 
 @dataclass(frozen=True)
 class Story:
+    """A news story: its key, its title and its publication date."""
+
     key: str
     title: str
     published: date
@@ -88,6 +92,7 @@ def _stories(rows: list[dict[str, Any]]) -> tuple[Story, ...]:
 def briefing(
     as_of: date, *, follow: frozenset[str] = frozenset(), mute: frozenset[str] = frozenset(), limit: int | None = MAX_STORIES
 ) -> tuple[date, tuple[Story, ...]]:
+    """Build the news briefing for a date from the bundled catalogue, applying the followed and muted sources."""
     catalogue = json.loads(resources.files("atlas_core").joinpath("news_catalogue.json").read_text(encoding="utf-8"))
     cutoff = date.fromisoformat(catalogue["through"])
     if as_of < cutoff:
@@ -102,6 +107,7 @@ def briefing(
 
 
 def briefing_payload(as_of: date, *, follow: frozenset[str] = frozenset(), mute: frozenset[str] = frozenset()) -> dict[str, Any]:
+    """Return the briefing payload for a date, limited to the top stories, with follow and mute applied."""
     cutoff, every = briefing(as_of, follow=follow, mute=mute, limit=None)
     stories = every[:MAX_STORIES]
     return {

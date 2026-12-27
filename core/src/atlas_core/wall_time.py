@@ -18,6 +18,8 @@ class WallTimeError(ValueError):
 
 @dataclass(frozen=True)
 class WallTime:
+    """A local wall-clock minute with its time zone and the state it resolves to."""
+
     local_minute: str
     time_zone: str
     state: str

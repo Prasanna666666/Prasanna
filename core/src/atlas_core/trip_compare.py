@@ -21,6 +21,7 @@ def _unique_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 
 
 def compare_trips(raw: bytes) -> dict[str, Any]:
+    """Compare the trips in a raw document, refusing input over the size limit."""
     if len(raw) > LIMIT:
         raise CoreError("invalid_request")
     try:

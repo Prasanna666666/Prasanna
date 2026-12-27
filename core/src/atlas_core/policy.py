@@ -31,7 +31,10 @@ class PermissionRevoked(PolicyViolation):
 
 
 class GrantSource(Protocol):
-    def grants_for(self, source_type: str) -> list[dict[str, Any]]: ...
+    """The source of owner grants that the policy engine reads for each source type."""
+
+    def grants_for(self, source_type: str) -> list[dict[str, Any]]:
+        """Return the grants recorded for a source type."""
 
 
 class InMemoryGrants:
@@ -41,14 +44,18 @@ class InMemoryGrants:
         self._grants = list(grants)
 
     def add(self, grant: dict[str, Any]) -> None:
+        """Record a grant so that later checks can see it."""
         self._grants.append(grant)
 
     def grants_for(self, source_type: str) -> list[dict[str, Any]]:
+        """Return the grants recorded for the given source type."""
         return [g for g in self._grants if g["source_type"] == source_type]
 
 
 @dataclass(frozen=True)
 class PermitToken:
+    """A permit covering a set of source types until it expires, with the decision that issued it."""
+
     permitted: frozenset[str]
     expires_at: datetime
     decision: dict[str, Any] = field(repr=False)
@@ -64,6 +71,7 @@ class PermitToken:
             raise PolicyViolation("token_not_minted_by_policy")
 
     def allows(self, source_type: str, now: datetime) -> bool:
+        """Return whether the permit covers the source type and has not expired at the given time."""
         return source_type in self.permitted and now < self.expires_at
 
     def allows_item(self, source_type: str, sensitivity: str | None, now: datetime) -> bool:
@@ -79,6 +87,8 @@ def _parse(stamp: str | None) -> datetime | None:
 
 
 class PolicyEngine:
+    """Decides whether a source type is allowed, using the owner's grants and the policy rules."""
+
     def __init__(self, grants: GrantSource, rules: Rules | None = None) -> None:
         self._grants, self._rules = grants, rules or load_rules()
 

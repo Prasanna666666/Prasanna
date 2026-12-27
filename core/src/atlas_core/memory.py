@@ -153,6 +153,8 @@ def _deletion_cursor(cursor: str | None) -> int | None:
 
 
 class MemoryStore:
+    """Persistent store of owner memories in SQLite, with versioned records, expiry and deletion."""
+
     def __init__(
         self,
         path: Path,
@@ -195,6 +197,7 @@ class MemoryStore:
                 self._conn.execute("ROLLBACK")
 
     def close(self) -> None:
+        """Close the database connection."""
         self._conn.close()
 
     # -- reading ----------------------------------------------------------------------------------------------------------------------------
@@ -292,6 +295,7 @@ class MemoryStore:
         return row
 
     def get(self, memory_id: str) -> dict[str, Any]:
+        """Return the visible view of one memory, sweeping expired entries first."""
         with self._lock:
             self._sweep()
             return self._visible_view(self._current(memory_id))
@@ -908,7 +912,9 @@ class MemoryPort(Protocol):
         topic: str | None = None,
         category: str | None = None,
         cited: tuple[dict[str, Any], str] | None = None,
-    ) -> dict[str, Any]: ...
+    ) -> dict[str, Any]:
+        """Record a new memory with its text, topic, category and source, and return the stored view."""
+
     def search(
         self,
         query: str = "",
@@ -918,18 +924,47 @@ class MemoryPort(Protocol):
         exact_topic: bool = False,
         category: str | None = None,
         limit: int | None = 200,
-    ) -> dict[str, Any]: ...
-    def settings_page(self, query: str, category: str | None = None, cursor: str | None = None) -> dict[str, Any]: ...
-    def versions(self, memory_ids: Iterable[str]) -> dict[str, int]: ...
-    def source_evidence(self, memory_id: str, version: int) -> dict[str, Any]: ...
-    def context_preview(self, question: str, *, accepted_task: bool = False) -> dict[str, Any]: ...
-    def relevant_facts(self, text: str) -> list[dict[str, Any]]: ...
-    def correct(self, memory_id: str, expected_version: int, text: str) -> dict[str, Any]: ...
-    def set_expiry(self, memory_id: str, expected_version: int, expires_at: str | None, *, reviewed: dict[str, str | None] | None = None) -> dict[str, Any]: ...
-    def delete(self, memory_ids: Any, reason: str = "owner_request", *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]: ...
-    def replace_commitment(self, old_id: str, text: str, topic: str, category: str, expected_version: int | None = None) -> dict[str, Any]: ...
-    def delete_at_version(self, memory_id: str, expected_version: int, reason: str = "owner_request") -> dict[str, Any]: ...
-    def delete_reviewed_source(self, memory_ids: list[str], review: dict[str, str], *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]: ...
-    def privacy_matches(self, source_id: str) -> dict[str, Any]: ...
-    def deletions(self, cursor: str | None = None) -> dict[str, Any]: ...
-    def get(self, memory_id: str) -> dict[str, Any]: ...
+    ) -> dict[str, Any]:
+        """Search stored memories for the query and return the matching views."""
+
+    def settings_page(self, query: str, category: str | None = None, cursor: str | None = None) -> dict[str, Any]:
+        """Return one page of memory settings matching the query, optionally filtered by category."""
+
+    def versions(self, memory_ids: Iterable[str]) -> dict[str, int]:
+        """Return the current version number of each of the given memories."""
+
+    def source_evidence(self, memory_id: str, version: int) -> dict[str, Any]:
+        """Return the recorded source evidence for one version of a memory."""
+
+    def context_preview(self, question: str, *, accepted_task: bool = False) -> dict[str, Any]:
+        """Preview which memories would be used as context for a question, without using them."""
+
+    def relevant_facts(self, text: str) -> list[dict[str, Any]]:
+        """Return the stored facts that are relevant to the given text."""
+
+    def correct(self, memory_id: str, expected_version: int, text: str) -> dict[str, Any]:
+        """Replace a memory's text with a corrected version, if the expected version still matches."""
+
+    def set_expiry(self, memory_id: str, expected_version: int, expires_at: str | None, *, reviewed: dict[str, str | None] | None = None) -> dict[str, Any]:
+        """Set or clear a memory's expiry time, if the expected version still matches."""
+
+    def delete(self, memory_ids: Any, reason: str = "owner_request", *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:
+        """Delete one or more memories for the given reason, unless the owner is no longer active."""
+
+    def replace_commitment(self, old_id: str, text: str, topic: str, category: str, expected_version: int | None = None) -> dict[str, Any]:
+        """Replace an existing commitment memory with new text, keeping the version check."""
+
+    def delete_at_version(self, memory_id: str, expected_version: int, reason: str = "owner_request") -> dict[str, Any]:
+        """Delete a memory only if it is still at the expected version."""
+
+    def delete_reviewed_source(self, memory_ids: list[str], review: dict[str, str], *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:
+        """Delete the memories that came from a reviewed source, once the owner is confirmed active."""
+
+    def privacy_matches(self, source_id: str) -> dict[str, Any]:
+        """Report which stored memories match a source, for privacy review."""
+
+    def deletions(self, cursor: str | None = None) -> dict[str, Any]:
+        """Return one page of the record of deleted memories."""
+
+    def get(self, memory_id: str) -> dict[str, Any]:
+        """Return the memory with this id as a dictionary."""

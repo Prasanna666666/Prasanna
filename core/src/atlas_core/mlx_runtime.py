@@ -133,6 +133,7 @@ TASK_PLAN_INSTRUCTIONS = {  # UC-061 / UC-062: the request is the owner's own wo
 
 
 def build_prompt(context: ModelContext) -> str:
+    """Build the model prompt from the purpose-specific instructions and the whitespace-normalised question."""
     if (instructions := TASK_PLAN_INSTRUCTIONS.get(getattr(context, "purpose", "answer"))) is not None:
         return f"{instructions}\n\nREQUEST: {' '.join(context.question.split())}\n\nJSON:"
     if getattr(context, "purpose", "answer") == "goal_step":
@@ -190,9 +191,14 @@ class Engine(Protocol):
     """What actually runs a model: load a folder, stream text for a prompt, unload. `MlxEngine` runs `mlx_lm` IN THIS PROCESS (development, and inside the isolated worker);
     `isolated.IsolatedEngine` runs one in a separate process under OS-enforced network denial."""
 
-    def load(self, path: str) -> None: ...
-    def unload(self) -> None: ...
-    def stream(self, prompt: str, max_tokens: int) -> Iterator[str]: ...
+    def load(self, path: str) -> None:
+        """Load the model at the given path into memory."""
+
+    def unload(self) -> None:
+        """Release the loaded model from memory."""
+
+    def stream(self, prompt: str, max_tokens: int) -> Iterator[str]:
+        """Generate text for the prompt and yield it piece by piece, up to the token limit."""
 
 
 def local_model_directory(value: str) -> Path:
@@ -217,6 +223,7 @@ class MlxEngine:
         self.last_usage: dict[str, float] = {}  # what mlx_lm itself reported for the latest stream
 
     def load(self, path: str) -> None:
+        """Load a local model folder, setting the offline environment variables before the runtime reads it."""
         folder = local_model_directory(path)  # mlx_lm must not get a missing path it can interpret as an online model
         for name in OFFLINE_ENV:
             os.environ[name] = "1"  # best effort only (see the class note)
@@ -227,9 +234,11 @@ class MlxEngine:
             raise RuntimeFailure("load_failed") from None
 
     def unload(self) -> None:
+        """Drop the loaded model and tokenizer pair."""
         self._pair = None
 
     def stream(self, prompt: str, max_tokens: int) -> Iterator[str]:
+        """Yield generated text for the prompt in pieces, raising an error if no model is loaded."""
         if self._pair is None:
             raise RuntimeFailure("not_loaded")
         run = self._mod.stream_generate
@@ -268,22 +277,26 @@ class MlxRuntime:
         self._loaded: set[str] = set()
 
     def load(self, verified: VerifiedModel) -> None:
+        """Load a verified MLX model, refusing any model that is not for the MLX runtime."""
         if verified.entry.runtime != "mlx":
             raise RuntimeFailure("wrong_runtime")
         self._engine.load(str(verified.root))
         self._loaded = {verified.entry.model_id}
 
     def unload(self, model_id: str) -> None:
+        """Unload the model if it is loaded and forget its identifier."""
         if model_id in self._loaded:
             self._engine.unload()
         self._loaded.discard(model_id)
 
     def loaded(self) -> frozenset[str]:
+        """Return the identifiers of the models currently loaded."""
         return frozenset(self._loaded)
 
     def complete(
         self, model_id: str, context: ModelContext, max_context: int, should_stop: Callable[[], bool] = lambda: False, max_new_tokens: int | None = None
     ) -> ModelAnswer:
+        """Generate a completion for the prompt with the named model, applying the token cap when one is given."""
         if max_new_tokens is None:  # the ModelRuntime protocol: None means the route sets no cap, so the runtime default applies
             max_new_tokens = MAX_NEW_TOKENS
         if model_id not in self._loaded:

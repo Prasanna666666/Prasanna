@@ -12,6 +12,7 @@ HTTPS_PORT = 443
 
 
 def allowed(url: str, hosts: frozenset[str], schemes: frozenset[str], port: int | None = None, paths: Iterable[str] | None = None) -> bool:
+    """Return whether a URL is allowed by its scheme, host, port and optional path rules."""
     try:
         parts = urlsplit(url)
         actual = parts.port

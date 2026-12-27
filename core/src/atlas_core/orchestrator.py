@@ -53,6 +53,8 @@ class PlanRejected(ValueError):
 
 @dataclass(frozen=True)
 class AgentSpec:
+    """A registered agent: its role, its version and the set of tasks it may run."""
+
     role: str
     version: str
     tasks: frozenset[str]
@@ -76,6 +78,8 @@ class ExecutionTerms:
 
 @dataclass(frozen=True)
 class TaskContract:
+    """The contract for one planned task: its identifier, its type, its role and the tasks it depends on."""
+
     task_id: str
     task_type: str
     role: str
@@ -93,6 +97,8 @@ class TaskContract:
 
 @dataclass
 class TaskResult:
+    """The result of one task: its state, its output and whether the output was verified."""
+
     state: str = "queued"  # queued | running | completed | failed | cancelled | expired | skipped
     output: Any = None
     verified: bool | None = None
@@ -113,6 +119,7 @@ class TaskContext:
     abandoned: Callable[[], bool] = lambda: False
 
     def check_active(self) -> None:
+        """Raise StepAbandoned when the task has been abandoned, so that its step stops."""
         if self.abandoned():
             raise StepAbandoned(self.contract.task_id)
 
@@ -122,6 +129,8 @@ Executor = Callable[[TaskContext], Any]
 
 @dataclass
 class RunReport:
+    """The report of a workflow run: its overall status, each task's result and the recorded reasons."""
+
     status: str
     tasks: dict[str, TaskResult] = field(default_factory=dict)
     reasons: list[str] = field(default_factory=list)
@@ -129,6 +138,7 @@ class RunReport:
 
 
 def workflow_checks(results: list[TaskResult]) -> dict[str, int]:
+    """Summarise task results as counts of planned and run tasks for the workflow checks."""
     return {
         "planned": len(results),
         "ran": sum(task.attempts > 0 for task in results),
@@ -137,11 +147,14 @@ def workflow_checks(results: list[TaskResult]) -> dict[str, int]:
 
 
 class Registry:
+    """The registry of agents that may take part in a plan; it is closed once sealed."""
+
     def __init__(self) -> None:
         self._agents: dict[str, AgentSpec] = {}
         self._sealed = False
 
     def register(self, spec: AgentSpec) -> None:
+        """Add an agent to the registry, refusing once it is sealed and refusing a duplicate role."""
         if self._sealed:
             raise PlanRejected("registry_sealed")  # configuration is closed: nothing at run time can add or change an agent
         if spec.role in self._agents or spec.max_sensitivity not in SENSITIVITY:
@@ -149,13 +162,16 @@ class Registry:
         self._agents[spec.role] = spec
 
     def seal(self) -> None:
+        """Close the registry so that no agent can be added or changed afterwards."""
         self._sealed = True
 
     @property
     def sealed(self) -> bool:
+        """Return whether the registry has been sealed."""
         return self._sealed
 
     def get(self, role: str) -> AgentSpec | None:
+        """Return the agent registered for this role, or None if there is none."""
         return self._agents.get(role)
 
 
@@ -238,6 +254,7 @@ def _validate_plan_terms(plan: list[TaskContract], by_id: Mapping[str, TaskContr
 
 
 def validate(plan: list[TaskContract], registry: Registry, *, require_terms: bool = False) -> None:
+    """Check a plan against the sealed registry and reject it if any task is not valid."""
     if not registry.sealed:
         raise PlanRejected("registry_not_sealed")
     if not plan or len(plan) > MAX_TASKS:
@@ -271,6 +288,8 @@ def validate(plan: list[TaskContract], registry: Registry, *, require_terms: boo
 
 @dataclass
 class RunOptions:
+    """Options for a run: the verifier, the cancellation check, the clock and the worker count."""
+
     verifier: Callable[[TaskContract, Any], bool] | None = None
     cancelled: Callable[[], bool] = lambda: False
     clock: Callable[[], datetime] = lambda: datetime.now(UTC)
@@ -356,6 +375,7 @@ class _Run:
         self.deadline = options.clock() + timedelta(seconds=options.total_seconds)
 
     def execute(self, contract: TaskContract) -> None:
+        """Run one task: gather its dependencies' outputs, call its executor and record the result."""
         result = self.report.tasks[contract.task_id]
         inputs = {d: self.report.tasks[d].output for d in contract.depends_on if not contract.collects_settled or self._usable(d)}
         deadline = min(self.deadline, self.options.clock() + timedelta(seconds=contract.seconds))
@@ -451,6 +471,7 @@ class _Run:
         return any(self._state(d) in TERMINAL and not self._usable(d) for d in contract.depends_on)
 
     def drive(self) -> None:
+        """Run the tasks whose dependencies are met in a thread pool until no tasks remain."""
         remaining = set(self.by_id)
         with ThreadPoolExecutor(max_workers=self.options.workers) as pool:
             while remaining:
@@ -465,6 +486,7 @@ class _Run:
                 list(pool.map(self.execute, ready))  # independent tasks run together; dependents wait for the next round
 
     def finish(self) -> RunReport:
+        """Settle the run's overall status from the task states and return the report."""
         states = [r.state for r in self.report.tasks.values()]
         unverified = [i for i, r in self.report.tasks.items() if self.by_id[i].high_impact and r.state == "completed" and not r.verified]
         if all(s == "completed" for s in states) and not unverified:
@@ -501,6 +523,7 @@ class _Run:
 
 
 def run(plan: list[TaskContract], registry: Registry, executors: Mapping[str, Executor], options: RunOptions | None = None) -> RunReport:
+    """Validate a plan and run it with the given executors, returning the run report."""
     limits = options or RunOptions()
     validate(plan, registry, require_terms=limits.require_terms)
     if limits.require_terms and limits.output_check is None and limits.context_output_check is None:

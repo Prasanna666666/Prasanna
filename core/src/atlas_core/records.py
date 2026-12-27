@@ -52,6 +52,8 @@ class RecordError(ValueError):
 
 @dataclass(frozen=True)
 class Record:
+    """A domain record with its identifier, its domain and its date as an ISO 8601 string."""
+
     record_id: str
     domain: str
     date: str  # ISO 8601 with a zone, or a calendar date
@@ -202,11 +204,13 @@ class InMemoryRecords(InMemoryMailbox):
             self.put(record)
 
     def put(self, record: Record) -> None:
+        """Store a record in this domain's store, refusing a record from another domain."""
         if record.domain != self.domain:
             raise RecordError("wrong_domain")
         self.records[record.record_id] = record
         self.messages[record.record_id] = as_message(record)
 
     def remove(self, record_id: str) -> None:
+        """Remove a record and its message by identifier, if they are present."""
         self.records.pop(record_id, None)
         self.messages.pop(record_id, None)
