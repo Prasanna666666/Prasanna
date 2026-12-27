@@ -101,6 +101,8 @@ HEALTH_EXPORT = "/v1/health/import/apple-export"
 HEALTHKIT_IMPORT = "/v1/health/import/healthkit"  # HLT-03: a signed owner Apple client sends a batch of HealthKit samples (API 1.1 additive)
 HEALTH_ENTRY = "/v1/health/readings"  # API 1.1, owner-entered measurements only
 HEALTH_ERASE_READING = "/v1/health/readings/erase"  # GDPR Art. 17: permanent erasure of one owner Health reading (category 3: approval of the exact id)
+# GDPR Art. 15 and 20, API 1.1, owner only: one sealed file of every Health and Finance record (read-audited, no approval)
+RECORDS_EXPORT = "/v1/records/export"
 FINANCE_ERASE_ENTRY = "/v1/finance/entry/erase"  # GDPR Art. 17: permanent erasure of one owner Finance record (category 3: approval of the exact id)
 DIAGNOSTICS = "/v1/diagnostics"  # API 1.1, owner-only content-free readiness checks
 TRIP_PACKING_IMPORT = "/v1/travel/packing-import/preview"
@@ -435,6 +437,8 @@ class _ApiPorts(TypedDict, total=False):
     diagnostics: Callable[[], dict[str, Any]] | None
     health_entry: Callable[[dict[str, Any], str, Callable[[], bool]], dict[str, Any]] | None
     read_audit: Callable[[str, str, int], None] | None  # the owner's access log for Finance and Health reads: (domain, route label, item count)
+    # the owner's sealed export: writes it after its access-log line, given the audit callable
+    subject_export: Callable[[Callable[[str, str, int], None]], dict[str, Any]] | None
     restricted_grant: Callable[[str], str | None]
     finance_entry: Callable[[dict[str, Any], str, Callable[[], bool]], dict[str, str]] | None
     finance_review: Callable[[dict[str, Any], str, Callable[[], bool]], tuple[dict[str, Any], Callable[[], bool]]] | None
@@ -505,6 +509,7 @@ class CoreApi:
         self._mail_attachment_access = ports.get("mail_attachment_access")
         self._health_entry, self._restricted_grant = ports.get("health_entry"), ports.get("restricted_grant", lambda _: None)
         self._read_audit = ports.get("read_audit")  # the owner's access log for Finance and Health reads (one content-free line per read)
+        self._subject_export = ports.get("subject_export")
         self._host_pressure = ports.get("host_pressure")
         self._x_timeline = ports.get("x_timeline")
         self._saved_portfolio = ports.get("saved_portfolio")
@@ -624,6 +629,7 @@ class CoreApi:
             "/v1/ask/offline-sample": lambda: self._first_offline_answer(request, client),
             HEALTH_ENTRY: lambda: self._owner_health_entry(request, client, csv_import=False),
             HEALTH_ERASE_READING: lambda: self._restricted_erase(request, client, HEALTH_DOMAIN),
+            RECORDS_EXPORT: lambda: self._subject_export_route(request, client),
             HEALTH_EXPORT: lambda: self._owner_health_export(request, client),
             HEALTHKIT_IMPORT: lambda: self._owner_healthkit_import(request, client),
             HEALTH_IMPORT: lambda: self._owner_health_entry(request, client, csv_import=True),
@@ -1413,6 +1419,20 @@ class CoreApi:
             return self._restricted_entry_reply(client, MONEY_DOMAIN, body, "OwnerFinanceDuplicateReceipt", self._finance_entry)
         validate("OwnerFinanceRemoval" if remove else "OwnerFinanceEntry", body, "1.1")
         return self._restricted_entry_reply(client, MONEY_DOMAIN, body, "OwnerFinanceReceipt", self._finance_entry, created=None if remove else _added_finance)
+
+    def _subject_export_route(self, request: Request, client: str) -> Response:
+        """GDPR Art. 15 and 20: the owner's whole Health and Finance record set, written as one sealed file. Owner only (anyone else gets not_found). The access-log
+        line is written before the file, and a read that cannot be logged writes nothing. It needs no approval: it changes no record and sends nothing."""
+        if not self._registry.is_owner(client):
+            raise CoreError("not_found")
+        if request.method != "POST":
+            raise CoreError("invalid_request")
+        validate("OwnerRecordExport", self._json_body(request), "1.1")
+        if self._subject_export is None or self._read_audit is None:
+            raise CoreError("not_found")  # the export and its access log are set up together; without the log nothing is written
+        if not self._active_local_owner(client):
+            raise CoreError("forbidden")
+        return self._owner_reply(client, self._subject_export(self._read_audit), "OwnerRecordExported")
 
     def _restricted_erase(self, request: Request, client: str, domain: str) -> Response:
         """GDPR Art. 17: permanent erasure of one owner Finance or Health record. Owner only (anyone else gets not_found). Without an approval_id the

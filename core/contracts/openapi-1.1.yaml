@@ -3324,6 +3324,35 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+  /v1/records/export:
+    post:
+      operationId: ownerRecordExport
+      summary: 'GDPR Art. 15 and 20: write one sealed file (AES-256-GCM, owner-only) of every Health and Finance record the owner holds, and one content-free access-log line. Owner only; anyone else gets not_found.'
+      x-atlas-status: served by the Core for the signed owner only; read-only export, no approval (API 1.1 additive)
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/OwnerRecordExport
+      responses:
+        '200':
+          description: The sealed file is written in the Core's export folder. Only its name and the record counts are returned, never the content.
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/OwnerRecordExported
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/finance/bill-payment:
     post:
       operationId: ownerBillPayment

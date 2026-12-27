@@ -14,8 +14,11 @@ import contextlib
 import hashlib
 import hmac
 import inspect
+import json
 import os
+import secrets
 import shutil
+import stat
 import threading
 import time
 from collections.abc import Callable, Iterable, Mapping
@@ -23,6 +26,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta, tzinfo
 from pathlib import Path
 from typing import Any
+
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from . import apple_sources
 from .access import OSPermissionProvider, SourceAccess
@@ -135,8 +140,8 @@ from .provider_mail_session import ProviderMailSession, SealedFileHistory
 from .read_audit import ReadAuditFile
 from .record_actions import register_conversation_erase, register_record_actions
 from .records import DOCUMENT_REF, LOCAL_EDIT_DOMAINS, Record
+from .recordstore import RESTRICTED_ERASE_DOMAINS, RecordStore, StoredRecords, StoreError
 from .recordstore import SCHEMA_VERSION as records_schema
-from .recordstore import RecordStore, StoredRecords, StoreError
 from .research_settings import ResearchSettings
 from .reviewed_domain_ask import ReviewedDocument, ReviewedDomainAsk, ReviewedDomainRequest
 from .rules import load_rules
@@ -163,7 +168,49 @@ LOW_DISK_INDEX_SLICE = 4
 CLOSE_DRAIN_SECONDS = 10.0  # how long close() waits for requests in flight before it closes the stores
 WATCH_SECONDS = 60  # how often the watchers look for what needs the owner's attention
 DUE_SOON = timedelta(days=3)  # UC-030: how far ahead a due date starts the run the owner turned on
+SUBJECT_EXPORT_DIR = "exports"  # the owner's sealed subject exports (GDPR Art. 15 and 20), owner-only
+SUBJECT_EXPORT_MAGIC = b"ATLSUB1\n"  # the first bytes of every sealed export; the nonce and ciphertext follow
+SUBJECT_EXPORT_AUDIT_DOMAIN = "records"  # the access-log domain of one whole export (one line, domain and count only)
+RECORD_RETENTION = "record_retention"  # the owner's retention setting for Finance and Health records, in the encrypted records store (absent = off)
+MAX_RETENTION_DAYS = 3650
+RETENTION_RECEIPTS = "record-retention-receipts.jsonl"  # content-free: one line per domain and run that erased something
 MEMORY_ERASE = "memory.erase"  # owner memory deletion: PRD 4.4 category 3 (local_irreversible), approval bound to the exact ids and payload
+
+
+def _valid_retention(days: object) -> bool:
+    return isinstance(days, int) and not isinstance(days, bool) and 1 <= days <= MAX_RETENTION_DAYS
+
+
+def _record_age_days(day: str, today: date, zone: tzinfo) -> int:
+    """Whole days from a record's date to today. A calendar date is that day; a dated time counts in the owner's zone. A date that cannot be read is kept."""
+    try:
+        parsed = datetime.fromisoformat(day)
+    except ValueError:
+        return 0
+    return (today - (parsed.date() if parsed.tzinfo is None else parsed.astimezone(zone).date())).days
+
+
+def _append_receipt(path: Path, value: dict[str, Any]) -> None:
+    """One content-free line, appended and fsynced, in an owner-only file."""
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "a") as handle:
+        handle.write(json.dumps(value, sort_keys=True) + "\n")
+        handle.flush()
+        os.fsync(handle.fileno())
+
+
+def _write_new_private(folder: Path, name: str, blob: bytes) -> None:
+    """A new owner-only file in an owner-only folder. A link or a folder that is not ours is refused, and an existing file is never overwritten."""
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    status = os.lstat(folder)
+    if not stat.S_ISDIR(status.st_mode) or status.st_uid != os.getuid():
+        raise OSError("export_folder_not_private")
+    os.chmod(folder, 0o700)
+    fd = os.open(folder / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "wb") as handle:
+        handle.write(blob)
+        handle.flush()
+        os.fsync(handle.fileno())
 
 
 @dataclass
@@ -476,6 +523,8 @@ class Core:
         models = ModelStore(c.data_dir / "models", c.manifest, c.model_record_key)
         self.models = models
         notification_key = hmac.new(c.designation_key.encode(), b"atlas notifications file v1", hashlib.sha256).digest()  # PRIV-P3: the state file is sealed
+        self._subject_export_key = hmac.new(c.designation_key.encode(), b"atlas subject export v1", hashlib.sha256).digest()  # the export's own derived label
+        self._retention_day: date | None = None  # the local day the retention tick last ran
         self.notifications = NotificationCenter(
             c.data_dir / "notifications.json",
             c.notify,
@@ -931,6 +980,7 @@ class Core:
             health_entry=lambda body, grant, owner_active: self._add_health_reading(c, body, grant, owner_active),
             restricted_grant=self.access.grant_id,
             read_audit=self.read_audit.record,
+            subject_export=self._export_subject_records,
             x_timeline=c.x_timeline,
             calendar_plan=self._calendar_windows if self.edits is not None else None,
             native_calendar_targets=None if self.native_calendar_blocks is None else self.native_calendar_blocks.targets,
@@ -1781,6 +1831,74 @@ class Core:
                 raise  # the rows may already be gone: the outcome stays unknown, as for any external effect
             raise ActionNotPerformed(refused.code) from None  # a refusal before any change: nothing was deleted, so a retry is safe
 
+    def record_retention(self) -> int | None:
+        """The owner's retention for Finance and Health records, in days. None (the default) keeps everything."""
+        if self.edits is None:
+            return None
+        _, state = self.edits.household(RECORD_RETENTION)
+        days = state.get("days") if isinstance(state, dict) else None
+        return days if _valid_retention(days) else None
+
+    def set_record_retention(self, days: int | None, owner_active: Callable[[], bool]) -> int | None:
+        """Set the retention for Finance and Health records to a whole number of days (1 to 3650), or None to switch it off. Anything else is refused."""
+        if days is not None and not _valid_retention(days):
+            raise CoreError("invalid_request")
+        if self.edits is None:
+            raise CoreError("not_found")
+        revision, _ = self.edits.household(RECORD_RETENTION)
+        if self.edits.save_household(RECORD_RETENTION, revision, {"days": days}, owner_active) is None:
+            raise CoreError("conflict")
+        return days
+
+    def _apply_record_retention(self) -> None:
+        """Once a local day, with a retention set: a Finance or Health record older than that many days leaves through the manual erasure path
+        (`_erase_restricted_record`: the store rows and the derived index). Each domain that erased something writes one content-free receipt line.
+        With no retention set (the default) nothing is erased."""
+        now = self.clock().astimezone(self.config.timezone)
+        if self.edits is None or self._retention_day == now.date():
+            return
+        days = self.record_retention()
+        if days is None:
+            self._retention_day = now.date()
+            return
+        for domain in sorted(RESTRICTED_ERASE_DOMAINS):
+            configured = self.config.records.get(domain)
+            if configured is None or not isinstance(configured[0], StoredRecords):
+                continue
+            due = [r.record_id for r in configured[0].records.values() if _record_age_days(r.date, now.date(), self.config.timezone) > days]
+            erased = 0
+            for record_id in due:
+                try:
+                    self._erase_restricted_record(domain, record_id)
+                except StoreError:
+                    continue  # changed or erased since it was listed: nothing of it is left to keep
+                erased += 1
+            if erased:
+                _append_receipt(self.config.data_dir / RETENTION_RECEIPTS, {"at": now.isoformat(), "days": days, "domain": domain, "erased": erased})
+        self._retention_day = now.date()  # marked only when every domain ran, so a receipt that could not be written is tried again (erasure is idempotent)
+
+    def _export_subject_records(self, audit: Callable[[str, str, int], None]) -> dict[str, Any]:
+        """GDPR Art. 15 and 20: every Health and Finance record the owner holds, as one plain JSON document sealed with AES-256-GCM in the owner's export folder.
+        The access-log line is written first (`audit`); if it cannot be written this raises and no file is written. Only the name and the counts are returned."""
+        rows: dict[str, list[dict[str, Any]]] = {}
+        for domain in (HEALTH_DOMAIN, MONEY_DOMAIN):
+            configured = self.config.records.get(domain)
+            if configured is None or not isinstance(configured[0], StoredRecords):
+                rows[domain] = []
+                continue
+            rows[domain] = [
+                {"record_id": r.record_id, "domain": r.domain, "date": r.date, "title": r.title, "fields": dict(r.fields)}
+                for r in sorted(configured[0].records.values(), key=lambda r: (r.date, r.record_id))
+            ]
+        audit(SUBJECT_EXPORT_AUDIT_DOMAIN, "OwnerRecordExport", sum(len(v) for v in rows.values()))
+        now = self.clock().astimezone(UTC)
+        name = f"subject-export-{now:%Y%m%dT%H%M%SZ}-{secrets.token_hex(4)}.sealed"
+        plain = json.dumps({"exported_at": now.isoformat(), "records": rows}, sort_keys=True, ensure_ascii=False).encode("utf-8")
+        nonce = secrets.token_bytes(12)
+        sealed = SUBJECT_EXPORT_MAGIC + nonce + AESGCM(self._subject_export_key).encrypt(nonce, plain, name.encode("ascii"))
+        _write_new_private(self.config.data_dir / SUBJECT_EXPORT_DIR, name, sealed)
+        return {"status": "written", "file": name, "records": {domain: len(items) for domain, items in rows.items()}}
+
     def _erase_restricted_record(self, domain: str, record_id: str) -> None:
         """GDPR Art. 17 for Finance and Health: the store's rows first (a receipt stays), then the derived index that answers from them."""
         configured = self.config.records.get(domain)
@@ -1885,6 +2003,9 @@ class Core:
         if self.backups is not None and self._host_pressure == "normal":
             with contextlib.suppress(OSError):
                 self.backups.tick()
+        if self._host_pressure == "normal":
+            with contextlib.suppress(OSError):
+                self._apply_record_retention()
         if self._foreground_requested():
             return
         if self._host_pressure == "normal":
