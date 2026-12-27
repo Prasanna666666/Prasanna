@@ -28,6 +28,7 @@ from .contracts import INVENTORY_OWNER_FIELDS, TRAVEL_OWNER_FIELDS, ContractErro
 from .errors import CoreError, UpdateError, status_of, user_error
 from .events import SafeLog, new_id
 from .identity import H_VERSION, BootstrapGate, ClientRegistry, VerifiedClient
+from .read_audit import count_of
 from .reply_proof import PUBLIC_KEY, SIGNATURE, canonical_reply, request_binding
 from .service import (
     AGENT_PREFIX,
@@ -99,6 +100,8 @@ HEALTH_IMPORT = "/v1/health/import-csv"
 HEALTH_EXPORT = "/v1/health/import/apple-export"
 HEALTHKIT_IMPORT = "/v1/health/import/healthkit"  # HLT-03: a signed owner Apple client sends a batch of HealthKit samples (API 1.1 additive)
 HEALTH_ENTRY = "/v1/health/readings"  # API 1.1, owner-entered measurements only
+HEALTH_ERASE_READING = "/v1/health/readings/erase"  # GDPR Art. 17: permanent erasure of one owner Health reading (category 3: approval of the exact id)
+FINANCE_ERASE_ENTRY = "/v1/finance/entry/erase"  # GDPR Art. 17: permanent erasure of one owner Finance record (category 3: approval of the exact id)
 DIAGNOSTICS = "/v1/diagnostics"  # API 1.1, owner-only content-free readiness checks
 TRIP_PACKING_IMPORT = "/v1/travel/packing-import/preview"
 TRAVEL_RESEARCH = "/v1/travel/research"
@@ -406,6 +409,7 @@ class _ApiPorts(TypedDict, total=False):
     fact_proposals: ProposalPort | None
     diagnostics: Callable[[], dict[str, Any]] | None
     health_entry: Callable[[dict[str, Any], str, Callable[[], bool]], dict[str, Any]] | None
+    read_audit: Callable[[str, str, int], None] | None  # the owner's access log for Finance and Health reads: (domain, route label, item count)
     restricted_grant: Callable[[str], str | None]
     finance_entry: Callable[[dict[str, Any], str, Callable[[], bool]], dict[str, str]] | None
     finance_review: Callable[[dict[str, Any], str, Callable[[], bool]], tuple[dict[str, Any], Callable[[], bool]]] | None
@@ -475,6 +479,7 @@ class CoreApi:
         self._selected_attachments = ports.get("selected_attachments")  # not enabled in the packaged app until the separate attachment acceptance passes
         self._mail_attachment_access = ports.get("mail_attachment_access")
         self._health_entry, self._restricted_grant = ports.get("health_entry"), ports.get("restricted_grant", lambda _: None)
+        self._read_audit = ports.get("read_audit")  # the owner's access log for Finance and Health reads (one content-free line per read)
         self._host_pressure = ports.get("host_pressure")
         self._x_timeline = ports.get("x_timeline")
         self._saved_portfolio = ports.get("saved_portfolio")
@@ -593,6 +598,7 @@ class CoreApi:
             SPECIALISTS: lambda: self._specialist_ask(request, client),
             "/v1/ask/offline-sample": lambda: self._first_offline_answer(request, client),
             HEALTH_ENTRY: lambda: self._owner_health_entry(request, client, csv_import=False),
+            HEALTH_ERASE_READING: lambda: self._restricted_erase(request, client, HEALTH_DOMAIN),
             HEALTH_EXPORT: lambda: self._owner_health_export(request, client),
             HEALTHKIT_IMPORT: lambda: self._owner_healthkit_import(request, client),
             HEALTH_IMPORT: lambda: self._owner_health_entry(request, client, csv_import=True),
@@ -649,6 +655,7 @@ class CoreApi:
             "/v1/investments/connected": lambda: self._connected_portfolio(request, client),
             FINANCE_ENTRY: lambda: self._write_finance_entry(request, client, remove=False),
             FINANCE_REMOVE_ENTRY: lambda: self._write_finance_entry(request, client, remove=True),
+            FINANCE_ERASE_ENTRY: lambda: self._restricted_erase(request, client, MONEY_DOMAIN),
             BANK_STATEMENT_IMPORT: lambda: self._bank_statement_import(request, client),
             PORTFOLIO_PREVIEW: lambda: self._portfolio_preview(request, client),
             PORTFOLIO_SAVED: lambda: self._portfolio_saved(request, client),
@@ -1261,7 +1268,7 @@ class CoreApi:
         def operate(_: dict[str, Any], grant: str, owner_active: Callable[[], bool]) -> dict[str, Any]:
             return port(expected, digest, document, grant, owner_active)
 
-        return self._restricted_entry_reply(client, MONEY_DOMAIN, {}, "PortfolioSaved", operate)
+        return self._restricted_entry_reply(client, MONEY_DOMAIN, {}, "PortfolioSaved", operate, read=expected is None and document is None and digest is None)
 
     def _portfolio_preview(self, request: Request, client: str) -> Response:
         """Compute solely from this signed owner request, without storing it or accessing another source."""
@@ -1312,7 +1319,7 @@ class CoreApi:
             documents.append(current)
             return result
 
-        reply = self._restricted_entry_reply(client, MONEY_DOMAIN, body, answered, operate)
+        reply = self._restricted_entry_reply(client, MONEY_DOMAIN, body, answered, operate, read=asked != "FinanceReviewDecision")
         finance_guard = reply.delivery_guard
 
         def recheck() -> None:
@@ -1379,6 +1386,29 @@ class CoreApi:
             return self._restricted_entry_reply(client, MONEY_DOMAIN, body, "OwnerFinanceDuplicateReceipt", self._finance_entry)
         validate("OwnerFinanceRemoval" if remove else "OwnerFinanceEntry", body, "1.1")
         return self._restricted_entry_reply(client, MONEY_DOMAIN, body, "OwnerFinanceReceipt", self._finance_entry)
+
+    def _restricted_erase(self, request: Request, client: str, domain: str) -> Response:
+        """GDPR Art. 17: permanent erasure of one owner Finance or Health record. Owner only (anyone else gets not_found). Without an approval_id the
+        answer is needs_approval and nothing is erased; with the owner's approval of exactly this id it is erased once, through the Action Gateway.
+        Erasure needs no live grant: it reads no content, and it must work after a grant is withdrawn."""
+        if not self._registry.is_owner(client):
+            raise CoreError("not_found")
+        if request.method != "POST":
+            raise CoreError("invalid_request")
+        body = self._json_body(request)
+        validate("OwnerRecordErase", body, "1.1")
+        if self._ops is None:
+            raise CoreError("not_found")  # the Action Gateway is set up with the edits store; without it nothing can be approved
+        record_id, approval = body["id"], body.get("approval_id")
+        key = f"erase-{domain}-{approval}" if approval is not None else f"erase-{domain}-{secrets.token_hex(16)}"
+        outcome = self._ops.act(f"{domain}.erase", {"id": record_id}, key, approval, owner_active=lambda: self._active_local_owner(client))
+        if outcome["status"] == "done":
+            return self._owner_reply(client, {"id": record_id, "status": "erased"}, "OwnerRecordErased")
+        if outcome["status"] == "needs_approval":
+            return self._owner_reply(client, outcome, "ActionOutcome")
+        if not self._active_local_owner(client):
+            raise CoreError("forbidden")
+        raise CoreError("conflict")  # refused by the handler (an unknown or already erased id): nothing changed, and the gateway reports no finer code
 
     def _bank_statement_import(self, request: Request, client: str) -> Response:
         if request.method != "POST":
@@ -1478,7 +1508,7 @@ class CoreApi:
             if params and (set(params) != {"before"} or len(before) != 1 or re.fullmatch(r"[A-Za-z0-9._-]{8,120}", before[0]) is None):
                 raise CoreError("invalid_request")
             query = None if not before else {"before": before[0]}
-            return self._health_entry_reply(client, {"medication_log": query}, "OwnerMedicationLog")
+            return self._restricted_entry_reply(client, HEALTH_DOMAIN, {"medication_log": query}, "OwnerMedicationLog", self._health_entry, read=True)
         if request.method != "POST":
             raise CoreError("invalid_request")
         body = self._json_body(request)
@@ -1495,8 +1525,9 @@ class CoreApi:
         body: dict[str, Any],
         contract: str,
         operate: Callable[[dict[str, Any], str, Callable[[], bool]], dict[str, Any]] | None,
+        read: bool = False,
     ) -> Response:
-        """Both private records and writes stay within the original owner and exact source grant."""
+        """Both private records and writes stay within the original owner and exact source grant. `read` marks a route that only reads: it is logged."""
         if operate is None:
             raise CoreError("not_found")
         if not self._active_local_owner(client):
@@ -1509,6 +1540,8 @@ class CoreApi:
             return self._active_local_owner(client)
 
         result = operate(body, grant, owner_active)
+        if read:
+            self._audit_read(domain, contract, count_of(result))  # fail closed: a read that cannot be logged is not served
         reply = self._reply(200, result, contract, "1.1")
         if self._restricted_grant(domain) != grant:
             raise CoreError("source_denied")
@@ -1665,11 +1698,17 @@ class CoreApi:
         validate("HealthOriginalRequest", body, "1.1")
         return self._restricted_summary(client, HEALTH_DOMAIN, "HealthOriginal", lambda: self._service.health_original(body["record_id"]))
 
+    def _audit_read(self, domain: str, route: str, count: int) -> None:
+        """One line in the owner's access log for a Finance or Health read: domain, route label and item count, never a value."""
+        if self._read_audit is not None:
+            self._read_audit(domain, route, count)
+
     def _restricted_summary(self, client: str, domain: str, contract: str, load: Callable[[], dict[str, Any]]) -> Response:
         if not self._active_local_owner(client):
             raise CoreError("forbidden")
         grant = self._restricted_grant(domain)
         summary = load()
+        self._audit_read(domain, contract, count_of(summary))  # fail closed: a read that cannot be logged is not served
         reply = self._reply(200, summary, contract, "1.1")
         status_only = summary == {"state": "denied"}  # a denied evidence lookup has no contents to withhold
 
@@ -1836,6 +1875,8 @@ class CoreApi:
         body = self._json_body(request)
         validate("RestrictedDomainQuestion", body, "1.1")
         result, grant_current = port(body, owner_current)
+        picked = body.get("record_ids")
+        self._audit_read(body["domain"], "RestrictedDomainQuestion", len(picked) if picked is not None else len(body.get("lines", [])))
 
         def delivery_guard() -> None:
             self._check_current_read(owner_current)

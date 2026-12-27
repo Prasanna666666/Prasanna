@@ -66,7 +66,7 @@ class DomainWorld(World):
             }
         )
 
-    def build(self) -> Core:
+    def build(self, **options) -> Core:  # options: extra CoreConfig fields (e.g. edits_key, which the Action Gateway needs)
         gateway = (
             None
             if self.transport is None
@@ -77,6 +77,7 @@ class DomainWorld(World):
                 data_dir=self.tmp / "core", socket_path=self.sock, task_key=KEY + "t", designation_key=KEY + "d", documents_key=KEY + "o", mail_key=KEY + "m", anchor=self.anchor,
                 os_permissions=self.os, clients=self.clients, manifest=self.manifest, model_record_key=b"k" * 32, runtime=self.runtime, documents=("documents", self.docs),
                 records={name: (source, KEY + name[:3]) for name, source in self.sources.items()}, open_bootstrap=True, clock=self.clock, egress=gateway, live_network=self.live, require_restore_drill=self.require_restore_drill,
+            **options,
             )
         )  # fmt: skip
         if self.transport is not None:

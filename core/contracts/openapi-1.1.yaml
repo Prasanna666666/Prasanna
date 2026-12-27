@@ -3258,6 +3258,68 @@ paths:
             application/json:
               schema:
                 $ref: ./atlas-contracts.1.1.schema.json#/$defs/OwnerFinanceReceipt
+  /v1/finance/entry/erase:
+    post:
+      operationId: eraseOwnerTransaction
+      summary: 'GDPR Art. 17: permanently erase one owner Finance record (content, history and index). Needs the owner''s approval of the exact id; irreversible.'
+      x-atlas-status: served by the Core for the signed owner only; approval-gated category 3 action (API 1.1 additive)
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/OwnerRecordErase
+      responses:
+        '200':
+          description: 'Without approval_id: needs_approval and nothing is erased. With approval: erased once, and only a receipt with the id stays.'
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                oneOf:
+                - $ref: ./atlas-contracts.1.1.schema.json#/$defs/OwnerRecordErased
+                - $ref: ./atlas-contracts.1.1.schema.json#/$defs/ActionOutcome
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
+  /v1/health/readings/erase:
+    post:
+      operationId: eraseOwnerHealthReading
+      summary: 'GDPR Art. 17: permanently erase one owner Health reading (content, history and index). Needs the owner''s approval of the exact id; irreversible.'
+      x-atlas-status: served by the Core for the signed owner only; approval-gated category 3 action (API 1.1 additive)
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/OwnerRecordErase
+      responses:
+        '200':
+          description: 'Without approval_id: needs_approval and nothing is erased. With approval: erased once, and only a receipt with the id stays.'
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                oneOf:
+                - $ref: ./atlas-contracts.1.1.schema.json#/$defs/OwnerRecordErased
+                - $ref: ./atlas-contracts.1.1.schema.json#/$defs/ActionOutcome
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/finance/bill-payment:
     post:
       operationId: ownerBillPayment

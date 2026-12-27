@@ -132,6 +132,7 @@ from .policy import PermissionRevoked, PolicyEngine
 from .provider_mail_connect import DesktopMailPort, ProviderMailConnect
 from .provider_mail_search import ProviderMailSearch
 from .provider_mail_session import ProviderMailSession, SealedFileHistory
+from .read_audit import ReadAuditFile
 from .record_actions import register_conversation_erase, register_record_actions
 from .records import DOCUMENT_REF, LOCAL_EDIT_DOMAINS, Record
 from .recordstore import SCHEMA_VERSION as records_schema
@@ -453,6 +454,7 @@ class Core:
         self._initialize_runtime_locks()
 
     def _build_local_sources(self, c: CoreConfig) -> None:
+        self.read_audit = ReadAuditFile(c.data_dir / "read-audit.jsonl")  # GDPR Art. 30: one content-free line per Finance or Health read
         self.mode = _Mode(self._mode_ready)
         self.model_choice = _ModelChoice(self._eligible_choices)
         self.egress = c.egress
@@ -922,6 +924,7 @@ class Core:
             ),
             health_entry=lambda body, grant, owner_active: self._add_health_reading(c, body, grant, owner_active),
             restricted_grant=self.access.grant_id,
+            read_audit=self.read_audit.record,
             x_timeline=c.x_timeline,
             calendar_plan=self._calendar_windows if self.edits is not None else None,
             native_calendar_targets=None if self.native_calendar_blocks is None else self.native_calendar_blocks.targets,
@@ -1706,7 +1709,7 @@ class Core:
             return None
         self.action_gateway = gateway
         gateway.configure_reversible_policy(self.edits.reversible_writes, self.edits.set_reversible_writes)
-        register_record_actions(gateway, self.edits, c.outbox, c.erase)
+        register_record_actions(gateway, self.edits, c.outbox, c.erase, erase_restricted=self._erase_restricted_record)
         # DSK-02: registered once, approval needed for each exact step, and refused unless the owner's session is on for that window
         register_desktop_actions(gateway, c.desktop_driver, self.desktop.lister, self.desktop.session)
         gateway.register(
@@ -1771,6 +1774,16 @@ class Core:
             if refused.code == "timeout":
                 raise  # the rows may already be gone: the outcome stays unknown, as for any external effect
             raise ActionNotPerformed(refused.code) from None  # a refusal before any change: nothing was deleted, so a retry is safe
+
+    def _erase_restricted_record(self, domain: str, record_id: str) -> None:
+        """GDPR Art. 17 for Finance and Health: the store's rows first (a receipt stays), then the derived index that answers from them."""
+        configured = self.config.records.get(domain)
+        if configured is None or not isinstance(configured[0], StoredRecords):
+            raise StoreError("not_found")
+        configured[0].erase_owner_record(record_id)
+        index = self.indexes.get(domain)
+        if index is not None:
+            index.forget(record_id)
 
     def _take_memory_erase_fault(self) -> str | None:
         code = getattr(self._memory_erase_fault, "code", None)
