@@ -5,7 +5,8 @@
  objectVersion = 56;
  objects = {
   A00000000000000000000001 = {isa = PBXProject; attributes = {LastSwiftUpdateCheck = 1500; LastUpgradeCheck = 1500; }; buildConfigurationList = A00000000000000000000081; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base); mainGroup = A00000000000000000000002; packageReferences = (A00000000000000000000040,A00000000000000000000043); productRefGroup = A00000000000000000000005; projectDirPath = ""; projectRoot = ""; targets = (A00000000000000000000010,A00000000000000000000011); };
-  A00000000000000000000002 = {isa = PBXGroup; children = (A00000000000000000000003,A00000000000000000000004,A00000000000000000000005); sourceTree = "<group>"; };
+  A00000000000000000000002 = {isa = PBXGroup; children = (A00000000000000000000003,A00000000000000000000004,A00000000000000000000005,A00000000000000000000097); sourceTree = "<group>"; };
+  A00000000000000000000097 = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
   A00000000000000000000003 = {isa = PBXGroup; children = (A00000000000000000000021,A00000000000000000000022,A00000000000000000000023,A00000000000000000000024,A00000000000000000000025,A00000000000000000000029,A0000000000000000000002A,A0000000000000000000002B); path = Sources; sourceTree = "<group>"; };
   A00000000000000000000004 = {isa = PBXGroup; children = (A00000000000000000000026); path = Tests; sourceTree = "<group>"; };
   A00000000000000000000005 = {isa = PBXGroup; children = (A00000000000000000000027,A00000000000000000000028); name = Products; sourceTree = "<group>"; };
@@ -41,7 +42,8 @@
   A00000000000000000000042 = {isa = XCSwiftPackageProductDependency; package = A00000000000000000000040; productName = AtlasMacClient; };
   A00000000000000000000060 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A00000000000000000000031,A00000000000000000000032,A00000000000000000000033,A00000000000000000000034,A00000000000000000000035,A00000000000000000000039,A0000000000000000000003A,A0000000000000000000003B); runOnlyForDeploymentPostprocessing = 0; };
   A00000000000000000000061 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (A00000000000000000000037,A00000000000000000000045); runOnlyForDeploymentPostprocessing = 0; };
-  A00000000000000000000062 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+  A00000000000000000000062 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (A00000000000000000000098); runOnlyForDeploymentPostprocessing = 0; };
+  A00000000000000000000098 = {isa = PBXBuildFile; fileRef = A00000000000000000000097; };
   A00000000000000000000063 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A00000000000000000000036); runOnlyForDeploymentPostprocessing = 0; };
   A00000000000000000000064 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (A00000000000000000000038); runOnlyForDeploymentPostprocessing = 0; };
   A00000000000000000000065 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
@@ -56,14 +58,14 @@
    PRODUCT_BUNDLE_IDENTIFIER = com.atlas.local.mobile; PRODUCT_NAME = "$(TARGET_NAME)"; GENERATE_INFOPLIST_FILE = YES;
    INFOPLIST_KEY_CFBundleDisplayName = Atlas; INFOPLIST_KEY_NSCameraUsageDescription = "Take a picture only when you choose the native Camera action."; INFOPLIST_KEY_NSMicrophoneUsageDescription = "Record your question only while you use the voice button."; INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Turn your spoken question into text only while you use the voice button.";
    INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Connect to your own Mac over your private network to use Atlas."; INFOPLIST_KEY_UILaunchScreen_Generation = YES; TARGETED_DEVICE_FAMILY = "1,2"; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
-   SUPPORTS_MACCATALYST = NO; CODE_SIGN_STYLE = Automatic; MARKETING_VERSION = 0.1.0; CURRENT_PROJECT_VERSION = 1;
+   SUPPORTS_MACCATALYST = NO; CODE_SIGN_STYLE = Automatic; MARKETING_VERSION = 0.1.0; CURRENT_PROJECT_VERSION = 1; ASSET_CATALOG_COMPILER_APPICON_NAME = AppIcon;
    ENABLE_TESTABILITY = YES; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; LD_RUNPATH_SEARCH_PATHS = ("$(inherited)","@executable_path/Frameworks");
   }; };
   A00000000000000000000094 = {isa = XCBuildConfiguration; name = Release; buildSettings = {
    PRODUCT_BUNDLE_IDENTIFIER = com.atlas.local.mobile; PRODUCT_NAME = "$(TARGET_NAME)"; GENERATE_INFOPLIST_FILE = YES;
    INFOPLIST_KEY_CFBundleDisplayName = Atlas; INFOPLIST_KEY_NSCameraUsageDescription = "Take a picture only when you choose the native Camera action."; INFOPLIST_KEY_NSMicrophoneUsageDescription = "Record your question only while you use the voice button."; INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Turn your spoken question into text only while you use the voice button.";
    INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Connect to your own Mac over your private network to use Atlas."; INFOPLIST_KEY_UILaunchScreen_Generation = YES; TARGETED_DEVICE_FAMILY = "1,2"; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
-   SUPPORTS_MACCATALYST = NO; CODE_SIGN_STYLE = Automatic; MARKETING_VERSION = 0.1.0; CURRENT_PROJECT_VERSION = 1;
+   SUPPORTS_MACCATALYST = NO; CODE_SIGN_STYLE = Automatic; MARKETING_VERSION = 0.1.0; CURRENT_PROJECT_VERSION = 1; ASSET_CATALOG_COMPILER_APPICON_NAME = AppIcon;
    LD_RUNPATH_SEARCH_PATHS = ("$(inherited)","@executable_path/Frameworks");
   }; };
   A00000000000000000000095 = {isa = XCBuildConfiguration; name = Debug; buildSettings = {
