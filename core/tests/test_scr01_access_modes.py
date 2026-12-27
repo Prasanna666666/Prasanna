@@ -24,8 +24,7 @@ from test_site_sessions import CHROMIUM  # noqa: E402
 
 playwright = pytest.importorskip("playwright.sync_api")
 
-PAGES = [
-    "/home",
+PAGES = [  # Home has no Quick find by design (the chat only); every other page has one
     "/today",
     "/photos",
     "/documents",
@@ -157,7 +156,7 @@ def test_quick_find_opens_takes_focus_and_closes_from_the_keyboard(served):
     context = new_context(viewport={"width": 1280, "height": 800})
     page = context.new_page()
     try:
-        assert page.goto(base + "/home").status == 200
+        assert page.goto(base + "/today").status == 200
         page.locator("#palette-open").focus()
         page.keyboard.press("Enter")
         assert page.evaluate("() => document.getElementById('palette').open") is True

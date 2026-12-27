@@ -18,7 +18,6 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from test_app import World
 from test_home_attachment import QUESTION, TOTAL, attached, drawn, raw
 from test_model_choice import _ask, _start, owner  # the Core helpers of the choice tests (synthetic documents, stub models)
-from test_site_sessions import CHROMIUM
 
 from atlas_core import contracts
 
@@ -53,9 +52,8 @@ def test_the_picker_keeps_the_conversation_and_the_question_box_through_the_swit
     picker = atlas_home_web.model_picker(state, TASK)
     assert f"<input type='hidden' name='task' value='{TASK}'>" in picker
     page = atlas_home_web.home_page(_Site(), model_choice=state, follow=TASK).decode()
-    assert f"name='task' value='{TASK}'" in page  # the picker is inside the same page as the conversation it continues
-    assert "querySelectorAll('[form=\"home-ask\"]')" in page  # the composer's hidden fields (file, tick, follow) are copied into the picker
-    assert "add('draft'" in page  # and the typed question, through the same script
+    assert "name='choice'" not in page and "model-picker" not in page  # Home shows no model select
+    assert f"name='follow' value='{TASK}'" in page  # the conversation the next question continues stays on the page (hidden field)
 
 
 def test_the_details_name_the_selected_and_effective_model_and_the_measured_duration():
@@ -165,7 +163,7 @@ def test_a_model_switch_keeps_the_edited_question_and_the_corrected_picture_word
     monkeypatch.setattr(atlas_photos, "ocr_words", lambda data: [("Repair invoice tota1: EUR 120.00", 0.61)])
     token, _ = attached(web, "letter.png", drawn("Repair invoice"))  # the question box holds QUESTION when the file is attached
     edited = "What did the repair cost in all?"
-    # what the Home page posts when the owner changes the model: the picker's choice, and what MODEL_SCRIPT copies from the composer
+    # what a model change posts: the choice, the held file, and the typed question (the Home page no longer shows the picker)
     form = {"choice": "auto", "attached": token, "draft": edited, "attached_text": TOTAL}
     status, where, _ = raw(web, "POST", "/model-choice", urlencode(form), "application/x-www-form-urlencoded")
     assert status == 303 and where.startswith("/home?")
@@ -200,34 +198,6 @@ def test_a_model_switch_keeps_the_conversation_the_next_question_follows(home):
     assert f"name='follow' value='{task_id}'" in after  # the next question still follows the same conversation
     assert f"name='task' value='{task_id}'" in after  # and the picker carries it again
     assert "value='and the boiler?'" in after
-
-
-def test_a_model_switch_in_a_real_browser_keeps_the_edited_question_and_the_corrected_words(home, tmp_path, monkeypatch):
-    """The owner edits the question box and a picture's words, then changes the model: both come back on the page, in a real browser."""
-    playwright = pytest.importorskip("playwright.sync_api")
-    if not CHROMIUM:
-        pytest.skip("chromium is not installed")
-    monkeypatch.setattr(atlas_photos, "ocr_words", lambda data: [("Repair invoice tota1: EUR 120.00", 0.61)])
-    _, core, web = home
-    base = f"http://127.0.0.1:{web.server.server_port}"
-    (tmp_path / "letter.png").write_bytes(drawn("Repair invoice"))
-    edited = "What did the repair cost in all?"
-    with playwright.sync_playwright() as p:
-        browser = p.chromium.launch(executable_path=CHROMIUM)
-        page = browser.new_page()
-        page.goto(f"{base}/?token={web.site.token}")
-        with page.expect_navigation():
-            page.locator("#attach-file").set_input_files(str(tmp_path / "letter.png"))
-        page.locator("input[name=q]").fill(edited)
-        page.locator("textarea[name=attached_text]").fill(TOTAL)  # the owner corrects the words read from the picture
-        page.locator("select[name=choice]").select_option("primary-1")
-        with page.expect_navigation():
-            page.get_by_role("button", name="Use this model").click()
-        assert page.locator("input[name=q]").input_value() == edited  # the latest question box text, not the one held at attach
-        assert page.locator("textarea[name=attached_text]").input_value() == TOTAL  # the OCR correction survives the switch
-        assert page.locator(".attached").count() == 1  # and the file stays on the question
-        browser.close()
-    assert core.model_choice.get() == "primary-1"
 
 
 def test_an_attachment_answer_shows_the_normal_details_with_the_selected_and_effective_model(home):

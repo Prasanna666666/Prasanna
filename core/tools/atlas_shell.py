@@ -105,13 +105,14 @@ def _links(active: str) -> str:
     return f"<div class='rail-top'>{top}</div><p class='rail-head' id='my-life'>My life</p><div role='group' aria-labelledby='my-life'>{life}</div>"
 
 
-def open_shell(active: str) -> str:
-    """Everything before the page's own content: the sidebar, the top bar and the opening of <main>."""
+def open_shell(active: str, quick_find: bool = True) -> str:
+    """Everything before the page's own content: the sidebar, the top bar and the opening of <main>. `quick_find=False` leaves out the Quick find button (Home)."""
+    find = "<button type='button' class='ghost' id='palette-open' aria-keyshortcuts='Control+K Meta+K'>Quick find <kbd>Ctrl K</kbd></button>" if quick_find else ""
     return (
         f"<div class='app' data-section='{escape(active)}'>"
         "<aside class='side' aria-label='Sections'>"
         f"<a class='brand' href='/home' aria-label='Atlas home'>{MARK}<span>Atlas</span></a>"
-        "<button type='button' class='ghost' id='palette-open' aria-keyshortcuts='Control+K Meta+K'>Quick find <kbd>Ctrl K</kbd></button>"
+        f"{find}"
         f"<nav class='rail' aria-label='Main'>{_links(active)}</nav>"
         "<div class='side-foot'>"
         f"<nav class='rail quiet' aria-label='Activity and settings'>{''.join(_link(active, *row) for row in QUIET)}</nav>"
@@ -122,25 +123,30 @@ def open_shell(active: str) -> str:
     )
 
 
-def close_shell() -> str:
-    """The end of <main>, the phone bottom bar, the quick-find dialog and the script."""
-    groups = _palette_groups()
+def close_shell(quick_find: bool = True) -> str:
+    """The end of <main>, the phone bottom bar, the quick-find dialog and the script. `quick_find=False` leaves out the dialog and its phone button (Home)."""
     bar = [f"<a href='{path}' aria-label='{escape(label)}'>{_icon(icon)}<span>{escape(label)}</span></a>" for _key, label, path, icon in (*TOP, *QUIET)]
-    # Review finding 6: on phones the side panel is hidden, so this button opens the quick-find list: My life first in reach, then every destination.
-    bar.insert(
-        2,
-        f"<button type='button' id='palette-open-small' aria-label='My life and quick find' aria-haspopup='dialog'>{_icon(GRID)}<span>My life</span></button>",
-    )
+    dialog = ""
+    if quick_find:
+        groups = _palette_groups()
+        # Review finding 6: on phones the side panel is hidden, so this button opens the quick-find list: My life first in reach, then every destination.
+        bar.insert(
+            2,
+            f"<button type='button' id='palette-open-small' aria-label='My life and quick find' aria-haspopup='dialog'>{_icon(GRID)}<span>My life</span></button>",
+        )
+        dialog = (
+            "<dialog id='palette' aria-labelledby='palette-title'>"
+            "<form method='dialog' class='pal-head'><h2 id='palette-title'>Quick find</h2>"
+            "<input id='pal-input' type='search' placeholder='Go to a section…' aria-label='Go to a section' autocomplete='off'></form>"
+            f"<div class='pal-list' id='pal-list'>{groups}</div>"
+            "<p class='pal-hint'>Enter to open · Esc to close · / also opens this</p>"
+            "</dialog>"
+        )
     tabs = "".join(bar)
     return (
         "</main></div>"
         f"<nav class='tabbar' aria-label='Main, small screens'>{tabs}</nav>"
-        "<dialog id='palette' aria-labelledby='palette-title'>"
-        "<form method='dialog' class='pal-head'><h2 id='palette-title'>Quick find</h2>"
-        "<input id='pal-input' type='search' placeholder='Go to a section…' aria-label='Go to a section' autocomplete='off'></form>"
-        f"<div class='pal-list' id='pal-list'>{groups}</div>"
-        "<p class='pal-hint'>Enter to open · Esc to close · / also opens this</p>"
-        "</dialog>"
+        f"{dialog}"
         f"<script>{SCRIPT}</script>"
     )
 

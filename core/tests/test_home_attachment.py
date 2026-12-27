@@ -21,7 +21,6 @@ import atlas_photos
 import atlas_web
 from PIL import Image, ImageDraw, ImageFont
 from test_memory import MemoryWorld
-from test_site_sessions import CHROMIUM
 from test_web_compare_and_filters import Website
 
 TOTAL = "Repair invoice total: EUR 120.00"
@@ -100,7 +99,7 @@ def test_a_file_is_previewed_asked_about_in_the_one_composer_and_then_let_go(hom
 def test_removing_the_file_keeps_the_words_and_saving_is_a_separate_step_that_never_replaces(home):
     world, _, web = home
     token, page = attached(web, "repair.txt", LETTER.encode(), temporary="1")
-    assert "aria-label='Temporary chat'" in page and "Save to Documents" in page
+    assert "Save to Documents" in page and "name='attach'" not in page  # Home has no file input; the file is held on the question
     saved = web.call("POST", "/attach/save", {"q": "changed words", "attached": token})
     assert "Saved repair.txt to your documents folder." in saved and "Saved to Documents as repair.txt" in saved and "value='changed words'" in saved
     assert (world.docs / "repair.txt").read_bytes() == LETTER.encode()
@@ -204,35 +203,6 @@ def test_documents_are_selected_previewed_compared_and_their_picture_text_review
     onto = web.call("GET", "/home?file=photo.png")
     assert "name='attached_text'" in onto and "From your documents folder" in onto and "Save to Documents</button>" not in onto
     assert {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in world.docs.iterdir()} == kept
-
-
-def test_choosing_dropping_and_pasting_a_picture_attach_it_in_a_real_browser(home, tmp_path):
-    playwright = pytest.importorskip("playwright.sync_api")
-    _, _, web = home
-    base = f"http://127.0.0.1:{web.server.server_port}"
-    (tmp_path / "chosen.txt").write_text(LETTER, encoding="utf-8")
-    give = """(how) => { const data = new DataTransfer(); data.items.add(new File(['Synthetic ' + how], how + '.txt', {type: 'text/plain'}));
-      document.dispatchEvent(how === 'drop' ? new DragEvent('drop', {dataTransfer: data, bubbles: true, cancelable: true})
-        : new ClipboardEvent('paste', {clipboardData: data, bubbles: true, cancelable: true})); }"""
-    with playwright.sync_playwright() as p:
-        browser = p.chromium.launch(executable_path=CHROMIUM) if CHROMIUM else p.chromium.launch()
-        page = browser.new_page()
-        page.goto(f"{base}/?token={web.site.token}")
-        box = page.locator("input[name=q]")
-        box.fill(QUESTION)
-        with page.expect_navigation():
-            page.locator("#attach-file").set_input_files(str(tmp_path / "chosen.txt"))
-        assert "chosen.txt" in page.locator(".attached").inner_text() and box.input_value() == QUESTION
-        for how in ("drop", "paste"):
-            with page.expect_navigation():
-                page.evaluate(give, how)
-            assert f"{how}.txt" in page.locator(".attached").inner_text() and page.locator(".attached").count() == 1
-        with page.expect_navigation():
-            page.locator("#attach-file").set_input_files(str(tmp_path / "chosen.txt"))
-        box.press("Enter")  # Enter asks; it does not remove or save the file
-        page.wait_for_selector("ul.citations")
-        assert TOTAL in page.locator("ul.citations").inner_text()
-        browser.close()
 
 
 # ---- R91 lane B / DOC-02: a refused upload keeps the typed question and the file already on it; the limit of three files is shown ----

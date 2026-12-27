@@ -81,7 +81,7 @@ def test_on_a_phone_quick_find_opens_grouped_and_fits_the_width(served):
     page = context.new_page()
     try:
         page.set_viewport_size({"width": 390, "height": 844})
-        assert page.goto(base + "/home").status == 200
+        assert page.goto(base + "/today").status == 200  # Quick find is on the other pages; Home has none
         page.locator("#palette-open-small").click()
         assert page.locator("#palette").evaluate("d => d.open")
         groups = page.evaluate(GROUP_TEXT)
@@ -103,7 +103,7 @@ def test_typing_hides_groups_without_a_match_and_enter_opens_the_first_match(ser
     page = context.new_page()
     try:
         page.set_viewport_size({"width": 390, "height": 844})
-        assert page.goto(base + "/home").status == 200
+        assert page.goto(base + "/today").status == 200  # Quick find is on the other pages; Home has none
         page.locator("#palette-open-small").click()
         page.locator("#pal-input").fill("mail")
         groups = {g["title"]: g for g in page.evaluate(GROUP_TEXT)}

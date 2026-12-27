@@ -15,12 +15,9 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote_plus, urlencode
 
-import atlas_attach_web as attach_web
 import atlas_energy_web
-import atlas_speech_playback_web as playback_web
-import atlas_voice_web as voice_web
 from atlas_core_link import draft_digest
-from atlas_shell import MARK, _icon, close_shell, empty_state, open_shell
+from atlas_shell import MARK, close_shell, empty_state, open_shell
 from atlas_style import CSS as _CSS  # one stylesheet for every page
 from atlas_style import field_error, field_error_attributes
 
@@ -254,58 +251,7 @@ def _conversation_controls(follow: str, temporary: bool, ticked: bool = False) -
             "<span role='status'>Temporary chat on. "
             "<a href='/home?notice=Temporary+chat+ended.+Saved+facts+are+used+again.'>End</a></span>"
         )
-    new = "<span class='sr'>Your next question follows this one.</span>" if follow else ""
-    return f"{hidden}{new}<div><label><input type='checkbox' form='home-ask' name='temporary' value='1'{' checked' if ticked else ''} aria-label='Temporary chat'></label></div>"
-
-
-DEVICE_REASON = "needs permission on this computer"  # the Core has no permission report yet, so camera and microphone stay disabled
-CLIP = "M20 11.5 12 19.5a5 5 0 0 1-7-7l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7L9.8 17a1.6 1.6 0 0 1-2.3-2.3l7.5-7.5"
-CAMERA = "M4 8h3.5L9 5.5h6L16.5 8H20v11H4zM12 10a3.2 3.2 0 1 0 0 6.4 3.2 3.2 0 0 0 0-6.4z"
-MIC = "M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"
-# A chosen, dropped or pasted file goes onto the question at once, with the words already typed. Without the script the Attach button does it.
-ATTACH_SCRIPT = """
-(function(){
-  var pick=document.getElementById('attach-file'),go=document.getElementById('attach-go'),form=document.getElementById('home-ask');
-  var card=document.querySelector('.ask-card'),name=document.querySelector('.picked');
-  if(!pick||!go||!form||!form.requestSubmit)return;
-  go.hidden=true;
-  function send(){if(!pick.files.length)return;name.textContent='Attaching '+pick.files[0].name;form.requestSubmit(go);}
-  function has(e){return e.dataTransfer&&Array.prototype.indexOf.call(e.dataTransfer.types,'Files')>=0;}
-  pick.addEventListener('change',send);
-  window.addEventListener('pageshow',function(){pick.value='';name.textContent='Attach';});
-  document.addEventListener('dragover',function(e){if(has(e)){e.preventDefault();card.classList.add('drop');}});
-  document.addEventListener('dragleave',function(e){if(!e.relatedTarget)card.classList.remove('drop');});
-  document.addEventListener('drop',function(e){if(!has(e))return;e.preventDefault();card.classList.remove('drop');
-    if(e.dataTransfer.files.length){pick.files=e.dataTransfer.files;send();}});
-  document.addEventListener('paste',function(e){var f=e.clipboardData&&e.clipboardData.files;if(f&&f.length){e.preventDefault();pick.files=f;send();}});
-})();
-"""
-
-
-def attach_control() -> str:
-    """The attach control, part of the one question form. The file is read into memory for this question only; saving it is a separate button."""
-    return (
-        f"<label class='pick'>{_icon(CLIP)}<span class='picked'>Attach</span><input class='sr' type='file' id='attach-file' name='attach' form='home-ask' "
-        f"accept='{attach_web.ACCEPT}' aria-label='Attach a file, screenshot or photo'></label>"
-        "<button type='submit' id='attach-go' form='home-ask' formaction='/attach' formenctype='multipart/form-data'>Attach file</button>"
-    )
-
-
-def device_controls(speech: Any = None) -> str:
-    """Camera and microphone as explicit buttons. Both are disabled with the reason until the Core reports the permission; nothing
-    is captured by a page load or a click, and no capture is started from here. The reason is each button's own description; it is
-    drawn once, after the pair, because it is the same for both."""
-    if speech is not None and speech.available:
-        return (
-            f"<button type='button' disabled aria-describedby='camera-why'>{_icon(CAMERA)}Camera</button> "
-            f"<small id='camera-why'>{DEVICE_REASON}</small>"
-            f"<details class='voice-tools'><summary>{_icon(MIC)}Microphone</summary>{voice_web.voice_panel(speech)}{playback_web.playback_controls(False, '', '')}</details>"
-        )
-    controls = (("camera", "Camera", CAMERA, " class='sr'"), ("mic", "Microphone", MIC, ""))
-    return "".join(
-        f"<button type='button' disabled aria-describedby='{key}-why'>{_icon(icon)}{label}</button> <small id='{key}-why'{seen}>{DEVICE_REASON}</small>"
-        for key, label, icon, seen in controls
-    )
+    return hidden  # Home shows no visible conversation controls; the question still follows the shown conversation (hidden field)
 
 
 STARTERS = ("What did the boiler repair cost?", "When does my lease end?", "What is the total on my last invoice?")
@@ -358,23 +304,6 @@ DRAFT_SCRIPT = """
 })();
 """
 
-MODEL_SCRIPT = """
-(function(){
-  var picker=document.querySelector('.model-picker'),ask=document.getElementById('home-ask');
-  if(!picker||!ask)return;
-  picker.addEventListener('submit',function(){
-    function add(name,value){var h=document.createElement('input');h.type='hidden';h.name=name;h.value=value;picker.appendChild(h);}
-    Array.prototype.forEach.call(document.querySelectorAll('[form="home-ask"]'),function(el){
-      if(!el.name||el.name==='choice'||el.name==='q')return;
-      if(el.tagName==='TEXTAREA'||el.type==='hidden'||((el.type==='checkbox'||el.type==='radio')&&el.checked))add(el.name,el.value);
-    });
-    var q=ask.querySelector("input[name='q']");
-    if(q)add('draft',q.value);
-  });
-})();
-"""
-
-
 def model_return(form: dict[str, str], message: str) -> str:
     """PRD-4-06: where a model choice sends the owner back. The same conversation (the question it follows), the file on the question, the typed
     question as the owner last left it (the composer's draft, even empty) and the Temporary tick are kept; a malformed conversation id is dropped."""
@@ -412,26 +341,17 @@ def home_page(  # noqa: PLR0913 - one page, its optional parts and the two conve
     alert = f"<div class='notice' role='status'>{_e(notice)}</div>" if notice else ""
     ask_note = field_error("ask-error", ask_error) if ask_error else ""
     ask_attrs = field_error_attributes("ask-error") if ask_error else ""
-    picker = model_picker(model_choice, follow)
-    if internet is None:
-        switch = "<span class='lede'>Internet: the Core is not connected.</span>"
-    elif internet:
-        switch = "<form method='post' action='/internet/disconnect'><button type='submit'>Internet: on (disconnect)</button></form>"
-    else:
-        switch = "<form method='post' action='/internet/connect'><button type='submit'>Internet: off (connect)</button></form>"
-    connected = getattr(site, "core_link", None) is not None
     hello = f"<div class='hello'>{MARK}<div><div class='ask'>How can I help?</div></div></div>"
     new = "<a class='new' href='/home?new=1'>New chat</a>" if follow and not temporary else ""
-    # Ask is the first submit button of the question form in page order, so the Enter key asks; the tools' own submit buttons come after it.
-    agent = "<button type='submit' form='home-ask' name='agent' value='1'>Work through it</button>" if connected and not attached else ""
+    # Home is the chat: the one question box (Enter and the arrow ask), "How can I help?" and two starters. No file, model, checkbox or search control.
     page = (
         f"<div class='home{'' if core_html or attached else ' fresh'}'><header class='page-head'><h1>Atlas</h1>"
-        f"<nav aria-label='Conversations and today'>{new}<a href='/history'>Past questions</a><a href='/today'>Today</a></nav>{switch}{picker}</header>"
+        f"<nav aria-label='Conversations and today'>{new}<a href='/history'>Past questions</a><a href='/today'>Today</a></nav></header>"
         f"{alert}<div class='chat-log'>{core_html or hello}</div><div class='composer'><div class='ask-card'>{ask_note}"
         "<form id='home-ask' class='bar' method='post' action='/chat' role='form' aria-label='Chat'>"
-        f"<input type='text' name='q' value='{_e(draft[:2000])}' aria-label='Ask a question' placeholder='Ask a question'{ask_attrs}></form>"
-        f"<div class='ask-row'><div class='send-row'><button type='submit' form='home-ask' class='send' aria-label='Ask'>&#8593;</button>{agent}</div>"
-        f"<div class='device-row'>{attach_control()}{device_controls(getattr(site, 'speech', None))}</div></div>{attached}</div>"
+        f"<input type='text' name='q' value='{_e(draft[:2000])}' aria-label='Ask a question' placeholder='Ask a question'{ask_attrs}>"
+        "<button type='submit' class='send' aria-label='Ask'>&#8593;</button></form>"
+        f"{attached}</div>"
         f"<div class='ask-foot'><div class='composer-note'>{_conversation_controls(follow, temporary, tick_temporary)}</div></div></div>"
         f"{panel}"  # the answer's own follow-ups (public lookup on this answer, practice, index progress), shown under the answer without a box
         f"{'' if core_html or draft or attached else _starters()}</div>"
@@ -440,10 +360,10 @@ def home_page(  # noqa: PLR0913 - one page, its optional parts and the two conve
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
         "<title>Atlas home</title><style>" + _CSS + HOME_CSS + "</style></head>"
         "<body>"
-        + open_shell("home")
+        + open_shell("home", quick_find=False)
         + page
-        + close_shell()
-        + f"<script>{ATTACH_SCRIPT}</script><script>{MODEL_SCRIPT}</script><script>{DRAFT_SCRIPT}</script></body></html>"
+        + close_shell(quick_find=False)
+        + f"<script>{DRAFT_SCRIPT}</script></body></html>"
     )
     return html.encode()
 

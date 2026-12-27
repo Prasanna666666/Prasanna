@@ -46,32 +46,9 @@ def test_the_spaces_and_tasks_routes_are_gone(tmp_path):
         server.server_close()
 
 
-def test_the_internet_switch_offers_connect_when_off_and_disconnect_when_on(tmp_path):
-    site = _Site(tmp_path)
-    off = atlas_home_web.home_page(site, internet=False).decode()
-    assert "action='/internet/connect'" in off and "Internet: off (connect)" in off
-    on = atlas_home_web.home_page(site, internet=True).decode()
-    assert "action='/internet/disconnect'" in on and "Internet: on (disconnect)" in on
-    unknown = atlas_home_web.home_page(site, internet=None).decode()
-    assert "Internet: the Core is not connected." in unknown and "/internet/" not in unknown
-
-
 def test_the_answer_sits_above_the_question_box(tmp_path):
     page = atlas_home_web.home_page(_Site(tmp_path), core_html="<p>Rent payment: 412.30 EUR.</p>").decode()
     assert page.index("Rent payment: 412.30 EUR.") < page.index("action='/chat'")
-
-
-# Composer: attach a file to the question (tests/test_home_attachment.py), camera and microphone shown with an honest disabled state
-
-
-def test_the_composer_shows_attach_camera_and_microphone_with_the_honest_reason(tmp_path):
-    page = atlas_home_web.home_page(_Site(tmp_path)).decode()
-    assert "formaction='/attach' formenctype='multipart/form-data'" in page and "name='attach' form='home-ask'" in page
-    assert "accept='.docx,.gif,.jpeg,.jpg,.md,.pdf,.png,.txt,.webp'" in page
-    for label in ("Camera", "Microphone"):
-        assert "disabled aria-describedby=" in page and f">{label}</button>" in page
-    assert page.count("needs permission on this computer") == 2
-    assert "getUserMedia" not in page and "mediaDevices" not in page  # no capture is started from the page
 
 
 class _FileCore:
@@ -125,11 +102,20 @@ def _request(port, method, path, cookie, body=b"", content_type=""):
     return response.status, location, text
 
 
-def test_enter_asks_because_ask_is_the_first_submit_button_of_the_question_form():
+def test_enter_asks_because_the_send_arrow_is_the_only_submit_button_of_the_question_form():
     page = atlas_home_web.home_page(SimpleNamespace(core_link=_FileCore(""), docs=None)).decode()
-    ask = page.index("form='home-ask' class='send' aria-label='Ask'")
-    assert "type='submit'" not in page[page.index("<form id='home-ask'") : page.index("</form>", page.index("<form id='home-ask'"))]
-    assert ask < page.index("name='agent' value='1'")
+    start = page.index("<form id='home-ask'")
+    form = page[start : page.index("</form>", start)]
+    assert form.count("type='submit'") == 1 and "class='send' aria-label='Ask'" in form  # Enter in the box submits the first submit button, which asks
+
+
+def test_home_renders_no_select_file_input_checkbox_or_search_input_only_the_chat_box(tmp_path):
+    page = atlas_home_web.home_page(_Site(tmp_path)).decode()
+    for gone in ("<select", "type='file'", "type='checkbox'", "type='search'", "name='attach'", "name='temporary'", "name='also_web'", "name='choice'",
+                 "name='agent'", "/internet/", "Quick find", "id='pal-input'", "id='palette'", "Camera", "Microphone", "model-picker"):
+        assert gone not in page, gone
+    assert page.count("<input") == 1 and "type='text' name='q'" in page  # the one text box
+    assert "How can I help?" in page and page.count("href='/home?draft=") == 2  # the heading and the two starter prompts
 
 
 def test_example_questions_only_fill_the_box_and_leave_once_there_is_a_draft_or_an_answer(tmp_path):

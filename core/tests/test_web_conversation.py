@@ -115,7 +115,7 @@ def test_a_follow_up_after_a_restart_keeps_the_conversation_and_shows_why_a_fact
     first, page = chat.ask(FIRST)
     assert OPTIONS in page and "Why used" in page and f"Saved fact: {PREFERENCE}" in page and "version 1, your own statement" in page
     assert chat.seen[-1].facts == (PREFERENCE,) and chat.seen[-1].turns == ()
-    assert "Your next question follows this one" in page
+    assert "name='follow' value=" in page  # the next question follows the shown conversation (hidden field; Home shows no control)
     chat.restart()
     second, page = chat.ask(FOLLOW, page)
     assert "The second one is mushroom risotto." in page and f"/home?task={first}'>Earlier question 1" in page
@@ -166,17 +166,17 @@ def test_a_temporary_chat_neither_reads_nor_saves_memory_and_normal_chat_returns
     owner = chat.world.client()
     owner.remember(PREFERENCE, category="preference")
     _, home = chat.request("GET", "/home")[1:]
-    assert "aria-label='Temporary chat'" in home
+    assert "name='temporary'" not in home and "Temporary chat" not in home  # Home has no temporary-chat checkbox
     first, page = chat.ask(FIRST, temporary="1")
-    assert "Chicken pie." in page and "Why used" not in page and "Temporary chat on." in page
-    assert "Your saved facts about this" not in page and "Temporary chat on." in page
+    assert "Chicken pie." in page and "Why used" not in page and "name='temporary' value='1'" in page  # the temporary chat is carried on the page, hidden
+    assert "Your saved facts about this" not in page
     assert chat.seen[-1].facts == () and chat.link.task(first, "")["temporary"] is True
     _, page = chat.ask("I also dislike olives. " + FOLLOW, page)
     assert chat.seen[-1].facts == () and chat.seen[-1].turns == ((FIRST, "Chicken pie."),)
     assert [item["text"] for item in owner.search_memory("")["items"]] == [PREFERENCE]  # nothing new was saved
     _, normal = chat.ask("Any ideas for supper?")  # back on a fresh Home: the preference applies again and no temporary turn is carried
     assert OPTIONS in normal and chat.seen[-1].facts == (PREFERENCE,) and chat.seen[-1].turns == ()
-    chat.ask(FIRST, normal, temporary="1")  # ticking the box in an ordinary chat starts a new temporary one
+    chat.ask(FIRST, normal, temporary="1")  # posting the temporary flag from an ordinary chat starts a new temporary one
     assert chat.seen[-1].turns == () and chat.seen[-1].facts == ()
     mixed = {"objective": "x", "source_scope": ["documents"], "budget": {"max_seconds": 60, "max_retries": 0}, "idempotency_key": "f" * 32}
     assert chat.link.post("/v1/tasks", {**mixed, "follow_up_of": first}) is None  # an ordinary question never continues a temporary one
