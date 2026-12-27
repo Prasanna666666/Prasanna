@@ -158,7 +158,6 @@ def test_the_response_carries_the_version_echo_and_unsigned_calls_are_refused(wo
     ok = call(core, world, world.owner_key, OWNER, "GET", "/v1/consent")
     assert ok.status == 200 and ok.headers["x-atlas-api-version"] == "1.1"
     assert core.api.handle(Request("GET", "/v1/consent", {"x-atlas-api-version": "1.1"}, b"")).status == 401
-    time.sleep(0)
 
 
 def test_delete_is_refused_everywhere_except_on_a_consent_grant(world):

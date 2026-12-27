@@ -128,7 +128,9 @@ def test_a_nearly_full_disk_stops_every_index_from_growing_and_says_so_and_recov
         state["free"] = 1 * GIB  # critical: below 3% and below 2 GiB
         core.start()
         world.enable(core, "documents", "mail")
-        time.sleep(0.6)
+        deadline = time.monotonic() + 10  # wait until both indexes have reported the pause, then check what they hold
+        while any(core.indexes[n].coverage()["paused"] != "disk_pressure" for n in ("documents", "mail")) and time.monotonic() < deadline:
+            time.sleep(0.01)
         for name in ("documents", "mail"):
             cov = core.indexes[name].coverage()
             assert cov["paused"] == "disk_pressure" and cov["total"] == 0 and cov["complete"] is False  # nothing was taken in, and the pause is visible
