@@ -153,24 +153,78 @@ struct BarChart: View {
         var id: String { label }
     }
     let bars: [Bar]
+    /// Called with the tapped bar. Nil leaves the bars inert.
+    var onSelect: ((Bar) -> Void)? = nil
 
     var body: some View {
         let largest = bars.map { abs($0.value) }.max() ?? 0
         HStack(alignment: .bottom, spacing: 12) {
             ForEach(bars) { bar in
-                VStack(spacing: 6) {
-                    Text(bar.text).font(AtlasStyle.caption).monospacedDigit().foregroundStyle(AtlasStyle.muted)
-                    RoundedRectangle(cornerRadius: 4)
-                        .fill(bar.value < 0 ? AtlasStyle.muted : AtlasStyle.accent)
-                        .frame(height: largest > 0 ? CGFloat(max(4, 110 * abs(bar.value) / largest)) : 4)
-                    Text(bar.label).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted).lineLimit(1)
+                Button { onSelect?(bar) } label: {
+                    VStack(spacing: 6) {
+                        Text(bar.text).font(AtlasStyle.caption).monospacedDigit().foregroundStyle(AtlasStyle.muted)
+                        RoundedRectangle(cornerRadius: 4)
+                            .fill(bar.value < 0 ? AtlasStyle.muted : AtlasStyle.accent)
+                            .frame(height: largest > 0 ? CGFloat(max(4, 110 * abs(bar.value) / largest)) : 4)
+                        Text(bar.label).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted).lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .bottom)
+                    .contentShape(Rectangle())
                 }
-                .frame(maxWidth: .infinity, alignment: .bottom)
+                .buttonStyle(.plain)
+                .disabled(onSelect == nil)
             }
         }
         .frame(height: 170, alignment: .bottom)
         .frame(maxWidth: AtlasStyle.columnWidth, alignment: .leading)
-        .accessibilityElement(children: .combine)
+    }
+}
+
+/// One value on a drill-in detail: a label and the Core's text for it.
+struct DrillRow {
+    let label: String
+    let value: String
+}
+
+/// What a tapped bar, tile or row opens in place: a title and the Core's values for it.
+struct DrillDetail: Identifiable {
+    let id: String
+    let title: String
+    let rows: [DrillRow]
+
+    /// Builds the rows from optional Core values; a missing or blank value adds no row.
+    static func makeRows(_ pairs: [(label: String, value: String?)]) -> [DrillRow] {
+        var out: [DrillRow] = []
+        for pair in pairs {
+            if let value = pair.value, !value.trimmingCharacters(in: .whitespaces).isEmpty {
+                out.append(DrillRow(label: pair.label, value: value))
+            }
+        }
+        return out
+    }
+}
+
+/// The drill-in shown in place of a page's visual: a back control, the title and the Core's values.
+struct DrillView: View {
+    let detail: DrillDetail
+    let onBack: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 28) {
+            Button(action: onBack) {
+                Label("Back", systemImage: "chevron.left")
+                    .font(AtlasStyle.lead).foregroundStyle(AtlasStyle.accent)
+            }
+            .buttonStyle(.plain)
+            Text(detail.title).font(AtlasStyle.display(20)).foregroundStyle(AtlasStyle.text)
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(detail.rows.enumerated()), id: \.offset) { _, row in
+                    DataRow(label: row.label, value: row.value)
+                }
+                HairlineRule()
+            }
+        }
+        .frame(maxWidth: AtlasStyle.columnWidth, alignment: .leading)
     }
 }
 

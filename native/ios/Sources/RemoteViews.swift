@@ -15,6 +15,7 @@ struct MobileTodayView: View {
     @State private var panel: DomainPanel?
     @State private var notice: String?
     @State private var weather: WeatherReport?
+    @State private var open: DomainDetail?
 
     var body: some View {
         CanvasPage {
@@ -63,19 +64,34 @@ struct MobileTodayView: View {
     }
 
     @ViewBuilder private var content: some View {
-        if let notice {
-            QuietLine(text: notice)
-        } else if sections.isEmpty {
-            Button("Ask Atlas what needs you today") {
-                state.openNextStep(.home, draft: "What needs my attention today?")
-            }
-            .buttonStyle(.plain).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.accent)
-        }
-        ForEach(sections) { block in
-            MobileGroup(block.title) {
-                ForEach(Array(block.lines.enumerated()), id: \.offset) { _, line in
-                    PlainRow(text: line)
+        if let open {
+            DomainDetailView(detail: open) { self.open = nil }
+        } else {
+            if let notice {
+                QuietLine(text: notice)
+            } else if sections.isEmpty {
+                Button("Ask Atlas what needs you today") {
+                    state.openNextStep(.home, draft: "What needs my attention today?")
                 }
+                .buttonStyle(.plain).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.accent)
+            }
+            ForEach(sections) { block in
+                MobileGroup(block.title) {
+                    ForEach(Array(block.lines.enumerated()), id: \.offset) { index, line in
+                        if index < block.details.count, let detail = block.details[index] {
+                            Button { open = detail } label: { PlainRow(text: line) }
+                                .buttonStyle(.plain)
+                        } else {
+                            PlainRow(text: line)
+                        }
+                    }
+                }
+            }
+            if notice == nil && !sections.isEmpty {
+                Button("Ask Atlas what needs you today") {
+                    state.openNextStep(.home, draft: "What needs my attention today?")
+                }
+                .buttonStyle(.plain).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.accent)
             }
         }
     }

@@ -5,7 +5,23 @@ import AtlasMacClient
 struct DomainBlock: Sendable, Identifiable {
     let title: String
     let lines: [String]
+    /// Index-aligned with `lines`: a line with a detail opens it in place when tapped. Empty or nil means no drill-in.
+    var details: [DomainDetail?] = []
     var id: String { title }
+}
+
+/// The detail opened by tapping a bar or a row: a title and the Core's values for it, one line each.
+struct DomainDetail: Sendable, Identifiable {
+    let id: String
+    let title: String
+    let lines: [String]
+}
+
+/// One switchable measure of a chart (for example Net, Income or Expense), chosen with a segmented control.
+struct DomainMetric: Sendable, Identifiable {
+    let id: String
+    let title: String
+    let bars: [DomainBar]
 }
 
 struct DomainPanel: Sendable {
@@ -14,13 +30,18 @@ struct DomainPanel: Sendable {
     /// Bars the Core's figures produce (for example monthly net). Empty when the Core gave none.
     var bars: [DomainBar] = []
     var barsTitle: String = ""
+    /// Optional measures; when present the chart shows the selected one instead of `bars`.
+    var metrics: [DomainMetric] = []
+    /// The page's one useful action, shown under the visual once data is present.
+    var action: NextStep? = nil
 }
 
-/// One bar: a label, the Core's value as a number for its height, and the text the Core wrote.
+/// One bar: a label, the Core's value as a number for its height, the text the Core wrote, and its drill-in detail.
 struct DomainBar: Sendable, Identifiable {
     let label: String
     let value: Double
     let text: String
+    var detail: DomainDetail? = nil
     var id: String { label }
 }
 
@@ -34,25 +55,54 @@ struct NextStep: Sendable {
 /// Bars drawn with native shapes, scaled to the largest value. Heights come from Core values; nothing is estimated here.
 struct DomainBarChart: View {
     let bars: [DomainBar]
+    var onTap: ((DomainBar) -> Void)? = nil
 
     var body: some View {
         let largest = bars.map { abs($0.value) }.max() ?? 0
         HStack(alignment: .bottom, spacing: 12) {
             ForEach(bars) { bar in
-                VStack(spacing: 6) {
-                    Text(bar.text).font(AtlasStyle.caption).monospacedDigit().foregroundStyle(AtlasStyle.muted)
-                        .lineLimit(1).minimumScaleFactor(0.6)
-                    RoundedRectangle(cornerRadius: 4)
-                        .fill(bar.value < 0 ? AtlasStyle.muted : AtlasStyle.accent)
-                        .frame(height: largest > 0 ? CGFloat(max(4, 110 * abs(bar.value) / largest)) : 4)
-                    Text(bar.label).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted).lineLimit(1)
+                Button { onTap?(bar) } label: {
+                    VStack(spacing: 6) {
+                        Text(bar.text).font(AtlasStyle.caption).monospacedDigit().foregroundStyle(AtlasStyle.muted)
+                            .lineLimit(1).minimumScaleFactor(0.6)
+                        RoundedRectangle(cornerRadius: 4)
+                            .fill(bar.value < 0 ? AtlasStyle.muted : AtlasStyle.accent)
+                            .frame(height: largest > 0 ? CGFloat(max(4, 110 * abs(bar.value) / largest)) : 4)
+                        Text(bar.label).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted).lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .bottom)
+                    .contentShape(Rectangle())
                 }
-                .frame(maxWidth: .infinity, alignment: .bottom)
+                .buttonStyle(.plain)
+                .disabled(onTap == nil)
             }
         }
         .frame(height: 170, alignment: .bottom)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
+    }
+}
+
+/// The detail opened in place by a tap: a back control, the title and the Core's values. Nothing else.
+struct DomainDetailView: View {
+    let detail: DomainDetail
+    let onBack: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 28) {
+            Button(action: onBack) {
+                Label("Back", systemImage: "chevron.left")
+                    .font(AtlasStyle.lead).foregroundStyle(AtlasStyle.accent)
+            }
+            .buttonStyle(.plain)
+            Text(detail.title).font(AtlasStyle.display(20)).foregroundStyle(AtlasStyle.text)
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(detail.lines.enumerated()), id: \.offset) { _, line in
+                    PlainRow(text: line)
+                }
+                HairlineRule()
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -73,58 +123,128 @@ enum DomainLoaders {
     }
 
     static func travel(_ client: NativeCoreClient) async throws -> DomainPanel {
-        briefing(try await client.briefing(), areas: ["travel", "travel_updates", "connected_travel_updates"])
+        var panel = briefing(try await client.briefing(), areas: ["travel", "travel_updates", "connected_travel_updates"])
+        panel.action = NextStep(title: "Ask Atlas about my trips", destination: .home, draft: "What do I need to know for my next trip?")
+        return panel
     }
 
     static func finance(_ client: NativeCoreClient) async throws -> DomainPanel {
         let f = try await client.financeSummary()
+        let flow = f.cashFlow ?? []
+        let metrics = [
+            DomainMetric(id: "net", title: "Net", bars: moneyBars(flow) { $0.net }),
+            DomainMetric(id: "income", title: "Income", bars: moneyBars(flow) { $0.income }),
+            DomainMetric(id: "expense", title: "Expense", bars: moneyBars(flow) { $0.expense }),
+        ]
+        var block = DomainBlock(title: "Cash flow", lines: flow.map { cashFlowLine($0) })
+        block.details = flow.map { monthDetail($0) }
         return DomainPanel(note: "State: \(words(f.state))", blocks: [
-            DomainBlock(title: "Cash flow", lines: (f.cashFlow ?? []).map { cashFlowLine($0) }),
+            block,
             DomainBlock(title: "Unusual", lines: (f.unusual ?? []).map { unusualLine($0) }),
             DomainBlock(title: "Planned bills", lines: (f.plannedBills ?? []).map { billLine($0) }),
-        ], bars: moneyBars(f.cashFlow ?? []), barsTitle: "Net by month")
+        ], bars: metrics[0].bars, barsTitle: "By month", metrics: metrics,
+           action: NextStep(title: "Ask Atlas about my spending", destination: .home, draft: "How did my spending change this year?"))
     }
 
-    /// Bars for the Core's monthly net, in the first currency reported. Rows the Core left blank are skipped.
-    static func moneyBars(_ flow: [FinanceSummary.CashFlow]) -> [DomainBar] {
+    /// Bars for one of the Core's monthly figures, in the first currency reported. Rows the Core left blank are skipped.
+    static func moneyBars(_ flow: [FinanceSummary.CashFlow], _ pick: (FinanceSummary.CashFlow) -> String?) -> [DomainBar] {
         guard let currency = flow.first?.currency else { return [] }
         return flow.compactMap { row in
-            guard row.currency == currency, let net = row.net, let value = Double(net) else { return nil }
-            return DomainBar(label: row.month, value: value, text: "\(net) \(currency)")
+            guard row.currency == currency, let text = pick(row), let value = Double(text) else { return nil }
+            return DomainBar(label: row.month, value: value, text: "\(text) \(currency)", detail: monthDetail(row))
         }
+    }
+
+    /// The month's Core values only: income, expense and net, as far as the Core returned them.
+    static func monthDetail(_ c: FinanceSummary.CashFlow) -> DomainDetail {
+        let lines: [String?] = [
+            c.income.map { "Income: \($0) \(c.currency)" },
+            c.expense.map { "Expense: \($0) \(c.currency)" },
+            c.net.map { "Net: \($0) \(c.currency)" },
+        ].compactMap { $0 }
+        return DomainDetail(id: c.month, title: c.month, lines: lines)
     }
 
     static func health(_ client: NativeCoreClient) async throws -> DomainPanel {
         let h = try await client.healthSummary()
         let count = h.readingCount.map { " · \($0) readings" } ?? ""
-        return DomainPanel(note: "State: \(words(h.state))\(count)", blocks: [
-            DomainBlock(title: "Measures", lines: (h.measures ?? []).map { measureLine($0) }),
-        ])
+        let measures = h.measures ?? []
+        var block = DomainBlock(title: "Measures", lines: measures.map { measureLine($0) })
+        block.details = measures.map { measureDetail($0) }
+        return DomainPanel(note: "State: \(words(h.state))\(count)", blocks: [block],
+                           action: NextStep(title: "Ask Atlas how my health is trending", destination: .home, draft: "How are my health measures trending?"))
     }
 
     static func photos(_ client: NativeCoreClient) async throws -> DomainPanel {
         let p = try await client.photoTimeline()
         let total = p.totalInSnapshot.map { " · \($0) in snapshot" } ?? ""
+        let months = p.months ?? []
+        let metrics = [
+            DomainMetric(id: "photos", title: "Photos", bars: months.map { m in
+                DomainBar(label: m.month, value: Double(m.photos), text: "\(m.photos)", detail: photoMonthDetail(m))
+            }),
+            DomainMetric(id: "videos", title: "Videos", bars: months.map { m in
+                DomainBar(label: m.month, value: Double(m.videos), text: "\(m.videos)", detail: photoMonthDetail(m))
+            }),
+        ]
+        var latest = DomainBlock(title: "Latest", lines: (p.latest ?? []).map { "\($0.takenAt) · \(words($0.kind))" })
+        latest.details = (p.latest ?? []).map { item in
+            DomainDetail(id: item.id, title: item.takenAt, lines: [
+                "Type: \(words(item.kind))",
+                item.favourite == true ? "Favourite" : nil,
+            ].compactMap { $0 })
+        }
         return DomainPanel(note: "State: \(words(p.state))\(total)", blocks: [
-            DomainBlock(title: "Months", lines: (p.months ?? []).map { "\($0.month): \($0.photos) photos, \($0.videos) videos" }),
-            DomainBlock(title: "Latest", lines: (p.latest ?? []).map { "\($0.takenAt) · \(words($0.kind))" }),
-        ], bars: (p.months ?? []).map { DomainBar(label: $0.month, value: Double($0.photos), text: "\($0.photos)") }, barsTitle: "Photos by month")
+            DomainBlock(title: "Months", lines: months.map { "\($0.month): \($0.photos) photos, \($0.videos) videos" }),
+            latest,
+        ], bars: metrics[0].bars, barsTitle: "By month", metrics: metrics)
+    }
+
+    static func photoMonthDetail(_ m: PhotoTimeline.Month) -> DomainDetail {
+        DomainDetail(id: m.month, title: m.month, lines: ["Photos: \(m.photos)", "Videos: \(m.videos)"])
     }
 
     static func energy(_ client: NativeCoreClient) async throws -> DomainPanel {
         let e = try await client.homeEnergy()
         var lines: [String] = []
-        if let s = e.summary {
-            lines = ["Measured: \(kWh(s.measuredWh))", "Estimated: \(kWh(s.estimatedWh))", "Missing data: \(s.missingSeconds) s"]
-        }
         var bars: [DomainBar] = []
         if let s = e.summary {
+            lines = ["Measured: \(kWh(s.measuredWh))", "Estimated: \(kWh(s.estimatedWh))", "Missing data: \(s.missingSeconds) s"]
+            let missing = "Missing data: \(s.missingSeconds) s"
             bars = [
-                DomainBar(label: "Measured", value: Double(s.measuredWh), text: kWh(s.measuredWh)),
-                DomainBar(label: "Estimated", value: Double(s.estimatedWh), text: kWh(s.estimatedWh)),
+                DomainBar(label: "Measured", value: Double(s.measuredWh), text: kWh(s.measuredWh),
+                          detail: DomainDetail(id: "measured", title: "Measured", lines: ["Measured: \(kWh(s.measuredWh))", missing])),
+                DomainBar(label: "Estimated", value: Double(s.estimatedWh), text: kWh(s.estimatedWh),
+                          detail: DomainDetail(id: "estimated", title: "Estimated", lines: ["Estimated: \(kWh(s.estimatedWh))", missing])),
             ]
         }
-        return DomainPanel(note: "Status: \(words(e.status))", blocks: [DomainBlock(title: "Energy", lines: lines)], bars: bars, barsTitle: "Measured and estimated")
+        return DomainPanel(note: "Status: \(words(e.status))", blocks: [DomainBlock(title: "Energy", lines: lines)],
+                           bars: bars, barsTitle: "Measured and estimated",
+                           action: NextStep(title: "Ask Atlas about my energy use", destination: .home, draft: "How much energy did my home use this month?"))
+    }
+
+    static func measureDetail(_ m: HealthSummary.Measure) -> DomainDetail {
+        let lines: [String?] = [
+            m.latest.map { "Latest: \($0.value) \(m.unit) on \($0.date)" },
+            m.minimum.map { "Lowest: \($0) \(m.unit)" },
+            m.average.map { "Average: \($0) \(m.unit)" },
+            m.maximum.map { "Highest: \($0) \(m.unit)" },
+            "Readings: \(m.count)",
+        ].compactMap { $0 }
+        return DomainDetail(id: m.measure, title: words(m.measure), lines: lines)
+    }
+
+    /// A Core briefing item as its drill-in: date, amount, typical amount and priority, only where the Core gave them.
+    static func itemDetail(_ i: Briefing.Item) -> DomainDetail {
+        let amount = i.amount.map { ($0 + " " + (i.currency ?? "")).trimmingCharacters(in: .whitespaces) }
+        let lines: [String?] = [
+            i.at.map { "Date: \($0)" },
+            amount.map { "Amount: \($0)" },
+            i.typical.map { "Typical: \($0)" },
+            i.priority.isEmpty ? nil : "Priority: \(words(i.priority))",
+            i.new ? "New since the last briefing" : nil,
+        ].compactMap { $0 }
+        return DomainDetail(id: i.id, title: i.title, lines: lines)
     }
 
     /// NA-93: the Core's list of the owner's document names, newest first. No query. The empty line is shown by the screen.
@@ -146,7 +266,9 @@ enum DomainLoaders {
         let sections = (b.latest?.sections ?? []).filter { s in
             s.state != "not_permitted" && s.state != "unavailable" && (areas?.contains(s.area) ?? true)
         }
-        let blocks = sections.map { s in DomainBlock(title: words(s.area), lines: s.items.map { itemLine($0) }) }
+        let blocks = sections.map { s in
+            DomainBlock(title: words(s.area), lines: s.items.map { itemLine($0) }, details: s.items.map { itemDetail($0) })
+        }
         let next = b.nextAt.map { "Next: \($0)" }
         return DomainPanel(note: next, blocks: blocks)
     }
@@ -188,24 +310,41 @@ struct DomainSections: View {
     let emptyLine: String
     var nextStep: NextStep? = nil
     var onNextStep: ((NextStep) -> Void)? = nil
+    var onOpen: ((DomainDetail) -> Void)? = nil
+    @State var metric = 0
 
     private var filled: [DomainBlock] { (panel?.blocks ?? []).filter { !$0.lines.isEmpty } }
+
+    /// The bars to draw: the selected measure when the Core gave measures, otherwise the single bar set.
+    private var bars: [DomainBar] {
+        guard let panel else { return [] }
+        if panel.metrics.isEmpty { return panel.bars }
+        return panel.metrics[min(metric, panel.metrics.count - 1)].bars
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 28) {
             if let notice {
                 QuietLine(text: notice)
             }
-            if let note = panel?.note {
-                Text(note).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
-            }
-            if let bars = panel?.bars, !bars.isEmpty {
-                MobileGroup(panel?.barsTitle ?? "") {
-                    DomainBarChart(bars: bars)
-                        .padding(.vertical, 14)
+            if !bars.isEmpty {
+                // One large visual leads the page. Tapping a bar opens its month or day in place.
+                VStack(alignment: .leading, spacing: 14) {
+                    if let panel, panel.metrics.count > 1 {
+                        Picker("Measure", selection: $metric) {
+                            ForEach(Array(panel.metrics.enumerated()), id: \.offset) { index, item in
+                                Text(item.title).tag(index)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                    }
+                    DomainBarChart(bars: bars, onTap: { bar in
+                        if let detail = bar.detail { onOpen?(detail) }
+                    })
                 }
             }
-            if filled.isEmpty && (panel?.bars.isEmpty ?? true) {
+            if filled.isEmpty && bars.isEmpty {
                 if let nextStep, let onNextStep {
                     Button(nextStep.title) { onNextStep(nextStep) }
                         .buttonStyle(.plain).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.accent)
@@ -215,8 +354,13 @@ struct DomainSections: View {
             }
             ForEach(filled) { block in
                 MobileGroup(block.title) {
-                    ForEach(Array(block.lines.enumerated()), id: \.offset) { _, line in
-                        PlainRow(text: line)
+                    ForEach(Array(block.lines.enumerated()), id: \.offset) { index, line in
+                        if index < block.details.count, let detail = block.details[index] {
+                            Button { onOpen?(detail) } label: { PlainRow(text: line) }
+                                .buttonStyle(.plain)
+                        } else {
+                            PlainRow(text: line)
+                        }
                     }
                 }
             }
@@ -235,13 +379,23 @@ struct MobileDomainView: View {
     var nextStep: NextStep? = nil
     @State var panel: DomainPanel?
     @State var notice: String?
+    @State var open: DomainDetail?
 
     var body: some View {
         CanvasPage {
             VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
                 ScreenHeader(title: title)
-                DomainSections(panel: panel, notice: notice, emptyLine: emptyLine,
-                               nextStep: nextStep, onNextStep: { state.openNextStep($0.destination, draft: $0.draft) })
+                if let open {
+                    DomainDetailView(detail: open) { self.open = nil }
+                } else {
+                    DomainSections(panel: panel, notice: notice, emptyLine: emptyLine,
+                                   nextStep: nextStep, onNextStep: { state.openNextStep($0.destination, draft: $0.draft) },
+                                   onOpen: { self.open = $0 })
+                    if notice == nil, let action = panel?.action {
+                        Button(action.title) { state.openNextStep(action.destination, draft: action.draft) }
+                            .buttonStyle(.plain).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.accent)
+                    }
+                }
             }
         }
         .refreshable { await reload() }

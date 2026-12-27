@@ -67,24 +67,26 @@ struct DocumentsScreen: View {
 @MainActor
 struct EnergyScreen: View {
     @ObservedObject var model: WorkspaceModel
+    @State private var open: DrillDetail?
 
     var body: some View {
         CanvasPage {
             VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
                 ScreenHeader(title: "Home & Energy")
-                if let energy = model.energy, energy.status == "available", let summary = energy.summary {
-                    VStack(alignment: .leading, spacing: 0) {
+                if let detail = open {
+                    DrillView(detail: detail) { open = nil }
+                } else if let energy = model.energy, energy.status == "available", let summary = energy.summary {
+                    VStack(alignment: .leading, spacing: 28) {
+                        // One large visual: measured against estimated. A tapped bar opens its values in place.
                         BarChart(bars: [
                             BarChart.Bar(label: "Measured", value: Double(summary.measuredWh), text: kWh(summary.measuredWh)),
                             BarChart.Bar(label: "Estimated", value: Double(summary.estimatedWh), text: kWh(summary.estimatedWh)),
-                        ])
-                        .padding(.bottom, 16)
-                        DataRow(label: "Measured", value: kWh(summary.measuredWh))
-                        DataRow(label: "Estimated", value: kWh(summary.estimatedWh))
-                        if summary.missingSeconds > 0 {
-                            DataRow(label: "Missing data", value: "\(summary.missingSeconds / 60) min")
+                        ]) { bar in
+                            open = energyDetail(bar.label, summary)
                         }
-                        HairlineRule()
+                        NextStepButton(title: "Ask Atlas about my energy use") {
+                            model.openNextStep(.home, draft: "How much energy did my home use this month?")
+                        }
                     }
                     .frame(maxWidth: AtlasStyle.columnWidth, alignment: .leading)
                 } else {
@@ -96,6 +98,15 @@ struct EnergyScreen: View {
     }
 
     private func kWh(_ wh: Int) -> String { String(format: "%.1f kWh", Double(wh) / 1000) }
+
+    /// The tapped bar's values from the Core's summary, plus its missing time when the Core reported any.
+    private func energyDetail(_ label: String, _ summary: HomeEnergy.Summary) -> DrillDetail {
+        let value = label == "Measured" ? summary.measuredWh : summary.estimatedWh
+        return DrillDetail(id: label, title: label, rows: DrillDetail.makeRows([
+            (label: "Energy", value: kWh(value)),
+            (label: "Missing data", value: summary.missingSeconds > 0 ? "\(summary.missingSeconds / 60) min" : nil),
+        ]))
+    }
 }
 
 /// Investments (NA-48): shown in the rail only while the Core reports a connected portfolio.

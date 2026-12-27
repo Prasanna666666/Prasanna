@@ -1,11 +1,12 @@
 import AtlasMacClient
 import SwiftUI
 
-/// Health: the owner's measures with the latest reading and the Core's range, shown only while the owner allows Health.
-/// With no readings, one next step.
+/// Health: one tile per measure with the Core's latest reading. A tapped tile opens the measure's values in place.
+/// Shown only while the owner allows Health. With no readings, one next step.
 @MainActor
 struct HealthScreen: View {
     @ObservedObject var model: WorkspaceModel
+    @State private var open: DrillDetail?
 
     var body: some View {
         CanvasPage {
@@ -21,16 +22,19 @@ struct HealthScreen: View {
         let measures = model.health?.measures ?? []
         if model.health == nil {
             EmptyView()
+        } else if let detail = open {
+            DrillView(detail: detail) { open = nil }
         } else if model.health?.state == "ready" && !measures.isEmpty {
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(measures.enumerated()), id: \.offset) { _, measure in
-                    DataRow(label: display(measure.measure), value: latestText(measure))
-                    if let range = rangeText(measure) {
-                        Text(range).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
-                            .frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 10)
+            VStack(alignment: .leading, spacing: 28) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 200), spacing: 16)], alignment: .leading, spacing: 16) {
+                    ForEach(Array(measures.enumerated()), id: \.offset) { _, measure in
+                        Button { open = HealthFacts.detail(measure) } label: { tile(measure) }
+                            .buttonStyle(.plain)
                     }
                 }
-                HairlineRule()
+                NextStepButton(title: "Ask Atlas how my health is trending") {
+                    model.openNextStep(.home, draft: "How are my health measures trending?")
+                }
             }
             .frame(maxWidth: AtlasStyle.columnWidth, alignment: .leading)
         } else {
@@ -46,18 +50,47 @@ struct HealthScreen: View {
         }
     }
 
-    private func latestText(_ measure: HealthSummary.Measure) -> String {
-        guard let latest = measure.latest else { return measure.unit }
-        return "\(latest.value) \(measure.unit) · \(latest.date)"
+    /// The tile: the measure's name, its latest value as the one figure, and the Core's range only when it reported one.
+    private func tile(_ measure: HealthSummary.Measure) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(display(measure.measure)).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
+            if let latest = measure.latest {
+                Text("\(latest.value) \(measure.unit)").font(AtlasStyle.display(22)).foregroundStyle(AtlasStyle.text)
+            }
+            if let range = HealthFacts.rangeText(measure) {
+                Text(range).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 14).fill(AtlasStyle.tone))
+        .contentShape(RoundedRectangle(cornerRadius: 14))
     }
+}
 
+/// Drill-in and range text built only from the Core's measure fields. Missing values add nothing.
+enum HealthFacts {
     /// The Core's minimum, average and maximum for the measure, when it reported them.
-    private func rangeText(_ measure: HealthSummary.Measure) -> String? {
+    static func rangeText(_ measure: HealthSummary.Measure) -> String? {
         let parts = [
             measure.minimum.map { "min \($0)" },
             measure.average.map { "avg \($0)" },
             measure.maximum.map { "max \($0)" },
         ].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: " · ") + " \(measure.unit)"
+    }
+
+    static func detail(_ measure: HealthSummary.Measure) -> DrillDetail {
+        var pairs: [(label: String, value: String?)] = []
+        if let latest = measure.latest {
+            pairs.append((label: "Latest", value: "\(latest.value) \(measure.unit)"))
+            pairs.append((label: "Date", value: shortDate(latest.date)))
+            pairs.append((label: "Basis", value: latest.basis.map { display($0) }))
+        }
+        pairs.append((label: "Lowest", value: measure.minimum.map { "\($0) \(measure.unit)" }))
+        pairs.append((label: "Average", value: measure.average.map { "\($0) \(measure.unit)" }))
+        pairs.append((label: "Highest", value: measure.maximum.map { "\($0) \(measure.unit)" }))
+        pairs.append((label: "Readings", value: "\(measure.count)"))
+        return DrillDetail(id: measure.measure, title: display(measure.measure), rows: DrillDetail.makeRows(pairs))
     }
 }
