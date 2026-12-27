@@ -366,7 +366,7 @@ public struct WeatherReport: Decodable, Sendable {
         let magnitude = abs(tenths)
         let sign = tenths < 0 ? "-" : ""
         let temperature = "\(sign)\(magnitude / 10).\(magnitude % 10) °C"
-        let parts = [area, temperature, condition.flatMap { $0.isEmpty ? nil : $0.capitalized }].compactMap { $0 }
+        let parts: [String] = [area, temperature, condition.flatMap { $0.isEmpty ? nil : $0.capitalized }].compactMap { $0 }
         return parts.joined(separator: " · ")
     }
 }
