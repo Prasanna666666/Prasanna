@@ -206,3 +206,30 @@ def test_settings_has_no_inline_event_handler_and_the_theme_button_uses_a_data_a
     _, html = _get(port, site, "/settings")
     assert _INLINE_HANDLER.search(_body(html)) is None, _INLINE_HANDLER.search(_body(html)).group(0)
     assert "data-click-target='theme'" in html and "<script nonce=" in html
+
+
+_TEXT_FIELD = re.compile(r"<(textarea|select)\b|<input(?![^>]*type=['\"]?(hidden|checkbox|submit|button|file)\b)[^>]*>", re.IGNORECASE)
+
+
+@pytest.mark.parametrize("path", ["/settings", "/pages/photos"])
+def test_settings_and_photos_render_no_text_field_and_no_form_except_buttons(served, path):
+    """Owner direction: Settings and Photos have no typed fields. Each action is one button; the chat is the only text entry."""
+    port, site = served
+    status, html = _get(port, site, path)
+    assert status == 200
+    content = _body(html)
+    field = _TEXT_FIELD.search(content)
+    assert field is None, field.group(0)
+    for form in re.findall(r"<form\b.*?</form>", content, re.DOTALL):
+        assert "<button" in form, form[:200]
+
+
+
+def test_photos_nav_opens_the_photos_page_and_its_one_button_scans(served):
+    import atlas_shell
+
+    port, site = served
+    assert ("photos", "Photos", "/pages/photos") in [(k, label, path) for k, label, path, _ in atlas_shell.SECTIONS]
+    status, html = _get(port, site, "/pages/photos")
+    assert status == 200 and "action='/photos/scan'" in html and "Scan photos" in html
+    assert html.count("action='/photos/scan'") == 1 and "/photos/index" not in html.split("<main", 1)[1]

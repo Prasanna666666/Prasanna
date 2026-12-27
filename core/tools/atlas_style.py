@@ -31,7 +31,7 @@ def _territories() -> str:
     return f"@layer territories{{{light}@media (prefers-color-scheme:dark){{{system}}}{chosen}{rail}}}"
 
 
-RAIL_PATHS = {"photos": "/photos", "search": "/documents", "health": "/health", "travel": "/travel", "finance": "/finance", "house": "/house"}
+RAIL_PATHS = {"photos": "/pages/photos", "search": "/documents", "health": "/pages/health", "travel": "/travel", "finance": "/pages/money", "house": "/house"}
 
 BASE = """
 @font-face{font-family:"Atlas Inter";src:url(/static/fonts/inter-latin-wght.woff2) format("woff2");font-weight:100 900;font-style:normal;font-display:swap}

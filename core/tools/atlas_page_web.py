@@ -179,13 +179,21 @@ def block(link: Any, name: str) -> str:
     return "".join(_visual(v, k) for k, v in enumerate(visuals))
 
 
-def page(link: Any, name: str) -> bytes:
-    """The whole screen for one Core page, in the shared frame."""
+def _scan_button(running: bool) -> str:
+    """The Photos page's one action: scan the photo folder, or stop a scan that is running. No text is shown beside it."""
+    if running:
+        return "<form method='post' action='/photos/stop'><button class='btn ghost' type='submit'>Stop scan</button></form>"
+    return "<form method='post' action='/photos/scan'><button class='btn' type='submit'>Scan photos</button></form>"
+
+
+def page(link: Any, name: str, running: bool = False) -> bytes:
+    """The whole screen for one Core page, in the shared frame. Photos carries its one Scan button under the heading."""
     head = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
         f"<title>Atlas {_e(TITLES[name])}</title><style>{_CSS}{PAGE_CSS}</style></head><body>"
     )
-    body = f"<div class='content-head'><h1>{_e(TITLES[name])}</h1></div>{block(link, name)}"
+    action = _scan_button(running) if name == "photos" else ""
+    body = f"<div class='content-head'><h1>{_e(TITLES[name])}</h1>{action}</div>{block(link, name)}"
     active = {"documents": "search"}.get(name, name)  # the rail key for Documents is "search"
     return (head + open_shell(active) + body + close_shell() + "</body></html>").encode()
 

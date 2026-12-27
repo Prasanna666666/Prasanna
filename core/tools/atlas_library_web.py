@@ -327,6 +327,15 @@ def _select_bar(collection: str) -> str:
     )
 
 
+def upload_form() -> str:
+    """DOC-02: add one document to the chosen folder. It lives here, not on Settings (Settings holds no file or text field)."""
+    return (
+        "<form method='post' action='/documents/upload' enctype='multipart/form-data'>"
+        "<label>Add a document <input type='file' name='file' accept='.txt,.md,.pdf,.docx' required></label> "
+        "<button class='btn' type='submit'>Add to documents</button></form>"
+    )
+
+
 def browser_page(site: Any, query: dict[str, list[str]]) -> bytes:
     chosen, collection = query.get("f", [""])[0], query.get("c", [""])[0]
     notice = query.get("notice", [""])[0][:200]
@@ -348,6 +357,7 @@ def browser_page(site: Any, query: dict[str, list[str]]) -> bytes:
         chips = "".join(f"<a href='{ROUTE}?c={quote(c)}'>{_e(c)} ({len(set(m) & set(names))})</a> " for c, m in sorted(saved.items()))
         rows = "".join(_shelf_item(n, collection, n == chosen, n in picked, n in photos) for n in shown)
         body += f"<nav class='pill-row' aria-label='Collections'><a href='{ROUTE}'>All documents ({len(names)})</a> {chips}</nav>"
+        body += upload_form()
         if view == "compare":
             body += compare_two(site, picked)
         elif view == "preview":

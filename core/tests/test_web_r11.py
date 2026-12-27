@@ -258,11 +258,11 @@ def _post_form(port, path, cookie, body, content_type):
     return response.status, location
 
 
-def test_a_document_added_from_settings_lands_in_the_folder_and_is_reported(server):
+def test_a_document_added_from_documents_lands_in_the_folder_and_is_reported(server):
     port, site, tmp = server
     body, ctype = _multipart("lease-2026.txt", b"synthetic lease text")
     status, location = _post_form(port, "/documents/upload", site.token, body, ctype)
-    assert status == 303 and location.startswith("/settings?") and "lease-2026.txt" in location
+    assert status == 303 and location.startswith("/documents?") and "lease-2026.txt" in location
     assert (tmp / "docs" / "lease-2026.txt").read_bytes() == b"synthetic lease text"
 
 
@@ -276,14 +276,10 @@ def test_a_settings_upload_refuses_a_bad_type_and_never_replaces_a_file(server):
     assert (tmp / "docs" / "keep.txt").read_bytes() == b"original"
 
 
-def test_settings_offers_the_upload_control_with_the_allowed_types():
-    from atlas_setup_web import settings_page
+def test_documents_offers_the_upload_control_with_the_allowed_types():
+    from atlas_library_web import upload_form
 
-    class Site:
-        docs = "/tmp/docs"
-        photos = "/tmp/docs"
-
-    page = settings_page(Site()).decode("utf-8")
+    page = upload_form()
     assert "action='/documents/upload'" in page and "enctype='multipart/form-data'" in page
     assert "accept='.txt,.md,.pdf,.docx'" in page
 

@@ -8,6 +8,9 @@ switches the website to it. The chat's document index is set when the Core start
 from __future__ import annotations
 
 import html
+import subprocess
+import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -46,6 +49,38 @@ def check_folder(path: str) -> str | None:
     return None
 
 
+FOLDER_PROMPTS = {"docs": "Choose the documents folder for Atlas", "photos": "Choose the photos folder for Atlas"}
+
+
+def native_folder_picker(prompt: str) -> str | None:
+    """The Mac's own folder picker (Finder). None when the owner cancels or the picker cannot be opened."""
+    script = f'POSIX path of (choose folder with prompt "{prompt}")'  # a fixed prompt: no owner text reaches the script
+    try:
+        done = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=600, check=False)  # noqa: S603, S607
+    except (OSError, subprocess.SubprocessError):
+        return None
+    picked = done.stdout.strip()
+    return str(Path(picked)) if done.returncode == 0 and picked else None
+
+
+def choose_folder(site: Any, kind: str, home: Path, picker: Callable[[str], str | None] = native_folder_picker) -> tuple[bool, str]:
+    """The Settings button: the owner picks a folder in the Mac's picker; no path is typed. Checked and saved like a typed folder."""
+    if kind not in FOLDER_PROMPTS:
+        return False, "Choose the documents folder or the photos folder."
+    if picker is native_folder_picker and sys.platform != "darwin":
+        return False, "Choosing a folder opens the Mac's folder picker. Open Atlas on the Mac to choose one. The folder is unchanged."
+    picked = picker(FOLDER_PROMPTS[kind])
+    if not picked:
+        return False, "No folder was chosen. The folder is unchanged."
+    problem = check_folder(picked)
+    if problem is not None:
+        return False, problem
+    if kind == "docs":  # photos follow the documents folder unless they were set to their own folder
+        photos = "" if site.photos == site.docs else str(site.photos)
+        return save_folders(site, {"docs": picked, "photos": photos}, home)
+    return save_folders(site, {"docs": str(site.docs), "photos": picked}, home)
+
+
 RESEARCH_PATH = "/v1/settings/public-research"  # the Core's owner settings; its chat_internet field is "Internet for answers"
 
 
@@ -78,6 +113,19 @@ def save_folders(site: Any, form: dict[str, str], home: Path) -> tuple[bool, str
     site.docs = Path(docs)
     site.photos = Path(photos) if photos else Path(docs)
     return True, "Saved. The website and the chat now use these folders."
+
+
+def _folder_card(site: Any) -> str:
+    """Your folders: the current folder as text, and one button per folder that opens the Mac's picker. No path is typed."""
+    photos = "the same folder as documents" if site.photos == site.docs else f"<strong>{_e(site.photos)}</strong>"
+    return (
+        f"<p>Documents: <strong>{_e(site.docs)}</strong></p>"
+        "<form method='post' action='/setup/choose'><input type='hidden' name='kind' value='docs'>"
+        "<button class='btn ghost' type='submit'>Choose documents folder</button></form>"
+        f"<p>Photos: {photos}</p>"
+        "<form method='post' action='/setup/choose'><input type='hidden' name='kind' value='photos'>"
+        "<button class='btn ghost' type='submit'>Choose photos folder</button></form>"
+    )
 
 
 def _chat_internet_card(on: bool | None) -> str:
@@ -354,11 +402,7 @@ def _places_card(places: dict[str, Any] | None) -> str:
         rows += f"<form method='post' action='/places'><p>{_e(t['id'])}: {_e(t['on'])}, {_e(t['radius_m'])} m, {state}</p>{control}</form>"
     notes = "".join(f"<p>{_e(DISCLOSURE[key])}</p>" for key in ("permission", "battery", "kept"))
     return (
-        f"{notes}{rows}<form method='post' action='/places'><input type='hidden' name='action' value='add'>"
-        "<label>Latitude <input name='lat' required></label> <label>Longitude <input name='lon' required></label> "
-        "<label>Radius in metres (100 to 5000) <input name='radius_m' required value='200'></label> "
-        "<label>When I <select name='on'><option>arrive</option><option>leave</option></select></label> "
-        "<button type='submit'>Add place</button></form>"
+        f"{notes}{rows}"
         "<form method='post' action='/places'><input type='hidden' name='action' value='turn_off'><button type='submit'>Turn all off</button></form>"
         f"{PLACE_SCRIPT if places.get('wants_location') else '<p role=status>Reminders are off. No location is being read.</p>'}"
     )
@@ -389,7 +433,6 @@ def settings_page(
 ) -> bytes:
     """Settings: your folders, the Internet switch and the privacy and sources page, in the same frame as every other page."""
     alert = f"<p class='card' role='status'><strong>{_e(notice)}</strong></p>" if notice else ""
-    photos_value = "" if site.photos == site.docs else _e(site.photos)
     if internet is None:
         internet_card = "<p class='muted'>Public lookups are unavailable: the Core is not connected.</p>"
     elif internet:
@@ -411,13 +454,7 @@ def settings_page(
     data = (
         "<section><h2>Your data</h2>"
         "<p>Your files stay on this computer. Provider searches, such as Gmail, are sent to that provider.</p>"
-        "<form method='post' action='/setup/save'>"
-        f"<p><label>Documents<br><input name='docs' size='60' required value='{_e(site.docs)}' placeholder='/Users/you/Documents/Atlas'></label></p>"
-        f"<p><label>Photos<br><input name='photos' size='60' value='{photos_value}' placeholder='/Volumes/My HDD/Photos'></label></p>"
-        "<p><button class='btn' type='submit'>Save folders</button></p></form>"
-        "<form method='post' action='/documents/upload' enctype='multipart/form-data'>"
-        "<p><label>Add a document <input type='file' name='file' accept='.txt,.md,.pdf,.docx' required></label></p>"
-        "<p><button class='btn' type='submit'>Add to documents</button></p></form>"
+        f"{_folder_card(site)}"
         "<p><a class='btn ghost' href='/connections'>Connections</a> <a class='btn ghost' href='/consent'>Privacy and sources</a></p>"
         "</section>"
     )

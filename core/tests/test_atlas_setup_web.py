@@ -58,10 +58,40 @@ def test_typed_text_is_cleaned(raw, expected):
     assert setup_web.clean_path(raw) == expected
 
 
-def test_the_page_prefills_the_current_folders(tmp_path):
+def test_the_page_shows_the_current_folders_as_text_and_offers_one_button_each(tmp_path):
     site = _site(tmp_path)
     page = setup_web.settings_page(site).decode()
-    assert "name='docs'" in page and str(site.docs) in page and "action='/setup/save'" in page and "Public lookups" in page
+    assert str(site.docs) in page and "action='/setup/choose'" in page and "value='docs'" in page and "value='photos'" in page
+    assert "name='docs'" not in page and "name='photos'" not in page and "Public lookups" in page
+
+
+def test_choosing_a_folder_in_the_picker_saves_it_as_the_documents_folder(tmp_path):
+    site = _site(tmp_path)
+    picked = tmp_path / "picked"
+    picked.mkdir()
+    ok, notice = setup_web.choose_folder(site, "docs", tmp_path, picker=lambda prompt: str(picked))
+    assert ok and "chat now use" in notice
+    assert (tmp_path / setup_web.DOCS_FILE).read_text() == str(picked)
+    assert site.docs == picked and site.photos == picked
+
+
+def test_choosing_photos_keeps_the_documents_folder(tmp_path):
+    site = _site(tmp_path)
+    picked = tmp_path / "pics"
+    picked.mkdir()
+    ok, _ = setup_web.choose_folder(site, "photos", tmp_path, picker=lambda prompt: str(picked))
+    assert ok and site.docs == site.docs and site.photos == picked
+
+
+def test_a_cancelled_picker_leaves_the_folder_unchanged(tmp_path):
+    site = _site(tmp_path)
+    ok, notice = setup_web.choose_folder(site, "docs", tmp_path, picker=lambda prompt: None)
+    assert not ok and "unchanged" in notice and not (tmp_path / setup_web.DOCS_FILE).exists()
+
+
+def test_an_unknown_folder_kind_is_refused(tmp_path):
+    ok, _ = setup_web.choose_folder(_site(tmp_path), "../etc", tmp_path, picker=lambda prompt: "/")
+    assert not ok
 
 
 def test_the_privacy_sentence_is_on_settings_your_data_and_not_on_every_page(tmp_path):

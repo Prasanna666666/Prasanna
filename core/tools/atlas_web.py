@@ -1457,9 +1457,11 @@ class Handler(BaseHTTPRequestHandler):
         if parts.path in ("/settings", "/setup"):
             return self._settings(query)
         if parts.path == "/photos":
-            return self._send(303, b"", "text/plain", {"Location": "/photos/index"})  # owner decision (22 Dec 2026): no search pages
+            return self._send(303, b"", "text/plain", {"Location": "/pages/photos"})  # the Photos nav opens the Photos page (scan is one button there)
         if parts.path.startswith("/pages/") and parts.path[len("/pages/") :] in atlas_page_web.PAGE_NAMES:  # PAGE-01: visuals read from the Core
-            return self._send(200, atlas_page_web.page(self.site.core_link, parts.path[len("/pages/") :]))
+            name = parts.path[len("/pages/") :]
+            running = name == "photos" and self.site.scan.snapshot()["status"] == "running"
+            return self._send(200, atlas_page_web.page(self.site.core_link, name, running=running))
         if parts.path == "/photos/index":
             return self._send(200, render_index(self.site, query.get("notice", [""])[0][:200], self._photo_query(query)))
         if parts.path == "/apple":
@@ -1557,6 +1559,16 @@ class Handler(BaseHTTPRequestHandler):
             moved = self.site.core_link.post("/v1/index/documents-folder", {"folder": str(self.site.docs)})  # owner-only Core route
             if moved is None:
                 notice = "Saved, but the chat could not switch folders now. Check that Atlas is connected, then save again."
+        self._send(303, b"", "text/plain", {"Location": "/settings?notice=" + quote(notice[:200])})
+
+    def _setup_choose(self) -> None:
+        form = read_form(self)
+        kind = str(form.get("kind", ""))
+        ok, notice = atlas_setup_web.choose_folder(self.site, kind, Path.home())
+        if ok and self.site.core_link is not None:  # the chat's index moves to a new documents folder now, as the typed save did
+            moved = self.site.core_link.post("/v1/index/documents-folder", {"folder": str(self.site.docs)})
+            if moved is None:
+                notice = "Saved, but the chat could not switch folders now. Check that Atlas is connected, then choose again."
         self._send(303, b"", "text/plain", {"Location": "/settings?notice=" + quote(notice[:200])})
 
     def _gmail_post(self, path: str) -> None:
@@ -1700,6 +1712,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._places_post(parts.path)
         if parts.path == "/setup/save":
             return self._setup_save()
+        if parts.path == "/setup/choose":  # Settings: one folder button, the Mac's picker chooses it
+            return self._setup_choose()
         if parts.path == "/consent/enable":
             return self._consent_post()
         if parts.path == "/documents/upload":  # DOC-02: the owner's own upload control (multipart), same rules as /upload
@@ -1748,7 +1762,7 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, b"ok", "text/plain")
 
     def _documents_upload(self) -> None:
-        """DOC-02: an upload from the Settings page. The same rules as /upload: an allowed type, at most 20 MB, a new name, and a folder that is still the one chosen."""
+        """DOC-02: an upload from the Documents page. The same rules as /upload: an allowed type, at most 20 MB, a new name, and a folder that is still the one chosen."""
         try:
             filename, data = uploaded_file(self, "file", MAX_UPLOAD)
         except IncompleteUpload:  # the body ended early: a short file is never published
@@ -1766,7 +1780,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(
                 409, b"The documents folder is no longer the folder you chose. Nothing was changed; restart Atlas and choose it again.", "text/plain"
             )
-        self._send(303, b"", "text/plain", {"Location": "/settings?" + urlencode({"notice": f"Added {name} to your documents folder."})})
+        self._send(303, b"", "text/plain", {"Location": "/documents?" + urlencode({"notice": f"Added {name} to your documents folder."})})
 
     def _voice_review(self) -> None:
         """UC-013: an accepted transcript opens the Home composer with the text in it; a refusal answers JSON as before."""
@@ -2240,9 +2254,12 @@ class Handler(BaseHTTPRequestHandler):
             back = "/photos/index?"
         self._send(303, b"", "text/plain", {"Location": back + "notice=" + quote(notice[:200])})
 
-    def photos_post(self, path: str) -> None:
+    def photos_post(self, path: str) -> None:  # noqa: PLR0911 (one exit per refusal or redirect)
         def back(notice: str) -> None:
             self._send(303, b"", "text/plain", {"Location": "/photos/index?notice=" + quote(notice[:200])})
+
+        def photos_page() -> None:  # the scan's one button lives on the Photos page, so a scan returns there
+            self._send(303, b"", "text/plain", {"Location": "/pages/photos"})
 
         if path == "/photos/import-catalogue":
             if self.site.scan.snapshot()["status"] == "running" or self.site.photo_change.running:
@@ -2250,16 +2267,14 @@ class Handler(BaseHTTPRequestHandler):
             return back(atlas_photos.import_legacy(self.site.photos))
         if path == "/photos/scan":
             if atlas_photos.legacy_has_more(self.site.photos):
-                notice = "Use the remaining saved historical catalogue batches before starting a full scan."
-            elif self.site.photo_change.running:
-                notice = "A photo change is still running. Wait for it, then scan."
-            else:
-                started = start_scan(self.site.photos, self.site.scan, use_clip=self.site.save_topics)
-                notice = "Scan started. It saves as it goes and can be stopped." if started else "A scan is already running."
-            return back(notice)
+                return back("Use the remaining saved historical catalogue batches before starting a full scan.")
+            if self.site.photo_change.running:
+                return back("A photo change is still running. Wait for it, then scan.")
+            start_scan(self.site.photos, self.site.scan, use_clip=self.site.save_topics)  # a scan already running is left running
+            return photos_page()
         if path == "/photos/stop":
             self.site.scan.stop_requested.set()
-            return back("Stopping at the next safe point. Finished work is kept.")
+            return photos_page()
         try:
             form = read_form(self)
             change_label(self.site.photos, form.get("file", ""), form.get("label", ""), add=form.get("action") == "add")
