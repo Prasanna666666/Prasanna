@@ -183,15 +183,6 @@ struct MobileDocumentsView: View {
 
     var body: some View {
         List {
-            Section {
-                TextField("Search your documents", text: $query)
-                    .textInputAutocapitalization(.never)
-                    .submitLabel(.search)
-                    .onSubmit { Task { await search() } }
-                    .accessibilityLabel("Search your documents")
-                Button("Search") { Task { await search() } }
-                    .disabled(busy || query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
             DomainSections(panel: panel, notice: notice)
         }
         .listStyle(.plain)
