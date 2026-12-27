@@ -11,7 +11,7 @@ requires-python = ">=3.11"
 dependencies = ["cryptography>=42", "defusedxml>=0.7.1", "jsonschema>=4.20", "pillow>=10"]  # pillow: EXIF and HEIC details of photos (photo_folder.py)
 
 [project.optional-dependencies]
-secure = ["sqlcipher3-binary>=0.5"]
+secure = ["sqlcipher3>=0.7"]
 heic = ["pillow-heif>=0.18"]  # optional: HEIC/HEIF photos. Its wheels bundle a GPLv2 library (libx265), so it stays out of the required dependencies (DECISIONS 27 Dec 2026)
 gguf = ["llama-cpp-python>=0.3.8,<0.4"]  # optional CPU runtime for approved standalone GGUF
 pdf = ["pypdf>=4"]  # PDF text with page locators in the document index (without it a PDF is reported as unsupported)

@@ -68,7 +68,7 @@ def connect(
         try:
             from sqlcipher3 import dbapi2 as cipher
         except ImportError as e:
-            raise EncryptionError("A key was given but sqlcipher3 is not installed: pip install sqlcipher3-binary") from e
+            raise EncryptionError("A key was given but sqlcipher3 is not installed: pip install 'kit[secure]'") from e
         # R1: a conversion that stopped between its two renames is finished before the file is opened; otherwise an empty encrypted file would be created under the real name
         if _finish_interrupted(Path(path), key):
             encrypt_in_place(path, key)  # the plain copy that came back is converted now, as the recovery intends
