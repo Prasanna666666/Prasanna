@@ -225,7 +225,7 @@ def test_connections_are_bounded_and_the_server_recovers_when_they_close(served)
         try:
             _still_healthy(path, key, world)
             break
-        except AssertionError:
+        except (AssertionError, OSError):  # under load the server may still close a freed slot's first request (BrokenPipeError): retry until the deadline
             if time.monotonic() > deadline:
                 raise
             time.sleep(0.01)
