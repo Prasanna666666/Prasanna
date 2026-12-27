@@ -153,7 +153,7 @@ class Tasks:
         self.browser_on, self.desktop_on = browser_on, desktop_on
         self._make_browser, self._address_of, self._schemes = make_browser, address_of, schemes
         self._driver, self._lister = driver, lister
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()  # the busy check and the start of a browser task are one step under this lock
         self.web: _Web | None = None
         self.desktop: tuple[DesktopTask, ActionGateway, list[str]] | None = None
 
@@ -203,7 +203,12 @@ class Tasks:
             pins[host] = address
         return pins
 
-    def _start_browser(self, form: dict[str, str], site: Any) -> str:  # noqa: PLR0911 - one return per refusal
+    def _start_browser(self, form: dict[str, str], site: Any) -> str:
+        """Check that no browser task is running and start one, as one step: a second start gets a refusal, never a second task."""
+        with self._lock:
+            return self._start_browser_locked(form, site)
+
+    def _start_browser_locked(self, form: dict[str, str], site: Any) -> str:  # noqa: PLR0911 - one return per refusal
         if not self.research_on(site.core_link):
             return "Browser tasks are off; nothing was opened."
         if self.web is not None and self.web.busy():

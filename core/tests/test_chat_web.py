@@ -90,3 +90,38 @@ def test_a_task_id_outside_the_allowed_shape_never_reaches_the_core():
     assert core.task("../../v1/consent", "") is None
     assert core.task("task-abc12345", "secrets") is None
     assert client.gets == []
+
+
+class _LockWatchedDict(dict):
+    """Records every write or eviction made while the module lock is not held."""
+
+    def __init__(self, lock, items=()):
+        super().__init__(items)
+        self.lock, self.unlocked = lock, []
+
+    def _check(self, action):
+        if not self.lock.locked():
+            self.unlocked.append(action)
+
+    def __setitem__(self, key, value):
+        self._check("set")
+        super().__setitem__(key, value)
+
+    def __delitem__(self, key):
+        self._check("del")
+        super().__delitem__(key)
+
+    def pop(self, key, *default):
+        self._check("pop")
+        return super().pop(key, *default)
+
+
+def test_turn_eviction_and_insert_hold_the_turns_lock(monkeypatch):
+    """F12: request threads share _TURNS; eviction and insert must happen under _TURNS_LOCK so two requests cannot evict the same key."""
+    full = {f"task-old{i:05d}": ("q", "") for i in range(atlas_chat_web.TURNS_KEPT)}
+    watched = _LockWatchedDict(atlas_chat_web._TURNS_LOCK, full)
+    monkeypatch.setattr(atlas_chat_web, "_TURNS", watched)
+    core, _ = link({"POST /v1/tasks": {"task_id": "task-new00001"}})
+    assert atlas_chat_web.start(core, "what is new?") == "task-new00001"
+    assert watched.unlocked == []
+    assert len(watched) == atlas_chat_web.TURNS_KEPT and "task-new00001" in watched

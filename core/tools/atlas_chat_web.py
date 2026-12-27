@@ -9,6 +9,7 @@ import html
 import json
 import re
 import secrets
+import threading
 import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -105,9 +106,10 @@ def start(link: Any, question: str, *, follow: str = "", temporary: bool = False
     if not (reply and reply.get("task_id")):
         return None
     task_id = str(reply["task_id"])
-    while len(_TURNS) >= TURNS_KEPT:
-        _TURNS.pop(next(iter(_TURNS)))
-    _TURNS[task_id] = (text, follow if "follow_up_of" in body else "")
+    with _TURNS_LOCK:  # request threads share _TURNS: eviction and insert happen together
+        while len(_TURNS) >= TURNS_KEPT:
+            _TURNS.pop(next(iter(_TURNS)))
+        _TURNS[task_id] = (text, follow if "follow_up_of" in body else "")
     return task_id
 
 
@@ -412,6 +414,7 @@ def _asked(task_id: str, record: dict[str, Any]) -> str:
 
 
 _TURNS: dict[str, tuple[str, str]] = {}  # task -> (question, the task it followed); memory only, gone on restart, never logged
+_TURNS_LOCK = threading.Lock()
 THREAD_TURNS = 20
 TURNS_KEPT = 200
 
