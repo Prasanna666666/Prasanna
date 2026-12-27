@@ -210,11 +210,17 @@ final class WorkspaceModel: ObservableObject {
     /// Automatic on launch only while the default grant has never succeeded; the Allow button on Home calls it directly.
     func allowDefaultSources() async {
         guard let core, !submitting, allowedSources.isEmpty else { return }
-        do {
-            allowedSources = try await core.allowSources(Self.defaultSources).allowedSources()
-            selectedSources = Set(allowedSources).subtracting(AtlasPreferences.unusedSources)
-            UserDefaults.standard.set(true, forKey: Self.defaultSourcesGrantedKey)
-        } catch { describe(error) }
+        // The Core refuses a whole consent request if any one source is not designable yet (Finance and Health wait for a
+        // passed restore drill, G-O05). Ask for each default source on its own so documents is granted even while those wait.
+        var latest: [String]?
+        var failure: Error?
+        for source in Self.defaultSources {
+            do { latest = try await core.allowSources([source]).allowedSources() } catch { failure = error }
+        }
+        if let latest { allowedSources = latest }
+        selectedSources = Set(allowedSources).subtracting(AtlasPreferences.unusedSources)
+        if !allowedSources.isEmpty { UserDefaults.standard.set(true, forKey: Self.defaultSourcesGrantedKey) }
+        else if let failure { describe(failure) }
     }
 
     /// Settings: switch one allowed source on or off for Ask. The choice is kept locally on this Mac.
@@ -259,9 +265,10 @@ final class WorkspaceModel: ObservableObject {
     }
 
     func ask(agent: Bool = false) async {
-        // NA-73: with no source the reply is the plain line, checked before any Core call or model state.
+        // NA-73: with no granted source the reply is the plain line, checked before any Core call or model state.
+        // The line is only for a Mac where the owner has revoked every source, not when a source is granted.
         if !running && !submitting && !waitingForRetry && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-           selectedSources.isEmpty {
+           allowedSources.isEmpty {
             message = "No source is connected yet."; return
         }
         guard canAsk else { return }
