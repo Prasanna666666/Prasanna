@@ -121,7 +121,9 @@ final class WorkspaceModel: ObservableObject {
             let consentNow = try await core.consent()
             connected = true; allowedSources = consentNow.allowedSources()
             consentDebug = "grants \(consentNow.grants.count), sources \(consentNow.sources.map { $0.sourceType + ":" + $0.osAccess }.joined(separator: " "))"
-            if allowedSources.isEmpty { await allowDefaultSources() }
+            if allowedSources.isEmpty, !UserDefaults.standard.bool(forKey: Self.defaultSourcesGrantedKey) {
+                await allowDefaultSources()
+            }
             selectedSources.formIntersection(allowedSources)
             if selectedSources.isEmpty { selectedSources = Set(allowedSources) }
         } catch {
@@ -156,12 +158,17 @@ final class WorkspaceModel: ObservableObject {
     /// Owner direction: the chat has all the owner's permitted sources by default. Granted through the Core's consent route with the owner's signed request.
     /// Only the Core's valid, non-account source types; the Core refuses the whole request if any name is unknown or account-bound.
     static let defaultSources = ["documents", "finance", "health"]
+    /// Set once the automatic default grant has succeeded, so later launches do not grant again (a withdrawal stays withdrawn).
+    /// The app clears it when a new owner is enrolled.
+    static let defaultSourcesGrantedKey = "atlas.native.defaultSourcesGranted"
 
+    /// Automatic on launch only while the default grant has never succeeded; the Allow button on Home calls it directly.
     func allowDefaultSources() async {
         guard let core, !submitting, allowedSources.isEmpty else { return }
         do {
             allowedSources = try await core.allowSources(Self.defaultSources).allowedSources()
             selectedSources = Set(allowedSources)
+            UserDefaults.standard.set(true, forKey: Self.defaultSourcesGrantedKey)
         } catch { describe(error) }
     }
 

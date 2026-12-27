@@ -1,8 +1,10 @@
 import Darwin
 import Foundation
 
-/// Starts, waits for and stops the Atlas Core for this Mac app, from the Atlas checkout at `repoPath` (no Terminal step).
-/// The Core runs as a child process of the app and is stopped when the app quits. Nothing from the Core or the enrolment is logged here.
+/// Starts, waits for and stops the Atlas Core for this Mac, from the Atlas checkout at `repoPath` (no Terminal step).
+/// The Core runs from a per-user LaunchAgent (`com.atlas.core`) that starts it at login and restarts it if it stops. The app writes that
+/// LaunchAgent on first launch and loads it. Only when the LaunchAgent cannot be loaded does the app start the Core as its own child process,
+/// which is then stopped when the app quits. Nothing from the Core or the enrolment is logged here.
 @MainActor
 final class CoreSupervisor {
     static let shared = CoreSupervisor()
@@ -11,9 +13,19 @@ final class CoreSupervisor {
     static let repoPath = NSHomeDirectory() + "/atlas"
     /// The data folder for the Core; the same folder `apps/host/run_core.py` and `first_owner.py` use.
     static let dataDir = NSHomeDirectory() + "/Library/Application Support/Atlas/Core"
+    /// The per-user LaunchAgent that keeps the Core running (label and file name).
+    static let agentLabel = "com.atlas.core"
+    static let agentPlistURL = URL(fileURLWithPath: NSHomeDirectory() + "/Library/LaunchAgents/com.atlas.core.plist")
 
     private var python: String { CoreSupervisor.repoPath + "/.venv/bin/python3" }
     private var core: Process?
+    private var agentDomain: String { "gui/\(getuid())" }
+    private var agentService: String { agentDomain + "/" + CoreSupervisor.agentLabel }
+
+    /// The arguments the Core starts with. The LaunchAgent and the app's own fallback process use the same ones.
+    private var coreArguments: [String] {
+        [CoreSupervisor.repoPath + "/apps/host/run_core.py", "--data-dir", CoreSupervisor.dataDir]
+    }
 
     /// Runs `apps/host/first_owner.py` once for this key. True only when it exits with status 0.
     func enrol(clientID: String, publicKey: String) async -> Bool {
@@ -38,16 +50,18 @@ final class CoreSupervisor {
         }
     }
 
-    /// Starts the Core unless its socket already answers, then waits (bounded) until it does.
+    /// Connects straight to the Core if its socket already answers. Otherwise loads the LaunchAgent, and starts the Core as a child
+    /// process only if the LaunchAgent cannot be loaded. Then waits (bounded) until the socket answers.
     func ensureRunning() async -> Bool {
         if Self.socketAnswers() { return true }
-        if core?.isRunning != true {
+        try? FileManager.default.createDirectory(
+            atPath: Self.dataDir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let agentLoaded = await installAgent()
+        if !agentLoaded, core?.isRunning != true {
             guard FileManager.default.isExecutableFile(atPath: python) else { return false }
-            try? FileManager.default.createDirectory(
-                atPath: Self.dataDir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
             let process = Process()
             process.executableURL = URL(fileURLWithPath: python)
-            process.arguments = [Self.repoPath + "/apps/host/run_core.py", "--data-dir", Self.dataDir]
+            process.arguments = coreArguments
             process.currentDirectoryURL = URL(fileURLWithPath: Self.repoPath)
             process.standardInput = FileHandle.nullDevice
             process.standardOutput = FileHandle.nullDevice
@@ -62,10 +76,58 @@ final class CoreSupervisor {
         return false
     }
 
-    /// Stops the Core this app started, if any.
+    /// Stops the fallback Core this app started as a child process, if any. The LaunchAgent's Core is left running.
     func stop() {
         core?.terminate()
         core = nil
+    }
+
+    /// Writes the LaunchAgent and loads it. Does nothing when it is already loaded with the same property list.
+    /// True when the LaunchAgent is loaded afterwards.
+    private func installAgent() async -> Bool {
+        guard FileManager.default.isExecutableFile(atPath: python) else { return false }
+        let loaded = await Self.launchctl(["print", agentService]) == 0
+        let data = agentPropertyList()
+        if loaded, let existing = try? Data(contentsOf: Self.agentPlistURL), existing == data { return true }
+        if loaded { _ = await Self.launchctl(["bootout", agentService]) }
+        do {
+            try FileManager.default.createDirectory(
+                at: Self.agentPlistURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try data.write(to: Self.agentPlistURL, options: .atomic)
+        } catch { return false }
+        return await Self.launchctl(["bootstrap", agentDomain, Self.agentPlistURL.path]) == 0
+    }
+
+    /// The LaunchAgent property list: the same Python and arguments as the app's own start, run at login and restarted if it stops.
+    /// Output goes to /dev/null, as it does for the app's own start.
+    private func agentPropertyList() -> Data {
+        let plist: [String: Any] = [
+            "Label": Self.agentLabel,
+            "ProgramArguments": [python] + coreArguments,
+            "WorkingDirectory": Self.repoPath,
+            "RunAtLoad": true,
+            "KeepAlive": true,
+            "StandardInPath": "/dev/null",
+            "StandardOutPath": "/dev/null",
+            "StandardErrorPath": "/dev/null",
+        ]
+        return (try? PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)) ?? Data()
+    }
+
+    /// Runs `/bin/launchctl` with the arguments, off the main thread, and returns its exit status (-1 if it cannot start).
+    private static func launchctl(_ arguments: [String]) async -> Int32 {
+        await withCheckedContinuation { continuation in
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/bin/launchctl")
+            process.arguments = arguments
+            process.standardInput = FileHandle.nullDevice
+            process.standardOutput = FileHandle.nullDevice
+            process.standardError = FileHandle.nullDevice
+            process.terminationHandler = { finished in
+                continuation.resume(returning: finished.terminationStatus)
+            }
+            do { try process.run() } catch { continuation.resume(returning: -1) }
+        }
     }
 
     /// True when a connection to the Core's owner socket is accepted now. Sends nothing.

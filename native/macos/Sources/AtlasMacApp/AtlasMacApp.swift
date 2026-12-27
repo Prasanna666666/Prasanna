@@ -19,29 +19,36 @@ struct OwnerLaunchView: View {
     @State private var connection: OwnerSocketConnection?
     @State private var message: String?
     @State private var working = false
+    /// True only before this Mac has an enrolled key. An enrolled Mac shows one "Connecting" line until the Core answers.
+    @State private var firstRun = false
 
     var body: some View {
-        if let connection {
-            AtlasMacRoot(connection: connection)
-        } else {
-            VStack(alignment: .leading, spacing: 14) {
-                Text("Connect this Mac to Atlas").font(.title2.weight(.semibold))
-                if working { ProgressView() }
-                if let message {
-                    Text(message).foregroundStyle(.secondary)
-                    Button("Try again") { Task { await connect() } }
-                        .keyboardShortcut(.defaultAction)
+        Group {
+            if let connection {
+                AtlasMacRoot(connection: connection)
+            } else {
+                VStack(alignment: .leading, spacing: 14) {
+                    if firstRun { Text("Connect this Mac to Atlas").font(.title2.weight(.semibold)) }
+                    if working {
+                        if firstRun { ProgressView() } else { Text("Connecting").foregroundStyle(.secondary) }
+                    }
+                    if let message {
+                        Text(message).foregroundStyle(.secondary)
+                        Button("Try again") { Task { await connect() } }
+                            .keyboardShortcut(.defaultAction)
+                    }
                 }
+                .padding(28).frame(minWidth: 570, minHeight: 360, alignment: .topLeading)
+                .task { await connect() }
             }
-            .padding(28).frame(minWidth: 570, minHeight: 360, alignment: .topLeading)
-            .task { await connect() }
-            .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
-                CoreSupervisor.shared.stop()
-            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+            CoreSupervisor.shared.stop()
         }
     }
 
-    /// Starts the Core, enrols this Mac's key once (first_owner.py must exit 0), and proves the Core accepts it with a signed owner read before anything is kept.
+    /// Already enrolled: connects to the Core (starting it through its LaunchAgent only if its socket does not answer) and never repeats enrolment.
+    /// First run: starts the Core, enrols this Mac's key once (first_owner.py must exit 0), and proves the Core accepts it with a signed owner read before anything is kept.
     private func connect() async {
         guard !working else { return }
         working = true; defer { working = false }
@@ -51,6 +58,7 @@ struct OwnerLaunchView: View {
             connection = link  // already enrolled: the main window shows the Core's state, or that it is unavailable
             return
         }
+        firstRun = true
         guard let pending = OwnerEnrolment.candidateKey(), let link = OwnerEnrolment.connection(for: pending),
               let signer = try? Curve25519.Signing.PrivateKey(rawRepresentation: pending.keyBytes) else {
             message = "This Mac's key could not be created in the Atlas folder. Nothing was connected."
@@ -77,6 +85,8 @@ struct OwnerLaunchView: View {
         do { try OwnerEnrolment.enrolled.save(pending) } catch { message = "Could not keep this Mac's key in the Atlas folder."; return }
         OwnerEnrolment.candidate.erase()
         OwnerEnrolment.clearEnrolmentDone()
+        // A new owner gets the default source grant once (WorkspaceModel sets this key after its grant succeeds). Same key string as WorkspaceModel.
+        UserDefaults.standard.removeObject(forKey: "atlas.native.defaultSourcesGranted")
         connection = link
     }
 }
