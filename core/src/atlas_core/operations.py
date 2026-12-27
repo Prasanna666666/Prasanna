@@ -459,6 +459,10 @@ class DeviceOperations:
             return None
         return base64.b64encode(self._core_key.public_bytes_raw()).decode(), base64.b64encode(self._sign_reply(message)).decode()
 
+    def is_paired_owner_device(self, device_id: str) -> bool:
+        """PAIR-OWNER: whether the device is the owner's enrolled, unrevoked paired device."""
+        return self._directory.is_paired_owner_device(device_id)
+
     def offer(self, by_client: str) -> dict[str, Any]:
         """Open a pairing offer for a client and return it, raising a core error if the device directory refuses."""
         try:

@@ -388,6 +388,9 @@ class DevicesPort(Protocol):
     def revoke(self, by_client: str, device_id: str) -> dict[str, Any]:
         """Revoke a paired device for a client."""
 
+    def is_paired_owner_device(self, device_id: str) -> bool:
+        """Whether the device is the owner's enrolled, unrevoked paired device."""
+
 
 class ConnectorsPort(Protocol):
     """What the API needs for connectors (implemented by `connectors.ConnectorHub`)."""

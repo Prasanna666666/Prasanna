@@ -174,6 +174,12 @@ class DeviceDirectory:
             return "not_seen"
         return "online" if now - seen <= OFFLINE_AFTER else "offline"
 
+    def is_paired_owner_device(self, device_id: str) -> bool:
+        """PAIR-OWNER: a device this Core paired (an owner act), still enrolled and not revoked. Such a device is never an owner; routes that opt in treat it as the owner."""
+        with self._lock:
+            entry = self._devices.get(device_id)
+            return entry is not None and entry.get("revoked_at") is None and self._registry.is_active(device_id) and not self._registry.is_owner(device_id)
+
     def revoke(self, by_client: str, device_id: str) -> None:
         """Revoke a paired device on behalf of a client."""
         with self._lock:
