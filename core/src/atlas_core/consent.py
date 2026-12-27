@@ -365,6 +365,8 @@ class ConsentService:
         index = next((index for index in self._indexes.values() if isinstance(index, MailIndex)), None)
         if index is None:
             return {"state": "not_connected", "items": []}
+        if not index.attachment_store_connected:
+            return {"state": "not_built", "items": []}  # the encrypted attachment index is not connected (qualified package not present)
         try:
             return {"state": "available", "items": index.list_attachment_facts()}
         except PermissionRevoked:

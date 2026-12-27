@@ -123,6 +123,7 @@ from .location_triggers import LocationTriggers
 from .mail import SCHEMA_VERSION as mail_schema
 from .mail import Mailbox, MailError, MailIndex
 from .mail_compose import DraftStore
+from .mail_search import AttachmentIndex
 from .mcp_connector import McpOwnerPort, McpServers
 from .memory import SCHEMA_VERSION as memory_schema
 from .memory import MemoryStore
@@ -181,6 +182,16 @@ def _open_meteo_fetch(url: str) -> bytes:
     if status != HTTP_OK:
         raise WeatherError("provider_error")
     return body
+
+
+def _mail_attachment_index(root: Path, mail_key: str, qualified: bool) -> AttachmentIndex | None:
+    """INS-01 / PAGE-01: the encrypted attachment index behind the mail attachment facts. Its key is derived from the mail key (no new Keychain item,
+    no restore change), as the photos key is derived from the documents key. Only the independently qualified G-O18 review package connects it;
+    otherwise None, and the facts report not_built."""
+    if not qualified:
+        return None
+    key = hmac.new(mail_key.encode(), b"atlas mail attachment index v1", hashlib.sha256).digest()
+    return AttachmentIndex(root, key)
 
 
 def retry_delay(failures: int) -> float:
@@ -517,7 +528,10 @@ class Core:
                 name, adapter = c.mailbox
                 authority = self.mail_attachment_authority
                 allowed = None if authority is None else self._mail_attachment_permitted
-                indexes[name] = MailIndex(c.data_dir / "mail.db", c.mail_key, adapter, name, access=self.access, attachment_permitted=allowed)
+                attachments = _mail_attachment_index(c.data_dir / "mail-attachments", c.mail_key, c.qualified_mail_attachment_review)
+                indexes[name] = MailIndex(
+                    c.data_dir / "mail.db", c.mail_key, adapter, name, access=self.access, attachment_permitted=allowed, attachment_store=attachments
+                )
             for name, (source, key) in c.records.items():
                 indexes[name] = MailIndex(c.data_dir / f"{name}.db", key, source, name, access=self.access)
         except BaseException:

@@ -736,6 +736,11 @@ class MailIndex(IndexStore):
             )
         return out
 
+    @property
+    def attachment_store_connected(self) -> bool:
+        """INS-01 / PAGE-01: whether an attachment index is connected here. False means the attachment facts are not built (status not_built)."""
+        return self._attachment_store is not None
+
     def list_attachment_facts(self, limit: int = MAX_FACTS) -> list[dict[str, Any]]:
         """INS-01 / PAGE-01: read-only facts about the attachments of indexed messages (name, type, date, sender, amount, due date), newest message first.
         Empty unless the mail grant and the mail-attachment grant both hold now and an attachment store is connected. No text, no mailbox id."""
