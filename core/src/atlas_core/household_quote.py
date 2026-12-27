@@ -88,6 +88,27 @@ EVIDENCE_FIELDS = ("supplier", "currency", "total_minor", "labour_minor", "mater
 SHA256 = re.compile(r"[0-9a-f]{64}")
 
 
+def _source_fields_ok(source: dict[str, Any], source_name: object) -> bool:
+    return (
+        isinstance(source["filename"], str)
+        and source["filename"] == source_name
+        and isinstance(source["sha256"], str)
+        and SHA256.fullmatch(source["sha256"]) is not None
+    )
+
+
+def _evidence_rows(lines: list[Any]) -> dict[str, dict[str, str]]:
+    """Index the excerpt lines by field, refusing malformed, unknown or repeated rows."""
+    proof: dict[str, dict[str, str]] = {}
+    for row in lines:
+        if not isinstance(row, dict) or set(row) != {"field", "locator", "excerpt"} or not all(isinstance(v, str) for v in row.values()):
+            raise CoreError("invalid_request")
+        if row["field"] not in EVIDENCE_FIELDS or row["field"] in proof:
+            raise CoreError("invalid_request")
+        proof[row["field"]] = row
+    return proof
+
+
 def validate_reviewed_quote(body: dict[str, Any]) -> None:
     """The owner-signed recorded facts must agree with the exact selected excerpt lines. Only the website reopens original bytes.
 
@@ -101,22 +122,9 @@ def validate_reviewed_quote(body: dict[str, Any]) -> None:
     if not isinstance(source, dict) or set(source) != {"filename", "sha256", "lines"}:
         raise CoreError("invalid_request")
     lines = source["lines"]
-    if (
-        not isinstance(source["filename"], str)
-        or source["filename"] != body.get("source")
-        or not isinstance(source["sha256"], str)
-        or not SHA256.fullmatch(source["sha256"])
-        or not isinstance(lines, list)
-        or len(lines) > MAX_FIELDS
-    ):
+    if not _source_fields_ok(source, body.get("source")) or not isinstance(lines, list) or len(lines) > MAX_FIELDS:
         raise CoreError("invalid_request")
-    proof: dict[str, dict[str, str]] = {}
-    for row in lines:
-        if not isinstance(row, dict) or set(row) != {"field", "locator", "excerpt"} or not all(isinstance(v, str) for v in row.values()):
-            raise CoreError("invalid_request")
-        if row["field"] not in EVIDENCE_FIELDS or row["field"] in proof:
-            raise CoreError("invalid_request")
-        proof[row["field"]] = row
+    proof = _evidence_rows(lines)
     for field in EVIDENCE_FIELDS:
         row = proof.get(field)
         parsed, _ = facts(row["excerpt"], lambda _offset: "line") if row else ({}, [])

@@ -114,17 +114,21 @@ class EnergyRooms:
         room = next((row["room"] for row in rows if row["room"].casefold() == room.casefold()), room)
         return [*rows, {"device": device, "room": room, "reviewed_on": self._today().isoformat()}]
 
+    def _check_request(self, body: dict[str, Any], revision: int, binding: str) -> None:
+        """The request must be owner-reviewed, name a known operation and carry its fields, and match the current revision and review."""
+        required = ("revision", "review", "device") + (("room",) if body.get("op") == "assign" else ())
+        if body.get("reviewed") is not True or body.get("op") not in ("assign", "remove") or any(key not in body for key in required):
+            raise CoreError("invalid_request")
+        if type(body["revision"]) is not int or body["revision"] != revision or body["review"] != self._review(binding, revision):
+            raise CoreError("conflict")
+
     def change(self, body: dict[str, Any], owner_active: Callable[[], bool]) -> dict[str, Any]:
         """Change the energy rooms view of the household if the revision and owner check allow it."""
         revision, state = self._store.household(WORKSPACE)
         binding = self._binding()
         if not owner_active() or binding is None:
             raise CoreError("source_denied")
-        required = ("revision", "review", "device") + (("room",) if body.get("op") == "assign" else ())
-        if body.get("reviewed") is not True or body.get("op") not in ("assign", "remove") or any(key not in body for key in required):
-            raise CoreError("invalid_request")
-        if type(body["revision"]) is not int or body["revision"] != revision or body["review"] != self._review(binding, revision):
-            raise CoreError("conflict")
+        self._check_request(body, revision, binding)
         # A fresh read confirms that this exact meter exists on the currently permitted connection.
         evidence = self._fresh_evidence(binding)
         device = body["device"]

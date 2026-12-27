@@ -34,23 +34,26 @@ def _candidate_statements(db: sqlite3.Connection) -> dict[str, sqlite3.Row]:
         return {}
     candidates = list(db.execute("SELECT sha256, name, account, currency, found, added, status, issues FROM statement_files"))
     names = Counter(row["name"] for row in candidates)
-    return {
-        row["name"]: row
-        for row in candidates
-        if isinstance(row["name"], str)
+    return {row["name"]: row for row in candidates if _eligible_statement(row, names)}
+
+
+def _eligible_statement(row: sqlite3.Row, names: Counter[Any]) -> bool:
+    """A verified, unambiguously named statement whose recorded row count is a usable proof."""
+    return (
+        isinstance(row["name"], str)
         and 1 <= len(row["name"]) <= _MAX_SOURCE_NAME
         and row["name"].isprintable()
         and names[row["name"]] == 1
         and isinstance(row["sha256"], str)
-        and _STATEMENT_HASH.fullmatch(row["sha256"])
+        and _STATEMENT_HASH.fullmatch(row["sha256"]) is not None
         and isinstance(row["account"], str)
-        and _ACCOUNT.fullmatch(row["account"])
+        and _ACCOUNT.fullmatch(row["account"]) is not None
         and row["status"] == "verified"
         and row["issues"] in ("", "[]")
         and type(row["found"]) is int
         and row["added"] == row["found"]
         and row["found"] >= 1  # over the per-statement limit is handled by _source_members (counted as unlinked), not dropped here
-    }
+    )
 
 
 def _source_members(db: sqlite3.Connection, keys: set[str]) -> tuple[dict[str, list[Any]], set[str], bool]:

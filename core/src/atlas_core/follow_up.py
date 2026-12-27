@@ -93,16 +93,20 @@ class Preferences:
         currency, budget, change = raw.get("currency", "EUR"), raw.get("budget_minor"), raw.get("bill_change_minor", 1)
         if not isinstance(interests, list) or len(interests) > 8 or not all(isinstance(w, str) and 0 < len(w.strip()) <= 40 for w in interests):  # noqa: PLR2004
             raise MonitorError("invalid_preferences")
-        if (
-            not isinstance(currency, str)
-            or not re.fullmatch(r"[A-Z]{3}", currency)
-            or type(raw.get("goals", True)) is not bool
-            or type(raw.get("payments", False)) is not bool
-        ):
+        if not _currency_and_flags_ok(currency, raw):
             raise MonitorError("invalid_preferences")
         if (budget is not None and (type(budget) is not int or not 0 <= budget <= 10**12)) or type(change) is not int or not 1 <= change <= 10**12:
             raise MonitorError("invalid_preferences")
         return cls(tuple(w.strip() for w in interests), currency, budget, change, raw.get("goals", True), raw.get("payments", False))
+
+
+def _currency_and_flags_ok(currency: object, raw: dict[str, Any]) -> bool:
+    return (
+        isinstance(currency, str)
+        and re.fullmatch(r"[A-Z]{3}", currency) is not None
+        and type(raw.get("goals", True)) is bool
+        and type(raw.get("payments", False)) is bool
+    )
 
 
 def _words(text: str) -> set[str]:
@@ -551,26 +555,9 @@ class FollowUpMonitor:
         rules = {rule.identity: rule for rule in self.plan.rules}
         signals, rows = [], []
         for key, row in ledger["items"].items():
-            shown: dict[str, Any] = {"item": key, **{k: row[k] for k in ("status", "next_check", "stop_when", "selected_by", "fallback") if k in row}}
-            current, rule = found.get(key), rules.get(row["rule"])
-            if current is not None and rule is not None:
-                item, note = current
-                signal = self._current_signal(rule, item, row["marker"], now)
-                if signal is not None:
-                    signal = replace(signal, reason=signal.reason + note)
-                    shown |= {
-                        "kind": item.kind,
-                        "title": signal.title,
-                        "reason": signal.reason,
-                        "next_step": signal.next_step,
-                        "source": item.evidence.source,
-                        "source_id": item.evidence.source_id,
-                        "version_sha256": item.evidence.version_sha256,
-                        "locator": item.evidence.locator,
-                        "dated": item.evidence.dated.isoformat(),
-                    }
-                    if row["status"] == "open":
-                        signals.append(signal)
+            shown, signal = self._item_view(key, row, found, rules, now)
+            if signal is not None:
+                signals.append(signal)
             rows.append(shown)
         if not self._allowed():
             return Outcome("scope_changed", state), ()
@@ -579,6 +566,30 @@ class FollowUpMonitor:
             status = "expired"
         signals.sort(key=lambda s: (-s.priority, s.deadline or date.max, s.marker))
         return Outcome(status, state, tuple(signals)), tuple(rows)
+
+    def _item_view(self, key: str, row: dict[str, Any], found: dict[str, Any], rules: dict[str, Rule], now: datetime) -> tuple[dict[str, Any], Signal | None]:
+        """One tracked item as it reads now, and the signal it adds when it is still open and its source still meets the rule."""
+        shown: dict[str, Any] = {"item": key, **{k: row[k] for k in ("status", "next_check", "stop_when", "selected_by", "fallback") if k in row}}
+        current, rule = found.get(key), rules.get(row["rule"])
+        if current is None or rule is None:
+            return shown, None
+        item, note = current
+        signal = self._current_signal(rule, item, row["marker"], now)
+        if signal is None:
+            return shown, None
+        signal = replace(signal, reason=signal.reason + note)
+        shown |= {
+            "kind": item.kind,
+            "title": signal.title,
+            "reason": signal.reason,
+            "next_step": signal.next_step,
+            "source": item.evidence.source,
+            "source_id": item.evidence.source_id,
+            "version_sha256": item.evidence.version_sha256,
+            "locator": item.evidence.locator,
+            "dated": item.evidence.dated.isoformat(),
+        }
+        return shown, signal if row["status"] == "open" else None
 
     def _current_signal(self, rule: Rule, item: Candidate, marker: str, now: datetime) -> Signal | None:
         """The same deterministic reason, worded from the current record. A record that no longer meets the reviewed rule shows nothing."""

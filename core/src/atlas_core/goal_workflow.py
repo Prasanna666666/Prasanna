@@ -314,6 +314,14 @@ _CONFLICT_DISPLAY_LIMIT = 20
 _MULTI = 2
 
 
+def _date_references(prefix: str, field: str) -> set[str]:
+    """The record references that a date is tied to: trip dates by the booking on their own line, others by the record before them."""
+    if field in _TRIP_DATE_ROLES:
+        line = prefix.rsplit("\n", 1)[-1][-400:]
+        return {"booking:" + item["ref"].casefold() for item in _TRIP_BOOKING.finditer(line) if any(char.isdecimal() for char in item["ref"])}
+    return record_references(prefix)
+
+
 def _date_claims(passages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Compare exact named dates for the same explicit record, without inferring weekdays or unknown zones."""
     groups: dict[tuple[str, str], dict[str, dict[str, int]]] = {}
@@ -321,12 +329,7 @@ def _date_claims(passages: list[dict[str, Any]]) -> list[dict[str, Any]]:
         excerpt, source_type = passage["excerpt"], passage["evidence"]["source_type"]
         for match in _DATE_FIELD.finditer(excerpt):
             field = _DATE_ROLES[match["field"].casefold()]
-            prefix = excerpt[: match.start()]
-            if field in _TRIP_DATE_ROLES:
-                line = prefix.rsplit("\n", 1)[-1][-400:]
-                refs = {"booking:" + item["ref"].casefold() for item in _TRIP_BOOKING.finditer(line) if any(char.isdecimal() for char in item["ref"])}
-            else:
-                refs = record_references(prefix)
+            refs = _date_references(excerpt[: match.start()], field)
             if len(refs) != 1:
                 continue
             try:
@@ -410,9 +413,7 @@ def _plan_text(value: Any, limit: int = 2_000) -> bool:
     return isinstance(value, str) and 0 < len(value.strip()) <= limit and not _CONTROL_CHARS.search(value)
 
 
-def _action_payload(  # noqa: PLR0911 - one return per refusal
-    item: dict[str, Any], earlier: list[dict[str, Any]], record_id: str, today: str
-) -> dict[str, Any] | None:
+def _action_payload(item: dict[str, Any], earlier: list[dict[str, Any]], record_id: str, today: str) -> dict[str, Any] | None:
     """The exact payload of one proposed action. Record ids come from here, never from the model."""
     payload = item.get("payload")
     if set(item) != {"tool", "payload"} or not isinstance(payload, dict):
@@ -420,15 +421,23 @@ def _action_payload(  # noqa: PLR0911 - one return per refusal
     if bounds := _DESKTOP_KEYS.get(item["tool"]):
         return dict(payload) if set(payload) == set(bounds) and all(_plan_text(payload[key], bound) for key, bound in bounds.items()) else None
     if item["tool"] == "calendar.send_invitation":
-        if set(payload) != {"to", "event"} or not _plan_text(payload["to"], 200) or not _plan_text(payload["event"], 120):
-            return None
-        ref = _STEP_REF.fullmatch(payload["event"])
-        if ref is None:
-            return dict(payload)
-        number = int(ref[1]) - 1
-        if number >= len(earlier) or earlier[number]["tool"] != "calendar.create":
-            return None
-        return {"to": payload["to"], "event": earlier[number]["payload"]["id"]}
+        return _invitation_payload(payload, earlier)
+    return _record_payload(payload, record_id, today)
+
+
+def _invitation_payload(payload: dict[str, Any], earlier: list[dict[str, Any]]) -> dict[str, Any] | None:
+    if set(payload) != {"to", "event"} or not _plan_text(payload["to"], 200) or not _plan_text(payload["event"], 120):
+        return None
+    ref = _STEP_REF.fullmatch(payload["event"])
+    if ref is None:
+        return dict(payload)
+    number = int(ref[1]) - 1
+    if number >= len(earlier) or earlier[number]["tool"] != "calendar.create":
+        return None
+    return {"to": payload["to"], "event": earlier[number]["payload"]["id"]}
+
+
+def _record_payload(payload: dict[str, Any], record_id: str, today: str) -> dict[str, Any] | None:
     if not {"title"} <= set(payload) <= {"title", "date", "fields"} or not _plan_text(payload["title"], 200):
         return None
     fields, when = payload.get("fields", {}), payload.get("date", today)

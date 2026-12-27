@@ -199,7 +199,13 @@ def _journal(items: KeyItems) -> dict[str, Any] | None:
     if not isinstance(record, dict) or record.keys() not in (_JOURNAL_FIELDS, _CURRENT_JOURNAL_FIELDS, _BOUND_JOURNAL_FIELDS):
         raise KeyRestoreError("journal_unreadable")
     tx, state, target, services, promoted = (record[key] for key in ("tx", "state", "target", "services", "promoted"))
-    if not (
+    if not (_journal_core_ok(tx, state, target, services, promoted) and _journal_optional_ok(record, services)):
+        raise KeyRestoreError("journal_unreadable")
+    return record
+
+
+def _journal_core_ok(tx: object, state: object, target: object, services: object, promoted: object) -> bool:
+    return (
         isinstance(tx, str)
         and _TX_FORMAT.fullmatch(tx)
         and state in ("staging", "committing")
@@ -208,11 +214,13 @@ def _journal(items: KeyItems) -> dict[str, Any] | None:
         and isinstance(promoted, list)
         and promoted == services[: len(promoted)]
         and (state != "staging" or not promoted)
-        and ("key_proof" not in record or _valid_proof(record["key_proof"], services))
-        and ("target_identity" not in record or _valid_identity(record["target_identity"]))
-    ):
-        raise KeyRestoreError("journal_unreadable")
-    return record
+    )
+
+
+def _journal_optional_ok(record: dict[str, Any], services: object) -> bool:
+    return ("key_proof" not in record or _valid_proof(record["key_proof"], services)) and (
+        "target_identity" not in record or _valid_identity(record["target_identity"])
+    )
 
 
 def _valid_identity(value: object) -> bool:

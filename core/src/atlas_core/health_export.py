@@ -282,7 +282,7 @@ def _row_in_member(handle: IO[bytes], origin: dict[str, Any], permitted: Callabl
             return _row_at(content, origin["row"], permitted)
 
 
-def health_original(store: Any, record_id: str, permitted: Callable[[], bool]) -> dict[str, Any]:  # noqa: PLR0911, PLR0912  (one branch per state the owner can see)
+def health_original(store: Any, record_id: str, permitted: Callable[[], bool]) -> dict[str, Any]:  # noqa: PLR0911  (one return per state the owner can see)
     """UC-018: the original of one imported reading, read from its own file only while that file is still the one imported. A changed, missing or
     unlocated source is named as such and nothing from it is shown. A withdrawn grant raises source_denied before anything is read."""
     if not permitted():
@@ -295,29 +295,48 @@ def health_original(store: Any, record_id: str, permitted: Callable[[], bool]) -
             return _unavailable("no_source_file")  # typed in by the owner: there is no file
         return _unavailable("not_recorded")  # imported before the locator was kept; nothing is guessed from the record
     origin = json.loads(stored)
-    if origin.get("kind") == "owner_csv":
-        return _unavailable("csv_not_kept")  # the pasted CSV text is not kept, so its row cannot be opened
-    if origin.get("kind") != "apple_health_export":
-        return _unavailable("no_source_file")  # entered by the owner, so there is no file
-    try:
-        fd = os.open(origin["path"], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    except OSError:
-        return _unavailable("file_missing")
-    try:
-        with os.fdopen(fd, "rb") as handle:
-            if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
-                return _unavailable("file_missing")
-            attributes = _imported_row(handle, origin, permitted)
-    except CoreError as error:
-        if error.code == "source_denied":
-            raise
-        attributes = None
-    except (OSError, ValueError, zipfile.BadZipFile, ParseError, DefusedXmlException, KeyError):
-        attributes = None
+    refusal = _origin_refusal(origin)
+    if refusal is not None:
+        return _unavailable(refusal)
+    attributes, refusal = _read_imported_row(origin, permitted)
+    if refusal is not None:
+        return _unavailable(refusal)
     if attributes is None or _row_digest(attributes) != origin["digest"]:
         return {"state": "changed"}  # never shown as if unchanged
     if not permitted():
         raise CoreError("source_denied")
+    return _ready_response(origin, attributes)
+
+
+def _origin_refusal(origin: dict[str, Any]) -> str | None:
+    """The reason an origin locator cannot be opened at all, or None when it names an imported file."""
+    if origin.get("kind") == "owner_csv":
+        return "csv_not_kept"  # the pasted CSV text is not kept, so its row cannot be opened
+    if origin.get("kind") != "apple_health_export":
+        return "no_source_file"  # entered by the owner, so there is no file
+    return None
+
+
+def _read_imported_row(origin: dict[str, Any], permitted: Callable[[], bool]) -> tuple[dict[str, Any] | None, str | None]:
+    """Read the row from the imported file: (attributes, None), (None, refusal) or (None, None) when the file changed."""
+    try:
+        fd = os.open(origin["path"], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return None, "file_missing"
+    try:
+        with os.fdopen(fd, "rb") as handle:
+            if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
+                return None, "file_missing"
+            return _imported_row(handle, origin, permitted), None
+    except CoreError as error:
+        if error.code == "source_denied":
+            raise
+        return None, None
+    except (OSError, ValueError, zipfile.BadZipFile, ParseError, DefusedXmlException, KeyError):
+        return None, None
+
+
+def _ready_response(origin: dict[str, Any], attributes: dict[str, Any]) -> dict[str, Any]:
     name = Path(origin["path"]).name
     shown = {key: attributes[key] for key in SHOWN_ATTRIBUTES if key in attributes and SHOWN_TEXT.fullmatch(attributes[key])}
     file = name if re.fullmatch(r"[^\x00-\x1f/\\]{1,255}", name) else "Apple Health export"

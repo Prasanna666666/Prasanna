@@ -75,38 +75,57 @@ def _period(row: Any) -> tuple[date, date, int, int, int]:
     return start, end, opening, before, flow
 
 
+class _PeriodChain:
+    """The running state of a chain of periods: each must start where the last ended, and each opens where the last closed."""
+
+    def __init__(self) -> None:
+        self.first: date | None = None
+        self.previous: date | None = None
+        self.closing = 0
+        self.deposited = 0
+        self.withdrawn = 0
+        self.value_change = 0
+        self.ratio = Fraction(1)
+        self.peak = Fraction(1)
+        self.largest_drop = Fraction(0)
+        self.peak_day: date | None = None
+        self.drop_high: date | None = None
+        self.drop_low: date | None = None
+
+    def add(self, row: Any) -> None:
+        start, end, opening, before, flow = _period(row)
+        if start >= end or (self.previous is not None and (start != self.previous or opening != self.closing)):
+            raise SnapshotError("performance_does_not_reconcile")
+        self.first = self.first or start
+        self.previous = end
+        self.closing = before + flow
+        if not 0 <= self.closing <= MAX_AMOUNT:
+            raise SnapshotError("invalid_performance_amount")
+        self.deposited += max(flow, 0)
+        self.withdrawn += max(-flow, 0)
+        self.value_change += before - opening
+        self.ratio *= Fraction(before, opening)
+        self.peak_day = self.peak_day or start
+        if self.ratio > self.peak:
+            self.peak, self.peak_day = self.ratio, end
+        drop = (self.peak - self.ratio) / self.peak
+        if drop > self.largest_drop:
+            self.largest_drop, self.drop_high, self.drop_low = drop, self.peak_day, end
+
+
 def time_weighted(value: Any, snapshot: AllocationSnapshot) -> Performance:
     """Compound each period's pre-flow value over its opening; require the full chain to reconcile."""
     if snapshot.reporting_currency is None:
         raise SnapshotError("performance_requires_one_currency")
     if not isinstance(value, list) or not 1 <= len(value) <= MAX_PERIODS:
         raise SnapshotError("invalid_performance_periods")
-    first = previous = None
-    closing = deposited = withdrawn = value_change = 0
-    ratio = peak = Fraction(1)
-    largest_drop = Fraction(0)
-    peak_day = drop_high = drop_low = None
+    chain = _PeriodChain()
     for row in value:
-        start, end, opening, before, flow = _period(row)
-        if start >= end or (previous is not None and (start != previous or opening != closing)):
-            raise SnapshotError("performance_does_not_reconcile")
-        first = first or start
-        previous = end
-        closing = before + flow
-        if not 0 <= closing <= MAX_AMOUNT:
-            raise SnapshotError("invalid_performance_amount")
-        deposited += max(flow, 0)
-        withdrawn += max(-flow, 0)
-        value_change += before - opening
-        ratio *= Fraction(before, opening)
-        peak_day = peak_day or start
-        if ratio > peak:
-            peak, peak_day = ratio, end
-        drop = (peak - ratio) / peak
-        if drop > largest_drop:
-            largest_drop, drop_high, drop_low = drop, peak_day, end
-    if first is None or previous != snapshot.priced_on or closing != snapshot.total_minor:
+        chain.add(row)
+    if chain.first is None or chain.previous != snapshot.priced_on or chain.closing != snapshot.total_minor:
         raise SnapshotError("performance_does_not_reconcile")
+    first, ratio, drop_high, drop_low = chain.first, chain.ratio, chain.drop_high, chain.drop_low
+    deposited, withdrawn = chain.deposited, chain.withdrawn
     return Performance(
         first.isoformat(),
         snapshot.priced_on.isoformat(),
@@ -116,8 +135,8 @@ def time_weighted(value: Any, snapshot: AllocationSnapshot) -> Performance:
         deposited - withdrawn,
         deposited,
         withdrawn,
-        value_change,
-        Drawdown(_round_bps(largest_drop), drop_high.isoformat() if drop_high else None, drop_low.isoformat() if drop_low else None),
+        chain.value_change,
+        Drawdown(_round_bps(chain.largest_drop), drop_high.isoformat() if drop_high else None, drop_low.isoformat() if drop_low else None),
     )
 
 
