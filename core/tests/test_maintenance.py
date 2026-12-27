@@ -903,3 +903,34 @@ def test_every_command_the_dispatcher_accepts_is_listed_in_the_usage_text():
     }
     missing = sorted(dispatched - listed)
     assert missing == [], f"not in the usage text: {missing}"
+
+
+def test_the_drill_command_records_a_passed_drill_that_the_finance_and_health_gate_reads(made):
+    from datetime import datetime, timedelta
+
+    from atlas_core.backup import DRILL_FILE, drill_passed, drill_proof, manifest_digest
+
+    tmp, folder = made
+    data = tmp / "live"
+    data.mkdir()
+    assert not drill_passed(data)  # no drill yet: the gate stays closed
+    code, text, _ = cli(["drill", str(folder), str(data)])
+    assert (code, text) == (0, "drill: ok\n")
+    marker = json.loads((data / DRILL_FILE).read_text())
+    assert marker["manifest_sha256"] == manifest_digest(folder)  # the drill is bound to this backup
+    now = datetime.fromisoformat(marker["at"])
+    digest, at = drill_proof(data, lambda: now + timedelta(days=1))
+    assert digest == marker["manifest_sha256"] and at == now
+    assert drill_passed(data, lambda: now + timedelta(days=89))  # the 90-day window is open
+    assert not drill_passed(data, lambda: now + timedelta(days=91))  # and closes again after it
+
+
+def test_a_refused_drill_records_nothing_and_leaves_the_gate_closed(made):
+    from atlas_core.backup import DRILL_FILE, drill_passed
+
+    tmp, folder = made
+    data = tmp / "live"
+    data.mkdir()
+    code, text, _ = cli(["drill", str(folder), str(data)], passphrase="a wrong recovery phrase")
+    assert code != 0 and text.startswith("drill: refused ") and not (data / DRILL_FILE).exists()
+    assert not drill_passed(data)
