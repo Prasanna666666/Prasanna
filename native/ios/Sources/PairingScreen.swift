@@ -21,8 +21,6 @@ struct PairingScreen: View {
             CanvasPage {
                 VStack(alignment: .leading, spacing: 24) {
                     ScreenHeader(title: "Pair with your Mac")
-                    Text("On your Mac, open Atlas and create a pairing code. Copy the whole code, then tap Paste pairing code here. It works once and expires after five minutes.")
-                        .font(AtlasStyle.lead).foregroundStyle(AtlasStyle.text)
                     Button {
                         pairFromClipboard()
                     } label: {
@@ -32,8 +30,6 @@ struct PairingScreen: View {
                     .tint(AtlasStyle.accent)
                     .disabled(busy)
                     Text("Name for this iPhone: \(deviceName)")
-                        .font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
-                    Text("Atlas connects to your own Mac over your private network. The Mac checks this phone's key once; nothing is sent to a public host.")
                         .font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
                     if let notice {
                         QuietLine(text: notice)

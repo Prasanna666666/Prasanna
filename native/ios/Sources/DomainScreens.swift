@@ -243,7 +243,6 @@ struct InsightCarouselView: View {
                         }
                         .padding(16)
                         .frame(width: 200, alignment: .leading)
-                        .background(RoundedRectangle(cornerRadius: 14).fill(AtlasStyle.tone))
                     }
                     .buttonStyle(.plain)
                     .disabled(insight.detail == nil)
@@ -283,7 +282,6 @@ struct DomainEntriesView: View {
                         }
                         .padding(12)
                         .frame(maxWidth: .infinity, minHeight: 100, alignment: .topLeading)
-                        .background(RoundedRectangle(cornerRadius: 14).fill(AtlasStyle.tone))
                     }
                     .buttonStyle(.plain)
                 }
@@ -333,7 +331,6 @@ struct DomainEntriesView: View {
                         }
                         .padding(16)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(RoundedRectangle(cornerRadius: 14).fill(AtlasStyle.tone))
                     }
                     .buttonStyle(.plain)
                 }
@@ -1144,6 +1141,5 @@ struct MobileMailTile: View {
         }
         .padding(14)
         .frame(width: 150, height: 120, alignment: .topLeading)
-        .background(RoundedRectangle(cornerRadius: 14).fill(AtlasStyle.tone))
     }
 }

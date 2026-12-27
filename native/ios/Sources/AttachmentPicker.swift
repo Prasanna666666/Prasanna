@@ -169,8 +169,6 @@ struct MobileAttachmentPreview: View {
                     .accessibilityLabel("Remove selected attachment")
                     .frame(minWidth: 44, minHeight: 44)
                 }
-                Text("Selected locally only. This paired-device build has no qualified attachment question route. Remove the attachment to send text.")
-                    .font(.caption).foregroundStyle(.secondary)
             }
             .padding(.vertical, 6)
         }

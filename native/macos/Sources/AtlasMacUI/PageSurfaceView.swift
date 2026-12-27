@@ -147,7 +147,6 @@ struct PageVisualView: View {
                         }
                         .padding(14)
                         .frame(maxWidth: .infinity, minHeight: 110, alignment: .topLeading)
-                        .background(RoundedRectangle(cornerRadius: 14).fill(AtlasStyle.tone))
                         .contentShape(RoundedRectangle(cornerRadius: 14))
                     }
                     .buttonStyle(.plain)

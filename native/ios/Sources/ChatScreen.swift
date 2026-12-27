@@ -72,7 +72,6 @@ struct MobileHomeView: View {
                             .multilineTextAlignment(.leading)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(14)
-                            .background(RoundedRectangle(cornerRadius: 10).fill(AtlasStyle.tone))
                     }
                     .buttonStyle(.plain)
                 }
@@ -100,7 +99,7 @@ struct MobileHomeView: View {
     /// NA-47: the first-run step, shown once until a source has been allowed from this phone.
     private var firstRunStep: some View {
         VStack(alignment: .leading, spacing: 14) {
-            QuietLine(text: "Allow Atlas to read your own documents, finance and health records. You only do this once.")
+            QuietLine(text: "Allow Atlas to read your own records.")
             Button("Allow") { Task { await state.allowDefaultSources() } }
                 .buttonStyle(.plain).font(AtlasStyle.body).foregroundStyle(AtlasStyle.accent)
                 .disabled(!state.isAuthorized)
@@ -118,7 +117,6 @@ struct MobileHomeView: View {
                     } label: {
                         Text(chip.label).font(AtlasStyle.caption.weight(.medium)).foregroundStyle(AtlasStyle.text)
                             .padding(.horizontal, 12).padding(.vertical, 7)
-                            .background(RoundedRectangle(cornerRadius: 8).fill(AtlasStyle.tone))
                     }
                     .buttonStyle(.plain)
                 }
@@ -238,7 +236,7 @@ struct MobileComposer: View {
                     ScreenHeader(title: "Sources for this question")
                     MobileGroup("Sources") {
                         if state.allowedSources.isEmpty {
-                            PlainRow(text: "No qualified source permission was supplied for this device.")
+                            PlainRow(text: "No source is allowed for this device yet.")
                         }
                         ForEach(state.allowedSources, id: \.self) { source in
                             VStack(alignment: .leading, spacing: 0) {
@@ -253,8 +251,6 @@ struct MobileComposer: View {
                             }
                         }
                     }
-                    Text("Choose only the sources for this question. The Core checks their current grants and device ceiling again when you send.")
-                        .font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
                 }
             }
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showSources = false } } }
@@ -522,8 +518,6 @@ struct MobileAnswerView: View {
                     ForEach(Array((answer.withheldSources ?? []).enumerated()), id: \.offset) { _, source in
                         detail("Withheld: \(source.sourceType)", source.reasonCode)
                     }
-                    Text("Only actual fields returned by the Core are shown. Unreported values are not estimated.")
-                        .font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
                 }.padding(.top, 8)
             }.font(AtlasStyle.body)
         }

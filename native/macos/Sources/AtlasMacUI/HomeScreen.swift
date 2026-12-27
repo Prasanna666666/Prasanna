@@ -29,7 +29,7 @@ struct HomeScreen: View {
                             HomeItems(model: model)
                         }
                         if HomeGroups(model: model).isEmpty && model.modelNotice == nil {
-                            QuietLine(text: "Nothing needs your attention today. Ask Atlas a question to begin.")
+                            QuietLine(text: "Nothing needs your attention today.")
                         }
                     }
                 }
@@ -55,7 +55,7 @@ struct GetStarted: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            QuietLine(text: "Allow Atlas to read your own documents, finance and health records. You only do this once.")
+            QuietLine(text: "Allow Atlas to read your own records.")
             Button("Allow") { Task { await model.allowDefaultSources() } }
                 .buttonStyle(.plain).font(AtlasStyle.body).foregroundStyle(AtlasStyle.accent)
         }

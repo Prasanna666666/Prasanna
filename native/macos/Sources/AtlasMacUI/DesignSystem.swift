@@ -366,7 +366,6 @@ struct InsightCarousel: View {
                         }
                         .padding(16)
                         .frame(width: 210, alignment: .leading)
-                        .background(RoundedRectangle(cornerRadius: 14).fill(AtlasStyle.tone))
                         .contentShape(RoundedRectangle(cornerRadius: 14))
                     }
                     .buttonStyle(.plain)

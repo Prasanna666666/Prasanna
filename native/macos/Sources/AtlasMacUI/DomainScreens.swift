@@ -198,6 +198,5 @@ struct MailTile: View {
         }
         .padding(14)
         .frame(width: 150, height: 120, alignment: .topLeading)
-        .background(RoundedRectangle(cornerRadius: 14).fill(AtlasStyle.tone))
     }
 }
