@@ -61,7 +61,7 @@ final class WorkspaceModel: ObservableObject {
     private var continuity: ContinuitySession?
 
     init(connection: (any SignedOwnerCoreConnection)?) {
-        core = connection.map(NativeCoreClient.init(connection:))
+        core = connection.map { NativeCoreClient(connection: $0) }
     }
 
     var hasConnection: Bool { core != nil }

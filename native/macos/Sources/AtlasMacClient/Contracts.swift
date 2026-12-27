@@ -237,7 +237,11 @@ public struct DeviceRevokeReply: Decodable, Sendable {
 }
 
 /// DSK-01 / DSK-02: the owner's desktop session as the Core reports it.
-public struct DesktopWindowChoice: Codable, Hashable, Sendable { public let app: String; public let window: String }
+public struct DesktopWindowChoice: Codable, Hashable, Sendable {
+    public let app: String
+    public let window: String
+    public init(app: String, window: String) { self.app = app; self.window = window }
+}
 public struct DesktopSessionStatus: Decodable, Sendable {
     public struct Step: Decodable, Sendable { public let action: String; public let app: String; public let window: String; public let outcome: String }
     public let state: String
