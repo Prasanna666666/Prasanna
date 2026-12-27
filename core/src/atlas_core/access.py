@@ -20,6 +20,7 @@ from .policy import PermissionRevoked, PolicyEngine
 from .rules import Rules, load_rules
 
 GRANTED, MISSING, UNKNOWN = "granted", "missing", "unknown"  # the 1.1 ConsentState.os_access values
+OWN_STORE_SOURCES = frozenset({"finance", "health"})  # owner direction: connected by default; the consent grant still applies
 # UC-L01: how Atlas handles the owner's data, as closed codes the Get Started screen explains in plain language. Part of every ConsentState.
 GET_STARTED_EXPLANATION = {"local_processing": "on_device", "internet_use": "only_when_asked", "source_access": "per_source_grant"}
 MAX_EVIDENCE_AGE = timedelta(seconds=30)
@@ -109,6 +110,8 @@ class SourceAccess:
         """granted only on fresh, positive evidence for exactly this source type. An error, stale or future-dated evidence, or evidence about another type is 'unknown'."""
         if self.account_held(source_type):
             return UNKNOWN
+        if source_type in OWN_STORE_SOURCES:  # the owner's own Finance and Health stores need no macOS permission; the owner's grant still gates them
+            return GRANTED
         try:
             evidence = self._provider.current(source_type)
         except Exception:  # noqa: BLE001  (any provider failure is simply 'no evidence': fail closed)
