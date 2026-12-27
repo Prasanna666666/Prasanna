@@ -478,11 +478,6 @@ struct MobileAnswerView: View {
                 .font(AtlasStyle.caption.weight(.semibold)).foregroundStyle(AtlasStyle.muted)
             Text(answer.answer).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.text).textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            // The Core checks the answer after it is written; a failed check gets one short line under it.
-            if !answer.verification.citationFailures.isEmpty || answer.verification.status == "unverified" {
-                Text("Correction: a check did not pass on this answer.")
-                    .font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
-            }
             if !answer.limitations.isEmpty {
                 DisclosureGroup("Limitations") {
                     ForEach(Array(answer.limitations.enumerated()), id: \.offset) { _, value in

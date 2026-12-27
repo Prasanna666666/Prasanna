@@ -99,11 +99,6 @@ struct AtlasReply: View {
                     .font(AtlasStyle.lead).foregroundStyle(AtlasStyle.text)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                // The Core checks the answer after it is written; a failed check gets one short line under it.
-                if !answer.verification.citationFailures.isEmpty || answer.verification.status == "unverified" {
-                    Text("Correction: a check did not pass on this answer.")
-                        .font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
-                }
                 ForEach(Array(answer.citations.enumerated()), id: \.offset) { index, citation in
                     Button {
                         Task { await model.openSource(taskID: turn.taskID, index: index, citation: citation) }
