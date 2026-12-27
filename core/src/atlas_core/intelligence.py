@@ -231,6 +231,7 @@ class Gateway:
         self._active: dict[str, int] = {}  # model id -> inferences running on it
         self._switchers = 0  # interactive requests waiting for another model to become free
         self._staged: dict[str, VerifiedModel] = {}  # model id -> the verified staged folder it was loaded from
+        self._loading: str | None = None  # the model whose load is running outside the condition; loads are serialised by this marker
 
     # -- loading ---------------------------------------------------------------------------------------------------------------------------
     def _unload(self, model_id: str) -> None:
@@ -342,20 +343,43 @@ class Gateway:
 
         return stop
 
-    def _acquire_model(self, entry: ManifestEntry, background: bool) -> None:
-        """Wait (bounded) until nobody is using a different model, then make `entry` the loaded one and count this inference. Called with the condition held."""
-        waiting = not self._only_using(entry.model_id)
-        if waiting and not background:
-            self._switchers += 1  # tells a running background inference to stop
-            self._cond.notify_all()
-        try:
-            if not self._cond.wait_for(partial(self._only_using, entry.model_id), timeout=self.SWITCH_WAIT_SECONDS):
-                raise ModelUnavailable("busy")
-        finally:
+    def _acquire_model(self, entry: ManifestEntry, background: bool, warm_only: bool) -> bool:
+        """Wait (bounded) until nobody is using a different model, then make `entry` the loaded one and count this inference. Returns False, reserving
+        nothing, when `warm_only` and the model is not loaded.
+
+        The condition is held only to decide and to reserve or publish. The load itself (hashing and reading the model) runs without it, so a
+        host-pressure update or another inference is not held behind a slow load. The reservation keeps every other model out while it runs, and
+        `_loading` keeps two loads from overlapping."""
+        model_id = entry.model_id
+        with self._cond:
+            if warm_only and model_id not in self._rt.loaded():
+                return False  # optional work never hashes or loads a cold model ahead of an interactive request
+            waiting = not self._only_using(model_id)
             if waiting and not background:
-                self._switchers -= 1
-        self._prepare(entry)
-        self._active[entry.model_id] = self._active.get(entry.model_id, 0) + 1
+                self._switchers += 1  # tells a running background inference to stop
+                self._cond.notify_all()
+            try:
+                if not self._cond.wait_for(partial(self._only_using, model_id), timeout=self.SWITCH_WAIT_SECONDS):
+                    raise ModelUnavailable("busy")
+            finally:
+                if waiting and not background:
+                    self._switchers -= 1
+            if not self._cond.wait_for(lambda: self._loading is None, timeout=self.SWITCH_WAIT_SECONDS):
+                raise ModelUnavailable("busy")
+            self._active[model_id] = self._active.get(model_id, 0) + 1  # reserved before the lock is released
+            self._loading = model_id
+        try:
+            self._prepare(entry)  # unlocked: only the reservation and the _loading marker keep other threads out
+        except BaseException:
+            with self._cond:
+                self._active[model_id] -= 1
+                self._loading = None
+                self._cond.notify_all()
+            raise
+        with self._cond:  # publish: the loaded model is now usable by this reservation
+            self._loading = None
+            self._cond.notify_all()
+        return True
 
     def _run(self, route: Route, context: ModelContext, background: bool) -> ModelAnswer:
         skipped: str | None = None  # why an earlier model in the chain was not used
@@ -367,11 +391,9 @@ class Gateway:
             context.revalidate()  # a failed primary never lends its earlier authorization to a fallback
             entry = self._entry(model_id)
             try:
-                with self._cond:
-                    if background and self._warm_background_only and model_id not in self._rt.loaded():
-                        skipped = "fallback_model"
-                        continue  # optional work never hashes or loads a cold model ahead of an interactive request
-                    self._acquire_model(entry, background)
+                if not self._acquire_model(entry, background, warm_only=background and self._warm_background_only):
+                    skipped = "fallback_model"
+                    continue  # optional work never hashes or loads a cold model ahead of an interactive request
                 context_tokens = min(self.context_tokens, entry.context_tokens)
                 try:
                     context.revalidate()  # queue and model load can take long enough for the exact grant to change

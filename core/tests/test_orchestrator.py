@@ -369,3 +369,31 @@ def test_agreeing_claims_raise_no_conflict():
 
     report = run([task("a"), task("b")], registry(), {"research": research})
     assert report.conflicts == {} and "agent_conflict" not in report.reasons
+
+
+def test_a_step_that_wakes_after_its_deadline_does_not_act():
+    """F2: supervise abandons a step at its deadline, but its thread keeps running. Every side effect must pass the step's guard first, so a late action is refused and nothing lands after the run reported 'expired'."""
+    from atlas_core.orchestrator import StepAbandoned
+
+    release, outcomes = threading.Event(), []
+
+    def acting(ctx):
+        release.wait(10)  # blocked past the task's deadline
+        try:
+            ctx.check_active()
+        except StepAbandoned:
+            outcomes.append("refused")
+            return None
+        outcomes.append("acted")  # the side effect
+        return "sent"
+
+    try:
+        report = run([task("a", seconds=0.1)], registry(), {"research": acting})
+        assert report.status == "expired" and report.tasks["a"].state == "expired"
+        release.set()
+        until = time.monotonic() + 5
+        while not outcomes and time.monotonic() < until:
+            time.sleep(0.01)
+        assert outcomes == ["refused"]
+    finally:
+        release.set()

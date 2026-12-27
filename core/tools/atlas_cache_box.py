@@ -13,6 +13,7 @@ import binascii
 import json
 import os
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -98,14 +99,19 @@ def load_json(path: Path, name: str) -> Any | None:
 
 
 def save_json(path: Path, name: str, value: Any) -> None:
-    """Write the value sealed, atomically, at mode 0600. Raises CacheLocked when no key is active."""
+    """Write the value sealed, atomically, at mode 0600. Raises CacheLocked when no key is active.
+
+    Each save writes its own temporary file (mkstemp, created exclusively in the same folder, mode 0600), so two writers of one path never share a
+    temp name, and the rename publishes only the file that writer wrote."""
     blob = seal(name, json.dumps(value).encode())
-    temporary = path.with_suffix(".tmp")
-    temporary.unlink(missing_ok=True)
     path.parent.mkdir(exist_ok=True)
-    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
-    with os.fdopen(fd, "wb") as handle:
-        handle.write(blob)
-        handle.flush()
-        os.fsync(handle.fileno())
-    os.replace(temporary, path)
+    fd, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(blob)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, path)
+    except BaseException:
+        Path(temporary).unlink(missing_ok=True)
+        raise

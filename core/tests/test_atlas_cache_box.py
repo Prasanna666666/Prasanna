@@ -4,6 +4,7 @@ import json
 import os
 import stat
 import sys
+import threading
 from pathlib import Path
 
 import pytest
@@ -102,3 +103,43 @@ def test_plain_labels_whose_text_looks_like_an_envelope_are_kept(tmp_path):
     path = tmp_path / "labels.json"
     path.write_text(json.dumps({"a" * 64: ["v", "ct"]}), encoding="utf-8")
     assert box.load_json(path, "labels") == {"a" * 64: ["v", "ct"]}
+
+
+def test_two_writers_of_one_file_each_get_their_own_temp_file_and_the_file_is_whole_json(tmp_path, monkeypatch):
+    """F3: both writers used the same temp name (path.with_suffix('.tmp')). One writer's rename published the other's temp file and the other's rename then failed. Each save needs its own temp file, and both saves succeed."""
+    path = tmp_path / "labels.json"
+    box.save_json(path, "labels", {"who": "seed"})
+    box.save_json(path, "labels", {"who": "second"})
+    assert box.load_json(path, "labels") == {"who": "second"}  # sequential writers: last one wins, whole
+
+    barrier = threading.Barrier(2, timeout=5)
+    real_fsync, real_replace = os.fsync, os.replace
+    published: list[str] = []
+
+    def fsync(fd):
+        barrier.wait()  # both writers have written their temp file before either publishes
+        real_fsync(fd)
+
+    def replace(src, dst):
+        published.append(Path(src).name)
+        real_replace(src, dst)
+
+    monkeypatch.setattr(box.os, "fsync", fsync)
+    monkeypatch.setattr(box.os, "replace", replace)
+    errors: list[str] = []
+
+    def writer(who: str) -> None:
+        try:
+            box.save_json(path, "labels", {"who": who, "pad": "x" * 4096})
+        except Exception as error:
+            errors.append(f"{who}: {error!r}")
+
+    threads = [threading.Thread(target=writer, args=(who,)) for who in ("A", "B")]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(10)
+    assert errors == []
+    assert len(set(published[-2:])) == 2  # each interleaved writer published its own temp file
+    assert box.load_json(path, "labels") in ({"who": "A", "pad": "x" * 4096}, {"who": "B", "pad": "x" * 4096})
+    assert list(tmp_path.glob("*.tmp")) == []  # no temp file is left behind
