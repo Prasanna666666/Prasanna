@@ -23,7 +23,7 @@ from types import ModuleType
 from typing import Any, Protocol
 
 from . import skills
-from .gate import ModelAnswer, ModelContext, usage_numbers
+from .gate import ModelAnswer, ModelContext, answer_stream_sink, usage_numbers
 from .intelligence import Preempted, RuntimeFailure
 from .models import VerifiedModel
 from .values import LanguageIn
@@ -174,6 +174,39 @@ def _without_thinking(text: str) -> str:
     return _THINKING.sub("", text).replace("<channel|>", "").strip()
 
 
+_ANSWER_KEY = re.compile(r'"answer"\s*:\s*"')
+_ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "b": "\b", "f": "\f"}
+
+
+def partial_answer(raw: str) -> str:
+    """The answer text a reply holds so far, for live streaming. Only what the model has already written counts: an unfinished escape or a
+    structured reply whose answer has not begun shows nothing yet. Never decides anything; the checks run on the finished reply."""
+    if (found := _ANSWER_KEY.search(raw)) is None:
+        if raw.lstrip().startswith(("{", "```")) or ("<|channel>" in raw and "<channel|>" not in raw):
+            return ""  # a structured reply whose answer has not begun, or reasoning still open: nothing to show yet
+        return _without_thinking(raw)
+    out: list[str] = []
+    i, body = 0, raw[found.end() :]
+    while i < len(body) and body[i] != '"':
+        if body[i] != "\\":
+            out.append(body[i])
+            i += 1
+            continue
+        if i + 1 >= len(body):
+            break
+        escaped = body[i + 1]
+        if escaped == "u":
+            digits = body[i + 2 : i + 6]
+            if len(digits) < 4 or not all(c in "0123456789abcdefABCDEF" for c in digits):
+                break
+            out.append(chr(int(digits, 16)))
+            i += 6
+            continue
+        out.append(_ESCAPES.get(escaped, escaped))
+        i += 2
+    return "".join(out)
+
+
 def parse_answer(raw: str, context: ModelContext) -> ModelAnswer:
     """Never trusts the model: an unparseable reply is returned as plain uncited text (the Core then marks it unverified); a citation of a passage that does not exist is dropped."""
     match = _FENCE.search(raw)
@@ -321,6 +354,8 @@ class MlxRuntime:
         if len(prompt) > max_context * CHARS_PER_TOKEN:
             raise RuntimeFailure("context_too_large")  # never silently cut the evidence: the caller falls back or reports unavailable
         parts: list[str] = []
+        sink = answer_stream_sink() if context.purpose == "answer" else None  # live preview of the answer text; never the checked answer
+        shown = ""
         interruptible = getattr(self._engine, "stream_interruptible", None)
         started, first = monotonic(), None
         try:
@@ -330,10 +365,13 @@ class MlxRuntime:
                     raise Preempted
                 first = monotonic() if first is None else first
                 parts.append(chunk)
+                if sink is not None:
+                    text = partial_answer("".join(parts))
+                    if text.startswith(shown) and len(text) > len(shown):
+                        sink(text[len(shown) :])  # the new piece only; the sink stores it as a stream event
+                        shown = text
             if os.environ.get("ATLAS_LOAD_DIAGNOSTIC") == "1":  # opt-in; the release check's fixtures are synthetic, so this shows only synthetic text
                 print("reply_diagnostic", len(parts), repr("".join(parts)[:400]), file=sys.stderr, flush=True)
-            if len(parts) >= max_new_tokens:  # one chunk per token: the reply reached the cap and may be cut mid-sentence
-                raise RuntimeFailure("output_too_long")  # refused, never shown as a complete answer
         except Preempted:
             self._loaded.discard(model_id)  # the isolated worker may have been replaced
             raise

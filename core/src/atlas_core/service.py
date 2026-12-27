@@ -74,6 +74,7 @@ from .gate import (
     Retrieved,
     Retriever,
     SourceLabels,
+    answer_stream,
     goal_step_texts,
     task_mode,
     usage_numbers,
@@ -113,7 +114,6 @@ WATCH_EXCERPT_LIMIT = 400
 LIBRARY_TEXT_LIMIT = 4000  # the whole passage of a Library result (a block is at most this long in what a page shows)
 GOAL_SOURCE_EXCERPT_LIMIT = 400  # only whole short evidence spans, not clipped false quotes
 FINAL_STATE = {"verified": "completed", "partially_verified": "partially_completed", "unverified": "partially_completed"}
-FAIL_REASON = {"failed": "citation_failed"}
 
 
 def format_passage_location(where: dict[str, Any]) -> str:
@@ -2067,7 +2067,9 @@ class TaskService:
         d = self._d
 
         def draft() -> Any:
-            with task_mode(mode, priority=priority, choice=choice):
+            # live preview: only the first attempt streams, so a retry never appends a second answer after a discarded one; the checks decide the final
+            sink = None if d.store.streamed(task_id) else (lambda delta: d.store.append_partial(task_id, delta))
+            with task_mode(mode, priority=priority, choice=choice), answer_stream(sink) if sink is not None else contextlib.nullcontext():
                 return self._model.generate(token, context, d.clock())
 
         return self._step(task_id, draft)
@@ -2160,18 +2162,18 @@ class TaskService:
         if not self._facts_current(saved.get("context_facts", [])):  # corrected, expired or deleted while answering: never published
             self._fail(task_id, "needs_attention")
             return d.store.record(task_id)
+        # the citation check no longer holds the chat answer back: a failed check is published as unverified, with no refusal and no note
         if status == "failed":
-            self._to(task_id, "failed", reason=FAIL_REASON[status], events=[{"type": "error", "error": user_error("citation_failed", task_id)}])
-        else:
-            if status == "verified" and "agent" in saved and goal_workflow.agent_incomplete(saved["agent"]):
-                status = "partially_verified"  # the citations are checked, but the request was not finished: the task says so
-            self._commit_restricted(
-                saved.get("grant_binding", {}),
-                {p["evidence"]["source_type"] for p in saved.get("passages", [])} | set(_cited_types(envelope)) | set(saved.get("coverage_types", [])),
-                lambda: self._to(
-                    task_id, FINAL_STATE[status], reason="completed" if status == "verified" else "partial", events=[{"type": "final", "answer": envelope}]
-                ),
-            )
+            status = "unverified"
+        if status == "verified" and "agent" in saved and goal_workflow.agent_incomplete(saved["agent"]):
+            status = "partially_verified"  # the citations are checked, but the request was not finished: the task says so
+        self._commit_restricted(
+            saved.get("grant_binding", {}),
+            {p["evidence"]["source_type"] for p in saved.get("passages", [])} | set(_cited_types(envelope)) | set(saved.get("coverage_types", [])),
+            lambda: self._to(
+                task_id, FINAL_STATE[status], reason="completed" if status == "verified" else "partial", events=[{"type": "final", "answer": envelope}]
+            ),
+        )
         return d.store.record(task_id)
 
     def _fail(self, task_id: str, reason: str) -> None:
@@ -3365,6 +3367,10 @@ class TaskService:
             "as_of": saved["coverage"]["as_of"],
         }
 
+    def _passage_types(self, task_id: str) -> frozenset[str]:
+        """The source types of the passages the task was answered from (what a live answer piece is built from)."""
+        return frozenset(p["evidence"]["source_type"] for p in self._d.store.checkpoint(task_id)[1].get("passages", []))
+
     def _used_types(self, task_id: str, envelope: dict[str, Any]) -> frozenset[str]:
         """Every source type the answer was constructed from: the retrieved passages saved with the task's checkpoint plus whatever the answer cites."""
         passages = self._d.store.checkpoint(task_id)[1].get("passages", [])
@@ -3399,6 +3405,8 @@ class TaskService:
             event = stored
             if event["type"] == "final" and not self._used_types(task_id, event["answer"]) <= permitted:
                 event = {"seq": stored["seq"], "task_id": task_id, "type": "error", "error": user_error("source_denied", task_id)}
+            elif event["type"] == "partial_answer" and not self._passage_types(task_id) <= permitted:
+                event = {"seq": stored["seq"], "task_id": task_id, "type": "error", "error": user_error("source_denied", task_id)}  # live text is held to the same source rule
             elif event["type"] == "final":
                 answer = self.answer(task_id)
                 event = {**event, "answer": self._upgrade(task_id, answer) if version == "1.1" else answer}

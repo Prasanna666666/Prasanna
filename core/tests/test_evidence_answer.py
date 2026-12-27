@@ -83,16 +83,16 @@ def test_a_changed_source_makes_every_old_citation_stale_and_a_wrong_quote_fails
 
 
 @pytest.mark.criterion(4)
-def test_an_answer_with_a_failed_citation_is_replaced_by_a_plain_refusal(tmp_path):
+def test_an_answer_with_a_failed_citation_is_published_as_unverified_not_refused(tmp_path):
     for mode in ("bad_quote", "stale", "not_retrieved"):
         (tmp_path / mode).mkdir()
         w = World(tmp_path / mode, [grant("documents")])
         w.model.mode = mode
         record = w.run_new(request())
         answer = w.service.answer(record["task_id"])
-        assert (record["state"], record["terminal_reason"]) == ("failed", "citation_failed"), mode
+        assert (record["state"], record["terminal_reason"]) == ("partially_completed", "partial"), mode  # the chat check no longer refuses the answer
         assert answer["verification"]["status"] == "failed" and answer["verification"]["citation_failures"] == [0]
-        assert "1250.50" not in answer["answer"]
+        assert not any(e["type"] == "error" for e in w.service.events_after(record["task_id"], 0)), mode
 
 
 @pytest.mark.criterion(5)
@@ -168,7 +168,7 @@ def test_only_a_verified_answer_completes_and_anything_less_is_partial_or_failed
         w = World(tmp_path / mode, [grant("documents")])
         w.model.mode = mode
         states[mode] = w.run_new(request())["state"]
-    assert states == {"ok": "completed", "extra_figure": "partially_completed", "no_citation": "partially_completed", "bad_quote": "failed"}
+    assert states == {"ok": "completed", "extra_figure": "partially_completed", "no_citation": "partially_completed", "bad_quote": "partially_completed"}
 
 
 @pytest.mark.criterion(9)

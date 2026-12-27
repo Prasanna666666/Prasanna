@@ -156,6 +156,25 @@ def task_mode(mode: str | None, *, priority: str | None = None, choice: str | No
         _TASK_MODE.reset(token)
 
 
+_ANSWER_STREAM: ContextVar[Callable[[str], None] | None] = ContextVar("atlas_answer_stream", default=None)
+
+
+@contextmanager
+def answer_stream(sink: Callable[[str], None]) -> Iterator[None]:
+    """Live answer streaming: the answer text a runtime produces, token by token, is passed to `sink` for the model calls made inside this block.
+    The text is a preview only; the checked final answer is what the Core publishes and stores."""
+    token = _ANSWER_STREAM.set(sink)
+    try:
+        yield
+    finally:
+        _ANSWER_STREAM.reset(token)
+
+
+def answer_stream_sink() -> Callable[[str], None] | None:
+    """The live-stream sink of the model call being made right now, or None outside a streamed answer."""
+    return _ANSWER_STREAM.get()
+
+
 def pinned_mode() -> str | None:
     """The mode the task being answered right now was asked under, or None outside a task (or for a task that recorded none)."""
     return _TASK_MODE.get()
