@@ -32,7 +32,6 @@ def test_a_wrong_method_on_an_owner_route_answers_405_not_400(tmp_path):
         call("GET", "/v1/interests/x-live/read", status=405)
         call("GET", "/v1/interests/x-live/preview", status=405)
         assert call("GET", "/v1/index/run", status=405)["code"] == "method_not_allowed"
-        call("GET", "/v1/index/unreadable/retry?x=1", status=405) if False else None
     finally:
         world.close()
 
