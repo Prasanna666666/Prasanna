@@ -355,16 +355,39 @@ def _preview_finance_command(command: str, args: list[str], stream: TextIO) -> R
     return EXIT_OK, json.dumps(report, sort_keys=True) + "\n"
 
 
-def _legacy_vault_command(command: str, args: list[str], stream: TextIO, sink: SinkOpener, read_key: KeyReader | None) -> Result:
-    expected_args = _VAULT_ARGS[command]
-    with_review = command in {"import-finance-vault", "seal-legacy-vault", "recover-legacy-catalogue"} and len(args) == FINANCE_REVIEW_ARGS
-    if len(args) != expected_args and not with_review:
-        return EXIT_USAGE, f"{command}: wrong number of paths\n"
-    paths = [Path(arg) for arg in args]
-    phrase = _vault_phrase(stream)
-    if command == "import-finance-vault":
-        with unlocked_legacy_vault(paths[0], phrase) as (source, key):
-            return _import_finance([source, *paths[1:]], key or "", sink, read_key)
+_VAULT_NOTE_COMMANDS = frozenset(
+    {
+        "read-legacy-finance-note",
+        "read-legacy-library-case",
+        "verify-legacy-library-project",
+        "verify-legacy-finance-task",
+        "verify-legacy-finance-event",
+        "verify-legacy-finance-commitment",
+    }
+)
+
+
+def _browse_vault(args: list[str], paths: list[Path], phrase: str) -> dict[str, object]:
+    if not args[2].isascii() or not args[2].isdigit() or len(args[2]) > _VAULT_MAX_OFFSET_DIGITS:
+        raise MigrationError("vault_page_invalid")
+    return browse_legacy_vault(paths[0], phrase, args[1], int(args[2]), reviewed_digest=args[3])
+
+
+def _read_vault_note(command: str, args: list[str], paths: list[Path], phrase: str) -> dict[str, object]:
+    if not args[1].isascii() or not args[1].isdigit() or len(args[1]) > _VAULT_MAX_NOTE_DIGITS:
+        raise MigrationError("vault_note_invalid")
+    readers: dict[str, Callable[..., dict[str, object]]] = {
+        "read-legacy-finance-note": read_legacy_finance_note,
+        "read-legacy-library-case": read_legacy_library_case,
+        "verify-legacy-library-project": verify_legacy_library_project,
+        "verify-legacy-finance-task": verify_legacy_finance_task,
+        "verify-legacy-finance-event": verify_legacy_finance_event,
+        "verify-legacy-finance-commitment": verify_legacy_finance_commitment,
+    }
+    return readers[command](paths[0], phrase, int(args[1]), reviewed_digest=args[2])
+
+
+def _legacy_vault_report(command: str, args: list[str], paths: list[Path], phrase: str, stream: TextIO, with_review: bool) -> dict[str, object]:
     reviewed = args[2] if with_review else None
     if command == "seal-legacy-vault":
         report = seal_legacy_vault(paths[0], paths[1], phrase, _legacy_original_key(stream) or None, reviewed_digest=reviewed)
@@ -377,30 +400,25 @@ def _legacy_vault_command(command: str, args: list[str], stream: TextIO, sink: S
     elif command == "search-legacy-vault-titles":
         report = search_legacy_vault_titles(paths[0], phrase, args[1], _legacy_original_key(stream), reviewed_digest=args[2])
     elif command == "browse-legacy-vault":
-        if not args[2].isascii() or not args[2].isdigit() or len(args[2]) > _VAULT_MAX_OFFSET_DIGITS:
-            raise MigrationError("vault_page_invalid")
-        report = browse_legacy_vault(paths[0], phrase, args[1], int(args[2]), reviewed_digest=args[3])
-    elif command in {
-        "read-legacy-finance-note",
-        "read-legacy-library-case",
-        "verify-legacy-library-project",
-        "verify-legacy-finance-task",
-        "verify-legacy-finance-event",
-        "verify-legacy-finance-commitment",
-    }:
-        if not args[1].isascii() or not args[1].isdigit() or len(args[1]) > _VAULT_MAX_NOTE_DIGITS:
-            raise MigrationError("vault_note_invalid")
-        readers: dict[str, Callable[..., dict[str, object]]] = {
-            "read-legacy-finance-note": read_legacy_finance_note,
-            "read-legacy-library-case": read_legacy_library_case,
-            "verify-legacy-library-project": verify_legacy_library_project,
-            "verify-legacy-finance-task": verify_legacy_finance_task,
-            "verify-legacy-finance-event": verify_legacy_finance_event,
-            "verify-legacy-finance-commitment": verify_legacy_finance_commitment,
-        }
-        report = readers[command](paths[0], phrase, int(args[1]), reviewed_digest=args[2])
+        report = _browse_vault(args, paths, phrase)
+    elif command in _VAULT_NOTE_COMMANDS:
+        report = _read_vault_note(command, args, paths, phrase)
     else:
         report = verify_legacy_vault(paths[0], phrase)
+    return report
+
+
+def _legacy_vault_command(command: str, args: list[str], stream: TextIO, sink: SinkOpener, read_key: KeyReader | None) -> Result:
+    expected_args = _VAULT_ARGS[command]
+    with_review = command in {"import-finance-vault", "seal-legacy-vault", "recover-legacy-catalogue"} and len(args) == FINANCE_REVIEW_ARGS
+    if len(args) != expected_args and not with_review:
+        return EXIT_USAGE, f"{command}: wrong number of paths\n"
+    paths = [Path(arg) for arg in args]
+    phrase = _vault_phrase(stream)
+    if command == "import-finance-vault":
+        with unlocked_legacy_vault(paths[0], phrase) as (source, key):
+            return _import_finance([source, *paths[1:]], key or "", sink, read_key)
+    report = _legacy_vault_report(command, args, paths, phrase, stream, with_review)
     return EXIT_OK, json.dumps(report, sort_keys=True) + "\n"
 
 

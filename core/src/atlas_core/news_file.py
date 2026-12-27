@@ -182,8 +182,8 @@ def _rejections(per_entry: list[dict[str, str] | None], variants: dict[str, list
     return rejected
 
 
-def imported_feed(text: str, now: datetime) -> dict[str, Any]:
-    """The result is labelled as imported source claims, not factual verification or a live feed."""
+def _feed_parent(text: str) -> Any:
+    """The element holding the entries of an RSS or Atom feed; ValueError for anything else."""
     if len(text.encode("utf-8")) > MAX_BYTES or _DECLARATION.search(text):
         raise ValueError("invalid feed")
     try:
@@ -194,7 +194,11 @@ def imported_feed(text: str, now: datetime) -> dict[str, Any]:
     parent = _children(root).get("channel") if kind == "rss" else root if kind == "feed" else None
     if parent is None:
         raise ValueError("invalid feed")
-    candidates = [child for child in parent if _tag(child) in ("item", "entry")]
+    return parent
+
+
+def _gather_variants(candidates: list[Any], now: datetime) -> tuple[dict[str, list[dict[str, str]]], set[str], list[dict[str, str] | None]]:
+    """Every valid entry grouped by id, the ids inside the window, and one row (or None) per candidate in feed order."""
     variants: dict[str, list[dict[str, str]]] = {}
     in_window: set[str] = set()  # ids of rows inside the 30-day window; out-of-window rows still take part in conflict detection
     per_entry: list[dict[str, str] | None] = []  # one per candidate entry, in feed order; None for an invalid entry
@@ -207,6 +211,21 @@ def imported_feed(text: str, now: datetime) -> dict[str, Any]:
                 found.append(row)
             if now - MAX_AGE <= datetime.fromisoformat(row["published"]) <= now:
                 in_window.add(row["id"])
+    return variants, in_window, per_entry
+
+
+def _conflict_entries(disputed: list[list[dict[str, str]]]) -> tuple[list[dict[str, Any]], int]:
+    conflicts = [
+        {"id": rows[0]["id"], "variants": rows[:MAX_VARIANTS], "omitted_variants": max(0, len(rows) - MAX_VARIANTS)} for rows in disputed[:MAX_CONFLICTS]
+    ]
+    return conflicts, max(0, len(disputed) - MAX_CONFLICTS)
+
+
+def imported_feed(text: str, now: datetime) -> dict[str, Any]:
+    """The result is labelled as imported source claims, not factual verification or a live feed."""
+    parent = _feed_parent(text)
+    candidates = [child for child in parent if _tag(child) in ("item", "entry")]
+    variants, in_window, per_entry = _gather_variants(candidates, now)
     shown = [items[0] for key, items in variants.items() if len(items) == 1 and key in in_window]
     disputed = [items for items in variants.values() if len(items) > 1]
     shown.sort(key=lambda r: (r["published"], r["id"]), reverse=True)
@@ -218,8 +237,5 @@ def imported_feed(text: str, now: datetime) -> dict[str, Any]:
         "omitted": max(0, len(shown) - MAX_DISPLAY),
     }
     if disputed:
-        result["conflicts"] = [
-            {"id": rows[0]["id"], "variants": rows[:MAX_VARIANTS], "omitted_variants": max(0, len(rows) - MAX_VARIANTS)} for rows in disputed[:MAX_CONFLICTS]
-        ]
-        result["conflicts_omitted"] = max(0, len(disputed) - MAX_CONFLICTS)
+        result["conflicts"], result["conflicts_omitted"] = _conflict_entries(disputed)
     return result

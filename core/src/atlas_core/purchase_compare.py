@@ -65,8 +65,8 @@ def total_cost(option: Option, years: int) -> int | None:
     return price + running * years - resale
 
 
-def compare(options: list[Option], years: int) -> dict[str, Any]:
-    """A side-by-side comparison. Options with a known total are ranked cheapest first; the others follow, unranked."""
+def _validated(options: list[Option], years: int) -> list[Option]:
+    """Check the option count, years of use, names and currency; return the checked options."""
     if not 2 <= len(options) <= MAX_OPTIONS:  # noqa: PLR2004  (a comparison needs two options)
         raise CoreError("invalid_request", f"compare between 2 and {MAX_OPTIONS} options")
     if isinstance(years, bool) or not isinstance(years, int) or not 1 <= years <= MAX_YEARS:
@@ -76,24 +76,30 @@ def compare(options: list[Option], years: int) -> dict[str, Any]:
         raise CoreError("invalid_request", "two options have the same name")
     if len({o.currency for o in checked}) != 1:
         raise CoreError("invalid_request", "all options must be in one currency; nothing is converted")
-    rows = []
-    for o in checked:
-        total = total_cost(o, years)
-        unknown = [p for p in (*COST_PARTS, "warranty_months", "repairability", "quality") if getattr(o, p) is None]
-        rows.append(
-            {
-                "name": o.name,
-                "total_minor": total,
-                "price_minor": o.price_minor,
-                "running_minor": None if o.running_minor_per_year is None else o.running_minor_per_year * years,
-                "resale_minor": o.resale_minor,
-                "warranty_months": o.warranty_months,
-                "repairability": o.repairability,
-                "quality": o.quality,
-                "unknown": unknown,
-                "sources": dict(o.sources),
-            }
-        )
+    return checked
+
+
+def _option_row(o: Option, years: int) -> dict[str, Any]:
+    total = total_cost(o, years)
+    unknown = [p for p in (*COST_PARTS, "warranty_months", "repairability", "quality") if getattr(o, p) is None]
+    return {
+        "name": o.name,
+        "total_minor": total,
+        "price_minor": o.price_minor,
+        "running_minor": None if o.running_minor_per_year is None else o.running_minor_per_year * years,
+        "resale_minor": o.resale_minor,
+        "warranty_months": o.warranty_months,
+        "repairability": o.repairability,
+        "quality": o.quality,
+        "unknown": unknown,
+        "sources": dict(o.sources),
+    }
+
+
+def compare(options: list[Option], years: int) -> dict[str, Any]:
+    """A side-by-side comparison. Options with a known total are ranked cheapest first; the others follow, unranked."""
+    checked = _validated(options, years)
+    rows = [_option_row(o, years) for o in checked]
     known = sorted((r for r in rows if r["total_minor"] is not None), key=lambda r: (r["total_minor"], r["name"]))
     unranked = [r for r in rows if r["total_minor"] is None]
     for rank, row in enumerate(known, 1):

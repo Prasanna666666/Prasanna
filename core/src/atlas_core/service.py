@@ -1023,6 +1023,46 @@ def _merged(reads: list[Retrieved]) -> Retrieved:
     )
 
 
+def _permitted_reader(d: Any, token: PermitToken) -> Callable[[], frozenset[str]]:
+    """Return a function giving the source types the token still permits now."""
+
+    def permitted() -> frozenset[str]:
+        now = d.clock()
+        return frozenset() if now >= token.expires_at else d.policy.revalidate(token, now)[0]
+
+    return permitted
+
+
+def _prune_revoked_coverage(coverage: list[dict[str, Any]], still_permitted: frozenset[str], stale: Any) -> None:
+    for entry in coverage:
+        if entry["source_type"] not in still_permitted:
+            entry.update(total=0, searched=0, complete=False)
+            entry.pop("coverage_limited", None)
+            entry.pop("listing_limit", None)
+            entry.pop("coverage_window", None)
+        elif entry["source_type"] in stale:
+            entry["complete"] = False
+
+
+def _search_state(results: list[dict[str, Any]], coverage: list[dict[str, Any]]) -> str:
+    incomplete = any(not c["complete"] for c in coverage)
+    return ("partial" if results else "partial_no_results") if incomplete else ("results" if results else "no_results")
+
+
+def _is_bounded(results: list[dict[str, Any]], found: list[dict[str, Any]], still_permitted: frozenset[str]) -> bool:
+    populations: dict[str, int] = {}
+    for passage in found:
+        kind = passage["evidence"]["source_type"]
+        if kind in still_permitted:
+            populations[kind] = populations.get(kind, 0) + 1
+    return bool(results) and (len(results) >= LIBRARY_LIMIT or any(n >= PER_SOURCE_RESULT_LIMIT for n in populations.values()))
+
+
+def _goal_refs(found: list[dict[str, Any]], results: list[dict[str, Any]], still_permitted: frozenset[str]) -> list[dict[str, Any]]:
+    visible = {row["source_id"] for row in results}
+    return [p["evidence"] for p in found if p["evidence"]["source_id"] in visible and p["evidence"]["source_type"] in still_permitted]
+
+
 class TaskService:
     """Runs the owner's tasks: practice, submission, cancellation, expiry, handoffs and receipts."""
 
@@ -1189,22 +1229,31 @@ class TaskService:
             previous = None if handed else marks.get("previous")  # a device is given the one shared turn, nothing older
         return out[::-1]
 
-    def _chat_context(self, task_id: str, token: PermitToken, question: str) -> tuple[tuple[str, ...], tuple[tuple[str, str], ...], dict[str, Any]]:
-        """What the local model is given besides passages, and what is recorded about it (ids and versions only, never the text)."""
+    def _owner_memory_facts(self, task_id: str, question: str, turns: list[tuple[str, str, str]]) -> list[dict[str, Any]]:
         d = self._d
-        turns = self._earlier_turns(task_id, token)
-        facts: list[dict[str, Any]] = []
         if d.memory_facts is not None and self._uses_memory(task_id):
             asked = " . ".join([question, *(earlier for _, earlier, _ in turns)])
             # Only the owner's own statements and corrections. A fact citing a source only ranks that source's passages: the source itself is the evidence.
-            facts = [fact for fact in d.memory_facts(asked) if (fact.get("provenance") or {}).get("kind") in OWNER_KINDS]
-        used = [[fact["memory_id"], fact["version"]] for fact in facts]
+            return [fact for fact in d.memory_facts(asked) if (fact.get("provenance") or {}).get("kind") in OWNER_KINDS]
+        return []
+
+    def _inherited_context(self, used: list[list[Any]], turns: list[tuple[str, str, str]]) -> tuple[list[Any], list[Any]]:
+        """Facts and turns carried over from the answered earlier turns, each listed once."""
+        d = self._d
         answered = [turn for turn in turns if turn[2]]
         inherited_facts, inherited_turns = list(used), []
         for previous, _, _ in answered:
             saved = d.store.checkpoint(previous)[1]
             inherited_facts += [item for item in saved.get("context_facts", []) if item not in inherited_facts]
             inherited_turns += [item for item in [*saved.get("context_turns", []), previous] if item not in inherited_turns]
+        return inherited_facts, inherited_turns
+
+    def _chat_context(self, task_id: str, token: PermitToken, question: str) -> tuple[tuple[str, ...], tuple[tuple[str, str], ...], dict[str, Any]]:
+        """What the local model is given besides passages, and what is recorded about it (ids and versions only, never the text)."""
+        turns = self._earlier_turns(task_id, token)
+        facts = self._owner_memory_facts(task_id, question, turns)
+        used = [[fact["memory_id"], fact["version"]] for fact in facts]
+        inherited_facts, inherited_turns = self._inherited_context(used, turns)
         record: dict[str, Any] = {}
         if used or turns:
             record = {
@@ -2426,17 +2475,8 @@ class TaskService:
             sources["photos"] = StoredSource("reviewed-photo-" + photo_digest[:32], "photos", photo_text, sensitivity=rules.sensitivity_of("photos"))
         return sources
 
-    def _publish_goal_evidence(
-        self,
-        result: dict[str, Any],
-        refs: list[dict[str, Any]],
-        scope: list[str],
-        permit: PermitToken,
-        still_owner: Callable[[], bool],
-        evidence: Callable[[dict[str, Any]], StoredSource | None],
-        *,
-        reviewed_kinds: frozenset[str] = frozenset(),
-    ) -> None:
+    def _goal_copies(self, refs: list[dict[str, Any]], evidence: Callable[[dict[str, Any]], StoredSource | None]) -> tuple[dict[tuple[str, str], str], int]:
+        """Excerpt per stored source (empty when too long to copy), and the count of refs that resolved."""
         copies: dict[tuple[str, str], str] = {}
         complete_refs = 0
         for ref in refs:
@@ -2452,10 +2492,28 @@ class TaskService:
                 copies.setdefault((ref["source_type"], ref["source_id"]), excerpt)
             else:
                 copies.setdefault((ref["source_type"], ref["source_id"]), "")
+        return copies, complete_refs
+
+    def _still_permitted(self, permit: PermitToken, still_owner: Callable[[], bool], reviewed_kinds: frozenset[str]) -> frozenset[str]:
         moment = self._d.clock()
         still = self._d.policy.revalidate(permit, moment)[0] if moment < permit.expires_at and still_owner() else frozenset()
         if reviewed_kinds and still and still_owner():
             still |= reviewed_kinds
+        return still
+
+    def _publish_goal_evidence(
+        self,
+        result: dict[str, Any],
+        refs: list[dict[str, Any]],
+        scope: list[str],
+        permit: PermitToken,
+        still_owner: Callable[[], bool],
+        evidence: Callable[[dict[str, Any]], StoredSource | None],
+        *,
+        reviewed_kinds: frozenset[str] = frozenset(),
+    ) -> None:
+        copies, complete_refs = self._goal_copies(refs, evidence)
+        still = self._still_permitted(permit, still_owner, reviewed_kinds)
         copies = {key: value for key, value in copies.items() if key[0] in still}
         if "comparison_state" in result and (not set(scope) <= still or complete_refs != len(refs)):
             result["comparison_state"] = "unavailable"
@@ -2504,6 +2562,16 @@ class TaskService:
         results = [{k: v for k, v in r.items() if k != "text"} for r in found["results"]]  # excerpts only: no whole passage reads as a written answer
         return {"answer_written": False, "reason": "model_unavailable", **found, "results": results}
 
+    def _collect_library(
+        self, query: str, scope: list[str], token: PermitToken, permitted: Callable[[], frozenset[str]]
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], Any, list[dict[str, Any]]]:
+        """Fetch passages, rank them and read coverage: (found, results, stale, coverage)."""
+        d = self._d
+        found = self._retrieval.fetch(token, d.retriever, query, d.clock(), d.policy, d.clock).passages
+        results, stale = self._library_results(found, token, permitted)
+        coverage = self._library_coverage(scope, permitted)  # includes stale versions discovered by the final source read
+        return found, results, stale, coverage
+
     def _gated_search(
         self, query: str, scope: list[str], *, original_grants: dict[str, tuple[str, ...]] | None = None, retain_goal_refs: bool = False
     ) -> dict[str, Any]:
@@ -2511,43 +2579,26 @@ class TaskService:
         _, token = d.policy.decide(scope, d.clock(), original_grants=original_grants)
         if token is None:
             return {"state": "denied", "results": [], "coverage": []}
-
-        def permitted() -> frozenset[str]:
-            now = d.clock()
-            return frozenset() if now >= token.expires_at else d.policy.revalidate(token, now)[0]
-
+        permitted = _permitted_reader(d, token)
         try:
-            found = self._retrieval.fetch(token, d.retriever, query, d.clock(), d.policy, d.clock).passages
-            results, stale = self._library_results(found, token, permitted)
-            coverage = self._library_coverage(scope, permitted)  # includes stale versions discovered by the final source read
+            found, results, stale, coverage = self._collect_library(query, scope, token, permitted)
         except PermissionRevoked:
             # An interrupted search cannot claim coverage or deliver results gathered before the change.
-            if not permitted():
-                return {"state": "denied", "results": [], "coverage": []}
-            return {"state": "partial_no_results", "results": [], "coverage": self._library_coverage(scope, frozenset)}
+            return self._interrupted_search(scope, permitted)
         still_permitted = permitted()  # after the last material read, before delivery
         results = [r for r in results if r["source_type"] in still_permitted]
-        for entry in coverage:
-            if entry["source_type"] not in still_permitted:
-                entry.update(total=0, searched=0, complete=False)
-                entry.pop("coverage_limited", None)
-                entry.pop("listing_limit", None)
-                entry.pop("coverage_window", None)
-            elif entry["source_type"] in stale:
-                entry["complete"] = False
-        incomplete = any(not c["complete"] for c in coverage)
-        state = ("partial" if results else "partial_no_results") if incomplete else ("results" if results else "no_results")
-        populations: dict[str, int] = {}
-        for passage in found:
-            kind = passage["evidence"]["source_type"]
-            if kind in still_permitted:
-                populations[kind] = populations.get(kind, 0) + 1
-        bounded = bool(results) and (len(results) >= LIBRARY_LIMIT or any(n >= PER_SOURCE_RESULT_LIMIT for n in populations.values()))
+        _prune_revoked_coverage(coverage, still_permitted, stale)
+        state = _search_state(results, coverage)
+        bounded = _is_bounded(results, found, still_permitted)
         result = {"state": state, "results": results, "coverage": coverage, **({"ranked_shortlist": True} if bounded else {})}
         if retain_goal_refs:
-            visible = {row["source_id"] for row in results}
-            result["goal_refs"] = [p["evidence"] for p in found if p["evidence"]["source_id"] in visible and p["evidence"]["source_type"] in still_permitted]
+            result["goal_refs"] = _goal_refs(found, results, still_permitted)
         return result
+
+    def _interrupted_search(self, scope: list[str], permitted: Callable[[], frozenset[str]]) -> dict[str, Any]:
+        if not permitted():
+            return {"state": "denied", "results": [], "coverage": []}
+        return {"state": "partial_no_results", "results": [], "coverage": self._library_coverage(scope, frozenset)}
 
     def _library_coverage(self, scope: list[str], permitted: Callable[[], frozenset[str]]) -> list[dict[str, Any]]:
         """One entry per requested source. A source that was not searched (no current grant, or no provider) is listed as unsearched with its counts withheld, so a no-match never reads as covering it."""
@@ -3267,6 +3318,22 @@ class TaskService:
         return out
 
 
+def _add_model_selection(out: dict[str, Any], calls: list[Any], choice: Any) -> None:
+    if calls and isinstance(choice, str) and choice:
+        out["model_selection"] = "auto" if choice == "auto" else "owner"  # PRD-4-06: Auto, or the one model the owner chose
+        if choice != "auto":
+            out["selected_model"] = choice  # PRD-4-06: the owner's choice, named apart from `model` (the model that ran)
+
+
+def _source_summary(saved: Mapping[str, Any], envelope: Mapping[str, Any]) -> list[dict[str, Any]]:
+    found: dict[str, set[str]] = {kind: set() for kind in saved.get("coverage_types", [])}
+    for passage in [*saved.get("passages", []), *saved.get("skill_passages", [])]:
+        evidence = passage["evidence"]
+        found.setdefault(evidence["source_type"], set()).add(json.dumps(evidence, sort_keys=True))
+    cited = [c["evidence"]["source_type"] for c in envelope["citations"]]
+    return [{"source_type": kind, "passages": len(found[kind]), "cited": cited.count(kind)} for kind in sorted(found)]
+
+
 def _activity(saved: Mapping[str, Any], envelope: Mapping[str, Any], *, with_sources: bool) -> dict[str, Any]:
     """What the answer's "Details" shows: counts and measured numbers only, never a query, passage, prompt or model reasoning. A number is given
     only when every answer-writing call reported it; otherwise it is left out, which the client shows as unavailable."""
@@ -3279,18 +3346,9 @@ def _activity(saved: Mapping[str, Any], envelope: Mapping[str, Any], *, with_sou
         out["first_token_ms"] = int(calls[0]["first_token_ms"])
     if len(calls) == 1 and "tokens_per_second" in calls[0]:
         out["tokens_per_second"] = calls[0]["tokens_per_second"]
-    choice = saved.get("model_choice")
-    if calls and isinstance(choice, str) and choice:
-        out["model_selection"] = "auto" if choice == "auto" else "owner"  # PRD-4-06: Auto, or the one model the owner chose
-        if choice != "auto":
-            out["selected_model"] = choice  # PRD-4-06: the owner's choice, named apart from `model` (the model that ran)
+    _add_model_selection(out, calls, saved.get("model_choice"))
     if with_sources:
-        found: dict[str, set[str]] = {kind: set() for kind in saved.get("coverage_types", [])}
-        for passage in [*saved.get("passages", []), *saved.get("skill_passages", [])]:
-            evidence = passage["evidence"]
-            found.setdefault(evidence["source_type"], set()).add(json.dumps(evidence, sort_keys=True))
-        cited = [c["evidence"]["source_type"] for c in envelope["citations"]]
-        out["sources"] = [{"source_type": kind, "passages": len(found[kind]), "cited": cited.count(kind)} for kind in sorted(found)]
+        out["sources"] = _source_summary(saved, envelope)
     return out
 
 

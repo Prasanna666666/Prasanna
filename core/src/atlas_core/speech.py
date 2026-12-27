@@ -48,6 +48,29 @@ def _clean(text: Any) -> str:
     return text
 
 
+def _listen_refusal(recogniser: Recogniser | None, audio: bytes) -> dict[str, Any] | None:
+    """Return the type-instead answer when audio cannot be recognised on this device, else None."""
+    if recogniser is None:
+        return {"status": "type_instead", "code": "recogniser_unavailable"}
+    if getattr(recogniser, "on_device", False) is not True:
+        return {"status": "type_instead", "code": "not_on_device"}
+    if not isinstance(audio, bytes) or not audio or len(audio) > MAX_AUDIO_BYTES:
+        return {"status": "type_instead", "code": "audio_too_long" if isinstance(audio, bytes) and audio else "no_audio"}
+    return None
+
+
+def _transcript_refusal(text: str) -> dict[str, Any]:
+    # PRD-Q09: never cut. No draft is kept, so none of an over-long transcript can be used; the whole text is shown back.
+    return {"status": "type_instead", "code": "transcript_too_long" if text else "nothing_heard", **({"text": text} if text else {})}
+
+
+def _uncertain_segments(segments: list[dict[str, Any]]) -> tuple[list[int], list[int]]:
+    """Indexes of segments to show as uncertain, and of those that must be confirmed before use."""
+    uncertain = [i for i, s in enumerate(segments) if s["confidence"] < UNCERTAIN_BELOW]
+    confirm = [i for i in uncertain if segments[i]["confidence"] < GUESS_BELOW or _MATTERS.search(segments[i]["text"])]
+    return uncertain, confirm
+
+
 class SpeechInput:
     """Turns the owner's speech into text drafts, using a recogniser and expiring drafts after a time."""
 
@@ -66,15 +89,22 @@ class SpeechInput:
             if entry[2] <= self._clock():
                 del self._drafts[draft_id]
 
+    def _keep_draft(self, text: str, confirm: list[int]) -> str:
+        """Store a draft for review and return its id; the oldest drafts make room for it."""
+        draft_id = secrets.token_urlsafe(12)
+        with self._lock:
+            self._expire()
+            while len(self._drafts) >= MAX_DRAFTS:
+                self._drafts.pop(next(iter(self._drafts)))
+            self._drafts[draft_id] = (text, bool(confirm), self._clock() + DRAFT_SECONDS)
+        return draft_id
+
     def listen(self, audio: bytes) -> dict[str, Any]:
         """Recognise audio into a draft for review, or say to type instead."""
         recogniser = self._recogniser
-        if recogniser is None:
-            return {"status": "type_instead", "code": "recogniser_unavailable"}
-        if getattr(recogniser, "on_device", False) is not True:
-            return {"status": "type_instead", "code": "not_on_device"}
-        if not isinstance(audio, bytes) or not audio or len(audio) > MAX_AUDIO_BYTES:
-            return {"status": "type_instead", "code": "audio_too_long" if isinstance(audio, bytes) and audio else "no_audio"}
+        refusal = _listen_refusal(recogniser, audio)
+        if refusal is not None:
+            return refusal
         try:
             raw = recogniser.transcribe(audio)
             segments: list[dict[str, Any]] = [{"text": " ".join(str(s["text"]).split()), "confidence": float(s["confidence"])} for s in raw]
@@ -83,16 +113,9 @@ class SpeechInput:
         segments = [s for s in segments if s["text"] and 0.0 <= s["confidence"] <= 1.0]
         text = " ".join(s["text"] for s in segments)
         if not text or len(text) > MAX_TEXT_CHARS:
-            # PRD-Q09: never cut. No draft is kept, so none of an over-long transcript can be used; the whole text is shown back.
-            return {"status": "type_instead", "code": "transcript_too_long" if text else "nothing_heard", **({"text": text} if text else {})}
-        uncertain = [i for i, s in enumerate(segments) if s["confidence"] < UNCERTAIN_BELOW]
-        confirm = [i for i in uncertain if segments[i]["confidence"] < GUESS_BELOW or _MATTERS.search(segments[i]["text"])]
-        draft_id = secrets.token_urlsafe(12)
-        with self._lock:
-            self._expire()
-            while len(self._drafts) >= MAX_DRAFTS:
-                self._drafts.pop(next(iter(self._drafts)))
-            self._drafts[draft_id] = (text, bool(confirm), self._clock() + DRAFT_SECONDS)
+            return _transcript_refusal(text)
+        uncertain, confirm = _uncertain_segments(segments)
+        draft_id = self._keep_draft(text, confirm)
         return {"status": "needs_review", "draft_id": draft_id, "text": text, "segments": segments, "uncertain": uncertain, "confirm": confirm}
 
     def review(self, draft_id: str, text: str | None = None, *, confirmed: bool = False) -> dict[str, Any]:

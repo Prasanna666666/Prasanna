@@ -60,20 +60,19 @@ class Record:
     title: str
     fields: Mapping[str, str] = field(default_factory=dict)
 
-    def __post_init__(self) -> None:  # noqa: PLR0912 - one flat validation branch per field rule
-        schema = _schema().get(self.domain)
-        if schema is None:
-            raise RecordError("unknown_domain")
-        if not _ID.match(self.record_id):
-            raise RecordError("bad_id")
+    def _check_fields(self, schema: dict[str, Any]) -> None:
         if set(self.fields) - set(schema["fields"]):
             raise RecordError("unknown_field")
         if any(not isinstance(v, str) for v in self.fields.values()):
             raise RecordError("not_text")
         _check_text_fields(self.fields, schema)
+
+    def _check_required(self, schema: dict[str, Any]) -> None:
         required = ("kind",) if self.fields.get("kind") in schema.get("minimal_archive_kinds", ()) else schema["required"]
         if any(r not in self.fields or not self.fields[r].strip() for r in required):
             raise RecordError("missing_field")
+
+    def _check_values(self, schema: dict[str, Any]) -> None:
         for name in schema.get("money", ()):
             if name in self.fields:
                 _check_money(self.fields[name])
@@ -87,6 +86,15 @@ class Record:
             if name in self.fields and self.fields[name] not in allowed:
                 raise RecordError("bad_kind")
 
+    def __post_init__(self) -> None:
+        schema = _schema().get(self.domain)
+        if schema is None:
+            raise RecordError("unknown_domain")
+        if not _ID.match(self.record_id):
+            raise RecordError("bad_id")
+        self._check_fields(schema)
+        self._check_required(schema)
+        self._check_values(schema)
         _check_stage(self.fields, schema.get("stage_rules"))
 
 

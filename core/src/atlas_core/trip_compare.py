@@ -20,8 +20,8 @@ def _unique_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return obj
 
 
-def compare_trips(raw: bytes) -> dict[str, Any]:
-    """Compare the trips in a raw document, refusing input over the size limit."""
+def _parse_request(raw: bytes) -> dict[str, Any]:
+    """Size-check, parse and schema-validate the raw request."""
     if len(raw) > LIMIT:
         raise CoreError("invalid_request")
     try:
@@ -29,24 +29,38 @@ def compare_trips(raw: bytes) -> dict[str, Any]:
     except (ValueError, RecursionError):
         raise CoreError("invalid_request") from None
     validate("TripCompareRequest", body, "1.1")
+    return body
+
+
+def _check_request_types(body: dict[str, Any]) -> None:
     if body["budget_minor"] is not None and type(body["budget_minor"]) is not int:
         raise CoreError("invalid_request")
     if any(option[key] is not None and type(option[key]) is not int for option in body["options"] for key in COSTS):
         raise CoreError("invalid_request")
     if len({option["id"] for option in body["options"]}) != len(body["options"]):
         raise CoreError("invalid_request")
+
+
+def _cancellation_comparison(rows: list[dict[str, Any]], cancel_on: str | None) -> dict[str, Any]:
+    if cancel_on is None:
+        return {}
+    losses = [row.get("nonrefundable_minor") for row in rows]
+    least = _minimum_complete(losses)
+    return {
+        "cancel_on": cancel_on,
+        "lowest_cancellation_loss_ids": [row["id"] for row in rows if least is not None and row.get("nonrefundable_minor") == least],
+    }
+
+
+def compare_trips(raw: bytes) -> dict[str, Any]:
+    """Compare the trips in a raw document, refusing input over the size limit."""
+    body = _parse_request(raw)
+    _check_request_types(body)
     cancel_on = _cancellation_date(body)
     rows = [_row(option, body["budget_minor"], cancel_on=cancel_on) for option in body["options"]]
     totals = [row["total_minor"] for row in rows]
     lowest = _minimum_complete(totals)
-    comparison = {}
-    if cancel_on is not None:
-        losses = [row.get("nonrefundable_minor") for row in rows]
-        least = _minimum_complete(losses)
-        comparison = {
-            "cancel_on": cancel_on,
-            "lowest_cancellation_loss_ids": [row["id"] for row in rows if least is not None and row.get("nonrefundable_minor") == least],
-        }
+    comparison = _cancellation_comparison(rows, cancel_on)
     return {
         **comparison,
         "currency": body["currency"],

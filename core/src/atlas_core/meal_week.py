@@ -293,6 +293,64 @@ def _model_choices(
     return {ids[pick] for pick in picks}, "local_model"
 
 
+def _fitting_recipes(state: dict[str, Any], book: dict[str, Any], exclusions: list[str]) -> dict[str, list[str]]:
+    """Recipe names per slot whose ingredients do not conflict with the exclusions."""
+    fits: dict[str, list[str]] = {slot: [] for slot in SLOTS}
+    for name, recipe in book.items():
+        if all(check_food(i["food"], exclusions, state["labels"])["state"] != "conflict" for i in recipe["ingredients"]):
+            fits[recipe["slot"]].append(name)
+    return fits
+
+
+def _start_week(state: dict[str, Any], start: date, goal: dict[str, Any] | None, method: str, picks: Any) -> None:
+    _archive(state)
+    if state["week_start"] != start.isoformat():
+        state["bought"] = {}
+    eaten = sum(meal["eaten"] for meal in state["meals"].values())
+    if eaten:
+        state["eaten_replaced"] = state.get("eaten_replaced", 0) + eaten
+    state["week_start"], state["meals"] = start.isoformat(), {}
+    state["week_routine"] = copy.deepcopy(state["routine"])
+    state["week_log"] = {}
+    state["preparation"] = {"method": method, "goal": {"goal_id": goal["goal_id"], "version": goal["version"]} if goal else None, "recipes": sorted(picks)}
+
+
+def _meal_reason(name: str, book: dict[str, Any], picks: Any, shared: int, exclusions: list[str]) -> str:
+    return (
+        "local_model_choice"
+        if name in picks
+        else "own_recipe"
+        if book[name]["origin"] == "own"
+        else "uses_food_at_home"
+        if shared
+        else "fits_your_preferences"
+        if exclusions
+        else "variety"
+    )
+
+
+def _place_week(
+    state: dict[str, Any],
+    book: dict[str, Any],
+    fits: dict[str, list[str]],
+    picks: Any,
+    home: set[str],
+    servings: int,
+    exclusions: list[str],
+) -> None:
+    used: dict[str, int] = {}
+    for slot in SLOTS:
+        order = {name: n for n, name in enumerate(fits[slot])}
+        shared = {name: len(home & {i["food"] for i in book[name]["ingredients"]}) for name in order}
+        for day in range(WEEK):
+            if not order:
+                continue
+            name = min(order, key=lambda n: (used.get(n, 0), n not in picks, book[n]["origin"] != "own", -shared[n], order[n]))
+            used[name] = used.get(name, 0) + 1
+            why = _meal_reason(name, book, picks, shared[name], exclusions)
+            state["meals"][f"{day}:{slot}"] = _meal(name, book[name], servings, why)
+
+
 def propose(  # noqa: PLR0913 - explicit plan inputs, checked model and owner authority
     state: dict[str, Any],
     start: date,
@@ -307,42 +365,10 @@ def propose(  # noqa: PLR0913 - explicit plan inputs, checked model and owner au
     """Use a checked local model to favour eligible recipes; a labelled deterministic fallback remains useful without a model."""
     book = _recipes(state)
     home = {key.split("|")[0] for key, row in state["pantry"].items() if row["milli"] > 0}
-    fits: dict[str, list[str]] = {slot: [] for slot in SLOTS}
-    for name, recipe in book.items():
-        if all(check_food(i["food"], exclusions, state["labels"])["state"] != "conflict" for i in recipe["ingredients"]):
-            fits[recipe["slot"]].append(name)
+    fits = _fitting_recipes(state, book, exclusions)
     picks, method = _model_choices(state, book, fits, rules or [{"group": group, "words": ""} for group in exclusions], goal, prepare, owner_active)
-    _archive(state)
-    if state["week_start"] != start.isoformat():
-        state["bought"] = {}
-    eaten = sum(meal["eaten"] for meal in state["meals"].values())
-    if eaten:
-        state["eaten_replaced"] = state.get("eaten_replaced", 0) + eaten
-    state["week_start"], state["meals"] = start.isoformat(), {}
-    state["week_routine"] = copy.deepcopy(state["routine"])
-    state["week_log"] = {}
-    state["preparation"] = {"method": method, "goal": {"goal_id": goal["goal_id"], "version": goal["version"]} if goal else None, "recipes": sorted(picks)}
-    used: dict[str, int] = {}
-    for slot in SLOTS:
-        order = {name: n for n, name in enumerate(fits[slot])}
-        shared = {name: len(home & {i["food"] for i in book[name]["ingredients"]}) for name in order}
-        for day in range(WEEK):
-            if not order:
-                continue
-            name = min(order, key=lambda n: (used.get(n, 0), n not in picks, book[n]["origin"] != "own", -shared[n], order[n]))
-            used[name] = used.get(name, 0) + 1
-            why = (
-                "local_model_choice"
-                if name in picks
-                else "own_recipe"
-                if book[name]["origin"] == "own"
-                else "uses_food_at_home"
-                if shared[name]
-                else "fits_your_preferences"
-                if exclusions
-                else "variety"
-            )
-            state["meals"][f"{day}:{slot}"] = _meal(name, book[name], servings, why)
+    _start_week(state, start, goal, method, picks)
+    _place_week(state, book, fits, picks, home, servings, exclusions)
 
 
 def _meal_at(state: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:

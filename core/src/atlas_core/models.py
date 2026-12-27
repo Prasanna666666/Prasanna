@@ -123,24 +123,36 @@ def _text(raw: dict[str, Any], key: str) -> str:
     return value
 
 
+def _model_identity_ok(model_id: Any) -> bool:
+    return isinstance(model_id, str) and bool(_ID.match(model_id)) and model_id not in {".", ".."}
+
+
+def _capabilities_ok(capabilities: Any) -> bool:
+    return (
+        isinstance(capabilities, list)
+        and bool(capabilities)
+        and all(isinstance(value, str) and value in CAPABILITIES for value in capabilities)
+        and len(set(capabilities)) == len(capabilities)
+        and "text" in capabilities
+    )
+
+
+def _sizes_ok(raw: dict[str, Any]) -> bool:
+    return all(isinstance(raw[k], int) and not isinstance(raw[k], bool) and raw[k] > 0 for k in ("context_tokens", "resident_bytes"))
+
+
 def _shape_ok(raw: dict[str, Any]) -> bool:
     """Whether every typed field of a manifest entry holds an allowed value: id, role, runtime, capabilities, files, sizes and licence digest."""
     model_id = raw["model_id"]
     capabilities = raw["capabilities"]
     return (
-        isinstance(model_id, str)
-        and bool(_ID.match(model_id))
-        and model_id not in {".", ".."}
+        _model_identity_ok(model_id)
         and raw["role"] in ROLES
         and raw["runtime"] in RUNTIMES
-        and isinstance(capabilities, list)
-        and bool(capabilities)
-        and all(isinstance(value, str) and value in CAPABILITIES for value in capabilities)
-        and len(set(capabilities)) == len(capabilities)
-        and "text" in capabilities
+        and _capabilities_ok(capabilities)
         and isinstance(raw["files"], list)
         and bool(raw["files"])
-        and all(isinstance(raw[k], int) and not isinstance(raw[k], bool) and raw[k] > 0 for k in ("context_tokens", "resident_bytes"))
+        and _sizes_ok(raw)
         and isinstance(raw["licence_sha256"], str)
         and bool(_HEX.match(raw["licence_sha256"]))
     )

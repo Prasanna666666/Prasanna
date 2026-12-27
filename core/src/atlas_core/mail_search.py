@@ -24,7 +24,7 @@ import os
 import re
 import secrets
 import tempfile
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, date, timedelta
 from pathlib import Path, PurePosixPath
@@ -594,6 +594,50 @@ def _passes(message: dict[str, Any], filters: Filters) -> bool:
     return not (filters.with_attachments and not (raw and _has_attachment(raw)))
 
 
+def _attachment_matches(parsed: Query, message: dict[str, Any], index: AttachmentIndex | None, not_searched: list[dict[str, str]]) -> list[dict[str, str]]:
+    """Search the attachments of one message; parts not searched are recorded in ``not_searched``."""
+    attachment_hits: list[dict[str, str]] = []
+    raw = message.get("raw")
+    if raw is None or index is None:
+        return attachment_hits
+    version = hashlib.sha256(raw).hexdigest()
+    for entry in index.ensure(str(message["id"]), version, raw):
+        if entry["status"] != "searched" or entry["reason"]:
+            # A part that was not searched, or only its first lines, is reported with its reason, never silently.
+            not_searched.append({"message": str(message["id"]), "attachment": entry["name"], "reason": entry["reason"] or "not_searched"})
+        if entry["status"] != "searched":
+            continue
+        for line in entry["lines"]:
+            if _matches(parsed, line):
+                attachment_hits.append({"attachment": entry["name"], "line": line[:400]})
+    return attachment_hits
+
+
+def _message_hit(parsed: Query, message: dict[str, Any], index: AttachmentIndex | None, not_searched: list[dict[str, str]]) -> dict[str, Any] | None:
+    """Return the hit row for one message, or None when neither its text nor its attachments match."""
+    body_text = f"{message.get('subject') or ''}\n{message.get('sender') or ''}\n{message.get('body') or ''}"
+    matched_in: list[str] = []
+    if _matches(parsed, body_text):
+        matched_in.append("message")
+    attachment_hits = _attachment_matches(parsed, message, index, not_searched)
+    if attachment_hits:
+        matched_in.append("attachment")
+    if not matched_in:
+        return None
+    return {
+        "id": message["id"],
+        "sender": message.get("sender") or "",
+        "date": message.get("date") or "",
+        "subject": message.get("subject") or "",
+        "matched_in": sorted(set(matched_in)),
+        "attachment_hits": attachment_hits[:20],
+    }
+
+
+def _sort_key(sort: str) -> Callable[[dict[str, Any]], str]:
+    return {"date": lambda h: h["date"], "sender": lambda h: h["sender"].lower(), "subject": lambda h: h["subject"].lower()}[sort]
+
+
 def run(
     messages: Iterable[dict[str, Any]],
     query: str | Query,
@@ -613,36 +657,10 @@ def run(
     hits: list[dict[str, Any]] = []
     not_searched: list[dict[str, str]] = []
     for message in rows:
-        body_text = f"{message.get('subject') or ''}\n{message.get('sender') or ''}\n{message.get('body') or ''}"
-        matched_in: list[str] = []
-        if _matches(parsed, body_text):
-            matched_in.append("message")
-        attachment_hits: list[dict[str, str]] = []
-        raw = message.get("raw")
-        if raw is not None and index is not None:
-            version = hashlib.sha256(raw).hexdigest()
-            for entry in index.ensure(str(message["id"]), version, raw):
-                if entry["status"] != "searched" or entry["reason"]:
-                    # A part that was not searched, or only its first lines, is reported with its reason, never silently.
-                    not_searched.append({"message": str(message["id"]), "attachment": entry["name"], "reason": entry["reason"] or "not_searched"})
-                if entry["status"] != "searched":
-                    continue
-                for line in entry["lines"]:
-                    if _matches(parsed, line):
-                        attachment_hits.append({"attachment": entry["name"], "line": line[:400]})
-                        matched_in.append("attachment")
-        if matched_in:
-            hits.append(
-                {
-                    "id": message["id"],
-                    "sender": message.get("sender") or "",
-                    "date": message.get("date") or "",
-                    "subject": message.get("subject") or "",
-                    "matched_in": sorted(set(matched_in)),
-                    "attachment_hits": attachment_hits[:20],
-                }
-            )
-    key = {"date": lambda h: h["date"], "sender": lambda h: h["sender"].lower(), "subject": lambda h: h["subject"].lower()}[sort]
+        hit = _message_hit(parsed, message, index, not_searched)
+        if hit is not None:
+            hits.append(hit)
+    key = _sort_key(sort)
     hits.sort(key=key, reverse=descending)
     return {
         "hits": hits[:MAX_HITS],
