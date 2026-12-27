@@ -593,7 +593,15 @@ class Handler(BaseHTTPRequestHandler):
             return ""
         return index_panel(link.fetch("/v1/index/status"), link.fetch("/v1/index/unreadable"))
 
-    def _home(self, query: dict, block: str | None = None, draft: str = "", filters: dict[str, str] | None = None, lookup: str = "") -> None:
+    def _home(
+        self,
+        query: dict,
+        block: str | None = None,
+        draft: str = "",
+        filters: dict[str, str] | None = None,
+        lookup: str = "",
+        ask_error: str = "",
+    ) -> None:
         """The home page: the chat block for a task (if one is named), the Internet switch and the index panel (UC-039)."""
         core_html = block
         task_id = query.get("task", [""])[0]
@@ -648,6 +656,7 @@ class Handler(BaseHTTPRequestHandler):
                 attached=attached,
                 tick_temporary=ticked,
                 model_choice=model,
+                ask_error=ask_error,
             ),
         )
 
@@ -1026,7 +1035,7 @@ class Handler(BaseHTTPRequestHandler):
         question itself can reach the public search, and only when the model planned a public lookup. One cited answer covers every source."""
         text = " ".join(question.split())
         if not text:
-            return self._home({}, "<p role='alert'>Nothing was looked up: type a question.</p>", question)
+            return self._home({}, None, question, ask_error="Nothing was looked up: type a question.")
         offered = [*self._offered(gmail=gmail), "web"]
         plan = self._planned(text, offered)
         asked = mail_gmail_web.question_words(question)

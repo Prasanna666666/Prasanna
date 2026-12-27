@@ -5,6 +5,8 @@ can read them; text pairs are at least 4.5:1.
 The look comes from maps: every part of life is its own territory with its own colour, and contour lines run behind each page's title.
 """
 
+from html import escape
+
 # section -> (light accent, light soft fill, dark accent, dark soft fill). `open_shell` names the section on .app; every page then
 # takes its colour from --accent. Home, Today, Activity and Settings keep the Atlas brand teal, which is the default.
 TERRITORIES = {
@@ -370,3 +372,13 @@ summary:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
 """
 
 CSS = BASE + _territories()
+
+
+def field_error_attributes(error_id: str) -> str:
+    """The attributes for an input whose error is the element with `error_id` (WCAG 3.3.1, 1.3.1): the field is marked invalid and points at its message."""
+    return f" aria-invalid='true' aria-describedby='{error_id}'"
+
+
+def field_error(error_id: str, message: str) -> str:
+    """The message for one field, with the id its input points to. A form-level error with no field stays a plain role=alert."""
+    return f"<p id='{error_id}' role='alert'>{escape(message)}</p>"
