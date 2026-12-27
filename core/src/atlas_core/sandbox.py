@@ -188,6 +188,7 @@ def _mac_strict_profile(
         (
             "(version 1)(deny default)(deny network*)",
             "(allow file-read-metadata)",  # dyld/Python may inspect ancestors without consuming their data
+            '(allow file-read-data (literal "/"))',  # Python opens the root folder at startup; only its top-level names are readable, not any file
             "(allow file-read-data " + _paths(data_roots) + ")",
             "(allow file-map-executable " + _paths(runtime) + ")",
             '(allow file-read-data (literal "/dev/null")(literal "/dev/random")(literal "/dev/urandom"))',
