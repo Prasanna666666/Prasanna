@@ -38,6 +38,8 @@ final class AppModel: ObservableObject {
     private var state = ClientState()
     private var client: CoreClient?
     private var reviewedPayload: Data?
+    /// The approval whose action was already posted in this link session. Cleared when the link is lost, so a lost reply is sent again once the Core is reachable.
+    private var postedApprovalID: String?
 
     var isOwner: Bool { enrolment?.role == .owner }
     var ownTasks: [ClientState.OwnTask] { state.ownTasks }
@@ -192,7 +194,10 @@ final class AppModel: ObservableObject {
     func refresh() async {
         guard client != nil else { return }
         if link != .connected { link = .reconnecting }
-        guard await run({ try $0.probe() }) != nil else { return }
+        guard await run({ try $0.probe() }) != nil else {
+            postedApprovalID = nil  // the link was lost: an unconfirmed approval may be sent again when it returns
+            return
+        }
         await sendPending()
         await finishApproved()
         await poll()
@@ -294,17 +299,21 @@ final class AppModel: ObservableObject {
         await loadApprovals()
     }
 
-    /// Sends an approved action until the Core answers. The same approval gives the same idempotency key every time.
+    /// Sends an approved action once per link session; the 3-second refresh only re-checks the Core. The same approval gives the same idempotency key every time.
+    /// "Done." is shown only when the Core reports status "done". Any other reply, or an unconfirmed one, says so.
     private func finishApproved() async {
         guard isOwner, let approved = state.approvedAction, let client else { return }
+        guard postedApprovalID != approved.approvalID else { return }  // already posted; wait for the link to be lost and restored
+        postedApprovalID = approved.approvalID
         do {
             let status = try await offMain { try client.execute(approved)["status"] as? String }
-            notice = status == nil || status == "done" ? "Done." : "Not done (\(status ?? "")). Check Approvals."
+            notice = status == "done" ? "Done." : status.map { "Not done (\($0)). Check Approvals." } ?? "Could not confirm the action. Check Approvals."
         } catch let error as AtlasError where !error.outcomeUnknown {
             notice = error.message
         } catch {
             link = .unavailable
-            return  // unconfirmed: kept, and sent again on reconnect
+            notice = "Waiting to confirm the action. Check Approvals."
+            return  // unconfirmed: kept, and sent again once the link is lost and restored
         }
         state.approvedAction = nil
         try? file.save(state)
