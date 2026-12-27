@@ -101,20 +101,11 @@ public struct AtlasMacRoot: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    /// Every briefing area the Core can return; Today shows all of them.
-    private var briefingAreas: [String] {
-        ["attention", "deadlines", "travel", "unusual_expenses", "changes", "weather", "travel_updates",
-         "planned_bills", "priority_mail", "connected_weather", "connected_travel_updates"]
-    }
-
     @ViewBuilder private var screen: some View {
         switch model.destination {
         case .home: HomeScreen(model: model)
-        case .today: DomainScreen(model: model, title: "Today", context: "Your latest briefing from the Core.",
-                                  areas: briefingAreas, begin: "Atlas prepares this briefing from sources you connect in Settings.")
-        case .finance: DomainScreen(model: model, title: "Finance", context: "Balances, transactions and bills from your sources.",
-                                    areas: ["unusual_expenses", "planned_bills"],
-                                    begin: "Connect a finance source in Settings to see your money here.")
+        case .today: TodayScreen(model: model)
+        case .finance: DomainScreen(model: model, title: "Finance", context: "Balances, transactions and bills from your sources.", areas: ["unusual_expenses", "planned_bills"], begin: "Connect a finance source in Settings to see your money here.")
         case .travel: DomainScreen(model: model, title: "Travel", context: "Trips, bookings and travel updates from your sources.",
                                    areas: ["travel", "travel_updates", "connected_travel_updates"],
                                    begin: "Connect a travel source in Settings to see your trips here.")
