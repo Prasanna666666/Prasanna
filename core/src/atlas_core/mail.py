@@ -387,6 +387,7 @@ class MailIndex(IndexStore):
         self._conn = connect(path, key)
         try:  # ATLAS-CORE-084: a constructor that fails after acquiring its connection closes it here, at the acquisition site
             self._conn.isolation_level = None
+            self._conn.execute("PRAGMA secure_delete = ON")  # purged message text is overwritten in the file, not merely unlinked
             with self._lock:
                 self._conn.executescript(_SCHEMA)
                 if self._conn.execute("PRAGMA user_version").fetchone()[0] > SCHEMA_VERSION:
@@ -576,6 +577,8 @@ class MailIndex(IndexStore):
             self._conn.execute("DELETE FROM meta")
 
         self._transaction(wipe, guarded=False)  # the purge is what a revocation triggers: it must always be able to run
+        with self._lock:
+            self._conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")  # the WAL's copies of the purged pages go to the file and the WAL is reset
 
     # -- coverage ------------------------------------------------------------------------------------------------------------------------------------------
     def coverage(self) -> dict[str, Any]:

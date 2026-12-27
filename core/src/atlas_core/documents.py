@@ -723,6 +723,7 @@ class DocumentIndex(IndexStore):
 
     def _initialize_storage(self) -> None:
         self._conn.isolation_level = None
+        self._conn.execute("PRAGMA secure_delete = ON")  # a purged text's pages are overwritten in the file, not merely unlinked (as memory.py and tasks.py)
         with self._lock:
             self._conn.executescript(_SCHEMA)
             self._ensure_readable_schema()
@@ -1170,6 +1171,7 @@ class DocumentIndex(IndexStore):
 
         with self._lock:
             self._transaction(wipe, guarded=False)  # a revocation must always be able to purge
+            self._conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")  # the WAL's copies of the purged pages go to the file and the WAL is reset
             self.scanner._max_files = MAX_FILES
 
     def _follow_folder_file(self) -> None:

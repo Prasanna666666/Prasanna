@@ -14,7 +14,7 @@ from atlas_core import contracts
 from atlas_core.capabilities import CoreState, registry
 from atlas_core.errors import CoreError
 from atlas_core.models import ModelStore
-from atlas_core.watchers import CATEGORIES, Notification, NotificationCenter, notification_id
+from atlas_core.watchers import CATEGORIES, Notification, NotificationCenter, notification_id, read_notification_file
 
 pytestmark = pytest.mark.criterion(5)
 
@@ -24,8 +24,11 @@ BILL = Notification("bill_due", "tx-0001", "normal", "bill_due:tx-0001:2026-11-2
 CONFLICT = Notification("calendar_conflict", "e2", "normal", "conflict:e1:e2", "calendar.edit")
 
 
+NOTIFICATION_KEY = bytes(range(32))  # the sealed state file's key (app.py derives its own from the designation key)
+
+
 def centre(tmp_path, clock=lambda: NOON, sent=None):
-    return NotificationCenter(tmp_path / "notifications.json", None if sent is None else sent.append, clock)
+    return NotificationCenter(tmp_path / "notifications.json", None if sent is None else sent.append, clock, key=NOTIFICATION_KEY)
 
 
 # ---- UC-L25: durable, deduplicated across a restart, read/dismissed state, categories --------------------------------------------------------------
@@ -79,7 +82,8 @@ def test_what_leaves_for_a_push_and_what_is_kept_on_disk_carry_no_content(tmp_pa
     sent: list[dict[str, str]] = []
     centre(tmp_path, sent=sent).offer(BILL)
     assert sent == [{"k": "bill_due", "id": "tx-0001"}]
-    kept = json.loads((tmp_path / "notifications.json").read_text())
+    kept = read_notification_file(tmp_path / "notifications.json", NOTIFICATION_KEY)  # PRIV-P3: the file is sealed, not readable as JSON
+    assert kept is not None and "tx-0001" not in (tmp_path / "notifications.json").read_text(errors="replace")
     assert set(kept["items"][0]) == {"id", "kind", "record_id", "priority", "suggested_action", "at", "state"}
     assert oct((tmp_path / "notifications.json").stat().st_mode & 0o777) == "0o600"
 

@@ -16,6 +16,8 @@ from atlas_core.contracts import validate
 from atlas_core.source_watch import SourceWatchers
 from atlas_core.watchers import NotificationCenter
 
+KEY = bytes(range(32))  # the notification state file's key in these tests
+
 T0 = datetime(2026, 12, 25, 10, 0, tzinfo=UTC)
 
 
@@ -99,7 +101,7 @@ def test_a_pause_set_before_the_core_went_off_holds_across_the_restart_and_resum
 def test_a_change_noticed_in_quiet_hours_is_held_for_the_morning_once_and_not_repeated_after_a_restart(tmp_path):
     clock, access = Clock(datetime(2026, 12, 25, 23, 30, tzinfo=UTC)), Access()
     delivered = []
-    center = NotificationCenter(tmp_path / "notifications.json", delivered.append, clock)
+    center = NotificationCenter(tmp_path / "notifications.json", delivered.append, clock, key=KEY)
     w = watchers(tmp_path, clock, access, center.offer)
     assert w.polled("documents", {"doc-a": ("a" * 64, None)}, True, clock()) == 0  # the first complete look is the baseline
     clock.advance(minutes=10)
@@ -109,7 +111,7 @@ def test_a_change_noticed_in_quiet_hours_is_held_for_the_morning_once_and_not_re
     clock.now = datetime(2026, 12, 26, 8, 0, tzinfo=UTC)  # morning
     assert center.release_held() == 1
     assert [p["k"] for p in delivered] == ["source_changed"] and delivered[0]["id"] == "documents"
-    again_center = NotificationCenter(tmp_path / "notifications.json", delivered.append, clock)
+    again_center = NotificationCenter(tmp_path / "notifications.json", delivered.append, clock, key=KEY)
     again = watchers(tmp_path, clock, access, again_center.offer)
     assert again_center.release_held() == 0
     assert again.polled("documents", {"doc-a": ("c" * 64, None)}, True, clock()) == 0  # the same state: nothing new to notice

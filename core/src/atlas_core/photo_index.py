@@ -28,6 +28,7 @@ FIND_LIMIT = 500  # most photos one search returns
 EARTH_RADIUS_KM = 6371.0
 KM_PER_DEGREE = 111.2  # about, for the bounding box only; the exact distance is checked after it
 SCAN_INTERVAL_SECONDS = 60.0  # the folder is walked at most this often; the maintenance loop calls run every round
+LOCATION_DECIMALS = 2  # PRIV-P4: a stored latitude and longitude are rounded to two places (about 1 km) unless the owner opts into precise location
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS photos (
@@ -99,15 +100,17 @@ class PhotoRef:
 class PhotoIndex:
     result_limit = FIND_LIMIT  # PRD-Q09: a search returns at most this many photos; the retrieval reports when it hit the limit
 
-    def __init__(self, path: Path, key: str, folder: Path, source_type: str, *, access: Any) -> None:
+    def __init__(self, path: Path, key: str, folder: Path, source_type: str, *, access: Any, precise_location: bool = False) -> None:
         self.source_type = source_type
         self._folder = folder
         self._access = access
+        self._precise_location = precise_location  # off by default: a photo's place is stored to about 1 km (PRIV-P4)
         self._lock = threading.RLock()
         self._last_scan = float("-inf")
         self._scan_requested = False
         self._conn = connect(path, key)
         self._conn.isolation_level = None  # explicit transactions only
+        self._conn.execute("PRAGMA secure_delete = ON")  # purged rows' pages are overwritten in the file, not merely unlinked
         with self._lock:
             self._conn.executescript(SCHEMA)
             self._upgrade()
@@ -125,6 +128,10 @@ class PhotoIndex:
         self._conn.execute("CREATE INDEX IF NOT EXISTS photos_by_time ON photos (COALESCE(captured, taken), id)")  # newest first, without a sort
         self._conn.execute("CREATE INDEX IF NOT EXISTS photos_by_place ON photos (latitude, longitude)")  # the place box is read from the index
         self._conn.execute("UPDATE photos SET stat='' WHERE instr(details, 'content_sha256')=0")  # read again once for the content digest (UC-057)
+        mode = "precise" if self._precise_location else f"rounded-{LOCATION_DECIMALS}dp"
+        if self._meta("location_precision") != mode:  # rows stored under the other setting are read again once, so the stored place follows the setting
+            self._conn.execute("UPDATE photos SET stat='' WHERE latitude IS NOT NULL OR longitude IS NOT NULL")
+            self._set_meta("location_precision", mode)
         self._conn.execute("BEGIN")
         try:
             stale = self._conn.execute("SELECT id, taken, details FROM photos WHERE haystack IS NULL").fetchall()
@@ -175,6 +182,8 @@ class PhotoIndex:
                 if known.get(record.record_id) == (entry.stat_key, version):
                     continue  # same file (size and modified time) as last time: its stored details stand
                 details = file_details(entry.path, kind, entry.relative)  # read only for new or changed files
+                if not self._precise_location:
+                    details = coarse_location(details)  # PRIV-P4: the stored place is rounded before anything is written
                 changed.append(
                     (
                         record.record_id,
@@ -390,6 +399,17 @@ class PhotoIndex:
             except BaseException:
                 self._conn.execute("ROLLBACK")
                 raise
+            self._conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")  # the WAL's copies of the purged pages go to the file and the WAL is reset
+
+
+def coarse_location(details: dict[str, str]) -> dict[str, str]:
+    """The details with latitude and longitude rounded to LOCATION_DECIMALS places (about 1 km). A value that is not a finite number is cleared."""
+    out = dict(details)
+    for name in ("latitude", "longitude"):
+        if name in out:
+            value = _number(out[name])
+            out[name] = f"{round(value, LOCATION_DECIMALS):.{LOCATION_DECIMALS}f}" if value is not None and math.isfinite(value) else ""
+    return out
 
 
 def _columns(taken: str, details: dict[str, str]) -> tuple[int, float | None, float | None, str | None, str]:
