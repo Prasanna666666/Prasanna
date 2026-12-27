@@ -192,6 +192,8 @@ public struct NativeCoreClient: Sendable {
         }
         return try await get(DocumentList.self, "/v1/library/documents")
     }
+    /// Weather for the Home quiet line (GET /v1/weather). The owner only; a non-configured reply carries no values.
+    public func weather() async throws -> WeatherReport { try ownerOnly(); return try await get(WeatherReport.self, "/v1/weather") }
     /// Home energy summary (GET /v1/home/energy). Computed by the Core; any status other than `available` means no data.
     public func homeEnergy() async throws -> HomeEnergy { try ownerOnly(); return try await get(HomeEnergy.self, "/v1/home/energy") }
     /// Connected investments (GET /v1/investments/connected). `status` says whether the Core reports data.

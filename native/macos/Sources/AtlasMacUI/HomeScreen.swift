@@ -7,6 +7,7 @@ import SwiftUI
 @MainActor
 struct HomeScreen: View {
     @ObservedObject var model: WorkspaceModel
+    @AppStorage(AtlasPreferences.weatherLineKey) private var weatherLine = true
 
     var body: some View {
         Group {
@@ -14,6 +15,9 @@ struct HomeScreen: View {
                 CanvasPage {
                     VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
                         ScreenHeader(title: greeting)
+                        if weatherLine, let line = model.weather?.line {
+                            QuietLine(text: line)
+                        }
                         if model.connected && model.allowedSources.isEmpty && model.isFirstRun {
                             GetStarted(model: model)
                         }
@@ -33,7 +37,7 @@ struct HomeScreen: View {
                 ChatScreen(model: model)
             }
         }
-        .task { await model.refreshToday(); await model.refreshHistory() }
+        .task { await model.refreshToday(); await model.refreshHistory(); await model.refreshWeather() }
     }
 
     private var greeting: String {

@@ -321,6 +321,28 @@ public struct DocumentList: Decodable, Sendable {
     public let documents: [Item]
 }
 
+/// Weather for the Home quiet line (GET /v1/weather). Closed contract: only `configured` (with values) and `not_configured` decode.
+/// Any other status, or a reply that does not match this shape, makes the client throw and the line stays hidden.
+public struct WeatherReport: Decodable, Sendable {
+    public enum Status: String, Decodable, Sendable { case configured, notConfigured = "not_configured" }
+    public let status: Status
+    public let area: String?
+    /// Temperature in tenths of a degree Celsius, as the Core stores it.
+    public let temperatureTenthsC: Int?
+    public let condition: String?
+    public let observedAt: String?
+
+    /// The one quiet line, or nil when the Core is not configured or any value is missing. Never a placeholder.
+    public var line: String? {
+        guard status == .configured, let area, !area.isEmpty, let tenths = temperatureTenthsC else { return nil }
+        let magnitude = abs(tenths)
+        let sign = tenths < 0 ? "-" : ""
+        let temperature = "\(sign)\(magnitude / 10).\(magnitude % 10) °C"
+        let parts = [area, temperature, condition.flatMap { $0.isEmpty ? nil : $0.capitalized }].compactMap { $0 }
+        return parts.joined(separator: " · ")
+    }
+}
+
 public struct HomeEnergy: Decodable, Sendable {
     public struct Summary: Decodable, Sendable { public let measuredWh: Int; public let estimatedWh: Int; public let missingSeconds: Int }
     /// `available` carries `summary`; any other status is shown as one plain line.

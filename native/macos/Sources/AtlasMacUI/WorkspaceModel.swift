@@ -68,6 +68,8 @@ final class WorkspaceModel: ObservableObject {
     @Published private(set) var reviewBusy = false
     @Published private(set) var refreshing = false
     @Published private(set) var energy: HomeEnergy?
+    /// Home weather line. Nil unless the Core reported values; errors stay silent (no message, no placeholder).
+    @Published private(set) var weather: WeatherReport?
     @Published private(set) var portfolio: ConnectedPortfolio?
     @Published private(set) var documents: DocumentList?
     @Published private(set) var library: LibraryResult?
@@ -358,6 +360,12 @@ final class WorkspaceModel: ObservableObject {
     func refreshPhotos() async {
         guard let core else { return }; photos = nil
         do { photos = try await core.photoTimeline() } catch { describe(error) }
+    }
+    /// Home weather line. Skipped entirely when the Settings toggle is off; any error leaves no line.
+    func refreshWeather() async {
+        guard let core, AtlasPreferences.weatherLine else { weather = nil; return }
+        weather = nil
+        weather = try? await core.weather()
     }
     /// Home & Energy summary from the Core. A non-available status shows one plain line on the screen.
     func refreshEnergy() async {
