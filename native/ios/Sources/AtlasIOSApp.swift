@@ -64,6 +64,32 @@ enum AtlasPreferences {
         if used { unused.remove(source) } else { unused.insert(source) }
         UserDefaults.standard.set(unused.sorted(), forKey: unusedSourcesKey)
     }
+
+    /// Same keys as the Mac (AtlasMacUI/DesignSystem.swift). Each device keeps its own choices.
+    static let defaultModelKey = "atlas.settings.defaultModel"
+    static let showModelKey = "atlas.settings.showModel"
+    static let routeQuickKey = "atlas.settings.route.quick"
+    static let routeResearchKey = "atlas.settings.route.research"
+    static let routeLongKey = "atlas.settings.route.long"
+    static let insightSourcesOffKey = "atlas.settings.insightSourcesOff"
+    static let insightRefreshKey = "atlas.settings.insightRefresh"
+    static let showInsightsKey = "atlas.settings.showInsights"
+    static let densityKey = "atlas.settings.density"
+    static let reduceMotionKey = "atlas.settings.reduceMotion"
+    static let notifyApprovalsKey = "atlas.settings.notify.approvals"
+    static let notifyBillsKey = "atlas.settings.notify.bills"
+    static let notifyTripsKey = "atlas.settings.notify.trips"
+    static let notifyHealthKey = "atlas.settings.notify.health"
+
+    enum Refresh: String, CaseIterable, Sendable { case manual, hourly, daily }
+    enum Density: String, CaseIterable, Sendable { case comfortable, compact }
+
+    static var insightSourcesOff: Set<String> { Set(UserDefaults.standard.stringArray(forKey: insightSourcesOffKey) ?? []) }
+    static func setInsightSource(_ source: String, used: Bool) {
+        var off = insightSourcesOff
+        if used { off.remove(source) } else { off.insert(source) }
+        UserDefaults.standard.set(off.sorted(), forKey: insightSourcesOffKey)
+    }
 }
 
 /// The one title of a screen (NA-11, NA-50). No navigation large title is used.

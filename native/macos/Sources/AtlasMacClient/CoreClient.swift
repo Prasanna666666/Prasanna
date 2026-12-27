@@ -98,6 +98,11 @@ public struct NativeCoreClient: Sendable {
     public func consent() async throws -> ConsentState { try ownerOnly(); return try await get(ConsentState.self, "/v1/consent") }
     /// Owner grants read access to the named source categories (one first-run choice; the Core keeps it until withdrawn).
     public func allowSources(_ sources: [String]) async throws -> ConsentState { try ownerOnly(); return try await post(ConsentState.self, "/v1/consent", ["sources": sources]) }
+    /// Settings: withdraw one grant (DELETE /v1/consent/{grant_id}, the owner route). Returns the consent state after the change.
+    public func revokeGrant(_ grantID: String) async throws -> ConsentState {
+        try ownerOnly()
+        return try decode(ConsentState.self, await wire("DELETE", "/v1/consent/\(try opaque(grantID))"))
+    }
     public func modelChoice() async throws -> ModelChoice { try ownerOnly(); return try await get(ModelChoice.self, "/v1/model-choice") }
     public func chooseModel(_ id: String) async throws -> ModelChoice {
         let current = try await modelChoice()
@@ -302,6 +307,12 @@ public struct NativeCoreClient: Sendable {
     /// Connector listing (GET /v1/connectors). The Core answers only the local owner.
     public func connectors() async throws -> ConnectorList {
         try ownerOnly(); return try await get(ConnectorList.self, "/v1/connectors")
+    }
+    /// Settings: disconnect one connector (POST /v1/connectors/{id}/disconnect). Only lowercase connector ids are sent.
+    public func disconnectConnector(_ connectorID: String) async throws {
+        try ownerOnly()
+        guard connectorID.range(of: "^[a-z_]{3,30}$", options: .regularExpression) != nil else { throw NativeCoreError.invalidInput }
+        _ = try await wire("POST", "/v1/connectors/\(connectorID)/disconnect", body: encode([String: String]()))
     }
     /// Owner selects the specific enrolled paired device. Existing Core
     /// decides whether the task can be shared and for how long.

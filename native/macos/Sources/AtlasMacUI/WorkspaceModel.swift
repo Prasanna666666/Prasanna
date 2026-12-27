@@ -226,6 +226,41 @@ final class WorkspaceModel: ObservableObject {
         if used { selectedSources.insert(source) } else { selectedSources.remove(source) }
     }
 
+    /// Settings: grant one more source. The Core keeps the grants already given and adds this one (owner consent route).
+    func allowSource(_ source: String) async {
+        guard let core, !submitting else { return }
+        do {
+            let state = try await core.allowSources(Array(Set(allowedSources + [source])).sorted())
+            allowedSources = state.allowedSources()
+            selectedSources = Set(allowedSources).subtracting(AtlasPreferences.unusedSources)
+        } catch { describe(error) }
+    }
+
+    /// Settings: withdraw every grant, one Core consent call per grant. The sources stay off until the owner allows them again.
+    func revokeAllSources() async {
+        guard let core else { return }
+        do {
+            let consent = try await core.consent()
+            for grant in consent.grants where !grant.revoked {
+                _ = try await core.revokeGrant(grant.grantId)
+            }
+        } catch { describe(error) }
+        await refreshConnection()
+    }
+
+    /// Settings: run the first-run welcome again (Home shows Get Started while the default grant has not been recorded).
+    func restartWelcome() {
+        UserDefaults.standard.set(false, forKey: Self.defaultSourcesGrantedKey)
+        objectWillChange.send()
+    }
+
+    /// Settings: disconnect a connector the owner has connected, then reload the list.
+    func disconnectConnector(_ id: String) async {
+        guard let core else { return }
+        do { try await core.disconnectConnector(id) } catch { describe(error) }
+        await loadConnectors()
+    }
+
     func ask(agent: Bool = false) async {
         // NA-73: with no source the reply is the plain line, checked before any Core call or model state.
         if !running && !submitting && !waitingForRetry && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,

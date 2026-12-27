@@ -53,7 +53,7 @@ public func timestamp(_ value: String) -> Date? {
 
 public struct ConsentState: Decodable, Sendable {
     public struct Grant: Decodable, Sendable {
-        public let sourceType: String; public let revoked: Bool; public let expiresAt: String?
+        public let grantId: String; public let sourceType: String; public let revoked: Bool; public let expiresAt: String?
     }
     public struct Source: Decodable, Sendable { public let sourceType: String; public let osAccess: String }
     public let grants: [Grant]

@@ -934,71 +934,69 @@ struct MobileDocumentsView: View {
     }
 }
 
-/// Settings on the phone, as the Mac Settings screen: Appearance, Opening, Sources, Privacy, Local model, Connected devices (NA-46).
-/// Appearance, text size, opening screen, weather line and Ask sources are kept on this phone only (UserDefaults).
+/// Settings on the phone, as a personal app: six rows (Assistant, Your data, Insights, Appearance, Notifications, More).
+/// Each row opens one page of toggles and choices. Choices stay on this phone (AtlasPreferences). Source grants are made on the Mac.
 @MainActor
 struct MobileSettingsView: View {
     @ObservedObject var state: MobileState
     @State var confirmRemove = false
+    @State private var page: MobileSettingsPage?
     @State private var modelChoice: ModelChoice?
     @State private var modelNotice: String?
+    @State private var insightsOff: Set<String> = AtlasPreferences.insightSourcesOff
     @AppStorage(AtlasPreferences.appearanceKey) private var appearance = AtlasPreferences.Appearance.system
     @AppStorage(AtlasPreferences.textSizeKey) private var textSize = AtlasPreferences.TextSize.standard
     @AppStorage(AtlasPreferences.startScreenKey) private var startScreen = AtlasPreferences.StartScreen.home
     @AppStorage(AtlasPreferences.weatherLineKey) private var weatherLine = true
+    @AppStorage(AtlasPreferences.showModelKey) private var showModel = false
+    @AppStorage(AtlasPreferences.routeQuickKey) private var routeQuick = "auto"
+    @AppStorage(AtlasPreferences.routeResearchKey) private var routeResearch = "auto"
+    @AppStorage(AtlasPreferences.routeLongKey) private var routeLong = "auto"
+    @AppStorage(AtlasPreferences.showInsightsKey) private var showInsights = true
+    @AppStorage(AtlasPreferences.insightRefreshKey) private var insightRefresh = AtlasPreferences.Refresh.daily
+    @AppStorage(AtlasPreferences.densityKey) private var density = AtlasPreferences.Density.comfortable
+    @AppStorage(AtlasPreferences.reduceMotionKey) private var reduceMotion = false
+    @AppStorage(AtlasPreferences.notifyApprovalsKey) private var notifyApprovals = true
+    @AppStorage(AtlasPreferences.notifyBillsKey) private var notifyBills = true
+    @AppStorage(AtlasPreferences.notifyTripsKey) private var notifyTrips = true
+    @AppStorage(AtlasPreferences.notifyHealthKey) private var notifyHealth = true
+
+    enum MobileSettingsPage: String, CaseIterable, Identifiable {
+        case assistant, data, insights, appearance, notifications, more
+        var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .assistant: return "Assistant"
+            case .data: return "Your data"
+            case .insights: return "Insights"
+            case .appearance: return "Appearance"
+            case .notifications: return "Notifications"
+            case .more: return "More"
+            }
+        }
+    }
 
     var body: some View {
-        CanvasPage {
-            VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
-                ScreenHeader(title: "Settings")
-                MobileGroup("Appearance") {
-                    choiceRow("Appearance", $appearance, [(.system, "System"), (.light, "Light"), (.dark, "Dark")])
-                    choiceRow("Text size", $textSize, [(.standard, "Standard"), (.large, "Large")])
+        Group {
+            if let page {
+                MobileSettingsSubpage(title: page.title, onBack: { self.page = nil }) {
+                    detail(page)
                 }
-                MobileGroup("Opening") {
-                    choiceRow("Open on", $startScreen, [(.home, "Home"), (.today, "Today"), (.chat, "Chat")])
-                    toggleRow("Weather line on Home", $weatherLine)
-                }
-                MobileGroup("Sources") {
-                    if state.allowedSources.isEmpty {
-                        ValueRow(label: "No source connected", value: "")
-                    }
-                    ForEach(state.allowedSources, id: \.self) { source in
-                        toggleRow(DomainLoaders.words(source), Binding(
-                            get: { state.selectedSources.contains(source) },
-                            set: { state.changeSource(source, include: $0) }
-                        ))
-                    }
-                }
-                MobileGroup("Privacy") {
-                    ValueRow(label: "Core connection", value: "Your paired Mac only")
-                    ValueRow(label: "Internet", value: "Only when you ask")
-                }
-                MobileGroup("Local model") {
-                    if let choice = modelChoice {
-                        ValueRow(label: "Answering model", value: choice.choice == "auto" ? "Auto" : choice.choice)
-                        if let eligible = choice.eligible, !eligible.isEmpty {
-                            choiceRow("Model", modelSelection, [("auto", "Auto")] + eligible.map { ($0.modelId, $0.modelId) })
-                        } else {
-                            ValueRow(label: "Installed models", value: "None yet")
+            } else {
+                CanvasPage {
+                    VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
+                        ScreenHeader(title: "Settings")
+                        VStack(alignment: .leading, spacing: 0) {
+                            ForEach(MobileSettingsPage.allCases) { item in
+                                Button { page = item } label: {
+                                    MobileSettingsRow(title: item.title, detail: summary(item))
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            HairlineRule()
                         }
-                    } else {
-                        ValueRow(label: "Answering model", value: modelNotice ?? "Not reported")
                     }
                 }
-                MobileGroup("Connected devices") {
-                    ValueRow(label: "This iPhone", value: state.linkState.text)
-                    Button("Check connection") { Task { await state.refreshConnection() } }
-                        .buttonStyle(.plain).font(AtlasStyle.body).foregroundStyle(AtlasStyle.accent)
-                        .padding(.vertical, 14)
-                        .disabled(!state.hasConnectionInput)
-                    Button("Remove pairing", role: .destructive) { confirmRemove = true }
-                        .buttonStyle(.plain).font(AtlasStyle.body)
-                        .padding(.bottom, 14)
-                        .disabled(!state.hasConnectionInput)
-                }
-                Text("Removing the pairing removes this phone's key and everything it shows. Pair again with a new code from the Mac.")
-                    .font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
             }
         }
         .confirmationDialog("Remove this phone's pairing?", isPresented: $confirmRemove, titleVisibility: .visible) {
@@ -1007,13 +1005,175 @@ struct MobileSettingsView: View {
         .task { await loadModel() }
     }
 
-    /// Ask uses the Core's chosen model: Auto, or an installed model the owner picks. The pick is sent to the Core, as on the Mac.
+    /// One plain line under each top-level row.
+    private func summary(_ item: MobileSettingsPage) -> String {
+        switch item {
+        case .assistant: return modelChoice?.choice ?? "Auto"
+        case .data: return "\(state.allowedSources.count) allowed"
+        case .insights: return showInsights ? "Shown on Today" : "Hidden on Today"
+        case .appearance: return appearance.rawValue.capitalized
+        case .notifications: return "Approvals, bills, trips and health"
+        case .more: return state.linkState.text
+        }
+    }
+
+    @ViewBuilder
+    private func detail(_ page: MobileSettingsPage) -> some View {
+        switch page {
+        case .assistant: assistantPage
+        case .data: dataPage
+        case .insights: insightsPage
+        case .appearance: appearancePage
+        case .notifications: notificationsPage
+        case .more: morePage
+        }
+    }
+
+    // MARK: Assistant
+
+    private var assistantPage: some View {
+        VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
+            MobileGroup("Model") {
+                ValueRow(label: "Answering now", value: modelChoice.map { $0.choice == "auto" ? "Auto" : $0.choice } ?? (modelNotice ?? "Not reported"))
+                if modelChoice != nil {
+                    choiceRow("Default model", modelSelection, modelOptions)
+                }
+                toggleRow("Show the model in answers", $showModel)
+            }
+            MobileGroup("Which model answers") {
+                choiceRow("Quick questions", $routeQuick, modelOptions)
+                choiceRow("Research questions", $routeResearch, modelOptions)
+                choiceRow("Long answers", $routeLong, modelOptions)
+            }
+            MobileGroup("Installed models") {
+                if let eligible = modelChoice?.eligible, !eligible.isEmpty {
+                    ForEach(eligible) { descriptor in
+                        ValueRow(label: descriptor.modelId, value: descriptor.role)
+                    }
+                } else {
+                    ValueRow(label: "Installed models", value: "None yet")
+                }
+            }
+        }
+    }
+
+    private var modelOptions: [(String, String)] {
+        [("auto", "Auto")] + (modelChoice?.eligible ?? []).map { ($0.modelId, $0.modelId) }
+    }
+
     private var modelSelection: Binding<String> {
         Binding(
             get: { modelChoice?.choice ?? "auto" },
             set: { id in Task { await chooseModel(id) } }
         )
     }
+
+    // MARK: Your data
+
+    private var dataPage: some View {
+        VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
+            MobileGroup("Sources Atlas can use on this phone") {
+                if state.allowedSources.isEmpty {
+                    ValueRow(label: "No source allowed", value: "Allow on your Mac")
+                }
+                ForEach(state.allowedSources, id: \.self) { source in
+                    toggleRow(DomainLoaders.words(source), Binding(
+                        get: { state.selectedSources.contains(source) },
+                        set: { state.changeSource(source, include: $0) }
+                    ))
+                }
+            }
+            MobileGroup("Allowing and turning off") {
+                ValueRow(label: "Allow or turn off sources", value: "On your Mac, in Settings")
+            }
+        }
+    }
+
+    // MARK: Insights
+
+    private var insightsPage: some View {
+        VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
+            MobileGroup("Today") {
+                toggleRow("Show insights on Today", $showInsights)
+                choiceRow("How often they refresh", $insightRefresh, [(.manual, "Manual"), (.hourly, "Hourly"), (.daily, "Daily")])
+            }
+            MobileGroup("Sources for insights") {
+                if state.allowedSources.isEmpty {
+                    ValueRow(label: "No source allowed", value: "Allow a source on your Mac")
+                } else {
+                    ForEach(state.allowedSources, id: \.self) { source in
+                        toggleRow(DomainLoaders.words(source), Binding(
+                            get: { !insightsOff.contains(source) },
+                            set: { on in
+                                AtlasPreferences.setInsightSource(source, used: on)
+                                insightsOff = AtlasPreferences.insightSourcesOff
+                            }
+                        ))
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: Appearance
+
+    private var appearancePage: some View {
+        VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
+            MobileGroup("Look") {
+                choiceRow("Colour scheme", $appearance, [(.system, "System"), (.light, "Light"), (.dark, "Dark")])
+                ValueRow(label: "Accent", value: "Atlas green")
+                choiceRow("Text size", $textSize, [(.standard, "Standard"), (.large, "Large")])
+                choiceRow("Spacing", $density, [(.comfortable, "Comfortable"), (.compact, "Compact")])
+                toggleRow("Reduce motion", $reduceMotion)
+            }
+            MobileGroup("Opening") {
+                choiceRow("Open on", $startScreen, [(.home, "Home"), (.today, "Today"), (.chat, "Chat")])
+                toggleRow("Weather line on Home", $weatherLine)
+            }
+        }
+    }
+
+    // MARK: Notifications
+
+    private var notificationsPage: some View {
+        VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
+            MobileGroup("Tell me about") {
+                toggleRow("Approvals waiting for me", $notifyApprovals)
+                toggleRow("Bills due", $notifyBills)
+                toggleRow("Trips", $notifyTrips)
+                toggleRow("Health reminders", $notifyHealth)
+            }
+        }
+    }
+
+    // MARK: More
+
+    private var morePage: some View {
+        VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
+            MobileGroup("This iPhone") {
+                ValueRow(label: "Connection", value: state.linkState.text)
+                Button("Check connection") { Task { await state.refreshConnection() } }
+                    .buttonStyle(.plain).font(AtlasStyle.body).foregroundStyle(AtlasStyle.accent)
+                    .padding(.vertical, 14)
+                    .disabled(!state.hasConnectionInput)
+                Button("Remove pairing", role: .destructive) { confirmRemove = true }
+                    .buttonStyle(.plain).font(AtlasStyle.body)
+                    .padding(.bottom, 14)
+                    .disabled(!state.hasConnectionInput)
+            }
+            MobileGroup("Privacy") {
+                ValueRow(label: "Core connection", value: "Your paired Mac only")
+                ValueRow(label: "Internet", value: "Only when you ask")
+            }
+            MobileGroup("About") {
+                ValueRow(label: "Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "Not reported")
+            }
+            Text("Removing the pairing removes this phone's key and everything it shows. Pair again with a new code from the Mac.")
+                .font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
+        }
+    }
+
+    // MARK: Model calls (the paired Core decides what it returns)
 
     private func loadModel() async {
         guard let client = state.nativeClient else {
@@ -1040,11 +1200,11 @@ struct MobileSettingsView: View {
             modelChoice = try? await client.modelChoice()
         }
     }
-}
 
-extension MobileSettingsView {
+    // MARK: Shared rows
+
     /// A label with an on/off switch on the right.
-    fileprivate func toggleRow(_ label: String, _ isOn: Binding<Bool>) -> some View {
+    private func toggleRow(_ label: String, _ isOn: Binding<Bool>) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HairlineRule()
             HStack(spacing: 12) {
@@ -1057,7 +1217,7 @@ extension MobileSettingsView {
     }
 
     /// A label above a segmented choice.
-    fileprivate func choiceRow<T: Hashable>(_ label: String, _ selection: Binding<T>, _ options: [(T, String)]) -> some View {
+    private func choiceRow<T: Hashable>(_ label: String, _ selection: Binding<T>, _ options: [(T, String)]) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HairlineRule()
             VStack(alignment: .leading, spacing: 10) {
@@ -1071,6 +1231,54 @@ extension MobileSettingsView {
                 .labelsHidden()
             }
             .padding(.vertical, 14)
+        }
+    }
+}
+
+/// One top-level Settings row on the phone: a title, a plain summary and a chevron.
+private struct MobileSettingsRow: View {
+    let title: String
+    let detail: String
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HairlineRule()
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.text)
+                    Text(detail).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right").font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
+            }
+            .padding(.vertical, 16)
+            .contentShape(Rectangle())
+        }
+    }
+}
+
+/// A Settings page on the phone: a back control, the title and the page content.
+private struct MobileSettingsSubpage<Content: View>: View {
+    let title: String
+    let onBack: () -> Void
+    let content: Content
+
+    init(title: String, onBack: @escaping () -> Void, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.onBack = onBack
+        self.content = content()
+    }
+
+    var body: some View {
+        CanvasPage {
+            VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
+                Button(action: onBack) {
+                    Label("Settings", systemImage: "chevron.left")
+                        .font(AtlasStyle.lead).foregroundStyle(AtlasStyle.accent)
+                }
+                .buttonStyle(.plain)
+                ScreenHeader(title: title)
+                content
+            }
         }
     }
 }
