@@ -95,6 +95,8 @@ public struct NativeCoreClient: Sendable {
         return try await post(DeviceRevokeReply.self, "/v1/devices/revoke", DeviceRevokeRequest(deviceId: try opaque(deviceID)))
     }
     public func consent() async throws -> ConsentState { try ownerOnly(); return try await get(ConsentState.self, "/v1/consent") }
+    /// Owner grants read access to the named source categories (one first-run choice; the Core keeps it until withdrawn).
+    public func allowSources(_ sources: [String]) async throws -> ConsentState { try ownerOnly(); return try await post(ConsentState.self, "/v1/consent", ["sources": sources]) }
     public func modelChoice() async throws -> ModelChoice { try ownerOnly(); return try await get(ModelChoice.self, "/v1/model-choice") }
     public func chooseModel(_ id: String) async throws -> ModelChoice {
         let current = try await modelChoice()

@@ -127,6 +127,16 @@ final class WorkspaceModel: ObservableObject {
     }
 
     /// UC-004 / DSK-02: `agent` asks the local model to work through the request in approved steps.
+    /// The one first-run choice: the owner allows documents once, so Ask has a source by default from then on.
+    func allowDocuments() async {
+        guard let core, !submitting else { return }
+        do {
+            allowedSources = try await core.allowSources(["documents"]).allowedSources()
+            selectedSources = Set(allowedSources)
+            message = nil
+        } catch { describe(error) }
+    }
+
     func ask(agent: Bool = false) async {
         guard canAsk else { return }
         if selectedSources.isEmpty { message = "No source is connected yet."; return }
