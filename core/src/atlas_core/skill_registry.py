@@ -48,23 +48,39 @@ def declared(doc: skills.Document) -> dict[str, str]:
     return out
 
 
+def _check_text(value: Any) -> str:
+    if not isinstance(value, str) or not value.strip() or len(value) > _TEXT_MAX or _CONTROL.search(value):
+        raise CallRefused("bad_argument")
+    return value.strip()
+
+
+def _check_id(value: Any) -> str:
+    if not isinstance(value, str) or not _ID.fullmatch(value):
+        raise CallRefused("bad_argument")
+    return value
+
+
+def _check_integer(value: Any) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= INTEGER_MAX:
+        raise CallRefused("bad_argument")
+    return value
+
+
+def _check_month(value: Any) -> str:
+    if not isinstance(value, str) or not _MONTH.fullmatch(value):
+        raise CallRefused("bad_argument")
+    return value
+
+
 def _check(kind: str, value: Any) -> Any:
     if kind == "text":
-        if not isinstance(value, str) or not value.strip() or len(value) > _TEXT_MAX or _CONTROL.search(value):
-            raise CallRefused("bad_argument")
-        return value.strip()
+        return _check_text(value)
     if kind == "id":
-        if not isinstance(value, str) or not _ID.fullmatch(value):
-            raise CallRefused("bad_argument")
-        return value
+        return _check_id(value)
     if kind == "integer":
-        if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= INTEGER_MAX:
-            raise CallRefused("bad_argument")
-        return value
+        return _check_integer(value)
     if kind == "month":
-        if not isinstance(value, str) or not _MONTH.fullmatch(value):
-            raise CallRefused("bad_argument")
-        return value
+        return _check_month(value)
     if "|" in kind:
         if value not in kind.split("|"):
             raise CallRefused("bad_argument")

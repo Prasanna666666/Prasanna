@@ -26,6 +26,21 @@ NONCE_SIZE = 12
 KEY_SIZE = 32
 
 
+def _check_filename(name: Any, seen: set[str]) -> str:
+    if (
+        not isinstance(name, str)
+        or not name.strip()
+        or len(name) > MAX_FILENAME
+        or not name.isprintable()
+        or name in {".", ".."}
+        or "/" in name
+        or "\\" in name
+        or name.casefold() in seen
+    ):
+        raise ValueError("bad filename")
+    return name
+
+
 def files(raw: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Owner-selected file bytes only: never opens a path. Filenames are data, not destinations."""
     if not isinstance(raw, list) or len(raw) > MAX_FILES:
@@ -35,18 +50,7 @@ def files(raw: list[dict[str, Any]]) -> list[dict[str, Any]]:
     for row in raw:
         if not isinstance(row, dict) or set(row) != {"name", "base64"}:
             raise ValueError("bad file")
-        name = row["name"]
-        if (
-            not isinstance(name, str)
-            or not name.strip()
-            or len(name) > MAX_FILENAME
-            or not name.isprintable()
-            or name in {".", ".."}
-            or "/" in name
-            or "\\" in name
-            or name.casefold() in seen
-        ):
-            raise ValueError("bad filename")
+        name = _check_filename(row["name"], seen)
         seen.add(name.casefold())
         data = base64.b64decode(row["base64"], validate=True)
         size += len(data)

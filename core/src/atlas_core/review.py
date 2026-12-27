@@ -190,14 +190,7 @@ def _compose(ctx: TaskContext) -> int:
     return len(ctx.inputs)
 
 
-def _review_output(contract: TaskContract, data: Any) -> bool:
-    terms = contract.terms
-    if terms is None:
-        return False
-    if terms.expected_output == "section_count":
-        return terms.evidence == "dependency_receipts" and type(data) is int and data == len(AREAS)
-    if terms.expected_output != "review_section" or terms.evidence != ("task_receipt" if contract.task_id == HIGHLIGHTS else "current_scope"):
-        return False
+def _review_section_ok(contract: TaskContract, data: Any) -> bool:
     if not isinstance(data, dict) or data.get("area") != contract.task_id or data.get("state") not in {"ready", "denied", "empty", "unavailable"}:
         return False
     needs_receipt = contract.task_id == HIGHLIGHTS and data["state"] == "ready"
@@ -208,3 +201,14 @@ def _review_output(contract: TaskContract, data: Any) -> bool:
         and bool(data["summary"].strip())
         and (not needs_receipt or (isinstance(data["task_id"], str) and bool(data["task_id"])))
     )
+
+
+def _review_output(contract: TaskContract, data: Any) -> bool:
+    terms = contract.terms
+    if terms is None:
+        return False
+    if terms.expected_output == "section_count":
+        return terms.evidence == "dependency_receipts" and type(data) is int and data == len(AREAS)
+    if terms.expected_output != "review_section" or terms.evidence != ("task_receipt" if contract.task_id == HIGHLIGHTS else "current_scope"):
+        return False
+    return _review_section_ok(contract, data)

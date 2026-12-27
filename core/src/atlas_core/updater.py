@@ -398,6 +398,23 @@ class Installer:
         self.precheck(release, artefact)
         return self._install_verified(release, artefact, healthy)
 
+    @staticmethod
+    def _publish_candidate(staging: Path, final: Path) -> None:
+        sync_directory_tree(staging)
+        try:
+            rename_directory(staging, final)
+        except OSError as error:
+            if error.errno in (errno.EEXIST, errno.ENOTEMPTY):
+                raise UpdateError("version_already_on_disk") from None
+            raise UpdateError("unsafe_artefact") from None
+        sync_directory(final.parent)
+
+    def _discard_unpublished(self, final: Path, release: Release, retained: bool) -> None:
+        """Only this operation's unpublished candidate may be removed."""
+        if not retained:
+            shutil.rmtree(final, ignore_errors=True)
+            self._remove_unused_schema(release.version)
+
     def _install_verified(
         self, release: Release, artefact: bytes | BinaryIO, healthy: Callable[[Path], bool], *, check_current_data: Callable[[], None] | None = None
     ) -> str:
@@ -418,14 +435,7 @@ class Installer:
             if self.current_version() != installed or retained != self._matching_detached_release(release, final, exact_tree):
                 raise UpdateError("unsafe_artefact")
             if not retained:
-                sync_directory_tree(staging)
-                try:
-                    rename_directory(staging, final)
-                except OSError as error:
-                    if error.errno in (errno.EEXIST, errno.ENOTEMPTY):
-                        raise UpdateError("version_already_on_disk") from None
-                    raise UpdateError("unsafe_artefact") from None
-                sync_directory(final.parent)
+                self._publish_candidate(staging, final)
         finally:
             shutil.rmtree(staging, ignore_errors=True)
         try:
@@ -434,10 +444,7 @@ class Installer:
         except (OSError, UpdateError) as error:
             if self.current_version() == release.version:
                 raise UpdateError("update_outcome_unconfirmed") from None
-            # Only this operation's unpublished candidate may be removed.
-            if not retained:
-                shutil.rmtree(final, ignore_errors=True)
-                self._remove_unused_schema(release.version)
+            self._discard_unpublished(final, release, retained)
             if isinstance(error, UpdateError) and error.code in {"update_authority_lost", "schema_newer_than_target", "schema_unknown"}:
                 raise
             raise UpdateError("unhealthy_rolled_back" if installed is not None else "unhealthy_first_install") from None
@@ -471,6 +478,21 @@ class Installer:
         except (ValueError, RecursionError):
             raise UpdateError("unsafe_artefact") from None
 
+    def _check_pointer_safety(self, current: str | None, previous: str | None) -> None:
+        """No unrecognized pointer is rewritten: a pointer to a missing version is unsafe."""
+        for name, installed in (("current", current), ("previous", previous)):
+            pointer = self._link(name)
+            if installed is None and (pointer.exists() or pointer.is_symlink()):
+                raise UpdateError("unsafe_artefact")
+
+    def _intended_previous(self, current: str | None, target: str, running: str | None, earlier: str | None) -> str | None:
+        intended_previous = running if current == target and running is not None else earlier
+        if intended_previous is not None:
+            folder = self.root / "versions" / intended_previous
+            if not folder.is_dir() or folder.is_symlink():
+                raise UpdateError("unsafe_artefact")
+        return intended_previous
+
     def _recover_switch(self) -> None:
         journal = self._read_switch_journal()
         if journal is None:
@@ -478,18 +500,11 @@ class Installer:
         target, running, earlier = (journal[key] for key in ("target", "running", "earlier"))
         current = self.current_version()
         previous = self.version_at("previous")
-        # No unrecognized pointer is rewritten. A journal never creates or deletes a version tree.
-        for name, installed in (("current", current), ("previous", previous)):
-            pointer = self._link(name)
-            if installed is None and (pointer.exists() or pointer.is_symlink()):
-                raise UpdateError("unsafe_artefact")
+        # A journal never creates or deletes a version tree.
+        self._check_pointer_safety(current, previous)
         if target == running or current not in (target, running) or previous not in (earlier, running):
             raise UpdateError("unsafe_artefact")
-        intended_previous = running if current == target and running is not None else earlier
-        if intended_previous is not None:
-            folder = self.root / "versions" / intended_previous
-            if not folder.is_dir() or folder.is_symlink():
-                raise UpdateError("unsafe_artefact")
+        intended_previous = self._intended_previous(current, target, running, earlier)
         if previous != intended_previous:
             if intended_previous is None:
                 self._link("previous").unlink(missing_ok=True)

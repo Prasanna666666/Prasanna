@@ -175,6 +175,28 @@ class ReviewedDomainAsk:
         except ModelUnavailable:
             raise CoreError("model_unavailable") from None
 
+    @staticmethod
+    def _unread_count(report: dict[str, Any], joined: _JoinedSources, domain: Any, passages: list[Any], context: Any) -> int:
+        """PRD-Q09: sections and records the model was never given, counted with the quotes not shown."""
+        found = [len(item.source.blocks) for item in joined.originals] + [len(domain.passages)]
+        unread = sum(max(0, count - _MAX_PER_SOURCE) for count in found) + len(passages) - len(context.passages)
+        return unread + int(joined.candidates_left_out)
+
+    @staticmethod
+    def _still_allowed(joined: _JoinedSources, combined: Any, context: Any, labels: SourceLabels, moment: datetime) -> bool:
+        return (
+            joined.permitted()
+            and all(
+                combined.allows_item(p["evidence"]["source_type"], label, moment)
+                for p, label in zip(context.passages, labels.exact_batch(context.passages), strict=True)
+            )
+            and joined.permitted()
+        )
+
+    @staticmethod
+    def _gathered_passages(joined: _JoinedSources, domain: Any, query: str) -> list[Any]:
+        return [p for item in joined.originals for p in _passages(item.source, query)[:_MAX_PER_SOURCE]] + domain.passages[:_MAX_PER_SOURCE]
+
     def _generate(
         self, request: ReviewedDomainRequest, query: str, joined: _JoinedSources, labels: SourceLabels, policy: PolicyEngine, rules: Rules
     ) -> tuple[dict[str, Any], Callable[[], bool]]:
@@ -184,7 +206,7 @@ class ReviewedDomainAsk:
         if combined is None or combined.permitted != frozenset(kinds):
             raise PolicyViolation("passage_not_permitted")
         domain = GatedRetrieval(labels).fetch(combined, joined.bounded(self.retriever), query, now, policy, self.clock, only=request.domain)
-        passages = [p for item in joined.originals for p in _passages(item.source, query)[:_MAX_PER_SOURCE]] + domain.passages[:_MAX_PER_SOURCE]
+        passages = self._gathered_passages(joined, domain, query)
         context = ContextBuilder(labels, rules).build(combined, query, passages, self.clock())
         # PRD-Q09: a search that returned its full limit may have left records unread; the reply says so whether or not a quote was verified.
         cut = {"search_limit_reached": True} if domain.capped_types or joined.candidates_left_out else {}
@@ -194,22 +216,12 @@ class ReviewedDomainAsk:
         report = _report(request, _checked(draft.citations, context.passages, joined), rules.document_index_source)
         if report["status"] == "verified_quotes":
             # PRD-Q09: sections and records the model was never given are counted with the quotes not shown, never dropped silently.
-            found = [len(item.source.blocks) for item in joined.originals] + [len(domain.passages)]
-            unread = sum(max(0, count - _MAX_PER_SOURCE) for count in found) + len(passages) - len(context.passages)
-            unread += int(joined.candidates_left_out)
+            unread = self._unread_count(report, joined, domain, passages, context)
             if unread:
                 report["left_out"] = report.get("left_out", 0) + unread
 
         def current() -> bool:
-            moment = self.clock()
-            return (
-                joined.permitted()
-                and all(
-                    combined.allows_item(p["evidence"]["source_type"], label, moment)
-                    for p, label in zip(context.passages, labels.exact_batch(context.passages), strict=True)
-                )
-                and joined.permitted()
-            )
+            return self._still_allowed(joined, combined, context, labels, self.clock())
 
         if not current():
             raise PolicyViolation("passage_not_permitted")
@@ -235,7 +247,10 @@ def _checked(
     return validated
 
 
-def _report(request: ReviewedDomainRequest, citations: Sequence[dict[str, Any]], document_kind: str) -> dict[str, Any]:
+def _sort_citations(
+    request: ReviewedDomainRequest, citations: Sequence[dict[str, Any]], document_kind: str
+) -> tuple[list[str], list[str], list[dict[str, Any]]]:
+    """Split cited quotes into file quotes (picked), reviewed-document quotes and domain citations, each without repeats."""
     picked: list[str] = []
     document: list[str] = []
     domain: list[dict[str, Any]] = []
@@ -250,6 +265,11 @@ def _report(request: ReviewedDomainRequest, citations: Sequence[dict[str, Any]],
                 document.append(quote)
         elif quote not in picked:
             picked.append(quote)
+    return picked, document, domain
+
+
+def _report(request: ReviewedDomainRequest, citations: Sequence[dict[str, Any]], document_kind: str) -> dict[str, Any]:
+    picked, document, domain = _sort_citations(request, citations, document_kind)
     all_verified = bool(picked and domain and (request.document is None or document))
     left_out = (
         sum(max(0, len(items) - _MAX_PER_SOURCE) for items in (picked, domain, document)) if all_verified else 0

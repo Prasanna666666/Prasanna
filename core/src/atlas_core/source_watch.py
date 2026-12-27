@@ -194,7 +194,21 @@ class SourceWatchers:
 
     @staticmethod
     def _restore_dates_and_baseline(entry: dict[str, Any], raw: dict[str, Any], *, external: bool) -> bool:
-        valid = True
+        # all() evaluates every check in order (no short-circuit), as the original sequence did.
+        valid = all(
+            [
+                SourceWatchers._restore_day(entry, raw),
+                SourceWatchers._restore_stop(entry, raw),
+                SourceWatchers._restore_alert_mode(entry, raw, external=external),
+                SourceWatchers._restore_baseline(entry, raw),
+            ]
+        )
+        if external:
+            entry["last_poll_unavailable"] = raw.get("last_poll_unavailable") is True
+        return valid
+
+    @staticmethod
+    def _restore_day(entry: dict[str, Any], raw: dict[str, Any]) -> bool:
         day = raw.get("day")
         try:
             if day is not None:
@@ -202,25 +216,34 @@ class SourceWatchers:
                     raise ValueError
                 entry["day"] = day
         except ValueError:
-            valid = False
-        stopped, mode = raw.get("stopped"), raw.get("alert_mode", "any_change")
+            return False
+        return True
+
+    @staticmethod
+    def _restore_stop(entry: dict[str, Any], raw: dict[str, Any]) -> bool:
+        stopped = raw.get("stopped")
         if (stopped not in STOP_REASONS and stopped is not None) or (stopped == "schedule_finished" and entry["stop_after"] is None):
-            valid = False
-        else:
-            entry["stopped"] = stopped
+            return False
+        entry["stopped"] = stopped
+        return True
+
+    @staticmethod
+    def _restore_alert_mode(entry: dict[str, Any], raw: dict[str, Any], *, external: bool) -> bool:
+        mode = raw.get("alert_mode", "any_change")
         if mode not in ALERT_MODES or (external and mode != "any_change"):
-            valid = False
-        else:
-            entry["alert_mode"] = mode
+            return False
+        entry["alert_mode"] = mode
+        return True
+
+    @staticmethod
+    def _restore_baseline(entry: dict[str, Any], raw: dict[str, Any]) -> bool:
         baseline = raw.get("baseline")
-        if baseline is not None:
-            if isinstance(baseline, dict) and all(isinstance(v, str) and _DIGEST.fullmatch(k) and _DIGEST.fullmatch(v) for k, v in baseline.items()):
-                entry["baseline"] = baseline
-            else:
-                valid = False
-        if external:
-            entry["last_poll_unavailable"] = raw.get("last_poll_unavailable") is True
-        return valid
+        if baseline is None:
+            return True
+        if isinstance(baseline, dict) and all(isinstance(v, str) and _DIGEST.fullmatch(k) and _DIGEST.fullmatch(v) for k, v in baseline.items()):
+            entry["baseline"] = baseline
+            return True
+        return False
 
     def _save(self) -> None:
         save_json_state(self._file, self._state)
@@ -366,6 +389,23 @@ class SourceWatchers:
             last = _parse(entry["last_poll_at"])
             return self._budget_available(entry, now) and (last is None or now - last >= timedelta(minutes=entry["cadence_minutes"]))
 
+    @staticmethod
+    def _current_digests(prints: Mapping[str, tuple[str, str | None]] | None, complete: bool) -> dict[str, str] | None:
+        return None if prints is None or not complete else {_key(sid): _digest(sid, sha) for sid, (sha, _when) in prints.items()}
+
+    def _diff_and_select(self, original: dict[str, Any], previous: dict[str, str] | None, current: dict[str, str] | None) -> tuple[list[str], list[str]]:
+        """Return (changed keys, keys that should raise a notice) for this poll against the saved baseline."""
+        changed = [] if current is None or previous is None else sorted(key for key in set(previous) | set(current) if previous.get(key) != current.get(key))
+        notice_for = (
+            self._select_changes(changed, previous, current, original["alert_mode"]) if changed and previous is not None and current is not None else []
+        )
+        return changed, notice_for
+
+    @staticmethod
+    def _mark_pending_notice(entry: dict[str, Any], current: dict[str, str], notice_for: list[str], grant_id: str | None) -> None:
+        fingerprint = hashlib.sha256("|".join(f"{key}:{current.get(key, '')}" for key in notice_for).encode()).hexdigest()[:24]
+        entry["pending_notification"] = {"fingerprint": fingerprint, "binding": grant_id}
+
     def polled(
         self, source_type: str, prints: Mapping[str, tuple[str, str | None]] | None, complete: bool, now: datetime, *, grant_id: str | None = None
     ) -> int:
@@ -375,21 +415,15 @@ class SourceWatchers:
             now = max(now, self._clock())
             if not self._poll_current(source_type, original, now, grant_id):
                 return 0
-            current = None if prints is None or not complete else {_key(sid): _digest(sid, sha) for sid, (sha, _when) in prints.items()}
+            current = self._current_digests(prints, complete)
             previous = original["baseline"]
-            changed = (
-                [] if current is None or previous is None else sorted(key for key in set(previous) | set(current) if previous.get(key) != current.get(key))
-            )
-            notice_for = (
-                self._select_changes(changed, previous, current, original["alert_mode"]) if changed and previous is not None and current is not None else []
-            )
+            changed, notice_for = self._diff_and_select(original, previous, current)
             now = max(now, self._clock())
             if not self._poll_current(source_type, original, now, grant_id):
                 return 0
             entry = self._updated_poll(original, source_type, current, prints is None, changed, now)
             if current is not None and notice_for and self._notify is not None:
-                fingerprint = hashlib.sha256("|".join(f"{key}:{current.get(key, '')}" for key in notice_for).encode()).hexdigest()[:24]
-                entry["pending_notification"] = {"fingerprint": fingerprint, "binding": grant_id}
+                self._mark_pending_notice(entry, current, notice_for, grant_id)
             self._commit_entry(source_type, entry)
             if prints is not None:
                 self._prepare_matching_items(source_type, grant_id, entry, prints, notice_for)
@@ -568,16 +602,27 @@ class SourceWatchers:
             return {"watchers": [self._row(t, now) for t in self._types]}
 
     def _check_switches(self, source: str, body: Mapping[str, Any]) -> None:
+        # Checks run in this order and all happen before anything changes.
+        self._check_numeric_limits(body)
+        if "paused" in body and type(body["paused"]) is not bool:
+            raise CoreError("invalid_request")
+        self._check_prepare_review(source, body)
+        self._check_background_runs(source, body)
+
+    @staticmethod
+    def _check_numeric_limits(body: Mapping[str, Any]) -> None:
         for key, top in (("cadence_minutes", MAX_MINUTES), ("daily_budget", MAX_BUDGET)):
             value = body.get(key, 1)
             if not (isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= top):
                 raise CoreError("invalid_request")  # checked before anything changes
-        if "paused" in body and type(body["paused"]) is not bool:
-            raise CoreError("invalid_request")
+
+    def _check_prepare_review(self, source: str, body: Mapping[str, Any]) -> None:
         if "prepare_review" in body and (
             type(body["prepare_review"]) is not bool or source not in self._prepare_sources or (body["prepare_review"] and not self._permitted(source))
         ):
             raise CoreError("invalid_request")
+
+    def _check_background_runs(self, source: str, body: Mapping[str, Any]) -> None:
         if "background_runs" in body and (type(body["background_runs"]) is not bool or (body["background_runs"] and not self._permitted(source))):
             raise CoreError("invalid_request")
 
@@ -595,6 +640,24 @@ class SourceWatchers:
             raise CoreError("invalid_request")
         return requested_mode, self._check_cutoff(body, entry, now)
 
+    def _apply_end_state(self, entry: dict[str, Any], body: Mapping[str, Any], now: datetime) -> None:
+        if self._ended(entry, now):
+            entry["stopped"] = None if "stop_after" in body else "schedule_finished"
+            entry["baseline"] = None
+
+    @staticmethod
+    def _apply_prepare_and_flags(entry: dict[str, Any], body: Mapping[str, Any]) -> None:
+        if "prepare_review" in body or entry["prepare_token"] is not None:
+            enabled = body.get("prepare_review", entry["prepare_token"] is not None)
+            entry["prepare_token"] = secrets.token_hex(16) if enabled else None
+        if "background_runs" in body:
+            entry["background_runs"] = body["background_runs"]
+        if "paused" in body:
+            entry["paused"] = body["paused"]
+        for key in ("cadence_minutes", "daily_budget"):
+            if key in body:
+                entry[key] = body[key]
+
     def configure(self, body: Mapping[str, Any], *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:
         """Pause or resume one watcher and set its cadence (minutes) and daily budget (looks per day). An unknown watcher is not found."""
         with self._lock:
@@ -607,22 +670,11 @@ class SourceWatchers:
             entry = dict(original)
             now = self._clock()
             requested_mode, cutoff = self._check_config(source, entry, body, now)
-            if self._ended(entry, now):
-                entry["stopped"] = None if "stop_after" in body else "schedule_finished"
-                entry["baseline"] = None
+            self._apply_end_state(entry, body, now)
             if entry["alert_mode"] != requested_mode or body.get("paused") is True or self._ended(original, now):
                 entry["pending_notification"] = None
             entry["alert_mode"], entry["stop_after"] = requested_mode, _iso(cutoff)
-            if "prepare_review" in body or entry["prepare_token"] is not None:
-                enabled = body.get("prepare_review", entry["prepare_token"] is not None)
-                entry["prepare_token"] = secrets.token_hex(16) if enabled else None
-            if "background_runs" in body:
-                entry["background_runs"] = body["background_runs"]
-            if "paused" in body:
-                entry["paused"] = body["paused"]
-            for key in ("cadence_minutes", "daily_budget"):
-                if key in body:
-                    entry[key] = body[key]
+            self._apply_prepare_and_flags(entry, body)
             if not owner_active():
                 raise CoreError("forbidden")
             self._commit_entry(source, entry)

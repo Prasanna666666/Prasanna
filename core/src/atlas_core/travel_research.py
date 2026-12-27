@@ -29,47 +29,51 @@ def _url(value: str) -> bool:
         return False
 
 
-def read_sources(body: dict[str, Any], read: Callable[[str], dict[str, Any]], check: Callable[[], bool]) -> list[dict[str, Any]]:
-    """Read the selected sources through the reader, after checking the owner is current, and return the rows."""
-    selected = body["sources"]
+def _check_selection(selected: list[dict[str, Any]]) -> None:
     if not 1 <= len(selected) <= MAX_SOURCES or len({(row["category"], row["url"]) for row in selected}) != len(selected):
         raise CoreError("invalid_request")
     if any(row["category"] not in CATEGORIES or not _url(row["url"]) for row in selected):
         raise CoreError("invalid_request")
-    results = []
-    cache = {}
-    for number, row in enumerate(selected, 1):
+
+
+def _read_item(number: int, row: dict[str, Any], read: Callable[[str], dict[str, Any]], cache: dict[str, Any], check: Callable[[], bool]) -> dict[str, Any]:
+    """One selected source as a row: read, not_usable, or unavailable."""
+    current(check)
+    url = row["url"]
+    item = {"id": str(number), "category": row["category"], "url": url, "state": "unavailable"}
+    try:
+        if url not in cache:
+            cache[url] = read(url)
+        result = cache[url]
+    except CoreError:
         current(check)
-        url = row["url"]
-        item = {"id": str(number), "category": row["category"], "url": url, "state": "unavailable"}
-        try:
-            if url not in cache:
-                cache[url] = read(url)
-            result = cache[url]
-        except CoreError:
-            current(check)
-            results.append(item)
-            continue
-        current(check)
-        evidence = str(result.get("text", ""))
-        bound = result.get("url") == url  # the excerpt must come from the exact approved address, not a redirect target
-        if not bound or result.get("injection_flags") or not evidence.strip() or result.get("trust") != "untrusted" or result.get("authority") != "none":
-            results.append(item | {"state": "not_usable"})
-            continue
-        # All details originate in the permitted public reader; no generated passage or inferred update date.
-        excerpt = evidence[:MAX_EXCERPT]
-        item |= {
-            "state": "read",
-            "url": result["url"],
-            "retrieved_at": result["retrieved_at"],
-            "content_hash": result["content_hash"],
-            "excerpt": excerpt,
-            "partial": bool(result.get("truncated")) or len(excerpt) < len(evidence),
-        }
-        if "published_at" in result:
-            item["published_at"] = result["published_at"]
-        results.append(item)
-    return results
+        return item
+    current(check)
+    evidence = str(result.get("text", ""))
+    bound = result.get("url") == url  # the excerpt must come from the exact approved address, not a redirect target
+    if not bound or result.get("injection_flags") or not evidence.strip() or result.get("trust") != "untrusted" or result.get("authority") != "none":
+        return item | {"state": "not_usable"}
+    # All details originate in the permitted public reader; no generated passage or inferred update date.
+    excerpt = evidence[:MAX_EXCERPT]
+    item |= {
+        "state": "read",
+        "url": result["url"],
+        "retrieved_at": result["retrieved_at"],
+        "content_hash": result["content_hash"],
+        "excerpt": excerpt,
+        "partial": bool(result.get("truncated")) or len(excerpt) < len(evidence),
+    }
+    if "published_at" in result:
+        item["published_at"] = result["published_at"]
+    return item
+
+
+def read_sources(body: dict[str, Any], read: Callable[[str], dict[str, Any]], check: Callable[[], bool]) -> list[dict[str, Any]]:
+    """Read the selected sources through the reader, after checking the owner is current, and return the rows."""
+    selected = body["sources"]
+    _check_selection(selected)
+    cache: dict[str, Any] = {}
+    return [_read_item(number, row, read, cache, check) for number, row in enumerate(selected, 1)]
 
 
 def _model_quotes(quotes: Callable[..., dict[str, Any]], text: str, digest: str, check: Callable[[], bool]) -> tuple[dict[str, Any] | None, str | None]:

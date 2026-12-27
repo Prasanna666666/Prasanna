@@ -42,26 +42,34 @@ def _check_source(value: object) -> None:
         raise ValueError("invalid source label")
 
 
+def _check_place(row: dict[str, Any], keys: set[str]) -> None:
+    if not keys >= PLACE_FIELDS:
+        raise ValueError("incomplete coordinates")
+    for name, limit in (("lat", 90), ("lon", 180)):
+        value = row[name]
+        if type(value) not in (int, float) or not -limit <= value <= limit:
+            raise ValueError("invalid coordinates")
+    if type(row["speed_kmh"]) is not int or not 1 <= row["speed_kmh"] <= MAX_SPEED:
+        raise ValueError("invalid speed assumption")
+
+
+def _check_evidence(row: dict[str, Any], keys: set[str]) -> None:
+    if not keys >= EVIDENCE_FIELDS:
+        raise ValueError("incomplete evidence")
+    ident, version, name = row["evidence_id"], row["evidence_version"], row["evidence_name"]
+    if not (isinstance(ident, str) and EVIDENCE_ID.match(ident) and isinstance(version, str) and EVIDENCE_VERSION.match(version)):
+        raise ValueError("invalid evidence")
+    if not isinstance(name, str) or not name.strip() or not name.isprintable() or len(name) > MAX_SOURCE:
+        raise ValueError("invalid evidence name")
+
+
 def _check_extras(row: dict[str, Any]) -> None:
     """Coordinates and a booking document are each all or nothing."""
     keys = set(row)
     if keys & PLACE_FIELDS:
-        if not keys >= PLACE_FIELDS:
-            raise ValueError("incomplete coordinates")
-        for name, limit in (("lat", 90), ("lon", 180)):
-            value = row[name]
-            if type(value) not in (int, float) or not -limit <= value <= limit:
-                raise ValueError("invalid coordinates")
-        if type(row["speed_kmh"]) is not int or not 1 <= row["speed_kmh"] <= MAX_SPEED:
-            raise ValueError("invalid speed assumption")
+        _check_place(row, keys)
     if keys & EVIDENCE_FIELDS:
-        if not keys >= EVIDENCE_FIELDS:
-            raise ValueError("incomplete evidence")
-        ident, version, name = row["evidence_id"], row["evidence_version"], row["evidence_name"]
-        if not (isinstance(ident, str) and EVIDENCE_ID.match(ident) and isinstance(version, str) and EVIDENCE_VERSION.match(version)):
-            raise ValueError("invalid evidence")
-        if not isinstance(name, str) or not name.strip() or not name.isprintable() or len(name) > MAX_SOURCE:
-            raise ValueError("invalid evidence name")
+        _check_evidence(row, keys)
 
 
 def distance_km(first: dict[str, Any], second: dict[str, Any]) -> float | None:
