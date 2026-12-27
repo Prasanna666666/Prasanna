@@ -48,6 +48,9 @@ def test_a_key_is_required_when_encryption_is_required(tmp_path, monkeypatch):
 def test_host_check_and_the_shared_service_call(monkeypatch):
     from kit import http
 
+    monkeypatch.setenv(
+        "PLATFORM_KEY", "k"
+    )  # a call to another service is always signed; without a key it is refused (see test_without_a_secret_nothing_is_signed_or_checked)
     allowed = {"127.0.0.1", "localhost", "[::1]"}
     assert http.host_ok("127.0.0.1:8501", allowed) and http.host_ok("[::1]:80", allowed) and http.host_ok("LOCALHOST", allowed)
     assert not http.host_ok("evil.example.com", allowed) and not http.host_ok(None, allowed) and not http.host_ok("localhost.evil.com", allowed)
@@ -74,7 +77,12 @@ def test_without_a_secret_nothing_is_signed_or_checked(monkeypatch):
     from kit import sign
 
     monkeypatch.delenv("PLATFORM_KEY", raising=False)
-    assert sign.sign("GET", "/x") == {} and sign.valid("GET", "/x", None) is True
+    assert sign.valid("GET", "/x", None) is True  # checking with no key stays open for a throwaway run
+    with pytest.raises(sign.SigningKeyUnavailable):  # signing fails closed: an unsigned request is never returned as if it were signed
+        sign.sign("GET", "/x")
+    monkeypatch.setenv("PLATFORM_KEY", "")
+    with pytest.raises(sign.SigningKeyUnavailable):  # an empty key counts as missing
+        sign.sign("GET", "/x")
 
 
 def test_long_text_is_cut_into_overlapping_passages_and_short_text_is_kept_whole():
