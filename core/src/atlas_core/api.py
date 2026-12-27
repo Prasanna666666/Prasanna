@@ -505,6 +505,7 @@ class _ApiPorts(TypedDict, total=False):
     account_review: Callable[[bool | None], dict[str, bool]] | None
     research_settings: Callable[[], dict[str, Any]] | None
     set_research_settings: Callable[[str | None], dict[str, Any]] | None
+    set_chat_internet: Callable[[bool], bool] | None  # the owner's "Internet for answers" switch; saved in the Core's owner settings file
     briefing_mail_mark: Callable[[str, bool, Callable[[], bool]], dict[str, bool]] | None
     workspace: WorkspacePort | None
     selected_attachments: SelectedAttachmentPort | None
@@ -580,6 +581,7 @@ class CoreApi:
         self._account_review_port = ports.get("account_review")
         self._research_settings_port = ports.get("research_settings")
         self._set_research_settings_port = ports.get("set_research_settings")
+        self._set_chat_internet_port = ports.get("set_chat_internet")
         self._finance_entry = ports.get("finance_entry")
         self._finance_review_port = ports.get("finance_review")
         self._travel_evidence_port = ports.get("travel_evidence")
@@ -3511,6 +3513,12 @@ class CoreApi:
         if request.method == "POST" and self._set_research_settings_port is not None:
             body = self._json_body(request)
             validate("SetPublicResearchSettings", body, "1.1")
+            if "chat_internet" in body:  # the chat switch only: the public-search template is left as it is
+                if self._set_chat_internet_port is None:
+                    raise CoreError("not_found")
+                self._set_chat_internet_port(body["chat_internet"])
+                if "template" not in body:
+                    return self._reply(200, self._research_settings_port(), "PublicResearchSettings", "1.1")
             return self._reply(200, self._set_research_settings_port(body["template"]), "PublicResearchSettings", "1.1")
         raise CoreError("not_found")
 

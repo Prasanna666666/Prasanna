@@ -193,6 +193,7 @@ LAYER = {
     "claim_reconciler": 5,  # UC-L10: pure function imported by the orchestrator; no dependency on other layers
     "review": 5,
     "research_settings": 6,
+    "chat_internet": 6,  # the owner's "Internet for answers" switch: saved durably; its lookup is the injected public-only search
     "browser": 5,
     "task_plan": 7,  # UC-061 / UC-062: the Core's checked planning call behind POST /v1/task-plan
     "browser_task": 6,  # UC-061: a natural-language browser task over the browser gate and the Action Gateway

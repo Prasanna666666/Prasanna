@@ -17437,6 +17437,9 @@
         },
         "enabled": {
           "type": "boolean"
+        },
+        "chat_internet": {
+          "type": "boolean"
         }
       }
     },
@@ -18419,9 +18422,7 @@
     "SetPublicResearchSettings": {
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "template"
-      ],
+      "minProperties": 1,
       "properties": {
         "template": {
           "oneOf": [
@@ -18435,6 +18436,9 @@
               "type": "null"
             }
           ]
+        },
+        "chat_internet": {
+          "type": "boolean"
         }
       }
     },

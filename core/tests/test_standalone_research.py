@@ -48,11 +48,11 @@ def test_managed_public_search_does_not_contact_its_provider_until_an_explicit_p
         signed = _api(world, core)
         core.public_research._make = make_gateway
         public = {"query": "regional phoenix art opening date"}
-        assert signed("GET", SETTINGS) == {"enabled": False, "template": None}
+        assert signed("GET", SETTINGS) == {"enabled": False, "template": None, "chat_internet": False}
         signed("POST", SEARCH, public, status=403)
         signed("POST", SETTINGS, {"template": "https://user:secret@search.example.invalid/?q={query}"}, status=400)
         signed("POST", SETTINGS, {"template": TEMPLATE}, status=200)
-        assert signed("GET", SETTINGS) == {"enabled": True, "template": TEMPLATE}
+        assert signed("GET", SETTINGS) == {"enabled": True, "template": TEMPLATE, "chat_internet": False}
         assert resolutions == requests == []  # setup and readback are local only
         member_raw = json.dumps(public).encode()
         member = sign_request(world.device_key, "phone-device-0001", "POST", SEARCH, member_raw, world.clock(), version="1.1")
@@ -71,10 +71,10 @@ def test_managed_public_search_does_not_contact_its_provider_until_an_explicit_p
         assert resolutions == ["search.example.invalid"] * 2 and len(requests) == 2
         mode = "late"
         signed("POST", SEARCH, public, status=403)
-        assert len(requests) == 3 and signed("GET", SETTINGS) == {"enabled": False, "template": None}
+        assert len(requests) == 3 and signed("GET", SETTINGS) == {"enabled": False, "template": None, "chat_internet": False}
         core.close()
         core = world.build()
-        assert _api(world, core)("GET", SETTINGS) == {"enabled": False, "template": None}
+        assert _api(world, core)("GET", SETTINGS) == {"enabled": False, "template": None, "chat_internet": False}
     finally:
         world.close()
 

@@ -145,6 +145,7 @@ from .records import DOCUMENT_REF, LOCAL_EDIT_DOMAINS, Record
 from .recordstore import RESTRICTED_ERASE_DOMAINS, RecordStore, StoredRecords, StoreError
 from .recordstore import SCHEMA_VERSION as records_schema
 from .research_settings import ResearchSettings
+from .chat_internet import SWITCH_FILE, ChatInternetSwitch
 from .reviewed_domain_ask import ReviewedDocument, ReviewedDomainAsk, ReviewedDomainRequest
 from .rules import load_rules
 from .sources_list import SourceFacts, build_sources
@@ -654,6 +655,7 @@ class Core:
             ResearchGate(c.egress, c.live_network),
             budget=None if c.web_public_pages is None else c.web_public_pages.request_budget,
         )
+        self.chat_internet = ChatInternetSwitch(c.data_dir / SWITCH_FILE)
         self.service = TaskService(
             Deps(
                 self.tasks,
@@ -981,7 +983,16 @@ class Core:
         return BootstrapGate(c.bootstrap_code) if c.bootstrap_code is not None else None
 
     def _public_read_api_ports(self) -> dict[str, Any]:
-        return {"web": self.web, "research_settings": self.public_research.status, "set_research_settings": self.public_research.set}
+        return {
+            "web": self.web,
+            "research_settings": self._research_settings_with_chat,
+            "set_research_settings": self.public_research.set,
+            "set_chat_internet": self.chat_internet.set,
+        }
+
+    def _research_settings_with_chat(self) -> dict[str, Any]:
+        """The public-search status plus the owner's "Internet for answers" switch (off by default)."""
+        return {**self.public_research.status(), "chat_internet": self.chat_internet.get()}
 
     def _build_api(self, c: CoreConfig) -> CoreApi:
         """Wire the service ports and single-owner startup gate into the API edge."""
