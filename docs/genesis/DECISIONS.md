@@ -1955,3 +1955,7 @@ Recorded from the owner's chat. Requirements for these decisions are the NA rows
 - **Colours follow the approved design** (`docs/genesis/UI_UX_SPECIFICATION.md` section 2.3), with no boxes and large text only for titles (NA-77).
 - **Open item, owner to decide:** group labels "For you today" and "Pick up where you left off" (NA-22) conflict with NA-11 (no other heading text). Recorded as open; the owner chooses.
 - **Reviewer status:** the reviewer owns sign-off. Nothing here is accepted by the reviewer; the register stays at 0 accepted until the reviewer signs off.
+
+## 27 Dec 2026: no search boxes, forms, text boxes or chat toggles (owner direction)
+
+Owner rule, recorded as NA-80 to NA-84: no search boxes, no forms or form fields, no text box except the Ask field, no settings toggles in the chat, no boxes or cards around content on Mac or iOS. Recommended path taken: pairing becomes one paste action; Documents shows the Core list; the chat uses the default sources.

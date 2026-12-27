@@ -27,7 +27,7 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 | Life domains | 11 | 7 | 0 | 0 | 4 | 0 |
 | Mail, calendar and communication | 13 | 11 | 0 | 0 | 1 | 1 |
 | Model and inference | 3 | 1 | 0 | 0 | 2 | 0 |
-| Native apps (Mac and iOS) | 44 | 0 | 0 | 44 | 0 | 0 |
+| Native apps (Mac and iOS) | 49 | 0 | 0 | 49 | 0 | 0 |
 | Photos and documents | 16 | 14 | 0 | 0 | 1 | 1 |
 | Product and experience | 52 | 30 | 0 | 0 | 18 | 4 |
 | Quality and reliability | 35 | 23 | 0 | 0 | 12 | 0 |
@@ -35,9 +35,9 @@ Delivery-gate criteria from the acceptance register (stage exit checks, CI and r
 | Search and memory | 21 | 19 | 0 | 0 | 2 | 0 |
 | Security and privacy | 13 | 9 | 0 | 0 | 4 | 0 |
 | Travel | 2 | 2 | 0 | 0 | 0 | 0 |
-| **All** | **280** | **161** | **0** | **44** | **66** | **9** |
+| **All** | **285** | **161** | **0** | **49** | **66** | **9** |
 
-In scope (excluding Dropped): **271**. Built: **161** of 271.
+In scope (excluding Dropped): **276**. Built: **161** of 276.
 <!-- counts:end -->
 
 ## Requirements
@@ -386,3 +386,8 @@ In scope (excluding Dropped): **271**. Built: **161** of 271.
 | NA-77 | Native apps (Mac and iOS) | Colours and styling follow the approved design in the spec (section 2.3); no boxes, large text only for titles. | Owner direction, 27 Dec 2026; native-app-requirements list | Not built | Swift code written at e256f813 (Mac) and e247edb2 (iOS); not compiled, no native test. Check detail: Native code at e256f813 (Mac) and e247edb2 (iOS); not compiled or run. mac NOT TESTABLE for visual colour/appearance (needs a Mac run). ios FAIL: boxes and materials (ChatScreen.swift:328, RemoteViews.swift:51, AtlasIOSApp.swift:98, ChatScreen.swift:116 ".ultraThinMaterial"). | Check: not met at e256f813; NA-60/NA-62 iOS changes at e247edb2 not yet re-checked. |
 | NA-78 | Native apps (Mac and iOS) | Camera and microphone: iOS only, icon only, in the Ask field. Not on Mac or web. | Owner direction, 27 Dec 2026; native-app-requirements list | Not built | Swift code written at e256f813 (Mac) and e247edb2 (iOS); not compiled, no native test. Check detail: Native code at e256f813 (Mac) and e247edb2 (iOS); not compiled or run. ios: AttachmentPicker.swift:97 camera icon-only and ChatScreen.swift:96 mic icon-only, both in the Ask composer (ChatScreen.swift:88). mac: no camera or microphone control (grep: none in macos/Sources). | Check: met at e256f813; NA-60/NA-62 iOS changes at e247edb2 not yet re-checked. |
 | NA-79 | Native apps (Mac and iOS) | Atlas starts without Terminal or a browser window. | Owner direction, 27 Dec 2026; native-app-requirements list | Not built | Swift code written at e256f813 (Mac) and e247edb2 (iOS); not compiled, no native test. Check detail: Native code at e256f813 (Mac) and e247edb2 (iOS); not compiled or run. Needs a Mac run. Code: AtlasMacApp/CoreSupervisor.swift:42-56 starts the Core as a child process, no Terminal step; the build step itself (build_app.sh) is Terminal-based. | Check: not testable at e256f813; NA-60/NA-62 iOS changes at e247edb2 not yet re-checked. |
+| NA-80 | Native apps (Mac and iOS) | No search boxes anywhere on Mac or iOS. Library and Documents show the Core's list; Ask Atlas is the only search-like entry (owner, 27 Dec 2026). | Owner direction, 27 Dec 2026 | Not built | No native code yet for this rule at the head checked; a removal is in progress on na-no-boxes. | Not compiled or run. |
+| NA-81 | Native apps (Mac and iOS) | No forms, form fields or Form containers on Mac or iOS. Pairing takes one paste action, not typed fields (owner, 27 Dec 2026). | Owner direction, 27 Dec 2026 | Not built | No native code yet for this rule at the head checked; a removal is in progress on na-no-boxes. | Not compiled or run. |
+| NA-82 | Native apps (Mac and iOS) | No text box except the Ask field (Mac and iOS). No text boxes in settings, pairing or domain screens (owner, 27 Dec 2026). | Owner direction, 27 Dec 2026 | Not built | No native code yet for this rule at the head checked; a removal is in progress on na-no-boxes. | Not compiled or run. |
+| NA-83 | Native apps (Mac and iOS) | No settings toggles or switches in the chat on any platform; chat uses the default sources with no per-chat switches (owner, 27 Dec 2026). | Owner direction, 27 Dec 2026 | Not built | No native code yet for this rule at the head checked; a removal is in progress on na-no-boxes. | Not compiled or run. |
+| NA-84 | Native apps (Mac and iOS) | The UI shows no boxes or card frames around content, and no speech or voice text box; voice is an icon button only (owner, 27 Dec 2026). | Owner direction, 27 Dec 2026 | Not built | No native code yet for this rule at the head checked; a removal is in progress on na-no-boxes. | Not compiled or run. |
