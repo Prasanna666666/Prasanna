@@ -1961,6 +1961,26 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '405':
           $ref: '#/components/responses/ErrorVersioned'
+  /v1/health:
+    get:
+      security: []
+      operationId: coreLiveness
+      summary: Unauthenticated liveness of the Core. Answers only that the process serves requests; it carries no status, content or identity.
+      x-atlas-status: served by the Core (API 1.1 additive); the local website exposes the same check at /healthz
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      responses:
+        '200':
+          description: The Core is serving requests
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/Liveness
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/diagnostics:
     get:
       operationId: ownerDiagnostics

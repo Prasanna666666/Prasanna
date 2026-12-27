@@ -20,6 +20,7 @@ from pathlib import Path
 
 from .app import Core, CoreAlreadyRunning, CoreConfig, acquire_data_dir
 from .contracts import type_names
+from .events import attach_event_log
 from .host import HostOptions, HostUnavailable, KeychainLocked, LocalRuntimeUnavailable, NotKeyOwner
 from .relay import Relay, RelayRefused, own_certificate, permitted_bind, relay_tls
 from .transport import PrivateSocketUnavailable
@@ -161,6 +162,10 @@ def _run_server(args: argparse.Namespace) -> int:
     if isinstance(opened, int):
         return opened
     core = opened
+    try:
+        attach_event_log(Path(args.data_dir))  # only the Core that owns the folder writes its event log there (after the lock is taken)
+    except OSError:
+        print("Event log unavailable; the Core runs without its file log.", file=sys.stderr, flush=True)
     type_names("1.1")  # build the 1.1 contract (some seconds, once) before READY, so the first page after a start is not timed out by its client
     try:
         core.start()

@@ -167,6 +167,17 @@ MAX_FINANCE_SOURCE_PATH = 1024
 LOW_DISK_INDEX_SLICE = 4
 CLOSE_DRAIN_SECONDS = 10.0  # how long close() waits for requests in flight before it closes the stores
 WATCH_SECONDS = 60  # how often the watchers look for what needs the owner's attention
+RETRY_BASE_SECONDS = 0.05  # the pause between rounds of a worker loop, and the first retry wait after a failure
+RETRY_CAP_SECONDS = 30.0  # a loop that keeps failing waits at most this long between attempts
+
+
+def retry_delay(failures: int) -> float:
+    """The wait after a round: the normal pause when the last round worked (failures == 0), otherwise exponential in the failures in a row, capped."""
+    if failures <= 0:
+        return RETRY_BASE_SECONDS
+    return min(RETRY_CAP_SECONDS, RETRY_BASE_SECONDS * 2 ** min(failures, 32))
+
+
 DUE_SOON = timedelta(days=3)  # UC-030: how far ahead a due date starts the run the owner turned on
 SUBJECT_EXPORT_DIR = "exports"  # the owner's sealed subject exports (GDPR Art. 15 and 20), owner-only
 SUBJECT_EXPORT_MAGIC = b"ATLSUB1\n"  # the first bytes of every sealed export; the nonce and ciphertext follow
@@ -1751,15 +1762,15 @@ class Core:
         history = self._recover_action_audit(audit, self.edits)
         if history is None:
             c.log.emit(
-                "api.request", "service", "actions-audit", error_code="internal_error"
+                "actions.audit_failed", "service", "actions-audit", error_code="internal_error"
             )  # a history that does not verify: no actions are served until the owner looks at it
             self.edits.close()
             self.edits = None
             return None
         try:
             gateway = self._action_gateway_from_history(c, audit, history, self.edits)
-        except (ValueError, OSError, StoreError):  # damaged approval or intent state must not serve actions
-            c.log.emit("api.request", "service", "actions-approvals", error_code="internal_error")
+        except (ValueError, OSError, StoreError) as error:  # damaged approval or intent state must not serve actions
+            c.log.emit("actions.approvals_failed", "service", "actions-approvals", error_code="internal_error", exception=type(error).__name__)
             self.edits.close()
             self.edits = None
             return None
@@ -2140,8 +2151,8 @@ class Core:
         while not self._stop.wait(WATCH_SECONDS):
             try:
                 self._poll_external_watchers()
-            except Exception:  # noqa: BLE001 - malformed/unavailable optional providers do not stop the worker or leak error details
-                self.config.log.emit("api.request", "service", "connector-watch", error_code="internal_error")
+            except Exception as error:  # noqa: BLE001 - malformed/unavailable optional providers do not stop the worker or leak error details
+                self.config.log.emit("connector.failed", "service", "connector-watch", error_code="internal_error", exception=type(error).__name__)
 
     def _set_host_pressure(self, level: str) -> dict[str, Any]:
         self._host_pressure = level
@@ -2226,20 +2237,26 @@ class Core:
             return False  # a disappeared or unmeasurable disk never gets a new backup
 
     def _work(self) -> None:
+        failures = 0
         while not self._stop.is_set():
             try:
                 self._task_round()
-            except Exception:  # noqa: BLE001  (the task worker never dies)
-                self.config.log.emit("api.request", "service", "worker-loop", error_code="internal_error")
-            self._stop.wait(0.05)
+                failures = 0
+            except Exception as error:  # noqa: BLE001  (the task worker never dies; it logs the type only and backs off)
+                failures += 1
+                self.config.log.emit("worker.failed", "service", "worker-loop", error_code="internal_error", exception=type(error).__name__)
+            self._stop.wait(retry_delay(failures))
 
     def _maintenance_loop(self) -> None:
+        failures = 0
         while not self._stop.is_set():
             try:
                 self._maintenance_round()
-            except Exception:  # noqa: BLE001  (indexing errors should not stop the task worker)
-                self.config.log.emit("api.request", "service", "maintenance-loop", error_code="internal_error")
-            self._stop.wait(0.05)
+                failures = 0
+            except Exception as error:  # noqa: BLE001  (indexing errors should not stop the task worker; the type only, then back off)
+                failures += 1
+                self.config.log.emit("maintenance.failed", "service", "maintenance-loop", error_code="internal_error", exception=type(error).__name__)
+            self._stop.wait(retry_delay(failures))
 
     def _release_lock(self) -> None:
         fd, self._lock_fd = self._lock_fd, -1
@@ -2267,7 +2284,7 @@ class Core:
             thread.join(max(deadline - time.monotonic(), 0.0))
             stalled = stalled or thread.is_alive()
         if stalled or not self._close_drained_stores():
-            self.config.log.emit("api.request", "service", "shutdown", error_code="internal_error")
+            self.config.log.emit("shutdown.failed", "service", "shutdown", error_code="internal_error")
             return False
         self._release_lock()
         return True

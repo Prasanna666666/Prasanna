@@ -553,6 +553,22 @@
       },
       "description": "Propose one typed action as the owner. It runs at once if it needs no approval (everything outside PRD 4.4's four categories), otherwise it answers `needs_approval` with the exact payload and an approval id; the owner approves that id and proposes the SAME action and payload again with it. Owner client only."
     },
+    "AgentRunReply": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "answer"
+      ],
+      "properties": {
+        "answer": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400,
+          "pattern": "\\S"
+        }
+      },
+      "description": "UC-030: the owner's reply to the one question a waiting agent run asked. Content: the owner's own words, never logged."
+    },
     "AgentRunState": {
       "type": "object",
       "additionalProperties": false,
@@ -10830,6 +10846,138 @@
         }
       }
     },
+    "HandoffControl": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "task_id",
+        "operation"
+      ],
+      "properties": {
+        "task_id": {
+          "$ref": "#/$defs/Opaque"
+        },
+        "operation": {
+          "enum": [
+            "status",
+            "stop",
+            "pause",
+            "resume",
+            "review",
+            "approve",
+            "decline"
+          ]
+        },
+        "approval_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{16}$"
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "description": "UC-033: one operation by the chosen paired device on the one task the owner shared with control."
+    },
+    "HandoffControlResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "task_id",
+        "state",
+        "paused",
+        "steps"
+      ],
+      "properties": {
+        "task_id": {
+          "$ref": "#/$defs/Opaque"
+        },
+        "state": {
+          "$ref": "#/$defs/TaskState"
+        },
+        "paused": {
+          "type": "boolean"
+        },
+        "steps": {
+          "type": "array",
+          "maxItems": 6,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "tool",
+              "state"
+            ],
+            "properties": {
+              "tool": {
+                "enum": [
+                  "search",
+                  "calendar.create",
+                  "notes.create",
+                  "calendar.send_invitation",
+                  "desktop.click",
+                  "desktop.type"
+                ]
+              },
+              "source": {
+                "$ref": "#/$defs/SourceType"
+              },
+              "state": {
+                "enum": [
+                  "planned",
+                  "running",
+                  "done",
+                  "held",
+                  "declined",
+                  "expired",
+                  "failed",
+                  "not_run"
+                ]
+              },
+              "approval_id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{1,64}$"
+              },
+              "action_id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{1,64}$"
+              }
+            }
+          }
+        },
+        "review": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "action",
+            "outcome"
+          ],
+          "properties": {
+            "action": {
+              "type": "string",
+              "pattern": "^[a-z_.]{1,64}$"
+            },
+            "outcome": {
+              "$ref": "#/$defs/ActionOutcome"
+            }
+          }
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "granted": {
+          "type": "boolean"
+        },
+        "declined": {
+          "type": "boolean"
+        },
+        "outcome": {
+          "$ref": "#/$defs/ActionOutcome"
+        }
+      },
+      "description": "UC-033: the shared task's state and steps; with review, the exact payload awaiting decision, shown only to the device the owner gave control of this task."
+    },
     "HandoffList": {
       "type": "object",
       "additionalProperties": false,
@@ -10963,6 +11111,330 @@
           "$ref": "#/$defs/Opaque"
         }
       }
+    },
+    "HealthGoal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "measure",
+        "unit",
+        "kind",
+        "direction",
+        "target",
+        "set_on"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{16}$"
+        },
+        "measure": {
+          "type": "string",
+          "pattern": "^[^\\u0000-\\u001f]{1,80}$"
+        },
+        "unit": {
+          "type": "string",
+          "pattern": "^[^\\u0000-\\u001f]{1,20}$"
+        },
+        "kind": {
+          "enum": [
+            "latest",
+            "daily"
+          ]
+        },
+        "direction": {
+          "enum": [
+            "at_least",
+            "at_most"
+          ]
+        },
+        "target": {
+          "type": "string",
+          "pattern": "^-?[0-9]{1,14}(?:\\.[0-9]{1,8})?$"
+        },
+        "set_on": {
+          "type": "string",
+          "format": "date"
+        }
+      },
+      "description": "SCR-03: one nutrition or fitness target the owner set on a stored measure. Restricted Health data."
+    },
+    "HealthGoalProgress": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "left_out",
+        "computed_by_code"
+      ],
+      "properties": {
+        "state": {
+          "enum": [
+            "no_readings",
+            "measured",
+            "daily"
+          ]
+        },
+        "left_out": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "computed_by_code": {
+          "const": true
+        },
+        "latest": {
+          "type": "string",
+          "pattern": "^-?[0-9]{1,14}(?:\\.[0-9]{1,8})?$"
+        },
+        "latest_date": {
+          "type": "string",
+          "format": "date"
+        },
+        "met": {
+          "type": "boolean"
+        },
+        "remaining": {
+          "type": "string",
+          "pattern": "^-?[0-9]{1,14}(?:\\.[0-9]{1,8})?$"
+        },
+        "start": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "pattern": "^-?[0-9]{1,14}(?:\\.[0-9]{1,8})?$"
+            }
+          ]
+        },
+        "start_date": {
+          "type": "string",
+          "format": "date"
+        },
+        "change": {
+          "type": "string",
+          "pattern": "^-?[0-9]{1,14}(?:\\.[0-9]{1,8})?$"
+        },
+        "percent": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "days": {
+          "type": "array",
+          "maxItems": 7,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "date",
+              "total"
+            ],
+            "properties": {
+              "date": {
+                "type": "string",
+                "format": "date"
+              },
+              "total": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^-?[0-9]{1,14}(?:\\.[0-9]{1,8})?$"
+                  }
+                ]
+              },
+              "met": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "recorded": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "met_days": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        }
+      }
+    },
+    "HealthGoals": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "revision",
+        "goals"
+      ],
+      "properties": {
+        "revision": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000000
+        },
+        "goals": {
+          "type": "array",
+          "maxItems": 12,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "goal",
+              "progress",
+              "finding"
+            ],
+            "properties": {
+              "goal": {
+                "$ref": "#/$defs/HealthGoal"
+              },
+              "progress": {
+                "$ref": "#/$defs/HealthGoalProgress"
+              },
+              "finding": {
+                "enum": [
+                  "met",
+                  "behind",
+                  "no_recent_readings"
+                ]
+              }
+            }
+          }
+        },
+        "review": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "state",
+            "suggestions"
+          ],
+          "properties": {
+            "state": {
+              "enum": [
+                "suggested",
+                "model_unavailable",
+                "nothing_to_suggest"
+              ]
+            },
+            "suggestions": {
+              "type": "array",
+              "maxItems": 12,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "id",
+                  "text"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{16}$"
+                  },
+                  "text": {
+                    "type": "string",
+                    "pattern": "^[^\\u0000-\\u001f0-9]{1,200}$"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "description": "The owner's goals with progress computed by code. review is present after a review: the local model words one next step for each goal not met; nothing is changed."
+    },
+    "HealthGoalsRequest": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "action",
+            "revision",
+            "measure",
+            "unit",
+            "kind",
+            "direction",
+            "target"
+          ],
+          "properties": {
+            "action": {
+              "const": "add"
+            },
+            "revision": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000000
+            },
+            "measure": {
+              "type": "string",
+              "pattern": "^[^\\u0000-\\u001f]{1,80}$"
+            },
+            "unit": {
+              "type": "string",
+              "pattern": "^[^\\u0000-\\u001f]{1,20}$"
+            },
+            "kind": {
+              "enum": [
+                "latest",
+                "daily"
+              ]
+            },
+            "direction": {
+              "enum": [
+                "at_least",
+                "at_most"
+              ]
+            },
+            "target": {
+              "type": "string",
+              "pattern": "^-?[0-9]{1,14}(?:\\.[0-9]{1,8})?$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "action",
+            "revision",
+            "id"
+          ],
+          "properties": {
+            "action": {
+              "const": "remove"
+            },
+            "revision": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000000
+            },
+            "id": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{16}$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "action"
+          ],
+          "properties": {
+            "action": {
+              "const": "review"
+            }
+          }
+        }
+      ]
     },
     "HealthHistoryPage": {
       "oneOf": [
@@ -14068,6 +14540,26 @@
         "sources_disagree"
       ]
     },
+    "ListCursor": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "pattern": "^[A-Za-z0-9._:-]{1,200}$",
+      "description": "An opaque resume point from a list's next_cursor. Pass it back unchanged as the cursor query parameter (or body field) to read the next page; a malformed value is invalid_request, and an id that is no longer listed is conflict (read the list again)."
+    },
+    "Liveness": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ok"
+      ],
+      "properties": {
+        "ok": {
+          "const": true
+        }
+      },
+      "description": "Unauthenticated liveness of the Core: the process answers. Carries nothing else."
+    },
     "LocalCalendarTargets": {
       "type": "object",
       "additionalProperties": false,
@@ -14923,6 +15415,205 @@
         },
         "partial_index": {
           "type": "boolean"
+        }
+      }
+    },
+    "McpAdapterApproval": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "digest"
+      ],
+      "properties": {
+        "digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    },
+    "McpAdapterCheck": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "address",
+        "token"
+      ],
+      "properties": {
+        "address": {
+          "type": "string",
+          "pattern": "^https?://[^\\u0000-\\u0020]{1,300}$"
+        },
+        "token": {
+          "type": "string",
+          "pattern": "^[^\\u0000-\\u001f]{1,500}$"
+        }
+      }
+    },
+    "McpAdapterDeclaration": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "connector",
+        "destinations",
+        "read_tools",
+        "write_tools"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{2,39}$"
+        },
+        "connector": {
+          "type": "string",
+          "pattern": "^[a-z_]{3,30}$"
+        },
+        "destinations": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9.-]{1,253}$"
+          }
+        },
+        "read_tools": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "scope",
+              "tool"
+            ],
+            "properties": {
+              "scope": {
+                "type": "string",
+                "pattern": "^[a-z_]{2,40}$"
+              },
+              "tool": {
+                "type": "string",
+                "pattern": "^[a-z_]{2,40}$"
+              }
+            }
+          }
+        },
+        "write_tools": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "action",
+              "tool"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "pattern": "^[a-z_]{2,40}$"
+              },
+              "tool": {
+                "type": "string",
+                "pattern": "^[a-z_]{2,40}$"
+              }
+            }
+          }
+        }
+      }
+    },
+    "McpAdapterList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "adapters"
+      ],
+      "properties": {
+        "adapters": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "$ref": "#/$defs/McpAdapterState"
+          }
+        }
+      }
+    },
+    "McpAdapterState": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "connector",
+        "approved",
+        "verified",
+        "digest",
+        "tools"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{2,39}$"
+        },
+        "connector": {
+          "type": "string",
+          "pattern": "^[a-z_]{3,30}$"
+        },
+        "approved": {
+          "type": "boolean"
+        },
+        "verified": {
+          "type": "boolean"
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "tools": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z_]{2,40}$"
+          }
+        }
+      }
+    },
+    "McpAdapterVerdict": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "verdict",
+        "missing_tools",
+        "digest"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{2,39}$"
+        },
+        "verdict": {
+          "type": "string",
+          "enum": [
+            "ok",
+            "tool_missing",
+            "unauthorised",
+            "unreachable"
+          ]
+        },
+        "missing_tools": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z_]{2,40}$"
+          }
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
         }
       }
     },
@@ -17342,87 +18033,6 @@
         "skipped"
       ]
     },
-    "OwnerHealthKitSamples": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "samples"
-      ],
-      "properties": {
-        "samples": {
-          "type": "array",
-          "minItems": 1,
-          "maxItems": 250,
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "id",
-              "observed_at",
-              "measure",
-              "unit",
-              "value",
-              "basis"
-            ],
-            "properties": {
-              "id": {
-                "type": "string",
-                "pattern": "^[A-Za-z0-9-]{8,64}$"
-              },
-              "observed_at": {
-                "type": "string",
-                "format": "date-time",
-                "maxLength": 40
-              },
-              "measure": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 48,
-                "pattern": "^[^\\u0000-\\u001f]{1,48}$"
-              },
-              "unit": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 48,
-                "pattern": "^[^\\u0000-\\u001f]{1,48}$"
-              },
-              "value": {
-                "type": "string",
-                "pattern": "^-?[0-9]{1,9}(\\.[0-9]{1,6})?$",
-                "maxLength": 17
-              },
-              "basis": {
-                "type": "string",
-                "enum": [
-                  "measured",
-                  "estimated"
-                ]
-              }
-            }
-          }
-        }
-      }
-    },
-    "OwnerHealthKitReceipt": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "imported": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 250
-        },
-        "duplicates": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 250
-        }
-      },
-      "required": [
-        "imported",
-        "duplicates"
-      ]
-    },
     "OwnerBankStatementImport": {
       "type": "object",
       "additionalProperties": false,
@@ -17691,49 +18301,6 @@
         }
       }
     },
-    "OwnerRecordErase": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "id"
-      ],
-      "properties": {
-        "id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 120,
-          "pattern": "^[A-Za-z0-9._-]{1,120}$",
-          "description": "The owner record to erase for good (a Finance or Health record id)."
-        },
-        "approval_id": {
-          "type": "string",
-          "pattern": "^[0-9a-f]{16}$",
-          "description": "The owner's approval of exactly this id (category 3). Without it the answer is needs_approval and nothing is erased."
-        }
-      }
-    },
-    "OwnerRecordErased": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "id",
-        "status"
-      ],
-      "properties": {
-        "id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 120,
-          "pattern": "^[A-Za-z0-9._-]{1,120}$"
-        },
-        "status": {
-          "type": "string",
-          "enum": [
-            "erased"
-          ]
-        }
-      }
-    },
     "OwnerHealthCSV": {
       "type": "object",
       "additionalProperties": false,
@@ -17765,6 +18332,87 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 250
+        }
+      }
+    },
+    "OwnerHealthKitReceipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "imported": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 250
+        },
+        "duplicates": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 250
+        }
+      },
+      "required": [
+        "imported",
+        "duplicates"
+      ]
+    },
+    "OwnerHealthKitSamples": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "samples"
+      ],
+      "properties": {
+        "samples": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 250,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "observed_at",
+              "measure",
+              "unit",
+              "value",
+              "basis"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9-]{8,64}$"
+              },
+              "observed_at": {
+                "type": "string",
+                "format": "date-time",
+                "maxLength": 40
+              },
+              "measure": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 48,
+                "pattern": "^[^\\u0000-\\u001f]{1,48}$"
+              },
+              "unit": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 48,
+                "pattern": "^[^\\u0000-\\u001f]{1,48}$"
+              },
+              "value": {
+                "type": "string",
+                "pattern": "^-?[0-9]{1,9}(\\.[0-9]{1,6})?$",
+                "maxLength": 17
+              },
+              "basis": {
+                "type": "string",
+                "enum": [
+                  "measured",
+                  "estimated"
+                ]
+              }
+            }
+          }
         }
       }
     },
@@ -17918,6 +18566,387 @@
           "pattern": "^[A-Za-z0-9._-]{8,120}$"
         }
       }
+    },
+    "OwnerRecordErase": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "pattern": "^[A-Za-z0-9._-]{1,120}$",
+          "description": "The owner record to erase for good (a Finance or Health record id)."
+        },
+        "approval_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{16}$",
+          "description": "The owner's approval of exactly this id (category 3). Without it the answer is needs_approval and nothing is erased."
+        }
+      }
+    },
+    "OwnerRecordErased": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "status"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "pattern": "^[A-Za-z0-9._-]{1,120}$"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "erased"
+          ]
+        }
+      }
+    },
+    "OwnerRecordExport": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {},
+      "description": "GDPR Art. 15 and 20: the owner's subject export. No fields: it writes one sealed file of every Health and Finance record the owner holds, and nothing else."
+    },
+    "OwnerRecordExported": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "file",
+        "records"
+      ],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "written"
+          ]
+        },
+        "file": {
+          "type": "string",
+          "pattern": "^subject-export-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}\\.sealed$",
+          "description": "The name of the sealed file in the Core's export folder. Only the owner can open it."
+        },
+        "records": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "health",
+            "finance"
+          ],
+          "properties": {
+            "health": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000000
+            },
+            "finance": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000000
+            }
+          }
+        }
+      }
+    },
+    "OwnerTaskPlan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "sources",
+        "terms",
+        "constraints",
+        "form",
+        "steps"
+      ],
+      "properties": {
+        "state": {
+          "enum": [
+            "planned",
+            "not_planned",
+            "model_unavailable"
+          ]
+        },
+        "sources": {
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 6,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048
+          }
+        },
+        "terms": {
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 16,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          }
+        },
+        "constraints": {
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "label"
+            ],
+            "properties": {
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60
+              },
+              "max": {
+                "type": "number"
+              },
+              "min": {
+                "type": "number"
+              },
+              "contains": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60
+              }
+            }
+          }
+        },
+        "form": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "url",
+                "control",
+                "fields"
+              ],
+              "properties": {
+                "url": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2048
+                },
+                "control": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 60
+                },
+                "fields": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 20,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "selector",
+                      "fact"
+                    ],
+                    "properties": {
+                      "selector": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 60
+                      },
+                      "fact": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 60
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "steps": {
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "action",
+              "value"
+            ],
+            "properties": {
+              "action": {
+                "enum": [
+                  "type",
+                  "click"
+                ]
+              },
+              "value": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              }
+            }
+          }
+        }
+      },
+      "description": "UC-061 / UC-062: the local model's plan after the Core checked it, or why there is none. Nothing was read, opened or run."
+    },
+    "OwnerTaskPlanRequest": {
+      "description": "UC-061 / UC-062: what the owner asked and the only pages, labels, form and fact names the local model may choose from. Fact values are never sent. Owner client only; never logged.",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "task",
+            "pages",
+            "terms",
+            "fact_names"
+          ],
+          "properties": {
+            "kind": {
+              "const": "browser"
+            },
+            "task": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1000
+            },
+            "pages": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 6,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048
+              }
+            },
+            "terms": {
+              "type": "array",
+              "minItems": 0,
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60
+              }
+            },
+            "fact_names": {
+              "type": "array",
+              "minItems": 0,
+              "maxItems": 20,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60
+              }
+            },
+            "form": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "url",
+                "control",
+                "fields"
+              ],
+              "properties": {
+                "url": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2048
+                },
+                "control": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 60
+                },
+                "fields": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 20,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "selector",
+                      "fact"
+                    ],
+                    "properties": {
+                      "selector": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 60
+                      },
+                      "fact": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 60
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "task",
+            "app",
+            "text",
+            "button"
+          ],
+          "properties": {
+            "kind": {
+              "const": "desktop"
+            },
+            "task": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1000
+            },
+            "app": {
+              "enum": [
+                "TextEdit",
+                "Notes"
+              ]
+            },
+            "text": {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 500
+            },
+            "button": {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 200
+            }
+          }
+        }
+      ]
     },
     "OwnerWellnessPlan": {
       "type": "object",
@@ -20713,6 +21742,119 @@
         }
       }
     },
+    "RecordDocumentRequest": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "action",
+            "domain",
+            "record_id",
+            "task_id",
+            "citation_index",
+            "expected_version"
+          ],
+          "properties": {
+            "action": {
+              "const": "attach"
+            },
+            "domain": {
+              "enum": [
+                "finance",
+                "travel"
+              ]
+            },
+            "record_id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,120}$"
+            },
+            "task_id": {
+              "$ref": "#/$defs/Opaque"
+            },
+            "citation_index": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9999
+            },
+            "expected_version": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "action",
+            "domain",
+            "record_id"
+          ],
+          "properties": {
+            "action": {
+              "enum": [
+                "open",
+                "remove"
+              ]
+            },
+            "domain": {
+              "enum": [
+                "finance",
+                "travel"
+              ]
+            },
+            "record_id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,120}$"
+            }
+          }
+        }
+      ],
+      "description": "UC-057, owner only: attach the document behind one checked citation to a Finance transaction or trip, remove it, or open it."
+    },
+    "RecordDocumentResult": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "state"
+          ],
+          "properties": {
+            "state": {
+              "enum": [
+                "attached",
+                "removed",
+                "none"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "state",
+            "path",
+            "version_sha256"
+          ],
+          "properties": {
+            "state": {
+              "const": "open"
+            },
+            "path": {
+              "type": "string",
+              "pattern": "^/[^\\u0000-\\u001f\\u007f]{1,4095}$"
+            },
+            "version_sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
+        }
+      ]
+    },
     "RecordList": {
       "type": "object",
       "additionalProperties": false,
@@ -21227,7 +22369,13 @@
             "stream.opened",
             "consent.changed",
             "model.routed",
-            "egress.decision"
+            "egress.decision",
+            "worker.failed",
+            "maintenance.failed",
+            "connector.failed",
+            "shutdown.failed",
+            "actions.audit_failed",
+            "actions.approvals_failed"
           ]
         },
         "component": {
@@ -21341,6 +22489,16 @@
             "update_manifest",
             "model_manifest"
           ]
+        },
+        "request_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{1,64}$",
+          "description": "The correlation id a client sent in X-Atlas-Request-Id (validated) or the Core generated for the request. Carries no content."
+        },
+        "exception": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$",
+          "description": "The type name of a handled exception, never its message. Carries no content."
         }
       }
     },
@@ -26501,1135 +27659,6 @@
               "shortened": {
                 "type": "boolean"
               }
-            }
-          }
-        }
-      }
-    },
-    "HandoffControl": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "task_id",
-        "operation"
-      ],
-      "properties": {
-        "task_id": {
-          "$ref": "#/$defs/Opaque"
-        },
-        "operation": {
-          "enum": [
-            "status",
-            "stop",
-            "pause",
-            "resume",
-            "review",
-            "approve",
-            "decline"
-          ]
-        },
-        "approval_id": {
-          "type": "string",
-          "pattern": "^[0-9a-f]{16}$"
-        },
-        "digest": {
-          "type": "string",
-          "pattern": "^[0-9a-f]{64}$"
-        }
-      },
-      "description": "UC-033: one operation by the chosen paired device on the one task the owner shared with control."
-    },
-    "HandoffControlResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "task_id",
-        "state",
-        "paused",
-        "steps"
-      ],
-      "properties": {
-        "task_id": {
-          "$ref": "#/$defs/Opaque"
-        },
-        "state": {
-          "$ref": "#/$defs/TaskState"
-        },
-        "paused": {
-          "type": "boolean"
-        },
-        "steps": {
-          "type": "array",
-          "maxItems": 6,
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "tool",
-              "state"
-            ],
-            "properties": {
-              "tool": {
-                "enum": [
-                  "search",
-                  "calendar.create",
-                  "notes.create",
-                  "calendar.send_invitation",
-                  "desktop.click",
-                  "desktop.type"
-                ]
-              },
-              "source": {
-                "$ref": "#/$defs/SourceType"
-              },
-              "state": {
-                "enum": [
-                  "planned",
-                  "running",
-                  "done",
-                  "held",
-                  "declined",
-                  "expired",
-                  "failed",
-                  "not_run"
-                ]
-              },
-              "approval_id": {
-                "type": "string",
-                "pattern": "^[A-Za-z0-9_-]{1,64}$"
-              },
-              "action_id": {
-                "type": "string",
-                "pattern": "^[A-Za-z0-9_-]{1,64}$"
-              }
-            }
-          }
-        },
-        "review": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "action",
-            "outcome"
-          ],
-          "properties": {
-            "action": {
-              "type": "string",
-              "pattern": "^[a-z_.]{1,64}$"
-            },
-            "outcome": {
-              "$ref": "#/$defs/ActionOutcome"
-            }
-          }
-        },
-        "digest": {
-          "type": "string",
-          "pattern": "^[0-9a-f]{64}$"
-        },
-        "granted": {
-          "type": "boolean"
-        },
-        "declined": {
-          "type": "boolean"
-        },
-        "outcome": {
-          "$ref": "#/$defs/ActionOutcome"
-        }
-      },
-      "description": "UC-033: the shared task's state and steps; with review, the exact payload awaiting decision, shown only to the device the owner gave control of this task."
-    },
-    "AgentRunReply": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "answer"
-      ],
-      "properties": {
-        "answer": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 400,
-          "pattern": "\\S"
-        }
-      },
-      "description": "UC-030: the owner's reply to the one question a waiting agent run asked. Content: the owner's own words, never logged."
-    },
-    "HealthGoal": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "id",
-        "measure",
-        "unit",
-        "kind",
-        "direction",
-        "target",
-        "set_on"
-      ],
-      "properties": {
-        "id": {
-          "type": "string",
-          "pattern": "^[0-9a-f]{16}$"
-        },
-        "measure": {
-          "type": "string",
-          "pattern": "^[^\\u0000-\\u001f]{1,80}$"
-        },
-        "unit": {
-          "type": "string",
-          "pattern": "^[^\\u0000-\\u001f]{1,20}$"
-        },
-        "kind": {
-          "enum": [
-            "latest",
-            "daily"
-          ]
-        },
-        "direction": {
-          "enum": [
-            "at_least",
-            "at_most"
-          ]
-        },
-        "target": {
-          "type": "string",
-          "pattern": "^-?[0-9]{1,14}(?:\\.[0-9]{1,8})?$"
-        },
-        "set_on": {
-          "type": "string",
-          "format": "date"
-        }
-      },
-      "description": "SCR-03: one nutrition or fitness target the owner set on a stored measure. Restricted Health data."
-    },
-    "HealthGoalProgress": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "state",
-        "left_out",
-        "computed_by_code"
-      ],
-      "properties": {
-        "state": {
-          "enum": [
-            "no_readings",
-            "measured",
-            "daily"
-          ]
-        },
-        "left_out": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 1000000
-        },
-        "computed_by_code": {
-          "const": true
-        },
-        "latest": {
-          "type": "string",
-          "pattern": "^-?[0-9]{1,14}(?:\\.[0-9]{1,8})?$"
-        },
-        "latest_date": {
-          "type": "string",
-          "format": "date"
-        },
-        "met": {
-          "type": "boolean"
-        },
-        "remaining": {
-          "type": "string",
-          "pattern": "^-?[0-9]{1,14}(?:\\.[0-9]{1,8})?$"
-        },
-        "start": {
-          "oneOf": [
-            {
-              "type": "null"
-            },
-            {
-              "type": "string",
-              "pattern": "^-?[0-9]{1,14}(?:\\.[0-9]{1,8})?$"
-            }
-          ]
-        },
-        "start_date": {
-          "type": "string",
-          "format": "date"
-        },
-        "change": {
-          "type": "string",
-          "pattern": "^-?[0-9]{1,14}(?:\\.[0-9]{1,8})?$"
-        },
-        "percent": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 100
-        },
-        "days": {
-          "type": "array",
-          "maxItems": 7,
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "date",
-              "total"
-            ],
-            "properties": {
-              "date": {
-                "type": "string",
-                "format": "date"
-              },
-              "total": {
-                "oneOf": [
-                  {
-                    "type": "null"
-                  },
-                  {
-                    "type": "string",
-                    "pattern": "^-?[0-9]{1,14}(?:\\.[0-9]{1,8})?$"
-                  }
-                ]
-              },
-              "met": {
-                "type": "boolean"
-              }
-            }
-          }
-        },
-        "recorded": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 1000000
-        },
-        "met_days": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 1000000
-        }
-      }
-    },
-    "HealthGoals": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "revision",
-        "goals"
-      ],
-      "properties": {
-        "revision": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 1000000000
-        },
-        "goals": {
-          "type": "array",
-          "maxItems": 12,
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "goal",
-              "progress",
-              "finding"
-            ],
-            "properties": {
-              "goal": {
-                "$ref": "#/$defs/HealthGoal"
-              },
-              "progress": {
-                "$ref": "#/$defs/HealthGoalProgress"
-              },
-              "finding": {
-                "enum": [
-                  "met",
-                  "behind",
-                  "no_recent_readings"
-                ]
-              }
-            }
-          }
-        },
-        "review": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "state",
-            "suggestions"
-          ],
-          "properties": {
-            "state": {
-              "enum": [
-                "suggested",
-                "model_unavailable",
-                "nothing_to_suggest"
-              ]
-            },
-            "suggestions": {
-              "type": "array",
-              "maxItems": 12,
-              "items": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "id",
-                  "text"
-                ],
-                "properties": {
-                  "id": {
-                    "type": "string",
-                    "pattern": "^[0-9a-f]{16}$"
-                  },
-                  "text": {
-                    "type": "string",
-                    "pattern": "^[^\\u0000-\\u001f0-9]{1,200}$"
-                  }
-                }
-              }
-            }
-          }
-        }
-      },
-      "description": "The owner's goals with progress computed by code. review is present after a review: the local model words one next step for each goal not met; nothing is changed."
-    },
-    "HealthGoalsRequest": {
-      "oneOf": [
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "action",
-            "revision",
-            "measure",
-            "unit",
-            "kind",
-            "direction",
-            "target"
-          ],
-          "properties": {
-            "action": {
-              "const": "add"
-            },
-            "revision": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 1000000000
-            },
-            "measure": {
-              "type": "string",
-              "pattern": "^[^\\u0000-\\u001f]{1,80}$"
-            },
-            "unit": {
-              "type": "string",
-              "pattern": "^[^\\u0000-\\u001f]{1,20}$"
-            },
-            "kind": {
-              "enum": [
-                "latest",
-                "daily"
-              ]
-            },
-            "direction": {
-              "enum": [
-                "at_least",
-                "at_most"
-              ]
-            },
-            "target": {
-              "type": "string",
-              "pattern": "^-?[0-9]{1,14}(?:\\.[0-9]{1,8})?$"
-            }
-          }
-        },
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "action",
-            "revision",
-            "id"
-          ],
-          "properties": {
-            "action": {
-              "const": "remove"
-            },
-            "revision": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 1000000000
-            },
-            "id": {
-              "type": "string",
-              "pattern": "^[0-9a-f]{16}$"
-            }
-          }
-        },
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "action"
-          ],
-          "properties": {
-            "action": {
-              "const": "review"
-            }
-          }
-        }
-      ]
-    },
-    "RecordDocumentRequest": {
-      "oneOf": [
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "action",
-            "domain",
-            "record_id",
-            "task_id",
-            "citation_index",
-            "expected_version"
-          ],
-          "properties": {
-            "action": {
-              "const": "attach"
-            },
-            "domain": {
-              "enum": [
-                "finance",
-                "travel"
-              ]
-            },
-            "record_id": {
-              "type": "string",
-              "pattern": "^[A-Za-z0-9._-]{1,120}$"
-            },
-            "task_id": {
-              "$ref": "#/$defs/Opaque"
-            },
-            "citation_index": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 9999
-            },
-            "expected_version": {
-              "type": "string",
-              "pattern": "^[0-9a-f]{64}$"
-            }
-          }
-        },
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "action",
-            "domain",
-            "record_id"
-          ],
-          "properties": {
-            "action": {
-              "enum": [
-                "open",
-                "remove"
-              ]
-            },
-            "domain": {
-              "enum": [
-                "finance",
-                "travel"
-              ]
-            },
-            "record_id": {
-              "type": "string",
-              "pattern": "^[A-Za-z0-9._-]{1,120}$"
-            }
-          }
-        }
-      ],
-      "description": "UC-057, owner only: attach the document behind one checked citation to a Finance transaction or trip, remove it, or open it."
-    },
-    "RecordDocumentResult": {
-      "oneOf": [
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "state"
-          ],
-          "properties": {
-            "state": {
-              "enum": [
-                "attached",
-                "removed",
-                "none"
-              ]
-            }
-          }
-        },
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "state",
-            "path",
-            "version_sha256"
-          ],
-          "properties": {
-            "state": {
-              "const": "open"
-            },
-            "path": {
-              "type": "string",
-              "pattern": "^/[^\\u0000-\\u001f\\u007f]{1,4095}$"
-            },
-            "version_sha256": {
-              "type": "string",
-              "pattern": "^[0-9a-f]{64}$"
-            }
-          }
-        }
-      ]
-    },
-    "OwnerTaskPlanRequest": {
-      "description": "UC-061 / UC-062: what the owner asked and the only pages, labels, form and fact names the local model may choose from. Fact values are never sent. Owner client only; never logged.",
-      "oneOf": [
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "kind",
-            "task",
-            "pages",
-            "terms",
-            "fact_names"
-          ],
-          "properties": {
-            "kind": {
-              "const": "browser"
-            },
-            "task": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 1000
-            },
-            "pages": {
-              "type": "array",
-              "minItems": 1,
-              "maxItems": 6,
-              "items": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 2048
-              }
-            },
-            "terms": {
-              "type": "array",
-              "minItems": 0,
-              "maxItems": 8,
-              "items": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 60
-              }
-            },
-            "fact_names": {
-              "type": "array",
-              "minItems": 0,
-              "maxItems": 20,
-              "items": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 60
-              }
-            },
-            "form": {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "url",
-                "control",
-                "fields"
-              ],
-              "properties": {
-                "url": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 2048
-                },
-                "control": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 60
-                },
-                "fields": {
-                  "type": "array",
-                  "minItems": 1,
-                  "maxItems": 20,
-                  "items": {
-                    "type": "object",
-                    "additionalProperties": false,
-                    "required": [
-                      "selector",
-                      "fact"
-                    ],
-                    "properties": {
-                      "selector": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 60
-                      },
-                      "fact": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 60
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "kind",
-            "task",
-            "app",
-            "text",
-            "button"
-          ],
-          "properties": {
-            "kind": {
-              "const": "desktop"
-            },
-            "task": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 1000
-            },
-            "app": {
-              "enum": [
-                "TextEdit",
-                "Notes"
-              ]
-            },
-            "text": {
-              "type": "string",
-              "minLength": 0,
-              "maxLength": 500
-            },
-            "button": {
-              "type": "string",
-              "minLength": 0,
-              "maxLength": 200
-            }
-          }
-        }
-      ]
-    },
-    "OwnerTaskPlan": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "state",
-        "sources",
-        "terms",
-        "constraints",
-        "form",
-        "steps"
-      ],
-      "properties": {
-        "state": {
-          "enum": [
-            "planned",
-            "not_planned",
-            "model_unavailable"
-          ]
-        },
-        "sources": {
-          "type": "array",
-          "minItems": 0,
-          "maxItems": 6,
-          "items": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 2048
-          }
-        },
-        "terms": {
-          "type": "array",
-          "minItems": 0,
-          "maxItems": 16,
-          "items": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 60
-          }
-        },
-        "constraints": {
-          "type": "array",
-          "minItems": 0,
-          "maxItems": 8,
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "label"
-            ],
-            "properties": {
-              "label": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 60
-              },
-              "max": {
-                "type": "number"
-              },
-              "min": {
-                "type": "number"
-              },
-              "contains": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 60
-              }
-            }
-          }
-        },
-        "form": {
-          "oneOf": [
-            {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "url",
-                "control",
-                "fields"
-              ],
-              "properties": {
-                "url": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 2048
-                },
-                "control": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 60
-                },
-                "fields": {
-                  "type": "array",
-                  "minItems": 1,
-                  "maxItems": 20,
-                  "items": {
-                    "type": "object",
-                    "additionalProperties": false,
-                    "required": [
-                      "selector",
-                      "fact"
-                    ],
-                    "properties": {
-                      "selector": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 60
-                      },
-                      "fact": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 60
-                      }
-                    }
-                  }
-                }
-              }
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "steps": {
-          "type": "array",
-          "minItems": 0,
-          "maxItems": 8,
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "action",
-              "value"
-            ],
-            "properties": {
-              "action": {
-                "enum": [
-                  "type",
-                  "click"
-                ]
-              },
-              "value": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 500
-              }
-            }
-          }
-        }
-      },
-      "description": "UC-061 / UC-062: the local model's plan after the Core checked it, or why there is none. Nothing was read, opened or run."
-    },
-    "McpAdapterDeclaration": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "name",
-        "connector",
-        "destinations",
-        "read_tools",
-        "write_tools"
-      ],
-      "properties": {
-        "name": {
-          "type": "string",
-          "pattern": "^[a-z0-9][a-z0-9-]{2,39}$"
-        },
-        "connector": {
-          "type": "string",
-          "pattern": "^[a-z_]{3,30}$"
-        },
-        "destinations": {
-          "type": "array",
-          "minItems": 1,
-          "maxItems": 8,
-          "uniqueItems": true,
-          "items": {
-            "type": "string",
-            "pattern": "^[a-z0-9.-]{1,253}$"
-          }
-        },
-        "read_tools": {
-          "type": "array",
-          "maxItems": 16,
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "scope",
-              "tool"
-            ],
-            "properties": {
-              "scope": {
-                "type": "string",
-                "pattern": "^[a-z_]{2,40}$"
-              },
-              "tool": {
-                "type": "string",
-                "pattern": "^[a-z_]{2,40}$"
-              }
-            }
-          }
-        },
-        "write_tools": {
-          "type": "array",
-          "maxItems": 16,
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "action",
-              "tool"
-            ],
-            "properties": {
-              "action": {
-                "type": "string",
-                "pattern": "^[a-z_]{2,40}$"
-              },
-              "tool": {
-                "type": "string",
-                "pattern": "^[a-z_]{2,40}$"
-              }
-            }
-          }
-        }
-      }
-    },
-    "McpAdapterCheck": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "address",
-        "token"
-      ],
-      "properties": {
-        "address": {
-          "type": "string",
-          "pattern": "^https?://[^\\u0000-\\u0020]{1,300}$"
-        },
-        "token": {
-          "type": "string",
-          "pattern": "^[^\\u0000-\\u001f]{1,500}$"
-        }
-      }
-    },
-    "McpAdapterApproval": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "digest"
-      ],
-      "properties": {
-        "digest": {
-          "type": "string",
-          "pattern": "^[0-9a-f]{64}$"
-        }
-      }
-    },
-    "McpAdapterState": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "name",
-        "connector",
-        "approved",
-        "verified",
-        "digest",
-        "tools"
-      ],
-      "properties": {
-        "name": {
-          "type": "string",
-          "pattern": "^[a-z0-9][a-z0-9-]{2,39}$"
-        },
-        "connector": {
-          "type": "string",
-          "pattern": "^[a-z_]{3,30}$"
-        },
-        "approved": {
-          "type": "boolean"
-        },
-        "verified": {
-          "type": "boolean"
-        },
-        "digest": {
-          "type": "string",
-          "pattern": "^[0-9a-f]{64}$"
-        },
-        "tools": {
-          "type": "array",
-          "maxItems": 32,
-          "items": {
-            "type": "string",
-            "pattern": "^[a-z_]{2,40}$"
-          }
-        }
-      }
-    },
-    "McpAdapterVerdict": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "name",
-        "verdict",
-        "missing_tools",
-        "digest"
-      ],
-      "properties": {
-        "name": {
-          "type": "string",
-          "pattern": "^[a-z0-9][a-z0-9-]{2,39}$"
-        },
-        "verdict": {
-          "type": "string",
-          "enum": [
-            "ok",
-            "tool_missing",
-            "unauthorised",
-            "unreachable"
-          ]
-        },
-        "missing_tools": {
-          "type": "array",
-          "maxItems": 32,
-          "items": {
-            "type": "string",
-            "pattern": "^[a-z_]{2,40}$"
-          }
-        },
-        "digest": {
-          "type": "string",
-          "pattern": "^[0-9a-f]{64}$"
-        }
-      }
-    },
-    "McpAdapterList": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "adapters"
-      ],
-      "properties": {
-        "adapters": {
-          "type": "array",
-          "maxItems": 64,
-          "items": {
-            "$ref": "#/$defs/McpAdapterState"
-          }
-        }
-      }
-    },
-    "ListCursor": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 200,
-      "pattern": "^[A-Za-z0-9._:-]{1,200}$",
-      "description": "An opaque resume point from a list's next_cursor. Pass it back unchanged as the cursor query parameter (or body field) to read the next page; a malformed value is invalid_request, and an id that is no longer listed is conflict (read the list again)."
-    },
-    "OwnerRecordExport": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {},
-      "description": "GDPR Art. 15 and 20: the owner's subject export. No fields: it writes one sealed file of every Health and Finance record the owner holds, and nothing else."
-    },
-    "OwnerRecordExported": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "status",
-        "file",
-        "records"
-      ],
-      "properties": {
-        "status": {
-          "type": "string",
-          "enum": [
-            "written"
-          ]
-        },
-        "file": {
-          "type": "string",
-          "pattern": "^subject-export-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}\\.sealed$",
-          "description": "The name of the sealed file in the Core's export folder. Only the owner can open it."
-        },
-        "records": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "health",
-            "finance"
-          ],
-          "properties": {
-            "health": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 10000000
-            },
-            "finance": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 10000000
             }
           }
         }

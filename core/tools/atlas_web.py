@@ -1424,6 +1424,8 @@ class Handler(BaseHTTPRequestHandler):
         if not self._host_ok():
             return self._send(403, b"Forbidden", "text/plain")
         parts = urlsplit(self.path)
+        if parts.path == "/healthz":  # liveness only: {"ok": true}, no sign-in and no content (the Health page stays at /health)
+            return self._send(200, b'{"ok": true}', "application/json")
         if parts.path in FONT_FILES:
             return self._send(200, FONT_FILES[parts.path].read_bytes(), "font/woff2")
         if parts.path == FAVICON_PATH:  # the logo only; like the fonts, it needs no sign-in
