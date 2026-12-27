@@ -38,18 +38,18 @@ BASE = """
 @layer base{
 :root{
   --paper:#f4f6f3;--bg:#f4f6f3;--surface:#ffffff;--surface-2:#eceee9;--ink:#172322;--muted:#52605d;--line:#dbe0db;
-  --accent:#14675c;--accent-ink:#ffffff;--accent-soft:#e2eeea;--brand:#14675c;--brand-bg:#f5f6f0;--ok:#1f6b45;--warn:#7a5000;--danger:#b42318;
+  --field-line:#6b7672;--accent:#14675c;--accent-ink:#ffffff;--accent-soft:#e2eeea;--brand:#14675c;--brand-bg:#f5f6f0;--ok:#1f6b45;--warn:#7a5000;--danger:#b42318;
   --mark:#fde68a;--mark-ink:#172322;--focus:#14675c;
   --serif:var(--sans);--sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","Atlas Inter",ui-sans-serif,system-ui,"Segoe UI",Roboto,sans-serif;
   --rail:#0f2b27;--lead:#0f2b27;--rail-2:#1b3d37;--rail-ink:#e9f2ee;--rail-muted:#a5bdb6;--rail-line:#2a4d46;
   --radius:18px;--radius-s:11px;--shadow:0 1px 2px rgba(23,35,34,.05),0 8px 24px -16px rgba(23,35,34,.18);color-scheme:light;
 }
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
-  --bg:#121716;--surface:#1e2523;--surface-2:#252e2b;--ink:#f3f4ef;--muted:#aab6b2;--line:#323c39;
+  --bg:#121716;--surface:#1e2523;--surface-2:#252e2b;--ink:#f3f4ef;--muted:#aab6b2;--line:#323c39;--field-line:#8a9692;
   --accent:#8ad5c2;--accent-ink:#10201c;--accent-soft:#243d37;--brand:#a2d8c8;--brand-bg:#172725;--ok:#6fd8a2;--warn:#f0c060;--danger:#ff9a91;--mark:#5a4a12;--mark-ink:#f5f0dc;--focus:#8ad5c2;
   --rail:#0c1211;--lead:#1a3a34;--rail-2:#1d2926;--rail-line:#28332f;--shadow:0 1px 2px rgba(0,0,0,.4);color-scheme:dark;}}
 :root[data-theme="dark"]{
-  --bg:#121716;--surface:#1e2523;--surface-2:#252e2b;--ink:#f3f4ef;--muted:#aab6b2;--line:#323c39;
+  --bg:#121716;--surface:#1e2523;--surface-2:#252e2b;--ink:#f3f4ef;--muted:#aab6b2;--line:#323c39;--field-line:#8a9692;
   --accent:#8ad5c2;--accent-ink:#10201c;--accent-soft:#243d37;--brand:#a2d8c8;--brand-bg:#172725;--ok:#6fd8a2;--warn:#f0c060;--danger:#ff9a91;--mark:#5a4a12;--mark-ink:#f5f0dc;--focus:#8ad5c2;
   --rail:#0c1211;--lead:#1a3a34;--rail-2:#1d2926;--rail-line:#28332f;--shadow:0 1px 2px rgba(0,0,0,.4);color-scheme:dark;}
 *,*::before,*::after{box-sizing:border-box}
@@ -153,7 +153,7 @@ a.card[aria-current="true"]{border-color:var(--accent);background:var(--accent-s
 .list{display:grid;gap:10px;margin:12px 0}
 .list>li{margin:0}
 form{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:14px 0}
-input,select,textarea{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-s);padding:11px 14px;min-height:46px;max-width:100%}
+input,select,textarea{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--field-line);border-radius:var(--radius-s);padding:11px 14px;min-height:46px;max-width:100%}
 input[type=search]{flex:1 1 300px;min-width:0;font-size:1.02rem}
 input[type=file]{min-height:auto;padding:9px}
 /* PRD-Q06: narrow screens. A form's rows may shrink, and a long unbroken value wraps instead of pushing the page sideways. */
@@ -232,7 +232,8 @@ img{width:100%;height:auto;display:block;object-fit:cover;aspect-ratio:1/1}
 .pal-list li{margin:0}
 dialog#palette .pal-group ul{display:block}
 dialog#palette .pal-list li>a{display:block;padding:11px 13px;border:0;border-radius:var(--radius-s);background:transparent;box-shadow:none;font-weight:550;color:var(--ink)}
-.pal-list a:hover,.pal-list a:focus-visible{background:var(--accent-soft);color:var(--accent);text-decoration:none;outline:none}
+.pal-list a:hover,.pal-list a:focus-visible{background:var(--accent-soft);color:var(--accent);text-decoration:none}
+.pal-list a:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
 .pal-hint{margin:0;padding:11px 18px 15px;font-size:.8rem;color:var(--muted);border-top:1px solid var(--line)}
 }
 @layer utilities{
