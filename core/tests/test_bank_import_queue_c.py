@@ -52,7 +52,7 @@ def test_owner_import_writes_exact_records_once_and_returns_counts_only(finance)
     world.enable(core, "finance")
     assert send(world, core, BODY, client="phone-device-0001")[0] == 403  # a paired device is not the owner
     status, raw = send(world, core, BODY)
-    assert status == 200
+    assert status == 201  # new rows were stored
     receipt = json.loads(raw)
     validate("OwnerBankStatementReceipt", receipt, "1.1")
     assert receipt == {
@@ -62,8 +62,9 @@ def test_owner_import_writes_exact_records_once_and_returns_counts_only(finance)
         "skipped": [{"line": 4, "code": "bad_amount"}],
     }
     assert sorted(r.fields["amount"] for r in records.records.values()) == ["2500.00", "42.10"]
-    again = json.loads(send(world, core, BODY)[1])
-    assert (again["added"], again["already_saved"]) == (0, 2)
+    replay_status, replay = send(world, core, BODY)
+    again = json.loads(replay)
+    assert replay_status == 200 and (again["added"], again["already_saved"]) == (0, 2)  # a replay stores nothing
     assert len(records.records) == 2
     assert ACCOUNT.encode() not in raw and b"SYNTHETIC GROCER" not in raw
 

@@ -218,7 +218,7 @@ def test_the_compute_route_is_1_1_only_exact_validated_and_leaks_nothing(h, capl
     ):
         r = post(bad)
         assert r.status == 400 and json.loads(r.body)["code"] == "invalid_request"
-    assert h.call("GET", "/v1/compute", version="1.1", headers={H: "1.1"}).status == 400
+    assert h.call("GET", "/v1/compute", version="1.1", headers={H: "1.1"}).status == 405  # API 1.1: a wrong method is method_not_allowed
     assert "SECRET-EXPR-77" not in "\\n".join([*h.w.lines, *(r.getMessage() for r in caplog.records)])
     post({"kind": "arithmetic", "args": ["SECRET-EXPR-77"]})
     assert "SECRET-EXPR-77" not in "\\n".join([*h.w.lines, *(r.getMessage() for r in caplog.records)])
@@ -646,7 +646,7 @@ def test_owner_pauses_and_resumes_an_agent_run_over_api_1_1_and_a_paired_device_
 
     assert owner.json("POST", pause, version="1.0")[0] == 404  # the route exists in 1.1 only
     assert owner.json("POST", pause, sign=False, version="1.1")[0] == 401
-    assert owner.json("GET", pause, version="1.1")[0] == 400
+    assert owner.json("GET", pause, version="1.1")[0] == 405
     assert owner.json("POST", pause, {"paused": True}, version="1.1")[0] == 400  # no body is accepted
     assert phone.json("POST", pause, version="1.1")[0] == 403  # a paired device never pauses the owner's run
     assert phone.json("POST", resume, version="1.1")[0] == 403

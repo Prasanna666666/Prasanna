@@ -1007,13 +1007,15 @@ def operations(spec):
 
 
 def normalised(op):
-    """A 1.1 operation with exactly the permitted additions removed: the ApiVersion parameter, the response echo header, the versioned error response and the retargeted schema files."""
+    """A 1.1 operation with exactly the permitted additions removed: the ApiVersion parameter, the response echo header, the versioned error response, the 405
+    wrong-method answer (1.1 only: a 1.0 wrong method keeps invalid_request, so the 1.0 file declares no 405) and the retargeted schema files."""
     text = (
         yaml.safe_dump(op)
         .replace("./atlas-contracts.1.1.schema.json#", "./atlas-contracts.schema.json#")
         .replace("components/responses/ErrorVersioned", "components/responses/Error")
     )
     out = yaml.safe_load(text)
+    out["responses"].pop("405", None)
     out["parameters"] = [p for p in out.get("parameters", []) if p != {"$ref": "#/components/parameters/ApiVersion"}] or None
     for response in out["responses"].values():
         response.get("headers", {}).pop("X-Atlas-Api-Version", None)
@@ -1042,6 +1044,7 @@ def test_openapi_1_1_keeps_every_1_0_path_and_operation_id_and_adds_only_the_dec
 
 def test_each_1_1_operation_equals_its_1_0_counterpart_apart_from_the_permitted_delta_and_version_discovery_has_none():
     ops10, ops11 = operations(OPENAPI_10), operations(OPENAPI_11)
+    assert not any("405" in op["responses"] for op in ops10.values())  # the 1.0 wrong-method answer stays 400
     discovery = ("/v1/version", "get")
     assert ops11[discovery] == ops10[discovery]  # no parameter, no echo header, the 1.0 schema: the unversioned discovery call
     for key, op in ops10.items():

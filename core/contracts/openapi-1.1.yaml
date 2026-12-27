@@ -68,6 +68,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '403':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
         '426':
@@ -93,6 +95,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/tasks/{task_id}/cancel:
     post:
       operationId: cancelTask
@@ -110,6 +114,8 @@ paths:
         '401':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
       summary: Request cancellation. Honoured at the next step boundary; always safe to repeat.
   /v1/tasks/{task_id}/answer:
@@ -129,6 +135,8 @@ paths:
         '401':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
@@ -150,6 +158,8 @@ paths:
         '401':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
@@ -179,6 +189,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
       summary: Progress and state as Server-Sent Events; each data line is one StreamEvent. Resume with ?after=<seq>.
   /v1/web/search:
     post:
@@ -207,6 +219,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '403':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
         '503':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/settings/public-research:
@@ -229,6 +243,8 @@ paths:
         '401':
           $ref: '#/components/responses/ErrorVersioned'
         '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
     post:
       operationId: configurePublicResearch
@@ -256,6 +272,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '403':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/consent/account-review:
     get:
       operationId: getAccountReview
@@ -276,6 +294,8 @@ paths:
         '401':
           $ref: '#/components/responses/ErrorVersioned'
         '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
@@ -305,6 +325,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '403':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/consent/history:
@@ -322,6 +344,8 @@ paths:
             application/json:
               schema:
                 $ref: ./atlas-contracts.1.1.schema.json#/$defs/SourceAccessHistory
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/consent:
     get:
       operationId: getConsent
@@ -342,6 +366,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
     post:
       operationId: createConsent
@@ -369,6 +395,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/consent/{grant_id}:
     delete:
       operationId: revokeConsent
@@ -390,6 +418,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/tasks/{task_id}/citations/{index}:
     get:
@@ -420,6 +450,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/compute:
@@ -449,6 +481,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/calendar/windows/preview:
     post:
       operationId: calendarWindowsPreview
@@ -476,6 +510,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '403':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/evidence/reveal-file:
     post:
       operationId: revealOriginalDocument
@@ -500,6 +536,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
@@ -527,6 +565,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
@@ -562,6 +602,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '403':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/tasks/{task_id}/specialists:
@@ -587,6 +629,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/goals/preview:
     post:
@@ -615,6 +659,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '403':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/household/week:
     get:
       operationId: readWeekPlan
@@ -637,6 +683,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
     post:
       operationId: changeWeekPlan
@@ -666,6 +714,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/household/projects:
@@ -690,6 +740,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
     post:
       operationId: changeHouseholdProjects
@@ -719,6 +771,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/home/energy-rooms:
@@ -743,6 +797,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
     post:
       operationId: changeEnergyRooms
@@ -772,6 +828,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/spaces/items:
@@ -794,6 +852,8 @@ paths:
             application/json:
               schema:
                 $ref: ./atlas-contracts.1.1.schema.json#/$defs/SpaceItems
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
     post:
       operationId: saveSpaceItem
       summary: Save an explicit pointer without duplicating source text or changing records.
@@ -819,6 +879,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
@@ -849,6 +911,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/spaces/record:
@@ -877,6 +941,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
@@ -907,6 +973,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/mail/attachments/review:
@@ -935,6 +1003,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
@@ -965,6 +1035,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/mail/attachments/search-preview:
@@ -993,6 +1065,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
@@ -1023,6 +1097,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/mail/attachments/mailbox-search/page:
@@ -1051,6 +1127,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
@@ -1081,6 +1159,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/mail/attachments/mailbox-search/preview:
@@ -1109,6 +1189,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
@@ -1139,6 +1221,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/mail/attachments/mailbox-search/preview:
@@ -1167,6 +1251,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
@@ -1197,6 +1283,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/mail/attachments/access:
@@ -1215,6 +1303,8 @@ paths:
               schema:
                 $ref: ./atlas-contracts.1.1.schema.json#/$defs/MailAttachmentAccess
         '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
     post:
       operationId: setSelectedMailAttachmentAccess
@@ -1238,6 +1328,8 @@ paths:
                 $ref: ./atlas-contracts.1.1.schema.json#/$defs/MailAttachmentAccess
         '403':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/mail/attachments/scan-input:
     post:
       operationId: scanSelectedMailAttachment
@@ -1260,6 +1352,8 @@ paths:
               schema:
                 $ref: ./atlas-contracts.1.1.schema.json#/$defs/AttachmentScanInput
         '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/mail/attachments/close:
     post:
@@ -1288,6 +1382,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/work/github-issues:
@@ -1311,6 +1407,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/work/projects:
     get:
       operationId: connectedWorkProjects
@@ -1332,6 +1430,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '403':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/home/heating-schedule:
     get:
       operationId: heatingScheduleStatus
@@ -1348,6 +1448,8 @@ paths:
               schema:
                 $ref: ./atlas-contracts.1.1.schema.json#/$defs/HeatingScheduleStatus
         '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
@@ -1372,6 +1474,8 @@ paths:
               schema:
                 $ref: ./atlas-contracts.1.1.schema.json#/$defs/HeatingScheduleStatus
         '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
@@ -1398,6 +1502,8 @@ paths:
                 $ref: ./atlas-contracts.1.1.schema.json#/$defs/HeatingScheduleStatus
         '403':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/home/devices:
@@ -1420,6 +1526,8 @@ paths:
         '401':
           $ref: '#/components/responses/ErrorVersioned'
         '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/home/energy:
     get:
@@ -1452,6 +1560,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/calendar/local-targets:
     get:
       operationId: listLocalCalendarTargets
@@ -1470,6 +1580,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/calendar/resolve-local-time:
     post:
@@ -1498,6 +1610,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '403':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/health/ingredient-check:
     post:
       operationId: checkIngredientTerms
@@ -1524,6 +1638,8 @@ paths:
         '401':
           $ref: '#/components/responses/ErrorVersioned'
         '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/finance/statement-reconcile:
     post:
@@ -1552,6 +1668,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '403':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/finance/portfolio/preview:
     post:
       operationId: previewPortfolio
@@ -1579,6 +1697,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '403':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/health/wellness-plan:
     get:
       operationId: readWellnessPlan
@@ -1594,6 +1714,8 @@ paths:
             application/json:
               schema:
                 $ref: ./atlas-contracts.1.1.schema.json#/$defs/OwnerWellnessPlan
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
     post:
       operationId: saveWellnessPlan
       summary: Private owner-entered meal and fitness plans. POST replaces the current plan at the supplied revision.
@@ -1614,6 +1736,8 @@ paths:
             application/json:
               schema:
                 $ref: ./atlas-contracts.1.1.schema.json#/$defs/OwnerWellnessPlan
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/health/medication-log:
     get:
       operationId: listMedicationNotes
@@ -1635,6 +1759,8 @@ paths:
             application/json:
               schema:
                 $ref: ./atlas-contracts.1.1.schema.json#/$defs/OwnerMedicationLog
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
     post:
       operationId: saveMedicationNote
       summary: Owner-entered local medication notes; does not recommend medication or timing.
@@ -1655,6 +1781,8 @@ paths:
             application/json:
               schema:
                 $ref: ./atlas-contracts.1.1.schema.json#/$defs/OwnerMedicationReceipt
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/health/medication-log/remove:
     post:
       operationId: removeMedicationNote
@@ -1676,6 +1804,8 @@ paths:
             application/json:
               schema:
                 $ref: ./atlas-contracts.1.1.schema.json#/$defs/OwnerMedicationReceipt
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/health/readings:
     post:
       operationId: saveOwnerHealthReading
@@ -1702,6 +1832,8 @@ paths:
         '401':
           $ref: '#/components/responses/ErrorVersioned'
         '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
@@ -1732,6 +1864,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '403':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/health/import/apple-export:
@@ -1760,6 +1894,8 @@ paths:
         '401':
           $ref: '#/components/responses/ErrorVersioned'
         '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
@@ -1792,6 +1928,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/app/host-pressure:
@@ -1821,6 +1959,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '403':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/diagnostics:
     get:
       operationId: ownerDiagnostics
@@ -1839,6 +1979,8 @@ paths:
         '401':
           $ref: '#/components/responses/ErrorVersioned'
         '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/travel/booking-preview:
     post:
@@ -1867,6 +2009,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '403':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/travel/packing-import/preview:
     post:
       operationId: previewLegacyTripPacking
@@ -1894,6 +2038,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '403':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/travel/compare:
     post:
       operationId: compareTrips
@@ -1920,6 +2066,8 @@ paths:
         '401':
           $ref: '#/components/responses/ErrorVersioned'
         '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/interests/x-live/preview:
     post:
@@ -2008,6 +2156,8 @@ paths:
             application/json:
               schema:
                 $ref: ./atlas-contracts.1.1.schema.json#/$defs/NewsDeskBriefing
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/travel/research:
     post:
       operationId: selectedTravelEvidence
@@ -2029,6 +2179,8 @@ paths:
             application/json:
               schema:
                 $ref: ./atlas-contracts.1.1.schema.json#/$defs/TravelResearchResult
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/interests/news-file:
     post:
       operationId: previewNewsFeedFile
@@ -2050,6 +2202,8 @@ paths:
             application/json:
               schema:
                 $ref: ./atlas-contracts.1.1.schema.json#/$defs/NewsFilePreview
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/interests/news:
     get:
       operationId: newsBriefing
@@ -2070,6 +2224,8 @@ paths:
         '401':
           $ref: '#/components/responses/ErrorVersioned'
         '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/shopping/purchase-preview:
     post:
@@ -2098,6 +2254,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '403':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/tasks/{task_id}/found:
     get:
       operationId: searchOnly
@@ -2123,6 +2281,8 @@ paths:
         '401':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
@@ -2160,6 +2320,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
         '504':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/agent-runs/{task_id}/pause:
@@ -2189,6 +2351,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
@@ -2220,6 +2384,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/health/goals:
@@ -2242,6 +2408,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
     post:
       operationId: changeHealthGoals
@@ -2270,6 +2438,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
@@ -2301,6 +2471,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
@@ -2338,6 +2510,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/actions:
@@ -2369,6 +2543,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/actions/workflow/preparation:
     post:
       operationId: saveLocalPreparationWorkflow
@@ -2398,6 +2574,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/actions/workflow/preparation/stop:
     post:
@@ -2429,6 +2607,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/actions/approve:
     post:
       operationId: approveAction
@@ -2457,6 +2637,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/actions/undo:
     post:
@@ -2487,6 +2669,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/actions/bulk/preview:
     post:
       operationId: previewBulkChange
@@ -2515,6 +2699,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/actions/bulk/execute:
     post:
@@ -2545,6 +2731,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/actions/bulk/status:
     post:
       operationId: readBulkChangeReceipt
@@ -2573,6 +2761,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/actions/bulk/undo:
     post:
@@ -2603,6 +2793,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/sync:
     post:
       operationId: syncOperations
@@ -2632,6 +2824,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/devices/offer:
     post:
       operationId: openPairingOffer
@@ -2654,6 +2848,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/devices/pair:
     post:
@@ -2685,6 +2881,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/devices:
     get:
       operationId: listDevices
@@ -2707,6 +2905,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/devices/revoke:
     post:
@@ -2737,6 +2937,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/library/scan-drafts:
     post:
       operationId: searchDocumentOCRDrafts
@@ -2760,6 +2962,8 @@ paths:
                 $ref: ./atlas-contracts.1.1.schema.json#/$defs/DocumentOCRDrafts
         '403':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/library/scan-drafts/review:
     post:
       operationId: reviewDocumentOCRDraft
@@ -2782,6 +2986,8 @@ paths:
               schema:
                 $ref: ./atlas-contracts.1.1.schema.json#/$defs/DocumentOCRReviewState
         '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/library/search:
     post:
@@ -2812,6 +3018,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/conversations/search:
     post:
       operationId: searchConversations
@@ -2838,6 +3046,8 @@ paths:
         '401':
           $ref: '#/components/responses/ErrorVersioned'
         '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/conversations/change:
     post:
@@ -2870,6 +3080,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/attention:
@@ -2900,6 +3112,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/storage/rebuild-index:
     post:
       operationId: queueIndexRebuild
@@ -2921,6 +3135,8 @@ paths:
             application/json:
               schema:
                 $ref: ./atlas-contracts.1.1.schema.json#/$defs/IndexRebuildReceipt
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/handoffs:
     get:
       operationId: listPhoneHandoffs
@@ -2936,6 +3152,8 @@ paths:
             application/json:
               schema:
                 $ref: ./atlas-contracts.1.1.schema.json#/$defs/HandoffList
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/handoffs/share:
     post:
       operationId: shareTaskHandoff
@@ -2957,6 +3175,8 @@ paths:
             application/json:
               schema:
                 $ref: ./atlas-contracts.1.1.schema.json#/$defs/HandoffShared
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/handoffs/revoke:
     post:
       operationId: revokeTaskHandoff
@@ -2978,6 +3198,8 @@ paths:
             application/json:
               schema:
                 $ref: ./atlas-contracts.1.1.schema.json#/$defs/HandoffRevoked
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/handoffs/read:
     post:
       operationId: readTaskHandoff
@@ -2999,6 +3221,8 @@ paths:
             application/json:
               schema:
                 $ref: ./atlas-contracts.1.1.schema.json#/$defs/HandoffRead
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/handoffs/control:
     post:
       operationId: controlTaskHandoff
@@ -3020,6 +3244,8 @@ paths:
             application/json:
               schema:
                 $ref: ./atlas-contracts.1.1.schema.json#/$defs/HandoffControlResult
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/photos/timeline:
     get:
       operationId: readPhotoTimeline
@@ -3058,6 +3284,8 @@ paths:
             application/json:
               schema:
                 $ref: ./atlas-contracts.1.1.schema.json#/$defs/PhotoTimeline
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/storage:
     get:
       operationId: storageStatus
@@ -3079,6 +3307,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/desktop/session:
     get:
       operationId: desktopSessionStatus
@@ -3099,6 +3329,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
     post:
       operationId: changeDesktopSession
@@ -3128,6 +3360,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/desktop/windows:
     get:
       operationId: listDesktopWindows
@@ -3148,6 +3382,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/records/{domain}:
     get:
@@ -3185,6 +3421,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/finance/bank-statement:
     post:
       operationId: importBankStatement
@@ -3216,6 +3454,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/finance/entry:
     post:
       operationId: recordOwnerTransaction
@@ -3241,6 +3481,8 @@ paths:
                 oneOf:
                 - $ref: ./atlas-contracts.1.1.schema.json#/$defs/OwnerFinanceReceipt
                 - $ref: ./atlas-contracts.1.1.schema.json#/$defs/OwnerFinanceDuplicateReceipt
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/finance/entry/remove:
     post:
       operationId: removeOwnerTransaction
@@ -3262,6 +3504,8 @@ paths:
             application/json:
               schema:
                 $ref: ./atlas-contracts.1.1.schema.json#/$defs/OwnerFinanceReceipt
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/finance/entry/erase:
     post:
       operationId: eraseOwnerTransaction
@@ -3292,6 +3536,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/health/readings/erase:
     post:
@@ -3324,6 +3570,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/finance/bill-payment:
     post:
       operationId: ownerBillPayment
@@ -3353,6 +3601,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/finance/portfolio/saved:
@@ -3371,6 +3621,8 @@ paths:
               schema:
                 $ref: ./atlas-contracts.1.1.schema.json#/$defs/PortfolioSaved
         '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
     post:
       operationId: saveReviewedPortfolio
@@ -3407,6 +3659,8 @@ paths:
                 $ref: ./atlas-contracts.1.1.schema.json#/$defs/PortfolioSaved
         '403':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/finance/portfolio/saved/clear:
@@ -3431,6 +3685,8 @@ paths:
               schema:
                 $ref: ./atlas-contracts.1.1.schema.json#/$defs/PortfolioSaved
         '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
@@ -3463,6 +3719,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/travel/evidence:
@@ -3493,6 +3751,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
@@ -3525,6 +3785,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/finance/review/decide:
     post:
       operationId: financeReviewDecide
@@ -3553,6 +3815,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
@@ -3585,6 +3849,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/finance/archive:
     post:
       operationId: financeArchive
@@ -3614,6 +3880,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/finance/summary:
     get:
       description: Separates owner-entered bill plans from actual spending and observed recurring payments. It never pays a bill.
@@ -3635,6 +3903,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/health/summary:
     get:
@@ -3666,6 +3936,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/health/history:
     post:
       operationId: healthHistory
@@ -3694,6 +3966,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/health/original:
     post:
@@ -3724,6 +3998,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/review:
     get:
       operationId: review
@@ -3745,6 +4021,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/app/updates:
     get:
       operationId: updateStatus
@@ -3765,6 +4043,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/app/updates/locate:
     post:
@@ -3795,6 +4075,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/app/updates/install:
     post:
       operationId: installUpdate
@@ -3824,6 +4106,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/app/updates/rollback:
     post:
       operationId: rollbackUpdate
@@ -3847,6 +4131,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/backup:
     get:
       operationId: backupStatus
@@ -3867,6 +4153,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/backup/settings:
     post:
@@ -3897,6 +4185,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/backup/run:
     post:
       operationId: runBackup
@@ -3919,6 +4209,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/backup/verify:
     post:
@@ -3943,6 +4235,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/briefing:
     get:
       operationId: getBriefing
@@ -3963,6 +4257,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/briefing/priority-mail:
     post:
@@ -3992,6 +4288,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
@@ -4024,6 +4322,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/invoice-monitor:
     get:
       operationId: invoiceMonitorView
@@ -4044,6 +4344,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/invoice-monitor/settings:
     post:
@@ -4074,6 +4376,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/watchers:
@@ -4096,6 +4400,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/watchers/settings:
     post:
@@ -4126,6 +4432,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/location-triggers:
     get:
       operationId: listPlaceReminders
@@ -4148,6 +4456,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/location-triggers/settings:
     post:
@@ -4178,6 +4488,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/location-triggers/fix:
     post:
       operationId: reportPlaceFix
@@ -4207,6 +4519,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/connectors:
     get:
       operationId: listConnectors
@@ -4227,6 +4541,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/connectors/protect:
     post:
@@ -4254,6 +4570,8 @@ paths:
         '401':
           $ref: '#/components/responses/ErrorVersioned'
         '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
@@ -4284,6 +4602,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '403':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/connectors/reconnect-protected:
@@ -4312,6 +4632,8 @@ paths:
         '401':
           $ref: '#/components/responses/ErrorVersioned'
         '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
@@ -4350,6 +4672,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/connectors/{connector_id}/check:
     post:
       operationId: checkConnector
@@ -4378,6 +4702,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/connectors/{connector_id}/disconnect:
     post:
@@ -4408,6 +4734,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/connectors/adapters:
     get:
       operationId: listMcpAdapters
@@ -4430,6 +4758,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
     post:
       operationId: declareMcpAdapter
@@ -4458,6 +4788,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/connectors/adapters/{adapter_name}/verify:
     post:
@@ -4494,6 +4826,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/connectors/adapters/{adapter_name}/approve:
     post:
       operationId: approveMcpAdapter
@@ -4529,6 +4863,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/connectors/adapters/{adapter_name}/install:
     post:
       operationId: installMcpAdapter
@@ -4558,6 +4894,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/web/hosts:
     get:
       operationId: listWebHosts
@@ -4578,6 +4916,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
     post:
       operationId: addWebHost
@@ -4606,6 +4946,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
         '503':
           $ref: '#/components/responses/ErrorVersioned'
@@ -4638,6 +4980,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/web/wikipedia/search:
     post:
       operationId: searchWikipedia
@@ -4665,6 +5009,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '403':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/web/wikipedia/stop:
     post:
       operationId: stopWikipedia
@@ -4691,6 +5037,8 @@ paths:
         '401':
           $ref: '#/components/responses/ErrorVersioned'
         '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/web/read:
     post:
@@ -4720,6 +5068,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
         '503':
           $ref: '#/components/responses/ErrorVersioned'
@@ -4754,6 +5104,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
         '503':
           $ref: '#/components/responses/ErrorVersioned'
         '504':
@@ -4778,6 +5130,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/notifications/read:
     post:
@@ -4808,6 +5162,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/notifications/dismiss:
     post:
       operationId: dismissNotification
@@ -4836,6 +5192,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/notifications/preferences:
     post:
@@ -4866,6 +5224,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/capabilities:
     get:
       operationId: listCapabilities
@@ -4886,6 +5246,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/enrol:
     post:
@@ -4915,6 +5277,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '403':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/mode:
@@ -4935,6 +5299,8 @@ paths:
         '401':
           $ref: '#/components/responses/ErrorVersioned'
         '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
     post:
       operationId: setMode
@@ -4962,6 +5328,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '403':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/model-choice:
     get:
       operationId: getModelChoice
@@ -4982,6 +5350,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
     post:
       operationId: setModelChoice
@@ -5010,6 +5380,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
@@ -5057,6 +5429,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '401':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/changes:
     get:
       operationId: changesSinceLastLooked
@@ -5079,6 +5453,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/changes/page:
     post:
@@ -5108,6 +5484,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
@@ -5139,6 +5517,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
@@ -5196,6 +5576,8 @@ paths:
                 $ref: ./atlas-contracts.1.1.schema.json#/$defs/UnreadablePage
         '403':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/index/document-budget:
@@ -5214,6 +5596,8 @@ paths:
               schema:
                 $ref: ./atlas-contracts.1.1.schema.json#/$defs/DocumentScanBudget
         '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
     post:
       operationId: setDocumentScanBudget
@@ -5236,6 +5620,8 @@ paths:
               schema:
                 $ref: ./atlas-contracts.1.1.schema.json#/$defs/DocumentScanBudget
         '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/index/documents-folder:
     post:
@@ -5265,6 +5651,8 @@ paths:
               schema:
                 $ref: ./atlas-contracts.1.1.schema.json#/$defs/IndexStatus
         '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/index/run:
     post:
@@ -5308,6 +5696,8 @@ paths:
                 $ref: ./atlas-contracts.1.1.schema.json#/$defs/UnreadableScanInput
         '403':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/index/unreadable:
     get:
       operationId: getUnreadableFiles
@@ -5328,6 +5718,8 @@ paths:
         '401':
           $ref: '#/components/responses/ErrorVersioned'
         '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/index/unreadable/{file_id}:
     get:
@@ -5358,6 +5750,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/actions/policy:
     get:
       operationId: getReversibleActionPolicy
@@ -5374,6 +5768,8 @@ paths:
               schema:
                 $ref: ./atlas-contracts.1.1.schema.json#/$defs/ReversibleWritePolicy
         '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
     post:
       operationId: updateReversibleActionPolicy
@@ -5398,6 +5794,8 @@ paths:
         '400':
           $ref: '#/components/responses/ErrorVersioned'
         '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/actions/workflow/travel/preview:
     post:
@@ -5428,6 +5826,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/actions/workflow/travel/apply:
     post:
       operationId: travelWorkflowApply
@@ -5457,6 +5857,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/investments/connected:
     get:
       operationId: connectedInvestmentSnapshot
@@ -5479,6 +5881,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/actions/decisions:
     post:
@@ -5506,6 +5910,8 @@ paths:
         '401':
           $ref: '#/components/responses/ErrorVersioned'
         '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/actions/pending:
     get:
@@ -5536,6 +5942,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/actions/pending/review:
     post:
       operationId: pendingApprovalReview
@@ -5565,6 +5973,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/actions/receipts:
     get:
       operationId: actionReceipts
@@ -5590,6 +6000,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/actions/receipts/page:
     get:
       operationId: pageActionReceipts
@@ -5608,6 +6020,8 @@ paths:
               schema:
                 $ref: ./atlas-contracts.1.1.schema.json#/$defs/ActionReceiptPage
         '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
@@ -5641,6 +6055,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/occasions:
@@ -5668,6 +6084,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/occasions/date:
     post:
@@ -5701,6 +6119,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/occasions/preference:
     post:
       description: Stores the owner's preference. Owner client only.
@@ -5732,6 +6152,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/occasions/done:
     post:
@@ -5765,6 +6187,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/occasions/draft:
     post:
       description: Keeps a draft for one open commitment inside Atlas. Nothing is sent. Owner client only.
@@ -5797,6 +6221,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/occasions/drafts:
     get:
       description: Owner client only. Each draft is shown with its commitment; nothing is sent.
@@ -5822,6 +6248,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/occasions/draft/discard:
     post:
@@ -5855,6 +6283,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/occasions/reschedule:
     post:
       description: Owner client only. The new date is stored, then the old record is removed.
@@ -5886,6 +6316,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/occasions/draft/open:
     post:
@@ -5919,6 +6351,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/occasions/held/discard:
     post:
       description: Owner client only. Only a record the list holds back can be removed this way.
@@ -5951,6 +6385,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/occasions/held/repair:
     post:
       description: Owner client only. Repairs a held occasion record in place, at the version the owner read; a changed record is a conflict and nothing is replaced.
@@ -5982,6 +6418,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
@@ -6017,6 +6455,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/occasions/preferences:
     get:
       description: Owner-only list of the owner's recorded preferences, with the memory id of each.
@@ -6042,6 +6482,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/memory/remember:
     post:
@@ -6075,6 +6517,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/practice:
@@ -6095,6 +6539,8 @@ paths:
         '401':
           $ref: '#/components/responses/ErrorVersioned'
         '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
     post:
       operationId: changePractice
@@ -6123,6 +6569,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
@@ -6157,6 +6605,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/goals:
     get:
       operationId: listGoals
@@ -6185,6 +6635,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
@@ -6217,6 +6669,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/goals/change:
@@ -6247,6 +6701,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
@@ -6279,6 +6735,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/memory/propose/decide:
@@ -6309,6 +6767,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
@@ -6341,6 +6801,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/memory/correct:
@@ -6372,6 +6834,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/memory/expiry:
@@ -6402,6 +6866,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
@@ -6436,6 +6902,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
         '504':
@@ -6469,6 +6937,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/memory/deletions:
     get:
       operationId: listMemoryDeletions
@@ -6497,6 +6967,8 @@ paths:
         '403':
           $ref: '#/components/responses/ErrorVersioned'
         '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
@@ -6537,6 +7009,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '403':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/provider-mail/{provider}/begin:
@@ -6573,6 +7047,8 @@ paths:
         '401':
           $ref: '#/components/responses/ErrorVersioned'
         '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
@@ -6611,6 +7087,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '403':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/provider-mail/{provider}/search:
@@ -6647,6 +7125,8 @@ paths:
         '401':
           $ref: '#/components/responses/ErrorVersioned'
         '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
@@ -6685,6 +7165,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '403':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/provider-mail/{provider}/ask:
@@ -6721,6 +7203,8 @@ paths:
         '401':
           $ref: '#/components/responses/ErrorVersioned'
         '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
@@ -6759,6 +7243,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '403':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/provider-mail/{provider}/attachments:
@@ -6796,6 +7282,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '403':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/ask/offline-sample:
@@ -6826,6 +7314,8 @@ paths:
         '401':
           $ref: '#/components/responses/ErrorVersioned'
         '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
         '503':
           $ref: '#/components/responses/ErrorVersioned'
@@ -6860,6 +7350,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '403':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/picked-text/ask:
@@ -6890,6 +7382,8 @@ paths:
         '401':
           $ref: '#/components/responses/ErrorVersioned'
         '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
@@ -6924,6 +7418,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '404':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/actions/plan/preview:
@@ -6954,6 +7450,8 @@ paths:
         '401':
           $ref: '#/components/responses/ErrorVersioned'
         '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
@@ -6986,6 +7484,8 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '403':
           $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/picked-text/ask-with-domain:
@@ -7016,6 +7516,8 @@ paths:
         '401':
           $ref: '#/components/responses/ErrorVersioned'
         '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
@@ -7053,6 +7555,8 @@ paths:
         '401':
           $ref: '#/components/responses/ErrorVersioned'
         '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
           $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'

@@ -165,7 +165,7 @@ def test_delete_is_refused_everywhere_except_on_a_consent_grant(world):
     core = world.build()
     core.start()
     for target in ("/v1/tasks/aaaaaaaa", "/v1/tasks", "/v1/consent", "/v1/index/status", "/v1/version"):
-        refused = (405,) if target == "/v1/index/status" else (400, 404)  # a wrong method on a route that exists answers 405 (API 1.1)
+        refused = (405,) if target == "/v1/index/status" else (400, 404, 405)  # a wrong method on a route that exists answers 405 (API 1.1)
         assert call(core, world, world.owner_key, OWNER, "DELETE", target, version="1.1" if target != "/v1/version" else "1.0").status in refused, target
 
 

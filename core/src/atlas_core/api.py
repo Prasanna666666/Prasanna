@@ -341,12 +341,23 @@ def _applied(request: Request, headers: dict[str, str]) -> str:
     return "1.0"
 
 
+def _method_error(request: Request) -> CoreError:
+    """A route called with the wrong HTTP method: 405 method_not_allowed under API 1.1; 1.0 keeps its invalid_request (400). The version is negotiated the same way as in `handle`."""
+    headers = {k.lower(): v for k, v in request.headers.items()}
+    return CoreError("method_not_allowed" if _applied(request, headers) == "1.1" else "invalid_request")
+
+
 _LIST_CURSOR = re.compile(r"[A-Za-z0-9._:-]{1,200}")
 
 
 def _added_finance(receipt: dict[str, Any]) -> bool:
     """An owner finance entry that was new (201); a replay of one already saved, or a duplicate confirmation, is 200."""
     return receipt.get("status") == "saved"
+
+
+def _added_statement(receipt: dict[str, Any]) -> bool:
+    """A bank statement import that stored at least one new row (201); a replay that stored nothing is 200."""
+    return receipt.get("added", 0) > 0
 
 
 def _added_health(receipt: dict[str, Any]) -> bool:
@@ -764,7 +775,9 @@ class CoreApi:
         """UC-030 / UC-004: the owner pauses, resumes or answers an agent run. Only the answer has a body; the reply is the run's state only."""
         if version != "1.1":
             raise CoreError("not_found")
-        if request.method != "POST" or bool(request.body) != (action == "reply"):
+        if request.method != "POST":
+            raise _method_error(request)
+        if bool(request.body) != (action == "reply"):
             raise CoreError("invalid_request")
         if not self._active_local_owner(client):
             raise CoreError("forbidden")  # a paired device never controls the owner's run
@@ -779,7 +792,9 @@ class CoreApi:
     def _specialist_receipt(self, request: Request, task_id: str, client: str, version: str) -> Response:
         if not self._active_local_owner(client):
             raise CoreError("forbidden")
-        if request.method != "GET" or urlsplit(request.target).query:
+        if request.method != "GET":
+            raise _method_error(request)
+        if urlsplit(request.target).query:
             raise CoreError("invalid_request")
         receipt = self._service.specialist_receipt(task_id, client)
         response = self._reply(200, receipt, "SpecialistReceipt", version)
@@ -836,14 +851,14 @@ class CoreApi:
         if port is None:
             raise CoreError("not_found")
         if match.group(3):
-            return self._index_status(client, method, urlsplit(request.target).path)
+            return self._index_status(request, client, urlsplit(request.target).path)
         if not self._registry.is_owner(client):
             raise CoreError("forbidden")
         if match.group(5):  # UC-L04/UC-L06: the owner can list failures or identify one file
-            return self._unreadable_file_route(port, method, match.group(6))
+            return self._unreadable_file_route(port, request, match.group(6))
         if match.group(7):  # the Core fetches for the model: one search across the permitted sources, owner only
             if method != "POST":
-                raise CoreError("invalid_request")
+                raise _method_error(request)
             try:
                 body = json.loads(request.body)
             except ValueError:
@@ -871,7 +886,7 @@ class CoreApi:
             return self._reply(201, port.enable(list(body["sources"]), request_id), "ConsentState", "1.1")
         if match.group(2) and method == "DELETE":
             return self._reply(200, port.revoke(match.group(2), request_id), "ConsentState", "1.1")
-        raise CoreError("invalid_request")
+        raise _method_error(request)
 
     def _document_folder(self, request: Request, client: str) -> Response:
         """Owner only: the Settings page moves the documents folder. The index is purged and rescanned for the new folder; nothing restarts."""
@@ -902,6 +917,8 @@ class CoreApi:
                 body = self._json_body(request)
                 validate("DocumentScanBudgetRequest", body, "1.1")
                 value = port.document_scan_budget(body["limit"], body["grant_id"])
+            elif request.method != "GET":
+                raise _method_error(request)
             else:
                 raise CoreError("invalid_request")
             return self._owner_reply(client, value, "DocumentScanBudget")
@@ -913,7 +930,9 @@ class CoreApi:
             raise CoreError("forbidden")
         if self._consent is None:
             raise CoreError("not_found")
-        if request.method != "POST" or urlsplit(request.target).query:
+        if request.method != "POST":
+            raise _method_error(request)
+        if urlsplit(request.target).query:
             raise CoreError("invalid_request")
         body = self._json_body(request)
         validate("UnreadablePageRequest", body, "1.1")
@@ -926,7 +945,9 @@ class CoreApi:
         port = self._consent
         if port is None:
             raise CoreError("not_found")
-        if request.method != "POST" or urlsplit(request.target).query:
+        if request.method != "POST":
+            raise _method_error(request)
+        if urlsplit(request.target).query:
             raise CoreError("invalid_request")
         body = self._json_body(request)
         validate("LibrarySearchRequest", body, "1.1")
@@ -941,7 +962,9 @@ class CoreApi:
         port = self._consent
         if port is None:
             raise CoreError("not_found")
-        if request.method != "POST" or urlsplit(request.target).query:
+        if request.method != "POST":
+            raise _method_error(request)
+        if urlsplit(request.target).query:
             raise CoreError("invalid_request")
         body = self._json_body(request)
         validate("DocumentOCRReviewRequest", body, "1.1")
@@ -958,7 +981,9 @@ class CoreApi:
         port = self._consent
         if port is None:
             raise CoreError("not_found")
-        if request.method != "POST" or urlsplit(request.target).query:
+        if request.method != "POST":
+            raise _method_error(request)
+        if urlsplit(request.target).query:
             raise CoreError("invalid_request")
         body = self._json_body(request)
         validate("UnreadableScanRequest", body, "1.1")
@@ -990,9 +1015,10 @@ class CoreApi:
         validate("UnreadableRetryRequest", body, "1.1")
         return self._reply(200, self._consent.retry_unreadable_file(body["file_id"]), "UnreadableRetryReceipt", "1.1")
 
-    def _index_status(self, client: str, method: str, path: str = "/v1/index/status") -> Response:
+    def _index_status(self, request: Request, client: str, path: str = "/v1/index/status") -> Response:
         if not (self._consent is not None):
             raise RuntimeError("invariant violated")
+        method = request.method
         if path == "/v1/index/run":  # the owner's "index now": asks each permitted index to scan; the background loop does the work
             if method != "POST" or not self._registry.is_owner(client):
                 raise CoreError("forbidden" if method == "POST" else "method_not_allowed")
@@ -1004,9 +1030,9 @@ class CoreApi:
         empty = {"state": "idle", "indexed": 0, "total": 0, "newest_indexed": None, "failed": [], "paused": None, "sources": []}
         return self._deliver_active_read(self._reply(200, empty, "IndexStatus", "1.1"), client)
 
-    def _unreadable_file_route(self, port: ConsentPort, method: str, file_id: str | None) -> Response:
-        if method != "GET":
-            raise CoreError("invalid_request")
+    def _unreadable_file_route(self, port: ConsentPort, request: Request, file_id: str | None) -> Response:
+        if request.method != "GET":
+            raise _method_error(request)
         if file_id is not None:
             return self._reply(200, port.unreadable_file(file_id), "UnreadableFileIdentity", "1.1")
         return self._reply(200, port.unreadable_files(), "UnreadableFiles", "1.1")
@@ -1018,7 +1044,7 @@ class CoreApi:
         if request.method == "GET":
             return self._reply(200, {"mode": self._mode.get()}, "ModeState", "1.1")
         if request.method != "POST":
-            raise CoreError("invalid_request")
+            raise _method_error(request)
         try:
             body = json.loads(request.body)
         except ValueError:
@@ -1035,7 +1061,7 @@ class CoreApi:
         if request.method == "GET":
             return self._reply(200, {"choice": self._model_choice.get(), "eligible": self._model_choice.eligible()}, "ModelChoiceState", "1.1")
         if request.method != "POST":
-            raise CoreError("invalid_request")
+            raise _method_error(request)
         try:
             body = json.loads(request.body)
         except ValueError:
@@ -1048,7 +1074,7 @@ class CoreApi:
 
     def _version(self, request: Request) -> Response:
         if request.method != "GET":
-            raise CoreError("invalid_request")
+            raise _method_error(request)
         return self._reply(200, {"api_version": API_VERSION, "supported": list(SUPPORTED_VERSIONS)}, "ApiVersion")
 
     def _deliver_active_read(self, response: Response, client: str) -> Response:
@@ -1110,7 +1136,7 @@ class CoreApi:
             )
         if match.group(2):
             if method != "POST":
-                raise CoreError("invalid_request")
+                raise _method_error(request)
             return self._create(request.body, version, client)
         if task_id is None:
             raise CoreError("not_found")
@@ -1131,7 +1157,7 @@ class CoreApi:
             return self._deliver_active_read(response, client) if method == "GET" else response
         if action == "events" and method == "GET":
             return self._events(task_id, query, correlation, version, client)
-        raise CoreError("invalid_request")
+        raise _method_error(request)
 
     def _enrol(self, request: Request, headers: dict[str, str], version: str) -> Response:
         """Enrol a client by its public key. While NO owner client is enrolled, an unsigned request (it still arrives over the owner-only socket, whose peer user was checked) may enrol
@@ -1167,7 +1193,7 @@ class CoreApi:
 
     def _compute(self, request: Request) -> Response:
         if request.method != "POST":
-            raise CoreError("invalid_request")
+            raise _method_error(request)
         try:
             body = json.loads(request.body)
         except ValueError:
@@ -1179,7 +1205,7 @@ class CoreApi:
         if not self._active_local_owner(client):
             raise CoreError("forbidden")
         if request.method != "POST":
-            raise CoreError("invalid_request")
+            raise _method_error(request)
         body = self._json_body(request)
         validate("NewsFileRequest", body, "1.1")
         return self._owner_reply(client, self._service.news_file_preview(body["feed"], self._clock()), "NewsFilePreview")
@@ -1187,7 +1213,9 @@ class CoreApi:
     def _travel_research(self, request: Request, client: str) -> Response:
         if not self._active_local_owner(client):
             raise CoreError("forbidden")
-        if request.method != "POST" or urlsplit(request.target).query:
+        if request.method != "POST":
+            raise _method_error(request)
+        if urlsplit(request.target).query:
             raise CoreError("invalid_request")
         body = self._json_body(request)
         validate("TravelResearchRequest", body, "1.1")
@@ -1211,7 +1239,9 @@ class CoreApi:
     def _news_prepare(self, request: Request, client: str) -> Response:
         if not self._active_local_owner(client):
             raise CoreError("forbidden")
-        if request.method != "POST" or urlsplit(request.target).query:
+        if request.method != "POST":
+            raise _method_error(request)
+        if urlsplit(request.target).query:
             raise CoreError("invalid_request")
         body = self._json_body(request)
         validate("NewsDeskRequest", body, "1.1")
@@ -1255,7 +1285,7 @@ class CoreApi:
 
     def _news_briefing(self, request: Request, client: str) -> Response:
         if request.method != "GET":
-            raise CoreError("invalid_request")
+            raise _method_error(request)
         if not self._registry.is_owner(client):
             raise CoreError("forbidden")
         return self._reply(200, self._service.news_briefing(self._clock().date()), "NewsBriefingResponse", "1.1")
@@ -1264,7 +1294,7 @@ class CoreApi:
         if not self._registry.is_owner(client):
             raise CoreError("forbidden")
         if request.method != "POST":
-            raise CoreError("invalid_request")
+            raise _method_error(request)
         if self._statement_reconcile is None:
             raise CoreError("not_found")
         return self._owner_reply(client, self._statement_reconcile(request.body, self._clock().date()), "StatementReconciliation")
@@ -1277,7 +1307,9 @@ class CoreApi:
             raise CoreError("not_found")
         query = urlsplit(request.target).query
         if clear:
-            if request.method != "POST" or query:
+            if request.method != "POST":
+                raise _method_error(request)
+            if query:
                 raise CoreError("invalid_request")
             body = self._json_body(request)
             validate("PortfolioClearRequest", body, "1.1")
@@ -1289,6 +1321,8 @@ class CoreApi:
             if match is None:
                 raise CoreError("invalid_request")
             expected, digest, document = int(match[1]), match[2], request.body
+        elif request.method not in ("GET", "POST"):
+            raise _method_error(request)
         else:
             raise CoreError("invalid_request")
 
@@ -1300,7 +1334,7 @@ class CoreApi:
     def _portfolio_preview(self, request: Request, client: str) -> Response:
         """Compute solely from this signed owner request, without storing it or accessing another source."""
         if request.method != "POST":
-            raise CoreError("invalid_request")
+            raise _method_error(request)
         if not self._registry.is_owner(client):
             raise CoreError("forbidden")
         result = self._service.portfolio_preview(request.body, self._clock().date())
@@ -1309,7 +1343,7 @@ class CoreApi:
     def _ingredient_check(self, request: Request, client: str) -> Response:
         """Review words in the owner's pasted label without reading Health records or sending the text anywhere."""
         if request.method != "POST":
-            raise CoreError("invalid_request")
+            raise _method_error(request)
         if not self._registry.is_owner(client):
             raise CoreError("forbidden")
         body = self._json_body(request)
@@ -1322,7 +1356,9 @@ class CoreApi:
             raise CoreError("forbidden")
         if self._finance_entry is None:
             raise CoreError("not_found")
-        if request.method != "POST" or urlsplit(request.target).query:
+        if request.method != "POST":
+            raise _method_error(request)
+        if urlsplit(request.target).query:
             raise CoreError("invalid_request")
         body = self._json_body(request)
         validate("OwnerBillPaymentRequest", body, "1.1")
@@ -1335,7 +1371,9 @@ class CoreApi:
         port = self._finance_review_port
         if port is None:
             raise CoreError("not_found")
-        if request.method != "POST" or urlsplit(request.target).query:
+        if request.method != "POST":
+            raise _method_error(request)
+        if urlsplit(request.target).query:
             raise CoreError("invalid_request")
         body = self._json_body(request)
         validate(asked, body, "1.1")
@@ -1363,7 +1401,9 @@ class CoreApi:
             raise CoreError("forbidden")
         if self._travel_evidence_port is None:
             raise CoreError("not_found")
-        if request.method != "POST" or urlsplit(request.target).query:
+        if request.method != "POST":
+            raise _method_error(request)
+        if urlsplit(request.target).query:
             raise CoreError("invalid_request")
         body = self._json_body(request)
         validate("TravelEvidenceRequest", body, "1.1")
@@ -1382,7 +1422,9 @@ class CoreApi:
     def _connected_portfolio(self, request: Request, client: str) -> Response:
         if not self._active_local_owner(client):
             raise CoreError("forbidden")
-        if request.method != "GET" or urlsplit(request.target).query or request.body:
+        if request.method != "GET":
+            raise _method_error(request)
+        if urlsplit(request.target).query or request.body:
             raise CoreError("invalid_request")
         if self._connected_portfolio_port is None:
             raise CoreError("not_found")
@@ -1406,7 +1448,7 @@ class CoreApi:
         if self._finance_entry is None:
             raise CoreError("not_found")
         if request.method != "POST":
-            raise CoreError("invalid_request")
+            raise _method_error(request)
         body = self._json_body(request)
         if not remove and isinstance(body, dict) and "original_id" in body:  # UC-L23: a duplicate confirmation on the entry route
             validate("OwnerFinanceDuplicate", body, "1.1")
@@ -1421,7 +1463,7 @@ class CoreApi:
         if not self._registry.is_owner(client):
             raise CoreError("not_found")
         if request.method != "POST":
-            raise CoreError("invalid_request")
+            raise _method_error(request)
         body = self._json_body(request)
         validate("OwnerRecordErase", body, "1.1")
         if self._ops is None:
@@ -1439,18 +1481,18 @@ class CoreApi:
 
     def _bank_statement_import(self, request: Request, client: str) -> Response:
         if request.method != "POST":
-            raise CoreError("invalid_request")
+            raise _method_error(request)
         if not self._registry.is_owner(client):
             raise CoreError("forbidden")
         if self._bank_statement is None:
             raise CoreError("not_found")
         body = self._json_body(request)
         validate("OwnerBankStatementImport", body, "1.1")
-        return self._restricted_entry_reply(client, MONEY_DOMAIN, body, "OwnerBankStatementReceipt", self._bank_statement)
+        return self._restricted_entry_reply(client, MONEY_DOMAIN, body, "OwnerBankStatementReceipt", self._bank_statement, created=_added_statement)
 
     def _owner_health_export(self, request: Request, client: str) -> Response:
         if request.method != "POST":
-            raise CoreError("invalid_request")
+            raise _method_error(request)
         if not self._registry.is_owner(client):
             raise CoreError("forbidden")
         if self._health_entry is None:
@@ -1461,7 +1503,7 @@ class CoreApi:
 
     def _owner_healthkit_import(self, request: Request, client: str) -> Response:
         if request.method != "POST":
-            raise CoreError("invalid_request")
+            raise _method_error(request)
         if not self._registry.is_owner(client):
             raise CoreError("forbidden")
         if self._health_entry is None:
@@ -1472,7 +1514,7 @@ class CoreApi:
 
     def _owner_health_entry(self, request: Request, client: str, *, csv_import: bool) -> Response:
         if request.method != "POST":
-            raise CoreError("invalid_request")
+            raise _method_error(request)
         if not self._registry.is_owner(client):
             raise CoreError("forbidden")
         if self._health_entry is None:
@@ -1489,7 +1531,9 @@ class CoreApi:
         port, (name, contract) = self._household_port, HOUSEHOLD[path]
         if port is None:
             raise CoreError("not_found")
-        if request.method not in {"GET", "POST"} or urlsplit(request.target).query:
+        if request.method not in {"GET", "POST"}:
+            raise _method_error(request)
+        if urlsplit(request.target).query:
             raise CoreError("invalid_request")
         if request.method == "GET":
             return self._owner_reply(client, port.read(name), contract)
@@ -1502,7 +1546,9 @@ class CoreApi:
             raise CoreError("forbidden")
         if self._health_entry is None:
             raise CoreError("not_found")
-        if request.method not in {"GET", "POST"} or urlsplit(request.target).query:
+        if request.method not in {"GET", "POST"}:
+            raise _method_error(request)
+        if urlsplit(request.target).query:
             raise CoreError("invalid_request")
         draft = None
         if request.method == "POST":
@@ -1513,7 +1559,9 @@ class CoreApi:
     def _health_goals(self, request: Request, client: str) -> Response:
         if not self._registry.is_owner(client):
             raise CoreError("forbidden")
-        if request.method not in {"GET", "POST"} or urlsplit(request.target).query:
+        if request.method not in {"GET", "POST"}:
+            raise _method_error(request)
+        if urlsplit(request.target).query:
             raise CoreError("invalid_request")
         body = None
         if request.method == "POST":
@@ -1537,7 +1585,7 @@ class CoreApi:
             query = None if not before else {"before": before[0]}
             return self._restricted_entry_reply(client, HEALTH_DOMAIN, {"medication_log": query}, "OwnerMedicationLog", self._health_entry, read=True)
         if request.method != "POST":
-            raise CoreError("invalid_request")
+            raise _method_error(request)
         body = self._json_body(request)
         validate("OwnerMedicationRemoval" if remove else "OwnerMedicationEntry", body, "1.1")
         return self._health_entry_reply(client, {"medication_log": body}, "OwnerMedicationReceipt")
@@ -1587,7 +1635,7 @@ class CoreApi:
         if not self._registry.is_owner(client):
             raise CoreError("forbidden")
         if request.method != "POST":
-            raise CoreError("invalid_request")
+            raise _method_error(request)
         if self._host_pressure is None:
             raise CoreError("not_found")
         value = self._json_body(request)
@@ -1596,7 +1644,7 @@ class CoreApi:
 
     def _diagnostic_status(self, request: Request, client: str) -> Response:
         if request.method != "GET":
-            raise CoreError("invalid_request")
+            raise _method_error(request)
         if not self._registry.is_owner(client):
             raise CoreError("forbidden")
         if self._diagnostics is None:
@@ -1612,7 +1660,9 @@ class CoreApi:
     def _quote_preview(self, request: Request, client: str, *, shopping: bool) -> Response:
         if not self._active_local_owner(client):
             raise CoreError("forbidden")
-        if request.method != "POST" or urlsplit(request.target).query:
+        if request.method != "POST":
+            raise _method_error(request)
+        if urlsplit(request.target).query:
             raise CoreError("invalid_request")
         port = self._connectors
         if port is None:
@@ -1634,7 +1684,7 @@ class CoreApi:
     def _trip_compare(self, request: Request, client: str) -> Response:
         """Local quote math only. Nothing is retained, independently verified or booked."""
         if request.method != "POST":
-            raise CoreError("invalid_request")
+            raise _method_error(request)
         if not self._registry.is_owner(client):
             raise CoreError("forbidden")
         return self._reply(200, self._service.compare_trips(request.body), "TripCompareResponse", "1.1")
@@ -1642,7 +1692,7 @@ class CoreApi:
     def _wall_time(self, request: Request, client: str) -> Response:
         """A read-only local-time preview. A repeated minute never selects a default."""
         if request.method != "POST":
-            raise CoreError("invalid_request")
+            raise _method_error(request)
         if not self._registry.is_owner(client):
             raise CoreError("forbidden")
         body = self._json_body(request)
@@ -1654,7 +1704,7 @@ class CoreApi:
         if self._ops is None:
             raise CoreError("not_found")
         if request.method != "GET":
-            raise CoreError("invalid_request")
+            raise _method_error(request)
         owner = self._registry.is_owner(client)
         if domain in ("admin", "projects", "commitments", "groceries") and not owner:
             raise CoreError("forbidden")  # private correspondence or draft evidence
@@ -1676,7 +1726,9 @@ class CoreApi:
     def _finance_month_evidence(self, request: Request, client: str) -> Response:
         if not self._registry.is_owner(client):
             raise CoreError("forbidden")
-        if request.method != "POST" or urlsplit(request.target).query:
+        if request.method != "POST":
+            raise _method_error(request)
+        if urlsplit(request.target).query:
             raise CoreError("invalid_request")
         body = self._json_body(request)
         validate("FinanceMonthEvidenceRequest", body, "1.1")
@@ -1685,7 +1737,9 @@ class CoreApi:
     def _finance_archive(self, request: Request, client: str) -> Response:
         if not self._active_local_owner(client):
             raise CoreError("forbidden")
-        if request.method != "POST" or urlsplit(request.target).query:
+        if request.method != "POST":
+            raise _method_error(request)
+        if urlsplit(request.target).query:
             raise CoreError("invalid_request")
         body = self._json_body(request)
         validate("FinanceArchiveRequest", body, "1.1")
@@ -1693,14 +1747,14 @@ class CoreApi:
 
     def _finance(self, request: Request, client: str) -> Response:
         if request.method != "GET":
-            raise CoreError("invalid_request")
+            raise _method_error(request)
         if not self._registry.is_owner(client):
             raise CoreError("forbidden")
         return self._restricted_summary(client, MONEY_DOMAIN, "FinanceSummary", self._service.finance_summary)
 
     def _health(self, request: Request, client: str) -> Response:
         if request.method != "GET":
-            raise CoreError("invalid_request")
+            raise _method_error(request)
         if not self._registry.is_owner(client):
             raise CoreError("forbidden")
         query = urlsplit(request.target).query
@@ -1712,7 +1766,9 @@ class CoreApi:
     def _health_history(self, request: Request, client: str) -> Response:
         if not self._active_local_owner(client):
             raise CoreError("forbidden")
-        if request.method != "POST" or urlsplit(request.target).query:
+        if request.method != "POST":
+            raise _method_error(request)
+        if urlsplit(request.target).query:
             raise CoreError("invalid_request")
         body = self._json_body(request)
         validate("HealthHistoryRequest", body, "1.1")
@@ -1721,7 +1777,9 @@ class CoreApi:
     def _health_original(self, request: Request, client: str) -> Response:
         if not self._active_local_owner(client):
             raise CoreError("forbidden")
-        if request.method != "POST" or urlsplit(request.target).query:
+        if request.method != "POST":
+            raise _method_error(request)
+        if urlsplit(request.target).query:
             raise CoreError("invalid_request")
         body = self._json_body(request)
         validate("HealthOriginalRequest", body, "1.1")
@@ -1766,12 +1824,12 @@ class CoreApi:
             if request.method == "GET":
                 return self._owner_reply(client, web.hosts(), "WebHosts")
             if request.method != "POST":
-                raise CoreError("invalid_request")
+                raise _method_error(request)
             body = self._json_body(request)
             validate("WebHostRequest", body, "1.1")
             return self._owner_reply(client, web.add(body["host"], owner_active=owner_active), "WebHosts")
         if request.method != "POST":
-            raise CoreError("invalid_request")
+            raise _method_error(request)
         body = self._json_body(request)
         if path == "/v1/web/hosts/remove":
             validate("WebHostRequest", body, "1.1")
@@ -1830,7 +1888,7 @@ class CoreApi:
         if self._connectors is None:
             raise CoreError("not_found")
         if request.method != "GET":
-            raise CoreError("invalid_request")
+            raise _method_error(request)
         return self._owner_reply(client, self._connectors.listing(), "ConnectorList")
 
     def _first_offline_answer(self, request: Request, client: str) -> Response:
@@ -1841,7 +1899,9 @@ class CoreApi:
         port = self._offline_sample
         if port is None:
             raise CoreError("not_found")
-        if request.method != "POST" or urlsplit(request.target).query or len(request.body) > MAX_OFFLINE_SAMPLE_BODY:
+        if request.method != "POST":
+            raise _method_error(request)
+        if urlsplit(request.target).query or len(request.body) > MAX_OFFLINE_SAMPLE_BODY:
             raise CoreError("invalid_request")
         validate("OfflineSampleRequest", self._json_body(request), "1.1")
         reply = self._owner_reply(client, port(current), "OfflineSampleEvidence")
@@ -1859,7 +1919,9 @@ class CoreApi:
         port = self._chat_plan
         if port is None:
             raise CoreError("not_found")
-        if request.method != "POST" or urlsplit(request.target).query or len(request.body) > MAX_PICKED_TEXT_BODY:
+        if request.method != "POST":
+            raise _method_error(request)
+        if urlsplit(request.target).query or len(request.body) > MAX_PICKED_TEXT_BODY:
             raise CoreError("invalid_request")
         body = self._json_body(request)
         validate("ChatPlanRequest", body, "1.1")
@@ -1876,7 +1938,9 @@ class CoreApi:
         port = self._picked_text_answer
         if port is None:
             raise CoreError("not_found")
-        if request.method != "POST" or urlsplit(request.target).query or len(request.body) > MAX_PICKED_TEXT_BODY:
+        if request.method != "POST":
+            raise _method_error(request)
+        if urlsplit(request.target).query or len(request.body) > MAX_PICKED_TEXT_BODY:
             raise CoreError("invalid_request")
         body = self._json_body(request)
         validate("PickedTextQuestion", body, "1.1")
@@ -1899,7 +1963,9 @@ class CoreApi:
         port = self._restricted_domain_answer
         if port is None:
             raise CoreError("not_found")
-        if request.method != "POST" or urlsplit(request.target).query or len(request.body) > MAX_RESTRICTED_DOMAIN_BODY:
+        if request.method != "POST":
+            raise _method_error(request)
+        if urlsplit(request.target).query or len(request.body) > MAX_RESTRICTED_DOMAIN_BODY:
             raise CoreError("invalid_request")
         body = self._json_body(request)
         validate("RestrictedDomainQuestion", body, "1.1")
@@ -1926,7 +1992,9 @@ class CoreApi:
         port = self._reviewed_domain_ask
         if port is None:
             raise CoreError("not_found")
-        if request.method != "POST" or urlsplit(request.target).query or len(request.body) > MAX_PICKED_TEXT_BODY:
+        if request.method != "POST":
+            raise _method_error(request)
+        if urlsplit(request.target).query or len(request.body) > MAX_PICKED_TEXT_BODY:
             raise CoreError("invalid_request")
         body = self._json_body(request)
         validate("PickedDomainQuestion", body, "1.1")
@@ -1955,7 +2023,9 @@ class CoreApi:
         if port is None:
             raise CoreError("not_found")
         limit = 80_000 if operation in {"compare", "ask-with-domain"} else 3_072
-        if request.method != "POST" or urlsplit(request.target).query or len(request.body) > limit:
+        if request.method != "POST":
+            raise _method_error(request)
+        if urlsplit(request.target).query or len(request.body) > limit:
             raise CoreError("invalid_request")
         body = self._json_body(request)
         shape = {
@@ -2011,7 +2081,7 @@ class CoreApi:
         if request.method == "GET":
             return self._owner_reply(client, port.listing(), "McpAdapterList")
         if request.method != "POST":
-            raise CoreError("invalid_request")
+            raise _method_error(request)
         body = self._json_body(request)
         validate("McpAdapterDeclaration", body, "1.1")
         return self._owner_reply(client, port.declare(body), "McpAdapterState")
@@ -2024,7 +2094,7 @@ class CoreApi:
         if port is None:
             raise CoreError("not_found")
         if request.method != "POST":
-            raise CoreError("invalid_request")
+            raise _method_error(request)
         if step == "verify":
             body = self._json_body(request)
             validate("McpAdapterCheck", body, "1.1")
@@ -2043,7 +2113,7 @@ class CoreApi:
         if port is None:
             raise CoreError("not_found")
         if request.method != "POST":
-            raise CoreError("invalid_request")
+            raise _method_error(request)
 
         def owner_active() -> bool:
             return self._active_local_owner(client)
@@ -2068,7 +2138,9 @@ class CoreApi:
         port = self._connectors
         if port is None:
             raise CoreError("not_found")
-        if request.method != "POST" or urlsplit(request.target).query:
+        if request.method != "POST":
+            raise _method_error(request)
+        if urlsplit(request.target).query:
             raise CoreError("invalid_request")
         body = self._json_body(request)
         request_contract = {
@@ -2094,7 +2166,7 @@ class CoreApi:
         if not self._registry.is_owner(client):
             raise CoreError("forbidden")
         if request.method != "POST":
-            raise CoreError("invalid_request")
+            raise _method_error(request)
         if self._reveal_source is None:
             raise CoreError("not_found")
         body = self._json_body(request)
@@ -2105,7 +2177,9 @@ class CoreApi:
     def _attention_original(self, request: Request, client: str) -> Response:
         if not self._active_local_owner(client):
             raise CoreError("forbidden")
-        if request.method != "POST" or urlsplit(request.target).query:
+        if request.method != "POST":
+            raise _method_error(request)
+        if urlsplit(request.target).query:
             raise CoreError("invalid_request")
         if self._attention_source is None:
             raise CoreError("not_found")
@@ -2119,7 +2193,9 @@ class CoreApi:
 
         if not owner_active():
             raise CoreError("forbidden")
-        if request.method != "POST" or urlsplit(request.target).query:
+        if request.method != "POST":
+            raise _method_error(request)
+        if urlsplit(request.target).query:
             raise CoreError("invalid_request")
         if self._record_document is None:
             raise CoreError("not_found")
@@ -2133,7 +2209,9 @@ class CoreApi:
 
         if not owner_active():
             raise CoreError("forbidden")
-        if request.method != "GET" or urlsplit(request.target).query or request.body:
+        if request.method != "GET":
+            raise _method_error(request)
+        if urlsplit(request.target).query or request.body:
             raise CoreError("invalid_request")
         if self._native_calendar_targets is None:
             raise CoreError("not_found")
@@ -2146,7 +2224,7 @@ class CoreApi:
         if not self._registry.is_owner(client):
             raise CoreError("forbidden")
         if request.method != "POST":
-            raise CoreError("invalid_request")
+            raise _method_error(request)
         if self._calendar_plan is None:
             raise CoreError("not_found")
         body = self._json_body(request)
@@ -2160,7 +2238,9 @@ class CoreApi:
             return self._active_local_owner(client)
 
         self._check_current_read(current)
-        if request.method not in ("GET", "POST") or urlsplit(request.target).query:
+        if request.method not in ("GET", "POST"):
+            raise _method_error(request)
+        if urlsplit(request.target).query:
             raise CoreError("invalid_request")
         body = self._json_body(request) if request.method == "POST" else None
         if body is not None:
@@ -2180,7 +2260,9 @@ class CoreApi:
         self._check_current_read(current)
         if self._task_plan is None:
             raise CoreError("not_found")
-        if request.method != "POST" or urlsplit(request.target).query:
+        if request.method != "POST":
+            raise _method_error(request)
+        if urlsplit(request.target).query:
             raise CoreError("invalid_request")
         body = self._json_body(request)
         validate("OwnerTaskPlanRequest", body, "1.1")
@@ -2196,7 +2278,7 @@ class CoreApi:
         if self._goals is None:
             raise CoreError("not_found")
         if request.method != "GET":
-            raise CoreError("invalid_request")
+            raise _method_error(request)
         return self._owner_reply(client, self._goals.listing(_list_cursor(request)), "GoalList")
 
     def _goal_write(self, request: Request, client: str, *, change: bool) -> Response:
@@ -2208,7 +2290,9 @@ class CoreApi:
         self._check_current_read(current)
         if self._goals is None:
             raise CoreError("not_found")
-        if request.method != "POST" or urlsplit(request.target).query:
+        if request.method != "POST":
+            raise _method_error(request)
+        if urlsplit(request.target).query:
             raise CoreError("invalid_request")
         body = self._json_body(request)
         validate("GoalChangeRequest" if change else "GoalSaveRequest", body, "1.1")
@@ -2226,7 +2310,9 @@ class CoreApi:
         port = self._fact_proposals
         if port is None:
             raise CoreError("not_found")
-        if request.method != "POST" or urlsplit(request.target).query:
+        if request.method != "POST":
+            raise _method_error(request)
+        if urlsplit(request.target).query:
             raise CoreError("invalid_request")
         body = self._json_body(request)
         validate("FactProposalDecision" if decide else "FactProposalRequest", body, "1.1")
@@ -2236,7 +2322,7 @@ class CoreApi:
 
     def _goal_preview(self, request: Request, client: str) -> Response:
         if request.method != "POST":
-            raise CoreError("invalid_request")
+            raise _method_error(request)
         if not self._registry.is_owner(client):
             raise CoreError("forbidden")
         if len(request.body) > _MAX_GOAL_PREVIEW_BYTES or urlsplit(request.target).query:
@@ -2296,7 +2382,9 @@ class CoreApi:
                 raise CoreError("invalid_request")
             result = self._workspace.list(spaces[0])
             return self._deliver_active_read(self._reply(200, result, "SpaceItems", "1.1"), client)
-        if request.method != "POST" or query:
+        if request.method != "POST":
+            raise _method_error(request)
+        if query:
             raise CoreError("invalid_request")
         body = self._json_body(request)
         if path == "/v1/spaces/items":
@@ -2315,7 +2403,9 @@ class CoreApi:
     def _github_issues(self, request: Request, client: str) -> Response:
         if not self._active_local_owner(client):
             raise CoreError("forbidden")
-        if request.method != "GET" or urlsplit(request.target).query:
+        if request.method != "GET":
+            raise _method_error(request)
+        if urlsplit(request.target).query:
             raise CoreError("invalid_request")
         port = self._connectors
         if port is None:
@@ -2343,6 +2433,8 @@ class CoreApi:
             body = self._json_body(request)
             validate("MailAttachmentAccessChange", body, "1.1")
             value = body["enabled"]
+        elif request.method not in ("GET", "POST"):
+            raise _method_error(request)
         else:
             raise CoreError("invalid_request")
         return self._owner_reply(client, operation(value, lambda: self._active_local_owner(client)), "MailAttachmentAccess")
@@ -2353,7 +2445,9 @@ class CoreApi:
         port = self._selected_attachments
         if port is None:
             raise CoreError("not_found")
-        if request.method != "POST" or urlsplit(request.target).query:
+        if request.method != "POST":
+            raise _method_error(request)
+        if urlsplit(request.target).query:
             raise CoreError("invalid_request")
         operation, request_contract, response_contract = ATTACHMENT_REVIEW[path]
         body = self._json_body(request)
@@ -2376,7 +2470,9 @@ class CoreApi:
         return self._deliver_active_read(response, client)
 
     def _work_projects(self, request: Request, client: str) -> Response:
-        if request.method != "GET" or urlsplit(request.target).query:
+        if request.method != "GET":
+            raise _method_error(request)
+        if urlsplit(request.target).query:
             raise CoreError("invalid_request")
         if not self._active_local_owner(client):
             raise CoreError("forbidden")
@@ -2406,12 +2502,16 @@ class CoreApi:
             body = self._json_body(request)
             validate("HeatingScheduleStop" if stop else "HeatingScheduleArm", body, "1.1")
             value = schedule.stop(body["program_id"], owner=client) if stop else schedule.arm(body, owner=client)
+        elif request.method not in ("GET", "POST"):
+            raise _method_error(request)
         else:
             raise CoreError("invalid_request")
         return self._owner_reply(client, value, "HeatingScheduleStatus")
 
     def _home_devices(self, request: Request, client: str) -> Response:
-        if request.method != "GET" or urlsplit(request.target).query:
+        if request.method != "GET":
+            raise _method_error(request)
+        if urlsplit(request.target).query:
             raise CoreError("invalid_request")
         if not self._active_local_owner(client):
             raise CoreError("forbidden")
@@ -2429,7 +2529,7 @@ class CoreApi:
 
     def _home_energy(self, request: Request, client: str) -> Response:
         if request.method != "GET":
-            raise CoreError("invalid_request")
+            raise _method_error(request)
         if not self._active_local_owner(client):
             raise CoreError("forbidden")
         port = self._connectors
@@ -2494,7 +2594,7 @@ class CoreApi:
         if self._capabilities is None:
             raise CoreError("not_found")
         if request.method != "GET":
-            raise CoreError("invalid_request")
+            raise _method_error(request)
         if not self._registry.is_owner(client):
             raise CoreError("forbidden")
         result = self._capabilities()
@@ -2523,10 +2623,12 @@ class CoreApi:
             raise CoreError("forbidden")
         if path == "/v1/notifications":
             if request.method != "GET":
-                raise CoreError("invalid_request")
+                raise _method_error(request)
             result = port.listing()
         elif request.method == "POST":
             result = self._change_kept_notification(request, path, port, owner_active)
+        elif request.method not in ("GET", "POST"):
+            raise _method_error(request)
         else:
             raise CoreError("invalid_request")
         reply = self._reply(200, result, "NotificationList", "1.1")
@@ -2558,7 +2660,7 @@ class CoreApi:
         if port is None:
             raise CoreError("not_found")
         if request.method != ("GET" if path == CHANGES else "POST"):
-            raise CoreError("invalid_request")
+            raise _method_error(request)
 
         def owner_active() -> bool:
             return self._active_local_owner(client)
@@ -2591,7 +2693,7 @@ class CoreApi:
 
     def _review(self, request: Request, client: str) -> Response:
         if request.method != "GET":
-            raise CoreError("invalid_request")
+            raise _method_error(request)
         if not self._registry.is_owner(client):
             raise CoreError("forbidden")
         result = self._service.review(None if self._ops is None else self._ops.attention, owner=client, still_owner=lambda: self._registry.is_owner(client))
@@ -2601,7 +2703,7 @@ class CoreApi:
         """The owner's conversation history: search (or list, with an empty query) and change one entry. An enrolled OWNER client only, refused before the store is read; the
         question text in a search is never logged or echoed in an error."""
         if request.method != "POST":
-            raise CoreError("invalid_request")
+            raise _method_error(request)
         if not self._registry.is_owner(client):
             raise CoreError("forbidden")
         body = self._json_body(request)
@@ -2633,7 +2735,7 @@ class CoreApi:
         if self._ops is None:
             raise CoreError("not_found")
         if request.method != "GET":
-            raise CoreError("invalid_request")
+            raise _method_error(request)
         if not self._active_local_owner(client):
             raise CoreError("forbidden")
         try:
@@ -2661,7 +2763,7 @@ class CoreApi:
         if self._consent is None:
             raise CoreError("not_found")
         if request.method != "GET":
-            raise CoreError("invalid_request")
+            raise _method_error(request)
         return self._reply(200, self._consent.recent_access_changes(), "SourceAccessHistory", "1.1")
 
     def _photo_timeline(self, request: Request, client: str) -> Response:
@@ -2670,7 +2772,7 @@ class CoreApi:
         if self._photo_timeline_port is None:
             raise CoreError("not_found")
         if request.method != "GET":
-            raise CoreError("invalid_request")
+            raise _method_error(request)
         try:
             params = parse_qs(urlsplit(request.target).query, keep_blank_values=True, max_num_fields=5, strict_parsing=True)
         except ValueError:
@@ -2707,7 +2809,7 @@ class CoreApi:
         if self._index_rebuild is None:
             raise CoreError("not_found")
         if request.method != "POST":
-            raise CoreError("invalid_request")
+            raise _method_error(request)
         body = self._json_body(request)
         validate("IndexRebuildRequest", body, "1.1")
         return self._reply(200, self._index_rebuild(body["source_type"]), "IndexRebuildReceipt", "1.1")
@@ -2721,7 +2823,7 @@ class CoreApi:
         if request.method == "GET":
             return self._reply(200, self._desktop.status(), "DesktopSessionStatus", "1.1")
         if request.method != "POST":
-            raise CoreError("invalid_request")
+            raise _method_error(request)
         value = self._json_body(request)
         validate("DesktopSessionRequest", value, "1.1")
         try:
@@ -2744,7 +2846,7 @@ class CoreApi:
         if not self._registry.is_owner(client):
             raise CoreError("forbidden")
         if request.method != "GET":
-            raise CoreError("invalid_request")
+            raise _method_error(request)
         return self._reply(200, self._desktop.open_windows(), "DesktopWindowList", "1.1")
 
     def _storage_status(self, request: Request, client: str) -> Response:
@@ -2752,14 +2854,14 @@ class CoreApi:
         if self._storage is None:
             raise CoreError("not_found")
         if request.method != "GET":
-            raise CoreError("invalid_request")
+            raise _method_error(request)
         if not self._registry.is_owner(client):
             raise CoreError("forbidden")
         return self._reply(200, self._storage(), "StorageStatus", "1.1")
 
     def _library(self, request: Request, client: str) -> Response:
         if request.method != "POST":
-            raise CoreError("invalid_request")
+            raise _method_error(request)
         try:
             body = json.loads(request.body)
         except ValueError:
@@ -2782,7 +2884,7 @@ class CoreApi:
 
     def _found(self, request: Request, task_id: str, client: str) -> Response:
         if request.method != "GET":
-            raise CoreError("invalid_request")
+            raise _method_error(request)
         self._task_access(client, task_id)  # the owner, or the device that asked it; anyone else is told it does not exist
         return self._reply_under_sources(
             self._service.get(task_id)["source_scope"], client, lambda: self._reply(200, self._service.search_only(task_id), "SearchOnlyResult", "1.1")
@@ -2805,11 +2907,11 @@ class CoreApi:
             raise CoreError("forbidden" if administrative else "not_found")
         if path == HANDOFF_LIST:
             if request.method != "GET":
-                raise CoreError("invalid_request")
+                raise _method_error(request)
             report, current = self._service.handoff_list(client)
             return self._handoff_device_reply(client, report, "HandoffList", current)
         if request.method != "POST":
-            raise CoreError("invalid_request")
+            raise _method_error(request)
         body = self._json_body(request)
         validate({HANDOFF_SHARE: "HandoffShare", HANDOFF_CONTROL: "HandoffControl"}.get(path, "HandoffTask"), body, "1.1")
         task_id = body["task_id"]
@@ -2897,10 +2999,10 @@ class CoreApi:
             raise CoreError("forbidden")
         if path == "/v1/devices":
             if request.method != "GET":
-                raise CoreError("invalid_request")
+                raise _method_error(request)
             return self._reply(200, self._devices.listing(), "DeviceList", "1.1")
         if request.method != "POST":
-            raise CoreError("invalid_request")
+            raise _method_error(request)
         if path == "/v1/devices/offer":
             return self._reply(200, self._devices.offer(client), "DeviceOffer", "1.1")
         try:
@@ -2918,10 +3020,10 @@ class CoreApi:
             raise CoreError("forbidden")
         if path == "/v1/app/updates":
             if request.method != "GET":
-                raise CoreError("invalid_request")
+                raise _method_error(request)
             return self._owner_reply(client, self._updates.status(), "UpdateStatus")
         if request.method != "POST":
-            raise CoreError("invalid_request")
+            raise _method_error(request)
         try:
             if path == "/v1/app/updates/rollback":
                 return self._owner_reply(client, self._updates.rollback(owner_active=lambda: self._active_local_owner(client)), "UpdateResult")
@@ -2951,10 +3053,10 @@ class CoreApi:
             raise CoreError("forbidden")
         if path == "/v1/backup":
             if request.method != "GET":
-                raise CoreError("invalid_request")
+                raise _method_error(request)
             return self._owner_reply(client, self._backups.status(), "BackupStatus")
         if request.method != "POST":
-            raise CoreError("invalid_request")
+            raise _method_error(request)
         if path == "/v1/backup/settings":
             try:
                 body = json.loads(request.body)
@@ -2980,7 +3082,7 @@ class CoreApi:
         current = self._briefing_authority()
         if path == "/v1/briefing":
             if request.method != "GET":
-                raise CoreError("invalid_request")
+                raise _method_error(request)
             result, contract = briefing.view(), "Briefing"
         elif request.method == "POST":
             body = self._json_body(request)
@@ -2995,7 +3097,7 @@ class CoreApi:
                 validate("BriefingScheduleRequest", body, "1.1")
                 result, contract = briefing.set_schedule(body, owner_active=owner_active), "Briefing"
         else:
-            raise CoreError("invalid_request")
+            raise _method_error(request) if request.method not in ("GET", "POST") else CoreError("invalid_request")
         reply = self._reply(200, result, contract, "1.1")
         still_authorized = current()
         if not owner_active():
@@ -3013,10 +3115,10 @@ class CoreApi:
             raise CoreError("forbidden")
         if path == "/v1/watchers":
             if request.method != "GET":
-                raise CoreError("invalid_request")
+                raise _method_error(request)
             return self._owner_reply(client, self._watchers.listing(), "WatcherList")
         if request.method != "POST":
-            raise CoreError("invalid_request")
+            raise _method_error(request)
         body = self._json_body(request)
         validate("WatcherSettings", body, "1.1")
         result = self._watchers.configure(body, owner_active=lambda: self._active_local_owner(client))
@@ -3033,7 +3135,9 @@ class CoreApi:
             body = self._json_body(request)
             validate("InvoiceMonitorSettings", body, "1.1")
             port.configure(body, client, lambda: self._active_local_owner(client))
-        elif request.target != "/v1/invoice-monitor" or request.method != "GET":
+        elif request.method != "GET":
+            raise _method_error(request)
+        elif request.target != "/v1/invoice-monitor":
             raise CoreError("invalid_request")
         data, current = port.view()
         reply = self._owner_reply(client, data, "InvoiceMonitorView")
@@ -3048,7 +3152,7 @@ class CoreApi:
         if not self._active_local_owner(client):
             raise CoreError("forbidden")
         if request.method != ("GET" if path == "/v1/location-triggers" else "POST"):
-            raise CoreError("invalid_request")
+            raise _method_error(request)
         if path.endswith("/settings"):
             body = self._json_body(request)
             validate("LocationTriggerSettings", body, "1.1")
@@ -3063,7 +3167,7 @@ class CoreApi:
         if not self._registry.is_owner(client):
             raise CoreError("forbidden")
         if request.method != "POST":
-            raise CoreError("invalid_request")
+            raise _method_error(request)
         body = self._json_body(request)
         validate("StandaloneResearchRequest", body, "1.1")
         same_provider = self._service.public_search_binding()
@@ -3111,14 +3215,14 @@ class CoreApi:
             validate("AccountReviewRequest", body, "1.1")
             hold = body["hold"]
         elif request.method != "GET":
-            raise CoreError("invalid_request")
+            raise _method_error(request)
         return self._reply(200, port(hold), "AccountReviewState", "1.1")
 
     def _memory_privacy_preview(self, request: Request, client: str) -> Response:
         if not self._active_local_owner(client):
             raise CoreError("forbidden")
         if request.method != "POST":
-            raise CoreError("invalid_request")
+            raise _method_error(request)
         if self._memory is None:
             raise CoreError("not_found")
         body = self._json_body(request)
@@ -3167,7 +3271,7 @@ class CoreApi:
         if request.method == "GET":
             return self._occasion_read(request, path, client, port)
         if request.method != "POST":
-            raise CoreError("invalid_request")
+            raise _method_error(request)
         return self._occasion_write(self._json_body(request), path, client, port)
 
     def _occasion_read(self, request: Request, path: str, client: str, port: OccasionPort) -> Response:
@@ -3262,10 +3366,10 @@ class CoreApi:
             raise CoreError("forbidden")
         if path == "/v1/memory/deletions":
             if request.method != "GET":
-                raise CoreError("invalid_request")
+                raise _method_error(request)
             return self._owner_reply(client, memory.deletions(_list_cursor(request)), "MemoryDeletionList")
         if request.method != "POST":
-            raise CoreError("invalid_request")
+            raise _method_error(request)
         body = self._json_body(request)
         if path == "/v1/memory/search":
             validate("MemorySearchRequest", body, "1.1")
@@ -3339,7 +3443,9 @@ class CoreApi:
             raise CoreError("forbidden")
         if self._memory is None:
             raise CoreError("not_found")
-        if request.method != "POST" or urlsplit(request.target).query:
+        if request.method != "POST":
+            raise _method_error(request)
+        if urlsplit(request.target).query:
             raise CoreError("invalid_request")
         body = self._json_body(request)
         validate("MemorySourceRequest", body, "1.1")
@@ -3374,13 +3480,15 @@ class CoreApi:
             body = self._json_body(request)
             validate("ReversibleWritePolicy", body, "1.1")
             return self._reply(200, self._ops.reversible_policy(body["allow_reversible_writes"]), "ReversibleWritePolicy", "1.1")
-        raise CoreError("invalid_request")
+        raise _method_error(request)
 
     def _trip_packing_import(self, request: Request, client: str) -> Response:
         """Owner-selected local migration preview; no source is enabled and no record is changed."""
         if not self._active_local_owner(client):
             raise CoreError("forbidden")
-        if request.method != "POST" or urlsplit(request.target).query:
+        if request.method != "POST":
+            raise _method_error(request)
+        if urlsplit(request.target).query:
             raise CoreError("invalid_request")
         body = self._json_body(request)
         validate("TripPackingImportRequest", body, "1.1")
@@ -3392,7 +3500,9 @@ class CoreApi:
             raise CoreError("forbidden")
         if self._ops is None:
             raise CoreError("not_found")
-        if request.method != "POST" or urlsplit(request.target).query:
+        if request.method != "POST":
+            raise _method_error(request)
+        if urlsplit(request.target).query:
             raise CoreError("invalid_request")
         body = self._json_body(request)
         validate("TravelWorkflowApply" if apply else "TravelWorkflowPreview", body, "1.1")
@@ -3404,7 +3514,9 @@ class CoreApi:
             raise CoreError("forbidden")
         if self._ops is None:
             raise CoreError("not_found")
-        if request.method != "POST" or urlsplit(request.target).query:
+        if request.method != "POST":
+            raise _method_error(request)
+        if urlsplit(request.target).query:
             raise CoreError("invalid_request")
         body = self._json_body(request)
         validate("ActionPlanRun" if run else "ActionPlanRequest", body, "1.1")
@@ -3431,12 +3543,16 @@ class CoreApi:
             return self._owner_reply(client, self._ops.review_approval(body["approval_id"]), "PendingApprovalReview")
         if listing:
             return self._owner_reply(client, self._ops.pending_approvals(_list_cursor(request)), "PendingApprovalList")
+        if request.method != ("GET" if path == PENDING_APPROVALS else "POST"):
+            raise _method_error(request)
         raise CoreError("invalid_request")
 
     def _receipt_page(self, request: Request, client: str) -> Response:
         if self._ops is None:
             raise CoreError("not_found")
-        if request.method != "GET" or request.body:
+        if request.method != "GET":
+            raise _method_error(request)
+        if request.body:
             raise CoreError("invalid_request")
         if not self._active_local_owner(client):
             raise CoreError("forbidden")
@@ -3458,12 +3574,12 @@ class CoreApi:
             raise CoreError("not_found")
         if path == "/v1/actions/receipts":  # what was done and what can be undone, rebuilt from durable state after a restart
             if request.method != "GET":
-                raise CoreError("invalid_request")
+                raise _method_error(request)
             if not self._active_local_owner(client):
                 raise CoreError("forbidden")
             return self._owner_reply(client, self._ops.receipts(), "ActionReceiptList")
         if request.method != "POST":
-            raise CoreError("invalid_request")
+            raise _method_error(request)
         try:
             body = json.loads(request.body)
         except ValueError:
@@ -3553,7 +3669,7 @@ class CoreApi:
         if version != "1.1":
             raise CoreError("not_found")
         if request.method != "POST":
-            raise CoreError("invalid_request")
+            raise _method_error(request)
         if not self._registry.is_owner(client):
             raise CoreError("forbidden")
         try:
@@ -3571,14 +3687,14 @@ class CoreApi:
         if version != "1.1":
             raise CoreError("not_found")
         if method != "GET":
-            raise CoreError("invalid_request")
+            raise CoreError("method_not_allowed")
         return self._reply(200, self._service.passage(task_id, index, context=context), "PassageText", version)
 
     def _specialist_ask(self, request: Request, client: str) -> Response:
         if not self._registry.is_owner(client):
             raise CoreError("forbidden")
         if request.method != "POST":
-            raise CoreError("invalid_request")
+            raise _method_error(request)
         return self._create(request.body, "1.1", client, specialists=True)
 
     def _create(self, body: bytes, version: str, client: str, *, specialists: bool = False) -> Response:

@@ -166,7 +166,7 @@ def test_the_route_is_for_the_owner_under_the_health_grant_only(health):
     status, result = ask(world, core, WEIGHT)
     assert status == 200 and result["total"] == 6
     assert ask(world, core, WEIGHT, client="phone-device-0001", key=world.device_key)[0] == 403
-    assert ask(world, core, WEIGHT, verb="GET")[0] == 400
+    assert ask(world, core, WEIGHT, verb="GET")[0] == 405
     assert ask(world, core, {**WEIGHT, "first": "2026-13-01"})[0] == 400
     assert ask(world, core, {**WEIGHT, "extra": "x"})[0] == 400
     core.designation.withdraw("health", "withdraw-history")
