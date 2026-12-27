@@ -395,31 +395,34 @@ class RecordStore:
         title and the time of its latest change. A record created and removed again in between existed at neither point and is left out by the caller."""
         out = []
         with self._lock:
-            rows = self._conn.execute("SELECT record_id, max(at) AS at FROM history WHERE seq > ? GROUP BY record_id ORDER BY record_id", (seq,)).fetchall()
+            # One statement: the changed records, their current row and the state just before `seq` (the latest history row at or below it).
+            rows = self._conn.execute(
+                "SELECT c.record_id, c.at, "
+                "(SELECT h.after FROM history h WHERE h.record_id=c.record_id AND h.seq <= ? ORDER BY h.seq DESC LIMIT 1) AS before_after, "
+                "r.domain, r.deleted, r.date, r.title, r.fields "
+                "FROM (SELECT record_id, max(at) AS at FROM history WHERE seq > ? GROUP BY record_id) AS c "
+                "JOIN records r ON r.record_id=c.record_id ORDER BY c.record_id",  # every history row is written with its record row; none without one
+                (seq, seq),
+            ).fetchall()
             for row in rows:
-                before = self._conn.execute(
-                    "SELECT after FROM history WHERE record_id=? AND seq <= ? ORDER BY seq DESC LIMIT 1", (row["record_id"], seq)
-                ).fetchone()
-                now = self._conn.execute("SELECT domain, deleted, date, title, fields FROM records WHERE record_id=?", (row["record_id"],)).fetchone()
-                if now is None:
-                    continue  # every history row is written with its record row; none without one
-                was = None if before is None else json.loads(before["after"])
+                before = row["before_after"]
+                was = None if before is None else json.loads(before)
                 existed = was is not None and not was["deleted"]
-                exists = not now["deleted"]
+                exists = not row["deleted"]
                 same = (
                     was is not None
                     and existed
                     and exists
-                    and (was["date"], was["title"], was["fields"]) == (now["date"], now["title"], json.loads(now["fields"]))
+                    and (was["date"], was["title"], was["fields"]) == (row["date"], row["title"], json.loads(row["fields"]))
                 )
                 out.append(
                     {
                         "id": row["record_id"],
-                        "domain": now["domain"],
+                        "domain": row["domain"],
                         "existed": existed,
                         "exists": exists,
                         "same": same,
-                        "title": now["title"],
+                        "title": row["title"],
                         "at": row["at"],
                     }
                 )

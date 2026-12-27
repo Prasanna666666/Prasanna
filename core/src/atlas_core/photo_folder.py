@@ -8,6 +8,7 @@ Videos get the file's own facts only: no video metadata parser is built here.
 
 import hashlib
 import re
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -102,32 +103,59 @@ def _capture_time(path: Path) -> str | None:
     return taken.replace(microsecond=0).isoformat() if taken <= datetime.now(UTC) else None
 
 
+def _candidates(folder: Path) -> Iterator[tuple[Path, str, str]]:
+    """Each photo or video file under `folder` in sorted order, as (path, relative path, kind). Only names are looked at here: no file is opened or stat-ed."""
+    for path in sorted(folder.rglob("*")):
+        if path.is_symlink() or not path.is_file() or any(part.startswith(".") for part in path.relative_to(folder).parts):
+            continue  # hidden entries, including Atlas's photo trash, are not part of the library
+        kind = _kind(path)
+        if kind is not None:
+            yield path, path.relative_to(folder).as_posix(), kind
+
+
+def _record_id(relative: str) -> str:
+    return "ph" + hashlib.sha256(relative.encode()).hexdigest()[:40]
+
+
+def _entry(path: Path, relative: str, kind: str) -> Entry | None:
+    """The metadata entry of one file, or None when it cannot be read (the file is then skipped)."""
+    try:
+        st = path.stat()
+        file_time = datetime.fromtimestamp(st.st_mtime, UTC).replace(microsecond=0).isoformat()
+        capture = _capture_time(path) if kind == "photo" else None
+        stamp = capture or file_time  # PHO-02: the capture date when the photo holds one
+        date_source = "exif" if capture else "file_modified"  # PHO-02: which source gave the date, never guessed
+        record = Record(_record_id(relative), DOMAIN, stamp, path.name[:120], {"kind": kind, "taken": stamp, "date_source": date_source})
+        return Entry(record, path, relative, f"{st.st_size}:{st.st_mtime_ns}")
+    except (OSError, RecordError, ValueError):
+        return None
+
+
 def read_entries(folder: Path) -> list[Entry]:
     """Every photo and video directly or indirectly in `folder`, up to MAX_FILES, with the path needed to read its details."""
     entries: list[Entry] = []
     if not folder.is_dir():
         return entries
-    for path in sorted(folder.rglob("*")):
+    for path, relative, kind in _candidates(folder):
         if len(entries) >= MAX_FILES:
             break
-        if path.is_symlink() or not path.is_file() or any(part.startswith(".") for part in path.relative_to(folder).parts):
-            continue  # hidden entries, including Atlas's photo trash, are not part of the library
-        kind = _kind(path)
-        if kind is None:
-            continue
-        try:
-            st = path.stat()
-            file_time = datetime.fromtimestamp(st.st_mtime, UTC).replace(microsecond=0).isoformat()
-            capture = _capture_time(path) if kind == "photo" else None
-            stamp = capture or file_time  # PHO-02: the capture date when the photo holds one
-            relative = path.relative_to(folder).as_posix()
-            record_id = "ph" + hashlib.sha256(relative.encode()).hexdigest()[:40]
-            date_source = "exif" if capture else "file_modified"  # PHO-02: which source gave the date, never guessed
-            record = Record(record_id, DOMAIN, stamp, path.name[:120], {"kind": kind, "taken": stamp, "date_source": date_source})
-            entries.append(Entry(record, path, relative, f"{st.st_size}:{st.st_mtime_ns}"))
-        except (OSError, RecordError, ValueError):
-            continue
+        entry = _entry(path, relative, kind)
+        if entry is not None:
+            entries.append(entry)
     return entries
+
+
+def find_entry(folder: Path, wanted: Callable[[str], bool]) -> Entry | None:
+    """The one entry whose record id satisfies `wanted`, or None. Only the names are walked; the EXIF and stat reads happen for that file alone
+    (the same entry `read_entries` would give for it; the MAX_FILES bound applies to the walk as it does there)."""
+    if not folder.is_dir():
+        return None
+    for count, (path, relative, kind) in enumerate(_candidates(folder), start=1):
+        if count > MAX_FILES:
+            break
+        if wanted(_record_id(relative)):
+            return _entry(path, relative, kind)
+    return None
 
 
 def read_folder(folder: Path) -> list[Record]:

@@ -28,7 +28,7 @@ import re
 import secrets
 import threading
 import unicodedata
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
@@ -42,6 +42,7 @@ MAX_TEXT = 2000
 MAX_TOPIC = 120
 MAX_CONTEXT_QUERY = 200
 MAX_LISTED = 200
+PROVENANCE_CHUNK = 500  # memory ids per query when the earlier provenance of many memories is read together (SQLite's bound-parameter limit)
 SETTINGS_PAGE_SIZE = 30
 _SETTINGS_CURSOR = re.compile(r"mem-[a-f0-9]{16}:[a-f0-9]{64}\Z")
 FIRST_PRINTABLE = 0x20  # the control characters below a space are refused (one line, no hidden breaks)
@@ -55,6 +56,8 @@ SourceBinding = tuple[str, str]  # exact source grant ID and source version dige
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS memories (memory_id TEXT PRIMARY KEY, text TEXT NOT NULL, provenance TEXT NOT NULL, confidence TEXT NOT NULL, version INTEGER NOT NULL,
   created_at TEXT NOT NULL, updated_at TEXT NOT NULL, expires_at TEXT);
+CREATE INDEX IF NOT EXISTS memories_expires ON memories (expires_at) WHERE expires_at IS NOT NULL;
+CREATE INDEX IF NOT EXISTS memories_updated ON memories (updated_at DESC, memory_id);
 CREATE TABLE IF NOT EXISTS memory_versions (memory_id TEXT NOT NULL, version INTEGER NOT NULL, text TEXT NOT NULL, provenance TEXT NOT NULL, confidence TEXT NOT NULL,
   replaced_at TEXT NOT NULL, PRIMARY KEY (memory_id, version));
 CREATE TABLE IF NOT EXISTS deletions (seq INTEGER PRIMARY KEY AUTOINCREMENT, memory_id TEXT NOT NULL, deleted_at TEXT NOT NULL, versions_removed INTEGER NOT NULL,
@@ -233,12 +236,31 @@ class MemoryStore:
         binding = (raw[0], raw[1]) if isinstance(raw, list) and len(raw) == BINDING_FIELD_COUNT and all(isinstance(part, str) for part in raw) else None
         return provenance["source_id"], binding
 
-    def _source_provenance(self, view: dict[str, Any], *, current_only: bool) -> set[tuple[str, SourceBinding | None]]:
+    def _prior_provenance(self, memory_ids: Iterable[str]) -> dict[str, list[str]]:
+        """The stored provenance of every earlier version of these memories, from one query per chunk of ids (not one per memory)."""
+        ids = list(dict.fromkeys(memory_ids))
+        found: dict[str, list[str]] = {}
+        for start in range(0, len(ids), PROVENANCE_CHUNK):
+            chunk = ids[start : start + PROVENANCE_CHUNK]
+            marks = ",".join("?" * len(chunk))
+            for row in self._conn.execute(f"SELECT memory_id, provenance FROM memory_versions WHERE memory_id IN ({marks})", chunk):  # nosec B608 - only '?' marks are interpolated; values are bound
+                found.setdefault(row["memory_id"], []).append(row["provenance"])
+        return found
+
+    def _source_provenance(
+        self, view: dict[str, Any], *, current_only: bool, prior: Mapping[str, list[str]] | None = None
+    ) -> set[tuple[str, SourceBinding | None]]:
         records = [record["provenance"] for record in (view, *view["history"])]
         if current_only:
-            # Recall must preserve earlier-source privacy without reading earlier fact text.
-            rows = self._conn.execute("SELECT provenance FROM memory_versions WHERE memory_id=?", (view["memory_id"],)).fetchall()
-            records += [json.loads(row["provenance"]) for row in rows]
+            # Recall must preserve earlier-source privacy without reading earlier fact text. `prior` is the batch read by _prior_provenance.
+            stored = (
+                prior.get(view["memory_id"], [])
+                if prior is not None
+                else [
+                    row["provenance"] for row in self._conn.execute("SELECT provenance FROM memory_versions WHERE memory_id=?", (view["memory_id"],)).fetchall()
+                ]
+            )
+            records += [json.loads(text) for text in stored]
         return {source for provenance in records if (source := self._bound_source(provenance)) is not None}
 
     @staticmethod
@@ -331,12 +353,12 @@ class MemoryStore:
                     "SELECT * FROM memories WHERE (? IS NULL OR category=?) ORDER BY updated_at DESC, memory_id",
                     (category, category),
                 ).fetchall()
+            matching = [row for row in rows if exact_topic or matches(row["text"], query) or (row["topic"] and matches(row["topic"], query))]
+            prior = self._prior_provenance(row["memory_id"] for row in matching) if current_only else None
             found = []
-            for row in rows:
-                if not exact_topic and not matches(row["text"], query) and not (row["topic"] and matches(row["topic"], query)):
-                    continue
+            for row in matching:
                 view = self._view(row, include_history=not current_only)
-                cited = self._source_provenance(view, current_only=current_only)
+                cited = self._source_provenance(view, current_only=current_only, prior=prior)
                 if source_id is None or any(identifier == source_id for identifier, _ in cited):
                     found.append((view, cited))
             # Recheck expiry and provenance after assembling the matches, before any result leaves the store.
@@ -416,10 +438,11 @@ class MemoryStore:
                 "ORDER BY (atlas_topic_key(topic)=?) DESC, length(atlas_topic_key(topic)) DESC, updated_at DESC, memory_id",
                 (exact, phrases, exact),
             ).fetchall()
+            prior = self._prior_provenance(row["memory_id"] for row in rows)
             found = []
             for row in rows:
                 view = self._view(row, include_history=False)
-                cited = self._source_provenance(view, current_only=True)
+                cited = self._source_provenance(view, current_only=True, prior=prior)
                 if self._can_deliver(view, cited):
                     found.append((view, cited))
             # The preview never opens old fact text and all matched source grants must still be current at handoff.
@@ -438,6 +461,7 @@ class MemoryStore:
             rows = self._conn.execute("SELECT * FROM memories ORDER BY updated_at DESC, memory_id").fetchall()
             named: list[dict[str, Any]] = []
             general: list[dict[str, Any]] = []
+            candidates: list[tuple[Any, bool]] = []
             for row in rows:
                 topic = _topic_key(row["topic"])
                 person = topic.startswith(PERSON_TOPIC)
@@ -445,8 +469,11 @@ class MemoryStore:
                 matched = bool(wanted) and wanted <= words
                 if not matched and (person or row["category"] != "preference"):
                     continue
+                candidates.append((row, matched))
+            prior = self._prior_provenance(row["memory_id"] for row, _ in candidates)
+            for row, matched in candidates:
                 view = self._view(row, include_history=False)
-                if self._can_deliver(view, self._source_provenance(view, current_only=True)):
+                if self._can_deliver(view, self._source_provenance(view, current_only=True, prior=prior)):
                     (named if matched else general).append(self._public_view(view))
             return [*named, *general][:MAX_CHAT_FACTS]
 

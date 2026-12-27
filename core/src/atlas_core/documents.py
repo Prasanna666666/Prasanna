@@ -48,6 +48,7 @@ MAX_REVEAL_PATH = 4096
 RESULT_LIMIT = 8
 FETCH_CHUNK = 500  # keys per query (well under SQLite's limit on bound parameters)
 RANK_CHUNK = 32  # materialization bound only; all competitive candidates are still examined
+HASH_CACHE_LIMIT = 4096  # content hashes kept per process (path, size, times -> SHA-256); the cache is cleared when full
 MIN_WORD = 2  # words shorter than this are neither indexed nor searched (except one character of an unspaced script: see _indexable)
 SCHEMA_VERSION = (
     5  # 2: the postings table (term -> document) that keeps search from reading every document; 3: unspaced scripts indexed as bigrams; 4: page starts (PDF);
@@ -234,6 +235,25 @@ class Scanner:
                 else:
                     found.append(item)
         return found, False
+
+    def stat_file(self, rel_path: str) -> os.stat_result:
+        """The no-follow stat of one regular file below the root, opened through the same confined parent descriptor as `read` (no bytes read), or ExtractionError."""
+        pure = PurePosixPath(rel_path)
+        parts = pure.parts
+        if not parts or pure.is_absolute() or ".." in parts or "\x00" in rel_path:
+            raise ExtractionError("unreadable")
+        try:
+            parent = self._open_dir(parts[:-1])
+            try:
+                self._guard()
+                info = os.stat(parts[-1], dir_fd=parent, follow_symlinks=False)
+            finally:
+                os.close(parent)
+        except OSError:
+            raise ExtractionError("unreadable") from None
+        if not stat.S_ISREG(info.st_mode):
+            raise ExtractionError("unreadable")
+        return info
 
     def read(self, rel_path: str) -> bytes:
         """The bytes of one regular file, or ExtractionError. No absolute path, no '..', no link on ANY component (checked by the open itself, not beforehand), and at most MAX_BYTES
@@ -449,6 +469,7 @@ CREATE TABLE IF NOT EXISTS docs (
   rel_path TEXT PRIMARY KEY, source_id TEXT UNIQUE NOT NULL, status TEXT NOT NULL, reason TEXT, content_sha TEXT, size INTEGER NOT NULL,
   mtime REAL, created TEXT, text TEXT, blocks TEXT, seen_gen INTEGER NOT NULL DEFAULT 0, pages TEXT, review_pages TEXT, ocr_candidates TEXT);
 CREATE INDEX IF NOT EXISTS docs_order ON docs (status, mtime DESC, rel_path);
+CREATE INDEX IF NOT EXISTS docs_seen_gen ON docs (seen_gen);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS arrivals (seq INTEGER PRIMARY KEY AUTOINCREMENT, rel_path TEXT NOT NULL, change TEXT NOT NULL, size INTEGER NOT NULL, mtime REAL, kind TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS arrivals_rel_path ON arrivals(rel_path);
@@ -470,6 +491,8 @@ class IndexStore:
     _conn: Any
     _lock: threading.RLock
     _triage_revision: int = 0
+    _coverage_cache: tuple[int, dict[str, Any]] | None = None
+    _hash_cache: dict[tuple[str, int, int, int], str]
     hook: Callable[[str], None] | None = None
     _write_guard: Callable[[], None] | None = None  # the access check that must pass INSIDE every write (see _transaction)
 
@@ -705,6 +728,7 @@ class DocumentIndex(IndexStore):
             raise ValueError("unknown sensitivity")
         self.source_type, self.label, self._access, self._automatic_ocr = source_type, label, access, automatic_ocr
         self._folder_file = folder_file
+        self._hash_cache = {}  # (path, size, mtime, ctime) -> content SHA-256, for this process only
         self.scanner = Scanner(root, guard=self._require)
         self._write_guard = self._require
         self.hook: Callable[[str], None] | None = None  # tests: called at each boundary; an exception inside a transaction rolls it back (a simulated crash)
@@ -1204,6 +1228,10 @@ class DocumentIndex(IndexStore):
     # -- coverage: what was searched, and what was not --------------------------------------------------------------------------------------------------
     def coverage(self) -> dict[str, Any]:
         with self._lock:
+            # Cached until this connection changes a row (every index write, scan, arrival and pause is one); the generation alone does not cover status writes.
+            revision = self._conn.total_changes
+            if self._coverage_cache is not None and self._coverage_cache[0] == revision:
+                return dict(self._coverage_cache[1])
             counts = {r["status"]: r["n"] for r in self._conn.execute("SELECT status, count(*) AS n FROM docs WHERE status != 'unobserved' GROUP BY status")}
             reasons = {r["reason"]: r["n"] for r in self._conn.execute("SELECT reason, count(*) AS n FROM docs WHERE reason IS NOT NULL GROUP BY reason")}
             failed_reasons = {
@@ -1236,6 +1264,7 @@ class DocumentIndex(IndexStore):
             "newest_ts": None if newest is None else float(newest),  # seconds since the epoch, UTC: compared as numbers, formatted only for display
         }
         out["complete"] = scan_done and paused is None and out["pending"] == 0 and out["unsupported"] == 0 and out["failed"] == 0
+        self._coverage_cache = (revision, dict(out))
         return out
 
     def fingerprints(self) -> dict[str, tuple[str, str | None]] | None:
@@ -1646,9 +1675,25 @@ class DocumentIndex(IndexStore):
         path = str(self.scanner.root.joinpath(*relative.parts))
         return path if path.isprintable() and len(path.encode("utf-8")) <= MAX_REVEAL_PATH and self._access.permitted(self.source_type) else None
 
+    def _content_sha(self, rel_path: str) -> str:
+        """The SHA-256 of the file's bytes now. A hash read once is reused while the file's path, size, modification and status-change times are unchanged
+        (a rewrite always moves the change time); a file that changes during the read is hashed again and not cached."""
+        before = self.scanner.stat_file(rel_path)
+        key = (rel_path, before.st_size, before.st_mtime_ns, before.st_ctime_ns)
+        cached = self._hash_cache.get(key)
+        if cached is not None:
+            return cached
+        digest = hashlib.sha256(self.scanner.read(rel_path)).hexdigest()
+        after = self.scanner.stat_file(rel_path)
+        if (after.st_size, after.st_mtime_ns, after.st_ctime_ns) == key[1:]:
+            if len(self._hash_cache) >= HASH_CACHE_LIMIT:
+                self._hash_cache.clear()
+            self._hash_cache[key] = digest
+        return digest
+
     def _current(self, row: Any) -> bool:
         try:
-            if hashlib.sha256(self.scanner.read(row["rel_path"])).hexdigest() == row["content_sha"]:
+            if self._content_sha(row["rel_path"]) == row["content_sha"]:
                 return self._access.permitted(self.source_type)
         except PermissionRevoked:
             return False

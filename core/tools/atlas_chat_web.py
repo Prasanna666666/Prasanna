@@ -27,7 +27,7 @@ from atlas_core_link import CONSENT_PATH, DOMAIN_ASK, FILE_ASK
 from atlas_query import QueryError, compile_query
 from atlas_search import MAX_QUERY_CHARS, _text_units
 from atlas_search import search as direct_search
-from atlas_source_web import file_name, message_provenance
+from atlas_source_web import REVEAL, file_name, message_provenance
 
 from atlas_core.document_formats import ExtractionError, TextExtractor
 from atlas_core.documents import source_id_for
@@ -662,23 +662,34 @@ class _CitedSources:
         return self.sources.get(source_id)
 
 
-def _document_source(folder: Path, evidence: Mapping[str, Any]) -> tuple[StoredSource, str] | None:
-    """The cited file as a stored source, with its name; None unless it is a text file in the folder, reached through no link."""
-    wanted, root = str(evidence.get("source_id")), Path(folder)
-    for path in root.rglob("*"):
+def _is_cited_text_file(root: Path, path: Path, wanted: str) -> bool:
+    """Whether `path` is the cited text file: below the folder, named by the cited source id, a text type, and reached through no link."""
+    try:
         relative = path.relative_to(root)
-        if source_id_for(relative.as_posix()) != wanted:
-            continue
-        if path.suffix.lower() not in RECHECKABLE or any(part.startswith(".") for part in relative.parts) or not path.is_file():
-            return None
-        if path.resolve() != root.resolve() / relative:
-            return None
-        try:
-            read = TextExtractor().extract(path.read_bytes())
-        except (ExtractionError, OSError):
-            return None
-        return StoredSource(wanted, str(evidence.get("source_type")), read.text, blocks=read.blocks), path.name
-    return None
+    except ValueError:
+        return False
+    return (
+        source_id_for(relative.as_posix()) == wanted
+        and path.suffix.lower() in RECHECKABLE
+        and not any(part.startswith(".") for part in relative.parts)
+        and path.is_file()
+        and path.resolve() == root / relative
+    )
+
+
+def _document_source(link: Any, folder: Path, task_id: str, index: int, evidence: Mapping[str, Any]) -> tuple[StoredSource, str] | None:
+    """The cited file as a stored source, with its name; None unless it is a text file in the folder, reached through no link. The Core gives the
+    recorded path of the cited version (it checks the version is current); the file is not searched for."""
+    wanted = str(evidence.get("source_id"))
+    found = link.post(REVEAL, {"task_id": task_id, "citation_index": index, "expected_version": str(evidence.get("version_sha256"))})
+    path = Path(str(found["path"])) if found and found.get("path") else None
+    if path is None or not _is_cited_text_file(Path(folder).resolve(), path, wanted):
+        return None
+    try:
+        read = TextExtractor().extract(path.read_bytes())
+    except (ExtractionError, OSError):
+        return None
+    return StoredSource(wanted, str(evidence.get("source_type")), read.text, blocks=read.blocks), path.name
 
 
 def _due_line(source: StoredSource, evidence: Mapping[str, Any]) -> tuple[dict[str, Any], str] | None:
@@ -711,7 +722,7 @@ def recommendation_for(link: Any, folder: Path | None, task_id: str) -> dict[str
         passage: dict[str, Any] | None = link.citation(task_id, index)
         if passage is None or folder is None:
             continue
-        read = _document_source(folder, passage["evidence"])
+        read = _document_source(link, folder, task_id, index, passage["evidence"])
         if read is None or read[0].version_sha256 != passage["evidence"]["version_sha256"]:
             continue
         line = _due_line(read[0], passage["evidence"])
