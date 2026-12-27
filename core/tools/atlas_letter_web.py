@@ -17,6 +17,7 @@ from typing import Any
 
 from atlas_shell import close_shell, open_shell
 from atlas_style import CSS as _CSS
+from atlas_style import field_error, field_error_attributes
 
 from atlas_core.errors import CoreError
 from atlas_core.official_letter import MAX_LETTER_CHARS, Reading, admin_proposal, form_draft, next_renewal, read_letter
@@ -172,7 +173,12 @@ def _evidence(reading: Reading) -> str:
 def _proposal(reading: Reading, issuer: str, letter: str, nonce: str) -> str:
     fields = admin_proposal(reading, issuer)["fields"]
     ambiguous = [d["text"] for d in reading.dates if d["ambiguous"]]
-    settle = f"<p role='alert'>Check the ambiguous date(s) {_e(', '.join(ambiguous))} and enter the deadline yourself if one applies.</p>" if ambiguous else ""
+    settle = (
+        field_error("deadline-error", f"Check the ambiguous date(s) {', '.join(ambiguous)} and enter the deadline yourself if one applies.")
+        if ambiguous
+        else ""
+    )
+    deadline_attrs = field_error_attributes("deadline-error") if ambiguous else ""
     notes = "".join(
         f"<p>{_e(label)}:<br><span style='white-space: pre-wrap'>{_e(value)}</span></p>"
         for label, value in (("Letter notes", fields["letter_notes"]), ("Evidence notes", _evidence(reading)))
@@ -183,7 +189,7 @@ def _proposal(reading: Reading, issuer: str, letter: str, nonce: str) -> str:
         + _hidden({"letter": letter, "nonce": nonce})
         + f"<p><label>Issuer<br><input name='issuer' maxlength='{ISSUER_LIMIT}' required value='{_e(fields['issuer'])}'></label></p>"
         + f"<p><label>Reference<br><input name='reference' maxlength='{REFERENCE_LIMIT}' value='{_e(fields.get('reference', ''))}'></label></p>"
-        + f"<p><label>Deadline<br><input type='date' name='due_on' value='{_e(fields.get('due_on', ''))}'></label></p>"
+        + f"<p><label>Deadline<br><input type='date' name='due_on' value='{_e(fields.get('due_on', ''))}'{deadline_attrs}></label></p>"
         + settle
         + notes
         + "<p><button class='btn' type='submit'>Confirm and save on this computer</button></p></form>"
