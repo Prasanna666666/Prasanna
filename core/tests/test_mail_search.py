@@ -3,6 +3,7 @@ key; the owner's Keychain key is not used here."""
 
 from __future__ import annotations
 
+import hashlib
 import io
 import os
 import stat
@@ -37,7 +38,9 @@ def message(mid, sender, date, subject, body, attachments=()):
     for name, maintype_subtype, data in attachments:
         maintype, subtype = maintype_subtype.split("/")
         msg.add_attachment(data, maintype=maintype, subtype=subtype, filename=name)
-    return {"id": mid, "sender": sender, "date": date, "subject": subject, "body": body, "raw": msg.as_bytes()}
+    raw = msg.as_bytes()
+    # the mail row's content_sha: the version the attachment index entry is stored under (synthetic: a digest of the raw bytes)
+    return {"id": mid, "sender": sender, "date": date, "subject": subject, "body": body, "raw": raw, "content_sha": hashlib.sha256(raw).hexdigest()}
 
 
 @pytest.fixture

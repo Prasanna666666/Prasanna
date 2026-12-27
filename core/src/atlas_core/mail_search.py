@@ -501,8 +501,11 @@ class AttachmentIndex:
             return None
         return data if isinstance(data, dict) else None
 
-    def ensure(self, message_id: str, version: str, raw: bytes) -> list[dict[str, Any]]:
-        """Attachment entries for a message. Re-reads the message only when its version changed (version = a digest of its bytes)."""
+    def ensure(self, message_id: str, version: str | None, raw: bytes) -> list[dict[str, Any]]:
+        """Attachment entries for a message. Re-reads the message only when its version changed. The version is the mail row's content_sha; with no
+        version (the row has none) the entries are extracted for this search only and nothing is stored, so no entry is ever read as current."""
+        if version is None:
+            return [a.__dict__ for a in extract(raw)]
         record = self._read(message_id)
         if record is None or record.get("version") != version:
             record = {"version": version, "attachments": [a.__dict__ for a in extract(raw)]}
@@ -607,7 +610,8 @@ def _attachment_matches(parsed: Query, message: dict[str, Any], index: Attachmen
     raw = message.get("raw")
     if raw is None or index is None:
         return attachment_hits
-    version = hashlib.sha256(raw).hexdigest()
+    content_sha = message.get("content_sha")
+    version = str(content_sha) if content_sha else None  # the mail row's content_sha is the entry version the reader checks
     for entry in index.ensure(str(message["id"]), version, raw):
         if entry["status"] != "searched" or entry["reason"]:
             # A part that was not searched, or only its first lines, is reported with its reason, never silently.
