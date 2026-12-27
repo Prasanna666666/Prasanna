@@ -11,6 +11,7 @@ import argparse
 import base64
 import contextlib
 import email
+import hmac
 import html
 import os
 import re
@@ -122,6 +123,7 @@ FONT_FILES = {
 MAX_UPLOAD = 20 * 1024 * 1024
 ALLOWED = {".txt", ".md", ".pdf", ".docx"}
 COOKIE = "atlas_token"
+INLINE_SCRIPT = re.compile(rb"<script\b(?![^>]*\ssrc\s*=)([^>]*)>", re.IGNORECASE)  # F2: a script tag without src
 PLAIN_FAILURE = b"Something went wrong inside Atlas. Nothing was changed. Try again, or restart Atlas if it keeps happening."
 
 
@@ -566,25 +568,38 @@ class Handler(BaseHTTPRequestHandler):
         self._safely(self._post)
 
     def _send(self, status: int, body: bytes, kind: str = "text/html; charset=utf-8", extra: dict | None = None) -> None:
+        nonce = secrets.token_urlsafe(16)  # F2: a fresh nonce for every response; only inline scripts that carry it run
         if kind.startswith("text/html"):
             body = body.replace(b"</head>", FAVICON_LINK + b"</head>", 1)
+            body = INLINE_SCRIPT.sub(lambda tag: b'<script nonce="' + nonce.encode() + b'"' + tag.group(1) + b">", body)
         self.send_response(status)
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Content-Security-Policy", "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'")
+        self.send_header("Content-Security-Policy", f"default-src 'self'; style-src 'unsafe-inline'; script-src 'self' 'nonce-{nonce}'; frame-ancestors 'none'")
         for key, value in (extra or {}).items():
             self.send_header(key, value)
         self.end_headers()
         self.wfile.write(body)
 
+    def _same_token(self, given: str) -> bool:
+        """F4: a constant-time comparison. Both sides are bytes, so a header with odd characters cannot raise."""
+        return hmac.compare_digest(given.encode("utf-8", "replace"), self.site.token.encode("utf-8"))
+
     def _cookie_ok(self) -> bool:
         jar = self.headers.get("Cookie", "")
-        return any(part.strip() == f"{COOKIE}={self.site.token}" for part in jar.split(";"))
+        return any(self._same_token(part.strip().removeprefix(f"{COOKIE}=")) for part in jar.split(";") if part.strip().startswith(f"{COOKIE}="))
 
     def _host_ok(self) -> bool:
         return self.headers.get("Host", "").split(":")[0] in ("127.0.0.1", "localhost")
+
+    def _origin_ok(self) -> bool:
+        """F3: a browser sends Origin on a cross-site POST. An Origin must be this server's own; with no Origin the POST must carry the token."""
+        origin = self.headers.get("Origin")
+        if origin is None:
+            return self._cookie_ok()
+        return origin == f"http://{HOST}:{self.server.server_port}"
 
     def _index_panel(self) -> str:
         """UC-039: index progress and unreadable files from the Core; nothing when the Core is not connected."""
@@ -1405,7 +1420,7 @@ class Handler(BaseHTTPRequestHandler):
         if parts.path == FAVICON_PATH:  # the logo only; like the fonts, it needs no sign-in
             return self._send(200, FAVICON, "image/svg+xml")
         query = parse_qs(parts.query)
-        if query.get("token", [""])[0] == self.site.token:
+        if self._same_token(query.get("token", [""])[0]):
             home = "/settings" if parts.path == "/settings" else "/"  # the first-run link opens Settings (start_atlas.command --setup)
             return self._send(303, b"", "text/plain", {"Location": home, "Set-Cookie": f"{COOKIE}={self.site.token}; HttpOnly; SameSite=Strict; Path=/"})
         if not self._cookie_ok():
@@ -1573,7 +1588,7 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, connections_web.page(self.site.core_link, self._gmail_view(), receipt))
 
     def _post(self) -> None:  # noqa: C901, PLR0911, PLR0912, PLR0915  (one return per route; each is a refusal or a page)
-        if not self._host_ok() or not self._cookie_ok():
+        if not self._host_ok() or not self._cookie_ok() or not self._origin_ok():
             return self._send(403, b"Forbidden", "text/plain")
         parts = urlsplit(self.path)
         if atlas_independent_web.post(self, parts.path, read_form) or atlas_next_workspaces.post(self, parts.path, read_form):
