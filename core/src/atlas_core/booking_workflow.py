@@ -87,7 +87,7 @@ class BookingWorkflow:
             return {"status": "changed"}
         return {"status": "ready", "review_stamp": _token(scope, key, steps), "approval_id": preview.approval_id, "expires_at": preview.approval_expires_at}
 
-    def apply(self, request: dict[str, Any], *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:  # noqa: PLR0911 - each return is an explicit safe outcome
+    def apply(self, request: dict[str, Any], *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:
         """Compose a booking request into its steps and apply them through the gateway under the owner check."""
         scope = self._binding()
         key, steps = _compose(request, self._gateway.clock())
@@ -96,15 +96,9 @@ class BookingWorkflow:
         approval = request["approval_id"]
         offer = request["offer"]
         previous = workflow_first_outcome(self._gateway, key, _BOOK, offer)
-        if previous is None:
-            if not self._gateway.reversible_policy()["allow_reversible_writes"]:
-                return {"status": "unavailable"}
-            if not workflow_approval_matches(self._gateway, key, _BOOK, offer, approval) or not self._gateway.grant(
-                approval,
-                by_owner=True,
-                owner_active=lambda: owner_active() and self._binding() == scope,
-            ):
-                return {"status": "changed"}
+        refused = self._authorise_first_attempt(previous, scope, key, offer, approval, owner_active)
+        if refused is not None:
+            return refused
         if previous is not None and previous.code == "outcome_unknown":
             return {"status": "unconfirmed"}
         report = run_workflow(
@@ -117,6 +111,32 @@ class BookingWorkflow:
         )
         if not owner_active():
             return {"status": "unavailable"}
+        return self._booking_outcome(report, key, offer)
+
+    def _authorise_first_attempt(
+        self,
+        previous: Any,
+        scope: Any,
+        key: str,
+        offer: Any,
+        approval: str,
+        owner_active: Callable[[], bool],
+    ) -> dict[str, Any] | None:
+        """Grant the owner's approval for a first attempt; None when the attempt may go ahead, else the refusal to return."""
+        if previous is not None:
+            return None
+        if not self._gateway.reversible_policy()["allow_reversible_writes"]:
+            return {"status": "unavailable"}
+        if not workflow_approval_matches(self._gateway, key, _BOOK, offer, approval) or not self._gateway.grant(
+            approval,
+            by_owner=True,
+            owner_active=lambda: owner_active() and self._binding() == scope,
+        ):
+            return {"status": "changed"}
+        return None
+
+    def _booking_outcome(self, report: Any, key: str, offer: Any) -> dict[str, Any]:
+        """The result the owner sees after the workflow ran: booked and saved, booked locally only, or unconfirmed or changed."""
         final = workflow_first_outcome(self._gateway, key, _BOOK, offer)
         if report.detail == "quote_already_attempted" or _BOOK in report.uncertain or (final is not None and final.code == "outcome_unknown"):
             return {"status": "unconfirmed"}

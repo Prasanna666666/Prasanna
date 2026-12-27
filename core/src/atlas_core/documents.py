@@ -718,6 +718,25 @@ class IndexStore:
             return rows, total, (self._triage_revision, database_revision)
 
 
+def _extraction_flags(extracted: Extracted) -> tuple[str, str | None, tuple[int, ...]]:
+    """The status, reason and review pages of a successful extraction: pages needing OCR or unread parts make it failed."""
+    if extracted.review_pages:
+        return "failed", "ocr_required", extracted.review_pages
+    if extracted.unread_document_parts:
+        return "failed", "unread_document_parts", ()
+    return "indexed", None, ()
+
+
+def _document_details_json(rel_path: str, raw: bytes | None, status: str, data: str | None, extracted: Extracted | None) -> str | None:
+    """The stored JSON details of an indexed or failed document with a readable original, or None when there are none to store."""
+    if raw is None or status not in ("indexed", "failed") or data is None:
+        return None
+    text = extracted.text if extracted is not None else ""
+    pages = extracted.pages if extracted is not None else ()
+    blocks = len(extracted.blocks) if extracted is not None else 0
+    return json.dumps(document_details(PurePosixPath(rel_path).suffix.lower(), raw, text, pages, blocks), sort_keys=True)
+
+
 class DocumentIndex(IndexStore):
     """The encrypted, restart-safe index of one designated folder. Every document's state change (and its text) commits as ONE transaction, so a crash leaves each document
     either as it was or fully in its new state; re-running any step is harmless (same bytes -> same result)."""
@@ -1083,6 +1102,10 @@ class DocumentIndex(IndexStore):
             ).fetchall()
         return [r["rel_path"] for r in rows]
 
+    def _grant_retained(self, grant: str | None) -> bool:
+        """True when the source still holds the grant this document was read under."""
+        return grant is not None and self.source_type in self._access.retain_granted({self.source_type: grant})
+
     def _index_one(self, rel_path: str, *, yield_to: Callable[[], bool] | None = None) -> None:
         self._hit("doc:before")
         status, reason, data = "indexed", None, None
@@ -1098,10 +1121,7 @@ class DocumentIndex(IndexStore):
                 raise ExtractionError("unsupported_format")
             data = hashlib.sha256(raw).hexdigest()
             extracted = extract_binary(suffix, raw, yield_to=yield_to) if suffix in BINARY_FORMATS else extractor.extract(raw)
-            if extracted.review_pages:
-                status, reason, review_pages = "failed", "ocr_required", extracted.review_pages
-            elif extracted.unread_document_parts:
-                status, reason = "failed", "unread_document_parts"
+            status, reason, review_pages = _extraction_flags(extracted)
         except ExtractionError as error:
             status, reason = ("unsupported" if error.reason == "unsupported_format" else "failed"), error.reason
             review_pages = error.review_pages
@@ -1109,18 +1129,9 @@ class DocumentIndex(IndexStore):
                 data = None
         candidates = self._prepare_ocr(raw, review_pages, grant, yield_to) if raw is not None and review_pages else {}
         self._hit("doc:extracted")
-        if (
-            candidates
-            and isinstance(self._access, SourceAccess)
-            and (grant is None or self.source_type not in self._access.retain_granted({self.source_type: grant}))
-        ):
+        if candidates and isinstance(self._access, SourceAccess) and not self._grant_retained(grant):
             raise PermissionRevoked([{"source_type": self.source_type, "reason_code": "grant_revoked"}])
-        details = None
-        if raw is not None and status in ("indexed", "failed") and data is not None:
-            text = extracted.text if extracted is not None else ""
-            pages = extracted.pages if extracted is not None else ()
-            blocks = len(extracted.blocks) if extracted is not None else 0
-            details = json.dumps(document_details(PurePosixPath(rel_path).suffix.lower(), raw, text, pages, blocks), sort_keys=True)
+        details = _document_details_json(rel_path, raw, status, data, extracted)
         self._transaction(lambda: self._store(rel_path, status, reason, data, extracted, review_pages, candidates, details=details))
         self._hit("doc:after_commit")
 
@@ -1137,7 +1148,7 @@ class DocumentIndex(IndexStore):
 
         def check() -> bool:
             self._require()
-            if isinstance(self._access, SourceAccess) and (grant is None or self.source_type not in self._access.retain_granted({self.source_type: grant})):
+            if isinstance(self._access, SourceAccess) and not self._grant_retained(grant):
                 raise PermissionRevoked([{"source_type": self.source_type, "reason_code": "grant_revoked"}])
             return self.cancelled.is_set() or (yield_to is not None and yield_to())
 

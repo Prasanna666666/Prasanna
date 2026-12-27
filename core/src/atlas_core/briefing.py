@@ -322,6 +322,16 @@ class BriefingSources:
         wanted = set(selected)
         restricted = wanted & {"unusual_expenses", "planned_bills"}
         stamp = self.finance_stamp() if self.finance_stamp is not None and restricted else None
+        sections = self._source_sections(wanted, now, cadence, tz, stamp)
+        sections.update(_unavailable_sections(wanted, self.optional_sections))
+        self._apply_finance_gate(sections, restricted, stamp)
+        for section in sections.values():
+            section["items"] = [i for i in section["items"] if RECORD_ID.match(i["record_id"])]
+            section["items"].sort(key=_item_order)
+        return sections
+
+    def _source_sections(self, wanted: set[str], now: datetime, cadence: str, tz: tzinfo | None, stamp: str | None) -> dict[str, dict[str, Any]]:
+        """The areas this Core reads from its own collectors, each only when it was selected."""
         sections: dict[str, dict[str, Any]] = {}
         if "attention" in wanted:
             sections["attention"] = attention_section(None if self.attention is None else self.attention())
@@ -334,23 +344,29 @@ class BriefingSources:
             sections["planned_bills"] = planned_bill_section(self._restricted_read(self.bills, stamp), now, cadence, tz)
         if "changes" in wanted:
             sections["changes"] = changes_section(None if self.changes is None else self.changes())
-        for area in wanted & NETWORK_AREAS:
-            sections[area] = {"state": "unavailable", "reason": "network_off", "items": []}
-        for area in wanted & (set(OPTIONAL_AREAS) - {"planned_bills"}):
-            sections[area] = _offered(self.optional_sections.get(area)) or {"state": "unavailable", "reason": "not_configured", "items": []}
+        return sections
+
+    def _apply_finance_gate(self, sections: dict[str, dict[str, Any]], restricted: set[str], stamp: str | None) -> None:
+        """If the finance stamp changed while the restricted areas were read (or was never read), mark those areas not permitted."""
         if self.finance_stamp is not None and restricted and (stamp is None or self.finance_stamp() != stamp):
             for area in restricted:
                 if sections[area]["state"] != "unavailable":
                     sections[area] = {"state": "not_permitted", "reason": "not_permitted", "items": []}
-        for section in sections.values():
-            section["items"] = [i for i in section["items"] if RECORD_ID.match(i["record_id"])]
-            section["items"].sort(key=_item_order)
-        return sections
 
     def _restricted_read(self, call: Collector | None, stamp: str | None) -> dict[str, Any] | None:
         if call is not None and self.finance_stamp is not None and (stamp is None or self.finance_stamp() != stamp):
             return {"state": "denied"}
         return _offered(call)
+
+
+def _unavailable_sections(wanted: set[str], optional_sections: Mapping[str, Collector]) -> dict[str, dict[str, Any]]:
+    """Network areas (always off here) and optional areas, each either offered by its collector or marked unavailable."""
+    sections: dict[str, dict[str, Any]] = {}
+    for area in wanted & NETWORK_AREAS:
+        sections[area] = {"state": "unavailable", "reason": "network_off", "items": []}
+    for area in wanted & (set(OPTIONAL_AREAS) - {"planned_bills"}):
+        sections[area] = _offered(optional_sections.get(area)) or {"state": "unavailable", "reason": "not_configured", "items": []}
+    return sections
 
 
 def _item_order(item: Mapping[str, Any]) -> tuple[bool, int, datetime, str]:

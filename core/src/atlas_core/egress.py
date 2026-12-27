@@ -405,6 +405,24 @@ def _resolve_before(resolve: Callable[[str], Iterable[str]], host: str, deadline
     return result.result(timeout=_remaining(deadline))
 
 
+def _public_destination_ok(value: str) -> bool:
+    """The template's URL is https on the default port, with no credentials, fragment or placeholder outside the query."""
+    try:
+        parts = urlsplit(value)
+        valid = parts.scheme == "https" and parts.hostname and parts.username is None and parts.password is None and parts.port in (None, 443)
+    except ValueError:
+        raise ValueError("invalid public search template") from None
+    return bool(valid) and not parts.fragment and "{query}" not in parts.netloc + parts.path
+
+
+def _query_fields_ok(query: str) -> bool:
+    """Exactly one query parameter, with no key and a value of exactly the placeholder."""
+    fields = [field.partition("=") for field in query.split("&")]
+    if not any(key and "{query}" not in key and sep and data == "{query}" for key, sep, data in fields):
+        return False
+    return len(fields) == 1
+
+
 def public_search_template(value: str) -> str:
     """Deployment-time validation only; the gateway still checks the destination and address on every request."""
     if len(value) > MAX_SEARCH_TEMPLATE_CHARS or SEARCH_TEMPLATE_CONTROL.search(value) or value.count("{query}") != 1:
@@ -413,17 +431,9 @@ def public_search_template(value: str) -> str:
     baseline = value.replace("{query}", "")
     if "{" in baseline or "}" in baseline or chr(92) in baseline:
         raise ValueError("invalid public search template")
-    try:
-        parts = urlsplit(value)
-        valid = parts.scheme == "https" and parts.hostname and parts.username is None and parts.password is None and parts.port in (None, 443)
-    except ValueError:
-        raise ValueError("invalid public search template") from None
-    if not valid or parts.fragment or "{query}" in parts.netloc + parts.path:
+    if not _public_destination_ok(value):
         raise ValueError("invalid public search template")
-    fields = [field.partition("=") for field in parts.query.split("&")]
-    if not any(key and "{query}" not in key and sep and data == "{query}" for key, sep, data in fields):
-        raise ValueError("invalid public search template")
-    if len(fields) != 1:
+    if not _query_fields_ok(urlsplit(value).query):
         raise ValueError("invalid public search template")  # no embedded keys, extra parameters or credentials
     return value
 

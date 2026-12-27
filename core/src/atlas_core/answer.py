@@ -615,6 +615,45 @@ def _withhold_unverified_restricted(envelope: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _attribution_supported(item: AnswerInput, cited: list[str], checked_citations: tuple, store: SourceStore, status_mismatch: bool) -> bool:
+    """True when every reference, every qualitative claim is supported by the cited sources, and no status claim is contradicted."""
+    return (
+        _reference_attributions_supported(item.draft, cited)
+        and _qualitative_claims_supported(item.draft, cited, checked_citations, store)
+        and not status_mismatch
+    )
+
+
+def _not_searched(item: AnswerInput, rules: Rules) -> tuple[list[dict[str, Any]], bool]:
+    """The source types that were denied or not searched, and whether attachments are disclosed as not searched."""
+    not_searched = [dict(d) for d in item.denied]
+    disclose = rules.discloses_attachments(item.requested)
+    if disclose and all(n["source_type"] != rules.attachment_type for n in not_searched):
+        not_searched.append({"source_type": rules.attachment_type, "reason_code": "deferred_decision"})  # attachment contents are not searched until G-O18
+    return not_searched, disclose
+
+
+def _envelope_limits(
+    item: AnswerInput,
+    language_limits: list[str],
+    disclose: bool,
+    figures: list[str],
+    dates: list[str],
+    status_mismatch: bool,
+    attribution_supported: bool,
+) -> list[str]:
+    """The limitation flags the owner sees with the answer, in the order they were decided."""
+    limits = [*language_limits, *(["attachments_not_searched"] if disclose else [])]
+    limits += ["source_type_not_searched"] if item.denied else []
+    limits += ["figures_unproven"] if figures else []
+    limits += ["status_unproven"] if status_mismatch else []
+    limits += ["dates_unproven"] if dates else []
+    limits += ["context_truncated"] if item.truncated else []
+    limits += ["partial_work"] if item.partial or not attribution_supported else []
+    limits += ["sensitive_items_excluded"] if item.excluded_sensitive else []
+    return limits
+
+
 def build_envelope(item: AnswerInput, store: SourceStore, rules: Rules | None = None) -> dict[str, Any]:
     """Check the draft answer citations and wrap the answer with its evidence into a response envelope."""
     rules = rules or load_rules()
@@ -625,24 +664,10 @@ def build_envelope(item: AnswerInput, store: SourceStore, rules: Rules | None = 
     )
     dates = _unproven_dates(item.draft, cited)
     status_mismatch = _status_contradicts(item.draft, cited)  # audit finding 17: a paid/unpaid claim the source contradicts is named, not silently delivered
-    attribution_supported = (
-        _reference_attributions_supported(item.draft, cited)
-        and _qualitative_claims_supported(item.draft, cited, checked_citations, store)
-        and not status_mismatch
-    )
-    language, limits = _language(item.language, rules)
-    not_searched = [dict(d) for d in item.denied]
-    disclose = rules.discloses_attachments(item.requested)
-    if disclose and all(n["source_type"] != rules.attachment_type for n in not_searched):
-        not_searched.append({"source_type": rules.attachment_type, "reason_code": "deferred_decision"})  # attachment contents are not searched until G-O18
-    limits = [*limits, *(["attachments_not_searched"] if disclose else [])]
-    limits += ["source_type_not_searched"] if item.denied else []
-    limits += ["figures_unproven"] if figures else []
-    limits += ["status_unproven"] if status_mismatch else []
-    limits += ["dates_unproven"] if dates else []
-    limits += ["context_truncated"] if item.truncated else []
-    limits += ["partial_work"] if item.partial or not attribution_supported else []
-    limits += ["sensitive_items_excluded"] if item.excluded_sensitive else []
+    attribution_supported = _attribution_supported(item, cited, checked_citations, store, status_mismatch)
+    language, language_limits = _language(item.language, rules)
+    not_searched, disclose = _not_searched(item, rules)
+    limits = _envelope_limits(item, language_limits, disclose, figures, dates, status_mismatch, attribution_supported)
     status = _status(failed, item.citations, figures, dates, language["support_status"], attribution_supported=attribution_supported)
     envelope = {
         "task_id": item.task_id,

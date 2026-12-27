@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal, InvalidOperation
@@ -312,6 +312,31 @@ def _revision(every: list[_Row], undated: int, request: dict[str, Any], grant: s
     return hashlib.sha256(json.dumps([grant, asked, undated, seen], sort_keys=True).encode()).hexdigest()
 
 
+def _cursor_offset(cursor: str, revision: str, total: int) -> int | None:
+    """The row a page cursor resumes at, or None when the cursor is for an older revision or past the end."""
+    start, _, seen = cursor.partition(":")
+    offset = int(start)
+    if seen != revision or offset >= total:
+        return None
+    return offset
+
+
+def _page_readings(rows: list[Any], marks: Mapping[str, Any], offset: int, head: dict[str, Any], revision: str) -> dict[str, Any]:
+    """The page of readings, newest first, with the trend, coverage and gap figures for the whole chosen period."""
+    gap_days, limit, breaks, named = _gaps(rows)
+    newest_first = rows[::-1][offset : offset + PAGE_READINGS]
+    after = offset + len(newest_first)
+    return {
+        **head,
+        "trend": _trend(rows, marks),
+        "coverage": {"first": rows[0].when[:10], "last": rows[-1].when[:10], "days": len({row.when[:10] for row in rows})},
+        "gaps": {"count": breaks, "longest": named},
+        "gap_rule_days": limit,
+        "readings": [_reading(row, marks.get(row.record.record_id), gap_days.get(row.record.record_id)) for row in newest_first],
+        "next_cursor": f"{after}:{revision}" if after < len(rows) else None,
+    }
+
+
 def history_page(records: Iterable[Record], request: dict[str, Any], grant: str) -> dict[str, Any]:
     """One page of readings, newest first. The figures beside the readings describe the whole chosen period, not only this page."""
     measure, unit = request["measure"], request["unit"]
@@ -325,10 +350,10 @@ def history_page(records: Iterable[Record], request: dict[str, Any], grant: str)
     rows = [row for row in every if (first is None or row.day >= first) and (last is None or row.day <= last)]
     revision, offset = _revision(every, undated, request, grant), 0
     if "cursor" in request:
-        start, _, seen = request["cursor"].partition(":")
-        offset = int(start)
-        if seen != revision or offset >= len(rows):
+        resumed = _cursor_offset(request["cursor"], revision, len(rows))
+        if resumed is None:
             return {"state": "changed"}
+        offset = resumed
     marks = {row.record.record_id: mark for row in rows if (mark := quality_mark(known, row.value, middle)) is not None}
     head = {
         "state": "ready" if rows else "empty",
@@ -343,18 +368,7 @@ def history_page(records: Iterable[Record], request: dict[str, Any], grant: str)
     }
     if not rows:
         return {**head, "readings": [], "next_cursor": None}
-    gap_days, limit, breaks, named = _gaps(rows)
-    newest_first = rows[::-1][offset : offset + PAGE_READINGS]
-    after = offset + len(newest_first)
-    return {
-        **head,
-        "trend": _trend(rows, marks),
-        "coverage": {"first": rows[0].when[:10], "last": rows[-1].when[:10], "days": len({row.when[:10] for row in rows})},
-        "gaps": {"count": breaks, "longest": named},
-        "gap_rule_days": limit,
-        "readings": [_reading(row, marks.get(row.record.record_id), gap_days.get(row.record.record_id)) for row in newest_first],
-        "next_cursor": f"{after}:{revision}" if after < len(rows) else None,
-    }
+    return _page_readings(rows, marks, offset, head, revision)
 
 
 def _quality_check(known: Limits | None, middle: Decimal | None) -> dict[str, Any]:

@@ -1293,6 +1293,26 @@ def _dispatch_checked_step(
     )
 
 
+def _fail_workflow_step(report: WorkflowReport, index: int, name: str, outcome: Any, read_only: set[str]) -> None:
+    """Record a step that did not finish: either it needs the owner's approval, or the workflow rolls back."""
+    report.status, report.detail = ("needs_approval" if outcome.status == "needs_approval" else "failed_rolled_back"), outcome.code
+    report.approval = WorkflowApproval(index, outcome) if outcome.status == "needs_approval" else None
+    report.uncertain.extend([name] if outcome.code == "outcome_unknown" and name not in read_only else [])
+
+
+def _step_state_problem(gateway: ActionGateway, report: WorkflowReport, name: str, action_id: str) -> str | None:
+    """None when the step's effect is recorded as done. Otherwise `already_undone`, or the report is marked for rollback."""
+    state = gateway.workflow_step_state(action_id)
+    if state == "already_undone":
+        return "already_undone"
+    if state != "done":
+        report.status, report.detail = "failed_rolled_back", state
+        if state == "outcome_unknown":
+            report.uncertain.append(name)
+        return "rolled_back"
+    return None
+
+
 def _run_bound_workflow(  # noqa: PLR0911 - each return reports a distinct authority, stop or replay outcome
     gateway: ActionGateway,
     exact: list[list[Any]],
@@ -1333,19 +1353,14 @@ def _run_bound_workflow(  # noqa: PLR0911 - each return reports a distinct autho
         if stopped():
             return _cancel_bound_workflow(gateway, exact, key_hash, read_only, owner_active)
         if outcome.status != "done":
-            report.status, report.detail = ("needs_approval" if outcome.status == "needs_approval" else "failed_rolled_back"), outcome.code
-            report.approval = WorkflowApproval(index, outcome) if outcome.status == "needs_approval" else None
-            report.uncertain.extend([name] if outcome.code == "outcome_unknown" and name not in read_only else [])
+            _fail_workflow_step(report, index, name, outcome, read_only)
             break
         if name not in read_only:
             action_id = outcome.action_id or ""
-            state = gateway.workflow_step_state(action_id)
-            if state == "already_undone":
+            problem = _step_state_problem(gateway, report, name, action_id)
+            if problem == "already_undone":
                 return WorkflowReport("failed_partial", completed=report.completed, detail="workflow_step_undone")
-            if state != "done":
-                report.status, report.detail = "failed_rolled_back", state
-                if state == "outcome_unknown":
-                    report.uncertain.append(name)
+            if problem is not None:
                 break
             done.append((name, action_id))
         report.completed.append(name)

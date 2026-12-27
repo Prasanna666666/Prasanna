@@ -984,6 +984,48 @@ class ConnectorHub:
             raise OSError("consequential_result_unconfirmed")  # might already have happened; never replay blindly
         return {"done": True, "effect_reference": reference, "effect_state": expected_state}
 
+    def _perform_write(
+        self,
+        entry: Entry,
+        write: dict[str, str],
+        name: str,
+        payload: dict[str, Any],
+        current: tuple[dict[str, str], Any],
+        reversible: bool,
+    ) -> dict[str, Any]:
+        """Run one permitted connector write: the special-cased actions first, then the bridge or the connector's adapter."""
+        credentials, link = current
+        if name == "home.set_heating_target":
+            return self._set_heating(payload, current)
+        if name == "travel.book":
+            return self._book_exact_quote(payload, credentials, link)
+        if name == "shopping.purchase":
+            return self._buy_exact_quote(payload, credentials, link)
+        if write["effect"] in {"send", "unlock", "spend"}:
+            return self._run_consequential_bridge(name, entry.id, write["name"], payload, current)
+        result = self._adapters[entry.id].act(write["name"], payload, credentials)
+        if reversible and not isinstance(result.get("previous"), dict):
+            # The remote action may already have happened; report an ambiguous outcome.
+            raise OSError("undo_unavailable")
+        return result | {"_undo_link": link} if reversible else result
+
+    def _perform_undo(
+        self,
+        entry: Entry,
+        write: dict[str, str],
+        name: str,
+        previous: dict[str, Any],
+        credentials: dict[str, str],
+        result: dict[str, Any],
+    ) -> None:
+        """Restore the previous state of one reversible connector write, and confirm the restore."""
+        if name == "home.set_heating_target":
+            self._set_heating(previous, (credentials, result["_undo_link"]))
+            return
+        restored = self._adapters[entry.id].act(write["name"], previous, credentials)
+        if restored.get("done") is not True:
+            raise OSError("undo_not_confirmed")
+
     def _spec(self, entry: Entry, write: dict[str, str]) -> ActionSpec:
         name = f"{entry.id}.{write['name']}"
         reversible = write["effect"] == "reversible"
@@ -994,20 +1036,7 @@ class ConnectorHub:
                 raise ActionNotPerformed("not_connected")
             if write["name"] not in self._permitted(entry.id)[1]:
                 raise ActionNotPerformed("scope_not_permitted")
-            credentials, link = current
-            if name == "home.set_heating_target":
-                return self._set_heating(payload, current)
-            if name == "travel.book":
-                return self._book_exact_quote(payload, credentials, link)
-            if name == "shopping.purchase":
-                return self._buy_exact_quote(payload, credentials, link)
-            if write["effect"] in {"send", "unlock", "spend"}:
-                return self._run_consequential_bridge(name, entry.id, write["name"], payload, current)
-            result = self._adapters[entry.id].act(write["name"], payload, credentials)
-            if reversible and not isinstance(result.get("previous"), dict):
-                # The remote action may already have happened; report an ambiguous outcome.
-                raise OSError("undo_unavailable")
-            return result | {"_undo_link": link} if reversible else result
+            return self._perform_write(entry, write, name, payload, current, reversible)
 
         def matching(result: dict[str, Any]) -> dict[str, str] | None:
             current = self._link_snapshot(entry.id)
@@ -1019,12 +1048,7 @@ class ConnectorHub:
             credentials, previous = matching(result), result.get("previous")
             if credentials is None or not isinstance(previous, dict):
                 raise ActionNotPerformed("undo_unavailable")
-            if name == "home.set_heating_target":
-                self._set_heating(previous, (credentials, result["_undo_link"]))
-                return
-            restored = self._adapters[entry.id].act(write["name"], previous, credentials)
-            if restored.get("done") is not True:
-                raise OSError("undo_not_confirmed")
+            self._perform_undo(entry, write, name, previous, credentials, result)
 
         return ActionSpec(
             name,

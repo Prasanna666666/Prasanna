@@ -90,12 +90,13 @@ def _source_search(ctx: TaskContext, lookup: Callable[[str], dict[str, Any]]) ->
     return {"state": evidence["state"], "visible_count": len(evidence["results"]), "refs": evidence.get("goal_refs", [])}
 
 
-def _goal_output(contract: TaskContract, data: Any, source_check: Callable[[dict[str, Any]], bool] | None) -> bool:
-    terms = contract.terms
-    if terms is None:
-        return False
-    if terms.expected_output == "checklist":
-        return terms.evidence == "fixed_template" and isinstance(data, list) and any(data == steps for steps in PLAN_STEPS.values())
+def _checklist_output(terms: Any, data: Any) -> bool:
+    """A checklist is accepted only when it is one of the fixed plan templates, from a fixed template."""
+    return terms.evidence == "fixed_template" and isinstance(data, list) and any(data == steps for steps in PLAN_STEPS.values())
+
+
+def _source_result_shape_ok(contract: TaskContract, data: Any, terms: Any) -> bool:
+    """A source-results output is a dict with exactly the three keys, a known state, a count and well-formed references."""
     if (
         terms.expected_output != "source_results"
         or terms.evidence != "current_refs"
@@ -111,8 +112,18 @@ def _goal_output(contract: TaskContract, data: Any, source_check: Callable[[dict
         or count < 0
     ):
         return False
-    if any(not isinstance(ref, dict) or ref.get("source_type") not in contract.sources or not isinstance(ref.get("source_id"), str) for ref in refs):
+    return not any(not isinstance(ref, dict) or ref.get("source_type") not in contract.sources or not isinstance(ref.get("source_id"), str) for ref in refs)
+
+
+def _goal_output(contract: TaskContract, data: Any, source_check: Callable[[dict[str, Any]], bool] | None) -> bool:
+    terms = contract.terms
+    if terms is None:
         return False
+    if terms.expected_output == "checklist":
+        return _checklist_output(terms, data)
+    if not _source_result_shape_ok(contract, data, terms):
+        return False
+    refs, count = data["refs"], data["visible_count"]
     return source_check is None or (len({ref["source_id"] for ref in refs}) == count and all(source_check(ref) for ref in refs))
 
 
