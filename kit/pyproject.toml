@@ -5,6 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "kit"
 version = "0.1.0"
+license = {text = "MIT"}
 description = "What every app of the platform shares: the encrypted database, the local model client, the no-network guard, retrieval, and the checks on what a model reads out of a document"
 requires-python = ">=3.11"
 dependencies = []
