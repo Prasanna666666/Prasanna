@@ -83,7 +83,11 @@ def test_heic_and_other_image_types_give_their_exif_details(tmp_path):
 
     exif = Image.Exif()
     exif[0x010F] = "Synthetic Phone"
-    for name, fmt in (("shot.heic", "HEIF"), ("shot.png", "PNG"), ("shot.bmp", "BMP"), ("shot.webp", "WEBP")):
+    formats = [("shot.heic", "HEIF"), ("shot.png", "PNG"), ("shot.bmp", "BMP"), ("shot.webp", "WEBP")]
+    Image.init()
+    if "HEIF" not in Image.SAVE:  # HEIC needs the optional pillow-heif extra (core/pyproject.toml [heic]); not installed here
+        formats = [item for item in formats if item[1] != "HEIF"]
+    for name, fmt in formats:
         path = tmp_path / name
         Image.new("RGB", (5, 2), "white").save(path, format=fmt, **({"exif": exif} if fmt in ("HEIF", "WEBP") else {}))
         details = file_details(path, "photo", name)
