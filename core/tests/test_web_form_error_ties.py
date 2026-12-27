@@ -9,6 +9,7 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
+import atlas_decision_web as decision
 import atlas_emergency_web as emergency
 import atlas_letter_web as letters
 import atlas_mail_gmail_web as mail
@@ -64,3 +65,25 @@ def test_an_invalid_mail_question_is_tied_to_the_question_input(monkeypatch):
 def test_a_valid_mail_question_has_no_error_tie():
     form = mail._question_form("ticket-1", 1, "What is due?")
     assert "aria-describedby" not in form and "aria-invalid" not in form
+
+
+def test_a_bad_month_count_is_tied_to_the_months_input():
+    page = decision.section(form={"months": "abc", "currency": "GBP", "priority": "cost"}, evidence=())
+    alert = _tag(page, r"<p id='months-error' role='alert'>[^<]*</p>")
+    assert "Enter the number of months" in alert
+    months = _tag(page, r"<input name='months'[^>]*>")
+    assert "aria-describedby='months-error'" in months and "aria-invalid='true'" in months
+
+
+def test_a_missing_priority_is_tied_to_the_priority_select():
+    page = decision.section(form={"months": "12", "currency": "GBP"}, evidence=())
+    alert = _tag(page, r"<p id='priority-error' role='alert'>[^<]*</p>")
+    assert "Select what matters most" in alert
+    select = _tag(page, r"<select name='priority'[^>]*>")
+    assert "aria-describedby='priority-error'" in select and "aria-invalid='true'" in select
+
+
+def test_valid_decision_months_and_priority_have_no_error_tie():
+    page = decision.section(form={"months": "12", "currency": "GBP", "priority": "cost"}, evidence=())
+    assert "months-error" not in page and "priority-error" not in page
+    assert "aria-describedby='months-error'" not in page and "aria-describedby='priority-error'" not in page

@@ -16,6 +16,7 @@ from typing import cast
 from urllib.parse import urlencode
 
 from atlas_decision_evidence import ADD_FIELD, CATALOGUE_FIELD, REMOVE_FIELD, catalogue_field, picked_link
+from atlas_style import field_error, field_error_attributes
 
 from atlas_core.decision_workspace import (
     CURRENCIES,
@@ -97,11 +98,19 @@ def _option(form: Mapping[str, str], index: int, catalogue: Mapping[str, Evidenc
     return Option(name, values[0], values[1], values[2])
 
 
+class _FieldError(ValueError):
+    """A ValueError that belongs to one input, so the page can tie its message to that input."""
+
+    def __init__(self, field: str, message: str) -> None:
+        super().__init__(message)
+        self.field = field
+
+
 def request_from_form(form: Mapping[str, str], evidence: Sequence[Evidence] = ()) -> Choice:
     """The form contains owner drafts and opaque references; only the host-supplied catalogue resolves facts."""
     raw_months = form.get("months", "")
     if not re.fullmatch(r"[0-9]{1,3}", raw_months):
-        raise ValueError("Enter the number of months")
+        raise _FieldError("months", "Enter the number of months")
     currency = form.get("currency", "")
     catalogue = {item.ref: item for item in evidence}
     if len(catalogue) != len(evidence):
@@ -109,13 +118,13 @@ def request_from_form(form: Mapping[str, str], evidence: Sequence[Evidence] = ()
     opts = tuple(option for index in OPTIONS if (option := _option(form, index, catalogue, currency)) is not None)
     priority = form.get("priority")
     if priority not in ("cost", "time"):
-        raise ValueError("Select what matters most")
+        raise _FieldError("priority", "Select what matters most")
     return Choice(form.get("title", "").strip(), int(raw_months), currency, cast(Priority, priority), opts)
 
 
-def _select(name: str, selected: str, choices: Sequence[tuple[str, str]]) -> str:
+def _select(name: str, selected: str, choices: Sequence[tuple[str, str]], attrs: str = "") -> str:
     return (
-        f"<select name='{_e(name)}'>"
+        f"<select name='{_e(name)}'{attrs}>"
         + "".join(f"<option value='{_e(value)}'{' selected' if value == selected else ''}>{_e(label)}</option>" for value, label in choices)
         + "</select>"
     )
@@ -178,7 +187,10 @@ def _source_controls(keys: tuple[str, ...]) -> str:
     )
 
 
-def _form(form: Mapping[str, str], evidence: Sequence[Evidence], picked_keys: tuple[str, ...]) -> str:
+def _form(form: Mapping[str, str], evidence: Sequence[Evidence], picked_keys: tuple[str, ...], field_errors: Mapping[str, str] | None = None) -> str:
+    errors = field_errors or {}
+    months_error = errors.get("months", "")
+    priority_error = errors.get("priority", "")
     raw_link = form.get(ADD_FIELD, "")
     retry_link = raw_link[:512] if raw_link and picked_link(raw_link) is None else ""
     return (
@@ -186,11 +198,22 @@ def _form(form: Mapping[str, str], evidence: Sequence[Evidence], picked_keys: tu
         f"<input type='hidden' name='{CATALOGUE_FIELD}' value='{_e(','.join(picked_keys))}'>"
         f"<div class='card'><label>Decision <input name='title' value='{_e(form.get('title', ''))}' maxlength='120' "
         "placeholder='What am I choosing?'></label>"
-        f"<label>Time horizon (months) <input name='months' type='number' min='1' max='{MAX_MONTHS}' value='{_e(form.get('months', ''))}'></label>"
-        "<label>Currency " + _select("currency", form.get("currency", ""), [("", "Choose currency"), *((c, c) for c in sorted(CURRENCIES))]) + "</label>"
+        f"<label>Time horizon (months) <input name='months' type='number' min='1' max='{MAX_MONTHS}' value='{_e(form.get('months', ''))}'"
+        f"{field_error_attributes('months-error') if months_error else ''}></label>"
+        + (field_error("months-error", months_error) if months_error else "")
+        + "<label>Currency "
+        + _select("currency", form.get("currency", ""), [("", "Choose currency"), *((c, c) for c in sorted(CURRENCIES))])
+        + "</label>"
         "<label>What matters most? "
-        + _select("priority", form.get("priority", ""), [("", "Choose priority"), ("cost", "Spend less money"), ("time", "Spend less time")])
-        + "</label></div>"
+        + _select(
+            "priority",
+            form.get("priority", ""),
+            [("", "Choose priority"), ("cost", "Spend less money"), ("time", "Spend less time")],
+            field_error_attributes("priority-error") if priority_error else "",
+        )
+        + "</label>"
+        + (field_error("priority-error", priority_error) if priority_error else "")
+        + "</div>"
         "<p class='muted'>Use amounts in the selected currency and hours, not cents. Enter 0 only for a known zero; leave unknowns blank. "
         "Enter a range with two dots (100..150). Choose an available source and leave the amount blank to use its value. Editing a sourced amount makes it your assumption.</p>"
         "<div class='tiles'>"
@@ -335,6 +358,7 @@ def section(
     beside an incomplete source set, only the reason and the editable form so the owner can review or remove it.
     """
     result = ""
+    field_errors: dict[str, str] = {}
     if picked_keys is None:
         picked_keys = tuple(key for key in catalogue_field(evidence).split(",") if key)
     availability = (
@@ -347,6 +371,8 @@ def section(
     elif form is not None:
         try:
             result = _results(request_from_form(form, evidence), form, evidence, allow_save)
+        except _FieldError as exc:
+            field_errors[exc.field] = str(exc)
         except ValueError as exc:
             result = f"<p role='alert'>{_e(exc)}</p>"
     if not allow_save and form is not None and form.get("text", form.get("review_note", "")):
@@ -356,7 +382,7 @@ def section(
         "Nothing is saved or committed by comparing. Use only amounts you can review; this is not investment or lending advice.</p>"
         + f"<p>{_e(availability)}</p>"
         + result
-        + _form(form or {}, evidence, picked_keys)
+        + _form(form or {}, evidence, picked_keys, field_errors)
         + "</section>"
     )
 
