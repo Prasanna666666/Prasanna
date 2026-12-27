@@ -165,13 +165,13 @@ public struct NativeCoreClient: Sendable {
         guard answer.taskId == requested else { throw NativeCoreError.invalidResponse }
         return answer
     }
-    /// The `draft` events of a task after sequence `after`. The Core answers with a bounded stream: it ends when the task
-    /// finishes or after its follow window, and the caller resumes from the last `seq` it has seen.
-    public func draftEvents(_ id: String, after: Int) async throws -> [DraftEvent] {
+    /// The `partial_answer` and `error` events of a task after sequence `after`. The Core answers with a bounded stream: it ends
+    /// when the task finishes or after its follow window, and the caller resumes from the last `seq` it has seen.
+    public func partialAnswerEvents(_ id: String, after: Int) async throws -> [PartialAnswerEvent] {
         let requested = try opaque(id)
         guard after >= 0 else { throw NativeCoreError.invalidInput }
         let body = try await wire("GET", "/v1/tasks/\(requested)/events?after=\(after)")
-        return parseDraftEvents(body, taskID: requested)
+        return parsePartialAnswerEvents(body, taskID: requested)
     }
     public func passage(taskID: String, index: Int) async throws -> SourcePassage {
         guard index >= 0 else { throw NativeCoreError.invalidInput }

@@ -93,10 +93,8 @@ struct MobileTurn: Identifiable {
     var answer: AnswerEnvelope?
     var issue: String?
     var abandoned = false
-    /// The answer as the Core streams it (draft events), shown as the answer until the final one replaces it.
-    var draft: String?
-    var draftSeq = 0
-    var draftClosed = false
+    /// The answer as the Core streams it (partial_answer events), shown as the answer until the final one replaces it.
+    var streamed = StreamedAnswer()
     var question: String { request.objective }
     var pending: Bool { !abandoned && (task.map { !$0.state.terminal } ?? true) }
     var taskID: String? { task?.taskId }
@@ -354,12 +352,11 @@ final class MobileState: ObservableObject {
         await monitor(id, epoch: workEpoch)
     }
 
-    /// Reads the draft events written since the last one seen; each draft is the whole text so far, so the newest is kept.
+    /// Reads the partial_answer events written since the last one seen and adds their text in order.
     private func refreshDraft(_ id: UUID, taskID: String, client: NativeCoreClient) async {
-        guard let after = turn(id)?.draftSeq, turn(id)?.answer == nil else { return }
-        guard let events = try? await client.draftEvents(taskID, after: after),
-              let latest = events.max(by: { $0.seq < $1.seq }), latest.seq > after else { return }
-        update(id) { $0.draft = latest.text; $0.draftSeq = latest.seq; $0.draftClosed = latest.closed }
+        guard let after = turn(id)?.streamed.seq, turn(id)?.answer == nil else { return }
+        guard let events = try? await client.partialAnswerEvents(taskID, after: after), !events.isEmpty else { return }
+        update(id) { $0.streamed.apply(events) }
     }
 
     private func monitor(_ id: UUID, epoch: UInt64) async {

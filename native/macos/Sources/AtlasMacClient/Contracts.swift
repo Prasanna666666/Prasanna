@@ -98,29 +98,54 @@ public struct AnswerEnvelope: Decodable, Sendable {
 }
 public struct SourcePassage: Decodable, Sendable { public let text: String }
 
-/// A `draft` stream event: the answer as the Core is writing it. `text` is the whole draft so far and only grows;
-/// `closed` is false while the Core is still writing. The final answer replaces the draft when it arrives.
-public struct DraftEvent: Decodable, Equatable, Sendable {
+/// A `partial_answer` stream event: one piece of the answer as the Core writes it. `delta` is the new text to add
+/// after the text already shown. An `error` event means a source was withdrawn during the answer.
+public struct PartialAnswerEvent: Decodable, Equatable, Sendable {
     public let seq: Int
     public let taskId: String
     public let type: String
-    public let text: String
-    public let closed: Bool
+    public let delta: String?
 }
 
-/// Reads the `draft` events of one task from a Server-Sent Events body (`data: <StreamEvent JSON>` lines).
+/// The answer as the Core streams it, folded from `partial_answer` events in sequence order. Shown in the answer
+/// position with a "Writing" caption until the final answer replaces it. An `error` event blocks the streamed text
+/// for the task, so nothing is shown until the final answer.
+public struct StreamedAnswer: Equatable, Sendable {
+    public private(set) var text = ""
+    public private(set) var seq = 0
+    public private(set) var blocked = false
+
+    public init() {}
+
+    public mutating func apply(_ events: [PartialAnswerEvent]) {
+        for event in events.sorted(by: { $0.seq < $1.seq }) where event.seq > seq {
+            seq = event.seq
+            if event.type == "error" {
+                blocked = true
+                text = ""
+            } else if event.type == "partial_answer", !blocked, let delta = event.delta {
+                text += delta
+            }
+        }
+    }
+
+    /// The text to show now, or nil when there is none or it is blocked.
+    public var shown: String? { blocked || text.isEmpty ? nil : text }
+}
+
+/// Reads the `partial_answer` and `error` events of one task from a Server-Sent Events body (`data: <StreamEvent JSON>` lines).
 /// Other event types are skipped, and a frame that does not decode is skipped, so one bad line hides nothing after it.
-public func parseDraftEvents(_ body: Data, taskID: String) -> [DraftEvent] {
+public func parsePartialAnswerEvents(_ body: Data, taskID: String) -> [PartialAnswerEvent] {
     guard let text = String(data: body, encoding: .utf8) else { return [] }
     let decoder = JSONDecoder()
     decoder.keyDecodingStrategy = .convertFromSnakeCase
-    var events: [DraftEvent] = []
+    var events: [PartialAnswerEvent] = []
     for line in text.split(whereSeparator: { $0.isNewline }) {
         guard line.hasPrefix("data:") else { continue }
         let json = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
         guard let data = json.data(using: .utf8),
-              let event = try? decoder.decode(DraftEvent.self, from: data),
-              event.type == "draft", event.taskId == taskID else { continue }
+              let event = try? decoder.decode(PartialAnswerEvent.self, from: data),
+              event.type == "partial_answer" || event.type == "error", event.taskId == taskID else { continue }
         events.append(event)
     }
     return events
