@@ -371,6 +371,24 @@ def refresh_link(href: str) -> str:
     return f"<p><a href='{_e(href)}'>Refresh</a></p>"
 
 
+LIVE_SCRIPT = """(function(){
+var box=document.getElementById('answer-live');if(!box)return;var tries=0;
+function tick(){
+  if(document.hidden){return setTimeout(tick,2000);}
+  if(++tries>300)return;
+  fetch(location.href,{credentials:'same-origin',cache:'no-store'}).then(function(r){return r.text();}).then(function(html){
+    var doc=new DOMParser().parseFromString(html,'text/html');
+    var fresh=doc.getElementById('answer-live');var now=document.getElementById('answer-live');
+    if(!now)return;
+    if(!fresh){location.reload();return;}
+    if(fresh.getAttribute('data-state')==='running'){ if(fresh.innerHTML!==now.innerHTML){now.innerHTML=fresh.innerHTML;} setTimeout(tick,2000); }
+    else { location.reload(); }
+  }).catch(function(){setTimeout(tick,4000);});
+}
+setTimeout(tick,2000);
+})();"""
+
+
 def block(link: Any, task_id: str, *, page: str, playback: Any = None) -> str:
     """The chat block for one task: a refresh link and a stop control while it runs, then the answer, the found passages, or the reason it ended."""
     record = link.task(task_id, "") if link is not None else None
@@ -389,12 +407,14 @@ def block(link: Any, task_id: str, *, page: str, playback: Any = None) -> str:
     if record.get("state") not in TERMINAL:
         return (
             f"{earlier}{asked}"
-            "<p role='status'>Thinking. Use Refresh to check whether the answer is ready.</p>"
+            "<div id='answer-live' data-state='running'>"
+            "<p role='status'>Thinking. The answer appears here when it is ready.</p>"
             + refresh_link(quote(page, safe="/?=&"))
             + steps_block(link, task_id, record)
             + _progress(record)
             + f"<form method='post' action='/chat/stop'><input type='hidden' name='task' value='{_e(task_id)}'>"
             "<button type='submit'>Stop after the current step</button></form>"
+            "</div>" + f"<script>{LIVE_SCRIPT}</script>"
         )
     how = _progress(record) + steps_block(link, task_id, record)
     if record.get("state") == "completed":  # the reply comes first; how the task went is one click away
