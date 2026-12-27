@@ -106,9 +106,7 @@ public struct AtlasMacRoot: View {
         case .home: HomeScreen(model: model)
         case .today: TodayScreen(model: model)
         case .finance: FinanceScreen(model: model)
-        case .travel: DomainScreen(model: model, title: "Travel", context: "Trips, bookings and travel updates from your sources.",
-                                   areas: ["travel", "travel_updates", "connected_travel_updates"],
-                                   begin: "Connect a travel source in Settings to see your trips here.")
+        case .travel: TravelScreen(model: model)
         case .photos: DomainScreen(model: model, title: "Photos", context: "Your photo library, once a photo source is connected.",
                                    areas: [], begin: "Connect a photo source in Settings to begin.")
         case .documents: DomainScreen(model: model, title: "Documents", context: "Your indexed documents and mail.",
