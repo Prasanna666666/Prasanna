@@ -117,6 +117,8 @@ struct MobileTodayView: View {
     }
 
     private func load() async {
+        // Settings (Refresh): insights reload only when due. Manual keeps what is shown.
+        guard AtlasPreferences.insightsDue(loaded: panel != nil) else { return }
         if AtlasPreferences.weatherLine, let client = state.nativeClient {
             weather = try? await client.weather()
         } else {
@@ -125,6 +127,7 @@ struct MobileTodayView: View {
         let result = await DomainCall.run(state) { try await DomainLoaders.page(.today, $0) }
         panel = result.0
         notice = result.1
+        if notice == nil { AtlasPreferences.stampInsightsRefresh() }
     }
 }
 

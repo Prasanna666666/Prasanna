@@ -34,6 +34,8 @@ enum AtlasStyle {
 
     /// Text size from Settings (AtlasPreferences.textSize). Every shared font below is scaled by it.
     static var textScale: CGFloat { AtlasPreferences.textSize == .large ? 1.2 : 1 }
+    /// Row padding from Settings (AtlasPreferences.density): compact rows are tighter.
+    static var rowPadding: CGFloat { AtlasPreferences.density == .compact ? 8 : 14 }
     static func display(_ size: CGFloat = 28) -> Font { .system(size: size * textScale, weight: .semibold) }
     static var lead: Font { .system(size: 16 * textScale) }
     static var body: Font { .system(size: 14 * textScale) }
@@ -91,8 +93,53 @@ enum AtlasPreferences {
     static let notifyTripsKey = "atlas.settings.notify.trips"
     static let notifyHealthKey = "atlas.settings.notify.health"
 
-    enum Refresh: String, CaseIterable, Sendable { case manual, hourly, daily }
+    enum Refresh: String, CaseIterable, Sendable {
+        case manual, hourly, daily
+        /// How long Today's insights are kept before they reload. Manual never reloads on its own.
+        var interval: TimeInterval? {
+            switch self {
+            case .manual: return nil
+            case .hourly: return 3600
+            case .daily: return 86400
+            }
+        }
+    }
     enum Density: String, CaseIterable, Sendable { case comfortable, compact }
+    /// Routing for the next question: Auto, or the model kept for that kind of question (route keys above).
+    enum Routing: String, CaseIterable, Sendable { case auto, quick, research, long }
+    /// The four local notifications Settings can switch off.
+    enum Notice: CaseIterable, Sendable {
+        case approvals, bills, trips, health
+        var key: String {
+            switch self {
+            case .approvals: return AtlasPreferences.notifyApprovalsKey
+            case .bills: return AtlasPreferences.notifyBillsKey
+            case .trips: return AtlasPreferences.notifyTripsKey
+            case .health: return AtlasPreferences.notifyHealthKey
+            }
+        }
+    }
+
+    static let routingKey = "atlas.settings.routing"
+    static let insightsRefreshedAtKey = "atlas.settings.insightsRefreshedAt"
+    static var density: Density { Density(rawValue: UserDefaults.standard.string(forKey: densityKey) ?? "") ?? .comfortable }
+    static var reduceMotion: Bool { UserDefaults.standard.bool(forKey: reduceMotionKey) }
+    static var insightRefresh: Refresh { Refresh(rawValue: UserDefaults.standard.string(forKey: insightRefreshKey) ?? "") ?? .daily }
+    static var routing: Routing { Routing(rawValue: UserDefaults.standard.string(forKey: routingKey) ?? "") ?? .auto }
+    /// The model id the Core should use for the chosen routing: "auto", or the model kept for that kind of question.
+    static func routedModel(for routing: Routing) -> String {
+        let key: String
+        switch routing {
+        case .auto: return "auto"
+        case .quick: key = routeQuickKey
+        case .research: key = routeResearchKey
+        case .long: key = routeLongKey
+        }
+        let kept = UserDefaults.standard.string(forKey: key) ?? "auto"
+        return kept.isEmpty ? "auto" : kept
+    }
+    /// A local notification is shown only while its Settings switch is on. Switches default to on.
+    static func notifies(_ notice: Notice) -> Bool { UserDefaults.standard.object(forKey: notice.key) as? Bool ?? true }
 
     static var insightSourcesOff: Set<String> { Set(UserDefaults.standard.stringArray(forKey: insightSourcesOffKey) ?? []) }
     static func setInsightSource(_ source: String, used: Bool) {
@@ -322,6 +369,9 @@ struct HeroRing: View {
     let value: String
     var tint: Color = AtlasStyle.accent
     @State private var shown: Double = 0
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    /// No animation when the system or the Settings switch asks for reduced motion.
+    private var still: Bool { systemReduceMotion || AtlasPreferences.reduceMotion }
 
     var body: some View {
         ZStack {
@@ -336,8 +386,10 @@ struct HeroRing: View {
             }
         }
         .frame(width: 176, height: 176)
-        .onAppear { withAnimation(.easeOut(duration: 0.6)) { shown = fraction } }
-        .onChange(of: fraction) { _, new in withAnimation(.easeOut(duration: 0.4)) { shown = new } }
+        .onAppear { if still { shown = fraction } else { withAnimation(.easeOut(duration: 0.6)) { shown = fraction } } }
+        .onChange(of: fraction) { _, new in
+            if still { shown = new } else { withAnimation(.easeOut(duration: 0.4)) { shown = new } }
+        }
         .accessibilityElement(children: .combine)
     }
 }
@@ -380,11 +432,16 @@ struct InsightCarousel: View {
 /// A pulsing marker for an item due soon. Calm, short, and only while the item is due.
 struct DueMarker: View {
     @State private var pulse = false
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     var body: some View {
         Circle().fill(AtlasStyle.accent).frame(width: 10, height: 10)
             .scaleEffect(pulse ? 1.35 : 1)
             .opacity(pulse ? 0.55 : 1)
-            .onAppear { withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true)) { pulse = true } }
+            .onAppear {
+                // Reduced motion: the marker stays still.
+                guard !(systemReduceMotion || AtlasPreferences.reduceMotion) else { return }
+                withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true)) { pulse = true }
+            }
     }
 }
 

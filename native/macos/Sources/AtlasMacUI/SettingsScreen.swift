@@ -1,3 +1,4 @@
+import AppKit
 import AtlasMacClient
 import SwiftUI
 import UniformTypeIdentifiers
@@ -22,6 +23,7 @@ struct SettingsScreen: View {
     @AppStorage(AtlasPreferences.routeQuickKey) private var routeQuick = "auto"
     @AppStorage(AtlasPreferences.routeResearchKey) private var routeResearch = "auto"
     @AppStorage(AtlasPreferences.routeLongKey) private var routeLong = "auto"
+    @AppStorage(AtlasPreferences.routingKey) private var routing = AtlasPreferences.Routing.auto
     @AppStorage(AtlasPreferences.showInsightsKey) private var showInsights = true
     @AppStorage(AtlasPreferences.insightRefreshKey) private var insightRefresh = AtlasPreferences.Refresh.daily
     @AppStorage(AtlasPreferences.densityKey) private var density = AtlasPreferences.Density.comfortable
@@ -139,6 +141,7 @@ struct SettingsScreen: View {
                 toggleRow("Show the model in answers", $showModel)
             }
             group("Which model answers") {
+                choiceRow("Routing", $routing, [(.auto, "Auto"), (.quick, "Quick"), (.research, "Research"), (.long, "Long")])
                 choiceRow("Quick questions", $routeQuick, modelOptions)
                 choiceRow("Research questions", $routeResearch, modelOptions)
                 choiceRow("Long answers", $routeLong, modelOptions)
@@ -180,13 +183,13 @@ struct SettingsScreen: View {
             group("Welcome") {
                 Button("Run the welcome steps again") { model.restartWelcome() }
                     .buttonStyle(.plain).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.accent)
-                    .padding(.vertical, 14)
+                    .padding(.vertical, AtlasStyle.rowPadding)
             }
             if !model.allowedSources.isEmpty {
                 group("Turn off everything") {
                     Button("Turn off all sources", role: .destructive) { Task { await model.revokeAllSources() } }
                         .buttonStyle(.plain).font(AtlasStyle.lead)
-                        .padding(.vertical, 14)
+                        .padding(.vertical, AtlasStyle.rowPadding)
                 }
             }
         }
@@ -217,7 +220,7 @@ struct SettingsScreen: View {
                     Button("Allow") { Task { await model.allowSource(source) } }
                         .buttonStyle(.plain).font(AtlasStyle.body).foregroundStyle(AtlasStyle.accent)
                 }
-                .padding(.vertical, 14)
+                .padding(.vertical, AtlasStyle.rowPadding)
             }
         }
     }
@@ -305,6 +308,13 @@ struct SettingsScreen: View {
             group("Core") {
                 row("Core", model.connected ? "Running on this Mac" : "Not connected")
                 row("Core details", model.consentDebug.isEmpty ? "None" : model.consentDebug)
+                logRow
+                HStack(spacing: 12) {
+                    Button(model.restartingCore ? "Restarting the Core" : "Restart the Core") { Task { _ = await model.restartCore() } }
+                        .disabled(model.restartingCore)
+                }
+                .buttonStyle(.plain).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.accent)
+                .padding(.vertical, AtlasStyle.rowPadding)
             }
             group("Updates") {
                 if let update = model.update {
@@ -316,7 +326,7 @@ struct SettingsScreen: View {
                             .disabled(!update.canRollBack || model.updateBusy)
                     }
                     .buttonStyle(.plain).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.accent)
-                    .padding(.vertical, 14)
+                    .padding(.vertical, AtlasStyle.rowPadding)
                 } else {
                     row("Updates", "Not managed by this Core")
                 }
@@ -326,6 +336,23 @@ struct SettingsScreen: View {
                 row("Connection", "This Mac only")
                 row("Internet", "Only when you ask")
             }
+        }
+    }
+
+    /// The Core's log folder (core.log is written here) with a button that opens it in Finder.
+    private var logRow: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HairlineRule()
+            HStack(spacing: 16) {
+                Text("Log folder").font(AtlasStyle.lead).foregroundStyle(AtlasStyle.text)
+                Spacer()
+                Text(CoreHost.dataFolder).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
+                    .lineLimit(1).truncationMode(.middle)
+                Button("Show in Finder") { NSWorkspace.shared.open(URL(fileURLWithPath: CoreHost.dataFolder, isDirectory: true)) }
+                    .buttonStyle(.plain).font(AtlasStyle.body).foregroundStyle(AtlasStyle.accent)
+                    .disabled(CoreHost.dataFolder.isEmpty)
+            }
+            .padding(.vertical, AtlasStyle.rowPadding)
         }
     }
 
@@ -342,7 +369,7 @@ struct SettingsScreen: View {
                         .buttonStyle(.plain).font(AtlasStyle.body)
                 }
             }
-            .padding(.vertical, 14)
+            .padding(.vertical, AtlasStyle.rowPadding)
         }
     }
 
@@ -376,7 +403,7 @@ struct SettingsScreen: View {
                 Spacer()
                 Text(value).font(AtlasStyle.body).foregroundStyle(AtlasStyle.muted)
             }
-            .padding(.vertical, 14)
+            .padding(.vertical, AtlasStyle.rowPadding)
         }
     }
 
@@ -389,7 +416,7 @@ struct SettingsScreen: View {
                 Spacer()
                 Toggle(label, isOn: isOn).labelsHidden().toggleStyle(.switch)
             }
-            .padding(.vertical, 14)
+            .padding(.vertical, AtlasStyle.rowPadding)
         }
     }
 
@@ -407,7 +434,7 @@ struct SettingsScreen: View {
                 .pickerStyle(.segmented)
                 .labelsHidden()
             }
-            .padding(.vertical, 14)
+            .padding(.vertical, AtlasStyle.rowPadding)
         }
     }
 }
@@ -433,7 +460,7 @@ private struct SettingsRow: View {
                 Spacer()
                 Image(systemName: "chevron.right").font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
             }
-            .padding(.vertical, 16)
+            .padding(.vertical, AtlasStyle.rowPadding + 2)
             .contentShape(Rectangle())
         }
     }

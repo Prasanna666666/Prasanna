@@ -80,6 +80,7 @@ final class WorkspaceModel: ObservableObject {
     @Published private(set) var updateBusy = false
     @Published private(set) var reviewBusy = false
     @Published private(set) var refreshing = false
+    @Published private(set) var restartingCore = false
     /// Home weather line. Nil unless the Core reported values; errors stay silent (no message, no placeholder).
     @Published private(set) var weather: WeatherReport?
     @Published private(set) var portfolio: ConnectedPortfolio?
@@ -264,6 +265,14 @@ final class WorkspaceModel: ObservableObject {
         await loadConnectors()
     }
 
+    /// Settings (Routing): the Core's model choice is set to the routed model before the question is sent. Auto sends "auto".
+    /// A refused or unchanged choice leaves the question to go on under the model the Core already holds.
+    private func applyRouting() async {
+        let target = AtlasPreferences.routedModel(for: AtlasPreferences.routing)
+        guard target != (modelChoice?.choice ?? "auto") else { return }
+        await setModel(target)
+    }
+
     func ask(agent: Bool = false) async {
         // NA-73: with no granted source the reply is the plain line, checked before any Core call or model state.
         // The line is only for a Mac where the owner has revoked every source, not when a source is granted.
@@ -273,6 +282,7 @@ final class WorkspaceModel: ObservableObject {
         }
         guard canAsk else { return }
         agentRun = agent; agentPaused = false
+        await applyRouting()
         request = TaskRequest(objective: draft, sourceScope: selectedSources.sorted(),
                               followUpOf: lastConversationTask, temporary: temporary, agent: agent)
         await sendPending()
@@ -421,6 +431,27 @@ final class WorkspaceModel: ObservableObject {
         guard let core else { return }; briefing = nil
         do { briefing = try await core.briefing() } catch { describe(error) }
     }
+    /// Settings (Refresh): Today's insights reload only when the chosen interval has passed. Manual keeps what is shown until the owner asks.
+    func loadTodayIfDue() async {
+        let interval = AtlasPreferences.insightRefresh.interval
+        let defaults = UserDefaults.standard
+        let last = defaults.object(forKey: AtlasPreferences.insightsRefreshedAtKey) as? Date
+        if pages[.today] != nil {
+            guard let interval, let last, Date().timeIntervalSince(last) >= interval else { return }
+        }
+        await loadPage(.today)
+        defaults.set(Date(), forKey: AtlasPreferences.insightsRefreshedAtKey)
+    }
+
+    /// Settings (More): stop the Core and start it again through its LaunchAgent. True when the Core answers afterwards.
+    func restartCore() async -> Bool {
+        guard let restart = CoreHost.restart else { return false }
+        restartingCore = true; defer { restartingCore = false }
+        let ok = await restart()
+        await refreshConnection()
+        return ok
+    }
+
     /// One page is one Core call. A failure leaves the page empty (the screen shows its next step).
     func loadPage(_ page: CorePage) async {
         guard let core else { return }
@@ -538,4 +569,11 @@ final class WorkspaceModel: ObservableObject {
         catch { describe(error) }
     }
 
+}
+
+/// Host hooks the Mac app sets at launch, so the UI never reaches into the app target: the Core's data folder (where core.log is kept)
+/// and the restart of the Core's LaunchAgent.
+public enum CoreHost {
+    public static var dataFolder = ""
+    public static var restart: (@MainActor () async -> Bool)?
 }

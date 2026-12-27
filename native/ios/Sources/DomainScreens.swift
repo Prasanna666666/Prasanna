@@ -115,6 +115,9 @@ func coreNumber(_ text: String?) -> Double? {
 struct DomainHeroView: View {
     let hero: DomainHero
     @State private var shown: Double = 0
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    /// No animation when the system or the Settings switch asks for reduced motion.
+    private var still: Bool { systemReduceMotion || AtlasPreferences.reduceMotion }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -134,7 +137,7 @@ struct DomainHeroView: View {
                 }
                 .frame(width: 176, height: 176)
                 .frame(maxWidth: .infinity)
-                .onAppear { withAnimation(.easeOut(duration: 0.6)) { shown = fraction } }
+                .onAppear { if still { shown = fraction } else { withAnimation(.easeOut(duration: 0.6)) { shown = fraction } } }
             case .range(let low, let high, let latest):
                 heading
                 RangeTrackView(low: low, high: high, latest: latest)
@@ -255,10 +258,15 @@ struct InsightCarouselView: View {
 /// A pulsing marker for an item due soon. Short and calm; only while the item is due.
 struct DueDotView: View {
     @State private var pulse = false
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     var body: some View {
         Circle().fill(AtlasStyle.accent).frame(width: 10, height: 10)
             .scaleEffect(pulse ? 1.35 : 1).opacity(pulse ? 0.55 : 1)
-            .onAppear { withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true)) { pulse = true } }
+            .onAppear {
+                // Reduced motion: the dot stays still.
+                guard !(systemReduceMotion || AtlasPreferences.reduceMotion) else { return }
+                withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true)) { pulse = true }
+            }
     }
 }
 
@@ -708,6 +716,7 @@ struct MobileSettingsView: View {
     @AppStorage(AtlasPreferences.routeQuickKey) private var routeQuick = "auto"
     @AppStorage(AtlasPreferences.routeResearchKey) private var routeResearch = "auto"
     @AppStorage(AtlasPreferences.routeLongKey) private var routeLong = "auto"
+    @AppStorage(AtlasPreferences.routingKey) private var routing = AtlasPreferences.Routing.auto
     @AppStorage(AtlasPreferences.showInsightsKey) private var showInsights = true
     @AppStorage(AtlasPreferences.insightRefreshKey) private var insightRefresh = AtlasPreferences.Refresh.daily
     @AppStorage(AtlasPreferences.densityKey) private var density = AtlasPreferences.Density.comfortable
@@ -797,6 +806,7 @@ struct MobileSettingsView: View {
                 toggleRow("Show the model in answers", $showModel)
             }
             MobileGroup("Which model answers") {
+                choiceRow("Routing", $routing, [(.auto, "Auto"), (.quick, "Quick"), (.research, "Research"), (.long, "Long")])
                 choiceRow("Quick questions", $routeQuick, modelOptions)
                 choiceRow("Research questions", $routeResearch, modelOptions)
                 choiceRow("Long answers", $routeLong, modelOptions)
@@ -907,7 +917,7 @@ struct MobileSettingsView: View {
     private var morePage: some View {
         VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
             MobileGroup("This iPhone") {
-                ValueRow(label: "Connection", value: state.linkState.text)
+                ValueRow(label: "Mac Core", value: state.linkState.text)
                 Button("Check connection") { Task { await state.refreshConnection() } }
                     .buttonStyle(.plain).font(AtlasStyle.body).foregroundStyle(AtlasStyle.accent)
                     .padding(.vertical, 14)
@@ -968,7 +978,7 @@ struct MobileSettingsView: View {
                 Spacer(minLength: 8)
                 Toggle(label, isOn: isOn).labelsHidden()
             }
-            .padding(.vertical, 14)
+            .padding(.vertical, AtlasStyle.rowPadding)
         }
     }
 
@@ -986,7 +996,7 @@ struct MobileSettingsView: View {
                 .pickerStyle(.segmented)
                 .labelsHidden()
             }
-            .padding(.vertical, 14)
+            .padding(.vertical, AtlasStyle.rowPadding)
         }
     }
 }

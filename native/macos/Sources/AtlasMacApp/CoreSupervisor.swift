@@ -76,6 +76,18 @@ final class CoreSupervisor {
         return false
     }
 
+    /// Settings (More): stops the Core (the LaunchAgent's and any fallback child), waits for its socket to close, then starts it again
+    /// through the same path as launch. True when the socket answers afterwards.
+    func restart() async -> Bool {
+        _ = await Self.launchctl(["bootout", agentService])
+        stop()
+        for _ in 0..<20 {
+            if !Self.socketAnswers() { break }
+            try? await Task.sleep(nanoseconds: 250_000_000)
+        }
+        return await ensureRunning()
+    }
+
     /// Stops the fallback Core this app started as a child process, if any. The LaunchAgent's Core is left running.
     func stop() {
         core?.terminate()

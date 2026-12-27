@@ -6,6 +6,12 @@ import SwiftUI
 
 @main
 struct AtlasMacApplication: App {
+    init() {
+        // The UI shows the Core's log folder and restarts the Core through these hooks (AtlasMacUI never reaches into this target).
+        CoreHost.dataFolder = CoreSupervisor.dataDir
+        CoreHost.restart = { await CoreSupervisor.shared.restart() }
+    }
+
     var body: some Scene {
         WindowGroup {
             OwnerLaunchView()

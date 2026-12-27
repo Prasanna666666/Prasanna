@@ -279,6 +279,15 @@ final class MobileState: ObservableObject {
         sharedFollowUp = taskID
     }
 
+    /// Settings (Routing): the paired Core's model choice is set to the routed model before the question goes, through the existing
+    /// model-choice route. Auto sends "auto". A refused change leaves the Core's current choice in place.
+    private func applyRouting() async {
+        guard let client = nativeClient else { return }
+        let target = AtlasPreferences.routedModel(for: AtlasPreferences.routing)
+        let current = try? await client.modelChoice()
+        if current?.choice != target { _ = try? await client.chooseModel(target) }
+    }
+
     /// Retain the same typed payload/key if a connection is interrupted. Never
     /// duplicate an uncertain request using a new idempotency key.
     func send() async {
@@ -292,6 +301,7 @@ final class MobileState: ObservableObject {
             draft = ""
             return
         }
+        await applyRouting()
         let prior: String?
         if let latest = currentTurns.last?.task, latest.state.hasAnswer { prior = latest.taskId }
         else { prior = nil }
