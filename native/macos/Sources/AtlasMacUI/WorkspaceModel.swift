@@ -121,6 +121,8 @@ final class WorkspaceModel: ObservableObject {
         do {
             let consentNow = try await core.consent()
             connected = true; allowedSources = consentNow.allowedSources()
+            // NA-47: any source the Core reports as allowed counts as "ever allowed", so Get Started never returns.
+            if !allowedSources.isEmpty { UserDefaults.standard.set(true, forKey: Self.defaultSourcesGrantedKey) }
             consentDebug = "grants \(consentNow.grants.count), sources \(consentNow.sources.map { $0.sourceType + ":" + $0.osAccess }.joined(separator: " "))"
             if allowedSources.isEmpty, !UserDefaults.standard.bool(forKey: Self.defaultSourcesGrantedKey) {
                 await allowDefaultSources()
@@ -162,6 +164,9 @@ final class WorkspaceModel: ObservableObject {
     /// Set once the automatic default grant has succeeded, so later launches do not grant again (a withdrawal stays withdrawn).
     /// The app clears it when a new owner is enrolled.
     static let defaultSourcesGrantedKey = "atlas.native.defaultSourcesGranted"
+
+    /// NA-47: true only until a source has ever been allowed on this Mac. A later withdrawal does not bring Get Started back.
+    var isFirstRun: Bool { !UserDefaults.standard.bool(forKey: Self.defaultSourcesGrantedKey) }
 
     /// Automatic on launch only while the default grant has never succeeded; the Allow button on Home calls it directly.
     func allowDefaultSources() async {

@@ -1,3 +1,4 @@
+import AppKit
 import AtlasMacClient
 import SwiftUI
 
@@ -13,7 +14,7 @@ struct HomeScreen: View {
                 CanvasPage {
                     VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
                         ScreenHeader(title: greeting)
-                        if model.connected && model.allowedSources.isEmpty {
+                        if model.connected && model.allowedSources.isEmpty && model.isFirstRun {
                             GetStarted(model: model)
                         }
                         AskField(model: model)
@@ -43,7 +44,7 @@ struct HomeScreen: View {
     }
 }
 
-/// NA-47: the first-run step. Shown only while the Core reports no allowed source; one consent step through the existing allowSources path.
+/// NA-47: the first-run step. Shown only on first run (no source has ever been allowed); one consent step through the existing allowSources path.
 @MainActor
 struct GetStarted: View {
     @ObservedObject var model: WorkspaceModel
@@ -58,13 +59,21 @@ struct GetStarted: View {
 }
 
 /// The one Ask field. Enter sends, Shift+Enter starts a new line.
+/// NA-34: Attach is an icon only. The chosen file shows as a chip; the Core upload route is not wired on native yet, so the file is not sent with the question.
 @MainActor
 struct AskField: View {
     @ObservedObject var model: WorkspaceModel
+    @State private var attachedFile: URL?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .bottom, spacing: 16) {
+                Button { chooseFile() } label: {
+                    Image(systemName: "plus.circle").font(.system(size: 22))
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(AtlasStyle.muted)
+                .accessibilityLabel("Attach file")
                 TextField("Ask Atlas", text: $model.draft, axis: .vertical)
                     .textFieldStyle(.plain)
                     .font(AtlasStyle.lead)
@@ -91,11 +100,36 @@ struct AskField: View {
             }
             .padding(.horizontal, 4).padding(.vertical, 16)
             .overlay(alignment: .bottom) { HairlineRule() }
+            if let file = attachedFile {
+                HStack(spacing: 8) {
+                    Image(systemName: "doc").foregroundStyle(AtlasStyle.muted)
+                    Text(file.lastPathComponent).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.text).lineLimit(1)
+                    Button { attachedFile = nil } label: {
+                        Image(systemName: "xmark.circle.fill")
+                    }
+                    .buttonStyle(.plain).foregroundStyle(AtlasStyle.muted)
+                    .accessibilityLabel("Remove attachment")
+                }
+                .padding(.horizontal, 10).padding(.vertical, 6)
+                .background(Capsule().fill(AtlasStyle.canvas).overlay(Capsule().stroke(AtlasStyle.muted.opacity(0.4))))
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
             if !model.selectedSources.isEmpty {
                 Text("Answers use: " + model.selectedSources.sorted().map(display).joined(separator: ", "))
                     .font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
             }
         }
+    }
+}
+
+extension AskField {
+    /// NA-34: one file, chosen with the system open panel. Cancelling keeps the current choice.
+    private func chooseFile() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        if panel.runModal() == .OK, let url = panel.url { attachedFile = url }
     }
 }
 

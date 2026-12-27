@@ -110,6 +110,12 @@ struct AtlasReply: View {
                 ForEach(answer.limitations, id: \.self) { limit in
                     Text(limit).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
                 }
+                // NA-32: the final state stays under the answer ("Completed", "Completed with limitations", ...).
+                if turn.state.terminal {
+                    Text(turn.state.lifecycleLabel)
+                        .font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
+                        .accessibilityLabel("Final state: \(turn.state.lifecycleLabel)")
+                }
             } else {
                 statusLine
             }
