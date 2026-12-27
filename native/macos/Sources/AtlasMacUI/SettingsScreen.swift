@@ -13,6 +13,7 @@ struct SettingsScreen: View {
                 group("Sources and access") {
                     if model.allowedSources.isEmpty {
                         row("No source connected", "")
+                        row("Core says", model.consentDebug)
                     } else {
                         ForEach(model.allowedSources, id: \.self) { source in
                             row(display(source), "Allowed")

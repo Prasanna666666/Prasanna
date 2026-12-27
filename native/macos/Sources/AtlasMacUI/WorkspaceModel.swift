@@ -45,6 +45,7 @@ final class WorkspaceModel: ObservableObject {
     @Published private(set) var modelChanging = false
     @Published private(set) var connected = false
     @Published var message: String?
+    @Published private(set) var consentDebug = ""
     @Published private(set) var briefing: Briefing?
     @Published private(set) var finance: FinanceSummary?
     @Published private(set) var health: HealthSummary?
@@ -96,7 +97,9 @@ final class WorkspaceModel: ObservableObject {
         for index in turns.indices { turns[index].answer = nil }
         passage = nil; briefing = nil; history = nil; approvals = nil; approvalReview = nil
         do {
-            connected = true; allowedSources = try await core.consent().allowedSources()
+            let consentNow = try await core.consent()
+            connected = true; allowedSources = consentNow.allowedSources()
+            consentDebug = "grants \(consentNow.grants.count), sources \(consentNow.sources.map { $0.sourceType + ":" + $0.osAccess }.joined(separator: " "))"
             if allowedSources.isEmpty { await allowDefaultSources() }
             selectedSources.formIntersection(allowedSources)
             if selectedSources.isEmpty { selectedSources = Set(allowedSources) }
