@@ -113,15 +113,17 @@ def enrol_once(socket_path: Path, key_path: Path, code: str, client_factory: Cal
 
 
 def setup(command: list[str], socket_path: Path, key_path: Path, client_factory: Callable[..., Any] | None = None) -> subprocess.Popen:
-    """Make the key, start the Core, and enrol the website until the marker says it is enrolled. Returns the running Core."""
+    """Make the key, start the Core, and make sure the Core knows this website's key as owner. Returns the running Core.
+
+    The Core is asked on every start (enrol_once reads with the owner-only call and enrols only when it is refused), so a Core that lost the website's
+    record, or a key that changed, is enrolled again. The marker file is only a record of the first enrolment; it never skips the check."""
     write_owner_key(key_path)
     marker = key_path.with_name(ENROLLED_MARKER)
     process, code = start_core(command)
-    if marker.exists():
-        return process
     try:
         enrol_once(socket_path, key_path, code, client_factory)
-        os.close(os.open(marker, PRIVATE, 0o600))
+        if not marker.exists():
+            os.close(os.open(marker, PRIVATE, 0o600))
     except FileExistsError:
         pass  # another run recorded it first
     except BaseException:

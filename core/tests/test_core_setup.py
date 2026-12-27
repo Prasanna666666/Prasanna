@@ -67,7 +67,7 @@ def test_the_code_is_never_written_to_disk_or_printed(tmp_path, capfd):
 
 
 def test_first_run_enrols_the_website_with_the_code_and_later_runs_do_not(tmp_path):
-    seen = []
+    seen, enrolled = [], []
 
     class FakeClient:
         def __init__(self, socket_path, key, client_id, **kwargs):
@@ -76,10 +76,13 @@ def test_first_run_enrols_the_website_with_the_code_and_later_runs_do_not(tmp_pa
         def get(self, target):
             from atlas_client import ClientError
 
+            if enrolled:
+                return {"grants": [], "sources": [], "explanation": {}}  # the Core knows this key as owner
             raise ClientError("forbidden", "not enrolled yet")
 
         def enrol_self(self, role="owner", bootstrap_code=None):
             seen.append(("enrol", bool(bootstrap_code)))
+            enrolled.append(True)
             return {}
 
     key = tmp_path / "website.key"
@@ -92,7 +95,7 @@ def test_first_run_enrols_the_website_with_the_code_and_later_runs_do_not(tmp_pa
     second = atlas_core_setup.setup(fake_command(tmp_path), socket, key, client_factory=FakeClient)
     second.terminate()
     second.wait()
-    assert seen == []  # the key existed: nothing is enrolled again
+    assert [s for s in seen if s[0] == "enrol"] == []  # the Core already knows the key: nothing is enrolled again
 
 
 def test_if_the_core_cannot_start_the_website_still_runs_on_the_exported_files(tmp_path, monkeypatch, capsys):
@@ -117,7 +120,7 @@ def _alive(pid: int) -> bool:
 def test_a_failed_enrolment_is_retried_with_the_same_key_on_the_next_run(tmp_path):
     key = tmp_path / "website.key"
     socket = tmp_path / "core.sock"
-    attempts = []
+    attempts, enrolled = [], []
 
     class FlakyClient:
         def __init__(self, socket_path, key_value, client_id, **kwargs):
@@ -126,12 +129,15 @@ def test_a_failed_enrolment_is_retried_with_the_same_key_on_the_next_run(tmp_pat
         def get(self, target):
             from atlas_client import ClientError
 
+            if enrolled:
+                return {"grants": [], "sources": [], "explanation": {}}
             raise ClientError("forbidden", "not enrolled yet")
 
         def enrol_self(self, role="owner", bootstrap_code=None):
             attempts.append(bootstrap_code)
             if len(attempts) == 1:
                 raise OSError("synthetic enrolment failure")
+            enrolled.append(True)
             return {}
 
     with pytest.raises(OSError):
