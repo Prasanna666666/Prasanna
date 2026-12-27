@@ -32,9 +32,6 @@ struct SettingsScreen: View {
                         }
                     }
                 }
-                group("Version") {
-                    row("Installed", model.update?.installed ?? "Not reported")
-                }
             }
         }
         .task {
