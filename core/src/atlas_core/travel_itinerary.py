@@ -27,6 +27,7 @@ EARTH_KM = 6371.0
 
 
 def instant(value: str) -> datetime:
+    """Parse an ISO time string into a datetime, rejecting values that are not strings."""
     if not isinstance(value, str):
         raise ValueError("bad time")
     stamp = datetime.fromisoformat(value.replace("Z", "+00:00"))
@@ -74,6 +75,7 @@ def distance_km(first: dict[str, Any], second: dict[str, Any]) -> float | None:
 
 
 def validate_wire(raw: str, trip_start: str, trip_end: str) -> list[dict[str, Any]]:
+    """Validate the itinerary wire text against the trip's start and end dates and return its rows."""
     if len(raw.encode("utf-8")) > MAX_BYTES:
         raise ValueError("itinerary too large")
     rows = json.loads(raw)

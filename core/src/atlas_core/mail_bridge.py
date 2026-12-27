@@ -33,6 +33,8 @@ def _first(params: dict[str, list[str]], key: str, default: str | None = None) -
 
 
 class MailBridge:
+    """Local HTTP bridge that serves mail search results from the message store and index."""
+
     def __init__(self, messages: Messages, index: mail_search.AttachmentIndex | None, port: int = 0) -> None:
         self.messages = messages
         self.index = index
@@ -42,13 +44,16 @@ class MailBridge:
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
 
     def start(self) -> None:
+        """Start serving the bridge on its background thread."""
         self._thread.start()
 
     def stop(self) -> None:
+        """Shut down the HTTP server and release its socket."""
         self._server.shutdown()
         self._server.server_close()
 
     def search(self, params: dict[str, list[str]]) -> tuple[int, dict[str, Any]]:
+        """Run a mail search from the query parameters and return an HTTP status with the result body."""
         query = _first(params, "q", "") or ""
         sort = _first(params, "sort", "date") or "date"
         descending = _first(params, "desc", "1") != "0"

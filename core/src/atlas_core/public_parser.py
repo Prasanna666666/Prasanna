@@ -46,6 +46,7 @@ class _Text(HTMLParser):
         self.publication: set[str] = set()
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        """Start an HTML tag and count it as skipped when it is script, style, template or noscript."""
         self._skip += tag in ("script", "style", "template", "noscript")
         if not self._skip and tag == "meta":
             values = dict(attrs)
@@ -54,9 +55,11 @@ class _Text(HTMLParser):
                 self.publication.add(stamp)
 
     def handle_endtag(self, tag: str) -> None:
+        """End an HTML tag and stop skipping text once a hidden element closes."""
         self._skip -= tag in ("script", "style", "template", "noscript") and self._skip > 0
 
     def handle_data(self, data: str) -> None:
+        """Collect text data unless it lies inside a skipped element."""
         if not self._skip:
             self.parts.append(data)
 
@@ -190,6 +193,7 @@ def _confine() -> str:
 
 
 def main() -> int:
+    """Parse a public page from standard input in a confined process and print the result; return an exit code."""
     confined = _confine()  # before any untrusted byte is read; a failure ends the process without a reply
     header = json.loads(sys.stdin.buffer.readline())
     body = sys.stdin.buffer.read(MAX_INPUT + 1)

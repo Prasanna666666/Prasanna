@@ -34,6 +34,8 @@ class SkillError(ValueError):
 
 @dataclass(frozen=True)
 class Document:
+    """A skill document: its name, its path relative to the skills folder and its header fields."""
+
     name: str
     path: str  # relative to the skills folder
     header: dict[str, str]
@@ -43,6 +45,8 @@ class Document:
 
 @dataclass(frozen=True)
 class Bundle:
+    """A loaded bundle of skills: the rules document, the skill documents and the enforced names."""
+
     rules: Document
     skills: tuple[Document, ...]
     enforced: tuple[str, ...] = field(default=())
@@ -83,6 +87,7 @@ def _manifest(root: Path) -> dict[str, str]:
 
 
 def load(root: Path | None = None) -> Bundle:
+    """Load the skill bundle from a folder, defaulting to the bundled skills folder."""
     root = SKILLS_DIR if root is None else root
     listed = _manifest(root)
     on_disk = sorted(p.relative_to(root).as_posix() for p in root.rglob("*.md"))
@@ -114,6 +119,7 @@ def rules_text(root: Path | None = None) -> str:
 
 
 def write_manifest(root: Path | None = None) -> dict[str, str]:
+    """Write the manifest of the skill files and return the file digests."""
     root = SKILLS_DIR if root is None else root
     files = {p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(root.rglob("*.md"))}
     (root / MANIFEST).write_text(json.dumps({"files": files}, indent=2, sort_keys=True) + "\n", encoding="utf-8")

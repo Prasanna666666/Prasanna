@@ -20,7 +20,7 @@ _CURSOR = re.compile(r"(?P<offset>0|[1-9][0-9]{0,8}):(?P<stamp>[0-9a-f]{64})")
 
 
 class PhotoPageChanged(ValueError):
-    pass
+    """Raised when the photo page changes underneath a reader, so the page must be read again."""
 
 
 def timeline(

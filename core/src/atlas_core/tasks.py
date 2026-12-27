@@ -74,7 +74,10 @@ KEY_BYTES = 32
 
 
 class KeyProvider(Protocol):
-    def get(self) -> str: ...
+    """Provides the key used to open the task store."""
+
+    def get(self) -> str:
+        """Return the task store key."""
 
 
 class EnvKeyProvider:
@@ -84,6 +87,7 @@ class EnvKeyProvider:
         self._env = os.environ if environ is None else environ
 
     def get(self) -> str:
+        """Return the task store key from the key file or the key environment variable."""
         path = self._env.get(KEY_FILE_ENV)
         key = Path(path).read_text().strip() if path else self._env.get(KEY_ENV, "")
         if not key:
@@ -106,6 +110,7 @@ class KeychainKeyProvider:
         self._run = runner
 
     def get(self) -> str:
+        """Return the task store key from the macOS keychain."""
         done = self._run([SECURITY_TOOL, "find-generic-password", "-a", self._account, "-s", KEYCHAIN_ITEM, "-w"], capture_output=True, text=True, check=False)
         if done.returncode == KEYCHAIN_NOT_FOUND:
             raise StoreKeyError("The task store key has not been provisioned in the Keychain.")
@@ -144,6 +149,7 @@ def task_store_key(provider: KeyProvider | None = None) -> str:
 
 
 def open_task_store(path: str | Path, provider: KeyProvider | None = None) -> TaskStore:
+    """Open the task store at the path, using the key from the given provider or the default provider."""
     return TaskStore(path, task_store_key(provider))
 
 
@@ -213,6 +219,8 @@ END;
 
 
 class TaskStore:
+    """SQLite store for tasks, their checkpoints, their space items, their handoffs and their answers."""
+
     def __init__(self, path: str | Path, key: str, rules: Rules | None = None) -> None:
         if not key:
             raise StoreKeyError("The task store is always encrypted: a key is required.")
@@ -250,6 +258,7 @@ class TaskStore:
             self._conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
     def close(self) -> None:
+        """Close the database connection."""
         self._conn.close()
 
     # -- reading -------------------------------------------------------------------------------------------------------------------------
@@ -273,6 +282,7 @@ class TaskStore:
         return out
 
     def objective(self, task_id: str) -> str:
+        """Return the objective of a task."""
         with self._lock:
             return str(self._row(task_id)["objective"])
 
@@ -282,6 +292,7 @@ class TaskStore:
             return str(self._row(task_id)["created_at"])
 
     def checkpoint(self, task_id: str) -> tuple[str, dict[str, Any]]:
+        """Return a task's state and its checkpoint data."""
         with self._lock:
             row = self._row(task_id)
             return str(row["checkpoint_step"]), json.loads(row["checkpoint_data"])
@@ -293,6 +304,7 @@ class TaskStore:
         return row is None or bool(row["cancel_requested"]) or row["state"] in TERMINAL
 
     def ids_in(self, states: tuple[str, ...]) -> list[str]:
+        """Return the identifiers of the tasks that are in the given states."""
         marks = ",".join("?" for _ in states)
         with self._lock:
             return [r["task_id"] for r in self._conn.execute(f"SELECT task_id FROM tasks WHERE state IN ({marks}) ORDER BY created_at", states)]  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
@@ -309,6 +321,7 @@ class TaskStore:
         return None if row is None else (str(row["task_id"]), bool(row["background"]))
 
     def has_queued(self, *, foreground: bool = False) -> bool:
+        """Return whether any task is queued, or queued in the foreground when that flag is set."""
         with self._lock:
             return (
                 self._conn.execute(
@@ -319,6 +332,7 @@ class TaskStore:
             )
 
     def is_paused(self, task_id: str) -> bool:
+        """Return whether a task is paused."""
         with self._lock:
             return bool(self._row(task_id)["paused"])
 
@@ -638,6 +652,7 @@ class TaskStore:
                 raise
 
     def save_space_item(self, item: dict[str, str], now: datetime) -> None:
+        """Save an item in a space, handling answer items differently from other kinds of item."""
         with self._lock:
             if item["kind"] == "answer":
                 self._row(item["reference"])  # cannot resurrect a just-deleted conversation
@@ -653,10 +668,12 @@ class TaskStore:
             )
 
     def space_items(self, space: str) -> list[dict[str, str]]:
+        """Return the items in a space as dictionaries."""
         with self._lock:
             return [dict(row) for row in self._conn.execute("SELECT * FROM space_items WHERE space=? ORDER BY added_at DESC,item_id DESC", (space,)).fetchall()]
 
     def remove_space_item(self, space: str, item_id: str) -> None:
+        """Remove one item from a space."""
         with self._lock:
             self._conn.execute("DELETE FROM space_items WHERE space=? AND item_id=?", (space, item_id))
 
@@ -670,6 +687,7 @@ class TaskStore:
         *,
         authorized: Callable[[], bool] = lambda: True,
     ) -> None:
+        """Share a task with a device as a handoff, if the owner authorises it."""
         with self._lock:
             self._row(task_id)
             if not authorized():
@@ -690,12 +708,14 @@ class TaskStore:
                 raise
 
     def revoke_handoff(self, task_id: str, *, owner_active: Callable[[], bool] = lambda: True) -> None:
+        """Revoke a task's handoff, if the owner is still active."""
         with self._lock:
             if not owner_active():
                 raise CoreError("forbidden")
             self._conn.execute("DELETE FROM task_handoffs WHERE task_id=?", (task_id,))
 
     def handoffs(self, device_id: str, now: datetime, task_id: str | None = None) -> list[dict[str, Any]]:
+        """Return the handoffs for a device that have not expired at the given time, optionally for one task."""
         with self._lock:
             rows = self._conn.execute(
                 "SELECT task_id,expires_at,grants FROM task_handoffs WHERE device_id=? AND expires_at>? "
@@ -706,18 +726,21 @@ class TaskStore:
 
     # -- events and answers --------------------------------------------------------------------------------------------------------------
     def events_after(self, task_id: str, after: int) -> list[dict[str, Any]]:
+        """Return the task's events recorded after a sequence number."""
         with self._lock:
             self._row(task_id)
             rows = self._conn.execute("SELECT payload FROM task_events WHERE task_id=? AND seq>? ORDER BY seq", (task_id, after)).fetchall()
         return [json.loads(r["payload"]) for r in rows]
 
     def save_answer(self, task_id: str, envelope: dict[str, Any]) -> None:
+        """Save the answer envelope for a task, if the task is in a state that accepts it."""
         with self._lock:
             if self._row(task_id)["state"] in TERMINAL:
                 raise CoreError("conflict")
             self._conn.execute("INSERT OR REPLACE INTO answers (task_id, envelope) VALUES (?,?)", (task_id, json.dumps(envelope)))
 
     def answer(self, task_id: str) -> dict[str, Any]:
+        """Return the saved answer of a task."""
         with self._lock:
             self._row(task_id)
             row = self._conn.execute("SELECT envelope FROM answers WHERE task_id=?", (task_id,)).fetchone()
@@ -726,6 +749,7 @@ class TaskStore:
         return json.loads(row["envelope"])
 
     def receipt(self, task_id: str) -> dict[str, Any]:
+        """Return the receipt of a task that has reached a terminal state."""
         with self._lock:
             row = self._row(task_id)
         if row["state"] not in TERMINAL:

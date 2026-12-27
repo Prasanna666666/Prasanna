@@ -238,18 +238,25 @@ class Sink(Protocol):
     """Where migrated records go (a record source that accepts writes). `records` is read back to reconcile."""
 
     @property
-    def records(self) -> dict[str, Record]: ...
+    def records(self) -> dict[str, Record]:
+        """Return the records held by this sink, keyed by identifier."""
 
-    def put(self, record: Record) -> None: ...
+    def put(self, record: Record) -> None:
+        """Store one record in the sink."""
 
 
 @runtime_checkable
 class AtomicFinanceSink(Sink, Protocol):
-    def import_legacy_finance(self, records: list[Record], validate_before_commit: Callable[[], bool]) -> int: ...
+    """A sink that can import legacy finance records in one step, with a check that runs before commit."""
+
+    def import_legacy_finance(self, records: list[Record], validate_before_commit: Callable[[], bool]) -> int:
+        """Import finance records together, running the validation check before commit, and return the count."""
 
 
 @dataclass(frozen=True)
 class Inventory:
+    """A fingerprint of a legacy source file: its digest, its size and its table row counts."""
+
     sha256: str
     size: int
     tables: dict[str, int]
@@ -263,6 +270,8 @@ class Inventory:
 
 @dataclass
 class Plan:
+    """The records a migration will import, the rows skipped with their codes and the expense total."""
+
     records: list[Record] = field(default_factory=list)
     skipped: list[tuple[int, str]] = field(default_factory=list)  # (legacy row id, code); never the row's content
     expense_minor: int = 0
@@ -274,6 +283,8 @@ class Plan:
 
 @dataclass(frozen=True)
 class Reconciliation:
+    """The result of reading back migrated records, with whether they match and any problems found."""
+
     ok: bool
     problems: tuple[str, ...]
     migrated: int  # every record read back, all tables
@@ -286,6 +297,8 @@ class Reconciliation:
 
 @dataclass(frozen=True)
 class Snapshot:
+    """A frozen read-only copy of a legacy database, with its connection, hash and size."""
+
     conn: sqlite3.Connection
     hash: str
     size: int
@@ -393,6 +406,7 @@ def _mapping_supported(table: Table, tables: dict[str, int], conn: sqlite3.Conne
 
 
 def inventory(source: Path, key: str | None = None, *, require_finance: bool = False) -> Inventory:
+    """Describe a legacy source file by its hash, size and table counts, reading from a scratch copy."""
     if not source.is_file():
         raise MigrationError("missing_source")
     with _scratch_copy(source, key) as frozen:
@@ -487,6 +501,8 @@ def legacy_coverage(source: Path, key: str | None = None) -> dict[str, object]:
 
 @dataclass(frozen=True)
 class OriginalFingerprint:
+    """The digest, size and PDF-preamble flag of an original source file."""
+
     digest: str
     size: int
     pdf_with_preamble: bool

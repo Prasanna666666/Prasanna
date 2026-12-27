@@ -24,6 +24,8 @@ MAX_SCORE = 10
 
 @dataclass(frozen=True)
 class Option:
+    """A purchase option: its name, its currency and its price in minor units when known."""
+
     name: str
     currency: str
     price_minor: int | None = None

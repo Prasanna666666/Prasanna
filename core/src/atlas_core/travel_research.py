@@ -16,6 +16,7 @@ CATEGORIES = ("route", "lodging", "entry_rules", "vegetarian", "accessibility")
 
 
 def current(check: Callable[[], bool]) -> None:
+    """Raise a forbidden error when the check says the owner is no longer current."""
     if not check():
         raise CoreError("forbidden")
 
@@ -29,6 +30,7 @@ def _url(value: str) -> bool:
 
 
 def read_sources(body: dict[str, Any], read: Callable[[str], dict[str, Any]], check: Callable[[], bool]) -> list[dict[str, Any]]:
+    """Read the selected sources through the reader, after checking the owner is current, and return the rows."""
     selected = body["sources"]
     if not 1 <= len(selected) <= MAX_SOURCES or len({(row["category"], row["url"]) for row in selected}) != len(selected):
         raise CoreError("invalid_request")
@@ -73,6 +75,7 @@ def read_sources(body: dict[str, Any], read: Callable[[str], dict[str, Any]], ch
 def prepare(
     body: dict[str, Any], read: Callable[[str], dict[str, Any]], quotes: Callable[..., dict[str, Any]] | None, check: Callable[[], bool]
 ) -> dict[str, Any]:
+    """Prepare a travel research request by reading its sources and building the research text."""
     results = read_sources(body, read, check)
     sources = [row for row in results if row["state"] == "read"]
     text = "\n\n".join(f"{row['category']}\n{row['excerpt']}" for row in sources)

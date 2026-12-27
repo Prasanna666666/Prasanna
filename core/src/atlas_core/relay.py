@@ -241,6 +241,7 @@ def _read_request(conn: socket.socket, deadline: float) -> bytes | None:
 
 class _Handler(socketserver.BaseRequestHandler):
     def handle(self) -> None:
+        """Handle one relay connection within its deadline, reading the request and writing the response."""
         server: Relay = self.server  # type: ignore[assignment]
         deadline = time.monotonic() + DEADLINE
         self.request.settimeout(_TLS_HANDSHAKE_SECONDS)
@@ -296,6 +297,8 @@ _ServerRequest = socket.socket | tuple[bytes, socket.socket]
 
 
 class Relay(socketserver.ThreadingTCPServer):
+    """A threaded TCP relay server that serves each connection in its own daemon thread."""
+
     allow_reuse_address = True
     daemon_threads = True
 
@@ -311,6 +314,7 @@ class Relay(socketserver.ThreadingTCPServer):
 
     def process_request(self, request: _ServerRequest, client_address: tuple[str, int]) -> None:
         # The base signature also covers datagram servers; this relay accepts only TCP sockets.
+        """Accept a request socket for processing, ignoring anything that is not a socket."""
         if not isinstance(request, socket.socket):
             return
         if not self.slots.acquire(blocking=False):
@@ -323,16 +327,19 @@ class Relay(socketserver.ThreadingTCPServer):
             raise
 
     def process_request_thread(self, request: _ServerRequest, client_address: tuple[str, int]) -> None:
+        """Process one request in its own thread, delegating to the base server."""
         try:
             super().process_request_thread(request, client_address)
         finally:
             self.slots.release()
 
     def start(self) -> threading.Thread:
+        """Start serving requests on a daemon thread and return that thread."""
         thread = threading.Thread(target=self.serve_forever, daemon=True)
         thread.start()
         return thread
 
     def close(self) -> None:
+        """Stop the relay server and close its listening socket."""
         self.shutdown()
         self.server_close()

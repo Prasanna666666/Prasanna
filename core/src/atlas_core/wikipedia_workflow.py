@@ -28,6 +28,8 @@ class _Read:
 
 
 class WikipediaWorkflow:
+    """Owner-started Wikipedia reading workflow: builds addresses from keys and records actions via the gateway."""
+
     def __init__(self, gateway: ActionGateway, *, clock: Callable[[], float] = monotonic) -> None:
         self._gateway, self._clock = gateway, clock
         self._pending: dict[tuple[str, str], _Read] = {}
@@ -37,6 +39,7 @@ class WikipediaWorkflow:
         self._pending = {key: state for key, state in self._pending.items() if state.expires > now}
 
     def stop(self, owner: str, key: str) -> dict[str, bool]:
+        """Stop a Wikipedia workflow by its key, after checking that the key is well formed."""
         if not KEY.fullmatch(key):
             raise CoreError("invalid_request")
         with self._lock:
@@ -56,6 +59,7 @@ class WikipediaWorkflow:
         read: Callable[[str, Callable[[], bool]], dict[str, object]],
         authorized: Callable[[], bool],
     ) -> tuple[dict[str, object], Callable[[], bool]]:
+        """Start a Wikipedia workflow for the owner from a key and query, if the authorisation still holds."""
         url = _address(key, query)
         if not authorized():
             raise CoreError("forbidden")

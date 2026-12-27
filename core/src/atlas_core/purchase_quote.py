@@ -68,6 +68,7 @@ def _offer(raw: dict[str, Any], now: datetime) -> dict[str, Any]:
 
 
 def purchase_preview(report: Any, quote_id: str, now: datetime) -> dict[str, Any]:
+    """Build the purchase preview for a quote from the report's offers, as of the given time."""
     offers = report.get("offers") if isinstance(report, dict) else None
     if not QUOTE.fullmatch(quote_id) or not isinstance(offers, list) or len(offers) > MAX_OFFERS:
         return {"status": "unavailable"}

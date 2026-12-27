@@ -93,11 +93,15 @@ def file_record(entry: Entry, source_type: str) -> Record | None:
 
 @dataclass(frozen=True)
 class PhotoRef:
+    """A reference to a photo: its source identifier and the digest of its version."""
+
     source_id: str
     version_sha256: str
 
 
 class PhotoIndex:
+    """Index of the photo folder's metadata in SQLite, with search results capped at the photo result limit."""
+
     result_limit = FIND_LIMIT  # PRD-Q09: a search returns at most this many photos; the retrieval reports when it hit the limit
 
     def __init__(self, path: Path, key: str, folder: Path, source_type: str, *, access: Any, precise_location: bool = False) -> None:
@@ -145,6 +149,7 @@ class PhotoIndex:
             raise
 
     def close(self) -> None:
+        """Close the index database."""
         with self._lock:
             self._conn.close()
 
@@ -220,6 +225,7 @@ class PhotoIndex:
         return {"indexed": len(changed), "removed": len(gone)}
 
     def coverage(self) -> dict[str, Any]:
+        """Summarise how much of the photo folder is indexed, with the newest photo and whether the scan is done."""
         with self._lock:
             total, newest = self._conn.execute("SELECT count(*), max(epoch) FROM photos").fetchone()
             done = self._meta("scan_state") == "done"
@@ -241,6 +247,7 @@ class PhotoIndex:
         }
 
     def get(self, source_id: str) -> PhotoRef | None:
+        """Return the reference for a photo by its source identifier, or None if it is not indexed."""
         with self._lock:
             row = self._conn.execute("SELECT id, version FROM photos WHERE id=?", (source_id,)).fetchone()
         return None if row is None else PhotoRef(row[0], row[1])
@@ -382,10 +389,12 @@ class PhotoIndex:
         return True
 
     def pause_growth(self, reason: str) -> None:
+        """Pause indexing growth and record the reason."""
         with self._lock:
             self._set_meta("paused", reason)
 
     def rebuild_state(self) -> str:
+        """Return the index rebuild state, which this build always reports as idle."""
         return "idle"
 
     def purge(self) -> None:

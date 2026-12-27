@@ -55,6 +55,8 @@ class MailSelection:
 
 @dataclass(frozen=True)
 class ProviderMessage:
+    """A message fetched from a provider: its identifier, the digest of the original and its checked plain text."""
+
     message_id: str
     original_sha256: str
     text: str  # exact checked primary plain text, never an instruction
@@ -90,6 +92,8 @@ def _json(raw: bytes) -> dict[str, Any]:
 
 
 class ProviderMailSearch:
+    """Searches a provider's mail through its API using the given transport, checking the link first."""
+
     def __init__(self, transport: Callable[..., tuple[int, bytes]] = request) -> None:
         self._transport = transport
 
@@ -149,6 +153,7 @@ class ProviderMailSearch:
         *,
         current: Callable[[], bool],
     ) -> MailSelection:
+        """Search the owner's provider mailbox for a phrase and return the matching rows, after checking the link."""
         self._check_link(provider, scope, generation)
         raw = _json(self._checked_request(_query_path(provider, _text_query(phrase)), token, current))
         rows = raw.get("messages", []) if provider == "gmail" else raw.get("value")
@@ -177,6 +182,7 @@ class ProviderMailSearch:
         current: Callable[[], bool],
         allow_attachment_only: bool = False,
     ) -> ProviderMessage:
+        """Fetch one selected message from the provider and return its checked plain text."""
         raw = self._fetch_original(selection, identity, token, scope, generation, current=current)
         try:
             message = read_plain_exported_message(raw, include_subject=True)

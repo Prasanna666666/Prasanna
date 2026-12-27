@@ -30,6 +30,8 @@ MAX_LOOKAHEAD_DAYS = 366
 
 @dataclass(frozen=True)
 class Occasion:
+    """A remembered occasion for a person: the memory it came from, the person and the kind of occasion."""
+
     memory_id: str
     person: str
     kind: str
@@ -220,6 +222,7 @@ def discard_held(memory: MemoryPort, memory_id: str) -> dict[str, Any]:
 
 
 def preferences(memory: MemoryPort, person: str) -> list[str]:
+    """Return the stored preference texts recorded for a person."""
     who = _person(person)
     return [
         item["text"]

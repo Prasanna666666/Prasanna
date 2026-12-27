@@ -57,6 +57,7 @@ def files(raw: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def seal(snapshot: dict[str, Any], selected: list[dict[str, Any]]) -> tuple[bytes, str]:
+    """Seal a trip snapshot and the selected items into an encrypted packet; return the packet and its access code."""
     if len(json.dumps(snapshot, ensure_ascii=False).encode()) > MAX_TEXT_BYTES:
         raise ValueError("snapshot too large")
     clear = json.dumps({"snapshot": snapshot, "files": files(selected)}, ensure_ascii=False, separators=(",", ":")).encode()
@@ -68,6 +69,7 @@ def seal(snapshot: dict[str, Any], selected: list[dict[str, Any]]) -> tuple[byte
 
 
 def open_packet(packet: bytes, code: str) -> dict[str, Any]:
+    """Open an encrypted trip packet with its code and return the snapshot inside."""
     try:
         if not packet.startswith(HEADER) or len(packet) > MAX_PACKET:
             raise ValueError("bad packet")
@@ -87,6 +89,7 @@ def open_packet(packet: bytes, code: str) -> dict[str, Any]:
 
 
 def read_packet(path: Path, code: str) -> dict[str, Any]:
+    """Read a trip packet file without following links, and open it with its code."""
     descriptor = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
     with os.fdopen(descriptor, "rb") as handle:
         if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
@@ -108,6 +111,7 @@ def extract_selected(payload: dict[str, Any], directory: Path) -> None:
 
 
 def main() -> int:
+    """Command-line entry point that opens an encrypted trip packet offline and prints its contents."""
     parser = argparse.ArgumentParser(description="Open an encrypted Atlas trip packet offline. Nothing is sent.")
     parser.add_argument("packet", type=Path)
     parser.add_argument("--extract-dir", type=Path, help="Explicitly extract the selected files to your private directory")

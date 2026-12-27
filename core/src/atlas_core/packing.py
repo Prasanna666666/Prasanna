@@ -19,11 +19,14 @@ _LEGACY_WIRE = re.compile(r"(?:[01]\t[^\x00-\x1f\x7f\x85\u2028\u2029]{1,80}(?:\n
 
 @dataclass(frozen=True)
 class PackingItem:
+    """A packing list item: its name, whether it is packed and its optional section."""
+
     name: str
     packed: bool
     section: str = ""
 
     def wire(self) -> str:
+        """Return the item as one line of wire text, rejecting names that cannot be represented."""
         if not (1 <= len(self.name) <= MAX_PACKING_NAME and self.name.strip()) or _BAD_TEXT.search(self.name):
             raise ValueError("unmappable_item")
         if self.section and self.section not in PACKING_SECTIONS:
@@ -33,6 +36,7 @@ class PackingItem:
 
 
 def packing_wire(items: Iterable[PackingItem]) -> str:
+    """Join packing items into wire text, rejecting lists that exceed the item or size limits."""
     lines = [item.wire() for item in items]
     wire = "\n".join(lines)
     if len(lines) > MAX_PACKING_ITEMS or len(wire.encode("utf-8")) > MAX_PACKING_BYTES:
@@ -41,6 +45,7 @@ def packing_wire(items: Iterable[PackingItem]) -> str:
 
 
 def validate_packing_wire(wire: str) -> None:
+    """Check that packing wire text is well formed, raising an error for any row that is not valid."""
     if not wire or _LEGACY_WIRE.fullmatch(wire):
         return
     rows = []

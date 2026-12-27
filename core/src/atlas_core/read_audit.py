@@ -45,6 +45,8 @@ def _owned_regular(fd: int) -> None:
 
 
 class ReadAuditFile:
+    """Append-only audit file of reads, with a lock so that writes are serialised."""
+
     def __init__(self, path: Path, clock: Any = None) -> None:
         self._path = path
         self._lock = threading.Lock()
@@ -68,6 +70,7 @@ class ReadAuditFile:
         return entries if _chain_ok(entries) else None
 
     def entries(self) -> list[dict[str, Any]] | None:
+        """Return the audit entries as dictionaries, or None when they cannot be read."""
         with self._lock:
             return self._lines()
 

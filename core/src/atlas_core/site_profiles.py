@@ -22,6 +22,8 @@ MAX_PORT = 65535
 
 
 class ProfileError(Exception):
+    """Error raised for a site profile problem, carrying a short machine-readable code."""
+
     def __init__(self, code: str) -> None:
         super().__init__(code)
         self.code = code
@@ -29,6 +31,8 @@ class ProfileError(Exception):
 
 @dataclass(frozen=True)
 class SiteProfile:
+    """A site profile: its name, its host and its login address."""
+
     name: str
     host: str
     login_url: str
@@ -50,6 +54,7 @@ class SiteProfile:
         return any(parts.path == p or parts.path.startswith(p.rstrip("/") + "/") or p == "/" for p in self.allowed_paths)
 
     def refusal_for(self, url: str) -> str | None:
+        """Return the reason a URL is refused for this profile, or None when the URL is permitted."""
         return None if self.permits(url) else "destination_not_allowed"
 
 
@@ -120,6 +125,7 @@ def profile_from(data: dict[str, Any]) -> SiteProfile:
 
 
 def load_profiles(items: list[dict[str, Any]]) -> dict[str, SiteProfile]:
+    """Build the site profiles keyed by name from a list of profile entries."""
     profiles: dict[str, SiteProfile] = {}
     for item in items:
         profile = profile_from(item)

@@ -47,12 +47,16 @@ _WRAP_SECTIONS = re.compile(r"\AFEEDBACK:\s*(.*?)\nNOTES:\s*(.*?)\Z", re.DOTALL)
 
 @dataclass(frozen=True)
 class PracticeSetup:
+    """The setup of a practice session: its kind and the goal it works towards."""
+
     kind: str
     goal: str
 
 
 @dataclass(frozen=True)
 class PracticeEvidence:
+    """A piece of evidence used in a practice session: its reference, an excerpt and a label."""
+
     reference: dict[str, Any]
     excerpt: str
     label: str
@@ -60,6 +64,8 @@ class PracticeEvidence:
 
 @dataclass(frozen=True)
 class PracticeTurn:
+    """One turn of a practice session: the question, the feedback and the draft notes."""
+
     question: str
     feedback: str
     draft_notes: str
@@ -71,6 +77,8 @@ class PracticeTurn:
 
 @dataclass(frozen=True)
 class PracticeView:
+    """The view of a practice session: its identifier, its revision and its setup."""
+
     session_id: str
     revision: int
     setup: PracticeSetup
@@ -136,6 +144,7 @@ class _SelectedStore:
         self._source, self._ids, self._current = source, frozenset(ref["source_id"] for ref in refs), current
 
     def get(self, source_id: str) -> StoredSource | None:
+        """Return a stored source by identifier, or None when it is unknown or no longer current."""
         if source_id not in self._ids or not self._current():
             return None
         found = self._source.get(source_id)
@@ -236,6 +245,7 @@ class PracticeCoach:
         self.rules = rules or load_rules()
 
     def start(self, setup: PracticeSetup, selected: Sequence[dict[str, Any]], owner_current: Callable[[], bool]) -> RehearsalSession:
+        """Start a practice session with the setup and the selected sources, if the owner is still current."""
         session = RehearsalSession(self, setup, selected, owner_current)
         session.begin()
         return session
@@ -352,6 +362,7 @@ class RehearsalSession:
             raise CoreError("conflict")
 
     def begin(self) -> None:
+        """Mark the session as busy, after checking that the revision is still zero."""
         with self._lock:
             self._revision_check(0)
             self._busy = True
@@ -365,6 +376,7 @@ class RehearsalSession:
                 self._busy = False
 
     def view(self) -> PracticeView:
+        """Return the current view of the practice session, requiring the owner."""
         with self._lock:
             self._require_owner()
             scope = self._scope()
@@ -380,6 +392,7 @@ class RehearsalSession:
             )
 
     def reply(self, expected: int, answer: str, adjustment: str = "") -> PracticeView:
+        """Record the owner's reply and adjustment in the practice session, if the revision matches."""
         answer, adjustment = _text(answer, MAX_REPLY), _text(adjustment, MAX_FEEDBACK, empty=True)
         with self._lock:
             self._revision_check(expected)
@@ -402,6 +415,7 @@ class RehearsalSession:
                 self._busy = False
 
     def edit_notes(self, expected: int, notes: str) -> PracticeView:
+        """Replace the draft notes of the practice session, if the revision matches."""
         notes = _text(notes, MAX_NOTES, empty=True)
         with self._lock:
             self._revision_check(expected)
@@ -472,6 +486,7 @@ class PracticeSessions:
             return None
 
     def view(self, owner: str) -> tuple[dict[str, Any], Callable[[], bool]]:
+        """Return the owner's practice view and the check that the owner is still current."""
         with self._lock:
             view = self._view(owner)
         if view is None:
@@ -484,6 +499,7 @@ class PracticeSessions:
             return view is not None and (view.session_id, view.revision) == (expected.session_id, expected.revision)
 
     def request(self, owner: str, body: dict[str, Any], owner_current: Callable[[], bool]) -> tuple[dict[str, Any], Callable[[], bool]]:
+        """Handle a practice request for the owner, refusing if the owner is no longer current."""
         if not owner_current():
             raise CoreError("forbidden")
         operation = body["operation"]

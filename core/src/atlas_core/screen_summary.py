@@ -20,6 +20,8 @@ Summariser = Callable[[str], str]
 
 
 class ScreenSummary:
+    """Summarises the owner's screen on request, using a capturer and a summariser, only while enabled."""
+
     def __init__(self, capturer: Capturer | None, summariser: Summariser) -> None:
         self._capturer, self._summariser = capturer, summariser
         self._enabled = False
@@ -27,16 +29,19 @@ class ScreenSummary:
         self.captures = 0  # how many captures were ever taken (for the owner's view and for tests)
 
     def enable(self, *, by_owner: bool) -> bool:
+        """Enable screen summaries when the owner asks for it, and return whether they are now enabled."""
         with self._lock:
             if by_owner:
                 self._enabled = True
             return self._enabled
 
     def disable(self) -> None:
+        """Disable screen summaries."""
         with self._lock:
             self._enabled = False
 
     def summarise_now(self, *, by_owner: bool) -> dict[str, Any]:
+        """Summarise the screen now, refusing unless the request comes from the owner."""
         with self._lock:
             if not by_owner:
                 return {"status": "refused", "code": "not_the_owner"}

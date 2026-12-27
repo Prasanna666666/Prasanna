@@ -33,6 +33,7 @@ def save_json_state(path: Path, state: Mapping[str, Any], *, durable: bool = Tru
 
 
 def sync_directory(path: Path) -> None:
+    """Flush a directory to disk so that renames inside it are durable, refusing symbolic links."""
     fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         os.fsync(fd)
@@ -41,6 +42,8 @@ def sync_directory(path: Path) -> None:
 
 
 def sync_directory_tree(path: Path) -> None:
+    """Flush every directory under a path to disk, bottom up, so that the whole tree is durable."""
+
     def fail(error: OSError) -> None:
         raise error
 

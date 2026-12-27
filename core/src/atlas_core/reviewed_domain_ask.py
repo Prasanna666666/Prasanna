@@ -39,6 +39,7 @@ class _JoinedSources:
         self.candidates_left_out = False  # set when the search found more passages than it may read
 
     def permitted(self) -> bool:
+        """Return whether every original source is still permitted by its authority at the current time."""
         now = self.clock()
         return (
             all(item.authority() for item in self.originals)
@@ -47,6 +48,7 @@ class _JoinedSources:
         )
 
     def get(self, source_id: str) -> StoredSource | None:
+        """Return the stored source with this identifier from the originals, or None when none matches."""
         for item in self.originals:
             if source_id == item.source.source_id:
                 return item.get(source_id)
@@ -56,6 +58,7 @@ class _JoinedSources:
         return source if source is not None and source.source_type == self.domain and self.permitted() else None
 
     def grants_for(self, source_type: str) -> list[dict[str, Any]]:
+        """Return the grants for a source type, granting the reviewed domain only while it is permitted."""
         if source_type == self.domain and self.permitted():
             grant, ceiling = self.token.grants[self.domain]
             # Mirror only the still-current real grant, never a new or broader grant.
@@ -63,6 +66,7 @@ class _JoinedSources:
         return [grant for item in self.originals for grant in item.grants_for(source_type)]
 
     def bounded(self, retriever: Retriever) -> Retriever:
+        """Wrap a retriever so that it is limited to this reviewed domain."""
         return _ExplicitDomainRetriever(self, retriever)
 
 
@@ -79,6 +83,7 @@ class _ExplicitDomainRetriever:
         return None if limit is None else min(limit, _MAX_CANDIDATES)
 
     def search(self, source_type: str, query: str) -> Iterable[dict[str, Any]]:
+        """Search the reviewed domain for a query, refusing other source types or when the domain is not permitted."""
         if source_type != self.joined.domain or not self.joined.permitted():
             raise PolicyViolation("passage_not_permitted")
         for index, p in enumerate(self.underlying.search(source_type, query)):
@@ -96,12 +101,16 @@ class _ExplicitDomainRetriever:
 
 @dataclass(frozen=True)
 class ReviewedDocument:
+    """A reviewed document: its text and the digest of that text."""
+
     text: str
     digest: str
 
 
 @dataclass(frozen=True)
 class ReviewedDomainRequest:
+    """A request against the reviewed domain: its text, its digest and the question asked."""
+
     text: str
     digest: str
     question: str
@@ -112,6 +121,8 @@ class ReviewedDomainRequest:
 
 @dataclass(frozen=True)
 class ReviewedDomainAsk:
+    """Answers a question from the reviewed domain, using the source store, the policy engine and the retriever."""
+
     store: SourceStore
     policy: PolicyEngine
     retriever: Retriever

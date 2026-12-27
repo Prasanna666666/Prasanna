@@ -97,6 +97,7 @@ class MailCallback:
             raise
 
     def close(self) -> None:
+        """Close the loopback listening socket."""
         self._socket.close()
 
     def _read(self, client: socket.socket, deadline: float, current: Callable[[], bool]) -> bytes:

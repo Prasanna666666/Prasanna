@@ -82,6 +82,8 @@ def _amounts(line: str) -> list[dict[str, Any]]:
 
 @dataclass(frozen=True)
 class Reading:
+    """The references, dates, amounts and asks read from an official letter."""
+
     references: list[dict[str, str]]
     dates: list[dict[str, Any]]
     amounts: list[dict[str, Any]]
@@ -89,6 +91,7 @@ class Reading:
     deadline: dict[str, Any] | None  # the earliest unambiguous date on a line that sets a deadline
 
     def as_dict(self) -> dict[str, Any]:
+        """Return the reading as a dictionary with its references, dates, amounts and asks."""
         return {"references": self.references, "dates": self.dates, "amounts": self.amounts, "asks": self.asks, "deadline": self.deadline}
 
 

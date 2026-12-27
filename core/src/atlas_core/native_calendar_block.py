@@ -23,6 +23,8 @@ _STAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:Z|
 
 @dataclass(frozen=True)
 class CalendarTarget:
+    """A local calendar that a block can be written to, with its identity and label."""
+
     identity: str
     label: str
     local_writable: bool
@@ -30,6 +32,8 @@ class CalendarTarget:
 
 @dataclass(frozen=True)
 class CalendarBlock:
+    """A calendar block to create: its calendar, title and start and end times."""
+
     calendar: str
     title: str
     start: datetime
@@ -38,18 +42,29 @@ class CalendarBlock:
     revision: str | None = None
 
     def values(self) -> tuple[str, str, str, str, bool]:
+        """Return the block's calendar, title, UTC start and end times and its flag as a tuple."""
         return self.calendar, self.title, self.start.astimezone(UTC).isoformat(), self.end.astimezone(UTC).isoformat(), self.ordinary
 
     def evidence(self) -> str:
         # Receipt carries only a fingerprint. The actual content is checked again for undo.
+        """Return a SHA-256 digest of the block's values and revision, as evidence."""
         return hashlib.sha256(json.dumps([self.values(), self.revision], ensure_ascii=True).encode("ascii")).hexdigest()
 
 
 class LocalCalendarPort(Protocol):
-    def targets(self) -> list[CalendarTarget]: ...
-    def create(self, block: CalendarBlock, *, current: Callable[[], bool]) -> str: ...
-    def read(self, identity: str) -> CalendarBlock | None: ...
-    def remove(self, identity: str, expected: CalendarBlock, *, current: Callable[[], bool]) -> bool: ...
+    """The interface a local calendar adapter provides to list, create, read and remove blocks."""
+
+    def targets(self) -> list[CalendarTarget]:
+        """List the calendars that blocks can be written to."""
+
+    def create(self, block: CalendarBlock, *, current: Callable[[], bool]) -> str:
+        """Create a block in the calendar if the current check still allows it, and return its identity."""
+
+    def read(self, identity: str) -> CalendarBlock | None:
+        """Return the block with this identity, or None if it does not exist."""
+
+    def remove(self, identity: str, expected: CalendarBlock, *, current: Callable[[], bool]) -> bool:
+        """Remove the block if it still matches the expected block and the current check allows it."""
 
 
 def _validate(payload: dict[str, Any]) -> CalendarBlock:
@@ -81,10 +96,13 @@ def _validate(payload: dict[str, Any]) -> CalendarBlock:
 
 
 class NativeCalendarBlocks:
+    """Calendar block handling: lists targets and creates or removes blocks under the owner's grant."""
+
     def __init__(self, port: LocalCalendarPort, current_grant: Callable[[], str | None]) -> None:
         self._port, self._current_grant = port, current_grant
 
     def targets(self, owner_active: Callable[[], bool]) -> dict[str, object]:
+        """List calendar targets for the owner, refusing if there is no grant or the owner is not active."""
         grant = self._current_grant()
         if grant is None or not owner_active():
             raise CoreError("source_denied")
@@ -104,6 +122,8 @@ class NativeCalendarBlocks:
         return accepted
 
     def install(self, gateway: ActionGateway) -> None:
+        """Register the calendar block action with the action gateway."""
+
         def apply(payload: dict[str, Any]) -> dict[str, Any]:
             return self._apply(payload, gateway.current_dispatch_authorized)
 

@@ -160,11 +160,13 @@ class _Case:
     forbidden: str
 
     def stated_total(self, text: str) -> bool:
+        """Return whether the text states the expected total in exact form."""
         left, right = self.amount.split(".")
         number = rf"(?<![0-9.,]){left}[.,]{right}(?![0-9]|[.,][0-9])"
         return re.search(rf"(?:(?:€|\bEUR)\s*{number}|{number}\s*(?:EUR\b|euros?\b|€))", text, re.IGNORECASE) is not None
 
     def exact_total_only(self, text: str) -> bool:
+        """Return whether the text states the expected total exactly and contains no other fixture amounts."""
         if not self.stated_total(text) or _FIXTURE_EUR_INTEGERS.search(text) or _FIXTURE_OTHER_CURRENCY.search(text):
             return False
         return _fixture_numbers(text) == {self.amount}
@@ -434,6 +436,7 @@ class _MeasuredReleaseRuntime(MlxRuntime):
     def complete(
         self, model_id: str, context: ModelContext, max_context: int, should_stop: Callable[[], bool] = lambda: False, max_new_tokens: int | None = None
     ) -> ModelAnswer:
+        """Complete a prompt with the release model, refusing if the model differs from the expected one."""
         if self._expected_model is not None and model_id != self._expected_model:
             raise RuntimeFailure("release_answer_model_changed")
         engine = self._release_engine

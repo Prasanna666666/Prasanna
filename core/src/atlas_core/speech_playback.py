@@ -43,10 +43,13 @@ class QualifiedVoice:
 
     @property
     def available(self) -> bool:
+        """Return whether a voice is installed, on the device and verified, so that playback can run."""
         return bool(self.voice_id) and self.installed is True and self.on_device is True and self.verified_offline is True
 
 
 class LocalSpeechRenderer(Protocol):
+    """The interface for rendering text to speech audio on the device."""
+
     def render(self, text: str, stopped: Callable[[], bool]) -> bytes:
         """Render only the supplied answer as local PCM WAV; stop promptly when requested."""
         ...
@@ -54,6 +57,8 @@ class LocalSpeechRenderer(Protocol):
 
 @dataclass(frozen=True)
 class SpeechAnswer:
+    """An answer to be spoken: its conversation identifier, its answer identifier and its text."""
+
     conversation_id: str
     answer_id: str
     text: str
@@ -61,6 +66,8 @@ class SpeechAnswer:
 
 @dataclass(frozen=True)
 class PlaybackRequest:
+    """A request to play an answer: its conversation, answer and operation identifiers."""
+
     conversation_id: str
     answer_id: str
     operation_id: str
@@ -68,6 +75,8 @@ class PlaybackRequest:
 
 @dataclass(frozen=True)
 class SpeechClip:
+    """A rendered speech clip: its operation identifier, its audio and a check that it is still current."""
+
     operation_id: str
     audio: bytes = field(repr=False)
     current: Callable[[], bool] = field(repr=False)
@@ -153,6 +162,7 @@ class SpeechPlayback:
 
     @property
     def available(self) -> bool:
+        """Return whether speech playback is available, which needs both a renderer and an available voice."""
         return self._renderer is not None and self._voice is not None and self._voice.available
 
     def _expire_cancelled(self) -> None:

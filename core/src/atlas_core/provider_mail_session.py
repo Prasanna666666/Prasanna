@@ -40,9 +40,11 @@ class _Result:
 class HistoryStore(Protocol):
     """Where the last-check times are kept between runs: rows of provider -> {owner, at}. `save` raises OSError when the write is not durable."""
 
-    def load(self) -> object: ...
+    def load(self) -> object:
+        """Load the stored mail session rows, returning them or None when there are none."""
 
-    def save(self, rows: dict[str, dict[str, str]]) -> None: ...
+    def save(self, rows: dict[str, dict[str, str]]) -> None:
+        """Save the mail session rows."""
 
 
 class FileHistory:
@@ -52,11 +54,13 @@ class FileHistory:
         self._path = path
 
     def load(self) -> object:
+        """Read the stored mail session rows from the file, or return None when the file does not exist."""
         if not self._path.exists():
             return None
         return json.loads(self._path.read_text(encoding="utf-8"))
 
     def save(self, rows: dict[str, dict[str, str]]) -> None:
+        """Write the mail session rows to the file durably."""
         write_durably(self._path, json.dumps(rows))
 
 
@@ -75,6 +79,7 @@ class SealedFileHistory:
         self._path, self._aead = path, AESGCM(key)
 
     def load(self) -> object:
+        """Read and decrypt the stored mail session rows and return them as parsed data."""
         try:
             blob = bytes.fromhex(self._path.read_text(encoding="ascii"))
             plain = self._aead.decrypt(blob[:_NONCE_BYTES], blob[_NONCE_BYTES:], _HISTORY_AAD)
@@ -83,6 +88,7 @@ class SealedFileHistory:
             return None  # missing, damaged, moved or sealed with another key: no time is shown
 
     def save(self, rows: dict[str, dict[str, str]]) -> None:
+        """Encrypt the mail session rows under a fresh nonce and write them to the file."""
         nonce = secrets.token_bytes(_NONCE_BYTES)
         sealed = nonce + self._aead.encrypt(nonce, json.dumps(rows).encode("utf-8"), _HISTORY_AAD)
         try:
@@ -166,6 +172,7 @@ class ProviderMailSession:
         self._save()
 
     def install(self, owner: str, credentials: MailCredentials, *, owner_current: Callable[[], bool]) -> None:
+        """Store a mail link's credentials for the owner, if the owner is still current and the provider is known."""
         if not owner or credentials.provider not in {"gmail", "outlook"} or not owner_current():
             raise OSError("mail_connection_unavailable")
         with self._lock:
@@ -184,6 +191,7 @@ class ProviderMailSession:
             self._accounts.pop(credentials.provider, None)  # a new link names its account again
 
     def close(self) -> None:
+        """Forget all links and selections held in memory."""
         with self._lock:
             self._links.clear()
             self._selected.clear()
@@ -211,6 +219,7 @@ class ProviderMailSession:
             return self._accounts.get(provider) if link is not None and link.owner == owner else None
 
     def connected(self, owner: str, provider: str) -> bool:
+        """Return whether the owner has a live link to the provider, after pruning expired links."""
         with self._lock:
             self._prune(self._clock())
             link = self._links.get(provider)
@@ -279,6 +288,7 @@ class ProviderMailSession:
             return link.credentials.refresh_token or link.credentials.access_token
 
     def revoke_at_provider(self, provider: str, token: str) -> bool:
+        """Revoke the token at the mail provider and return whether the revocation succeeded."""
         return self._mail.revoke(provider, token)
 
     def disconnect(self, owner: str, provider: str) -> bool:
@@ -318,6 +328,7 @@ class ProviderMailSession:
             return self._links.get(link.credentials.provider) is link
 
     def search(self, owner: str, provider: str, phrase: str, *, owner_current: Callable[[], bool]) -> tuple[str, int, bool]:
+        """Search the owner's connected mailbox for a phrase and return a ticket for the matches and their count."""
         with self._lock:
             self._prune(self._clock())
             link = self._links.get(provider)
@@ -351,6 +362,7 @@ class ProviderMailSession:
             return self._selected.get(ticket) is chosen
 
     def may_deliver(self, owner: str, provider: str, ticket: str) -> bool:
+        """Return whether a selected message ticket may be delivered for this owner and provider."""
         with self._lock:
             chosen = self._selected.get(ticket)
         return chosen is not None and chosen.link.owner == owner and chosen.link.credentials.provider == provider and self._selection_current(ticket, chosen)
@@ -365,6 +377,7 @@ class ProviderMailSession:
         owner_current: Callable[[], bool],
         allow_attachment_only: bool = False,
     ) -> tuple[ProviderMessage, Callable[[], bool]]:
+        """Open a selected message by its ticket, fetching it from the provider after authorising the pick."""
         chosen, current = self._authorize_pick(owner, ticket, position, provider, owner_current)
         link = chosen.link
         credentials = link.credentials
@@ -412,6 +425,7 @@ class ProviderMailSession:
         owner_current: Callable[[], bool],
         scan_page: int | None = None,
     ) -> tuple[dict[str, object], Callable[[], bool]]:
+        """List the attachments of a selected message after authorising the pick and the owner's fence."""
         chosen, current = self._authorize_pick(owner, ticket, position, provider, owner_current)
         link = chosen.link
         result = self._mail.attachments(

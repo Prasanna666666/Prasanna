@@ -92,14 +92,17 @@ class _PlainExcerpt(HTMLParser):
         self.hidden = False
 
     def handle_starttag(self, tag: str, _attrs: list[tuple[str, str | None]]) -> None:
+        """Start an HTML tag and hide the text that follows inside script, style, template and noscript elements."""
         if tag.rsplit(":", 1)[-1] in {"script", "style", "template", "noscript"}:
             self.hidden = True
 
     def handle_endtag(self, tag: str) -> None:
+        """End an HTML tag and unhide the text once a script, style, template or noscript element closes."""
         if tag.rsplit(":", 1)[-1] in {"script", "style", "template", "noscript"}:
             self.hidden = False
 
     def handle_data(self, data: str) -> None:
+        """Collect text data unless it lies inside a hidden element."""
         if not self.hidden:
             self.parts.append(data)
 

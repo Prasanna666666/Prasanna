@@ -66,6 +66,8 @@ def _moment(text: str) -> datetime | None:
 
 
 class Operations:
+    """Facade that routes the owner's operations, approvals, bulk actions, devices and receipts to their services."""
+
     def __init__(
         self,
         gateway: ActionGateway,
@@ -183,6 +185,7 @@ class Operations:
         owner_active: Callable[[], bool],
         library_case: bool = False,
     ) -> dict[str, Any]:
+        """Copy a group of legacy projects or library cases into the current store, if the owner is active."""
         if not owner_active():
             raise CoreError("forbidden")
         prepare = prepare_checked_legacy_case if library_case else prepare_checked_legacy_projects
@@ -194,6 +197,7 @@ class Operations:
     def act(
         self, action: str, payload: dict[str, Any], idempotency_key: str, approval_id: str | None, *, owner_active: Callable[[], bool] = lambda: True
     ) -> dict[str, Any]:
+        """Run an action through the gateway, bound to an approval when one is given and checked as still usable."""
         queue = self._approval_queue
         scope = queue.binding(action) if queue is not None else None
         check = None if queue is None or approval_id is None else lambda: queue.may_use(approval_id, require_draft=bool(scope))
@@ -219,12 +223,15 @@ class Operations:
         return _outcome(result)
 
     def approval_history(self, query: str, cursor: str | None = None) -> dict[str, Any]:
+        """Return the history of approvals that match the query, one page at a time."""
         return self._gateway.approval_history(query, cursor=cursor)
 
     def pending_approvals(self, cursor: str | None = None) -> dict[str, Any]:
+        """Return one page of approvals still waiting for the owner, or an empty page when there is no queue."""
         return self._approval_queue.list(cursor) if self._approval_queue is not None else {"items": [], "truncated": False}
 
     def review_approval(self, approval_id: str) -> dict[str, Any]:
+        """Return the review of one approval, raising a not-found error when it is unknown."""
         review = self._approval_queue.review(approval_id) if self._approval_queue is not None else None
         if review is None:
             raise CoreError("not_found")
@@ -232,14 +239,17 @@ class Operations:
         return {"action": name, "outcome": _outcome(result)}
 
     def sweep_approval_previews(self) -> None:
+        """Remove expired approval previews when the approval queue says a sweep is due."""
         if self._approval_queue is not None:
             self._approval_queue.prune_if_due()
 
     def travel_workflow(self, request: dict[str, Any], *, apply: bool, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:
+        """Prepare or apply a travel booking request, depending on the apply flag, for the active owner."""
         workflow = self._booking_workflow.apply if apply else self._booking_workflow.prepare
         return workflow(request, owner_active=owner_active)
 
     def stop_preparation(self, request_key: str, *, owner_active: Callable[[], bool]) -> dict[str, Any]:
+        """Stop a booking preparation that is in progress, identified by its request key."""
         if self._store is None:
             raise CoreError("not_found")
         key = sha256(("preparation-" + request_key).encode()).hexdigest()
@@ -329,6 +339,7 @@ class Operations:
         }
 
     def approve(self, approval_id: str, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:
+        """Approve a pending action for the owner, if the owner is still active, and return the outcome."""
         queue = self._approval_queue
 
         def current() -> bool:
@@ -338,12 +349,14 @@ class Operations:
         return {"granted": self._gateway.grant(approval_id, by_owner=True, owner_active=current)}
 
     def decline(self, approval_id: str) -> dict[str, Any]:
+        """Decline a pending approval and remove it from the queue."""
         declined = self._gateway.decline(approval_id, by_owner=True)
         if declined and self._approval_queue is not None:
             self._approval_queue.prune(approval_id)
         return {"granted": False, "declined": declined}
 
     def undo(self, action_id: str, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:
+        """Undo a completed action, if the owner is still active, and return the outcome."""
         return _outcome(self._gateway.undo(action_id, owner_active=owner_active))
 
     def bulk_preview(self, request: dict[str, Any], *, owner: str | None = None) -> dict[str, Any]:
@@ -355,21 +368,25 @@ class Operations:
     def bulk_execute(
         self, preview_id: str, set_digest: str, count: int, *, owner: str | None = None, owner_active: Callable[[], bool] = lambda: True
     ) -> dict[str, Any]:
+        """Execute a previewed bulk action after checking its digest and count, and return the result."""
         if self._bulk is None:
             raise CoreError("not_found")
         return self._bulk.execute(preview_id, set_digest, count, owner=owner, owner_active=owner_active)
 
     def bulk_status(self, bulk_id: str) -> dict[str, Any]:
+        """Return the status of a bulk action by its identifier."""
         if self._bulk is None:
             raise CoreError("not_found")
         return self._bulk.status(bulk_id)
 
     def bulk_undo(self, bulk_id: str, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:
+        """Undo a bulk action by its identifier, if the owner is still active."""
         if self._bulk is None:
             raise CoreError("not_found")
         return self._bulk.undo(bulk_id, owner_active=owner_active)
 
     def reversible_policy(self, allowed: bool | None = None) -> dict[str, bool]:
+        """Read or set whether reversible actions are allowed, and return the current policy."""
         return self._gateway.reversible_policy(allowed)
 
     def receipts(self) -> dict[str, Any]:
@@ -377,9 +394,11 @@ class Operations:
         return {"receipts": self._gateway.receipts()}
 
     def receipt_page(self, cursor: str | None = None, action_id: str | None = None) -> dict[str, Any]:
+        """Return one page of action receipts, optionally limited to one action."""
         return self._gateway.receipt_page(cursor=cursor, action_id=action_id)
 
     def sync(self, device_id: str, ops: list[dict[str, Any]]) -> dict[str, Any]:
+        """Apply queued operations sent by a device, in order, and return the result of each."""
         queue = [QueuedOp(o["op_id"], o["name"], o["payload"]) for o in ops]
         results = [{"op_id": r.op_id, "status": r.status, "code": r.code, "current_version": r.current_version} for r in self._sync.apply(device_id, queue)]
         return {
@@ -402,11 +421,13 @@ class DeviceOperations:
         self.relay_certificate_sha256: str | None = None  # set by the launcher when the relay uses Atlas's own certificate
 
     def authenticate_reply(self, message: bytes) -> tuple[str, str] | None:
+        """Return the core's public key and a signature over the message, or None when signing is not set up."""
         if self._sign_reply is None:
             return None
         return base64.b64encode(self._core_key.public_bytes_raw()).decode(), base64.b64encode(self._sign_reply(message)).decode()
 
     def offer(self, by_client: str) -> dict[str, Any]:
+        """Open a pairing offer for a client and return it, raising a core error if the device directory refuses."""
         try:
             o = self._directory.open_offer(by_client)
         except DeviceError:
@@ -417,6 +438,7 @@ class DeviceOperations:
         return offer
 
     def pair(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Pair a device from the request body by checking its public key and pairing code, and return the proof."""
         try:
             device_key = Ed25519PublicKey.from_public_bytes(base64.b64decode(body["public_key"], validate=True))
             proof = self._directory.pair(body["code"], body["device_id"], body["label"], device_key, body["nonce"])
@@ -425,6 +447,7 @@ class DeviceOperations:
         return {"core_public_key": base64.b64encode(self._core_key.public_bytes_raw()).decode(), "proof": base64.b64encode(proof).decode()}
 
     def listing(self) -> dict[str, Any]:
+        """Return the paired devices as a dictionary."""
         return {
             "devices": [
                 {
@@ -441,6 +464,7 @@ class DeviceOperations:
         }
 
     def revoke(self, by_client: str, device_id: str) -> dict[str, Any]:
+        """Revoke a paired device for a client, translating device-directory errors into core errors."""
         try:
             self._directory.revoke(by_client, device_id)
         except DeviceError as error:

@@ -30,6 +30,8 @@ DRAFT_SECONDS = 15 * 60
 
 
 class Recogniser(Protocol):
+    """The speech recogniser interface: whether it runs on the device, and how it transcribes audio."""
+
     on_device: bool
 
     def transcribe(self, audio: bytes) -> list[dict[str, Any]]:
@@ -47,6 +49,8 @@ def _clean(text: Any) -> str:
 
 
 class SpeechInput:
+    """Turns the owner's speech into text drafts, using a recogniser and expiring drafts after a time."""
+
     def __init__(self, recogniser: Recogniser | None = None, *, clock: Callable[[], float] = monotonic) -> None:
         self._recogniser, self._clock = recogniser, clock
         self._drafts: dict[str, tuple[str, bool, float]] = {}  # text, confirmation required, expiry
@@ -108,11 +112,13 @@ class SpeechInput:
         return {"text": final, "source": "speech_reviewed", "corrected": final != heard}
 
     def discard(self, draft_id: str) -> bool:
+        """Discard a speech draft by its identifier, returning whether it existed."""
         with self._lock:
             self._expire()
             return self._drafts.pop(draft_id, None) is not None
 
     def pending(self) -> int:
+        """Return how many speech drafts are pending, after expiring old ones."""
         with self._lock:
             self._expire()
             return len(self._drafts)
