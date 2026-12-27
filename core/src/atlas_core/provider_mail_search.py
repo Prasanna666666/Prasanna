@@ -270,6 +270,35 @@ class ProviderMailSearch:
         return raw
 
 
+def _scan_reply(selected: Any, digest: str, label: dict[str, Any], scan_page: int) -> dict[str, Any]:
+    pages = selected.scan_pages[:_SCAN_PAGE_LIMIT]
+    if selected.format == ".pdf" and scan_page not in pages:
+        raise AttachmentRefused("attachment_selection_invalid")
+    scan = _scan_input(selected, digest, None if scan_page == 0 else scan_page)
+    return label | {
+        "status": "scan_input",
+        "scan_page": scan_page,
+        "format": scan["format"],
+        "payload_digest": scan["payload_digest"],
+        "scan_bytes": scan["scan_bytes"],
+    }
+
+
+def _preview_reply(selected: Any, label: dict[str, Any]) -> dict[str, Any]:
+    pages = selected.scan_pages[:_SCAN_PAGE_LIMIT]
+    hints: dict[str, Any] = {}
+    if selected.ocr_bytes is not None:
+        if pages:
+            hints["scan_pages"] = list(pages)
+        elif selected.format != ".pdf":
+            hints["image_scan"] = True
+    if selected.extracted is None:
+        return label | hints | {"status": "unavailable"}
+    text = selected.extracted.text
+    preview = text.encode("utf-8")[:_ATTACHMENT_PREVIEW_BYTES].decode("utf-8", errors="ignore")
+    return label | hints | {"status": "previewed", "text": preview, "partial": preview != text or selected.status != "extracted"}
+
+
 def _attachment_reply(
     raw: bytes,
     digest: str,
@@ -293,26 +322,6 @@ def _attachment_reply(
     path, _ = qualified[part]
     selected = review_selected_attachment(SelectedAttachment(digest, path), read_message_snapshot=lambda: raw, current_authority=current)
     label = {"original_sha256": digest, "part": part, "name": selected.name}
-    pages = selected.scan_pages[:_SCAN_PAGE_LIMIT]
     if scan_page is not None:
-        if selected.format == ".pdf" and scan_page not in pages:
-            raise AttachmentRefused("attachment_selection_invalid")
-        scan = _scan_input(selected, digest, None if scan_page == 0 else scan_page)
-        return label | {
-            "status": "scan_input",
-            "scan_page": scan_page,
-            "format": scan["format"],
-            "payload_digest": scan["payload_digest"],
-            "scan_bytes": scan["scan_bytes"],
-        }
-    hints: dict[str, Any] = {}
-    if selected.ocr_bytes is not None:
-        if pages:
-            hints["scan_pages"] = list(pages)
-        elif selected.format != ".pdf":
-            hints["image_scan"] = True
-    if selected.extracted is None:
-        return label | hints | {"status": "unavailable"}
-    text = selected.extracted.text
-    preview = text.encode("utf-8")[:_ATTACHMENT_PREVIEW_BYTES].decode("utf-8", errors="ignore")
-    return label | hints | {"status": "previewed", "text": preview, "partial": preview != text or selected.status != "extracted"}
+        return _scan_reply(selected, digest, label, scan_page)
+    return _preview_reply(selected, label)

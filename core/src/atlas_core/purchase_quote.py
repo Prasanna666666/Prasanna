@@ -34,7 +34,8 @@ def _plain(value: Any, size: int) -> str:
     return value
 
 
-def _offer(raw: dict[str, Any], now: datetime) -> dict[str, Any]:
+def _offer_terms(raw: dict[str, Any], now: datetime) -> tuple[str, str, str, datetime]:
+    """The plain fields, delivery estimate and expiry of an offer: vendor, item, return terms and the expiry instant."""
     if set(raw) != FIELDS or raw["fees_included"] is not True:
         raise ValueError("incomplete offer")
     if not isinstance(raw["currency"], str) or raw["currency"] not in QUOTE_CURRENCIES or not _cost(raw["total_minor"]):
@@ -48,17 +49,27 @@ def _offer(raw: dict[str, Any], now: datetime) -> dict[str, Any]:
     delivery = date.fromisoformat(raw["deliver_by"])
     if delivery.isoformat() != raw["deliver_by"] or delivery < now.date():
         raise ValueError("invalid delivery estimate")
-    expiry = _instant(raw["expires_at"])
+    return vendor, item, returns, _instant(raw["expires_at"])
+
+
+def _cancel_before(raw: dict[str, Any], now: datetime) -> tuple[str | None, bool]:
+    """The cancellation instant (None when not cancellable), and whether it has already passed."""
     policy, raw_cancel, fee = raw["cancellation"], raw["cancel_before"], raw["cancel_fee_minor"]
     if policy == "not_cancellable" and raw_cancel is None and fee is None:
-        cancel = None
-    elif policy == "cancellable" and _cost(fee) and fee <= raw["total_minor"]:
+        return None, False
+    if policy == "cancellable" and _cost(fee) and fee <= raw["total_minor"]:
         stop = _instant(raw_cancel)
         if stop <= now:
-            return {"status": "expired"}  # warn rather than switching to non-cancellable after preview
-        cancel = stop.isoformat()
-    else:
-        raise ValueError("unknown cancellation terms")
+            return None, True  # warn rather than switching to non-cancellable after preview
+        return stop.isoformat(), False
+    raise ValueError("unknown cancellation terms")
+
+
+def _offer(raw: dict[str, Any], now: datetime) -> dict[str, Any]:
+    vendor, item, returns, expiry = _offer_terms(raw, now)
+    cancel, lapsed = _cancel_before(raw, now)
+    if lapsed:
+        return {"status": "expired"}
     if expiry <= now:
         return {"status": "expired"}
     return {

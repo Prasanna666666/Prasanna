@@ -92,6 +92,40 @@ def _attention_row(n: Any, titles: dict[str, str]) -> dict[str, Any]:
     }
 
 
+_REPORT_CODES = frozenset({"", "workflow_plan_changed", "workflow_running", "workflow_state_unavailable", "workflow_step_undone", "bad_time_range"})
+
+
+def _recipe_steps(request: dict[str, Any], token: str, title: str, start: Any, primary: str) -> list[tuple[str, dict[str, Any]]]:
+    """The local actions of one owner-chosen recipe: the event or trip, and its note."""
+    field_set = {"starts": start, "ends": request["ends"]}
+    if primary == "trip":
+        field_set["journey_status"] = "planned"
+    area = "travel" if primary == "trip" else "calendar"
+    return [
+        (area + ".create", {"id": ("trip-" if primary == "trip" else "event-") + token, "title": title, "date": start, "fields": field_set}),
+        ("notes.create", {"id": "note-" + token, "title": title, "date": start, "fields": {"text": request["note"].strip()}}),
+    ]
+
+
+def _follow_up_step(request: dict[str, Any], token: str, title: str) -> tuple[str, dict[str, Any]] | None:
+    follow_up = request.get("follow_up_on")
+    if follow_up is None:
+        return None
+    try:
+        if date.fromisoformat(follow_up).isoformat() != follow_up:
+            raise ValueError
+    except (TypeError, ValueError):
+        raise CoreError("invalid_request") from None
+    return (
+        "commitments.create",
+        {"id": "commitment-" + token, "title": title, "date": follow_up, "fields": {"person": "Me", "due_on": follow_up, "status": "open"}},
+    )
+
+
+def _local_names(gateway: Any) -> set[str]:
+    return {spec.name for spec in gateway.specs() if spec.connector is None and spec.effects == frozenset({"local_reversible"})}
+
+
 class Operations:
     """Facade that routes the owner's operations, approvals, bulk actions, devices and receipts to their services."""
 
@@ -285,35 +319,17 @@ class Operations:
         primary = request.get("recipe", "event")
         if primary not in ("event", "trip"):
             raise CoreError("invalid_request")
-        field_set = {"starts": start, "ends": request["ends"]}
-        if primary == "trip":
-            field_set["journey_status"] = "planned"
-        area = "travel" if primary == "trip" else "calendar"
-        steps = [
-            (area + ".create", {"id": ("trip-" if primary == "trip" else "event-") + token, "title": title, "date": start, "fields": field_set}),
-            ("notes.create", {"id": "note-" + token, "title": title, "date": start, "fields": {"text": note}}),
-        ]
-        if (follow_up := request.get("follow_up_on")) is not None:
-            try:
-                if date.fromisoformat(follow_up).isoformat() != follow_up:
-                    raise ValueError
-            except (TypeError, ValueError):
-                raise CoreError("invalid_request") from None
-            steps.append(
-                (
-                    "commitments.create",
-                    {"id": "commitment-" + token, "title": title, "date": follow_up, "fields": {"person": "Me", "due_on": follow_up, "status": "open"}},
-                )
-            )
-        local = {spec.name for spec in self._gateway.specs() if spec.connector is None and spec.effects == frozenset({"local_reversible"})}
+        steps = _recipe_steps(request, token, title, start, primary)
+        follow_up = _follow_up_step(request, token, title)
+        if follow_up is not None:
+            steps.append(follow_up)
+        local = _local_names(self._gateway)
         if not all(name in local for name, _ in steps):
             raise CoreError("not_found")  # a differently configured action must not silently become part of a local recipe
         report = run_workflow(self._gateway, steps, key=key, owner_active=owner_active)
         return {
             "status": report.status,
-            "code": report.detail
-            if report.detail in {"", "workflow_plan_changed", "workflow_running", "workflow_state_unavailable", "workflow_step_undone", "bad_time_range"}
-            else "other",
+            "code": report.detail if report.detail in _REPORT_CODES else "other",
             "confirmed": report.completed,
             "reversed": report.compensated,
             "unreversed": report.stuck,

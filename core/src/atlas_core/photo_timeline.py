@@ -23,6 +23,17 @@ class PhotoPageChanged(ValueError):
     """Raised when the photo page changes underneath a reader, so the page must be read again."""
 
 
+def _in_filters(asset: dict[str, Any], month: str, filters: dict[str, str]) -> bool:
+    """Whether one photo passes every filter the owner set."""
+    return (
+        filters.get("item", asset["id"]) == asset["id"]
+        and ("at" not in filters or (asset["taken_at"] or "").replace("+00:00", "Z") == filters["at"])
+        and filters.get("month", month) == month
+        and filters.get("kind", asset["kind"]) == asset["kind"]
+        and not (filters.get("favourite") == "true" and not asset["favourite"])
+    )
+
+
 def timeline(
     records: Iterable[Record], source_type: str, now: datetime, filters: dict[str, str], *, grant: str = "", input_capped: bool = False
 ) -> dict[str, Any]:
@@ -37,13 +48,7 @@ def timeline(
         if asset is None:
             continue
         month = asset["taken_at"][:7] if asset["taken_at"] else UNKNOWN
-        if (
-            filters.get("item", asset["id"]) != asset["id"]
-            or ("at" in filters and (asset["taken_at"] or "").replace("+00:00", "Z") != filters["at"])
-            or filters.get("month", month) != month
-            or filters.get("kind", asset["kind"]) != asset["kind"]
-            or (filters.get("favourite") == "true" and not asset["favourite"])
-        ):
+        if not _in_filters(asset, month, filters):
             continue
         months.setdefault(month, Counter())[asset["kind"]] += 1
         assets.append(asset)

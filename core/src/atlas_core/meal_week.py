@@ -139,23 +139,34 @@ def constraints(state: dict[str, Any], preferences: Iterable[str]) -> list[dict[
     return saved + [{"group": group, "from": "chosen", "words": ""} for group in state["avoid"] if group not in known]
 
 
+def _food_result(state: str, basis: str, terms: Iterable[str] = ()) -> dict[str, Any]:
+    return {"state": state, "basis": basis, "terms": sorted(set(terms))}
+
+
+def _matched_terms(matches: list[dict[str, Any]]) -> Iterable[str]:
+    return (term for match in matches for term in match["terms"])
+
+
+def _no_conflict(known: dict[str, Any] | None, label: dict[str, Any] | None) -> dict[str, Any]:
+    if label is not None:
+        return _food_result("no_match", "label")
+    if known is not None and not known["packaged"]:
+        return _food_result("no_match", "food_type")
+    return _food_result("unknown", "no_label")
+
+
 def check_food(food: str, exclusions: list[str], labels: dict[str, Any]) -> dict[str, Any]:
     """What is known about one food against the exclusions, and from what. It never says that a food is suitable."""
-
-    def result(state: str, basis: str, terms: Iterable[str] = ()) -> dict[str, Any]:
-        return {"state": state, "basis": basis, "terms": sorted(set(terms))}
-
     if not exclusions:
-        return result("not_checked", "none")
+        return _food_result("not_checked", "none")
     known, label = FOODS.get(food), labels.get(food)
     if label is not None and (matched := check_label(label["text"], exclusions)["matches"]):
-        return result("conflict", "label", (term for match in matched for term in match["terms"]))
+        return _food_result("conflict", "label", _matched_terms(matched))
     if known is not None and (hits := set(known["groups"]) & set(exclusions)):
-        return result("conflict", "food_type", hits)
+        return _food_result("conflict", "food_type", hits)
     if known is None and (named := check_label(food, exclusions)["matches"]):
-        return result("conflict", "food_name", (term for match in named for term in match["terms"]))
-    fresh = known is not None and not known["packaged"]
-    return result("no_match", "label" if label is not None else "food_type") if label is not None or fresh else result("unknown", "no_label")
+        return _food_result("conflict", "food_name", _matched_terms(named))
+    return _no_conflict(known, label)
 
 
 def _recipes(state: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -764,18 +775,54 @@ def _shopping_view(state: dict[str, Any]) -> list[dict[str, Any]]:
     ]
 
 
+def _week_start(state: dict[str, Any]) -> date | None:
+    return None if state["week_start"] is None else date.fromisoformat(state["week_start"])
+
+
+def _week_days(state: dict[str, Any], start: date | None, exclusions: list[str]) -> list[dict[str, Any]]:
+    first = start or date.min  # the range below is empty without a start
+    return [_day_view(state, number, first + timedelta(days=number), exclusions) for number in range(WEEK if start is not None else 0)]
+
+
+def _check_summary(foods: list[str], checks: dict[str, str]) -> tuple[list[str], list[str]]:
+    return [food for food in foods if checks[food] == "unknown"], [food for food in foods if checks[food] == "conflict"]
+
+
+def _labels_view(state: dict[str, Any]) -> list[dict[str, Any]]:
+    return [{"food": food, "source": row["source"], "added_on": row["added_on"], "text": row["text"]} for food, row in sorted(state["labels"].items())]
+
+
+def _pantry_view(state: dict[str, Any]) -> list[dict[str, Any]]:
+    return [
+        {"food": key.split("|")[0], "unit": key.split("|")[1], "amount": from_milli(row["milli"]), "counted_on": row["counted_on"]}
+        for key, row in sorted(state["pantry"].items())
+    ]
+
+
+def _recipes_view(state: dict[str, Any], book: dict[str, Any], exclusions: list[str]) -> list[dict[str, Any]]:
+    return [
+        {
+            "name": name,
+            "slot": recipe["slot"],
+            "origin": recipe["origin"],
+            "fits": all(check_food(i["food"], exclusions, state["labels"])["state"] != "conflict" for i in recipe["ingredients"]),
+        }
+        for name, recipe in sorted(book.items())
+    ]
+
+
 def view(state: dict[str, Any], revision: int, preferences: Iterable[str], *, goals: Iterable[dict[str, Any]] = ()) -> dict[str, Any]:
     """The whole workspace for the owner's page: the week, its shopping list, what is unknown, and the recorded progress."""
     available_goals = list(goals)[:MAX_GOALS]
     rules = constraints(state, preferences)
     exclusions = [row["group"] for row in rules]
-    start = None if state["week_start"] is None else date.fromisoformat(state["week_start"])
-    first = start or date.min  # the range below is empty without a start
-    days = [_day_view(state, number, first + timedelta(days=number), exclusions) for number in range(WEEK if start is not None else 0)]
+    start = _week_start(state)
+    days = _week_days(state, start, exclusions)
     shopping = _shopping_view(state)
     foods = sorted({i["food"] for meal in state["meals"].values() for i in meal["ingredients"]})
     checks = {food: check_food(food, exclusions, state["labels"])["state"] for food in foods}
     book = _recipes(state)
+    unknown, conflicts = _check_summary(foods, checks)
     return {
         "state": "none" if start is None else "planned",
         "revision": revision,
@@ -785,23 +832,12 @@ def view(state: dict[str, Any], revision: int, preferences: Iterable[str], *, go
         "days": days,
         "empty_meals": 0 if start is None else WEEK * len(SLOTS) - len(state["meals"]),
         "shopping": shopping,
-        "unknown_labels": [food for food in foods if checks[food] == "unknown"],
-        "conflicts": [food for food in foods if checks[food] == "conflict"],
+        "unknown_labels": unknown,
+        "conflicts": conflicts,
         "suitability_confirmed": False,
-        "labels": [{"food": food, "source": row["source"], "added_on": row["added_on"], "text": row["text"]} for food, row in sorted(state["labels"].items())],
-        "pantry": [
-            {"food": key.split("|")[0], "unit": key.split("|")[1], "amount": from_milli(row["milli"]), "counted_on": row["counted_on"]}
-            for key, row in sorted(state["pantry"].items())
-        ],
-        "recipes": [
-            {
-                "name": name,
-                "slot": recipe["slot"],
-                "origin": recipe["origin"],
-                "fits": all(check_food(i["food"], exclusions, state["labels"])["state"] != "conflict" for i in recipe["ingredients"]),
-            }
-            for name, recipe in sorted(book.items())
-        ],
+        "labels": _labels_view(state),
+        "pantry": _pantry_view(state),
+        "recipes": _recipes_view(state, book, exclusions),
         "routine": [dict(a) for a in state["routine"]],
         "progress": _progress(state, start),
         "archive": _archive_rows(state),

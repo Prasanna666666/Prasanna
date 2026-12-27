@@ -95,6 +95,20 @@ class Reading:
         return {"references": self.references, "dates": self.dates, "amounts": self.amounts, "asks": self.asks, "deadline": self.deadline}
 
 
+def _read_line(line: str, references: list[dict[str, str]], dates: list[dict[str, Any]], amounts: list[dict[str, Any]], asks: list[str]) -> None:
+    """Add what one non-empty line says: references, dates, amounts and requests."""
+    for m in _REFERENCE.finditer(line):
+        if m.group(1) not in {r["reference"] for r in references}:
+            references.append({"reference": m.group(1), "line": line})
+    sets_deadline = bool(_DEADLINE_WORDS.search(line))
+    for found in _dates(line):
+        dates.append({**found, "deadline_line": sets_deadline, "line": line})
+    for found in _amounts(line):
+        amounts.append({**found, "line": line})
+    if _ASK_WORDS.search(line):
+        asks.append(line)
+
+
 def read_letter(text: str) -> Reading:
     """References, dates, amounts and requests in the letter, each with the exact line it came from."""
     if not isinstance(text, str) or not text.strip():
@@ -107,18 +121,8 @@ def read_letter(text: str) -> Reading:
     asks: list[str] = []
     for raw in text.splitlines():
         line = _line(raw)
-        if not line:
-            continue
-        for m in _REFERENCE.finditer(line):
-            if m.group(1) not in {r["reference"] for r in references}:
-                references.append({"reference": m.group(1), "line": line})
-        sets_deadline = bool(_DEADLINE_WORDS.search(line))
-        for found in _dates(line):
-            dates.append({**found, "deadline_line": sets_deadline, "line": line})
-        for found in _amounts(line):
-            amounts.append({**found, "line": line})
-        if _ASK_WORDS.search(line):
-            asks.append(line)
+        if line:
+            _read_line(line, references, dates, amounts, asks)
     candidates = [d for d in dates if d["deadline_line"] and not d["ambiguous"]]
     deadline = min(candidates, key=lambda d: d["date"]) if candidates else None
     return Reading(references, dates, amounts, asks, deadline)

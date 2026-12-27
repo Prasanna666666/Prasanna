@@ -118,6 +118,21 @@ def _ask(header: dict[str, object], body: bytes) -> dict[str, Any]:
     return result
 
 
+def _valid_field(field: object) -> bool:
+    return isinstance(field, dict) and set(field) == {"kind", "required"} and field["kind"] in _FIELD_KINDS and type(field["required"]) is bool
+
+
+def _valid_form(form: object) -> bool:
+    return (
+        isinstance(form, dict)
+        and set(form) == {"fields", "partial"}
+        and type(form["partial"]) is bool
+        and isinstance(form["fields"], list)
+        and len(form["fields"]) <= MAX_FIELDS
+        and all(_valid_field(f) for f in form["fields"])
+    )
+
+
 def _valid_forms(forms: object) -> bool:
     if forms is None:
         return True
@@ -126,15 +141,7 @@ def _valid_forms(forms: object) -> bool:
     listed = forms["forms"]
     if not isinstance(listed, list) or len(listed) > MAX_FORMS:
         return False
-    return all(
-        isinstance(form, dict)
-        and set(form) == {"fields", "partial"}
-        and type(form["partial"]) is bool
-        and isinstance(form["fields"], list)
-        and len(form["fields"]) <= MAX_FIELDS
-        and all(isinstance(f, dict) and set(f) == {"kind", "required"} and f["kind"] in _FIELD_KINDS and type(f["required"]) is bool for f in form["fields"])
-        for form in listed
-    )
+    return all(_valid_form(form) for form in listed)
 
 
 def parse_page(body: bytes, fetched: datetime, *, outline: bool = False) -> tuple[str, str | None, dict[str, object] | None]:
