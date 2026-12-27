@@ -83,7 +83,7 @@ from .goals import GoalPort  # noqa: F401 - re-exported for the API edge
 from .health_calc import HEALTH_DOMAIN, summarise, utc_recorded_date
 from .health_history import history_page
 from .ingredient_check import check_label
-from .intelligence import RuntimeFailure
+from .intelligence import RuntimeFailure, partial_answers
 from .investment_preview import SnapshotError
 from .investment_preview import payload as investment_payload
 from .investment_preview import preview as investment_preview
@@ -2067,7 +2067,7 @@ class TaskService:
         d = self._d
 
         def draft() -> Any:
-            with task_mode(mode, priority=priority, choice=choice):
+            with task_mode(mode, priority=priority, choice=choice), partial_answers(lambda text: d.store.append_partial(task_id, text)):
                 return self._model.generate(token, context, d.clock())
 
         return self._step(task_id, draft)
@@ -3397,7 +3397,9 @@ class TaskService:
         out = []
         for stored in self._d.store.events_after(task_id, after):
             event = stored
-            if event["type"] == "final" and not self._used_types(task_id, event["answer"]) <= permitted:
+            if event["type"] == "partial_answer" and token is None:  # draft text follows the same source gate as the answer: no permitted source, no text
+                event = {"seq": stored["seq"], "task_id": task_id, "type": "error", "error": user_error("source_denied", task_id)}
+            elif event["type"] == "final" and not self._used_types(task_id, event["answer"]) <= permitted:
                 event = {"seq": stored["seq"], "task_id": task_id, "type": "error", "error": user_error("source_denied", task_id)}
             elif event["type"] == "final":
                 answer = self.answer(task_id)

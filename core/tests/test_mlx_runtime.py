@@ -202,41 +202,47 @@ def test_local_runtime_hints_at_languages_but_cannot_claim_support(tag, confiden
     assert response.language.requested is None and not response.language.path_unsupported
 
 
-def test_a_reply_that_reaches_the_token_cap_is_refused_not_shown_cut_short(tmp_path):
-    from atlas_core.mlx_runtime import MAX_NEW_TOKENS
-
-    class Endless(FakeMlx):
-        def stream_generate(self, model, tokenizer, prompt, max_tokens):
-            self.runs.append((model, tokenizer, prompt, max_tokens))
-            for _ in range(max_tokens):  # one piece per token, never a stop: the cap is reached
-                yield SimpleNamespace(text="a")
-
-    rt = runtime(Endless())
-    rt.load(verified(tmp_path))
-    with pytest.raises(RuntimeFailure) as refused:
-        rt.complete("m1", ctx(), 32768)
-    assert refused.value.args[0] == "output_too_long"
-    assert MAX_NEW_TOKENS == 1024
-
-
-def test_research_budget_lets_a_longer_reply_finish_and_the_default_cap_still_refuses_it(tmp_path):
-    from atlas_core.intelligence import RESEARCH_OUTPUT_TOKENS
-    from atlas_core.mlx_runtime import MAX_NEW_TOKENS
-
+def test_a_reply_longer_than_the_old_cap_is_not_cut_or_refused(tmp_path):
     class Long(FakeMlx):
         def stream_generate(self, model, tokenizer, prompt, max_tokens):
             self.runs.append((model, tokenizer, prompt, max_tokens))
-            for _ in range(1500):  # a finished reply longer than the ordinary cap, shorter than the research budget
+            for _ in range(1500):  # longer than the former 1024-token cap; the reply ends on its own
                 yield SimpleNamespace(text="a")
 
     fake = Long()
     rt = runtime(fake)
     rt.load(verified(tmp_path))
-    answer = rt.complete("m1", ctx(), 32768, max_new_tokens=RESEARCH_OUTPUT_TOKENS)
-    assert answer.text.count("a") == 1500 and fake.runs[-1][3] == RESEARCH_OUTPUT_TOKENS  # the research cap was asked of the engine
-    with pytest.raises(RuntimeFailure) as refused:
-        rt.complete("m1", ctx(), 32768)
-    assert refused.value.args[0] == "output_too_long" and MAX_NEW_TOKENS == 1024
+    answer = rt.complete("m1", ctx(), 32768)
+    assert answer.text.count("a") == 1500  # the whole reply, not a refusal
+    budget = fake.runs[-1][3]
+    assert budget > 1024 and budget <= 32768  # no route cap: the budget is the model's remaining context
+
+
+def test_a_reply_that_fills_the_context_budget_is_still_not_refused_as_output_too_long(tmp_path):
+    class Endless(FakeMlx):
+        def stream_generate(self, model, tokenizer, prompt, max_tokens):
+            self.runs.append((model, tokenizer, prompt, max_tokens))
+            for _ in range(max_tokens):
+                yield SimpleNamespace(text="a")
+
+    rt = runtime(Endless())
+    rt.load(verified(tmp_path))
+    answer = rt.complete("m1", ctx(), 32768)  # the reply is parsed as it is; no output_too_long refusal exists any more
+    assert answer.text.count("a") > 1024
+
+
+def test_a_route_cap_is_passed_to_the_engine_unchanged(tmp_path):
+    class Long(FakeMlx):
+        def stream_generate(self, model, tokenizer, prompt, max_tokens):
+            self.runs.append((model, tokenizer, prompt, max_tokens))
+            for _ in range(300):
+                yield SimpleNamespace(text="a")
+
+    fake = Long()
+    rt = runtime(fake)
+    rt.load(verified(tmp_path))
+    answer = rt.complete("m1", ctx(), 32768, max_new_tokens=300)
+    assert answer.text.count("a") == 300 and fake.runs[-1][3] == 300
 
 
 def test_the_model_chat_template_wraps_the_prompt_before_generation():
