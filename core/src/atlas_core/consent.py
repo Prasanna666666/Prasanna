@@ -360,6 +360,16 @@ class ConsentService:
         except PermissionRevoked:
             raise CoreError("source_denied") from None
 
+    def list_mail_attachments(self) -> dict[str, Any]:
+        """INS-01 / PAGE-01: read-only attachment facts (name, type, date, sender, amount, due date). Empty while no mailbox or no attachment store is connected."""
+        index = next((index for index in self._indexes.values() if isinstance(index, MailIndex)), None)
+        if index is None:
+            return {"state": "not_connected", "items": []}
+        try:
+            return {"state": "available", "items": index.list_attachment_facts()}
+        except PermissionRevoked:
+            raise CoreError("source_denied") from None
+
     def search_document_ocr_drafts(self, query: str) -> dict[str, Any]:
         """Search the OCR drafts of the document source for a query."""
         source = self.document_scan_source()

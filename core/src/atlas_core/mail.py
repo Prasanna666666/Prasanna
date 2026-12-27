@@ -29,6 +29,7 @@ from typing import Any, Protocol
 from kit.db import connect
 
 from .access import AccessCheck
+from .mail_attachment_facts import MAX_FACTS, AttachmentStore, attachment_facts
 from .attachment_review import (
     MAX_REVIEW_MESSAGE_BYTES,
     AttachmentRefused,
@@ -417,6 +418,7 @@ class MailIndex(IndexStore):
         *,
         access: AccessCheck,
         attachment_permitted: Callable[[], bool] | None = None,
+        attachment_store: AttachmentStore | None = None,
     ) -> None:
         rules = rules or load_rules()
         label = sensitivity or rules.sensitivity_of(source_type)
@@ -425,6 +427,7 @@ class MailIndex(IndexStore):
         self.source_type, self.label, self._access = source_type, label, access
         self._attachment_scope = rules.attachment_type if source_type == rules.mail_index_source else None
         self._attachment_permitted = attachment_permitted
+        self._attachment_store = attachment_store  # read-only attachment entries; None: no attachment facts
         self._mailbox = _Guarded(mailbox, self._require)
         self._write_guard = self._require
         self.hook: Callable[[str], None] | None = None  # tests: called at each boundary; an exception inside a transaction rolls it back (a simulated crash)
@@ -731,6 +734,30 @@ class MailIndex(IndexStore):
                     "due": due.group(0) if due and _valid_day(due.group(0)) else None,
                 }
             )
+        return out
+
+    def list_attachment_facts(self, limit: int = MAX_FACTS) -> list[dict[str, Any]]:
+        """INS-01 / PAGE-01: read-only facts about the attachments of indexed messages (name, type, date, sender, amount, due date), newest message first.
+        Empty unless the mail grant and the mail-attachment grant both hold now and an attachment store is connected. No text, no mailbox id."""
+        self._require()
+        if self._attachment_store is None or not self._attachment_allowed(lambda: True):
+            return []
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT source_id, content_sha, sender, sort_ts FROM msgs WHERE status='indexed' AND content_sha IS NOT NULL "
+                "ORDER BY sort_ts DESC, source_id LIMIT ?",
+                (USEFUL_SCAN_LIMIT,),
+            ).fetchall()
+        out: list[dict[str, Any]] = []
+        cap = max(0, min(limit, MAX_FACTS))
+        for r in rows:
+            if len(out) >= cap:
+                break
+            entries = self._attachment_store.stored(str(r["source_id"]), str(r["content_sha"]))
+            for fact in attachment_facts(entries or [], sender=str(r["sender"] or ""), sent=iso_utc(r["sort_ts"])):
+                if len(out) >= cap:
+                    break
+                out.append(fact)
         return out
 
     def fingerprints(self) -> dict[str, tuple[str, str | None]] | None:

@@ -17,6 +17,7 @@ from typing import Any
 
 from . import insights
 from .health_calc import HEALTH_DOMAIN
+from .mail_attachment_facts import total_amount
 from .rules import load_rules
 
 _RULES = load_rules().raw
@@ -25,6 +26,8 @@ PAGES = tuple(PAGE_AREAS)
 VISUAL_KINDS = ("ring", "split", "timeline", "track", "grid", "list", "carousel")
 # The insight areas whose INS-01 cards a page carries; the names are the insight areas (insights.KINDS), not source type names.
 CARD_AREAS = ("money", "wellbeing", "papers", "inbox", "travel")
+ATTACHMENT_PAGES: tuple[str, ...] = tuple(_RULES.get("page_attachment_pages", ()))  # pages that show mail attachment facts (policy data)
+ATTACHMENTS_KEY = "attachments"  # the input key the api passes the attachment facts under; it is not a page area and carries no card
 PAIR = 2  # the share is taken over the last two months
 MAX_ITEMS = 12  # a visual never carries more than this many items; the rest is left out, not cut silently
 MAX_LABEL = 60
@@ -151,6 +154,19 @@ def energy_page(report: Mapping[str, Any] | None) -> tuple[dict[str, Any], list[
     return out, _keep(split)
 
 
+def attachments_visual(page: str, attachments: Sequence[Mapping[str, Any]], currency: str = "EUR") -> list[dict[str, Any]]:
+    """Attachment facts as a visual: on the money page, the bills with an amount and their exact total; on the documents page, every attachment."""
+    if page == "money":
+        priced = [a for a in attachments if a.get("amount")]
+        rows = [{"label": a["name"], "value": " ".join(part for part in (f"{currency} {a['amount']}", f"due {a['due']}" if a.get("due") else "") if part)} for a in priced]
+        return _keep(_visual("list", "Bills in mail attachments", f"{currency} {total_amount(priced):,.2f}", rows))
+    rows = [
+        {"label": a["name"], "value": " · ".join(part for part in (a.get("sender"), a.get("date"), f"due {a['due']}" if a.get("due") else None) if part)}
+        for a in attachments
+    ]
+    return _keep(_visual("list", "Mail attachments", str(len(attachments)), rows))
+
+
 def today_page(cards: Sequence[Mapping[str, str]]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """The day's cards as a list, so the first screen shows what the other pages hold."""
     rows = [{"label": card["title"], "value": card["value"]} for card in cards]
@@ -187,4 +203,17 @@ def build(page: str, inputs: Mapping[str, Any], cards: Sequence[Mapping[str, str
         for area in PAGE_AREAS[page]:
             if area in inputs:
                 summary, visuals = BUILDERS[area](inputs[area])
+    attached = _attachments_of(inputs)
+    if attached and page in ATTACHMENT_PAGES:
+        currency = str(summary.get("currency", "EUR")) if page == "money" else "EUR"
+        visuals.extend(attachments_visual(page, attached, currency))
     return {"status": "ok", "page": page, "summary": summary, "visuals": visuals, "insights": [dict(card) for card in cards]}
+
+
+def _attachments_of(inputs: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """The attachment facts the api passed for the pages: under their own key, or inside the mail input."""
+    direct = inputs.get(ATTACHMENTS_KEY)
+    if direct is not None:
+        return list(direct)
+    mail = inputs.get("inbox")
+    return list(mail.get("attachments", [])) if isinstance(mail, Mapping) else []

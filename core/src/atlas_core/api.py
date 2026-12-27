@@ -1051,6 +1051,10 @@ class CoreApi:
             mail = self._insight_read(self._consent.list_useful_mail)
             if mail is not None and mail.get("state") == "available":
                 granted.append(names["inbox"])
+                attachments = self._mail_attachment_facts()
+                if attachments:
+                    granted.append(self._service.attachment_source())
+                mail = mail | {"attachments": attachments}
             else:
                 mail = None
         if owner and self._travel_evidence_port is not None:
@@ -1093,6 +1097,8 @@ class CoreApi:
             return self._reply(200, service.page_body(page, {}, []) | {"model_unavailable": False}, "PageView", "1.1")
         card_areas = [area for area in inputs if area in service.page_card_areas()]
         sources = list(dict.fromkeys(service.page_source(area) for area in card_areas))
+        if "inbox" in inputs and inputs["inbox"].get("attachments"):
+            sources.append(service.attachment_source())  # the model may only see attachment facts under that grant
         cards, model_unavailable = service.insight_cards(
             money=inputs.get("money"),
             documents=inputs.get("papers"),
@@ -1127,7 +1133,11 @@ class CoreApi:
         if "inbox" in areas and owner and self._consent is not None:
             mail = self._insight_read(self._consent.list_useful_mail)
             if mail is not None and mail.get("state") == "available":
-                inputs["inbox"] = mail
+                inputs["inbox"] = mail | {"attachments": self._mail_attachment_facts()}
+        if owner and page in service.page_attachment_pages() and "inbox" not in inputs:
+            attachments = self._mail_attachment_facts()
+            if attachments:
+                inputs[service.page_attachments_key()] = attachments
         if "travel" in areas and owner and self._travel_evidence_port is not None:
             travel = self._insight_read(lambda: self._travel_evidence_port({"travellers": 1, "cancel_on": None})[0])
             if travel is not None and travel.get("state") in ("ready", "partial"):
@@ -1141,6 +1151,15 @@ class CoreApi:
             if energy is not None and energy.get("summary"):
                 inputs["energy"] = energy
         return inputs
+
+    def _mail_attachment_facts(self) -> list[dict[str, Any]]:
+        """INS-01 / PAGE-01: attachment facts for the owner, read only under the mail and mail-attachment grants; [] when either is absent or refused."""
+        if self._consent is None:
+            return []
+        listed = self._insight_read(self._consent.list_mail_attachments)
+        if listed is None or listed.get("state") != "available":
+            return []
+        return list(listed.get("items", []))
 
     def _insight_read(self, load: Callable[[], Any]) -> Any:
         """One input for the insight cards: None when its grant or source is absent or refused (never a partial read)."""

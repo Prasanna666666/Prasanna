@@ -2947,6 +2947,18 @@ class TaskService:
         """PAGE-01: the policy source name behind one page area, so the edge asks for a grant by name."""
         return pages.AREA_SOURCES[area]
 
+    def page_attachment_pages(self) -> tuple[str, ...]:
+        """PAGE-01: the pages that show mail attachment facts as a visual (policy data)."""
+        return pages.ATTACHMENT_PAGES
+
+    def page_attachments_key(self) -> str:
+        """PAGE-01: the input key the attachment facts travel under on a page (not a page area; it carries no card)."""
+        return pages.ATTACHMENTS_KEY
+
+    def attachment_source(self) -> str:
+        """INS-01: the policy source name of mail attachments, so a card built from attachment facts names the grant it needs."""
+        return load_rules().attachment_type
+
     def page_card_areas(self) -> tuple[str, ...]:
         """PAGE-01: the areas whose INS-01 cards a page carries."""
         return pages.CARD_AREAS

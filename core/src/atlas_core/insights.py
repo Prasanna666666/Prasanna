@@ -12,6 +12,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from .finance_calc import MONEY_DOMAIN
+from .mail_attachment_facts import total_amount
 from .health_calc import HEALTH_DOMAIN
 from .rules import load_rules
 
@@ -89,6 +90,19 @@ def mail_cards(mail: Mapping[str, Any] | None) -> list[dict[str, str]]:
     return cards
 
 
+def attachment_cards(attachments: Sequence[Mapping[str, Any]] | None) -> list[dict[str, str]]:
+    """Two cards at most: the attachment count, and the earliest due date with the exact amount total. Computed from the attachment facts; names and senders are never card text."""
+    if not attachments:
+        return []
+    priced = [a for a in attachments if a.get("amount")]
+    dues = sorted(str(a["due"]) for a in attachments if a.get("due"))
+    cards = [_card("inbox", "Mail attachments", str(len(attachments)), f"{len(priced)} with an amount, {len(dues)} with a due date")]
+    if dues:
+        total = f"Bills total {total_amount(priced):,.2f}" if priced else "The earliest due date in mail attachments"
+        cards.append(_card("inbox", "Next attachment due", dues[0], total))
+    return cards
+
+
 def travel_cards(evidence: Mapping[str, Any] | None) -> list[dict[str, str]]:
     """The travel quotes read from the owner's travel papers, and how many papers could not be read."""
     if not evidence or evidence.get("state") not in ("ready", "partial"):
@@ -119,7 +133,8 @@ def compute_cards(
     health: Mapping[str, Any] | None = None,
 ) -> list[dict[str, str]]:
     """Up to MAX_CARDS cards, in a fixed order, from the granted inputs only. A missing or ungranted input contributes nothing."""
-    groups = (money_cards(money), document_cards(documents), mail_cards(mail), travel_cards(travel), health_cards(health))
+    attachments = (mail or {}).get("attachments")
+    groups = (money_cards(money), document_cards(documents), mail_cards(mail), attachment_cards(attachments), travel_cards(travel), health_cards(health))
     cards = [card for group in groups for card in group[:2]]  # at most two per area so one source cannot crowd out the others
     return cards[:MAX_CARDS]
 

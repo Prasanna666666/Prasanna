@@ -345,5 +345,6 @@
     "energy": ["energy"],
     "travel": ["travel"],
     "documents": ["papers"]
-  }
+  },
+  "page_attachment_pages": ["money", "documents"]
 }

@@ -120,6 +120,9 @@ class _Consent:
     def list_useful_mail(self):
         return self._mail
 
+    def list_mail_attachments(self):
+        return {"state": "not_connected", "items": []}  # no attachment facts in these fixtures
+
 
 def _owner_with_documents(tmp_path, docs=("synthetic plan.txt", "synthetic receipt.txt")) -> Harness:
     h = Harness(World(tmp_path, [grant("documents")]))

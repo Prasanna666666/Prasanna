@@ -509,6 +509,13 @@ class AttachmentIndex:
             self._write(message_id, record)
         return record["attachments"]
 
+    def stored(self, message_id: str, version: str) -> list[dict[str, Any]] | None:
+        """Read-only: the stored attachment entries of one message, only while its stored version is exactly `version`. Never extracts or writes."""
+        record = self._read(message_id)
+        if record is None or record.get("version") != version or not isinstance(record.get("attachments"), list):
+            return None
+        return list(record["attachments"])
+
     def forget(self, message_id: str) -> bool:
         """Delete the index file for one message and report whether one existed."""
         path = self._path(message_id)
