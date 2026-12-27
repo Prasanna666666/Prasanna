@@ -170,8 +170,6 @@ public struct NativeCoreClient: Sendable {
         return try await post(ConversationList.self, "/v1/conversations/search", ["query": query, "view": view.rawValue])
     }
     public func briefing() async throws -> Briefing { try ownerOnly(); return try await get(Briefing.self, "/v1/briefing") }
-    /// Weather line for Home (GET /v1/weather). Shown only when `status` is `configured` and a summary is present.
-    public func weather() async throws -> WeatherReply { try ownerOnly(); return try await get(WeatherReply.self, "/v1/weather") }
     /// Owner Finance summary (GET /v1/finance/summary, API 1.1). Computed by code; a denied source comes back as `state`.
     public func financeSummary() async throws -> FinanceSummary { try ownerOnly(); return try await get(FinanceSummary.self, "/v1/finance/summary") }
     /// Owner Health summary over all readings (GET /v1/health/summary, API 1.1). Computed by code.

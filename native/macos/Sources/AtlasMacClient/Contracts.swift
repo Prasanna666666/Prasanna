@@ -73,12 +73,6 @@ public struct ModelDescriptor: Decodable, Sendable, Identifiable {
 }
 public struct ModelChoice: Decodable, Sendable { public let choice: String; public let eligible: [ModelDescriptor]? }
 
-/// GET /v1/weather. The line is shown only when the Core reports `configured` and gives a summary.
-public struct WeatherReply: Decodable, Sendable {
-    public let status: String; public let summary: String?
-    public var line: String? { status == "configured" ? summary.flatMap { $0.isEmpty ? nil : $0 } : nil }
-}
-
 public struct AnswerEnvelope: Decodable, Sendable {
     public struct Verification: Decodable, Sendable { public let status: String; public let citationFailures: [Int] }
     public struct Coverage: Decodable, Sendable {
