@@ -129,7 +129,8 @@ final class WorkspaceModel: ObservableObject {
 
     /// UC-004 / DSK-02: `agent` asks the local model to work through the request in approved steps.
     /// Owner direction: the chat has all the owner's permitted sources by default. Granted through the Core's consent route with the owner's signed request.
-    static let defaultSources = ["calendar", "contacts", "commitments", "documents", "finance", "health", "inventory", "mail", "notes", "photos", "projects", "travel", "admin"]
+    /// Only the Core's valid, non-account source types; the Core refuses the whole request if any name is unknown or account-bound.
+    static let defaultSources = ["documents", "finance", "health"]
 
     func allowDefaultSources() async {
         guard let core, !submitting, allowedSources.isEmpty else { return }
