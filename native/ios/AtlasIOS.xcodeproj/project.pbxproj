@@ -45,14 +45,14 @@
   A00000000000000000000092 = {isa = XCBuildConfiguration; name = Release; buildSettings = { SWIFT_VERSION = 5.0; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SDKROOT = iphoneos; SWIFT_COMPILATION_MODE = wholemodule; }; };
   A00000000000000000000093 = {isa = XCBuildConfiguration; name = Debug; buildSettings = {
    PRODUCT_BUNDLE_IDENTIFIER = com.atlas.local.mobile; PRODUCT_NAME = "$(TARGET_NAME)"; GENERATE_INFOPLIST_FILE = YES;
-   INFOPLIST_KEY_CFBundleDisplayName = Atlas; INFOPLIST_KEY_NSCameraUsageDescription = "Take a picture only when you choose the native Camera action.";
+   INFOPLIST_KEY_CFBundleDisplayName = Atlas; INFOPLIST_KEY_NSCameraUsageDescription = "Take a picture only when you choose the native Camera action."; INFOPLIST_KEY_NSMicrophoneUsageDescription = "Record your question only while you use the voice button."; INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Turn your spoken question into text only while you use the voice button.";
    INFOPLIST_KEY_UILaunchScreen_Generation = YES; TARGETED_DEVICE_FAMILY = "1,2"; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
    SUPPORTS_MACCATALYST = NO; CODE_SIGN_STYLE = Automatic; MARKETING_VERSION = 0.1.0; CURRENT_PROJECT_VERSION = 1;
    ENABLE_TESTABILITY = YES; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; LD_RUNPATH_SEARCH_PATHS = ("$(inherited)","@executable_path/Frameworks");
   }; };
   A00000000000000000000094 = {isa = XCBuildConfiguration; name = Release; buildSettings = {
    PRODUCT_BUNDLE_IDENTIFIER = com.atlas.local.mobile; PRODUCT_NAME = "$(TARGET_NAME)"; GENERATE_INFOPLIST_FILE = YES;
-   INFOPLIST_KEY_CFBundleDisplayName = Atlas; INFOPLIST_KEY_NSCameraUsageDescription = "Take a picture only when you choose the native Camera action.";
+   INFOPLIST_KEY_CFBundleDisplayName = Atlas; INFOPLIST_KEY_NSCameraUsageDescription = "Take a picture only when you choose the native Camera action."; INFOPLIST_KEY_NSMicrophoneUsageDescription = "Record your question only while you use the voice button."; INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Turn your spoken question into text only while you use the voice button.";
    INFOPLIST_KEY_UILaunchScreen_Generation = YES; TARGETED_DEVICE_FAMILY = "1,2"; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
    SUPPORTS_MACCATALYST = NO; CODE_SIGN_STYLE = Automatic; MARKETING_VERSION = 0.1.0; CURRENT_PROJECT_VERSION = 1;
    LD_RUNPATH_SEARCH_PATHS = ("$(inherited)","@executable_path/Frameworks");

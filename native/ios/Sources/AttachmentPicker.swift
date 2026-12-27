@@ -83,15 +83,22 @@ struct MobileAttachmentControls: View {
     @State private var selectionEpoch = UUID()
 
     var body: some View {
+        HStack(spacing: 0) {
         Menu {
             Button { showFiles = true } label: { Label("Choose file", systemImage: "doc") }
             Button { showPhotos = true } label: { Label("Choose photo", systemImage: "photo") }
-            Button { showCamera = true } label: { Label("Take photo", systemImage: "camera") }
-                .disabled(!UIImagePickerController.isSourceTypeAvailable(.camera))
         } label: {
             Image(systemName: "plus.circle").font(.title2)
                 .frame(minWidth: 44, minHeight: 44)
                 .accessibilityLabel("Add attachment")
+        }
+        // NA-61: camera is an icon-only button in the Ask field, not a labelled menu item.
+        Button { showCamera = true } label: {
+            Image(systemName: "camera").font(.title2)
+                .frame(minWidth: 44, minHeight: 44)
+        }
+        .accessibilityLabel("Take photo")
+        .disabled(!UIImagePickerController.isSourceTypeAvailable(.camera))
         }
         .photosPicker(isPresented: $showPhotos, selection: $selectedPhoto, matching: .images, photoLibrary: .shared())
         .fileImporter(isPresented: $showFiles, allowedContentTypes: [.image, .pdf, .plainText, .commaSeparatedText]) { result in

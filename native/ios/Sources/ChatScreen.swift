@@ -1,6 +1,8 @@
 import SwiftUI
 import Foundation
 import UIKit
+import AVFoundation
+import Speech
 import AtlasMacClient
 
 @MainActor
@@ -8,6 +10,7 @@ struct MobileChatView: View {
     @ObservedObject var state: MobileState
     @State private var showSources = false
     @State private var showCitation = false
+    @StateObject private var voice = MobileVoiceInput()
 
     var body: some View {
         VStack(spacing: 0) {
@@ -71,7 +74,6 @@ struct MobileChatView: View {
         VStack(alignment: .leading, spacing: 6) {
             MobileAttachmentPreview(state: state)
             HStack(spacing: 8) {
-                MobileAttachmentControls(state: state)
                 Button {
                     showSources = true
                 } label: {
@@ -82,11 +84,21 @@ struct MobileChatView: View {
                 Toggle("Temporary", isOn: $state.temporary).font(.caption)
                     .fixedSize(horizontal: true, vertical: false)
             }
-            HStack(alignment: .bottom) {
+            HStack(alignment: .bottom, spacing: 8) {
+                MobileAttachmentControls(state: state)
                 TextField("Ask Atlas…", text: $state.draft, axis: .vertical)
                     .lineLimit(1...5)
                     .textFieldStyle(.roundedBorder)
                     .accessibilityLabel("Question")
+                Button {
+                    voice.toggle(state: state)
+                } label: {
+                    Image(systemName: voice.listening ? "mic.fill" : "mic")
+                        .font(.title2)
+                        .frame(minWidth: 44, minHeight: 44)
+                }
+                .accessibilityLabel(voice.listening ? "Stop voice input" : "Voice input")
+                .disabled(state.isSubmitting)
                 Button {
                     Task { await state.send() }
                 } label: {
@@ -125,6 +137,79 @@ struct MobileChatView: View {
             .navigationTitle("Sources for this question")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showSources = false } } }
         }
+    }
+}
+
+/// NA-61 voice input: on-device-or-server speech recognition into the Ask field, started and stopped by one icon button.
+/// Audio is captured only while the user has tapped the button; nothing is stored or sent except the text in the draft.
+@MainActor
+final class MobileVoiceInput: ObservableObject {
+    @Published private(set) var listening = false
+    private let engine = AVAudioEngine()
+    private var request: SFSpeechAudioBufferRecognitionRequest?
+    private var task: SFSpeechRecognitionTask?
+
+    func toggle(state: MobileState) {
+        if listening { stop(); return }
+        SFSpeechRecognizer.requestAuthorization { status in
+            Task { @MainActor in
+                guard status == .authorized else {
+                    state.attachmentNotice = "Speech recognition is not allowed. Enable it in Settings to use voice input."
+                    return
+                }
+                AVAudioApplication.requestRecordPermission { granted in
+                    Task { @MainActor in
+                        guard granted else {
+                            state.attachmentNotice = "Microphone access is not allowed. Enable it in Settings to use voice input."
+                            return
+                        }
+                        self.start(state: state)
+                    }
+                }
+            }
+        }
+    }
+
+    private func start(state: MobileState) {
+        guard let recognizer = SFSpeechRecognizer(), recognizer.isAvailable else {
+            state.attachmentNotice = "Voice input is not available right now."
+            return
+        }
+        do {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.record, mode: .measurement, options: .duckOthers)
+            try session.setActive(true, options: .notifyOthersOnDeactivation)
+            let request = SFSpeechAudioBufferRecognitionRequest()
+            request.shouldReportPartialResults = true
+            let input = engine.inputNode
+            input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { buffer, _ in
+                request.append(buffer)
+            }
+            engine.prepare()
+            try engine.start()
+            self.request = request
+            listening = true
+            task = recognizer.recognitionTask(with: request) { result, error in
+                Task { @MainActor in
+                    if let result { state.draft = result.bestTranscription.formattedString }
+                    if error != nil || result?.isFinal == true { self.stop() }
+                }
+            }
+        } catch {
+            stop()
+            state.attachmentNotice = "Voice input could not start."
+        }
+    }
+
+    func stop() {
+        if engine.isRunning { engine.stop() }
+        engine.inputNode.removeTap(onBus: 0)
+        request?.endAudio()
+        task?.cancel()
+        request = nil
+        task = nil
+        listening = false
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 }
 
