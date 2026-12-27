@@ -14,6 +14,7 @@ import json
 import os
 import re
 import stat
+import sys
 from collections.abc import Callable, Iterator
 from dataclasses import replace
 from pathlib import Path
@@ -230,7 +231,11 @@ class MlxEngine:
         try:
             self._mod = self._mod or self._import("mlx_lm")
             self._pair = self._mod.load(str(folder), tokenizer_config={"trust_remote_code": False})
-        except Exception:  # noqa: BLE001  (a library error must not carry a path or content upward)
+        except Exception as error:  # noqa: BLE001  (a library error must not carry a path or content upward)
+            if (
+                os.environ.get("ATLAS_LOAD_DIAGNOSTIC") == "1"
+            ):  # opt-in, set only by a local diagnostic; prints the error class and its first 200 characters to stderr
+                print("load_diagnostic", type(error).__name__, str(error)[:200], file=sys.stderr, flush=True)
             raise RuntimeFailure("load_failed") from None
 
     def unload(self) -> None:
