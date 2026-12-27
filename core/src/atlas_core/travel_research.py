@@ -72,6 +72,35 @@ def read_sources(body: dict[str, Any], read: Callable[[str], dict[str, Any]], ch
     return results
 
 
+def _model_quotes(quotes: Callable[..., dict[str, Any]], text: str, digest: str, check: Callable[[], bool]) -> tuple[dict[str, Any] | None, str | None]:
+    """The model's reply, or (None, status) when the model call fails."""
+    try:
+        reply = quotes(
+            text,
+            digest,
+            "Compare the selected travel sources. Quote exactly the route, lodging, entry rules, vegetarian, accessibility, price or refund terms; omit absent evidence.",
+            check,
+        )
+    except CoreError as exc:
+        current(check)
+        return None, "model_unavailable" if exc.code == "model_unavailable" else "not_verified"
+    current(check)
+    return reply, None
+
+
+def _verified_extracts(reply: dict[str, Any], digest: str, sources: list[dict[str, Any]]) -> list[dict[str, str]]:
+    """Quotes the model gave that appear exactly once in one source, when the reply is bound to this text."""
+    extracts: list[dict[str, str]] = []
+    if reply.get("status") == "verified_quotes" and reply.get("original_sha256") == digest:
+        for quote in dict.fromkeys(reply.get("quotes", [])):
+            if not isinstance(quote, str) or not quote.strip():
+                continue
+            matches = [row for row in sources if quote in row["excerpt"]]
+            if len(matches) == 1:
+                extracts.append({"id": matches[0]["id"], "quote": quote})
+    return extracts
+
+
 def prepare(
     body: dict[str, Any], read: Callable[[str], dict[str, Any]], quotes: Callable[..., dict[str, Any]] | None, check: Callable[[], bool]
 ) -> dict[str, Any]:
@@ -81,29 +110,15 @@ def prepare(
     text = "\n\n".join(f"{row['category']}\n{row['excerpt']}" for row in sources)
     current(check)
     status = "no_evidence" if not sources else "model_unavailable" if quotes is None else "not_verified"
-    extracts = []
+    extracts: list[dict[str, str]] = []
     if sources and quotes is not None and len(text.encode("utf-8")) <= MAX_BUDGET:
         digest = hashlib.sha256(text.encode()).hexdigest()
-        try:
-            reply = quotes(
-                text,
-                digest,
-                "Compare the selected travel sources. Quote exactly the route, lodging, entry rules, vegetarian, accessibility, price or refund terms; omit absent evidence.",
-                check,
-            )
-        except CoreError as exc:
-            current(check)
-            status = "model_unavailable" if exc.code == "model_unavailable" else "not_verified"
+        reply, failure = _model_quotes(quotes, text, digest, check)
+        if failure is not None:
+            status = failure
         else:
-            current(check)
-            if reply.get("status") == "verified_quotes" and reply.get("original_sha256") == digest:
-                for quote in dict.fromkeys(reply.get("quotes", [])):
-                    if not isinstance(quote, str) or not quote.strip():
-                        continue
-                    matches = [row for row in sources if quote in row["excerpt"]]
-                    if len(matches) == 1:
-                        extracts.append({"id": matches[0]["id"], "quote": quote})
-                if extracts:
-                    status = "verified_quotes"
+            extracts = _verified_extracts(reply or {}, digest, sources)
+            if extracts:
+                status = "verified_quotes"
     current(check)
     return {"status": status, "sources": results, "extracts": extracts}

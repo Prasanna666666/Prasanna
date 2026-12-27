@@ -74,6 +74,35 @@ def distance_km(first: dict[str, Any], second: dict[str, Any]) -> float | None:
     return 2 * EARTH_KM * asin(min(1.0, sqrt(half)))
 
 
+def _check_identity(row: dict[str, Any], keys: set[str]) -> None:
+    if (
+        not isinstance(row, dict)
+        or not FIELDS <= set(row) <= FIELDS | OPTIONAL_FIELDS
+        or not isinstance(row["id"], str)
+        or not IDENT.fullmatch(row["id"])
+        or row["id"] in keys
+    ):
+        raise ValueError("invalid entry")
+
+
+def _check_texts(row: dict[str, Any]) -> None:
+    for name, cap in (("title", MAX_TITLE), ("place", MAX_PLACE)):
+        value = row[name]
+        if not isinstance(value, str) or not value.strip() or not value.isprintable() or len(value) > cap:
+            raise ValueError("invalid text")
+
+
+def _check_range(row: dict[str, Any], lower: Any, upper: Any) -> None:
+    start, end = instant(row["starts"]), instant(row["ends"])
+    if end <= start or start < lower or (upper is not None and end > upper):
+        raise ValueError("entry outside trip or invalid range")
+
+
+def _check_buffer(row: dict[str, Any]) -> None:
+    if type(row["buffer_minutes"]) is not int or not 0 <= row["buffer_minutes"] <= MAX_BUFFER:
+        raise ValueError("invalid transfer assumption")
+
+
 def validate_wire(raw: str, trip_start: str, trip_end: str) -> list[dict[str, Any]]:
     """Validate the itinerary wire text against the trip's start and end dates and return its rows."""
     if len(raw.encode("utf-8")) > MAX_BYTES:
@@ -84,27 +113,14 @@ def validate_wire(raw: str, trip_start: str, trip_end: str) -> list[dict[str, An
     lower, upper = instant(trip_start), instant(trip_end) if trip_end else None
     keys = set()
     for row in rows:
-        if (
-            not isinstance(row, dict)
-            or not FIELDS <= set(row) <= FIELDS | OPTIONAL_FIELDS
-            or not isinstance(row["id"], str)
-            or not IDENT.fullmatch(row["id"])
-            or row["id"] in keys
-        ):
-            raise ValueError("invalid entry")
+        _check_identity(row, keys)
         keys.add(row["id"])
-        for name, cap in (("title", MAX_TITLE), ("place", MAX_PLACE)):
-            value = row[name]
-            if not isinstance(value, str) or not value.strip() or not value.isprintable() or len(value) > cap:
-                raise ValueError("invalid text")
+        _check_texts(row)
         if "source" in row:
             _check_source(row["source"])
         _check_extras(row)
-        start, end = instant(row["starts"]), instant(row["ends"])
-        if end <= start or start < lower or (upper is not None and end > upper):
-            raise ValueError("entry outside trip or invalid range")
-        if type(row["buffer_minutes"]) is not int or not 0 <= row["buffer_minutes"] <= MAX_BUFFER:
-            raise ValueError("invalid transfer assumption")
+        _check_range(row, lower, upper)
+        _check_buffer(row)
     return sorted(rows, key=lambda row: (instant(row["starts"]), row["id"]))
 
 

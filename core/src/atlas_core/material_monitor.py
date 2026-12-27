@@ -105,7 +105,7 @@ class Plan:
     stop_after: datetime | None = None
     stop_when_resolved: bool = False
 
-    def __post_init__(self) -> None:
+    def _check_shape(self) -> None:
         if not _identity(self.identity) or not _identity(self.reviewed_revision):
             raise MonitorError("invalid_plan")
         if not 1 <= len(self.scopes) <= MAX_SOURCES or len({scope.source for scope in self.scopes}) != len(self.scopes):
@@ -114,12 +114,16 @@ class Plan:
             raise MonitorError("invalid_plan_rule")
         if not self.triggers or not self.triggers <= TRIGGERS or self.state not in {"active", "paused", "stopped"}:
             raise MonitorError("invalid_plan")
+
+    def _check_schedule(self) -> None:
         try:
             ZoneInfo(self.zone)
         except (ValueError, ZoneInfoNotFoundError) as exc:
             raise MonitorError("invalid_zone") from exc
         if not _integer(self.cadence_minutes, 15, 1440) or not _integer(self.daily_budget, 1, 24):
             raise MonitorError("invalid_cadence")
+
+    def _check_limits(self) -> None:
         if not _integer(self.max_interruptions, 1, 5) or not _integer(self.daily_interruptions, 1, 8):
             raise MonitorError("invalid_interruptions")
         if self.quiet is not None and (
@@ -128,6 +132,11 @@ class Plan:
             raise MonitorError("invalid_quiet")
         if self.stop_after is not None and not _aware(self.stop_after):
             raise MonitorError("invalid_end")
+
+    def __post_init__(self) -> None:
+        self._check_shape()
+        self._check_schedule()
+        self._check_limits()
 
 
 @dataclass(frozen=True)

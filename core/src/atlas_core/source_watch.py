@@ -567,7 +567,7 @@ class SourceWatchers:
             now = self._clock()
             return {"watchers": [self._row(t, now) for t in self._types]}
 
-    def _check_config(self, source: str, entry: Mapping[str, Any], body: Mapping[str, Any], now: datetime) -> tuple[str, datetime | None]:
+    def _check_switches(self, source: str, body: Mapping[str, Any]) -> None:
         for key, top in (("cadence_minutes", MAX_MINUTES), ("daily_budget", MAX_BUDGET)):
             value = body.get(key, 1)
             if not (isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= top):
@@ -580,14 +580,20 @@ class SourceWatchers:
             raise CoreError("invalid_request")
         if "background_runs" in body and (type(body["background_runs"]) is not bool or (body["background_runs"] and not self._permitted(source))):
             raise CoreError("invalid_request")
-        requested_mode = body.get("alert_mode", entry["alert_mode"])
-        if requested_mode not in ALERT_MODES or (source.startswith(EXTERNAL_PREFIX) and requested_mode != "any_change"):
-            raise CoreError("invalid_request")
+
+    def _check_cutoff(self, body: Mapping[str, Any], entry: Mapping[str, Any], now: datetime) -> datetime | None:
         stop_after = body.get("stop_after", entry["stop_after"])
         cutoff = _parse(stop_after)
         if "stop_after" in body and stop_after is not None and (cutoff is None or not now < cutoff <= now + timedelta(days=MAX_WATCH_DAYS)):
             raise CoreError("invalid_request")
-        return requested_mode, cutoff
+        return cutoff
+
+    def _check_config(self, source: str, entry: Mapping[str, Any], body: Mapping[str, Any], now: datetime) -> tuple[str, datetime | None]:
+        self._check_switches(source, body)
+        requested_mode = body.get("alert_mode", entry["alert_mode"])
+        if requested_mode not in ALERT_MODES or (source.startswith(EXTERNAL_PREFIX) and requested_mode != "any_change"):
+            raise CoreError("invalid_request")
+        return requested_mode, self._check_cutoff(body, entry, now)
 
     def configure(self, body: Mapping[str, Any], *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:
         """Pause or resume one watcher and set its cadence (minutes) and daily budget (looks per day). An unknown watcher is not found."""

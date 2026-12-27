@@ -150,12 +150,7 @@ def parse_page(body: bytes, fetched: datetime, *, outline: bool = False) -> tupl
     return text, None if stamp is None else _publication(stamp, fetched), forms
 
 
-def parse_feed(text: str, now: datetime) -> dict[str, Any]:
-    """`news_file.imported_feed` in the worker; ValueError for a feed it refuses."""
-    result = _ask({"op": "feed", "at": now.isoformat()}, text.encode("utf-8"))
-    if set(result) not in ({"entry_count", "accepted", "headlines", "omitted"}, {"entry_count", "accepted", "rejected", "headlines", "omitted"}):
-        raise ParserUnavailable("malformed")
-    rows = result["headlines"]
+def _check_counts(result: dict[str, Any]) -> None:
     if any(type(result[k]) is not int or result[k] < 0 for k in ("entry_count", "accepted", "omitted")):
         raise ParserUnavailable("malformed")
     if "rejected" in result:  # UC-053: every entry is accepted or counted under one closed reason
@@ -164,6 +159,9 @@ def parse_feed(text: str, now: datetime) -> dict[str, Any]:
             raise ParserUnavailable("malformed")
         if result["accepted"] + sum(counts.values()) != result["entry_count"]:
             raise ParserUnavailable("malformed")
+
+
+def _check_headlines(rows: Any) -> None:
     if not isinstance(rows, list) or len(rows) > MAX_DISPLAY:
         raise ParserUnavailable("malformed")
     for row in rows:
@@ -174,6 +172,16 @@ def parse_feed(text: str, now: datetime) -> dict[str, Any]:
             or not row["source_url"].startswith("https://")
         ):
             raise ParserUnavailable("malformed")
+
+
+def parse_feed(text: str, now: datetime) -> dict[str, Any]:
+    """`news_file.imported_feed` in the worker; ValueError for a feed it refuses."""
+    result = _ask({"op": "feed", "at": now.isoformat()}, text.encode("utf-8"))
+    if set(result) not in ({"entry_count", "accepted", "headlines", "omitted"}, {"entry_count", "accepted", "rejected", "headlines", "omitted"}):
+        raise ParserUnavailable("malformed")
+    rows = result["headlines"]
+    _check_counts(result)
+    _check_headlines(rows)
     return result
 
 

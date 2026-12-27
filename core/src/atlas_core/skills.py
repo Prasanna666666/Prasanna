@@ -86,6 +86,30 @@ def _manifest(root: Path) -> dict[str, str]:
     return {str(k): str(v) for k, v in files.items()}
 
 
+def _check_hashes(documents: dict[str, Document], listed: dict[str, str]) -> None:
+    for rel, doc in documents.items():
+        if doc.sha256 != listed[rel]:
+            raise SkillError("hash_mismatch", rel)
+
+
+def _header_ids(rule: Document, key: str) -> tuple[str, ...]:
+    return tuple(x.strip() for x in rule.header.get(key, "").split(",") if x.strip())
+
+
+def _check_enforced(enforced: tuple[str, ...]) -> None:
+    for rule_id in enforced:
+        if rule_id not in ENFORCEMENT:
+            raise SkillError("unenforceable_rule", rule_id)
+
+
+def _skill_documents(documents: dict[str, Document]) -> tuple[Document, ...]:
+    skills = tuple(d for d in documents.values() if d.path.startswith("skills/"))
+    for skill in skills:
+        if "tool" not in skill.header:
+            raise SkillError("skill_without_tool", skill.path)
+    return skills
+
+
 def load(root: Path | None = None) -> Bundle:
     """Load the skill bundle from a folder, defaulting to the bundled skills folder."""
     root = SKILLS_DIR if root is None else root
@@ -94,22 +118,15 @@ def load(root: Path | None = None) -> Bundle:
     if sorted(listed) != on_disk:
         raise SkillError("manifest_mismatch")
     documents = {rel: _read(root, rel) for rel in on_disk}
-    for rel, doc in documents.items():
-        if doc.sha256 != listed[rel]:
-            raise SkillError("hash_mismatch", rel)
+    _check_hashes(documents, listed)
     rules = [d for d in documents.values() if d.path.startswith("rules/")]
     if len(rules) != 1:
         raise SkillError("one_rules_file_expected")
     rule = rules[0]
-    enforced = tuple(x.strip() for x in rule.header.get("enforced", "").split(",") if x.strip())
-    guidance = tuple(x.strip() for x in rule.header.get("guidance", "").split(",") if x.strip())
-    for rule_id in enforced:
-        if rule_id not in ENFORCEMENT:
-            raise SkillError("unenforceable_rule", rule_id)
-    skills = tuple(d for d in documents.values() if d.path.startswith("skills/"))
-    for skill in skills:
-        if "tool" not in skill.header:
-            raise SkillError("skill_without_tool", skill.path)
+    enforced = _header_ids(rule, "enforced")
+    guidance = _header_ids(rule, "guidance")
+    _check_enforced(enforced)
+    skills = _skill_documents(documents)
     return Bundle(rule, skills, enforced, guidance)
 
 

@@ -176,13 +176,8 @@ def _read_head(conn: socket.socket, deadline: float) -> tuple[bytes, bytes] | No
     return None if len(head) > MAX_HEAD_BYTES else (head, rest)
 
 
-def _declared(head: bytes) -> int | None:
-    """Refuse ambiguous framing before passing one signed, bounded request to Core."""
-    lines = head.decode("latin-1").split("\r\n")
-    parts = lines[0].split(" ")
-    if len(parts) != REQUEST_LINE_PARTS or parts[0] not in _ALLOWED_METHODS or parts[2] not in _ALLOWED_PROTOCOLS:
-        return None
-    target = parts[1]
+def _check_target(target: str) -> None:
+    """Refuse a request target that is local-only, ambiguous or not forwardable to Core."""
     path = target.split("?", 1)[0]
     decoded = unquote(path)
     if (
@@ -196,6 +191,10 @@ def _declared(head: bytes) -> int | None:
         or any(ch.isspace() for ch in target)
     ):
         raise RelayRefused("path_not_forwarded")
+
+
+def _parse_headers(lines: list[str]) -> dict[str, str] | None:
+    """Header map by lower-case name, or None when a header line is malformed or repeated."""
     headers: dict[str, str] = {}
     for line in lines[1:]:
         name, sep, value = line.partition(":")
@@ -203,6 +202,19 @@ def _declared(head: bytes) -> int | None:
         if not sep or not _HEADER_NAME.fullmatch(name) or key in headers:
             return None
         headers[key] = value.strip()
+    return headers
+
+
+def _declared(head: bytes) -> int | None:
+    """Refuse ambiguous framing before passing one signed, bounded request to Core."""
+    lines = head.decode("latin-1").split("\r\n")
+    parts = lines[0].split(" ")
+    if len(parts) != REQUEST_LINE_PARTS or parts[0] not in _ALLOWED_METHODS or parts[2] not in _ALLOWED_PROTOCOLS:
+        return None
+    _check_target(parts[1])
+    headers = _parse_headers(lines)
+    if headers is None:
+        return None
     length = headers.get("content-length", "0")
     if "transfer-encoding" in headers or not length.isascii() or not length.isdigit() or len(length) > len(str(MAX_BODY_BYTES)):
         return None

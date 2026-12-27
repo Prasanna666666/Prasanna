@@ -125,6 +125,45 @@ def verify_release(manifest: bytes, signature: bytes, public_key: Ed25519PublicK
     return release
 
 
+def _check_member(member: zipfile.ZipInfo, name: str, parts: tuple[str, ...]) -> None:
+    """Refuse names that are not plain, bounded relative paths, and entries that are not files or directories."""
+    if (
+        member.orig_filename != name
+        or "\\" in name
+        or len(name.encode("utf-8")) > _MAX_PATH_BYTES
+        or len(parts) > _MAX_PATH_LEVELS
+        or any(not token or token in (".", "..") or len(token.encode("utf-8")) > _MAX_COMPONENT_BYTES for token in parts)
+    ):
+        raise UpdateError("unsafe_artefact")
+    mode = (member.external_attr >> 16) & FILE_TYPE_MASK
+    if mode not in (0, stat.S_IFREG, stat.S_IFDIR) or (mode == stat.S_IFDIR and not member.is_dir()):
+        raise UpdateError("unsafe_artefact")
+
+
+def _register_parts(
+    member: zipfile.ZipInfo,
+    parts: tuple[str, ...],
+    prefixes: dict[tuple[str, ...], tuple[str, ...]],
+    parents: set[tuple[str, ...]],
+    actual_files: set[tuple[str, ...]],
+    data_files: set[tuple[str, ...]],
+) -> None:
+    """Record every prefix of one member path, refusing paths that alias each other or a file used as a directory."""
+    for i in range(1, len(parts) + 1):
+        actual = parts[:i]
+        key = tuple(unicodedata.normalize("NFC", token).casefold() for token in actual)
+        if prefixes.setdefault(key, actual) != actual:
+            raise UpdateError("unsafe_artefact")  # two paths that alias on a macOS volume
+        if i < len(parts):
+            parents.add(key)
+        elif key in actual_files:
+            raise UpdateError("unsafe_artefact")
+        else:
+            actual_files.add(key)
+            if not member.is_dir():
+                data_files.add(key)
+
+
 def _archive_paths(members: list[zipfile.ZipInfo]) -> None:
     actual_files: set[tuple[str, ...]] = set()
     prefixes: dict[tuple[str, ...], tuple[str, ...]] = {}
@@ -133,30 +172,8 @@ def _archive_paths(members: list[zipfile.ZipInfo]) -> None:
     for member in members:
         name = member.filename
         parts = tuple(name.removesuffix("/").split("/"))
-        mode = (member.external_attr >> 16) & FILE_TYPE_MASK
-        if (
-            member.orig_filename != name
-            or "\\" in name
-            or len(name.encode("utf-8")) > _MAX_PATH_BYTES
-            or len(parts) > _MAX_PATH_LEVELS
-            or any(not token or token in (".", "..") or len(token.encode("utf-8")) > _MAX_COMPONENT_BYTES for token in parts)
-        ):
-            raise UpdateError("unsafe_artefact")
-        if mode not in (0, stat.S_IFREG, stat.S_IFDIR) or (mode == stat.S_IFDIR and not member.is_dir()):
-            raise UpdateError("unsafe_artefact")
-        for i in range(1, len(parts) + 1):
-            actual = parts[:i]
-            key = tuple(unicodedata.normalize("NFC", token).casefold() for token in actual)
-            if prefixes.setdefault(key, actual) != actual:
-                raise UpdateError("unsafe_artefact")  # two paths that alias on a macOS volume
-            if i < len(parts):
-                parents.add(key)
-            elif key in actual_files:
-                raise UpdateError("unsafe_artefact")
-            else:
-                actual_files.add(key)
-                if not member.is_dir():
-                    data_files.add(key)
+        _check_member(member, name, parts)
+        _register_parts(member, parts, prefixes, parents, actual_files, data_files)
     if data_files.intersection(parents):
         raise UpdateError("unsafe_artefact")
 

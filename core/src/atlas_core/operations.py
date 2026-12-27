@@ -65,6 +65,33 @@ def _moment(text: str) -> datetime | None:
     return value if value.tzinfo else None  # a time without an offset (written before UC-L21) names no moment: skipped, never read as UTC
 
 
+def _calendar_spans(calendar: list[tuple[str, str, dict[str, Any]]]) -> list[tuple[str, datetime, datetime]]:
+    """Calendar records with a usable start, as (id, start, end); an event with no end lasts DEFAULT_EVENT."""
+    events: list[tuple[str, datetime, datetime]] = []
+    for record_id, _title, fields in calendar:
+        start = _moment(fields.get("starts", ""))
+        if start is None:
+            continue
+        end_text = fields.get("ends", "").strip()
+        end = _moment(end_text) if end_text else start + DEFAULT_EVENT
+        if end is not None and end > start:
+            events.append((record_id, start, end))
+    return events
+
+
+def _attention_row(n: Any, titles: dict[str, str]) -> dict[str, Any]:
+    first = n.dedupe_key.split(":")[1]
+    verb = "overlaps" if n.kind == "calendar_conflict" else "may be the same as"
+    return {
+        "kind": n.kind,
+        "record_id": n.record_id,
+        "title": _line(f"“{titles.get(first, '')}” {verb} “{titles.get(n.record_id, '')}”"),
+        "priority": n.priority,
+        "key": n.dedupe_key,
+        "area": (n.suggested_action or "").split(".", 1)[0],
+    }
+
+
 class Operations:
     """Facade that routes the owner's operations, approvals, bulk actions, devices and receipts to their services."""
 
@@ -109,30 +136,31 @@ class Operations:
             "previous_cursor": (f"{max(0, offset - RECORD_PAGE_SIZE)}:{revision}" if offset else None),
         }
 
+    def _storage_items(self) -> list[dict[str, Any]]:
+        return [
+            {"kind": n.kind, "record_id": n.record_id, "title": "", "priority": n.priority, "key": n.dedupe_key}
+            for n in (self._storage_alerts() if self._storage_alerts is not None else [])
+        ]
+
+    def _owned_records(self) -> tuple[dict[str, str], dict[str, list[tuple[str, str, dict[str, Any]]]]]:
+        """Titles by record id, and each attention domain's records as (id, title, fields)."""
+        titles: dict[str, str] = {}
+        own: dict[str, list[tuple[str, str, dict[str, Any]]]] = {}
+        for domain in ("calendar", "contacts"):
+            own[domain] = [(s.record.record_id, s.record.title, dict(s.record.fields)) for s in self._store.in_domain(domain)]
+            titles.update({rid: title for rid, title, _ in own[domain]})
+        return titles, own
+
     def attention(self) -> dict[str, Any]:
         """What needs the owner's attention, by code, from the owner's own records: calendar events whose times overlap, and contacts or events that
         look like one thing recorded twice (UC-L23; reported, never merged). Records without a usable start are skipped, never guessed. A pair of
         events that is a likely duplicate is reported as that, not also as an overlap. First, when the disk is low or critical on space, one
         content-free storage item (its kind and level only, no title; UC-044, UC-L24): the app says it in words and shows the storage view."""
-        storage = [
-            {"kind": n.kind, "record_id": n.record_id, "title": "", "priority": n.priority, "key": n.dedupe_key}
-            for n in (self._storage_alerts() if self._storage_alerts is not None else [])
-        ]
+        storage = self._storage_items()
         if self._store is None:
             return {"items": storage[:HOME_ATTENTION_LIMIT], "more": len(storage) > HOME_ATTENTION_LIMIT}
-        titles: dict[str, str] = {}
-        events, own = [], {}
-        for domain in ("calendar", "contacts"):
-            own[domain] = [(s.record.record_id, s.record.title, dict(s.record.fields)) for s in self._store.in_domain(domain)]
-            titles.update({rid: title for rid, title, _ in own[domain]})
-        for record_id, _title, fields in own["calendar"]:
-            start = _moment(fields.get("starts", ""))
-            if start is None:
-                continue
-            end_text = fields.get("ends", "").strip()
-            end = _moment(end_text) if end_text else start + DEFAULT_EVENT
-            if end is not None and end > start:
-                events.append((record_id, start, end))
+        titles, own = self._owned_records()
+        events = _calendar_spans(own["calendar"])
         limit = HOME_ATTENTION_LIMIT + 1
         duplicates = [n for domain in ("calendar", "contacts") for n in record_duplicates(domain, own[domain], limit=limit)]
         twice = {tuple(n.dedupe_key.split(":")[1:]) for n in duplicates}
@@ -141,18 +169,7 @@ class Operations:
         more = len(overlaps) == limit or len(storage) + len(found) > HOME_ATTENTION_LIMIT
         items = storage[:HOME_ATTENTION_LIMIT]
         for n in found[: HOME_ATTENTION_LIMIT - len(items)]:
-            first = n.dedupe_key.split(":")[1]
-            verb = "overlaps" if n.kind == "calendar_conflict" else "may be the same as"
-            items.append(
-                {
-                    "kind": n.kind,
-                    "record_id": n.record_id,
-                    "title": _line(f"“{titles.get(first, '')}” {verb} “{titles.get(n.record_id, '')}”"),
-                    "priority": n.priority,
-                    "key": n.dedupe_key,
-                    "area": (n.suggested_action or "").split(".", 1)[0],
-                }
-            )
+            items.append(_attention_row(n, titles))
         return {"items": items, "more": more}
 
     def paperwork_deadlines(self, today: date) -> dict[str, int] | None:

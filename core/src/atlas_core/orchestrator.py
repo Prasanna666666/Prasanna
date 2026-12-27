@@ -253,6 +253,35 @@ def _validate_plan_terms(plan: list[TaskContract], by_id: Mapping[str, TaskContr
         raise PlanRejected("foreign_execution_owner")
 
 
+def _check_tasks(plan: list[TaskContract], by_id: Mapping[str, TaskContract], registry: Registry) -> None:
+    for t in plan:
+        _check_task(t, by_id, registry)
+        if not math.isfinite(t.seconds) or t.seconds <= 0:
+            raise PlanRejected("invalid_task_budget")
+
+
+def _check_parent_cycles(plan: list[TaskContract], by_id: Mapping[str, TaskContract]) -> None:
+    for t in plan:
+        seen_parents = {t.task_id}
+        ancestor = t.parent
+        while ancestor is not None:
+            if ancestor in seen_parents:
+                raise PlanRejected("parent_cycle")
+            seen_parents.add(ancestor)
+            ancestor = by_id[ancestor].parent
+
+
+def _check_dependency_order(plan: list[TaskContract]) -> None:
+    seen: set[str] = set()
+    pending = list(plan)
+    while pending:  # a cycle is a plan that can never run
+        ready = [t for t in pending if all(d in seen for d in t.depends_on)]
+        if not ready:
+            raise PlanRejected("dependency_cycle")
+        seen |= {t.task_id for t in ready}
+        pending = [t for t in pending if t.task_id not in seen]
+
+
 def validate(plan: list[TaskContract], registry: Registry, *, require_terms: bool = False) -> None:
     """Check a plan against the sealed registry and reject it if any task is not valid."""
     if not registry.sealed:
@@ -262,28 +291,11 @@ def validate(plan: list[TaskContract], registry: Registry, *, require_terms: boo
     by_id = {t.task_id: t for t in plan}
     if len(by_id) != len(plan):
         raise PlanRejected("duplicate_task")
-    for t in plan:
-        _check_task(t, by_id, registry)
-        if not math.isfinite(t.seconds) or t.seconds <= 0:
-            raise PlanRejected("invalid_task_budget")
+    _check_tasks(plan, by_id, registry)
     if require_terms or any(t.terms is not None for t in plan):
         _validate_plan_terms(plan, by_id)
-    for t in plan:
-        seen_parents = {t.task_id}
-        ancestor = t.parent
-        while ancestor is not None:
-            if ancestor in seen_parents:
-                raise PlanRejected("parent_cycle")
-            seen_parents.add(ancestor)
-            ancestor = by_id[ancestor].parent
-    seen: set[str] = set()
-    pending = list(plan)
-    while pending:  # a cycle is a plan that can never run
-        ready = [t for t in pending if all(d in seen for d in t.depends_on)]
-        if not ready:
-            raise PlanRejected("dependency_cycle")
-        seen |= {t.task_id for t in ready}
-        pending = [t for t in pending if t.task_id not in seen]
+    _check_parent_cycles(plan, by_id)
+    _check_dependency_order(plan)
 
 
 @dataclass

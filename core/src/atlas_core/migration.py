@@ -1292,9 +1292,8 @@ def reconcile(before: Inventory, plan: Plan, sink: Sink) -> Reconciliation:
     return _reconcile_records(before, plan, list(sink.records.values()))
 
 
-def _reconcile_records(before: Inventory, plan: Plan, visible: list[Record]) -> Reconciliation:
+def _transaction_problems(before: Inventory, plan: Plan, imported: list[Record]) -> list[str]:
     problems: list[str] = []
-    imported = [r for r in visible if r.record_id.startswith(ID_PREFIX)]
     if len(imported) + len(plan.skipped) != before.transactions or plan.skipped:
         problems.append("count_mismatch")
     totals: dict[tuple[str, str], int] = {}
@@ -1305,19 +1304,31 @@ def _reconcile_records(before: Inventory, plan: Plan, visible: list[Record]) -> 
         problems.append("sum_mismatch")
     if _digest(imported) != _digest([r for r in plan.records if r.record_id.startswith(ID_PREFIX)]):
         problems.append("content_mismatch")
+    return problems
+
+
+def _table_problems(before: Inventory, plan: Plan, table: Table, back: list[Record], planned: list[Record]) -> list[str]:
+    problems: list[str] = []
+    source, mapped, read = before.mapped[table.name], plan.tables.get(table.name), _record_totals(back, table)
+    if plan.skipped_rows.get(table.name) or mapped is None or not source.rows == mapped.rows == read.rows:
+        problems.append("count_mismatch")
+    if mapped is None or not source.sums == mapped.sums == read.sums:
+        problems.append("sum_mismatch")
+    if _digest(back) != _digest(planned):
+        problems.append("content_mismatch")
+    return problems
+
+
+def _reconcile_records(before: Inventory, plan: Plan, visible: list[Record]) -> Reconciliation:
+    imported = [r for r in visible if r.record_id.startswith(ID_PREFIX)]
+    problems: list[str] = _transaction_problems(before, plan, imported)
     counts = [("transactions", len(imported))]
     for table in TABLES:
         if table.name not in before.mapped:
             continue
         back = [r for r in visible if r.record_id.startswith(table.prefix)]
         planned = [r for r in plan.records if r.record_id.startswith(table.prefix)]
-        source, mapped, read = before.mapped[table.name], plan.tables.get(table.name), _record_totals(back, table)
-        if plan.skipped_rows.get(table.name) or mapped is None or not source.rows == mapped.rows == read.rows:
-            problems.append("count_mismatch")
-        if mapped is None or not source.sums == mapped.sums == read.sums:
-            problems.append("sum_mismatch")
-        if _digest(back) != _digest(planned):
-            problems.append("content_mismatch")
+        problems.extend(_table_problems(before, plan, table, back, planned))
         counts.append((table.name, len(back)))
     unique = tuple(dict.fromkeys(problems))  # each kind of problem once, in the order first found
     return Reconciliation(
