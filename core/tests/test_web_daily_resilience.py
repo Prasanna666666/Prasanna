@@ -141,7 +141,7 @@ def test_under_host_pressure_a_question_goes_first_pending_work_is_shown_and_it_
         pressure("critical")
         task_id = _ask(web)
         waiting = web.call("GET", "/home?task=" + task_id)
-        assert "Thinking. Use Refresh" in waiting and "Waiting: 3." in web.call("GET", "/home")
+        assert "Thinking. The answer appears here" in waiting and "Waiting: 3." in web.call("GET", "/home")
 
         core.tick()
         page = web.call("GET", "/home?task=" + task_id)
