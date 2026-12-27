@@ -1,12 +1,13 @@
 import AtlasMacClient
 import SwiftUI
 
-/// Health: one tile per measure with the Core's latest reading. A tapped tile opens the measure's values in place.
-/// Shown only while the owner allows Health. With no readings, one next step.
+/// Health: the latest reading as the hero figure, its position in the Core's lowest-to-highest range, and an insight carousel.
+/// Tapping the hero opens the measure's values in a sheet. Shown only while the owner allows Health. With no readings, one next step.
 @MainActor
 struct HealthScreen: View {
     @ObservedObject var model: WorkspaceModel
     @State private var open: DrillDetail?
+    @State private var index = 0
 
     var body: some View {
         CanvasPage {
@@ -16,25 +17,31 @@ struct HealthScreen: View {
             }
         }
         .task { await model.refreshHealth() }
+        .sheet(item: $open) { detail in
+            DrillView(detail: detail) { open = nil }.padding(40).frame(minWidth: 420)
+        }
     }
 
     @ViewBuilder private var content: some View {
         let measures = model.health?.measures ?? []
         if model.health == nil {
             EmptyView()
-        } else if let detail = open {
-            DrillView(detail: detail) { open = nil }
         } else if model.health?.state == "ready" && !measures.isEmpty {
+            let measure = measures[min(index, measures.count - 1)]
             VStack(alignment: .leading, spacing: 28) {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 200), spacing: 16)], alignment: .leading, spacing: 16) {
-                    ForEach(Array(measures.enumerated()), id: \.offset) { _, measure in
-                        Button { open = HealthFacts.detail(measure) } label: { tile(measure) }
+                if measures.count > 1 {
+                    HStack(spacing: 20) {
+                        ForEach(Array(measures.enumerated()), id: \.offset) { i, item in
+                            Button { index = i } label: {
+                                Text(display(item.measure)).font(AtlasStyle.body)
+                                    .foregroundStyle(i == index ? AtlasStyle.accent : AtlasStyle.muted)
+                            }
                             .buttonStyle(.plain)
+                        }
                     }
                 }
-                NextStepButton(title: "Ask Atlas how my health is trending") {
-                    model.openNextStep(.home, draft: "How are my health measures trending?")
-                }
+                hero(measure)
+                InsightCarousel(cards: HealthFacts.cards(measure))
             }
             .frame(maxWidth: AtlasStyle.columnWidth, alignment: .leading)
         } else {
@@ -50,34 +57,54 @@ struct HealthScreen: View {
         }
     }
 
-    /// The tile: the measure's name, its latest value as the one figure, and the Core's range only when it reported one.
-    private func tile(_ measure: HealthSummary.Measure) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+    /// The latest reading large, the Core's range underneath with the latest marked on it. Tap opens the measure.
+    private func hero(_ measure: HealthSummary.Measure) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
             Text(display(measure.measure)).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
             if let latest = measure.latest {
-                Text("\(latest.value) \(measure.unit)").font(AtlasStyle.display(22)).foregroundStyle(AtlasStyle.text)
+                Text("\(latest.value) \(measure.unit)").font(AtlasStyle.display(44)).monospacedDigit()
+                    .foregroundStyle(AtlasStyle.text)
             }
-            if let range = HealthFacts.rangeText(measure) {
-                Text(range).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
+            RangeTrack(low: HealthFacts.number(measure.minimum), high: HealthFacts.number(measure.maximum),
+                       latest: HealthFacts.number(measure.latest?.value))
+            HStack {
+                if let low = measure.minimum { Text("low \(low)").font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted) }
+                Spacer()
+                if let high = measure.maximum { Text("high \(high)").font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted) }
             }
         }
-        .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 14).fill(AtlasStyle.tone))
-        .contentShape(RoundedRectangle(cornerRadius: 14))
+        .padding(24)
+        .background(RoundedRectangle(cornerRadius: 16).fill(AtlasStyle.tone))
+        .contentShape(RoundedRectangle(cornerRadius: 16))
+        .onTapGesture { open = HealthFacts.detail(measure) }
     }
 }
 
-/// Drill-in and range text built only from the Core's measure fields. Missing values add nothing.
+/// Insights from the Core's measure fields only: the latest against the Core's average, and the range. Missing fields add nothing.
 enum HealthFacts {
-    /// The Core's minimum, average and maximum for the measure, when it reported them.
-    static func rangeText(_ measure: HealthSummary.Measure) -> String? {
-        let parts = [
-            measure.minimum.map { "min \($0)" },
-            measure.average.map { "avg \($0)" },
-            measure.maximum.map { "max \($0)" },
-        ].compactMap { $0 }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ") + " \(measure.unit)"
+    static func number(_ text: String?) -> Double? { coreNumber(text) }
+
+    /// Direction of the latest reading against the Core's average, and the reading count. Left out when the Core lacks either.
+    static func cards(_ measure: HealthSummary.Measure) -> [InsightCarousel.Card] {
+        var out: [InsightCarousel.Card] = []
+        if let latest = number(measure.latest?.value), let average = number(measure.average) {
+            let delta = latest - average
+            let word = abs(delta) < 0.0001 ? "At average" : (delta > 0 ? "Above average" : "Below average")
+            out.append(.init(id: "direction", title: "Against average", value: word,
+                             note: "Average \(measure.average ?? "") \(measure.unit)",
+                             status: abs(delta) < 0.0001 ? AtlasStyle.muted : AtlasStyle.accent))
+        }
+        if let range = rangeWidth(measure) {
+            out.append(.init(id: "range", title: "Range", value: range, note: "Lowest to highest reading", status: AtlasStyle.muted))
+        }
+        out.append(.init(id: "count", title: "Readings", value: "\(measure.count)", note: "In the Core's record", status: AtlasStyle.muted))
+        return out
+    }
+
+    private static func rangeWidth(_ measure: HealthSummary.Measure) -> String? {
+        guard let lo = measure.minimum, let hi = measure.maximum else { return nil }
+        return "\(lo) – \(hi) \(measure.unit)"
     }
 
     static func detail(_ measure: HealthSummary.Measure) -> DrillDetail {

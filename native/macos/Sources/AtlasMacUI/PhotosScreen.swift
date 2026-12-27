@@ -1,12 +1,11 @@
 import AtlasMacClient
 import SwiftUI
 
-/// Photos: the library by month as bars. A segmented control switches Photos or Videos; a tapped bar opens that month in place.
-/// The newest items are rows that open their date and kind. Metadata only. With nothing, one next step.
+/// Photos: the newest items as a grid of tiles, the library total as the hero figure, and insight cards from the Core's monthly counts.
+/// A tapped tile opens its date and kind in a sheet. Metadata only; the Core returns no places or events, so none are shown. With nothing, one next step.
 @MainActor
 struct PhotosScreen: View {
     @ObservedObject var model: WorkspaceModel
-    @State private var kind = PhotoKind.photos
     @State private var open: DrillDetail?
 
     var body: some View {
@@ -17,46 +16,39 @@ struct PhotosScreen: View {
             }
         }
         .task { await model.refreshPhotos() }
+        .sheet(item: $open) { detail in
+            DrillView(detail: detail) { open = nil }.padding(40).frame(minWidth: 420)
+        }
     }
 
     @ViewBuilder private var content: some View {
         if let timeline = model.photos, timeline.state == "metadata_snapshot" {
             let months = timeline.months ?? []
             let latest = timeline.latest ?? []
-            if let detail = open {
-                DrillView(detail: detail) { open = nil }
-            } else if latest.isEmpty && months.isEmpty {
+            if latest.isEmpty && months.isEmpty {
                 nextStep
             } else {
                 VStack(alignment: .leading, spacing: 28) {
-                    if !months.isEmpty {
-                        VStack(alignment: .leading, spacing: 14) {
-                            Picker("Kind", selection: $kind) {
-                                ForEach(PhotoKind.allCases) { Text($0.label).tag($0) }
-                            }
-                            .pickerStyle(.segmented)
-                            .labelsHidden()
-                            BarChart(bars: months.map {
-                                BarChart.Bar(label: $0.month, value: Double(kind.count($0)), text: "\(kind.count($0))")
-                            }) { bar in
-                                if let month = months.first(where: { $0.month == bar.label }) {
-                                    open = PhotoFacts.monthDetail(month)
-                                }
-                            }
-                        }
-                    }
+                    PhotoHero(total: timeline.totalInSnapshot ?? months.reduce(0) { $0 + $1.photos + $1.videos })
+                    InsightCarousel(cards: PhotoFacts.cards(months: months))
                     if !latest.isEmpty {
-                        group("Latest") {
-                            ForEach(Array(latest.enumerated()), id: \.offset) { _, item in
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 132), spacing: 14)], alignment: .leading, spacing: 14) {
+                            ForEach(latest, id: \.id) { item in
                                 Button { open = PhotoFacts.itemDetail(item) } label: {
-                                    DataRow(label: shortDate(item.takenAt), value: item.kind == "video" ? "Video" : "Photo")
+                                    VStack(alignment: .leading, spacing: 8) {
+                                        Image(systemName: item.kind == "video" ? "video.fill" : "photo.fill")
+                                            .font(.system(size: 22)).foregroundStyle(AtlasStyle.accent)
+                                        Spacer(minLength: 0)
+                                        Text(shortDate(item.takenAt)).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.text)
+                                    }
+                                    .padding(14)
+                                    .frame(maxWidth: .infinity, minHeight: 110, alignment: .topLeading)
+                                    .background(RoundedRectangle(cornerRadius: 14).fill(AtlasStyle.tone))
+                                    .contentShape(RoundedRectangle(cornerRadius: 14))
                                 }
                                 .buttonStyle(.plain)
                             }
                         }
-                    }
-                    NextStepButton(title: "Ask Atlas about my photos") {
-                        model.openNextStep(.home, draft: "What did I photograph most this year?")
                     }
                 }
                 .frame(maxWidth: AtlasStyle.columnWidth, alignment: .leading)
@@ -71,32 +63,36 @@ struct PhotosScreen: View {
     private var nextStep: some View {
         NextStepButton(title: "Allow Photos in Settings") { model.openNextStep(.settings) }
     }
+}
 
-    private func group<Content: View>(_ title: String, @ViewBuilder _ content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            // NA-11: a plain body-weight label, not a second heading; the ScreenHeader is the only heading.
-            Text(title).font(AtlasStyle.body).foregroundStyle(AtlasStyle.muted).padding(.bottom, 8)
-            content()
-            HairlineRule()
+/// The library total as one large figure. Shown only with a total.
+private struct PhotoHero: View {
+    let total: Int
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("In your library snapshot").font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
+            Text("\(total)").font(AtlasStyle.display(44)).monospacedDigit().foregroundStyle(AtlasStyle.text)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
-/// The two counts the Core returns per month, chosen with the segmented control.
-enum PhotoKind: String, CaseIterable, Identifiable {
-    case photos, videos
-    var id: String { rawValue }
-    var label: String { self == .photos ? "Photos" : "Videos" }
-    func count(_ month: PhotoTimeline.Month) -> Int { self == .photos ? month.photos : month.videos }
-}
-
-/// Drill-ins built from the Core's photo metadata only.
+/// Drill-ins and insight cards built from the Core's photo metadata only.
 enum PhotoFacts {
-    static func monthDetail(_ month: PhotoTimeline.Month) -> DrillDetail {
-        DrillDetail(id: month.month, title: month.month, rows: DrillDetail.makeRows([
-            (label: "Photos", value: "\(month.photos)"),
-            (label: "Videos", value: "\(month.videos)"),
-        ]))
+    static func monthCount(_ month: PhotoTimeline.Month) -> Int { month.photos + month.videos }
+
+    /// Busiest month, the latest month's count, and the newest month's share of the snapshot. Left out when the Core has no months.
+    static func cards(months: [PhotoTimeline.Month]) -> [InsightCarousel.Card] {
+        var out: [InsightCarousel.Card] = []
+        if let busiest = months.max(by: { monthCount($0) < monthCount($1) }), monthCount(busiest) > 0 {
+            out.append(.init(id: "busiest", title: "Busiest month", value: busiest.month,
+                             note: "\(monthCount(busiest)) items", status: AtlasStyle.accent))
+        }
+        if let newest = months.max(by: { $0.month < $1.month }) {
+            out.append(.init(id: "newest", title: "Latest month", value: "\(monthCount(newest))",
+                             note: "\(newest.photos) photos, \(newest.videos) videos · \(newest.month)", status: AtlasStyle.muted))
+        }
+        return out
     }
 
     static func itemDetail(_ item: PhotoTimeline.Item) -> DrillDetail {

@@ -264,3 +264,164 @@ func availableBriefingSections(_ model: WorkspaceModel, areas: [String]? = nil) 
 func display(_ value: String) -> String {
     value.replacingOccurrences(of: "_", with: " ").capitalized
 }
+
+/// Whole days from today to a Core date (ISO-8601, or yyyy-MM-dd). Nil when the Core's text does not parse.
+func daysFromToday(_ value: String) -> Int? {
+    var parsed = timestamp(value)
+    if parsed == nil {
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        parsed = f.date(from: String(value.prefix(10)))
+    }
+    guard let date = parsed else { return nil }
+    let cal = Calendar.current
+    return cal.dateComponents([.day], from: cal.startOfDay(for: Date()), to: cal.startOfDay(for: date)).day
+}
+
+/// A Core number as text (for example "1234.50"). Nil when the text is not a plain number.
+func coreNumber(_ text: String?) -> Double? {
+    guard let text else { return nil }
+    return Double(text.trimmingCharacters(in: .whitespaces))
+}
+
+/// Hero ring: one Core figure in the centre, the ring fills to `fraction` with a short calm animation. Status colour: accent (good) or muted.
+struct HeroRing: View {
+    let fraction: Double
+    let title: String
+    let value: String
+    var tint: Color = AtlasStyle.accent
+    @State private var shown: Double = 0
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(AtlasStyle.tone, lineWidth: 16)
+            Circle()
+                .trim(from: 0, to: CGFloat(min(1, max(0, shown))))
+                .stroke(tint, style: StrokeStyle(lineWidth: 16, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+            VStack(spacing: 4) {
+                Text(title).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
+                Text(value).font(AtlasStyle.display(24)).monospacedDigit().foregroundStyle(AtlasStyle.text)
+            }
+        }
+        .frame(width: 176, height: 176)
+        .onAppear { withAnimation(.easeOut(duration: 0.6)) { shown = fraction } }
+        .onChange(of: fraction) { _, new in withAnimation(.easeOut(duration: 0.4)) { shown = new } }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Swipeable insight cards: one card per Core-derived insight, paged horizontally. Each card is one number and a short label.
+struct InsightCarousel: View {
+    struct Card: Identifiable {
+        let id: String; let title: String; let value: String; let note: String
+        var status: Color = AtlasStyle.muted
+        var onTap: (() -> Void)? = nil
+    }
+    let cards: [Card]
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 16) {
+                ForEach(cards) { card in
+                    Button { card.onTap?() } label: {
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack(spacing: 8) {
+                                Circle().fill(card.status).frame(width: 8, height: 8)
+                                Text(card.title).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
+                            }
+                            Text(card.value).font(AtlasStyle.display(24)).monospacedDigit().foregroundStyle(AtlasStyle.text)
+                            Text(card.note).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted).lineLimit(2)
+                        }
+                        .padding(16)
+                        .frame(width: 210, alignment: .leading)
+                        .background(RoundedRectangle(cornerRadius: 14).fill(AtlasStyle.tone))
+                        .contentShape(RoundedRectangle(cornerRadius: 14))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(card.onTap == nil)
+                }
+            }
+        }
+        .frame(maxWidth: AtlasStyle.columnWidth, alignment: .leading)
+    }
+}
+
+/// A pulsing marker for an item due soon. Calm, short, and only while the item is due.
+struct DueMarker: View {
+    @State private var pulse = false
+    var body: some View {
+        Circle().fill(AtlasStyle.accent).frame(width: 10, height: 10)
+            .scaleEffect(pulse ? 1.35 : 1)
+            .opacity(pulse ? 0.55 : 1)
+            .onAppear { withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true)) { pulse = true } }
+    }
+}
+
+/// One horizontal bar split by Core values, with each part's figure beneath. A tapped part opens its values.
+struct SplitBar: View {
+    struct Part: Identifiable {
+        let label: String; let value: Double; let text: String
+        var id: String { label }
+    }
+    let parts: [Part]
+    var onSelect: ((Part) -> Void)? = nil
+
+    private func tint(_ index: Int) -> Color { index == 0 ? AtlasStyle.accent : AtlasStyle.muted.opacity(0.55) }
+
+    var body: some View {
+        let total = parts.reduce(0.0) { $0 + max(0, $1.value) }
+        VStack(alignment: .leading, spacing: 18) {
+            GeometryReader { geo in
+                HStack(spacing: 3) {
+                    ForEach(Array(parts.enumerated()), id: \.offset) { index, part in
+                        Button { onSelect?(part) } label: {
+                            Rectangle().fill(tint(index)).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .frame(width: total > 0 ? max(0, (geo.size.width - 3 * CGFloat(parts.count - 1)) * CGFloat(max(0, part.value) / total)) : 0)
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+            }
+            .frame(height: 28)
+            HStack(alignment: .top, spacing: 40) {
+                ForEach(Array(parts.enumerated()), id: \.offset) { index, part in
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 8) {
+                            Circle().fill(tint(index)).frame(width: 8, height: 8)
+                            Text(part.label).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
+                        }
+                        Text(part.text).font(AtlasStyle.display(20)).monospacedDigit().foregroundStyle(AtlasStyle.text)
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: AtlasStyle.columnWidth, alignment: .leading)
+    }
+}
+
+/// A range track from the Core's lowest to highest value, with the latest reading as a marker. Draws nothing it lacks.
+struct RangeTrack: View {
+    let low: Double?
+    let high: Double?
+    let latest: Double?
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule().fill(AtlasStyle.tone).frame(height: 8)
+                if let lo = low, let hi = high, hi > lo, let value = latest {
+                    let fraction = min(1, max(0, (value - lo) / (hi - lo)))
+                    Circle().fill(AtlasStyle.accent)
+                        .frame(width: 18, height: 18)
+                        .offset(x: CGFloat(fraction) * (geo.size.width - 18))
+                }
+            }
+            .frame(height: 18)
+        }
+        .frame(height: 18)
+    }
+}

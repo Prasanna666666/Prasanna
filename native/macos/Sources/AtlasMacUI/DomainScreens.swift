@@ -73,19 +73,23 @@ struct EnergyScreen: View {
         CanvasPage {
             VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
                 ScreenHeader(title: "Home & Energy")
-                if let detail = open {
-                    DrillView(detail: detail) { open = nil }
-                } else if let energy = model.energy, energy.status == "available", let summary = energy.summary {
+                if let energy = model.energy, energy.status == "available", let summary = energy.summary {
                     VStack(alignment: .leading, spacing: 28) {
-                        // One large visual: measured against estimated. A tapped bar opens its values in place.
-                        BarChart(bars: [
-                            BarChart.Bar(label: "Measured", value: Double(summary.measuredWh), text: kWh(summary.measuredWh)),
-                            BarChart.Bar(label: "Estimated", value: Double(summary.estimatedWh), text: kWh(summary.estimatedWh)),
-                        ]) { bar in
-                            open = energyDetail(bar.label, summary)
+                        // Hero: the measured share of the Core's total, with the split bar beneath. Tapping a part opens its values.
+                        let total = summary.measuredWh + summary.estimatedWh
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Measured share").font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
+                            Text(total > 0 ? "\(Int((Double(summary.measuredWh) / Double(total) * 100).rounded())) %" : "–")
+                                .font(AtlasStyle.display(44)).monospacedDigit().foregroundStyle(AtlasStyle.text)
                         }
-                        NextStepButton(title: "Ask Atlas about my energy use") {
-                            model.openNextStep(.home, draft: "How much energy did my home use this month?")
+                        SplitBar(parts: [
+                            SplitBar.Part(label: "Measured", value: Double(summary.measuredWh), text: kWh(summary.measuredWh)),
+                            SplitBar.Part(label: "Estimated", value: Double(summary.estimatedWh), text: kWh(summary.estimatedWh)),
+                        ]) { part in
+                            open = energyDetail(part.label, summary)
+                        }
+                        if summary.missingSeconds > 0 {
+                            DataRow(label: "Missing data", value: "\(summary.missingSeconds / 60) min")
                         }
                     }
                     .frame(maxWidth: AtlasStyle.columnWidth, alignment: .leading)
@@ -95,6 +99,9 @@ struct EnergyScreen: View {
             }
         }
         .task { await model.refreshEnergy() }
+        .sheet(item: $open) { detail in
+            DrillView(detail: detail) { open = nil }.padding(40).frame(minWidth: 420)
+        }
     }
 
     private func kWh(_ wh: Int) -> String { String(format: "%.1f kWh", Double(wh) / 1000) }
