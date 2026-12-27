@@ -898,7 +898,8 @@ class CoreApi:
             raise CoreError("not_found")
         if match.group(3):
             return self._index_status(request, client, urlsplit(request.target).path)
-        if not self._registry.is_owner(client):
+        paired_route = bool(match.group(1) or match.group(2) or match.group(8))  # PAIR-OWNER: allowSources, its revoke and the model choice only
+        if not (self._registry.is_owner(client) or (paired_route and self._owner_or_paired(client))):
             raise CoreError("forbidden")
         if match.group(5):  # UC-L04/UC-L06: the owner can list failures or identify one file
             return self._unreadable_file_route(port, request, match.group(6))
@@ -1846,20 +1847,20 @@ class CoreApi:
     def _finance(self, request: Request, client: str) -> Response:
         if request.method != "GET":
             raise _method_error(request)
-        if not self._registry.is_owner(client):
+        if not self._owner_or_paired(client):
             raise CoreError("forbidden")
-        return self._restricted_summary(client, MONEY_DOMAIN, "FinanceSummary", self._service.finance_summary)
+        return self._restricted_summary(client, MONEY_DOMAIN, "FinanceSummary", self._service.finance_summary, paired=True)
 
     def _health(self, request: Request, client: str) -> Response:
         if request.method != "GET":
             raise _method_error(request)
-        if not self._registry.is_owner(client):
+        if not self._owner_or_paired(client):
             raise CoreError("forbidden")
         query = urlsplit(request.target).query
         periods = {"": None, "days=7": 7, "days=30": 30, "days=90": 90}
         if query not in periods:
             raise CoreError("invalid_request")
-        return self._restricted_summary(client, HEALTH_DOMAIN, "HealthSummary", lambda: self._service.health_summary(periods[query]))
+        return self._restricted_summary(client, HEALTH_DOMAIN, "HealthSummary", lambda: self._service.health_summary(periods[query]), paired=True)
 
     def _health_history(self, request: Request, client: str) -> Response:
         if not self._active_local_owner(client):
@@ -1888,8 +1889,8 @@ class CoreApi:
         if self._read_audit is not None:
             self._read_audit(domain, route, count)
 
-    def _restricted_summary(self, client: str, domain: str, contract: str, load: Callable[[], dict[str, Any]]) -> Response:
-        if not self._active_local_owner(client):
+    def _restricted_summary(self, client: str, domain: str, contract: str, load: Callable[[], dict[str, Any]], *, paired: bool = False) -> Response:
+        if not self._owner_check(client, paired):
             raise CoreError("forbidden")
         grant = self._restricted_grant(domain)
         summary = load()
@@ -1900,7 +1901,7 @@ class CoreApi:
         def recheck() -> None:
             if not status_only and (self._restricted_grant(domain) != grant or (grant is None and summary.get("state") != "denied")):
                 raise CoreError("source_denied")
-            if not self._active_local_owner(client):
+            if not self._owner_check(client, paired):
                 raise CoreError("forbidden")
 
         recheck()
@@ -1981,13 +1982,13 @@ class CoreApi:
         return body
 
     def _connector_list(self, request: Request, client: str) -> Response:
-        if not self._active_local_owner(client):
+        if not self._owner_check(client, True):
             raise CoreError("forbidden")
         if self._connectors is None:
             raise CoreError("not_found")
         if request.method != "GET":
             raise _method_error(request)
-        return self._owner_reply(client, self._connectors.listing(), "ConnectorList")
+        return self._owner_reply(client, self._connectors.listing(), "ConnectorList", paired=True)
 
     def _first_offline_answer(self, request: Request, client: str) -> Response:
         def current() -> bool:
@@ -2628,7 +2629,7 @@ class CoreApi:
     def _home_energy(self, request: Request, client: str) -> Response:
         if request.method != "GET":
             raise _method_error(request)
-        if not self._active_local_owner(client):
+        if not self._owner_check(client, True):
             raise CoreError("forbidden")
         port = self._connectors
         if port is None:
@@ -2645,6 +2646,7 @@ class CoreApi:
             "HomeEnergyResponse",
             load,
             {"status": "unavailable", "summary": None},
+            paired=True,
         )
 
     def _linked_report(
@@ -2655,21 +2657,23 @@ class CoreApi:
         contract: str,
         load: Callable[[], dict[str, Any]],
         unavailable: dict[str, Any],
+        *,
+        paired: bool = False,
     ) -> Response:
-        if not self._active_local_owner(client):
+        if not self._owner_check(client, paired):
             raise CoreError("forbidden")
         binding = port.watcher_binding(connector)
         result = load()
         reply = self._reply(200, result, contract, "1.1")
         current = port.watcher_binding(connector)
-        if not self._active_local_owner(client):
+        if not self._owner_check(client, paired):
             raise CoreError("forbidden")
         positive = result.get("state") == "available" or result.get("status") in ("available", "reported_offer")
         if current != binding or (binding is None and positive):
             return self._reply(200, unavailable, contract, "1.1")
 
         def still_bound() -> bool:  # R10: a disconnect between serialization and the transport delivers the unavailable report, never the stale one
-            return self._active_local_owner(client) and port.watcher_binding(connector) == binding
+            return self._owner_check(client, paired) and port.watcher_binding(connector) == binding
 
         reply.delivery_guard = lambda: self._check_current_read(still_bound)
         reply.delivery_error = lambda _code: self._reply(200, unavailable, contract, "1.1")
@@ -2792,9 +2796,9 @@ class CoreApi:
     def _review(self, request: Request, client: str) -> Response:
         if request.method != "GET":
             raise _method_error(request)
-        if not self._registry.is_owner(client):
+        if not self._owner_or_paired(client):
             raise CoreError("forbidden")
-        result = self._service.review(None if self._ops is None else self._ops.attention, owner=client, still_owner=lambda: self._registry.is_owner(client))
+        result = self._service.review(None if self._ops is None else self._ops.attention, owner=client, still_owner=lambda: self._owner_or_paired(client))
         return self._deliver_active_read(self._reply(200, result, "ReviewResult", "1.1"), client)
 
     def _conversations(self, request: Request, path: str, client: str) -> Response:
@@ -2865,7 +2869,7 @@ class CoreApi:
         return self._reply(200, self._consent.recent_access_changes(), "SourceAccessHistory", "1.1")
 
     def _photo_timeline(self, request: Request, client: str) -> Response:
-        if not self._registry.is_owner(client):
+        if not self._owner_or_paired(client):
             raise CoreError("forbidden")
         if self._photo_timeline_port is None:
             raise CoreError("not_found")
@@ -3173,7 +3177,7 @@ class CoreApi:
             raise CoreError("not_found")
 
         def owner_active() -> bool:
-            return self._active_local_owner(client)
+            return self._owner_or_paired(client)
 
         if not owner_active():
             raise CoreError("forbidden")
@@ -3282,12 +3286,20 @@ class CoreApi:
     def _active_local_owner(self, client: str) -> bool:
         return not self._closing.is_set() and self._registry.is_owner(client)
 
-    def _owner_reply(self, client: str, result: dict[str, Any], contract: str, *, status: int = 200) -> Response:
+    def _owner_or_paired(self, client: str) -> bool:
+        """PAIR-OWNER (27 Dec 2026): the owner's own enrolled, unrevoked paired device acts as the owner on the routes that opt in. An unknown or revoked client is refused."""
+        return self._active_local_owner(client) or (not self._closing.is_set() and self._devices is not None and self._devices.is_paired_owner_device(client))
+
+    def _owner_check(self, client: str, paired: bool) -> bool:
+        """The owner check of a route: the owner's client, or with `paired`, the owner's paired device too (see `_owner_or_paired`)."""
+        return self._owner_or_paired(client) if paired else self._active_local_owner(client)
+
+    def _owner_reply(self, client: str, result: dict[str, Any], contract: str, *, status: int = 200, paired: bool = False) -> Response:
         reply = self._reply(status, result, contract, "1.1")
-        if not self._active_local_owner(client):
+        if not self._owner_check(client, paired):
             raise CoreError("forbidden")
         # R10: the owner is checked again at the transport, after serialization, so a revocation before the bytes are sent refuses them.
-        reply.delivery_guard = lambda: self._check_current_read(lambda: self._active_local_owner(client))
+        reply.delivery_guard = lambda: self._check_current_read(lambda: self._owner_check(client, paired))
         return reply
 
     def _research_settings(self, request: Request, client: str) -> Response:
@@ -3624,7 +3636,8 @@ class CoreApi:
         return self._owner_reply(client, result, "ActionPlanResult")
 
     def _approval_queue_route(self, request: Request, client: str, path: str) -> Response:
-        if not self._active_local_owner(client):
+        paired = path != APPROVAL_HISTORY  # PAIR-OWNER: the pending list and its review; the decision history stays owner-only
+        if not self._owner_check(client, paired):
             raise CoreError("forbidden")
         if self._ops is None:
             raise CoreError("not_found")
@@ -3638,9 +3651,9 @@ class CoreApi:
         if path == REVIEW_PENDING_APPROVAL and request.method == "POST":
             body = self._json_body(request)
             validate("PendingApprovalRequest", body, "1.1")
-            return self._owner_reply(client, self._ops.review_approval(body["approval_id"]), "PendingApprovalReview")
+            return self._owner_reply(client, self._ops.review_approval(body["approval_id"]), "PendingApprovalReview", paired=True)
         if listing:
-            return self._owner_reply(client, self._ops.pending_approvals(_list_cursor(request)), "PendingApprovalList")
+            return self._owner_reply(client, self._ops.pending_approvals(_list_cursor(request)), "PendingApprovalList", paired=True)
         if request.method != ("GET" if path == PENDING_APPROVALS else "POST"):
             raise _method_error(request)
         raise CoreError("invalid_request")
@@ -3685,11 +3698,12 @@ class CoreApi:
         if path == "/v1/sync":
             validate("SyncRequest", body, "1.1")
             return self._reply(200, self._ops.sync(client, body["ops"]), "SyncResult", "1.1")
-        if not self._active_local_owner(client):
+        approve = path == "/v1/actions/approve"  # PAIR-OWNER: a paired owner device may approve; every other action stays with the owner's client
+        if not self._owner_check(client, approve):
             raise CoreError("forbidden")
         if path == "/v1/actions":
             return self._signed_action_request(body, client)
-        if path == "/v1/actions/approve":
+        if approve:
             return self._approval_decision(client, body)
         if path.startswith(("/v1/actions/bulk/", "/v1/actions/workflow/")):
             return self._bulk_route(path, body, client)
@@ -3731,8 +3745,8 @@ class CoreApi:
                 raise CoreError("forbidden")
             result = self._ops.decline(body["approval_id"])
         else:
-            result = self._ops.approve(body["approval_id"], owner_active=lambda: self._active_local_owner(client))
-        return self._owner_reply(client, result, "ApprovalResult")
+            result = self._ops.approve(body["approval_id"], owner_active=lambda: self._owner_or_paired(client))
+        return self._owner_reply(client, result, "ApprovalResult", paired=True)
 
     def _bulk_route(self, path: str, body: Any, client: str) -> Response:
         """Local owner-only preparation and bulk record workflows."""
