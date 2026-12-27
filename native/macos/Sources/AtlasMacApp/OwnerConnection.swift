@@ -23,14 +23,45 @@ struct OwnerSocketConnection: SignedOwnerCoreConnection {
     }
 }
 
+/// The enrolment kept in an owner-only file in the Atlas data folder (NA-75). Not a Keychain item, so launch never prompts for a password.
+/// The folder is 0700 and the file is 0600, so only this user can read the key.
+struct OwnerKeyFile {
+    enum WriteError: Error { case unwritable }
+    static let folder = URL(fileURLWithPath: NSHomeDirectory() + "/Library/Application Support/Atlas", isDirectory: true)
+    let url: URL
+
+    init(name: String) { url = Self.folder.appendingPathComponent(name) }
+
+    func load() -> Enrolment? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        return try? JSONDecoder().decode(Enrolment.self, from: data)
+    }
+
+    /// Replaces any earlier file. The file is created with 0600 permissions from the start, so the key is never readable by others.
+    func save(_ enrolment: Enrolment) throws {
+        guard erase() else { throw WriteError.unwritable }
+        try FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let data = try JSONEncoder().encode(enrolment)
+        guard FileManager.default.createFile(atPath: url.path, contents: data, attributes: [.posixPermissions: 0o600]) else {
+            throw WriteError.unwritable
+        }
+    }
+
+    @discardableResult
+    func erase() -> Bool {
+        if !FileManager.default.fileExists(atPath: url.path) { return true }
+        return (try? FileManager.default.removeItem(at: url)) != nil
+    }
+}
+
 /// Keys for this Mac app. The Core's first owner is enrolled from the values shown here by `apps/host/first_owner.py`, once.
 enum OwnerEnrolment {
     /// The socket `apps/host/run_core.py` and `first_owner.py` use for the data folder `~/Library/Application Support/Atlas/Core`.
     static let socketPath = NSHomeDirectory() + "/Library/Application Support/Atlas/Core/core.sock"
-    static let enrolled = KeychainEnrolmentStore(service: "invalid.atlas.native.owner")
-    static let candidate = KeychainEnrolmentStore(service: "invalid.atlas.native.owner-candidate")
+    static let enrolled = OwnerKeyFile(name: "native-owner-enrolment.json")
+    static let candidate = OwnerKeyFile(name: "native-owner-candidate.json")
 
-    /// The key is kept in the Keychain before it is shown, so quitting between enrolment and Connect does not lose it.
+    /// The key is kept in the Atlas folder before it is shown, so quitting between enrolment and Connect does not lose it.
     static func candidateKey() -> Enrolment? {
         if let kept = candidate.load() { return kept }
         let id = "owner-native-" + String(UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased().prefix(16))

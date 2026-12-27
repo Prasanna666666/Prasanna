@@ -83,6 +83,14 @@ final class WorkspaceModel: ObservableObject {
         draft.unicodeScalars.count <= 4000
     }
 
+    /// NA-74: the model is Auto by default. One plain line when the Core cannot be asked, or reports no installed model; nil otherwise.
+    var modelNotice: String? {
+        guard connected else { return nil }
+        guard let modelChoice else { return "Model not reachable. See Settings." }
+        if let eligible = modelChoice.eligible, eligible.isEmpty { return "No local model is installed yet." }
+        return nil
+    }
+
     private func describe(_ error: Error) {
         // A reviewed item that changed is shown by the screen itself (it drops out on refresh), not as a banner.
         if (error as? NativeCoreError) == .changed { return }
@@ -144,8 +152,12 @@ final class WorkspaceModel: ObservableObject {
     }
 
     func ask(agent: Bool = false) async {
+        // NA-73: with no source the reply is the plain line, checked before any Core call or model state.
+        if !running && !submitting && !waitingForRetry && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           selectedSources.isEmpty {
+            message = "No source is connected yet."; return
+        }
         guard canAsk else { return }
-        if selectedSources.isEmpty { message = "No source is connected yet."; return }
         agentRun = agent; agentPaused = false
         request = TaskRequest(objective: draft, sourceScope: selectedSources.sorted(),
                               followUpOf: lastConversationTask, temporary: temporary, agent: agent)

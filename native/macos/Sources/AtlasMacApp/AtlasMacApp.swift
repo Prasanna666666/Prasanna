@@ -53,7 +53,7 @@ struct OwnerLaunchView: View {
         }
         guard let pending = OwnerEnrolment.candidateKey(), let link = OwnerEnrolment.connection(for: pending),
               let signer = try? Curve25519.Signing.PrivateKey(rawRepresentation: pending.keyBytes) else {
-            message = "This Mac's key could not be created in the Keychain. Nothing was connected."
+            message = "This Mac's key could not be created in the Atlas folder. Nothing was connected."
             return
         }
         if OwnerEnrolment.enrolmentDoneFor != pending.clientID {
@@ -74,7 +74,7 @@ struct OwnerLaunchView: View {
             message = "The Core did not accept this Mac yet. Press Try again in a moment."
             return
         }
-        do { try OwnerEnrolment.enrolled.save(pending) } catch { message = "Could not keep this Mac's key in the Keychain."; return }
+        do { try OwnerEnrolment.enrolled.save(pending) } catch { message = "Could not keep this Mac's key in the Atlas folder."; return }
         OwnerEnrolment.candidate.erase()
         OwnerEnrolment.clearEnrolmentDone()
         connection = link

@@ -15,8 +15,8 @@ struct HomeScreen: View {
                         ScreenHeader(title: greeting)
                         AskField(model: model)
                         if !model.allowedSources.isEmpty {
-                            if model.modelChoice == nil && model.connected {
-                                QuietLine(text: "Model not reachable. See Settings.")
+                            if let notice = model.modelNotice {
+                                QuietLine(text: notice)
                             }
                             HomeItems(model: model)
                         }

@@ -29,8 +29,8 @@ struct ChatScreen: View {
                     withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo("chat-bottom", anchor: .bottom) }
                 }
             }
-            if model.modelChoice == nil && model.connected {
-                QuietLine(text: "Model not reachable. See Settings.")
+            if let notice = model.modelNotice {
+                QuietLine(text: notice)
                     .padding(.horizontal, 56)
             }
             Composer(model: model)
