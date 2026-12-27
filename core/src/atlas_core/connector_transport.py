@@ -157,6 +157,49 @@ def _public_destination(address: str) -> bool:
     return ip.is_global and not (ip.is_multicast or ip.is_loopback or ip.is_link_local or ip.is_reserved)
 
 
+def _checked_addresses(host: str, secure: bool, headers: dict[str, str], require_public: bool, deadline: float) -> list[str]:
+    """Resolve the host and refuse any destination this request may not reach: a bearer token over plain http, a non-public address, a plain-http
+    address that is not private, or a localhost name that resolves outside loopback."""
+    if not secure and not loopback_host(host) and any(k.lower() == "authorization" for k in headers):
+        raise OSError(
+            "address_not_permitted"
+        )  # a bearer token never travels over plain http, even to a private address; only this computer's own loopback may take it
+    addresses = _dns(host, deadline)
+    if require_public and (not secure or not all(_public_destination(address) for address in addresses)):
+        raise OSError("address_not_permitted")
+    if not secure and not all(_private_ip(address) for address in addresses):
+        raise OSError("address_not_permitted")
+    if host == "localhost" and not all(ipaddress.ip_address(address).is_loopback for address in addresses):
+        raise OSError("address_not_permitted")
+    return addresses
+
+
+def _exchange(
+    conn: _DirectConnection,
+    method: str,
+    target: str,
+    body: bytes | None,
+    headers: dict[str, str],
+    before_send: Callable[[], bool] | None,
+    deadline: float,
+) -> tuple[int, bytes]:
+    """Connect, send the request once the owner's access check passes, and read a bounded reply before the deadline."""
+    conn.connect()
+    wire = conn.sock
+    if not (wire is not None):
+        raise RuntimeError("invariant violated")
+    wire.settimeout(_remaining(deadline))
+    if before_send is not None and not before_send():
+        raise OSError("connector_access_ended")
+    conn.request(method, target, body=body, headers=headers)
+    wire.settimeout(_remaining(deadline))
+    with conn.getresponse() as reply:
+        _remaining(deadline)
+        if reply.status >= REDIRECT_OR_ERROR:
+            return reply.status, b""
+        return reply.status, _bounded_body(reply, wire, deadline)
+
+
 def request(
     method: str,
     url: str,
@@ -176,34 +219,11 @@ def request(
         if not (host is not None):
             raise RuntimeError("invariant violated")
         secure = parts.scheme == "https"
-        if not secure and not loopback_host(host) and any(k.lower() == "authorization" for k in headers):
-            raise OSError(
-                "address_not_permitted"
-            )  # a bearer token never travels over plain http, even to a private address; only this computer's own loopback may take it
-        addresses = _dns(host, deadline)
-        if require_public and (not secure or not all(_public_destination(address) for address in addresses)):
-            raise OSError("address_not_permitted")
-        if not secure and not all(_private_ip(address) for address in addresses):
-            raise OSError("address_not_permitted")
-        if host == "localhost" and not all(ipaddress.ip_address(address).is_loopback for address in addresses):
-            raise OSError("address_not_permitted")
+        addresses = _checked_addresses(host, secure, headers, require_public, deadline)
         target = (parts.path or "/") + ("?" + parts.query if parts.query else "")
         conn = _DirectConnection(host, parts.port or (443 if secure else 80), addresses[0], secure=secure, deadline=deadline)
         try:
-            conn.connect()
-            wire = conn.sock
-            if not (wire is not None):
-                raise RuntimeError("invariant violated")
-            wire.settimeout(_remaining(deadline))
-            if before_send is not None and not before_send():
-                raise OSError("connector_access_ended")
-            conn.request(method, target, body=body, headers=headers)
-            wire.settimeout(_remaining(deadline))
-            with conn.getresponse() as reply:
-                _remaining(deadline)
-                if reply.status >= REDIRECT_OR_ERROR:
-                    return reply.status, b""
-                return reply.status, _bounded_body(reply, wire, deadline)
+            return _exchange(conn, method, target, body, headers, before_send, deadline)
         finally:
             conn.close()
     except (http.client.HTTPException, ValueError) as error:

@@ -501,46 +501,58 @@ def _typed_money_marks(citations: Sequence[dict[str, Any]], store: SourceStore) 
     return marks
 
 
+def _claim_clauses(text: str) -> list[str]:
+    """The normalised, case-folded clauses of a text, split at claim terminators."""
+    return _CLAIM_TERMINATOR.split(unicodedata.normalize("NFC", text).casefold())
+
+
+def _draft_parts(draft: str) -> list[str]:
+    """The draft's clauses in order, each clause with a number split further at its numeric links."""
+    parts: list[str] = []
+    for clause in _claim_clauses(draft):
+        parts.extend(_CLAIM_LINK.split(clause) if any(char.isdecimal() for char in clause) else [clause])
+    return parts
+
+
+def _draft_parts_supported(parts: list[str], pieces: list[str], asserted: list[tuple[str, ...]], numeric_sources: list[str]) -> bool:
+    """Every numeric part of the draft matches a cited figure, and every other part is asserted by a cited clause or is a qualified statement."""
+    recent_numeric: list[tuple[str, Decimal]] = []
+    for part in parts:
+        words = _qualitative_tokens(part)
+        if not words:
+            continue
+        if any(char.isdecimal() for char in part):
+            if not _numeric_subject_supported(part, numeric_sources):
+                return False
+            comparison = _comparable_money(part)
+            recent_numeric = [*recent_numeric, comparison][-_COMPARISON_TERMS:] if comparison else []
+            continue
+        if words in {("they", "differ"), ("these", "amounts", "differ")} and len(recent_numeric) == _COMPARISON_TERMS:
+            left, right = recent_numeric
+            if left[0] == right[0] and left[1] != right[1]:
+                recent_numeric.clear()
+                continue
+        recent_numeric.clear()
+        if _CLAIM_QUALIFIERS.search(part):
+            if not any(words == _qualitative_tokens(piece) for piece in pieces):
+                return False
+        elif not any(_has_exact_phrase(words, source) for source in asserted):
+            return False
+    return True
+
+
 def _qualitative_claims_supported(draft: str, cited: Sequence[str], citations: Sequence[dict[str, Any]], store: SourceStore) -> bool:
     """A real citation is not proof of an unrelated statement in the same answer."""
-
-    def clauses(text: str) -> list[str]:
-        return _CLAIM_TERMINATOR.split(unicodedata.normalize("NFC", text).casefold())
-
     if not cited:
         return True
-    pieces = [clause for passage in cited for clause in clauses(passage)]
+    pieces = [clause for passage in cited for clause in _claim_clauses(passage)]
     asserted = [_qualitative_tokens(clause) for clause in pieces if not _CLAIM_QUALIFIERS.search(clause)]
     # Only the Core's typed record store uses fields split over lines. An
     # arbitrary document cannot join separately attributed facts this way.
     numeric_sources = [part for clause in pieces for part in _CLAIM_LINK.split(clause)]
     if any(char.isdecimal() for char in draft):
         numeric_sources.extend(_current_typed_records(citations, store))
-    recent_numeric: list[tuple[str, Decimal]] = []
-    for clause in clauses(draft):
-        parts = _CLAIM_LINK.split(clause) if any(char.isdecimal() for char in clause) else [clause]
-        for part in parts:
-            words = _qualitative_tokens(part)
-            if not words:
-                continue
-            if any(char.isdecimal() for char in part):
-                if not _numeric_subject_supported(part, numeric_sources):
-                    return False
-                comparison = _comparable_money(part)
-                recent_numeric = [*recent_numeric, comparison][-_COMPARISON_TERMS:] if comparison else []
-                continue
-            if words in {("they", "differ"), ("these", "amounts", "differ")} and len(recent_numeric) == _COMPARISON_TERMS:
-                left, right = recent_numeric
-                if left[0] == right[0] and left[1] != right[1]:
-                    recent_numeric.clear()
-                    continue
-            recent_numeric.clear()
-            if _CLAIM_QUALIFIERS.search(part):
-                if not any(words == _qualitative_tokens(piece) for piece in pieces):
-                    return False
-            elif not any(_has_exact_phrase(words, source) for source in asserted):
-                return False
-    return True
+    return _draft_parts_supported(_draft_parts(draft), pieces, asserted, numeric_sources)
 
 
 def _check_citations(citations: Sequence[dict[str, Any]], store: SourceStore, retrieved: Sequence[dict[str, Any]]) -> tuple[list[str], list[int]]:

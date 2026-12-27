@@ -32,6 +32,7 @@ MIGRATION = f"CREATE TABLE IF NOT EXISTS {TABLE} (kind TEXT PRIMARY KEY, concept
 
 
 def normal(kind: Any) -> str:
+    """A kind name in its comparison form: lower case, underscores as spaces, and single spaces only."""
     return " ".join(str(kind or "").lower().replace("_", " ").split())
 
 
@@ -89,6 +90,7 @@ class Concepts:
         return normal(name) in self.items
 
     def of(self, conn, kind: Any) -> str:
+        """The concept of one kind of file in this connection, or '' when none is decided."""
         return concept_of(conn, self.items, kind)
 
     def clause(self, *wanted: str, column: str = "concept", kind_column: str = "kind", negate: bool = False) -> tuple[str, tuple[str, ...]]:
@@ -102,6 +104,7 @@ class Concepts:
         return (f"NOT {inside}" if negate else inside), (*wanted, *wanted)
 
     def resolve(self, conn, client, model: str, kinds: Iterable[Any], control=None) -> int:
+        """Decide the concept of new kinds with the model when a client and model are given; returns how many were decided."""
         return resolve(conn, client, model, self.items, kinds, control) if client is not None and model else 0
 
     def refresh(self, conn, table: str, kind_column: str = "kind", concept_column: str = "concept") -> None:

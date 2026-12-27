@@ -219,6 +219,38 @@ def _archive_rows(state: dict[str, Any]) -> list[dict[str, Any]]:
     return result
 
 
+def _model_prompt_text(
+    state: dict[str, Any],
+    book: dict[str, Any],
+    rules: list[dict[str, str]],
+    goal: dict[str, Any] | None,
+    ids: dict[str, str],
+) -> str:
+    """The text the model reads: the owner's goal, the dietary exclusions and each candidate recipe id with its ingredient checks."""
+    lines = ["Owner-selected goal: " + goal["text"]] if goal is not None else []
+    lines += ["Dietary exclusion: " + row["group"] + (": " + row["words"] if row["words"] else "") for row in rules]
+    for identity, name in ids.items():
+        recipe = book[name]
+        foods = [i["food"] for i in recipe["ingredients"]]
+        checks = [f"{food} ({check_food(food, [r['group'] for r in rules], state['labels'])['state']})" for food in foods]
+        lines.append(f"{identity}: {name} | {recipe['slot']} | {', '.join(checks)}")
+    return "\n".join(lines)
+
+
+def _verified_picks(answer: dict[str, Any], digest: str, ids: dict[str, str]) -> list[str] | None:
+    """The recipe ids the model quoted, when its answer verifies against the exact text sent and every id is a candidate; else None."""
+    picks = answer.get("quotes", [])
+    if (
+        answer.get("status") != "verified_quotes"
+        or answer.get("original_sha256") != digest
+        or not isinstance(picks, list)
+        or not picks
+        or not all(isinstance(pick, str) and pick in ids for pick in picks)
+    ):
+        return None
+    return picks
+
+
 def _model_choices(
     state: dict[str, Any],
     book: dict[str, Any],
@@ -235,14 +267,7 @@ def _model_choices(
     if not names or len(names) > MAX_MODEL_RECIPES:
         return set(), "candidate_limit"
     ids = {f"recipe-{i + 1:03d}": name for i, name in enumerate(names)}
-    lines = ["Owner-selected goal: " + goal["text"]] if goal is not None else []
-    lines += ["Dietary exclusion: " + row["group"] + (": " + row["words"] if row["words"] else "") for row in rules]
-    for identity, name in ids.items():
-        recipe = book[name]
-        foods = [i["food"] for i in recipe["ingredients"]]
-        checks = [f"{food} ({check_food(food, [r['group'] for r in rules], state['labels'])['state']})" for food in foods]
-        lines.append(f"{identity}: {name} | {recipe['slot']} | {', '.join(checks)}")
-    text = "\n".join(lines)
+    text = _model_prompt_text(state, book, rules, goal, ids)
     if len(text) > MAX_MODEL_TEXT:
         return set(), "candidate_limit"
     digest = hashlib.sha256(text.encode()).hexdigest()
@@ -256,14 +281,8 @@ def _model_choices(
         )
     except CoreError:
         return set(), "model_unavailable"
-    picks = answer.get("quotes", [])
-    if (
-        answer.get("status") != "verified_quotes"
-        or answer.get("original_sha256") != digest
-        or not isinstance(picks, list)
-        or not picks
-        or not all(isinstance(pick, str) and pick in ids for pick in picks)
-    ):
+    picks = _verified_picks(answer, digest, ids)
+    if picks is None:
         return set(), "invalid_choice"
     if not owner_active():
         raise CoreError("source_denied")
@@ -685,6 +704,36 @@ def _logged(state: dict[str, Any], on: date) -> list[dict[str, Any]]:
     return [records[key] for key in records if key.startswith(on.isoformat() + "|") and key.split("|")[1] in live]
 
 
+def _day_view(state: dict[str, Any], number: int, on: date, exclusions: list[str]) -> dict[str, Any]:
+    """One day of the week: its planned meals in slot order and the routine activities that fall on its weekday."""
+    meals = [
+        {
+            "slot": slot,
+            "recipe": meal["recipe"],
+            "servings": meal["servings"],
+            "why": meal["why"],
+            "eaten": meal["eaten"],
+            "ingredients": [_ingredient(state, meal, item, exclusions) for item in meal["ingredients"]],
+        }
+        for slot in SLOTS
+        if (meal := state["meals"].get(f"{number}:{slot}")) is not None
+    ]
+    activities = [
+        {**{k: a[k] for k in ("id", "name", "minutes", "approved_by", "approved_on")}, "recorded": _recorded(state, on, a["id"])}
+        for a in state.get("week_routine", state["routine"])
+        if a["weekday"] == on.weekday()
+    ]
+    return {"day": number, "date": on.isoformat(), "meals": meals, "activities": activities}
+
+
+def _shopping_view(state: dict[str, Any]) -> list[dict[str, Any]]:
+    """The shopping list rows with their planned, home, needed, bought and remaining amounts in whole units."""
+    return [
+        {**{k: row[k] for k in ("food", "unit", "meals")}, **{k: from_milli(row[k]) for k in ("planned", "at_home", "needed", "bought", "remaining")}}
+        for row in groceries(state)
+    ]
+
+
 def view(state: dict[str, Any], revision: int, preferences: Iterable[str], *, goals: Iterable[dict[str, Any]] = ()) -> dict[str, Any]:
     """The whole workspace for the owner's page: the week, its shopping list, what is unknown, and the recorded progress."""
     available_goals = list(goals)[:MAX_GOALS]
@@ -692,31 +741,8 @@ def view(state: dict[str, Any], revision: int, preferences: Iterable[str], *, go
     exclusions = [row["group"] for row in rules]
     start = None if state["week_start"] is None else date.fromisoformat(state["week_start"])
     first = start or date.min  # the range below is empty without a start
-    days = []
-    for number in range(WEEK if start is not None else 0):
-        on = first + timedelta(days=number)
-        meals = [
-            {
-                "slot": slot,
-                "recipe": meal["recipe"],
-                "servings": meal["servings"],
-                "why": meal["why"],
-                "eaten": meal["eaten"],
-                "ingredients": [_ingredient(state, meal, item, exclusions) for item in meal["ingredients"]],
-            }
-            for slot in SLOTS
-            if (meal := state["meals"].get(f"{number}:{slot}")) is not None
-        ]
-        activities = [
-            {**{k: a[k] for k in ("id", "name", "minutes", "approved_by", "approved_on")}, "recorded": _recorded(state, on, a["id"])}
-            for a in state.get("week_routine", state["routine"])
-            if a["weekday"] == on.weekday()
-        ]
-        days.append({"day": number, "date": on.isoformat(), "meals": meals, "activities": activities})
-    shopping = [
-        {**{k: row[k] for k in ("food", "unit", "meals")}, **{k: from_milli(row[k]) for k in ("planned", "at_home", "needed", "bought", "remaining")}}
-        for row in groceries(state)
-    ]
+    days = [_day_view(state, number, first + timedelta(days=number), exclusions) for number in range(WEEK if start is not None else 0)]
+    shopping = _shopping_view(state)
     foods = sorted({i["food"] for meal in state["meals"].values() for i in meal["ingredients"]})
     checks = {food: check_food(food, exclusions, state["labels"])["state"] for food in foods}
     book = _recipes(state)

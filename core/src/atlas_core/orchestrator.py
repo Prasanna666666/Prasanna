@@ -188,11 +188,9 @@ def _check_task(t: TaskContract, by_id: Mapping[str, TaskContract], registry: Re
         raise PlanRejected("bad_dependency")
 
 
-def _validate_terms(contract: TaskContract, by_id: Mapping[str, TaskContract]) -> None:
-    terms = contract.terms
-    if terms is None:
-        raise PlanRejected("missing_execution_terms")
-    if (
+def _terms_well_formed(contract: TaskContract, terms: ExecutionTerms) -> bool:
+    """Whether the owner, objective, retry limit, deadline, expected output, evidence and termination of a task are all present and valid."""
+    return not (
         not isinstance(terms.owner, str)
         or not terms.owner.strip()
         or len(terms.owner) > MAX_OWNER_ID
@@ -206,19 +204,30 @@ def _validate_terms(contract: TaskContract, by_id: Mapping[str, TaskContract]) -
         or not terms.expected_output
         or not terms.evidence
         or terms.termination != "result_cancel_or_deadline"
+    )
+
+
+def _check_relative(contract: TaskContract, terms: ExecutionTerms, identifier: str, related: TaskContract) -> None:
+    """A parent or dependency must share the owner, and a child may not outrun its parent's deadline or retries or a dependency's authority."""
+    if related.terms is None or related.terms.owner != terms.owner:
+        raise PlanRejected("foreign_execution_owner")
+    if identifier == contract.parent and (terms.deadline > related.terms.deadline or terms.max_retries > related.terms.max_retries):
+        raise PlanRejected("child_exceeds_execution_terms")
+    if identifier in contract.depends_on and (
+        not related.sources <= contract.sources or SENSITIVITY.index(related.sensitivity) > SENSITIVITY.index(contract.sensitivity)
     ):
+        raise PlanRejected("dependency_exceeds_authority")
+
+
+def _validate_terms(contract: TaskContract, by_id: Mapping[str, TaskContract]) -> None:
+    terms = contract.terms
+    if terms is None:
+        raise PlanRejected("missing_execution_terms")
+    if not _terms_well_formed(contract, terms):
         raise PlanRejected("invalid_execution_terms")
     relatives = (*contract.depends_on, *((contract.parent,) if contract.parent else ()))
     for identifier in relatives:
-        related = by_id[identifier]
-        if related.terms is None or related.terms.owner != terms.owner:
-            raise PlanRejected("foreign_execution_owner")
-        if identifier == contract.parent and (terms.deadline > related.terms.deadline or terms.max_retries > related.terms.max_retries):
-            raise PlanRejected("child_exceeds_execution_terms")
-        if identifier in contract.depends_on and (
-            not related.sources <= contract.sources or SENSITIVITY.index(related.sensitivity) > SENSITIVITY.index(contract.sensitivity)
-        ):
-            raise PlanRejected("dependency_exceeds_authority")
+        _check_relative(contract, terms, identifier, by_id[identifier])
 
 
 def _validate_plan_terms(plan: list[TaskContract], by_id: Mapping[str, TaskContract]) -> None:

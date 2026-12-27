@@ -18,7 +18,7 @@ _orig: dict[str, Any] = {}
 
 
 class EgressBlocked(OSError):
-    pass
+    """Raised when code tries to open a network connection that the egress guard does not allow."""
 
 
 def allow_local(host: str) -> None:
@@ -34,6 +34,7 @@ def _is_loopback(ip: str) -> bool:
 
 
 def install() -> None:
+    """Install the guard that blocks outbound connections not allowed by allow_local; calling it again changes nothing."""
     global _installed
     if _installed:
         return
@@ -71,6 +72,7 @@ def install() -> None:
 
 
 def uninstall() -> None:  # tests only
+    """Remove the network guard (tests only)."""
     global _installed
     if _installed:
         socket.getaddrinfo = _orig["gai"]

@@ -16,6 +16,7 @@ MAX_CONFIRMING_WORDS = 6  # a yes is short: a long message that happens to conta
 
 
 def says(pattern: re.Pattern[str], text: str) -> bool:
+    """True when the pattern matches the lower-cased text."""
     return bool(pattern.search(text.lower()))
 
 

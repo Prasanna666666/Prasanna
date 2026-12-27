@@ -505,8 +505,8 @@ class SourceWatchers:
         return changed
 
     # ---- what the owner sees and sets -------------------------------------------------------------------------------------------------------------
-    def _row(self, source_type: str, now: datetime) -> dict[str, Any]:
-        entry = self._state[source_type]
+    def _row_state(self, source_type: str, entry: dict[str, Any], now: datetime) -> tuple[str, str | None, int]:
+        """The watcher's state, why it stopped if it did, and how many polls it has made today."""
         permitted = self._permitted(source_type)
         stopped = "schedule_finished" if self._finish(entry, now) else (None if permitted else (entry["stopped"] or "not_permitted"))
         today, saved = self._today(now), entry["day"]
@@ -520,13 +520,24 @@ class SourceWatchers:
             state = "budget_reached"
         else:
             state = "active"
+        return state, stopped, today_polls
+
+    @staticmethod
+    def _next_poll(entry: dict[str, Any], state: str, last: datetime | None, now: datetime) -> datetime | None:
+        """When an active watcher polls next: now if it never polled, else one cadence after the last poll, not after its stop date."""
+        if state != "active" or entry["pending_notification"] is not None:
+            return None
+        next_at = now if last is None else max(now, last + timedelta(minutes=entry["cadence_minutes"]))
+        cutoff = _parse(entry["stop_after"])
+        if cutoff is not None and next_at >= cutoff:
+            return None
+        return next_at
+
+    def _row(self, source_type: str, now: datetime) -> dict[str, Any]:
+        entry = self._state[source_type]
+        state, stopped, today_polls = self._row_state(source_type, entry, now)
         last = _parse(entry["last_poll_at"])
-        next_at = None
-        if state == "active" and entry["pending_notification"] is None:
-            next_at = now if last is None else max(now, last + timedelta(minutes=entry["cadence_minutes"]))
-            cutoff = _parse(entry["stop_after"])
-            if cutoff is not None and next_at >= cutoff:
-                next_at = None
+        next_at = self._next_poll(entry, state, last, now)
         return {
             "watcher_id": source_type,
             "background_runs": entry["background_runs"],

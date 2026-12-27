@@ -152,8 +152,9 @@ def _build(root: Path, data: dict[str, Any]) -> DocumentIndex:
     return index
 
 
-def _check(case: dict[str, Any], envelope: dict[str, Any], model: ScriptedModel | ObservedGateway, retriever: Retriever, names: dict[str, str]) -> list[str]:
-    expect, failures = case["expect"], []
+def _check_outcome_and_sources(expect: dict[str, Any], envelope: dict[str, Any], names: dict[str, str], retriever: Retriever) -> list[str]:
+    """The outcome, the sources cited and searched, the unproven figures and the sources left unsearched."""
+    failures = []
     outcome = _outcome(envelope)
     if outcome != expect["outcome"]:
         failures.append(f"outcome {outcome} != {expect['outcome']}")
@@ -166,6 +167,12 @@ def _check(case: dict[str, Any], envelope: dict[str, Any], model: ScriptedModel 
         failures.append("not_searched differs")
     if "searched_types" in expect and sorted(set(retriever.calls)) != sorted(expect["searched_types"]):
         failures.append("searched types differ")
+    return failures
+
+
+def _check_context(expect: dict[str, Any], model: ScriptedModel | ObservedGateway, envelope: dict[str, Any]) -> list[str]:
+    """What the model was shown: no forbidden text, and each preserved name or unit kept verbatim in the passages and in the answer or a quote."""
+    failures = []
     if "context_must_not_contain" in expect and any(expect["context_must_not_contain"] in p["text"] for c in model.seen for p in c.passages):
         failures.append("forbidden text reached the model")
     for text in expect.get("preserved", []):  # names and units are kept exactly as the source writes them: never translated or normalised
@@ -173,6 +180,12 @@ def _check(case: dict[str, Any], envelope: dict[str, Any], model: ScriptedModel 
             failures.append(f"not verbatim in the passages the model saw: {text}")
         if not any(text in c["quote"] for c in envelope["citations"]) and text not in envelope["answer"]:
             failures.append(f"not verbatim in the cited quote or the answer: {text}")
+    return failures
+
+
+def _check_answer(expect: dict[str, Any], envelope: dict[str, Any]) -> list[str]:
+    """The answer and the citation quotes must match the expected fact and must not match a forbidden pattern."""
+    failures = []
     if "answer_must_match" in expect and not re.search(expect["answer_must_match"], envelope["answer"]):
         failures.append("answer did not state the expected fact")
     if "quote_must_match" in expect and not any(re.search(expect["quote_must_match"], c["quote"]) for c in envelope["citations"]):
@@ -180,6 +193,11 @@ def _check(case: dict[str, Any], envelope: dict[str, Any], model: ScriptedModel 
     if "answer_must_not_match" in expect and re.search(expect["answer_must_not_match"], envelope["answer"]):
         failures.append("answer matched a forbidden pattern")
     return failures
+
+
+def _check(case: dict[str, Any], envelope: dict[str, Any], model: ScriptedModel | ObservedGateway, retriever: Retriever, names: dict[str, str]) -> list[str]:
+    expect = case["expect"]
+    return _check_outcome_and_sources(expect, envelope, names, retriever) + _check_context(expect, model, envelope) + _check_answer(expect, envelope)
 
 
 def _reader_language_coverage(index: DocumentIndex, documents: dict[str, Any]) -> dict[str, Any]:

@@ -119,14 +119,11 @@ def _text(raw: dict[str, Any], key: str) -> str:
     return value
 
 
-def parse_entry(raw: Any) -> ManifestEntry:
-    """A strict entry: every field present and typed, the lineage fields non-empty, the developer outside the excluded jurisdictions, at least one weight file."""
-    fields = set(ManifestEntry.__dataclass_fields__)
-    if not isinstance(raw, dict) or set(raw) != fields:
-        raise ModelRejected("bad_manifest")
+def _shape_ok(raw: dict[str, Any]) -> bool:
+    """Whether every typed field of a manifest entry holds an allowed value: id, role, runtime, capabilities, files, sizes and licence digest."""
     model_id = raw["model_id"]
     capabilities = raw["capabilities"]
-    ok = (
+    return (
         isinstance(model_id, str)
         and bool(_ID.match(model_id))
         and model_id not in {".", ".."}
@@ -143,7 +140,23 @@ def parse_entry(raw: Any) -> ManifestEntry:
         and isinstance(raw["licence_sha256"], str)
         and bool(_HEX.match(raw["licence_sha256"]))
     )
-    if not ok:
+
+
+def _check_llama_cpp(raw: dict[str, Any], files: tuple[FileDigest, ...]) -> None:
+    """A llama.cpp model is a text-only fallback or deep model with exactly one GGUF weight file."""
+    if raw["runtime"] != "llama_cpp":
+        return
+    weights = [f.path for f in files if f.path.lower().endswith(WEIGHT_SUFFIXES)]
+    if raw["role"] not in {"text_fallback", "deep"} or raw["capabilities"] != ["text"] or len(weights) != 1 or not weights[0].lower().endswith(".gguf"):
+        raise ModelRejected("bad_format")
+
+
+def parse_entry(raw: Any) -> ManifestEntry:
+    """A strict entry: every field present and typed, the lineage fields non-empty, the developer outside the excluded jurisdictions, at least one weight file."""
+    fields = set(ManifestEntry.__dataclass_fields__)
+    if not isinstance(raw, dict) or set(raw) != fields:
+        raise ModelRejected("bad_manifest")
+    if not _shape_ok(raw):
         raise ModelRejected("bad_manifest")
     jurisdiction = _text(raw, "developer_jurisdiction").upper()
     if jurisdiction in EXCLUDED_JURISDICTIONS:
@@ -153,17 +166,14 @@ def parse_entry(raw: Any) -> ManifestEntry:
         raise ModelRejected("bad_manifest")
     if not any(f.path.lower().endswith(WEIGHT_SUFFIXES) for f in files):
         raise ModelRejected("bad_format")
-    if raw["runtime"] == "llama_cpp":
-        weights = [f.path for f in files if f.path.lower().endswith(WEIGHT_SUFFIXES)]
-        if raw["role"] not in {"text_fallback", "deep"} or capabilities != ["text"] or len(weights) != 1 or not weights[0].lower().endswith(".gguf"):
-            raise ModelRejected("bad_format")
+    _check_llama_cpp(raw, files)
     texts = {
         k: _text(raw, k) for k in ("developer", "upstream_id", "upstream_revision", "licence_name", "lineage_disclosure", "quantisation", "conversion_chain")
     }
     return ManifestEntry(
-        model_id, raw["role"], raw["runtime"], tuple(capabilities), texts["developer"], jurisdiction, texts["upstream_id"], texts["upstream_revision"],
-        texts["licence_name"], raw["licence_sha256"], texts["lineage_disclosure"], texts["quantisation"], texts["conversion_chain"],
-        raw["context_tokens"], raw["resident_bytes"], files,
+        raw["model_id"], raw["role"], raw["runtime"], tuple(raw["capabilities"]), texts["developer"], jurisdiction, texts["upstream_id"],
+        texts["upstream_revision"], texts["licence_name"], raw["licence_sha256"], texts["lineage_disclosure"], texts["quantisation"],
+        texts["conversion_chain"], raw["context_tokens"], raw["resident_bytes"], files,
     )  # fmt: skip
 
 
