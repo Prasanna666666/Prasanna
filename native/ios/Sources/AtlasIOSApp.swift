@@ -85,6 +85,8 @@ enum AtlasPreferences {
     static let notifyBillsKey = "atlas.settings.notify.bills"
     static let notifyTripsKey = "atlas.settings.notify.trips"
     static let notifyHealthKey = "atlas.settings.notify.health"
+    /// Master switch: when off, no local notification is posted and the four switches above are disabled (their saved values stay).
+    static let notifyAllKey = "atlas.settings.notify.all"
 
     enum Refresh: String, CaseIterable, Sendable {
         case manual, hourly, daily
@@ -132,7 +134,12 @@ enum AtlasPreferences {
         return kept.isEmpty ? "auto" : kept
     }
     /// A local notification is shown only while its Settings switch is on. Switches default to on.
-    static func notifies(_ notice: Notice) -> Bool { UserDefaults.standard.object(forKey: notice.key) as? Bool ?? true }
+    /// The master Notifications switch is on by default.
+    static var notifyAll: Bool { UserDefaults.standard.object(forKey: notifyAllKey) as? Bool ?? true }
+    /// A notice posts only when the master switch is on and its own switch is on.
+    static func notifies(_ notice: Notice) -> Bool {
+        notifyAll && (UserDefaults.standard.object(forKey: notice.key) as? Bool ?? true)
+    }
     /// Today's insights reload when there is nothing shown yet, or when the chosen interval has passed since the last good load.
     static func insightsDue(loaded: Bool) -> Bool {
         guard loaded else { return true }

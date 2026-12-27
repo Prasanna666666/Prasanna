@@ -28,6 +28,7 @@ struct SettingsScreen: View {
     @AppStorage(AtlasPreferences.insightRefreshKey) private var insightRefresh = AtlasPreferences.Refresh.daily
     @AppStorage(AtlasPreferences.densityKey) private var density = AtlasPreferences.Density.comfortable
     @AppStorage(AtlasPreferences.reduceMotionKey) private var reduceMotion = false
+    @AppStorage(AtlasPreferences.notifyAllKey) private var notifyAll = true
     @AppStorage(AtlasPreferences.notifyApprovalsKey) private var notifyApprovals = true
     @AppStorage(AtlasPreferences.notifyBillsKey) private var notifyBills = true
     @AppStorage(AtlasPreferences.notifyTripsKey) private var notifyTrips = true
@@ -276,11 +277,14 @@ struct SettingsScreen: View {
 
     private var notificationsPage: some View {
         VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
+            group("All notifications") {
+                toggleRow("Notifications", $notifyAll)
+            }
             group("Tell me about") {
-                toggleRow("Approvals waiting for me", $notifyApprovals)
-                toggleRow("Bills due", $notifyBills)
-                toggleRow("Trips", $notifyTrips)
-                toggleRow("Health reminders", $notifyHealth)
+                toggleRow("Approvals waiting for me", $notifyApprovals).disabled(!notifyAll)
+                toggleRow("Bills due", $notifyBills).disabled(!notifyAll)
+                toggleRow("Trips", $notifyTrips).disabled(!notifyAll)
+                toggleRow("Health reminders", $notifyHealth).disabled(!notifyAll)
             }
         }
     }
