@@ -41,8 +41,8 @@ def progress(checkpoint_step: str) -> dict[str, list[str]]:
 
 
 TERMINAL = frozenset({"completed", "partially_completed", "failed", "cancelled", "expired"})
-STREAM_RESERVE = 50  # live answer pieces stop this many events before the cap, so the closing final or error always fits
 CLOSING_EVENTS = frozenset({"final", "error"})  # the stream event that closes a task: its answer, or its user-safe error
+PARTIAL_RESERVE = 64  # sequence numbers kept for closing and state events: partial answer text stops being recorded before the per-task event limit
 _ANY_END = {"failed", "cancelled", "expired"}
 TRANSITIONS: dict[str, frozenset[str]] = {
     "requested": frozenset({"policy_checked"} | _ANY_END),
@@ -400,37 +400,11 @@ class TaskStore:
         validate("StreamEvent", full)
         self._conn.execute("INSERT INTO task_events (task_id, seq, payload) VALUES (?,?,?)", (task_id, seq, json.dumps(full)))
 
-    def append_partial(self, task_id: str, delta: str) -> None:
-        """Live answer streaming: publish one piece of answer text as a `partial_answer` event while the task runs. Never the saved answer; it is
-        dropped once the task is finished, and it stops before the reserved tail of the event cap."""
-        if not delta:
-            return
-        with self._lock:
-            self._conn.execute("BEGIN IMMEDIATE")
-            try:
-                if self._row(task_id)["state"] not in TERMINAL:
-                    seq = self._conn.execute("SELECT COALESCE(MAX(seq),0)+1 FROM task_events WHERE task_id=?", (task_id,)).fetchone()[0]
-                    if seq <= self._rules.limit("max_events_per_task") - STREAM_RESERVE:
-                        full = {"type": "partial_answer", "delta": delta, "seq": seq, "task_id": task_id}
-                        validate("StreamEvent", full)
-                        self._conn.execute("INSERT INTO task_events (task_id, seq, payload) VALUES (?,?,?)", (task_id, seq, json.dumps(full)))
-                self._conn.execute("COMMIT")
-            except BaseException:
-                self._conn.execute("ROLLBACK")
-                raise
-
     def streamed(self, task_id: str) -> bool:
         """Whether any live answer piece has been published for the task."""
         with self._lock:
             row = self._conn.execute("SELECT 1 FROM task_events WHERE task_id=? AND payload LIKE '%\"partial_answer\"%' LIMIT 1", (task_id,)).fetchone()
         return row is not None
-
-    def _blank_partials(self, task_id: str) -> None:
-        """Empty the live answer pieces of a finished task, keeping their sequence numbers so later cursors stay valid."""
-        for row in self._conn.execute("SELECT seq, payload FROM task_events WHERE task_id=? AND payload LIKE '%\"partial_answer\"%'", (task_id,)).fetchall():
-            event = json.loads(row["payload"])
-            if event.get("type") == "partial_answer" and event.get("delta"):
-                self._conn.execute("UPDATE task_events SET payload=? WHERE task_id=? AND seq=?", (json.dumps({**event, "delta": ""}), task_id, row["seq"]))
 
     def transition(  # noqa: PLR0913  (everything that describes one change is committed together, so it is passed together)
         self,
@@ -461,7 +435,7 @@ class TaskStore:
                     self._conn.execute("INSERT OR REPLACE INTO answers (task_id, envelope) VALUES (?,?)", (task_id, json.dumps(answer)))
                 self._fire("after_state")
                 if to in TERMINAL:
-                    self._blank_partials(task_id)  # the live preview is not kept once the task has finished: the saved answer is the only copy
+                    self._blank_partials(task_id)  # draft text is not kept once the task is finished; the seq numbers stay so a resumed stream never repeats one
                 for event in events:
                     self._append_in_txn(task_id, event)
                 self._fire("after_events")
@@ -470,6 +444,30 @@ class TaskStore:
                 self._conn.execute("ROLLBACK")
                 raise
             return self.record(task_id)
+
+    def append_partial(self, task_id: str, delta: str) -> None:
+        """Record one piece of draft answer text as a `partial_answer` stream event while the task is still running. Never the closing event, never after a
+        terminal state; the last PARTIAL_RESERVE sequence numbers are kept for the closing events so a long answer cannot push them out."""
+        if not delta:
+            return
+        with self._lock:
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                seq = self._conn.execute("SELECT COALESCE(MAX(seq),0)+1 FROM task_events WHERE task_id=?", (task_id,)).fetchone()[0]
+                if self._row(task_id)["state"] not in TERMINAL and seq <= self._rules.limit("max_events_per_task") - PARTIAL_RESERVE:
+                    self._append_in_txn(task_id, {"type": "partial_answer", "delta": delta})
+                self._conn.execute("COMMIT")
+            except BaseException:
+                self._conn.execute("ROLLBACK")
+                raise
+
+    def _blank_partials(self, task_id: str) -> None:
+        """Keep each partial answer's sequence number but drop its text, so a finished task holds no draft."""
+        for row in self._conn.execute("SELECT seq, payload FROM task_events WHERE task_id=? AND payload LIKE '%\"partial_answer\"%'", (task_id,)).fetchall():
+            event = json.loads(row["payload"])
+            if event.get("type") == "partial_answer" and event.get("delta"):
+                event["delta"] = ""
+                self._conn.execute("UPDATE task_events SET payload=? WHERE task_id=? AND seq=?", (json.dumps(event), task_id, row["seq"]))
 
     def _apply(self, task_id: str, to: str, now: datetime, step: str | None, data: dict[str, Any] | None, reason: str | None) -> None:
         row = self._row(task_id)

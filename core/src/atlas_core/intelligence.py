@@ -11,7 +11,9 @@ switch: a switch happens inside one `generate`, under the same permit and contex
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from functools import partial
 from time import monotonic
@@ -25,7 +27,24 @@ ROUTE_POLICY_VERSION = "2"  # 2: Research mode starts on the primary; the deep t
 MODES = ("default", "research")
 MAX_CONCURRENCY = 2  # one interactive plus one background
 DEFAULT_CONTEXT = 32768
-RESEARCH_OUTPUT_TOKENS = 2048  # DECISIONS 8.3: Research mode first uses the primary with a larger reasoning budget (twice the reply cap, same model)
+
+
+_PARTIAL_SINK: ContextVar[Callable[[str], None] | None] = ContextVar("atlas_partial_answer_sink", default=None)
+
+
+@contextmanager
+def partial_answers(sink: Callable[[str], None] | None) -> Iterator[None]:
+    """Within this block, a runtime hands each piece of the answer text to `sink` as the model produces it (draft text, not yet verified)."""
+    token = _PARTIAL_SINK.set(sink)
+    try:
+        yield
+    finally:
+        _PARTIAL_SINK.reset(token)
+
+
+def partial_answer_sink() -> Callable[[str], None] | None:
+    """The sink the current block asked for, or None when no one is streaming this answer."""
+    return _PARTIAL_SINK.get()
 
 
 class RuntimeFailure(Exception):
@@ -75,12 +94,6 @@ class Route:
     chain: tuple[str, ...]  # model ids in order of preference
     reason: str
     policy_version: str = ROUTE_POLICY_VERSION
-    output_tokens: int = 0  # 0: the runtime's default reply cap; Research mode sets RESEARCH_OUTPUT_TOKENS
-
-
-def _output_tokens(mode: str) -> int:
-    """The reply cap a route asks for: Research mode gets the larger budget; every other mode keeps the runtime default (0)."""
-    return RESEARCH_OUTPUT_TOKENS if mode == "research" else 0
 
 
 class Router:
@@ -109,7 +122,6 @@ class Router:
         return Route(
             chain,
             "research_deep" if first.role == "deep" else ("primary" if first.role == "primary" else "fallback_unavailable"),
-            output_tokens=_output_tokens(signals.mode),
         )
 
     def _explicit(self, signals: Signals, need: set[str]) -> Route:
@@ -120,7 +132,6 @@ class Router:
         return Route(
             (entry.model_id,),
             "research_deep" if entry.role == "deep" else "primary" if entry.role == "primary" else "fallback_unavailable",
-            output_tokens=_output_tokens(signals.mode),
         )
 
 
@@ -422,8 +433,7 @@ class Gateway:
                 context_tokens = min(self.context_tokens, entry.context_tokens)
                 try:
                     context.revalidate()  # queue and model load can take long enough for the exact grant to change
-                    budget = {"max_new_tokens": route.output_tokens} if route.output_tokens else {}
-                    answer = self._rt.complete(model_id, context, context_tokens, self._run_stop_check(context, background), **budget)
+                    answer = self._rt.complete(model_id, context, context_tokens, self._run_stop_check(context, background))  # no reply cap: the runtime answers up to the model's context
                     context.revalidate()  # never return an answer grounded in a source that changed during inference
                 finally:
                     with self._cond:
@@ -457,7 +467,6 @@ __all__ = [
     "MAX_CONCURRENCY",
     "MODES",
     "ORDER",
-    "RESEARCH_OUTPUT_TOKENS",
     "ROUTE_POLICY_VERSION",
     "DegradationPlanner",
     "DegradationStep",
@@ -470,4 +479,6 @@ __all__ = [
     "RuntimeFailure",
     "Scheduler",
     "Signals",
+    "partial_answer_sink",
+    "partial_answers",
 ]  # fmt: skip

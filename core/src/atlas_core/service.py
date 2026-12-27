@@ -74,7 +74,6 @@ from .gate import (
     Retrieved,
     Retriever,
     SourceLabels,
-    answer_stream,
     goal_step_texts,
     task_mode,
     usage_numbers,
@@ -84,7 +83,7 @@ from .goals import GoalPort  # noqa: F401 - re-exported for the API edge
 from .health_calc import HEALTH_DOMAIN, summarise, utc_recorded_date
 from .health_history import history_page
 from .ingredient_check import check_label
-from .intelligence import RuntimeFailure
+from .intelligence import RuntimeFailure, partial_answers
 from .investment_preview import SnapshotError
 from .investment_preview import payload as investment_payload
 from .investment_preview import preview as investment_preview
@@ -2068,8 +2067,8 @@ class TaskService:
 
         def draft() -> Any:
             # live preview: only the first attempt streams, so a retry never appends a second answer after a discarded one; the checks decide the final
-            sink = None if d.store.streamed(task_id) else (lambda delta: d.store.append_partial(task_id, delta))
-            with task_mode(mode, priority=priority, choice=choice), answer_stream(sink) if sink is not None else contextlib.nullcontext():
+            sink = None if d.store.streamed(task_id) else (lambda text: d.store.append_partial(task_id, text))
+            with task_mode(mode, priority=priority, choice=choice), partial_answers(sink):
                 return self._model.generate(token, context, d.clock())
 
         return self._step(task_id, draft)
@@ -3400,13 +3399,13 @@ class TaskService:
         scope = self._d.store.record(task_id)["source_scope"]
         _, token = self._d.policy.decide(scope, self._d.clock())
         permitted = self._valid_types(self._d.store.checkpoint(task_id)[1], token, self._d.clock()) if token is not None else frozenset()
+        # live answer text follows the same per-source rule as the final answer: no permitted token, or a passage source no longer permitted, means no text
+        draft_permitted = token is not None and self._passage_types(task_id) <= permitted
         out = []
         for stored in self._d.store.events_after(task_id, after):
             event = stored
-            if event["type"] == "final" and not self._used_types(task_id, event["answer"]) <= permitted:
+            if (event["type"] == "partial_answer" and not draft_permitted) or (event["type"] == "final" and not self._used_types(task_id, event["answer"]) <= permitted):
                 event = {"seq": stored["seq"], "task_id": task_id, "type": "error", "error": user_error("source_denied", task_id)}
-            elif event["type"] == "partial_answer" and not self._passage_types(task_id) <= permitted:
-                event = {"seq": stored["seq"], "task_id": task_id, "type": "error", "error": user_error("source_denied", task_id)}  # live text is held to the same source rule
             elif event["type"] == "final":
                 answer = self.answer(task_id)
                 event = {**event, "answer": self._upgrade(task_id, answer) if version == "1.1" else answer}

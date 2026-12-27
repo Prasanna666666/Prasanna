@@ -6,8 +6,9 @@ from collections.abc import Iterator
 
 from conftest import StubModel, World, grant, request
 
-from atlas_core.gate import _CONTEXT_MINT, ModelContext, answer_stream, answer_stream_sink
-from atlas_core.mlx_runtime import MlxRuntime, partial_answer
+from atlas_core.gate import _CONTEXT_MINT, ModelContext
+from atlas_core.intelligence import partial_answer_sink, partial_answers
+from atlas_core.mlx_runtime import AnswerTextStream, MlxRuntime
 from atlas_core.tasks import TRANSITIONS
 
 TOKENS = ["The total ", "due is ", "1250.50 euro."]
@@ -21,7 +22,7 @@ class StreamingModel(StubModel):
     live: list[dict] = []
 
     def generate(self, context: ModelContext):
-        sink = answer_stream_sink()
+        sink = partial_answer_sink()
         for token in TOKENS:
             if sink is not None:
                 sink(token)
@@ -97,15 +98,15 @@ def test_the_runtime_hands_each_new_piece_of_the_answer_to_the_sink_as_it_is_pro
     runtime._loaded.add("m")
     context = ModelContext("hi", (), False, "permit", _CONTEXT_MINT)
     seen: list[str] = []
-    with answer_stream(seen.append):
+    with partial_answers(seen.append):
         answer = runtime.complete("m", context, 10_000, lambda: False)
     assert "".join(seen) == 'Hello there "friend"' and answer.text == 'Hello there "friend"'
     assert len(seen) >= 3  # pieces arrive as the tokens do, not all at the end
 
 
-def test_partial_answer_shows_only_the_written_answer_text():
-    assert partial_answer('{"answer": "a\\n') == "a\n"
-    assert partial_answer('{"answer": "a\\') == "a"
-    assert partial_answer('{"citations": []') == ""
-    assert partial_answer("<|channel>thinking still open") == ""
-    assert partial_answer("plain reply") == "plain reply"
+def test_partial_answer_stream_shows_only_the_written_answer_text():
+    stream = AnswerTextStream()
+    assert "".join(stream.feed(c) for c in ['{"answer": "a\\n', '"']) == "a\n"
+    assert "".join(AnswerTextStream().feed(c) for c in ['{"citations": []', "}"]) == ""
+    assert "".join(AnswerTextStream().feed(c) for c in ['{"answer": "a\\', "u00"]) == "a"
+    assert "".join(AnswerTextStream().feed(c) for c in ["plain reply"]) == ""

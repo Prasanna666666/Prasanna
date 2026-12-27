@@ -117,18 +117,14 @@ def test_research_mode_starts_on_the_primary_until_an_evaluation_approves_the_de
     assert gw._router.route(Signals(mode="research", choice="deep")).chain == ("deep",)  # an explicit owner choice is still honoured
 
 
-def test_research_mode_asks_the_primary_for_the_larger_reasoning_budget_and_other_modes_keep_the_default(tmp_path):
-    from atlas_core.intelligence import RESEARCH_OUTPUT_TOKENS
-
+def test_research_mode_has_no_reply_cap_of_its_own(tmp_path):
     gw, rt, sig, _ = world(tmp_path)
     gw._router = Router(gw._router._entries.values())  # production default: the primary first, no deep approval
-    assert gw.generate(context()[0]).identity[0] == "prim" and rt.caps == [None]  # default mode: the runtime's ordinary reply cap
+    assert gw.generate(context()[0]).identity[0] == "prim" and rt.caps == [None]
     sig["s"] = Signals(mode="research")
-    assert gw._router.route(Signals(mode="research")).output_tokens == RESEARCH_OUTPUT_TOKENS == 2048
     answer = gw.generate(context()[0])
-    assert answer.identity[0] == "prim" and rt.caps == [None, RESEARCH_OUTPUT_TOKENS]  # same model, larger budget, no swap
+    assert answer.identity[0] == "prim" and rt.caps == [None, None]  # same model, no swap, no route-set cap
     assert ("load", "deep") not in rt.history
-    assert gw._router.route(Signals()).output_tokens == 0
 
 
 def test_research_mode_selects_the_deep_tier_and_unloads_the_primary_first(tmp_path):

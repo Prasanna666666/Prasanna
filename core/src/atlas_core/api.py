@@ -3880,11 +3880,11 @@ class CoreApi:
             time.sleep(FOLLOW_POLL)
 
     def _stream_frame(self, task_id: str, queued: dict[str, Any]) -> bytes:
-        if queued["type"] != "final":
+        if queued["type"] not in ("final", "partial_answer"):
             return f"id: {queued['seq']}\ndata: {json.dumps(queued)}\n\n".encode()
         scope = self._service.get(task_id)["source_scope"]
         before = self._service.source_read_stamp(scope)
-        event = self._service.guard_delivery(task_id, queued)
+        event = self._service.guard_delivery(task_id, queued)  # the final answer's source check; draft text is gated by events_after
         data = json.dumps(event)
         if self._service.source_read_stamp(scope) != before:
             safe_event = {"seq": queued["seq"], "task_id": task_id, "type": "error", "error": user_error("source_denied", task_id)}

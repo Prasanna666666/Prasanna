@@ -83,7 +83,7 @@ def test_a_changed_source_makes_every_old_citation_stale_and_a_wrong_quote_fails
 
 
 @pytest.mark.criterion(4)
-def test_an_answer_with_a_failed_citation_is_published_as_unverified_not_refused(tmp_path):
+def test_an_answer_with_a_failed_citation_is_replaced_by_a_plain_refusal(tmp_path):  # name kept: docs/TRACEABILITY.md cites it; the behaviour is now unverified, not refused
     for mode in ("bad_quote", "stale", "not_retrieved"):
         (tmp_path / mode).mkdir()
         w = World(tmp_path / mode, [grant("documents")])
