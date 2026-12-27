@@ -15,7 +15,7 @@ from collections.abc import Mapping, Sequence
 from decimal import Decimal
 from typing import Any
 
-from . import insights
+from . import insights, trip_weather
 from .health_calc import HEALTH_DOMAIN
 from .mail_attachment_facts import total_amount
 from .rules import load_rules
@@ -27,6 +27,8 @@ VISUAL_KINDS = ("ring", "split", "timeline", "track", "grid", "list", "carousel"
 # The insight areas whose INS-01 cards a page carries; the names are the insight areas (insights.KINDS), not source type names.
 CARD_AREAS = ("money", "wellbeing", "papers", "inbox", "travel")
 ATTACHMENT_PAGES: tuple[str, ...] = tuple(_RULES.get("page_attachment_pages", ()))  # pages that show mail attachment facts (policy data)
+TRIPS_KEY = "trips"  # the input key of the weather facts at upcoming trips (grant-checked by the api); it is not a page area
+TRIP_PAGES = ("travel", "today")
 ATTACHMENTS_KEY = "attachments"  # the input key the api passes the attachment facts under; it is not a page area and carries no card
 PAIR = 2  # the share is taken over the last two months
 MAX_ITEMS = 12  # a visual never carries more than this many items; the rest is left out, not cut silently
@@ -167,6 +169,12 @@ def attachments_visual(page: str, attachments: Sequence[Mapping[str, Any]], curr
     return _keep(_visual("list", "Mail attachments", str(len(attachments)), rows))
 
 
+def trips_visual(trips: Sequence[Mapping[str, Any]]) -> dict[str, Any] | None:
+    """The upcoming trips with their weather at the destination, one item per trip; numbers are trip_weather's."""
+    rows = [{"label": trip["title"] or trip["destination"], "value": trip_weather.item_text(trip)} for trip in trips]
+    return _visual("list", "Trips", str(len(rows)), rows)
+
+
 def today_page(cards: Sequence[Mapping[str, str]]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """The day's cards as a list, so the first screen shows what the other pages hold."""
     rows = [{"label": card["title"], "value": card["value"]} for card in cards]
@@ -203,6 +211,9 @@ def build(page: str, inputs: Mapping[str, Any], cards: Sequence[Mapping[str, str
         for area in PAGE_AREAS[page]:
             if area in inputs:
                 summary, visuals = BUILDERS[area](inputs[area])
+    trips = inputs.get(TRIPS_KEY)
+    if trips and page in TRIP_PAGES:
+        visuals.extend(_keep(trips_visual(list(trips))))
     attached = _attachments_of(inputs)
     if attached and page in ATTACHMENT_PAGES:
         currency = str(summary.get("currency", "EUR")) if page == "money" else "EUR"

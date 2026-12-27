@@ -2967,10 +2967,10 @@ class TaskService:
         """PAGE-01: the page body from the granted inputs and their computed cards (numbers from code; no model text is read here)."""
         return pages.build(page, inputs, cards)
 
-    def insight_cards(self, *, money, documents, mail, travel, health, sources: list[str]) -> tuple[list[dict[str, str]], bool]:
+    def insight_cards(self, *, money, documents, mail, travel, health, sources: list[str], trips=None) -> tuple[list[dict[str, str]], bool]:
         """INS-01: the computed cards and, when the local model words them, its wording. Returns (cards, model_unavailable). The model can change
         only title and detail, and only when the reply invents no number; a failure keeps the computed cards and sets the flag."""
-        cards = insights.compute_cards(money=money, documents=documents, mail=mail, travel=travel, health=health)
+        cards = insights.compute_cards(money=money, documents=documents, mail=mail, travel=travel, health=health, trips=trips)
         if not cards:
             return cards, False
         try:

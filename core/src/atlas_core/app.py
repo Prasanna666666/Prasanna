@@ -162,6 +162,8 @@ from .watchers import Notification, NotificationCenter, storage_pressure
 from .weather import CONFIG_FILE, HTTP_OK, LOCATION_CACHE, OpenMeteoProvider, WeatherError, WeatherService
 from .web import EngineFactory, WebReader
 from .workspace import Workspace
+from . import trip_weather
+from .weather import CONFIG_FILE, WeatherProvider
 from .x_timeline import TimelineSession
 
 INDEX_SLICE = 20
@@ -429,6 +431,7 @@ class _ModelChoice:
 
 
 class Core:
+    _weather_provider: WeatherProvider | None = None  # the owner's weather provider; none is wired until one is chosen (outside input), so no trip has weather
     """Top-level application object that wires together the stores, indexes and services of Atlas."""
 
     def __init__(self, config: CoreConfig) -> None:
@@ -991,6 +994,7 @@ class Core:
             finance_entry=self._finance_entry,
             finance_review=self._finance_review,
             travel_evidence=self._travel_evidence,
+            trip_weather=self._trip_weather,
             bank_statement_import=self._import_bank_statement,
             saved_portfolio=self._saved_portfolio,
             connected_portfolio=self._connected_portfolio,
@@ -1359,6 +1363,24 @@ class Core:
             return receipt
         today = self.clock().astimezone(self.config.timezone).date()
         return owner_finance_entry(source[0], body, today=today, commit_if_permitted=can_commit)
+
+    def _trip_weather(self) -> list[dict[str, Any]]:
+        """Weather at each upcoming trip's destination (Travel records with a destination and a date). Needs the Travel grant, a provider and the
+        owner's provider key; otherwise []. The destination name is what the provider receives; the home city is never used here."""
+        if self._weather_provider is None or self.edits is None or self.access.grant_id("travel") is None:
+            return []
+        today = self.clock().astimezone(self.config.timezone).date()
+        rows = [
+            {
+                "id": stored.record.record_id,
+                "title": stored.record.title,
+                "starts": stored.record.fields.get("starts"),
+                "destination": stored.record.fields.get("destination"),
+                "journey_status": stored.record.fields.get("journey_status", "planned"),
+            }
+            for stored in self.edits.in_domain("travel")
+        ]
+        return trip_weather.weather_facts(rows, self._weather_provider, self.config.data_dir / CONFIG_FILE, today)
 
     def _travel_evidence(self, body: dict[str, Any]) -> tuple[dict[str, Any], Callable[[], bool]]:
         """SCR-05: the owner's travel quotes and booking documents, read only under the current Documents grant."""

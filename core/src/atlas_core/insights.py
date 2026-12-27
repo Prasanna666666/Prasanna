@@ -15,6 +15,7 @@ from .finance_calc import MONEY_DOMAIN
 from .mail_attachment_facts import total_amount
 from .health_calc import HEALTH_DOMAIN
 from .rules import load_rules
+from .trip_weather import card_detail, temperature_text
 
 MAX_CARDS = 5
 MAX_WORDS = 11  # each reworded field stays under 12 words
@@ -114,6 +115,14 @@ def travel_cards(evidence: Mapping[str, Any] | None) -> list[dict[str, str]]:
     return [_card("travel", "Travel quotes", str(quotes), detail)]
 
 
+def trip_cards(trips: Sequence[Mapping[str, Any]] | None) -> list[dict[str, str]]:
+    """The weather at the nearest upcoming trip's destination (trip_weather computes every number; the facts come from its weather_facts)."""
+    if not trips:
+        return []
+    first = trips[0]
+    return [_card("travel", "Weather at destination", temperature_text(first), card_detail(first))]
+
+
 def health_cards(summary: Mapping[str, Any] | None) -> list[dict[str, str]]:
     """Health readings counted by code, per measure."""
     if not summary or summary.get("state") != "ready":
@@ -131,10 +140,11 @@ def compute_cards(
     mail: Mapping[str, Any] | None = None,
     travel: Mapping[str, Any] | None = None,
     health: Mapping[str, Any] | None = None,
+    trips: Sequence[Mapping[str, Any]] | None = None,
 ) -> list[dict[str, str]]:
     """Up to MAX_CARDS cards, in a fixed order, from the granted inputs only. A missing or ungranted input contributes nothing."""
     attachments = (mail or {}).get("attachments")
-    groups = (money_cards(money), document_cards(documents), mail_cards(mail), attachment_cards(attachments), travel_cards(travel), health_cards(health))
+    groups = (money_cards(money), document_cards(documents), mail_cards(mail), attachment_cards(attachments), (trip_cards(trips) + travel_cards(travel))[:2], health_cards(health))
     cards = [card for group in groups for card in group[:2]]  # at most two per area so one source cannot crowd out the others
     return cards[:MAX_CARDS]
 

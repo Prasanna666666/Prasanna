@@ -484,6 +484,7 @@ class _ApiPorts(TypedDict, total=False):
     finance_entry: Callable[[dict[str, Any], str, Callable[[], bool]], dict[str, str]] | None
     finance_review: Callable[[dict[str, Any], str, Callable[[], bool]], tuple[dict[str, Any], Callable[[], bool]]] | None
     travel_evidence: Callable[[dict[str, Any]], tuple[dict[str, Any], Callable[[], bool]]] | None
+    trip_weather: Callable[[], list[dict[str, Any]]] | None  # weather facts at upcoming trips' destinations; the Travel grant is checked by the caller
     bank_statement_import: Callable[[dict[str, Any], str, Callable[[], bool]], dict[str, Any]] | None
     saved_portfolio: Callable[[int | None, str | None, bytes | None, str, Callable[[], bool]], dict[str, Any]] | None
     connected_portfolio: Callable[[Callable[[], bool]], tuple[dict[str, Any], Callable[[], bool]]] | None
@@ -578,6 +579,7 @@ class CoreApi:
         self._finance_entry = ports.get("finance_entry")
         self._finance_review_port = ports.get("finance_review")
         self._travel_evidence_port = ports.get("travel_evidence")
+        self._trip_weather_port = ports.get("trip_weather")
         self._bank_statement = ports.get("bank_statement_import")
         self._index_rebuild = ports.get("index_rebuild")
         self._photo_timeline_port = ports.get("photo_timeline")
@@ -1064,10 +1066,13 @@ class CoreApi:
                     granted.append(names["papers"])
             else:
                 travel = None
+        trips = self._trip_weather_facts() if owner else None
+        if trips:
+            granted.append("travel")  # the model may word these facts only under the Travel grant
         if not granted:
             return self._reply(200, {"status": "no_source", "cards": []}, "InsightList", "1.1")
         cards, model_unavailable = self._service.insight_cards(
-            money=money, documents=docs, mail=mail, travel=travel, health=health, sources=granted
+            money=money, documents=docs, mail=mail, travel=travel, health=health, sources=granted, trips=trips
         )
         log.info("insights served: sources=%d cards=%d", len(granted), len(cards))
         reply = self._reply(200, {"status": "ok", "cards": cards, "model_unavailable": model_unavailable}, "InsightList", "1.1")
@@ -1097,6 +1102,8 @@ class CoreApi:
             return self._reply(200, service.page_body(page, {}, []) | {"model_unavailable": False}, "PageView", "1.1")
         card_areas = [area for area in inputs if area in service.page_card_areas()]
         sources = list(dict.fromkeys(service.page_source(area) for area in card_areas))
+        if "trips" in inputs:
+            sources.append("travel")  # the trip weather facts are the Travel records' facts: the model sees them under that grant
         if "inbox" in inputs and inputs["inbox"].get("attachments"):
             sources.append(service.attachment_source())  # the model may only see attachment facts under that grant
         cards, model_unavailable = service.insight_cards(
@@ -1106,6 +1113,7 @@ class CoreApi:
             travel=inputs.get("travel"),
             health=inputs.get("wellbeing"),
             sources=sources,
+            trips=inputs.get("trips"),
         )
         body = service.page_body(page, inputs, cards) | {"model_unavailable": model_unavailable}
         log.info("page served: page=%s areas=%d visuals=%d", page, len(inputs), len(body["visuals"]))
@@ -1142,6 +1150,10 @@ class CoreApi:
             travel = self._insight_read(lambda: self._travel_evidence_port({"travellers": 1, "cancel_on": None})[0])
             if travel is not None and travel.get("state") in ("ready", "partial"):
                 inputs["travel"] = travel
+        if "travel" in areas and (owner or service.device_may_ask(["travel"])):
+            trips = self._trip_weather_facts()
+            if trips:
+                inputs["trips"] = trips
         if "photos" in areas and owner and self._photo_timeline_port is not None:
             photos = self._insight_read(lambda: self._photo_timeline_port({}))
             if photos is not None and photos.get("state") == "metadata_snapshot":
@@ -1151,6 +1163,12 @@ class CoreApi:
             if energy is not None and energy.get("summary"):
                 inputs["energy"] = energy
         return inputs
+
+    def _trip_weather_facts(self) -> list[dict[str, Any]]:
+        """Weather at upcoming trips' destinations, from the Core's port; [] when the port is absent or refused. The caller checks who may see them."""
+        if self._trip_weather_port is None:
+            return []
+        return list(self._insight_read(self._trip_weather_port) or [])
 
     def _mail_attachment_facts(self) -> list[dict[str, Any]]:
         """INS-01 / PAGE-01: attachment facts for the owner, read only under the mail and mail-attachment grants; [] when either is absent or refused."""
