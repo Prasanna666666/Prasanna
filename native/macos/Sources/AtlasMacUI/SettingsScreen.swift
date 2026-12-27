@@ -1,5 +1,6 @@
 import AtlasMacClient
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Settings, as a personal app: an account header, six rows (Assistant, Your data, Insights, Appearance, Notifications, More).
 /// Each row opens one page of toggles and choices. Choices are kept on this Mac (AtlasPreferences). Source grants and
@@ -8,6 +9,9 @@ import SwiftUI
 struct SettingsScreen: View {
     @ObservedObject var model: WorkspaceModel
     @State private var page: SettingsPage?
+    // SCR-07: the in-app update control. The owner chooses a release folder; the Core checks and installs it.
+    @State private var choosingUpdate = false
+    @State private var confirmingRollback = false
 
     @AppStorage(AtlasPreferences.appearanceKey) private var appearance = AtlasPreferences.Appearance.system
     @AppStorage(AtlasPreferences.textSizeKey) private var textSize = AtlasPreferences.TextSize.standard
@@ -80,6 +84,12 @@ struct SettingsScreen: View {
             await model.refreshUpdate()
             await model.loadDevices()
             await model.loadConnectors()
+        }
+        .fileImporter(isPresented: $choosingUpdate, allowedContentTypes: [.folder]) { result in
+            if case .success(let folder) = result { Task { await model.installUpdate(from: folder) } }
+        }
+        .confirmationDialog("Go back to the previous version?", isPresented: $confirmingRollback) {
+            Button("Go back") { Task { await model.rollBackUpdate() } }
         }
     }
 
@@ -295,6 +305,21 @@ struct SettingsScreen: View {
             group("Core") {
                 row("Core", model.connected ? "Running on this Mac" : "Not connected")
                 row("Core details", model.consentDebug.isEmpty ? "None" : model.consentDebug)
+            }
+            group("Updates") {
+                if let update = model.update {
+                    row("Installed version", update.installed ?? "Not managed yet")
+                    HStack(spacing: 12) {
+                        Button("Install from a release folder") { choosingUpdate = true }
+                            .disabled(model.updateBusy)
+                        Button("Go back to the previous version") { confirmingRollback = true }
+                            .disabled(!update.canRollBack || model.updateBusy)
+                    }
+                    .buttonStyle(.plain).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.accent)
+                    .padding(.vertical, 14)
+                } else {
+                    row("Updates", "Not managed by this Core")
+                }
             }
             group("About") {
                 row("Version", model.update?.installed ?? "Not reported")

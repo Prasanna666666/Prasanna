@@ -148,6 +148,9 @@ def test_the_native_client_names_the_session_routes_and_controls():
     """The Mac client is Swift and is not compiled here; its source is checked to use the same session routes and actions."""
     native = Path(__file__).resolve().parents[2] / "native" / "macos" / "Sources"
     client = (native / "AtlasMacClient" / "CoreClient.swift").read_text()
-    screen = (native / "AtlasMacUI" / "DomainScreens.swift").read_text()
+    model = (native / "AtlasMacUI" / "WorkspaceModel.swift").read_text()
+    contracts = (native / "AtlasMacClient" / "Contracts.swift").read_text()
     assert '"/v1/desktop/session"' in client and '"/v1/desktop/windows"' in client and '["pause", "resume", "stop"]' in client
-    assert all(f'changeDesktop("{action}")' in screen for action in ("pause", "resume", "stop")) and "session.steps" in screen
+    # 27 Dec 2026 redesign: no screen calls the desktop controls yet; the model keeps them and the contract carries the steps.
+    assert "func changeDesktop(_ action: String)" in model and "desktop = try await core.changeDesktop(action)" in model
+    assert "public let steps: [Step]" in contracts

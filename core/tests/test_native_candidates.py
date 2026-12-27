@@ -38,9 +38,11 @@ def test_ios_native_app_xcode_scheme_references_real_project_targets():
 def test_mac_update_control_is_in_the_app_and_uses_only_the_core_update_routes():
     """SCR-07: structural only. The screen is reachable from the sidebar, installs a chosen folder and can go back; the client names the three routes."""
     mac = ROOT / "native/macos/Sources"
-    screen = (mac / "AtlasMacUI/UpdatesScreen.swift").read_text()
+    # The update control lives in Settings (the Updates group), which refreshes the update state.
+    screen = (mac / "AtlasMacUI/SettingsScreen.swift").read_text()
     assert "fileImporter" in screen and "installUpdate(from: folder)" in screen and "rollBackUpdate()" in screen
-    assert "UpdatesScreen(model: model)" in (mac / "AtlasMacUI/AtlasMacRoot.swift").read_text()
+    assert "SettingsScreen(model: model)" in (mac / "AtlasMacUI/AtlasMacRoot.swift").read_text()
+    assert "await model.refreshUpdate()" in screen and 'group("Updates")' in screen
     client = (mac / "AtlasMacClient/CoreClient.swift").read_text()
     for route in ("/v1/app/updates", "/v1/app/updates/install", "/v1/app/updates/rollback"):
         assert f'"{route}"' in client
