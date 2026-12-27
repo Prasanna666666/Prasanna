@@ -119,7 +119,7 @@ def test_reads_go_through_the_hub_and_only_to_the_allowlisted_tool():
 
 def test_an_unmapped_scope_is_never_sent_to_the_server():
     fake = FakeMcp()
-    adapter = McpAdapter(CONFIG, fake)
+    adapter = McpAdapter(CONFIG, fake, lambda: True)
     with pytest.raises(OSError, match="tool_not_allowed"):
         adapter.read("projects", {"address": ADDRESS, "token": "t"})
     with pytest.raises(OSError, match="tool_not_allowed"):
@@ -129,7 +129,7 @@ def test_an_unmapped_scope_is_never_sent_to_the_server():
 
 def test_an_address_off_the_destination_list_gets_no_request():
     fake = FakeMcp()
-    adapter = McpAdapter(CONFIG, fake)
+    adapter = McpAdapter(CONFIG, fake, lambda: True)
     assert adapter.check({"address": "https://elsewhere.example/mcp", "token": "t"}) == "unreachable"
     with pytest.raises(OSError, match="destination_not_allowed"):
         adapter.read("tasks", {"address": "https://elsewhere.example/mcp", "token": "t"})
@@ -137,7 +137,7 @@ def test_an_address_off_the_destination_list_gets_no_request():
 
 
 def test_a_refused_token_is_unauthorised():
-    assert McpAdapter(CONFIG, FakeMcp(status=401)).check({"address": ADDRESS, "token": "t"}) == "unauthorised"
+    assert McpAdapter(CONFIG, FakeMcp(status=401), lambda: True).check({"address": ADDRESS, "token": "t"}) == "unauthorised"
 
 
 def test_a_send_through_an_mcp_server_still_needs_the_owners_approval():
@@ -173,7 +173,16 @@ def test_a_tool_error_is_never_reported_as_done():
         return 200, json.dumps({"jsonrpc": "2.0", "id": request["id"], "result": {"isError": True, "content": []}}).encode()
 
     with pytest.raises(OSError, match="tool_failed"):
-        McpAdapter(CONFIG, failing).act("post_message", {"text": "x"}, {"address": ADDRESS, "token": "t"})
+        McpAdapter(CONFIG, failing, lambda: True).act("post_message", {"text": "x"}, {"address": ADDRESS, "token": "t"})
+
+
+def test_an_adapter_with_no_explicit_approval_sends_nothing():
+    fake = FakeMcp()
+    adapter = McpAdapter(CONFIG, fake)  # no approval passed: the default must deny, so the bearer and arguments never leave
+    with pytest.raises(OSError, match="server_not_approved"):
+        adapter._rpc("tools/list", {}, {"address": ADDRESS, "token": "t"})
+    assert adapter.check({"address": ADDRESS, "token": "t"}) == "unreachable"
+    assert fake.calls == []
 
 
 def test_a_revoked_server_is_not_called_even_while_its_adapter_stays_installed() -> None:
@@ -286,7 +295,7 @@ def test_a_bearer_token_is_never_sent_over_plain_http_off_this_computer():
 
     off_host = dict(CREDENTIALS, address="http://192.168.0.41:8765/mcp")
     adapter = McpAdapter(
-        dataclasses.replace(CONFIG, destinations=frozenset({"127.0.0.1", "192.168.0.41"})), transport
+        dataclasses.replace(CONFIG, destinations=frozenset({"127.0.0.1", "192.168.0.41"})), transport, lambda: True
     )  # the private address IS on the destination list, so only the plain-http bearer rule stops it
     with pytest.raises(OSError):
         adapter._rpc("tools/list", {}, off_host)  # refused by the destination list before any send, and never over plain http

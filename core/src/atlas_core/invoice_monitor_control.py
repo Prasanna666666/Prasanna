@@ -237,7 +237,11 @@ class InvoiceMonitorControl:
         if monitor is None:
             return []
         is_follow_up = isinstance(monitor, FollowUpMonitor)
-        receipt, rows = monitor.follow_ups() if is_follow_up else (monitor.receipt(), ())
+        rows: tuple[dict[str, Any], ...] = ()
+        if isinstance(monitor, FollowUpMonitor):
+            receipt, rows = monitor.follow_ups()
+        else:
+            receipt = monitor.receipt()
         plan, state, now = monitor.plan, receipt.state, self._clock()
         allowed = {scope.source: scope.binding for scope in plan.scopes}
         try:

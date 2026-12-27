@@ -52,7 +52,7 @@ def _check_config(config: McpServerConfig, entries: Mapping[str, Entry]) -> None
 
 
 class McpAdapter:
-    def __init__(self, config: McpServerConfig, transport: Transport = urllib_transport, approved: Callable[[], bool] = lambda: True) -> None:
+    def __init__(self, config: McpServerConfig, transport: Transport = urllib_transport, approved: Callable[[], bool] = lambda: False) -> None:
         self.config = config
         self._approved = approved
         self._transport = transport

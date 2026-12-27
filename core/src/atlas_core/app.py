@@ -873,14 +873,15 @@ class Core:
 
     def _build_api(self, c: CoreConfig) -> CoreApi:
         """Wire the service ports and single-owner startup gate into the API edge."""
+        hub = self.connectors  # bound once, so the lambda below keeps the not-None check the condition made
         self._energy_rooms = (
             EnergyRooms(
                 self.edits,
-                lambda: self.connectors.link_identity("home"),
-                self.connectors.home_energy,
+                lambda: hub.link_identity("home"),
+                hub.home_energy,
                 lambda: self.clock().astimezone(c.timezone).date(),
             )
-            if self.edits is not None and self.connectors is not None
+            if self.edits is not None and hub is not None
             else None
         )
         return CoreApi(

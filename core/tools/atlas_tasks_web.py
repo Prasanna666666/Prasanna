@@ -38,7 +38,6 @@ CONTROLS = ("approve", "stop", "takeover", "handback")
 POST_PATHS = frozenset(f"{ROUTE}/{kind}/{verb}" for kind in ("browser", "desktop") for verb in ("start", *CONTROLS))
 MAX_FORM_BYTES = 32_768
 RESEARCH_PATH, CONNECTORS_PATH = "/v1/settings/public-research", "/v1/connectors"
-REFRESH_SECONDS = 2
 DNS_SECONDS = 5.0
 _BOUND = re.compile(r"\b(?:under|below|at most|less than|no more than)\s*[£$€]?\s*(\d[\d,]*(?:\.\d+)?)", re.IGNORECASE)
 
@@ -122,7 +121,9 @@ class _Web:
             try:
                 call()
             except Exception:  # noqa: BLE001 - shown as a plain state, never page or error text
-                self.task.state, self.task.code = "failed", "browser_unavailable"
+                with self.task._lock:  # the BrowserTask transitions' lock: a Stop or a sent draft that landed meanwhile is kept
+                    if self.task.state not in ("cancelled", "submitted"):
+                        self.task.state, self.task.code = "failed", "browser_unavailable"
 
         self.thread = threading.Thread(target=guarded, daemon=True)
         self.thread.start()
@@ -360,12 +361,12 @@ class Tasks:
 
     def page(self, site: Any, notice: str = "") -> bytes:
         status = f"<p role='status'>{_e(notice)}</p>" if notice else ""
-        refresh = f"<meta http-equiv='refresh' content='{REFRESH_SECONDS};url={ROUTE}'>" if self.web is not None and self.web.busy() else ""
+        refresh = f"<p><a href='{ROUTE}'>Refresh</a> to see the latest progress.</p>" if self.web is not None and self.web.busy() else ""
         body = self._browser_section(site) + self._desktop_section()
         return (
             "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
-            f"{refresh}<title>Atlas web and app tasks</title><style>{_CSS}</style></head><body>{open_shell('do')}"
-            f"<h1>Web and app tasks</h1>{status}{body}{close_shell()}</body></html>"
+            f"<title>Atlas web and app tasks</title><style>{_CSS}</style></head><body>{open_shell('do')}"
+            f"<h1>Web and app tasks</h1>{status}{refresh}{body}{close_shell()}</body></html>"
         ).encode()
 
     def _browser_section(self, site: Any) -> str:

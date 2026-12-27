@@ -184,7 +184,8 @@ class ConnectorHub:
         generation_path: Path | None = None,
     ) -> None:
         self._gateway, self._secrets = gateway, secrets
-        self._generation_path, self._memory_generations = generation_path, {}
+        self._generation_path = generation_path
+        self._memory_generations: dict[str, int] = {}
         self._stop_watch = stop_watch
         self._on_link_written = on_link_written  # UC-052: a link identity change is reported when it is written, not at the next watch round
         self._owner_is_active = owner_is_active

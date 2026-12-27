@@ -219,7 +219,14 @@ class FollowUpMonitor:
         return {scope.source: scope.binding for scope in self.plan.scopes}
 
     def _load(self) -> dict[str, Any]:
-        empty = {"binding": self._binding, "state": State(self.plan.identity).serialise(), "refs": None, "items": {}, "dismissed": [], "incomplete": False}
+        empty: dict[str, Any] = {
+            "binding": self._binding,
+            "state": State(self.plan.identity).serialise(),
+            "refs": None,
+            "items": {},
+            "dismissed": [],
+            "incomplete": False,
+        }
         try:
             raw = json.loads(self.path.read_text(encoding="utf-8"))
         except FileNotFoundError:

@@ -24,6 +24,7 @@ from test_site_sessions import CHROMIUM, HAVE_PLAYWRIGHT
 from atlas_core.actions import ActionGateway
 from atlas_core.browser import FakeBrowser
 from atlas_core.browser_engine import WorkerBrowser
+from atlas_core.browser_task import BrowserTask
 from atlas_core.connectors import ConnectorHub, MemorySecrets
 
 SHOP, OTHER, JOBS = "https://shop.example.invalid", "https://store.example.invalid", "https://jobs.example.invalid"
@@ -236,13 +237,58 @@ def test_progress_is_visible_while_it_works_and_the_owner_can_stop_or_take_over(
     web.call("/do/browser/start", COMPARE)
     assert browser.reached.wait(timeout=30)
     page = web.call("/do")
-    assert "http-equiv='refresh'" in page and "State: <strong>working</strong>" in page and "/do/browser/stop" in page
+    assert (
+        "http-equiv='refresh'" not in page and "<a href='/do'>Refresh</a>" in page and "State: <strong>working</strong>" in page and "/do/browser/stop" in page
+    )
     web.call(f"/do/browser/{verb}", {"go": "1"})
     browser.go.set()
     assert f"State: <strong>{state}</strong>" in web.settled() and len(browser.opened) == 1
     if verb == "takeover":
         web.call("/do/browser/handback", {"go": "1"})
         assert "State: <strong>complete</strong>" in web.settled() and browser.opened[-1] == f"{OTHER}/kettle"
+
+
+def test_a_failed_worker_never_overwrites_a_stop_the_owner_already_made():
+    task = BrowserTask(
+        "Compare these kettles, under 40 pounds",
+        planner=lambda text: "",
+        browser=FakeBrowser(dict(PAGES)),
+        gateway=None,  # type: ignore[arg-type] - no draft exists, so the gateway is never used
+        session=None,  # type: ignore[arg-type]
+        allowed_hosts=frozenset({"shop.example.invalid", "store.example.invalid"}),
+        enabled=lambda: True,
+    )
+
+    def stopped_then_broken() -> None:
+        task.cancel()  # the owner's Stop lands while the worker is still running
+        raise RuntimeError("page vanished")
+
+    web = tasks_web._Web(task, FakeBrowser(dict(PAGES)), None, [])  # type: ignore[arg-type]
+    web.work(stopped_then_broken)
+    assert web.thread is not None
+    web.thread.join(timeout=10)
+    assert task.state == "cancelled" and task.code == "owner_cancelled"
+
+
+def test_a_worker_that_fails_without_a_stop_is_shown_as_failed():
+    task = BrowserTask(
+        "Compare these kettles, under 40 pounds",
+        planner=lambda text: "",
+        browser=FakeBrowser(dict(PAGES)),
+        gateway=None,  # type: ignore[arg-type]
+        session=None,  # type: ignore[arg-type]
+        allowed_hosts=frozenset({"shop.example.invalid"}),
+        enabled=lambda: True,
+    )
+
+    def broken() -> None:
+        raise RuntimeError("page vanished")
+
+    web = tasks_web._Web(task, FakeBrowser(dict(PAGES)), None, [])  # type: ignore[arg-type]
+    web.work(broken)
+    assert web.thread is not None
+    web.thread.join(timeout=10)
+    assert task.state == "failed" and task.code == "browser_unavailable"
 
 
 def test_a_host_that_is_not_public_and_plain_http_are_refused(home):
