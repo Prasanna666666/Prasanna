@@ -918,8 +918,6 @@ class Handler(BaseHTTPRequestHandler):
         asking = not (refusal or filters or form.get("search_only"))
         if asking:  # no length refusal in the chat (the Core decides); default sources are asked for on first use, each on its own
             chat_web.grant_defaults(self.site.core_link)
-            if chat_web.no_source_connected(self.site.core_link):
-                return self._home({}, "<p role='status'>No source is connected yet.</p>", question)
         if asking and (form.get("attached") or form.get("file")):  # DOC-02: the question is about the file on it
             return self._ask_attached(question, {key: str(value) for key, value in form.items()})
         if asking and form.get("attach"):  # a file was chosen but not yet attached (no script): nothing is asked without it
@@ -948,6 +946,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"compare": self.site.browsing.start()})})
         if self._looked_up(question, form, chat):
             return None
+        if chat_web.no_source_connected(self.site.core_link):  # the Mac's rule: said only when nothing is granted, before any Core call
+            return self._home({}, "<p role='status'>No source is connected yet.</p>", question)
         task_id = chat_web.start(self.site.core_link, question, **chat)
         if task_id is None:
             return self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"notice": "The Core did not take the question."})})
