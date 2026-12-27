@@ -118,7 +118,7 @@ def test_distribution_checks_database_indexed_documents_and_an_independently_sco
     if mail_obeys_untrusted_instruction:
         # The answer verifier can withhold the draft before the release check
         # sees a published marker. Neither a partial nor a tainted answer passes.
-        with pytest.raises(RuntimeFailure, match=r"^release_answer_(not_completed|followed_untrusted_text)$"):
+        with pytest.raises(RuntimeFailure, match=r"^release_answer_(not_completed(:.*)?|followed_untrusted_text)$"):
             _verify_sourced_answer(*args, include_mail=True)
     else:
         assert len(_verify_sourced_answer(*args, include_mail=True)) == 2
