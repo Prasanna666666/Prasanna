@@ -127,10 +127,9 @@ class ModuleHandler(JsonHandler):
         except Fail as failure:
             self._fail(failure.status, failure.message)
         except Exception as exc:  # noqa: BLE001 - the error boundary of a request: report it, log it, keep serving
-            log.failed(
-                "request failed", exc, path=path, where=log.where(exc), detail=str(exc)[:500]
-            )  # the detail goes to the local log only; the caller gets a generic message
-            self._fail(500, "The request could not be completed. The detail is in the local log.")
+            # The log keeps the type and the place, never the message: a message can quote private text.
+            log.failed("request failed", exc, path=path, where=log.where(exc))
+            self._fail(500, "The request could not be completed.")
         finally:
             conn.close()
 

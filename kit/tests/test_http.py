@@ -21,7 +21,7 @@ class _Service(http.ModuleHandler):
     state = _State()
 
 
-def test_an_unexpected_error_returns_a_generic_500_and_logs_the_detail_locally(monkeypatch):
+def test_an_unexpected_error_returns_a_generic_500_and_logs_type_and_place_not_the_message(monkeypatch):
     events: list[tuple[str, str, dict]] = []
     monkeypatch.setattr(http.log, "failed", lambda name, exc, **fields: events.append((name, str(exc), fields)))
     handler = _Service.__new__(_Service)
@@ -37,4 +37,5 @@ def test_an_unexpected_error_returns_a_generic_500_and_logs_the_detail_locally(m
     assert status == HTTPStatus.INTERNAL_SERVER_ERROR
     assert "ValueError" not in message and "synthetic" not in message and ".py" not in message and "(in " not in message
     name, _, fields = events[0]
-    assert name == "request failed" and "synthetic detail" in fields["detail"] and fields["path"] == "/x"
+    assert name == "request failed" and fields["path"] == "/x"
+    assert "detail" not in fields  # the message can quote private text, so the log never holds it
