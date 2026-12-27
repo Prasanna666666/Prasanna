@@ -51,6 +51,40 @@ def _row(device_id: str, data: Any, was_revoked: Any) -> dict[str, object]:
     return {"id": device_id, "label": _CONTROL.sub(" ", label), "paired_at": paired, "revoked_at": revoked, "was_revoked": was_revoked}
 
 
+def _check_group_devices(rows: list[Any]) -> None:
+    """Every device row in one group must be a valid row, with a device id that appears only once in the group."""
+    checked = set()
+    for row in rows:
+        if (
+            not isinstance(row, dict)
+            or not isinstance(device_id := row.get("id"), str)
+            or device_id in checked
+            or row != _row(device_id, row, row.get("was_revoked"))
+        ):
+            raise ValueError("device history")
+        checked.add(device_id)
+
+
+def _check_group(entry: Any, seen: set[str]) -> None:
+    """One registry group of the history: its shape, digests and devices, and that it is not a repeat of an earlier group."""
+    if not isinstance(entry, dict) or set(entry) not in ({"registry", "devices"}, {"registry", "devices", "core_fingerprint"}):
+        raise ValueError("device history")
+    identity, rows, core = entry["registry"], entry["devices"], entry.get("core_fingerprint")
+    if (
+        not isinstance(identity, str)
+        or not _DIGEST.fullmatch(identity)
+        or not isinstance(rows, list)
+        or ("core_fingerprint" in entry and (not isinstance(core, str) or not _DIGEST.fullmatch(core)))
+        or (not rows and core is None)
+    ):
+        raise ValueError("device history")
+    group = json.dumps(entry, ensure_ascii=True, sort_keys=True)
+    if group in seen:
+        raise ValueError("device history")
+    seen.add(group)
+    _check_group_devices(rows)
+
+
 def _history(encoded: str | None) -> list[dict[str, Any]]:
     if encoded is None:
         return []
@@ -59,33 +93,9 @@ def _history(encoded: str | None) -> list[dict[str, Any]]:
     value = json.loads(encoded)
     if not isinstance(value, list) or not 1 <= len(value) <= _MAX_GROUPS:
         raise ValueError("device history")
-    seen = set()
+    seen: set[str] = set()
     for entry in value:
-        if not isinstance(entry, dict) or set(entry) not in ({"registry", "devices"}, {"registry", "devices", "core_fingerprint"}):
-            raise ValueError("device history")
-        identity, rows, core = entry["registry"], entry["devices"], entry.get("core_fingerprint")
-        if (
-            not isinstance(identity, str)
-            or not _DIGEST.fullmatch(identity)
-            or not isinstance(rows, list)
-            or ("core_fingerprint" in entry and (not isinstance(core, str) or not _DIGEST.fullmatch(core)))
-            or (not rows and core is None)
-        ):
-            raise ValueError("device history")
-        group = json.dumps(entry, ensure_ascii=True, sort_keys=True)
-        if group in seen:
-            raise ValueError("device history")
-        seen.add(group)
-        checked = set()
-        for row in rows:
-            if (
-                not isinstance(row, dict)
-                or not isinstance(device_id := row.get("id"), str)
-                or device_id in checked
-                or row != _row(device_id, row, row.get("was_revoked"))
-            ):
-                raise ValueError("device history")
-            checked.add(device_id)
+        _check_group(entry, seen)
     if sum(len(entry["devices"]) for entry in value) > _MAX_ROWS:
         raise ValueError("device history")
     return value

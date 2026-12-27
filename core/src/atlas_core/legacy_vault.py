@@ -703,9 +703,8 @@ _EVENT_WIRE_TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-
 _EVENT_REFUSED = "vault_event_unavailable"
 
 
-def _event_copy_preview(conn: sqlite3.Connection, identity: int) -> dict[str, object]:
-    if _legacy_origin(_original_schema(conn)) != MONEY_DOMAIN:
-        raise MigrationError(_EVENT_REFUSED)
+def _check_event_schema(conn: sqlite3.Connection) -> None:
+    """The events table must be the expected legacy table: a CREATE TABLE statement, the known columns and an integer id key."""
     definition = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='events' COLLATE BINARY").fetchone()
     if definition is None or not str(definition[0]).upper().startswith("CREATE TABLE "):
         raise MigrationError(_EVENT_REFUSED)
@@ -713,6 +712,10 @@ def _event_copy_preview(conn: sqlite3.Connection, identity: int) -> dict[str, ob
     key, fields = [row for row in schema if row[5]], {row[1] for row in schema}
     if not _EVENT_FIELDS <= fields <= _EVENT_FIELDS | {"created"} or len(key) != 1 or key[0][1] != "id" or str(key[0][2]).upper() != "INTEGER":
         raise MigrationError(_EVENT_REFUSED)
+
+
+def _event_row(conn: sqlite3.Connection, identity: int) -> sqlite3.Row:
+    """The one confirmed sports or events record, with long or oversized text fields left out (they come back as NULL)."""
     row = conn.execute(
         "SELECT id,main,CASE WHEN length(CAST(name AS BLOB))<=480 THEN name END AS name,"
         "CASE WHEN length(CAST(starts AS BLOB))<=25 THEN starts END AS starts,"
@@ -722,14 +725,27 @@ def _event_copy_preview(conn: sqlite3.Connection, identity: int) -> dict[str, ob
     ).fetchone()
     if row is None or row["main"] not in {"sports", "events"}:
         raise MigrationError(_EVENT_REFUSED)
+    return row
+
+
+def _event_fields_valid(name: object, start: object, end: object) -> bool:
+    """The title is a non-empty trimmed text without control characters, and both times are exact timed values."""
+    return (
+        isinstance(name, str)
+        and 1 <= len(name) <= _TASK_REVIEW_TITLE_LIMIT
+        and name == name.strip()
+        and not any(unicodedata.category(char).startswith("C") for char in name)
+        and all(isinstance(value, str) and _EVENT_WIRE_TIME.fullmatch(value) and not value.endswith("-00:00") for value in (start, end))
+    )
+
+
+def _event_copy_preview(conn: sqlite3.Connection, identity: int) -> dict[str, object]:
+    if _legacy_origin(_original_schema(conn)) != MONEY_DOMAIN:
+        raise MigrationError(_EVENT_REFUSED)
+    _check_event_schema(conn)
+    row = _event_row(conn, identity)
     name, start, end = row["name"], row["starts"], row["ends"]
-    if (
-        not isinstance(name, str)
-        or not 1 <= len(name) <= _TASK_REVIEW_TITLE_LIMIT
-        or name != name.strip()
-        or any(unicodedata.category(char).startswith("C") for char in name)
-        or not all(isinstance(value, str) and _EVENT_WIRE_TIME.fullmatch(value) and not value.endswith("-00:00") for value in (start, end))
-    ):
+    if not _event_fields_valid(name, start, end):
         raise MigrationError(_EVENT_REFUSED)
     try:
         if datetime.fromisoformat(end) <= datetime.fromisoformat(start):

@@ -132,6 +132,35 @@ def _check_open(
     return ("open", step[1], "")
 
 
+def _check_fill(step: tuple[str, ...]) -> tuple[str, str, str] | None:
+    """A fill step with a field name and a bounded value, or None when the step is not a well-formed fill."""
+    if len(step) == FILL_STEP_FIELDS and all(isinstance(x, str) for x in step[1:]) and step[1] and len(step[2]) <= MAX_FIELD_CHARS:
+        return ("fill", step[1], step[2])
+    return None
+
+
+def _check_press_or_sign_in(step: tuple[str, ...]) -> tuple[str, str, str] | None:
+    """A press or sign-in step with its one target, or None when it is not well formed."""
+    kind = step[0]
+    if len(step) == 2 and isinstance(step[1], str) and step[1]:  # noqa: PLR2004
+        return (kind, step[1], "")
+    return None
+
+
+def _check_expect(step: tuple[str, ...], checked: list[tuple[str, str, str]]) -> tuple[str, str, str] | None:
+    """An expected outcome, allowed only directly after a press or sign-in step, with a bounded text."""
+    if (
+        len(step) == _EXPECT_STEP_LENGTH
+        and isinstance(step[1], str)
+        and step[1]
+        and len(step[1]) <= MAX_FIELD_CHARS
+        and checked
+        and checked[-1][0] in ("press", "sign_in")
+    ):
+        return ("expect", step[1], "")  # the owner's expected outcome of the act just before it
+    return None
+
+
 def _check_step(
     step: tuple[str, ...],
     checked: list[tuple[str, str, str]],
@@ -146,21 +175,14 @@ def _check_step(
         return _check_open(step, allowed_hosts, is_public, schemes)
     if not page_open and kind in ("fill", "press", "sign_in"):
         return WorkflowResult("failed", "no_page_open")
-    if kind == "fill" and len(step) == FILL_STEP_FIELDS and all(isinstance(x, str) for x in step[1:]) and step[1] and len(step[2]) <= MAX_FIELD_CHARS:
-        return ("fill", step[1], step[2])
-    if kind in ("press", "sign_in") and len(step) == 2 and isinstance(step[1], str) and step[1]:  # noqa: PLR2004
-        return (kind, step[1], "")
-    if (
-        kind == "expect"
-        and len(step) == _EXPECT_STEP_LENGTH
-        and isinstance(step[1], str)
-        and step[1]
-        and len(step[1]) <= MAX_FIELD_CHARS
-        and checked
-        and checked[-1][0] in ("press", "sign_in")
-    ):
-        return ("expect", step[1], "")  # the owner's expected outcome of the act just before it
-    return WorkflowResult("failed", "unknown_step")
+    checked_step: tuple[str, str, str] | None = None
+    if kind == "fill":
+        checked_step = _check_fill(step)
+    elif kind in ("press", "sign_in"):
+        checked_step = _check_press_or_sign_in(step)
+    elif kind == "expect":
+        checked_step = _check_expect(step, checked)
+    return checked_step if checked_step is not None else WorkflowResult("failed", "unknown_step")
 
 
 def _validate_workflow(

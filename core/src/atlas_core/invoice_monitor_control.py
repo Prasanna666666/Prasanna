@@ -136,18 +136,34 @@ class InvoiceMonitorControl:
         with self._lock:
             return self._monitor
 
-    def configure(  # noqa: PLR0912 - one refusal per reviewed bound
-        self, body: dict[str, Any], owner: str, owner_active: Callable[[], bool]
-    ) -> dict[str, Any]:
+    def _disable(self, owner_active: Callable[[], bool]) -> None:
+        """Save the disabled state and forget the current plan, if the owner is still the active owner."""
+        with self._lock:
+            if not owner_active():
+                raise CoreError("forbidden")
+            save_json_state(self._file, {"disabled": True}, durable=True)
+            self._saved, self._monitor, self._unavailable = None, None, False
+
+    def _install(self, raw: dict[str, Any], monitor: Any, bound: tuple[Any, Any], owner_active: Callable[[], bool]) -> None:
+        """Save the new reviewed plan in place of any disabled plan, if nothing changed while it was being made."""
+        if not owner_active() or self._binding() != bound:
+            raise CoreError("source_denied")
+        with self._lock:
+            if self._monitor is not None or self._unavailable:
+                raise CoreError("conflict")  # stop explicitly before a new reviewed plan
+            if not owner_active():
+                raise CoreError("forbidden")
+            # Previous disabled plan's metadata is not authority for this new reviewed plan.
+            self._statefile.unlink(missing_ok=True)
+            save_json_state(self._file, raw, durable=True)
+            self._saved, self._monitor = raw, monitor
+
+    def configure(self, body: dict[str, Any], owner: str, owner_active: Callable[[], bool]) -> dict[str, Any]:
         """Configure the invoice monitor from the request body, refusing any change outside the reviewed bounds."""
         if not owner_active() or not self._owner_current(owner):
             raise CoreError("forbidden")
         if body == {"enabled": False}:
-            with self._lock:
-                if not owner_active():
-                    raise CoreError("forbidden")
-                save_json_state(self._file, {"disabled": True}, durable=True)
-                self._saved, self._monitor, self._unavailable = None, None, False
+            self._disable(owner_active)
             return self.view()[0]
         if set(body) == {"enabled", "change"} and body["enabled"] is True:
             return self._change(body["change"], owner_active)
@@ -179,17 +195,7 @@ class InvoiceMonitorControl:
             monitor = self._make(raw)
         except MonitorError:
             raise CoreError("invalid_request") from None
-        if not owner_active() or self._binding() != bound:
-            raise CoreError("source_denied")
-        with self._lock:
-            if self._monitor is not None or self._unavailable:
-                raise CoreError("conflict")  # stop explicitly before a new reviewed plan
-            if not owner_active():
-                raise CoreError("forbidden")
-            # Previous disabled plan's metadata is not authority for this new reviewed plan.
-            self._statefile.unlink(missing_ok=True)
-            save_json_state(self._file, raw, durable=True)
-            self._saved, self._monitor = raw, monitor
+        self._install(raw, monitor, bound, owner_active)
         return self.view()[0]
 
     def _change(self, change: dict[str, Any], owner_active: Callable[[], bool]) -> dict[str, Any]:

@@ -410,6 +410,19 @@ def _unverified(check: StatementCheck) -> bool:
     return (check.statement_id or "").startswith(_EARLIER) and not check.archive_membership_verified
 
 
+def _bill_status(paid: bool, dropped: bool, saved: Any, candidate: Any, match: Any) -> tuple[str, str, list[str]]:
+    """The state, reason and owner actions of one bill, decided in this order: confirmed, settled, needs review, open."""
+    if paid:
+        return "confirmed", "confirmed_by_owner", ["reopen"]
+    if dropped:
+        return "settled", "no_payment_expected", ["reopen"]
+    if saved is not None:
+        return "needs_review", "evidence_changed", ["reopen", *(["link"] if candidate else [])]
+    if candidate is not None:
+        return "open", "one_possible_payment", ["link"]
+    return "open", "several_possible_payments" if match else "no_payment_recorded", [] if match else ["settle"]
+
+
 def _bill_items(ledger: Ledger, txs: list[Tx], today: str) -> list[Item]:
     known = {t.record_id: t for t in txs}
     out = []
@@ -423,16 +436,7 @@ def _bill_items(ledger: Ledger, txs: list[Tx], today: str) -> list[Item]:
         dropped = saved is None and candidate is None and note[0] == "settled" and note[2] == evidence  # a payment that turns up later asks again
         if not paid and saved is None and candidate is None and record.date[:10] > today:
             continue  # not due and nothing recorded: an upcoming bill, not an exception
-        if paid:
-            state, reason, actions = "confirmed", "confirmed_by_owner", ["reopen"]
-        elif dropped:
-            state, reason, actions = "settled", "no_payment_expected", ["reopen"]
-        elif saved is not None:
-            state, reason, actions = "needs_review", "evidence_changed", ["reopen", *(["link"] if candidate else [])]
-        elif candidate is not None:
-            state, reason, actions = "open", "one_possible_payment", ["link"]
-        else:
-            state, reason, actions = "open", "several_possible_payments" if match else "no_payment_recorded", [] if match else ["settle"]
+        state, reason, actions = _bill_status(paid, dropped, saved, candidate, match)
         view = _view(
             "bill",
             identity,
@@ -543,21 +547,31 @@ def _single_state(p: Paper, decision: str, evidence: str, tx: Tx | None, found: 
     return "open", "no_payment_recorded", []
 
 
-def _single_items(kind: str, papers: list[Paper], expenses: list[Tx], notes: Notes) -> list[Item]:
-    """Receipts, or invoices. One recorded payment settles one document of each kind: a claimed payment is not offered again."""
+def _linked_papers(papers: list[Paper], expenses: list[Tx], noted: Mapping[str, tuple]) -> dict[str, Tx]:
+    """The payment the owner linked to each paper, for papers whose link is still recorded and whose payment is still there."""
     known = {t.record_id: t for t in expenses}
-    mine = [p for p in papers if p.kind == kind]
-    noted = {p.source_id: notes.get(_item_id("paper", p.source_id), ("", None, "", 0)) for p in mine}
-    linked = {p.source_id: known[n[1]] for p in mine if (n := noted[p.source_id])[0] == "linked" and n[1] in known}
-    claimed = {t.record_id for t in linked.values()}
-    free = [t for t in expenses if t.record_id not in claimed]
-    exact = _single_exact(mine, free, noted)
-    wanted = Counter(t.record_id for found in exact.values() for t in found)
-    taken = {
+    return {p.source_id: known[n[1]] for p in papers if (n := noted[p.source_id])[0] == "linked" and n[1] in known}
+
+
+def _taken_by_exact(exact: Mapping[str, list[Tx]], noted: Mapping[str, tuple], wanted: Counter) -> set[str]:
+    """The payments that one paper matches exactly and no other paper also matches, unless the owner decided that paper by hand."""
+    return {
         found[0].record_id
         for source_id, found in exact.items()
         if noted[source_id][0] not in ("manual", "settled", "linked") and len(found) == 1 and wanted[found[0].record_id] == 1
     }
+
+
+def _single_items(kind: str, papers: list[Paper], expenses: list[Tx], notes: Notes) -> list[Item]:
+    """Receipts, or invoices. One recorded payment settles one document of each kind: a claimed payment is not offered again."""
+    mine = [p for p in papers if p.kind == kind]
+    noted = {p.source_id: notes.get(_item_id("paper", p.source_id), ("", None, "", 0)) for p in mine}
+    linked = _linked_papers(mine, expenses, noted)
+    claimed = {t.record_id for t in linked.values()}
+    free = [t for t in expenses if t.record_id not in claimed]
+    exact = _single_exact(mine, free, noted)
+    wanted = Counter(t.record_id for found in exact.values() for t in found)
+    taken = _taken_by_exact(exact, noted, wanted)
     out = []
     for p in mine:
         decision, _, evidence, _ = noted[p.source_id]
@@ -847,6 +861,68 @@ def _currency_view(txs: list[Tx], currency: str, checks: list[StatementCheck], u
     }
 
 
+def _currency_views(shown: list, named: list[str], only: str | None, checks: list, until: str, first: str, today: str) -> tuple[list, list]:
+    """One view and one baseline for each named currency the owner asked for, in the order of `named`."""
+    views, baselines = [], []
+    for currency in [c for c in named if only in (None, c)]:
+        mine = [t for t in shown if t.currency == currency]
+        views.append(_currency_view(mine, currency, checks, until))
+        baselines.append(_baseline(mine, currency, views[-1]["balance"], today, (first, until)))
+    return views, baselines
+
+
+def _scenario_for(plan: Mapping[str, Any] | None, baselines: list) -> Any:
+    """The scenario result for the owner's plan, or None when no plan was asked for."""
+    if plan is None:
+        return None
+    return scenario(plan, next((b for b in baselines if b["currency"] == plan["currency"]), {}))
+
+
+def _papers_summary(papers: Papers) -> dict[str, Any]:
+    """The Finance papers' state and the first unread names, as shown to the owner."""
+    return {
+        "state": papers.state,
+        "checked": papers.checked,
+        "read": len(papers.found),
+        "unread": [{"kind": kind, "name": name} for kind, name in papers.unread[:MAX_UNREAD]],
+        "unread_count": len(papers.unread),
+    }
+
+
+def _ready_workspace(  # noqa: PLR0913 - one argument per part of the ready payload
+    asked: Mapping[str, Any],
+    today: str,
+    named: list[str],
+    views: list,
+    papers: Papers,
+    opened: list,
+    closed: list,
+    items: list,
+    records: list,
+    baselines: list,
+    planned: Any,
+) -> dict[str, Any]:
+    """The ready workspace payload from the computed parts."""
+    return {
+        "state": "ready",
+        "today": today,
+        **{name: asked[name] for name in ("from", "to", "currency") if name in asked},
+        "known_currencies": named,
+        "currencies": views,
+        "exceptions": opened[:MAX_ITEMS],
+        "exception_count": len(opened),
+        "exceptions_everywhere": sum(1 for i in items if i.open),
+        "settled": closed[:MAX_ITEMS],
+        "settled_count": len(closed),
+        "papers": _papers_summary(papers),
+        "records": [_row(t) for t in records[:MAX_LISTED]],
+        "record_count": len(records),
+        "baselines": baselines,
+        **({} if planned is None else {"scenario": planned}),
+        "computed_by_code": True,
+    }
+
+
 def workspace(ledger: Ledger, papers: Papers, asked: Mapping[str, Any], grant: str, today: str) -> dict[str, Any]:
     """The whole view for the owner's dates and currency. Dates and currency choose what is shown; how something is judged always uses every record."""
     first, until, only = asked.get("from", "0001-01-01"), asked.get("to", "9999-12-31"), asked.get("currency")
@@ -859,48 +935,49 @@ def workspace(ledger: Ledger, papers: Papers, asked: Mapping[str, Any], grant: s
         items = _items(ledger, every, checks, papers, today)
         shown = [t for t in txs if first <= t.day <= until and only in (None, t.currency)]
         named = sorted({t.currency for t in txs} | {c.currency for c in checks} | {i.view["currency"] for i in items})
-        views, baselines = [], []
-        for currency in [c for c in named if only in (None, c)]:
-            mine = [t for t in shown if t.currency == currency]
-            views.append(_currency_view(mine, currency, checks, until))
-            baselines.append(_baseline(mine, currency, views[-1]["balance"], today, (first, until)))
-        plan = asked.get("scenario")
-        planned = None if plan is None else scenario(plan, next((b for b in baselines if b["currency"] == plan["currency"]), {}))
+        views, baselines = _currency_views(shown, named, only, checks, until, first, today)
+        planned = _scenario_for(asked.get("scenario"), baselines)
     except CalcError as error:
         return {"state": "failed", "code": error.code}  # e.g. a duplicate mark that no longer fits its original: no figure is shown
     chosen = [i for i in items if i.span[0] <= until and i.span[1] >= first and only in (None, i.view["currency"])]
     opened, closed = ([_with_review(i, grant, ledger) for i in chosen if i.open is state] for state in (True, False))
     records = sorted(shown, key=lambda t: (t.day, t.record_id), reverse=True)
-    return {
-        "state": "ready",
-        "today": today,
-        **{name: asked[name] for name in ("from", "to", "currency") if name in asked},
-        "known_currencies": named,
-        "currencies": views,
-        "exceptions": opened[:MAX_ITEMS],
-        "exception_count": len(opened),
-        "exceptions_everywhere": sum(1 for i in items if i.open),
-        "settled": closed[:MAX_ITEMS],
-        "settled_count": len(closed),
-        "papers": {
-            "state": papers.state,
-            "checked": papers.checked,
-            "read": len(papers.found),
-            "unread": [{"kind": kind, "name": name} for kind, name in papers.unread[:MAX_UNREAD]],
-            "unread_count": len(papers.unread),
-        },
-        "records": [_row(t) for t in records[:MAX_LISTED]],
-        "record_count": len(records),
-        "baselines": baselines,
-        **({} if planned is None else {"scenario": planned}),
-        "computed_by_code": True,
-    }
+    return _ready_workspace(asked, today, named, views, papers, opened, closed, items, records, baselines, planned)
 
 
 # ---- decisions ----------------------------------------------------------------------------------------------------------------------------------
 
 
-def plan_change(ledger: Ledger, papers: Papers, asked: Mapping[str, Any], grant: str, today: str) -> FinanceChange:  # noqa: PLR0911 - one return per decision
+def _repeat_change(view: Mapping[str, Any], asked: Mapping[str, Any], chosen: Any) -> FinanceChange:
+    """The duplicate mark for a `repeat` decision: the chosen record must be a different one shown in the same item."""
+    members = {row["record_id"] for row in view["records"]}
+    if chosen not in members or asked.get("original_id") not in members or chosen == asked["original_id"]:
+        raise StoreError("conflict")
+    return FinanceChange("duplicate", str(chosen), asked["original_id"])
+
+
+def _link_change(item: Any, view: Mapping[str, Any], txs: list, papers: Papers, chosen: Any) -> FinanceChange:
+    """The bill or note change for a `link` decision: the chosen record must be one of the item's candidates."""
+    if chosen not in {row["record_id"] for row in view.get("candidates", [])}:
+        raise StoreError("conflict")
+    if "plan" in item.refs:
+        return FinanceChange("bill", item.refs["plan"], chosen)
+    paper = next(p for p in papers.found if _item_id("paper", p.source_id) == view["id"])
+    return FinanceChange("note", view["id"], chosen, "linked", _link_evidence(paper, next(t for t in txs if t.record_id == chosen)))
+
+
+def _taken_back_change(item: Any, view: Mapping[str, Any]) -> FinanceChange:
+    """The change for the remaining decisions (taking a mark back): the same match is not made again by code."""
+    if "repeat" in item.refs:
+        return FinanceChange("duplicate", item.refs["repeat"], None)
+    if "plan" in item.refs and view["state"] != "settled":
+        return FinanceChange("bill", item.refs["plan"], None)
+    # Taking back a match leaves the document for the owner to link: the same match is not made again by code.
+    back = "manual" if "document" in view and view["state"] != "settled" else None
+    return FinanceChange("note", view["id"], None, back, item.evidence)
+
+
+def plan_change(ledger: Ledger, papers: Papers, asked: Mapping[str, Any], grant: str, today: str) -> FinanceChange:
     """The one store change an owner's decision makes, or `conflict` when what they saw is no longer what is there."""
     try:
         every = all_transactions(ledger.records)
@@ -914,26 +991,12 @@ def plan_change(ledger: Ledger, papers: Papers, asked: Mapping[str, Any], grant:
         raise StoreError("conflict")
     view, chosen = item.view, asked.get("record_id")
     if decision == "repeat":
-        members = {row["record_id"] for row in view["records"]}
-        if chosen not in members or asked.get("original_id") not in members or chosen == asked["original_id"]:
-            raise StoreError("conflict")
-        return FinanceChange("duplicate", str(chosen), asked["original_id"])
+        return _repeat_change(view, asked, chosen)
     if decision == "link":
-        if chosen not in {row["record_id"] for row in view.get("candidates", [])}:
-            raise StoreError("conflict")
-        if "plan" in item.refs:
-            return FinanceChange("bill", item.refs["plan"], chosen)
-        paper = next(p for p in papers.found if _item_id("paper", p.source_id) == view["id"])
-        return FinanceChange("note", view["id"], chosen, "linked", _link_evidence(paper, next(t for t in txs if t.record_id == chosen)))
+        return _link_change(item, view, txs, papers, chosen)
     if decision == "settle":
         return FinanceChange("note", view["id"], None, "settled", item.evidence)
-    if "repeat" in item.refs:
-        return FinanceChange("duplicate", item.refs["repeat"], None)
-    if "plan" in item.refs and view["state"] != "settled":
-        return FinanceChange("bill", item.refs["plan"], None)
-    # Taking back a match leaves the document for the owner to link: the same match is not made again by code.
-    back = "manual" if "document" in view and view["state"] != "settled" else None
-    return FinanceChange("note", view["id"], None, back, item.evidence)
+    return _taken_back_change(item, view)
 
 
 def review(source: StoredRecords, papers: Papers, asked: Mapping[str, Any], grant: str, today: date) -> dict[str, Any]:

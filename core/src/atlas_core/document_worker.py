@@ -210,48 +210,69 @@ def _places(raw: Any, length: int) -> tuple[tuple[int, str, int, str], ...]:
     return tuple(checked)
 
 
+def _raise_reported_error(result: dict[str, Any]) -> None:
+    """Raise the worker's own reported error (with its review pages) when the reply reports one; otherwise return."""
+    error = result.get("error")
+    if isinstance(error, str) and error in _ERRORS:
+        review = _review_pages(result.get("review_pages", []), MAX_PAGES)
+        if bool(review) != (error == "ocr_required"):
+            raise ValueError
+        raise ExtractionError(error, review)
+
+
+def _check_text(text: Any) -> None:
+    """The extracted text must be a non-empty string within the size limit that can be stored as UTF-8."""
+    if not isinstance(text, str) or not 0 < len(text) <= MAX_TEXT_CHARS:
+        raise ValueError
+    text.encode("utf-8")  # JSON permits escaped lone surrogates; SQLite and evidence hashing do not
+
+
+def _block_spans(blocks: Any, text: str) -> tuple[tuple[int, int], ...]:
+    """The text blocks as (start, end) offsets: in order, non-overlapping, non-empty and inside the text."""
+    if not isinstance(blocks, list) or not 0 < len(blocks) <= MAX_BLOCKS:
+        raise ValueError
+    checked: list[tuple[int, int]] = []
+    end = 0
+    for pair in blocks:
+        if not isinstance(pair, list) or len(pair) != _OFFSET_PAIR:
+            raise ValueError
+        start, next_end = pair
+        if type(start) is not int or type(next_end) is not int or not end <= start < next_end <= len(text):
+            raise ValueError
+        checked.append((start, next_end))
+        end = next_end
+    return tuple(checked)
+
+
+def _check_pages(pages: Any, text: str) -> None:
+    """The page starts must be a sorted, unique list of offsets inside the text, starting at 0 when there are any pages."""
+    if not isinstance(pages, list) or len(pages) > MAX_PAGES:
+        raise ValueError
+    if any(type(p) is not int or not 0 <= p <= len(text) for p in pages) or pages != sorted(set(pages)) or (pages and pages[0] != 0):
+        raise ValueError
+
+
 def _decode(reply: bytes) -> Extracted:
     try:
         result = json.loads(reply)
         if not isinstance(result, dict):
             raise ValueError
-        error = result.get("error")
-        if isinstance(error, str) and error in _ERRORS:
-            review = _review_pages(result.get("review_pages", []), MAX_PAGES)
-            if bool(review) != (error == "ocr_required"):
-                raise ValueError
-            raise ExtractionError(error, review)
+        _raise_reported_error(result)
         text, blocks, pages = result["text"], result["blocks"], result["pages"]
-        if not isinstance(text, str) or not 0 < len(text) <= MAX_TEXT_CHARS:
-            raise ValueError
-        text.encode("utf-8")  # JSON permits escaped lone surrogates; SQLite and evidence hashing do not
-        if not isinstance(blocks, list) or not 0 < len(blocks) <= MAX_BLOCKS:
-            raise ValueError
-        checked: list[tuple[int, int]] = []
-        end = 0
-        for pair in blocks:
-            if not isinstance(pair, list) or len(pair) != _OFFSET_PAIR:
-                raise ValueError
-            start, next_end = pair
-            if type(start) is not int or type(next_end) is not int or not end <= start < next_end <= len(text):
-                raise ValueError
-            checked.append((start, next_end))
-            end = next_end
-        if not isinstance(pages, list) or len(pages) > MAX_PAGES:
-            raise ValueError
-        if any(type(p) is not int or not 0 <= p <= len(text) for p in pages) or pages != sorted(set(pages)) or (pages and pages[0] != 0):
-            raise ValueError
+        _check_text(text)
+        checked = _block_spans(blocks, text)
+        _check_pages(pages, text)
         review = _review_pages(result.get("review_pages", []), len(pages))
         unread_parts = result.get("unread_document_parts", False)
         if type(unread_parts) is not bool:
             raise ValueError
         stops = [*pages[1:], len(text)]
         mixed = _review_pages(result.get("review_text_pages", []), len(pages))
-        _check_pdf_passages(text, pages, stops, checked, review, mixed)
+        _check_pdf_passages(text, pages, stops, list(checked), review, mixed)
         places = _places(result.get("places", []), len(text))
         return Extracted(
             text,
-            tuple(checked),
+            checked,
             pages=tuple(pages),
             review_pages=review,
             review_text_pages=mixed,

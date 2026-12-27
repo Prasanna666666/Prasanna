@@ -7,6 +7,7 @@ import json
 import re
 import sqlite3
 from collections import Counter, defaultdict
+from collections.abc import Mapping
 from dataclasses import replace
 from typing import Any
 
@@ -92,6 +93,27 @@ def bind_statement_memberships(db: sqlite3.Connection, records: list[Record]) ->
     return bind_statement_memberships_counted(db, records)[0]
 
 
+def _statement_proof(wire: Mapping[str, Any], members: list[Any], by_id: Mapping[str, Record]) -> dict[str, dict[str, str]] | None:
+    """The field additions that bind one archived statement and its member rows, or None when any part of the proof does not match."""
+    identity = "legacy-stmt-" + wire["sha256"]
+    statement = by_id.get(identity)
+    if statement is None or wire["currency"] != statement.fields["currency"] or len(members) != wire["found"]:
+        return None
+    ids = ["legacy-tx-" + str(row["id"]) for row in members]
+    if len(set(ids)) != len(ids) or any(row["account"] != wire["account"] for row in members):
+        return None
+    if not all(row in by_id and _matches_statement(statement, by_id[row], wire["currency"]) for row in ids):
+        return None
+    additions = {
+        identity: {
+            "legacy_statement_row_count": str(len(ids)),
+            "legacy_statement_members_sha256": statement_members_digest([by_id[row] for row in ids]),
+        }
+    }
+    additions.update((row, {"legacy_statement_ref": identity}) for row in ids)
+    return additions
+
+
 def bind_statement_memberships_counted(db: sqlite3.Connection, records: list[Record]) -> tuple[list[Record], int]:
     """As bind_statement_memberships, and how many archived statements could not be proven because a limit was passed.
     Those statements get no proof: the count is reported, never silent."""
@@ -113,20 +135,8 @@ def bind_statement_memberships_counted(db: sqlite3.Connection, records: list[Rec
     for source, members in members_by_source.items():
         if source in overflow:
             continue
-        wire = statements[source]
-        identity = "legacy-stmt-" + wire["sha256"]
-        statement = by_id.get(identity)
-        if statement is None or wire["currency"] != statement.fields["currency"] or len(members) != wire["found"]:
-            continue
-        ids = ["legacy-tx-" + str(row["id"]) for row in members]
-        if len(set(ids)) != len(ids) or any(row["account"] != wire["account"] for row in members):
-            continue
-        if not all(row in by_id and _matches_statement(statement, by_id[row], wire["currency"]) for row in ids):
-            continue
-        additions[identity] = {
-            "legacy_statement_row_count": str(len(ids)),
-            "legacy_statement_members_sha256": statement_members_digest([by_id[row] for row in ids]),
-        }
-        additions.update((row, {"legacy_statement_ref": identity}) for row in ids)
+        proof = _statement_proof(statements[source], members, by_id)
+        if proof is not None:
+            additions.update(proof)
     bound = [replace(record, fields=dict(record.fields) | additions[record.record_id]) if record.record_id in additions else record for record in records]
     return bound, len(overflow)

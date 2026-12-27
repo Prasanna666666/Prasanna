@@ -102,6 +102,27 @@ def _quote_view(quote: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _stance(quote: dict[str, Any], key: str) -> str:
+    """Whether one quote includes, excludes or does not state one part of the work (`key` is its casefolded name)."""
+    if key in {i.casefold() for i in quote["includes"]}:
+        return "included"
+    return "excluded" if key in {i.casefold() for i in quote["excludes"]} else "not_stated"
+
+
+def _scope_rows(quotes: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Each part of the work named by any quote, with every quote's stance on it, in casefolded order."""
+    scope: dict[str, str] = {}
+    for quote in quotes:
+        for item in (*quote["includes"], *quote["excludes"]):
+            scope.setdefault(item.casefold(), item)
+    return [{"item": scope[key], "quotes": [{"quote_id": q["id"], "stance": _stance(q, key)} for q in quotes]} for key in sorted(scope)]
+
+
+def _same_scope(rows: list[dict[str, Any]]) -> bool:
+    """True when every quote takes the same stated stance on every part, and there is at least one part."""
+    return all(len({cell["stance"] for cell in row["quotes"]}) == 1 and row["quotes"][0]["stance"] != "not_stated" for row in rows) and bool(rows)
+
+
 def compare_quotes(quotes: list[dict[str, Any]]) -> dict[str, Any] | None:
     """The quotes side by side: the lowest established total, and each part of the work as included, excluded or not stated."""
     if len(quotes) < TWO:
@@ -110,17 +131,7 @@ def compare_quotes(quotes: list[dict[str, Any]]) -> dict[str, Any] | None:
     totals = {q["id"]: comparable_total(q) for q in quotes}
     known = sorted((total, identity) for identity, total in totals.items() if total is not None)
     ranked = one_currency and len(known) == len(quotes)
-    scope: dict[str, str] = {}
-    for quote in quotes:
-        for item in (*quote["includes"], *quote["excludes"]):
-            scope.setdefault(item.casefold(), item)
-
-    def stance(quote: dict[str, Any], key: str) -> str:
-        if key in {i.casefold() for i in quote["includes"]}:
-            return "included"
-        return "excluded" if key in {i.casefold() for i in quote["excludes"]} else "not_stated"
-
-    rows: list[dict[str, Any]] = [{"item": scope[key], "quotes": [{"quote_id": q["id"], "stance": stance(q, key)} for q in quotes]} for key in sorted(scope)]
+    rows = _scope_rows(quotes)
     reason = None if ranked else "different_currencies" if not one_currency else "total_not_established"
     tie = ranked and known[0][0] == known[1][0]
     return {
@@ -129,7 +140,7 @@ def compare_quotes(quotes: list[dict[str, Any]]) -> dict[str, Any] | None:
         "not_ranked": reason,
         "not_established": [q["id"] for q in quotes if totals[q["id"]] is None],
         "scope": rows,
-        "same_scope": all(len({cell["stance"] for cell in row["quotes"]}) == 1 and row["quotes"][0]["stance"] != "not_stated" for row in rows) and bool(rows),
+        "same_scope": _same_scope(rows),
     }
 
 

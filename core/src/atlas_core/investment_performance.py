@@ -65,6 +65,16 @@ def _round_bps(value: Fraction) -> int:
     return -magnitude if value < 0 else magnitude
 
 
+def _period(row: Any) -> tuple[date, date, int, int, int]:
+    """One period's (start, end, opening, before-flow, external flow) in checked form; any other shape is refused."""
+    if not isinstance(row, dict) or set(row) != _FIELDS:
+        raise SnapshotError("invalid_performance_period")
+    start, end = _date(row["start"]), _date(row["end"])
+    opening, before = _amount(row["opening_minor"], 1), _amount(row["before_flow_minor"], 0)
+    flow = _amount(row["external_flow_minor"], -MAX_AMOUNT)
+    return start, end, opening, before, flow
+
+
 def time_weighted(value: Any, snapshot: AllocationSnapshot) -> Performance:
     """Compound each period's pre-flow value over its opening; require the full chain to reconcile."""
     if snapshot.reporting_currency is None:
@@ -77,11 +87,7 @@ def time_weighted(value: Any, snapshot: AllocationSnapshot) -> Performance:
     largest_drop = Fraction(0)
     peak_day = drop_high = drop_low = None
     for row in value:
-        if not isinstance(row, dict) or set(row) != _FIELDS:
-            raise SnapshotError("invalid_performance_period")
-        start, end = _date(row["start"]), _date(row["end"])
-        opening, before = _amount(row["opening_minor"], 1), _amount(row["before_flow_minor"], 0)
-        flow = _amount(row["external_flow_minor"], -MAX_AMOUNT)
+        start, end, opening, before, flow = _period(row)
         if start >= end or (previous is not None and (start != previous or opening != closing)):
             raise SnapshotError("performance_does_not_reconcile")
         first = first or start

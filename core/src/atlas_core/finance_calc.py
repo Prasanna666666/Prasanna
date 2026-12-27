@@ -702,9 +702,8 @@ MAX_MONTHS = 1200
 MAX_RATE = Decimal(100)
 
 
-def amortise(principal: object, annual_rate_percent: object, months: int) -> Schedule:
-    """A loan amortisation schedule by code, in exact decimals: no float, the rounding stated and applied in every period, and the total interest the exact sum of the per-period interest.
-    Checked by two routes: the payments add up to the principal plus the total interest, in Decimal and in integer minor units, and the balance ends at exactly zero."""
+def _loan_terms(principal: object, annual_rate_percent: object, months: int) -> tuple[Decimal, Decimal]:
+    """The checked loan amount and annual rate, in that order of checks; any value outside the reviewed bounds is refused."""
     loan = exact_money(principal)
     if isinstance(annual_rate_percent, bool) or not isinstance(annual_rate_percent, Decimal | int | str):
         raise CalcError("not_exact")
@@ -718,24 +717,43 @@ def amortise(principal: object, annual_rate_percent: object, months: int) -> Sch
         raise CalcError("bad_rate")
     if isinstance(months, bool) or not isinstance(months, int) or not 1 <= months <= MAX_MONTHS:
         raise CalcError("bad_term")
+    return loan, rate
+
+
+def _schedule_rows(loan: Decimal, monthly: Decimal, payment: Decimal, months: int) -> tuple[list[Instalment], Decimal]:
+    """Every period's instalment, stopping early once the balance is exactly zero; returns the rows and the final balance."""
+    balance, rows = loan, []
+    for number in range(1, months + 1):
+        interest = (balance * monthly).quantize(CENT, rounding=ROUND_HALF_UP)
+        pay = (
+            payment if number < months and payment < balance + interest else balance + interest
+        )  # the last payment, or an earlier one that would overpay, settles exactly
+        balance -= pay - interest
+        rows.append(Instalment(number, pay, interest, pay - interest, balance))
+        if balance == 0:
+            break
+    return rows, balance
+
+
+def _check_schedule_sums(loan: Decimal, rows: list[Instalment], balance: Decimal) -> tuple[Decimal, Decimal]:
+    """The payments add up to the principal plus the interest, by two routes, and the balance ends at zero; returns the totals."""
+    total_interest, total_paid = _decimal_sum(i.interest for i in rows), _decimal_sum(i.payment for i in rows)
+    if total_paid != (loan + total_interest).quantize(CENT) or _minor_sum(int(i.payment * 100) for i in rows) != total_paid or balance != 0:
+        raise CalcError("sums_disagree")
+    return total_interest, total_paid
+
+
+def amortise(principal: object, annual_rate_percent: object, months: int) -> Schedule:
+    """A loan amortisation schedule by code, in exact decimals: no float, the rounding stated and applied in every period, and the total interest the exact sum of the per-period interest.
+    Checked by two routes: the payments add up to the principal plus the total interest, in Decimal and in integer minor units, and the balance ends at exactly zero."""
+    loan, rate = _loan_terms(principal, annual_rate_percent, months)
     with localcontext() as ctx:
         ctx.prec = 60  # far beyond any cent that is kept: only the stated roundings below ever round
         monthly = rate / 1200
         exact_payment = loan / months if monthly == 0 else loan * monthly / (1 - (1 + monthly) ** -months)
         payment = exact_payment.quantize(CENT, rounding=ROUND_HALF_UP)
-        balance, rows = loan, []
-        for number in range(1, months + 1):
-            interest = (balance * monthly).quantize(CENT, rounding=ROUND_HALF_UP)
-            pay = (
-                payment if number < months and payment < balance + interest else balance + interest
-            )  # the last payment, or an earlier one that would overpay, settles exactly
-            balance -= pay - interest
-            rows.append(Instalment(number, pay, interest, pay - interest, balance))
-            if balance == 0:
-                break
-    total_interest, total_paid = _decimal_sum(i.interest for i in rows), _decimal_sum(i.payment for i in rows)
-    if total_paid != (loan + total_interest).quantize(CENT) or _minor_sum(int(i.payment * 100) for i in rows) != total_paid or balance != 0:
-        raise CalcError("sums_disagree")
+        rows, balance = _schedule_rows(loan, monthly, payment, months)
+    total_interest, total_paid = _check_schedule_sums(loan, rows, balance)
     return Schedule(loan, rate, payment, tuple(rows), total_interest, total_paid)
 
 

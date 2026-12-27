@@ -31,6 +31,40 @@ MIN_PRINTABLE = 32
 MAX_SUPPLIER = 120
 
 
+def _read_line(line: str, offset: int, add: Callable[..., None], currency: set[str]) -> None:
+    """Record the labelled facts one complete line states; lines that are not labelled, too long or unprintable state nothing."""
+    match = LINE.fullmatch(line)
+    if not match or len(line) > MAX_EXCERPT or any(ord(ch) < MIN_PRINTABLE and ch != "\t" for ch in line):
+        return
+    label, value = match[1].casefold().strip(), match[2]
+    amount = AMOUNT.fullmatch(value) if label in MONEY_FIELDS else None
+    if amount:
+        currency.add(amount[1])
+        add("currency", amount[1], line, offset)
+        add(MONEY_FIELDS[label], int(Decimal(amount[2]) * 100), line, offset)
+        if label in TAX_INCLUDED:
+            add("tax_included", TAX_INCLUDED[label], line, offset)
+    elif label == "supplier" and value and len(value) <= MAX_SUPPLIER:
+        add("supplier", " ".join(value.split()), line, offset)
+    elif label == "currency" and re.fullmatch(r"[A-Z]{3}", value):
+        currency.add(value)
+        add("currency", value, line, offset)
+
+
+def _agreed_facts(candidates: dict[str, list[tuple[Any, dict[str, str]]]]) -> tuple[dict[str, Any], list[dict[str, str]]]:
+    """Each field that every repeated label agrees on, with its first proof; a tax flag without a total is dropped."""
+    fields, evidence = {}, []
+    for field, entries in candidates.items():
+        first, proof = entries[0]
+        if all(value == first for value, _ in entries):
+            fields[field] = first
+            evidence.append(proof)
+    if "total_minor" not in fields:
+        fields.pop("tax_included", None)
+        evidence = [row for row in evidence if row["field"] != "tax_included"]
+    return fields, evidence
+
+
 def facts(text: str, where: Callable[[int], str]) -> tuple[dict[str, Any], list[dict[str, str]]]:
     """Only labelled complete rows. Conflicting repeated labels are left unknown; currencies must agree."""
     if len(text) > MAX_TEXT:
@@ -43,35 +77,11 @@ def facts(text: str, where: Callable[[int], str]) -> tuple[dict[str, Any], list[
         candidates.setdefault(field, []).append((value, {"field": field, "locator": where(at), "excerpt": raw}))
 
     for raw in text.splitlines(keepends=True):
-        line = raw.rstrip("\r\n")
-        match = LINE.fullmatch(line)
-        if match and len(line) <= MAX_EXCERPT and not any(ord(ch) < MIN_PRINTABLE and ch != "\t" for ch in line):
-            label, value = match[1].casefold().strip(), match[2]
-            amount = AMOUNT.fullmatch(value) if label in MONEY_FIELDS else None
-            if amount:
-                currency.add(amount[1])
-                add("currency", amount[1], line, offset)
-                add(MONEY_FIELDS[label], int(Decimal(amount[2]) * 100), line, offset)
-                if label in TAX_INCLUDED:
-                    add("tax_included", TAX_INCLUDED[label], line, offset)
-            elif label == "supplier" and value and len(value) <= MAX_SUPPLIER:
-                add("supplier", " ".join(value.split()), line, offset)
-            elif label == "currency" and re.fullmatch(r"[A-Z]{3}", value):
-                currency.add(value)
-                add("currency", value, line, offset)
+        _read_line(raw.rstrip("\r\n"), offset, add, currency)
         offset += len(raw)
     if len(currency) > 1:
         raise CoreError("conflict")
-    fields, evidence = {}, []
-    for field, entries in candidates.items():
-        first, proof = entries[0]
-        if all(value == first for value, _ in entries):
-            fields[field] = first
-            evidence.append(proof)
-    if "total_minor" not in fields:
-        fields.pop("tax_included", None)
-        evidence = [row for row in evidence if row["field"] != "tax_included"]
-    return fields, evidence
+    return _agreed_facts(candidates)
 
 
 EVIDENCE_FIELDS = ("supplier", "currency", "total_minor", "labour_minor", "materials_minor", "other_minor", "tax_minor", "tax_included")

@@ -89,6 +89,26 @@ def _grouped(text: str, separator: str) -> str:
     return "".join(fields)
 
 
+def _with_both_separators(sign: str, unsigned: str) -> Fraction:
+    """A number with both a comma and a dot: the one written last is the decimal mark, the other groups thousands."""
+    decimal = "," if unsigned.rfind(",") > unsigned.rfind(".") else "."
+    if unsigned.count(decimal) != 1:
+        raise ExactError("bad_number")
+    whole, fraction = unsigned.split(decimal)
+    if not fraction.isdecimal():
+        raise ExactError("bad_number")
+    return _check_size(Fraction(f"{sign}{_grouped(whole, '.' if decimal == ',' else ',')}.{fraction}"))
+
+
+def _with_one_separator(sign: str, unsigned: str, separator: str) -> Fraction:
+    """A number with one comma or one dot: a decimal mark unless the shape only fits a thousands group."""
+    whole, fraction = unsigned.split(separator)
+    ambiguous = bool(whole and whole.isdecimal() and int(whole) and len(whole) <= THOUSANDS_GROUP and len(fraction) == THOUSANDS_GROUP)
+    if not fraction.isdecimal() or (whole and not whole.isdecimal()) or ambiguous:
+        raise ExactError("bad_number")
+    return _check_size(Fraction(f"{sign}{whole or '0'}.{fraction}"))
+
+
 def _number(text: str) -> Fraction:
     # Unlike lenient imported-statement parsing, here every character is part of the number.
     text = text.strip()
@@ -97,22 +117,12 @@ def _number(text: str) -> Fraction:
     sign, unsigned = (text[0], text[1:]) if text[0] in "-+" else ("", text)
     comma, dot = unsigned.count(","), unsigned.count(".")
     if comma and dot:
-        decimal = "," if unsigned.rfind(",") > unsigned.rfind(".") else "."
-        if unsigned.count(decimal) != 1:
-            raise ExactError("bad_number")
-        whole, fraction = unsigned.split(decimal)
-        if not fraction.isdecimal():
-            raise ExactError("bad_number")
-        return _check_size(Fraction(f"{sign}{_grouped(whole, '.' if decimal == ',' else ',')}.{fraction}"))
+        return _with_both_separators(sign, unsigned)
     separator = "," if comma else "."
     if comma + dot > 1:
         return _check_size(Fraction(sign + _grouped(unsigned, separator)))
     if comma + dot == 1:
-        whole, fraction = unsigned.split(separator)
-        ambiguous = bool(whole and whole.isdecimal() and int(whole) and len(whole) <= THOUSANDS_GROUP and len(fraction) == THOUSANDS_GROUP)
-        if not fraction.isdecimal() or (whole and not whole.isdecimal()) or ambiguous:
-            raise ExactError("bad_number")
-        return _check_size(Fraction(f"{sign}{whole or '0'}.{fraction}"))
+        return _with_one_separator(sign, unsigned, separator)
     if not unsigned.isdecimal():
         raise ExactError("bad_number")
     return _check_size(Fraction(sign + unsigned))

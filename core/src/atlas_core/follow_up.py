@@ -155,6 +155,16 @@ def _offer(source: StoredSource, ident: str, day: date) -> _Offer | None:
     return _Offer(titles[0][:120], topics[0][:80] if len(topics) == 1 else "", currency, amount, until, bool(_CLOSED.search(text)), evidence)
 
 
+def _signal_keys(by_marker: Mapping[str, Any], found: Mapping[str, tuple[Any, Any]]) -> dict[str, str]:
+    """The stored item key for each signal: the one found item with the same evidence and title."""
+    return {
+        signal.marker: key
+        for signal in by_marker.values()
+        for key, (item, _) in found.items()
+        if signal.evidence[0] == item.evidence and signal.title == item.title
+    }
+
+
 class FollowUpMonitor:
     """The same ports and lifecycle as `InvoiceMonitor`, over more kinds of material. Keys are stable per item; a changed source replaces the item."""
 
@@ -479,16 +489,16 @@ class FollowUpMonitor:
         snapshots = self._snapshots(records, now, complete)
         result = evaluate(self.plan, state, allowed, now, snapshots, online=online, trigger=trigger)
         by_marker = {signal.marker: signal for signal in result.signals}
-        keys = {
-            signal.marker: key
-            for signal in by_marker.values()
-            for key, (item, _) in found.items()
-            if signal.evidence[0] == item.evidence and signal.title == item.title
-        }
+        keys = _signal_keys(by_marker, found)
         self._review_open(ledger, found, complete, now)
         self._record_items(ledger, by_marker, keys, now, yield_to)
         ledger["items"] = dict(list(ledger["items"].items())[-MAX_ITEMS:])
         ledger["state"] = result.state.serialise()
+        refused = self._persist(ledger, before, versions, state)
+        return refused if refused is not None else result
+
+    def _persist(self, ledger: dict[str, Any], before: str, versions: dict[str, Any], state: State) -> Outcome | None:
+        """Save the wake's ledger if the scope and the owner's dismissals are unchanged since it started; otherwise the reason it was not saved."""
         with self._lock:
             if not self._allowed():
                 return Outcome("scope_changed", state)
@@ -498,7 +508,7 @@ class FollowUpMonitor:
             latest_refs = latest["refs"] or {}
             ledger["refs"] = versions | {k: v for k, v in latest_refs.items() if k not in versions}
             self._save(ledger)
-        return result
+        return None
 
     # -- the owner's view and feedback ---------------------------------------------------------------------------------------------------------
     def dismiss(self, key: str, *, restore: bool = False) -> None:
