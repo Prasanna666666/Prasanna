@@ -343,6 +343,17 @@ public struct WeatherReport: Decodable, Sendable {
     }
 }
 
+/// Mail items to act on (GET /v1/mail/useful). Kind, sender, date and, for a bill, an amount and due day. No subject or body.
+public struct MailUseful: Decodable, Sendable {
+    public struct Item: Decodable, Sendable, Identifiable {
+        public let sourceId: String; public let kind: String; public let sender: String
+        public let date: String?; public let amount: String?; public let due: String?
+        public var id: String { sourceId }
+    }
+    public let state: String
+    public let items: [Item]
+}
+
 public struct HomeEnergy: Decodable, Sendable {
     public struct Summary: Decodable, Sendable { public let measuredWh: Int; public let estimatedWh: Int; public let missingSeconds: Int }
     /// `available` carries `summary`; any other status is shown as one plain line.

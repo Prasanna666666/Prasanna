@@ -20,7 +20,7 @@ struct MobileSession: Sendable {
 /// The Mac rail, in the Mac's order (NA-10, NA-60). Home holds the Ask field and the conversation, as on the Mac.
 /// On a phone the rail is one list; on iPad it is the sidebar.
 enum MobileDestination: String, CaseIterable, Identifiable {
-    case home = "Home", today = "Today", photos = "Photos", documents = "Documents", health = "Health"
+    case home = "Home", today = "Today", photos = "Photos", documents = "Documents", mail = "Mail", health = "Health"
     case travel = "Travel", finance = "Finance", energy = "Home & Energy", activity = "Activity", settings = "Settings"
     var id: String { rawValue }
     /// NA-60: the phone's tab bar; everything else sits under "More".
@@ -33,6 +33,7 @@ enum MobileDestination: String, CaseIterable, Identifiable {
         case .home: return "house"
         case .photos: return "photo.on.rectangle"
         case .documents: return "doc.text"
+        case .mail: return "envelope"
         case .health: return "heart"
         case .travel: return "airplane"
         case .finance: return "chart.line.uptrend.xyaxis"

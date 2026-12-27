@@ -246,6 +246,7 @@ UNREADABLE_RETRY = "/v1/index/unreadable/retry"
 UNREADABLE_PAGE = "/v1/index/unreadable/page"
 UNREADABLE_SCAN = "/v1/index/unreadable/scan-input"
 LIBRARY_DOCUMENTS = "/v1/library/documents"  # NA-93: the owner's document names, no query; GET, owner only
+MAIL_USEFUL = "/v1/mail/useful"  # owner-only GET: Mail items to act on (kind, sender, date); no query, no subject or body
 OCR_DRAFT_SEARCH = "/v1/library/scan-drafts"
 OCR_DRAFT_REVIEW = "/v1/library/scan-drafts/review"
 DOCUMENT_SCAN_BUDGET = "/v1/index/document-budget"
@@ -689,6 +690,7 @@ class CoreApi:
             UNREADABLE_PAGE: lambda: self._unreadable_page(request, client),
             UNREADABLE_SCAN: lambda: self._unreadable_scan(request, client),
             LIBRARY_DOCUMENTS: lambda: self._library_documents(request, client),
+            MAIL_USEFUL: lambda: self._mail_useful(request, client),
             OCR_DRAFT_SEARCH: lambda: self._ocr_draft_search(request, client),
             OCR_DRAFT_REVIEW: lambda: self._ocr_draft_review(request, client),
             DOCUMENT_SCAN_BUDGET: lambda: self._document_scan_budget(request, client),
@@ -978,6 +980,18 @@ class CoreApi:
         validate("UnreadablePageRequest", body, "1.1")
         port, source = self._consent, body["source_type"]
         return self._reply_under_sources([source], client, lambda: self._reply(200, port.unreadable_page(source, body.get("cursor")), "UnreadablePage", "1.1"))
+
+    def _mail_useful(self, request: Request, client: str) -> Response:
+        if request.method != "GET":
+            raise _method_error(request)
+        if urlsplit(request.target).query:
+            raise CoreError("invalid_request")
+        if not self._active_local_owner(client):
+            raise CoreError("forbidden")
+        port = self._consent
+        if port is None:
+            raise CoreError("not_found")
+        return self._owner_reply(client, port.list_useful_mail(), "MailUseful")
 
     def _library_documents(self, request: Request, client: str) -> Response:
         port = self._consent

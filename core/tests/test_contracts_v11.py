@@ -491,6 +491,8 @@ def new_string_fields(node, path="", out=None):
 # News briefs are bounded public editorial copy from the bundled catalogue only; the GET route accepts no private input and returns no model-generated text.
 # None of these fields is permitted as log content. Owner object maps are enumerated separately below.
 ALLOWED_FREE_TEXT = {
+    # Mail useful items: the sender as the owner's mailbox shows it, owner local socket only, never logged (subject and body are never returned).
+    "MailUseful/properties/items/items/properties/sender",
     # UC-061 / UC-062: the owner's task words and choices, and the checked plan made from them; owner only, local socket, never logged.
     "OwnerTaskPlanRequest/oneOf/0/properties/task",
     "OwnerTaskPlanRequest/oneOf/0/properties/pages/items",
@@ -770,6 +772,7 @@ OPENAPI_10 = yaml.safe_load((DIR / "openapi.yaml").read_text())
 OPENAPI_11_PATH = DIR / "openapi-1.1.yaml"
 OPENAPI_11 = yaml.safe_load(OPENAPI_11_PATH.read_text())
 NEW_PATHS = {
+    "/v1/mail/useful",  # owner-only GET list of Mail items to act on (kind, sender, date); no query, no subject or body
     "/v1/library/documents",  # NA-93: owner-only GET list of indexed document names, no query; names and dates only
     "/v1/records/export",  # GDPR Art. 15 and 20: owner-only sealed export of every Health and Finance record, read-audited (no approval)
     "/v1/health",  # observability 5: unauthenticated liveness, {"ok": true} only (no identity, no content)

@@ -2978,6 +2978,25 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '405':
           $ref: '#/components/responses/ErrorVersioned'
+  /v1/mail/useful:
+    get:
+      operationId: listUsefulMail
+      summary: Mail items to act on (a bill, appointment or travel, delivery, reply owed, or deadline) with kind, sender and date, newest first, with no query. Owner only; not connected until a mailbox is configured.
+      x-atlas-status: served by the Core (Mail surface) under a current Mail grant
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      responses:
+        '200':
+          description: Mail items to act on, or state not_connected when no mailbox is configured.
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/MailUseful
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/library/scan-drafts:
     post:
       operationId: searchDocumentOCRDrafts

@@ -194,6 +194,8 @@ public struct NativeCoreClient: Sendable {
     }
     /// Weather for the Home quiet line (GET /v1/weather). The owner only; a non-configured reply carries no values.
     public func weather() async throws -> WeatherReport { try ownerOnly(); return try await get(WeatherReport.self, "/v1/weather") }
+    /// Mail items to act on (GET /v1/mail/useful, owner only). `state` is `not_connected` until a mailbox is configured.
+    public func usefulMail() async throws -> MailUseful { try ownerOnly(); return try await get(MailUseful.self, "/v1/mail/useful") }
     /// Home energy summary (GET /v1/home/energy). Computed by the Core; any status other than `available` means no data.
     public func homeEnergy() async throws -> HomeEnergy { try ownerOnly(); return try await get(HomeEnergy.self, "/v1/home/energy") }
     /// Connected investments (GET /v1/investments/connected). `status` says whether the Core reports data.

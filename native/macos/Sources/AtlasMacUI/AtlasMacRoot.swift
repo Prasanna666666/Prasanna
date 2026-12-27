@@ -120,6 +120,7 @@ public struct AtlasMacRoot: View {
         case .travel: TravelScreen(model: model)
         case .photos: PhotosScreen(model: model)
         case .documents: DocumentsScreen(model: model)
+        case .mail: MailScreen(model: model)
         case .health: HealthScreen(model: model)
         case .energy: EnergyScreen(model: model)
         case .investments: InvestmentsScreen(model: model)

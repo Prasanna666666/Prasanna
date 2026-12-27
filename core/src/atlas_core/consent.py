@@ -21,6 +21,7 @@ from typing import Any, TypeVar
 from .access import SourceAccess
 from .designation import DesignationError, DesignationStore, OnboardingDecision, PurgePending, StoreCorrupt
 from .documents import TRIAGE_LIMIT, DocumentIndex, iso_utc
+from .mail import MailIndex
 from .errors import CoreError
 from .policy import PermissionRevoked
 from .rules import load_rules
@@ -346,6 +347,16 @@ class ConsentService:
         index = self._document_index()
         try:
             return {"documents": index.list_documents()}
+        except PermissionRevoked:
+            raise CoreError("source_denied") from None
+
+    def list_useful_mail(self, limit: int = 30) -> dict[str, Any]:
+        """Owner-actionable Mail items (bill, appointment or travel, delivery, reply owed, deadline). `not_connected` while no mailbox is configured; no query."""
+        index = next((index for index in self._indexes.values() if isinstance(index, MailIndex)), None)
+        if index is None:
+            return {"state": "not_connected", "items": []}
+        try:
+            return {"state": "available", "items": index.list_useful(limit)}
         except PermissionRevoked:
             raise CoreError("source_denied") from None
 

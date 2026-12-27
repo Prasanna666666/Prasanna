@@ -5,7 +5,7 @@ import SwiftUI
 final class WorkspaceModel: ObservableObject {
     /// The only sidebar destinations, in sidebar order.
     enum Destination: String, CaseIterable, Identifiable, Hashable {
-        case home = "Home", today = "Today", photos = "Photos", documents = "Documents", health = "Health",
+        case home = "Home", today = "Today", photos = "Photos", documents = "Documents", mail = "Mail", health = "Health",
              travel = "Travel", finance = "Finance", energy = "Home & Energy", investments = "Investments",
              activity = "Activity", settings = "Settings"
         var id: String { rawValue }
@@ -15,6 +15,7 @@ final class WorkspaceModel: ObservableObject {
             case .today: return "sun.max"
             case .photos: return "photo.on.rectangle"
             case .documents: return "doc.text"
+            case .mail: return "envelope"
             case .health: return "heart"
             case .travel: return "airplane"
             case .finance: return "chart.line.uptrend.xyaxis"
@@ -72,6 +73,7 @@ final class WorkspaceModel: ObservableObject {
     @Published private(set) var weather: WeatherReport?
     @Published private(set) var portfolio: ConnectedPortfolio?
     @Published private(set) var documents: DocumentList?
+    @Published private(set) var mail: MailUseful?
     @Published private(set) var library: LibraryResult?
     @Published var documentQuery = ""
     @Published var query = ""
@@ -391,6 +393,12 @@ final class WorkspaceModel: ObservableObject {
         guard allowedSources.contains("documents") else { documents = nil; return }
         do { documents = try await core.documentList() }
         catch { documents = nil; describe(error) }
+    }
+    /// Mail: the Core's items to act on, loaded when the Mail screen opens. Only kind, sender, date, amount and due day are kept.
+    func loadMail() async {
+        guard let core else { return }
+        do { mail = try await core.usefulMail() }
+        catch { mail = nil; describe(error) }
     }
     func refreshHistory() async {
         guard let core else { return }; history = nil

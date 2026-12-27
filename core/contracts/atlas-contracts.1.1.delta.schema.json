@@ -138,6 +138,7 @@
     "UnreadableScanRequest",
     "DocumentOCRDrafts",
     "DocumentList",
+    "MailUseful",
     "BulkPreviewRequest",
     "BulkPreview",
     "BulkExecuteRequest",
@@ -7645,6 +7646,83 @@
                 "description": "The file name the owner knows the document by; never its folder path."
               },
               "modified": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              }
+            }
+          }
+        }
+      }
+    },
+    "MailUseful": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "items"
+      ],
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "available",
+            "not_connected"
+          ]
+        },
+        "items": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source_id",
+              "kind",
+              "sender",
+              "date",
+              "amount",
+              "due"
+            ],
+            "properties": {
+              "source_id": {
+                "type": "string",
+                "pattern": "^m[a-f0-9]{24}$"
+              },
+              "amount": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^[0-9]{1,7}[.,][0-9]{2}$",
+                "description": "A money amount found in a bill, as written; null when none is found."
+              },
+              "due": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date",
+                "description": "The first calendar date written in the message, as YYYY-MM-DD; null when none."
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "bill",
+                  "appointment_travel",
+                  "delivery",
+                  "reply_owed",
+                  "deadline"
+                ]
+              },
+              "sender": {
+                "type": "string",
+                "maxLength": 320,
+                "description": "The sender as the owner's mailbox shows it; served only to the owner's local socket, never logged."
+              },
+              "date": {
                 "type": [
                   "string",
                   "null"

@@ -373,6 +373,36 @@ CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 
 
+USEFUL_SCAN_LIMIT = 500
+_AMOUNT = re.compile(r"(?<![\w.,])(\d{1,7}[.,]\d{2})(?![\d])")
+_ISO_DAY = re.compile(r"(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)")
+
+
+def _valid_day(text: str) -> bool:
+    try:
+        datetime.strptime(text, "%Y-%m-%d")
+    except ValueError:
+        return False
+    return True
+# Ordered: the first kind whose words match wins. Deterministic; the model never classifies mail.
+_USEFUL_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("bill", re.compile(r"\b(invoice|bill|payment due|amount due|pay by|payment reminder|overdue)\b", re.I)),
+    ("appointment_travel", re.compile(r"\b(appointment|booking|reservation|itinerary|flight|check-in|boarding pass|hotel)\b", re.I)),
+    ("delivery", re.compile(r"\b(delivered|delivery|shipment|shipped|out for delivery|tracking number|parcel)\b", re.I)),
+    ("reply_owed", re.compile(r"\b(please reply|reply by|let me know|can you confirm|could you confirm|rsvp)\b", re.I)),
+    ("deadline", re.compile(r"\b(deadline|due by|due on|expires|expiry|last day|respond by)\b", re.I)),
+)
+
+
+def useful_kind(subject: str, body: str) -> str | None:
+    """The kind of owner-actionable item a message is, or None when it carries nothing to act on."""
+    text = f"{subject}\n{body}"
+    for kind, pattern in _USEFUL_RULES:
+        if pattern.search(text):
+            return kind
+    return None
+
+
 class MailIndex(IndexStore):
     """The encrypted, restart-safe index of one mailbox. A message's state change (and its stored fields) commits as ONE transaction; re-running any step is harmless."""
 
@@ -671,6 +701,37 @@ class MailIndex(IndexStore):
 
     def _unreadable_count(self) -> int:
         return int(self._conn.execute("SELECT COUNT(*) FROM msgs WHERE status='failed'").fetchone()[0])
+
+    def list_useful(self, limit: int = 30) -> list[dict[str, Any]]:
+        """Indexed messages that carry something the owner may need to act on, newest first: a bill or payment, an appointment or travel booking, a delivery, a reply owed, or a deadline. Deterministic keyword rules over the stored text; the result holds the kind, sender and date only (no subject, no body text, no mailbox id, no attachment)."""
+        self._require()
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT source_id, sender, subject, body, sort_ts FROM msgs WHERE status='indexed' ORDER BY sort_ts DESC, source_id LIMIT ?",
+                (USEFUL_SCAN_LIMIT,),
+            ).fetchall()
+        out: list[dict[str, Any]] = []
+        cap = max(0, min(limit, 100))
+        for r in rows:
+            if len(out) >= cap:
+                break
+            kind = useful_kind(r["subject"] or "", r["body"] or "")
+            if kind is None:
+                continue
+            body = r["body"] or ""
+            amount = _AMOUNT.search(body) if kind == "bill" else None
+            due = _ISO_DAY.search(body)
+            out.append(
+                {
+                    "source_id": r["source_id"],
+                    "kind": kind,
+                    "sender": r["sender"],
+                    "date": iso_utc(r["sort_ts"]),
+                    "amount": amount.group(1) if amount else None,
+                    "due": due.group(0) if due and _valid_day(due.group(0)) else None,
+                }
+            )
+        return out
 
     def fingerprints(self) -> dict[str, tuple[str, str | None]] | None:
         """UC-005: every indexed item's content hash and date, by source id (no content). None while this source is not permitted."""

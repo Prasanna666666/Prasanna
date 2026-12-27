@@ -345,11 +345,94 @@ func mobileScreen(_ item: MobileDestination, state: MobileState) -> some View {
     case .today: MobileTodayView(state: state)
     case .photos: MobileDomainView(state: state, title: "Photos", load: DomainLoaders.photos, emptyLine: "No photos yet.")
     case .documents: MobileDocumentsView(state: state)
+    case .mail: MobileMailView(state: state)
     case .health: MobileDomainView(state: state, title: "Health", load: DomainLoaders.health, emptyLine: "No health readings yet.")
     case .travel: MobileDomainView(state: state, title: "Travel", load: DomainLoaders.travel, emptyLine: "Connect a travel source in Settings.")
     case .finance: MobileDomainView(state: state, title: "Finance", load: DomainLoaders.finance, emptyLine: "No finance records yet.")
     case .energy: MobileDomainView(state: state, title: "Home & Energy", load: DomainLoaders.energy, emptyLine: "No energy records yet.")
     case .activity: MobileActivityView(state: state)
     case .settings: MobileSettingsView(state: state)
+    }
+}
+
+/// Mail: owner-actionable items as tiles on a day strip, loaded on open and on pull to refresh. No search, no forms.
+@MainActor
+struct MobileMailView: View {
+    @ObservedObject var state: MobileState
+    @State var mail: MailUseful?
+    @State var notice: String?
+
+    var body: some View {
+        CanvasPage {
+            VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
+                ScreenHeader(title: "Mail")
+                content
+            }
+        }
+        .refreshable { await reload() }
+        .task { await reload() }
+    }
+
+    @ViewBuilder private var content: some View {
+        if let mail, mail.state == "available" {
+            if mail.items.isEmpty {
+                QuietLine(text: "Nothing to act on right now.")
+            } else {
+                ForEach(MailTileFacts.byDay(mail.items)) { day in
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text(MailTileFacts.shortDate(day.day)).font(AtlasStyle.body).foregroundStyle(AtlasStyle.muted)
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(alignment: .top, spacing: 12) {
+                                ForEach(day.items) { item in MobileMailTile(item: item) }
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            QuietLine(text: notice ?? "Mail is not connected yet.")
+        }
+    }
+
+    private func reload() async {
+        guard let client = state.nativeClient else { mail = nil; notice = "Pair with your Mac first."; return }
+        do { mail = try await client.usefulMail(); notice = nil }
+        catch { mail = nil; notice = (error as? NativeCoreError)?.errorDescription ?? "The paired Core did not confirm this request." }
+    }
+}
+
+/// One Mail item as a tile: its icon, a word, and the figure or date that matters.
+struct MobileMailTile: View {
+    let item: MailUseful.Item
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Image(systemName: MailTileFacts.symbol(item.kind)).foregroundStyle(AtlasStyle.accent)
+                Spacer()
+                Text(MailTileFacts.label(item.kind)).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
+            }
+            Spacer(minLength: 0)
+            switch item.kind {
+            case "bill":
+                HStack {
+                    Text(item.amount ?? "").font(AtlasStyle.lead).foregroundStyle(AtlasStyle.text)
+                    Spacer()
+                    Circle().trim(from: 0, to: MailTileFacts.dueFraction(item.due) ?? 0)
+                        .stroke(AtlasStyle.accent, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                        .rotationEffect(.degrees(-90)).frame(width: 26, height: 26)
+                }
+            case "reply_owed":
+                Text(MailTileFacts.initial(item.sender)).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.text)
+                    .frame(width: 36, height: 36).background(Circle().fill(AtlasStyle.canvas))
+            case "delivery":
+                ProgressView(value: 0).tint(AtlasStyle.accent)
+            default:
+                Text(item.due.map { MailTileFacts.shortDate(String($0.prefix(10))) } ?? "").font(AtlasStyle.body).foregroundStyle(AtlasStyle.text)
+            }
+        }
+        .padding(14)
+        .frame(width: 150, height: 120, alignment: .topLeading)
+        .background(RoundedRectangle(cornerRadius: 14).fill(AtlasStyle.tone))
     }
 }
