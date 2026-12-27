@@ -2999,6 +2999,25 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '405':
           $ref: '#/components/responses/ErrorVersioned'
+  /v1/insights:
+    get:
+      operationId: listInsights
+      summary: 3 to 5 short insight cards for Money, Documents, Mail, Travel and Health. Each input is read only under its own grant; every number and date is computed by code and the local model only words the title and detail. Owner or enrolled paired phone; no query.
+      x-atlas-status: served by the Core (Insights, INS-01) under the grants of each source it reads
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      responses:
+        '200':
+          description: The cards, or status no_source with no cards when no source is granted.
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/InsightList
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/mail/useful:
     get:
       operationId: listUsefulMail

@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import logging
 import re
 import secrets
 import threading
@@ -65,6 +66,8 @@ from .service import (
     task_outcome_record,
     too_vague,
 )
+
+log = logging.getLogger("atlas_core.api")  # counts and error class names only, never document or mail text
 
 JSON = "application/json"
 SSE = "text/event-stream"
@@ -246,6 +249,7 @@ STATEMENT_RECONCILE = "/v1/finance/statement-reconcile"
 UNREADABLE_RETRY = "/v1/index/unreadable/retry"
 UNREADABLE_PAGE = "/v1/index/unreadable/page"
 UNREADABLE_SCAN = "/v1/index/unreadable/scan-input"
+INSIGHTS = "/v1/insights"  # INS-01: 3 to 5 short cards over the granted sources; owner or enrolled paired phone; GET only
 LIBRARY_DOCUMENTS = "/v1/library/documents"  # NA-93: the owner's document names, no query; GET, owner only
 MAIL_USEFUL = "/v1/mail/useful"  # owner-only GET: Mail items to act on (kind, sender, date); no query, no subject or body
 OCR_DRAFT_SEARCH = "/v1/library/scan-drafts"
@@ -692,6 +696,7 @@ class CoreApi:
             UNREADABLE_RETRY: lambda: self._retry_unreadable(request, client),
             UNREADABLE_PAGE: lambda: self._unreadable_page(request, client),
             UNREADABLE_SCAN: lambda: self._unreadable_scan(request, client),
+            INSIGHTS: lambda: self._insights(request, client),
             LIBRARY_DOCUMENTS: lambda: self._library_documents(request, client),
             MAIL_USEFUL: lambda: self._mail_useful(request, client),
             OCR_DRAFT_SEARCH: lambda: self._ocr_draft_search(request, client),
@@ -1010,6 +1015,64 @@ class CoreApi:
             raise CoreError("source_denied")  # the same device ceiling a Library search has, before any index is touched
         source = port.document_scan_source()
         return self._reply_under_sources([source], client, lambda: self._reply(200, port.list_documents(), "DocumentList", "1.1"))
+
+    def _insights(self, request: Request, client: str) -> Response:
+        """INS-01: insight cards. Each input is read only under its own grant; numbers come from code, the model only words them."""
+        if request.method != "GET":
+            raise _method_error(request)
+        if urlsplit(request.target).query:
+            raise CoreError("invalid_request")
+        if not self._owner_or_paired(client):
+            raise CoreError("forbidden")
+        owner = self._active_local_owner(client)
+        names = self._service.insight_sources()
+        granted: list[str] = []
+        money = self._insight_read(self._service.finance_summary)
+        if money is not None and money.get("state") != "denied":
+            granted.append(names["money"])
+        else:
+            money = None
+        health = self._insight_read(lambda: self._service.health_summary(None))
+        if health is not None and health.get("state") != "denied":
+            granted.append(names["wellbeing"])
+        else:
+            health = None
+        docs: list[dict[str, Any]] | None = None
+        if self._consent is not None and (owner or self._service.device_may_list_documents()):
+            listed = self._insight_read(self._consent.list_documents)
+            if listed is not None:
+                docs = list(next(iter(listed.values()), []))
+                granted.append(names["papers"])
+        mail = travel = None
+        if owner and self._consent is not None:
+            mail = self._insight_read(self._consent.list_useful_mail)
+            if mail is not None and mail.get("state") == "available":
+                granted.append(names["inbox"])
+            else:
+                mail = None
+        if owner and self._travel_evidence_port is not None:
+            travel = self._insight_read(lambda: self._travel_evidence_port({"travellers": 1, "cancel_on": None})[0])
+            if travel is not None and travel.get("state") in ("ready", "partial"):
+                if names["papers"] not in granted:
+                    granted.append(names["papers"])
+            else:
+                travel = None
+        if not granted:
+            return self._reply(200, {"status": "no_source", "cards": []}, "InsightList", "1.1")
+        cards, model_unavailable = self._service.insight_cards(
+            money=money, documents=docs, mail=mail, travel=travel, health=health, sources=granted
+        )
+        log.info("insights served: sources=%d cards=%d", len(granted), len(cards))
+        reply = self._reply(200, {"status": "ok", "cards": cards, "model_unavailable": model_unavailable}, "InsightList", "1.1")
+        reply.delivery_guard = lambda: self._check_current_read(lambda: self._owner_or_paired(client))
+        return reply
+
+    def _insight_read(self, load: Callable[[], Any]) -> Any:
+        """One input for the insight cards: None when its grant or source is absent or refused (never a partial read)."""
+        try:
+            return load()
+        except CoreError:
+            return None
 
     def _ocr_draft_search(self, request: Request, client: str) -> Response:
         if not self._active_local_owner(client):

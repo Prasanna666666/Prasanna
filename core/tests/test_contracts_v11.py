@@ -491,6 +491,9 @@ def new_string_fields(node, path="", out=None):
 # News briefs are bounded public editorial copy from the bundled catalogue only; the GET route accepts no private input and returns no model-generated text.
 # None of these fields is permitted as log content. Owner object maps are enumerated separately below.
 ALLOWED_FREE_TEXT = {
+    # INS-01: insight card wording, written by the local model only from code-computed facts (value and action are computed or enumerated); owner or paired device, never logged.
+    "InsightList/properties/cards/items/properties/title",
+    "InsightList/properties/cards/items/properties/detail",
     # Mail useful items: the sender as the owner's mailbox shows it, owner local socket only, never logged (subject and body are never returned).
     "MailUseful/properties/items/items/properties/sender",
     # UC-061 / UC-062: the owner's task words and choices, and the checked plan made from them; owner only, local socket, never logged.
@@ -772,6 +775,7 @@ OPENAPI_10 = yaml.safe_load((DIR / "openapi.yaml").read_text())
 OPENAPI_11_PATH = DIR / "openapi-1.1.yaml"
 OPENAPI_11 = yaml.safe_load(OPENAPI_11_PATH.read_text())
 NEW_PATHS = {
+    "/v1/insights",  # INS-01: owner or enrolled paired phone, GET only; 3 to 5 short cards, numbers from code
     "/v1/mail/useful",  # owner-only GET list of Mail items to act on (kind, sender, date); no query, no subject or body
     "/v1/library/documents",  # NA-93: owner-only GET list of indexed document names, no query; names and dates only
     "/v1/weather",  # owner-only, read-only weather: not_configured until a provider and location are set; no invented numbers

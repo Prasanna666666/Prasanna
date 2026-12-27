@@ -125,7 +125,7 @@ def usage_numbers(value: Any) -> dict[str, float]:
     return out
 
 
-PLANNING = ("plan", "agent_plan", "goal_step")  # contexts that propose work and never see a passage
+PLANNING = ("plan", "agent_plan", "goal_step", "insight")  # contexts that propose work and never see a passage
 
 
 class ModelGateway(Protocol):

@@ -120,6 +120,7 @@ LAYER = {
     "packing": 0,
     "records": 4,
     "finance_calc": 4,
+    "insights": 4,  # INS-01: pure card builder over granted inputs; numbers from code
     "health_calc": 4,
     "health_history": 5,  # UC-018: one measure's dated readings, page by page
     "health_export": 4,

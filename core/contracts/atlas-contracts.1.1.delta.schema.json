@@ -385,7 +385,8 @@
     "OwnerRecordExport",
     "OwnerRecordExported",
     "Liveness",
-    "WeatherStatus"
+    "WeatherStatus",
+    "InsightList"
   ],
   "$defs": {
     "HandoffControl": {
@@ -27758,6 +27759,91 @@
         }
       },
       "description": "Unauthenticated liveness of the Core: the process answers. Carries nothing else."
+    },
+    "InsightList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "cards"
+      ],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "ok",
+            "no_source"
+          ]
+        },
+        "model_unavailable": {
+          "type": "boolean",
+          "description": "True when the local model could not word the cards; the computed cards are returned without its wording."
+        },
+        "cards": {
+          "type": "array",
+          "maxItems": 5,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "title",
+              "value",
+              "detail",
+              "source",
+              "action"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "money",
+                  "papers",
+                  "inbox",
+                  "travel",
+                  "wellbeing"
+                ]
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              },
+              "value": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60,
+                "pattern": "^[-+A-Za-z0-9 .,:%/()€£$]{1,60}$",
+                "description": "Computed by code; never model text."
+              },
+              "detail": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              },
+              "source": {
+                "type": "string",
+                "enum": [
+                  "finance",
+                  "documents",
+                  "mail",
+                  "health"
+                ]
+              },
+              "action": {
+                "type": "string",
+                "enum": [
+                  "Open Money",
+                  "Open Documents",
+                  "Open Mail",
+                  "Open Travel",
+                  "Open Health"
+                ]
+              }
+            }
+          }
+        }
+      }
     }
   }
 }

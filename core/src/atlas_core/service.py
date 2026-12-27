@@ -17,6 +17,8 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, Protocol
 
+import logging
+from . import insights
 from . import ask_workforce, chat_plan, goal_workflow, occasions, skill_calls, skill_registry, task_outcome
 from .answer import (
     NO_EVIDENCE_TEXT,
@@ -113,6 +115,9 @@ WATCH_EXCERPT_LIMIT = 400
 LIBRARY_TEXT_LIMIT = 4000  # the whole passage of a Library result (a block is at most this long in what a page shows)
 GOAL_SOURCE_EXCERPT_LIMIT = 400  # only whole short evidence spans, not clipped false quotes
 FINAL_STATE = {"verified": "completed", "partially_verified": "partially_completed", "unverified": "partially_completed"}
+
+
+log = logging.getLogger("atlas_core.service")  # error class names only for the insight cards
 
 
 def format_passage_location(where: dict[str, Any]) -> str:
@@ -2929,6 +2934,36 @@ class TaskService:
         if HEALTH_DOMAIN not in d.policy.revalidate(token, d.clock())[0]:
             raise CoreError("source_denied")
         return "suggested", goal_step_texts(reply, len(facts))
+
+    def insight_sources(self) -> dict[str, str]:
+        """INS-01: the policy source name behind each insight area, so the edge asks for grants by name without writing them."""
+        return dict(insights.SOURCES)
+
+    def insight_cards(self, *, money, documents, mail, travel, health, sources: list[str]) -> tuple[list[dict[str, str]], bool]:
+        """INS-01: the computed cards and, when the local model words them, its wording. Returns (cards, model_unavailable). The model can change
+        only title and detail, and only when the reply invents no number; a failure keeps the computed cards and sets the flag."""
+        cards = insights.compute_cards(money=money, documents=documents, mail=mail, travel=travel, health=health)
+        if not cards:
+            return cards, False
+        try:
+            return insights.apply_wording(cards, self.insight_wording(insights.facts(cards, documents or ()), sources)), False
+        except Exception as error:  # the model is optional for these cards; log the error class only
+            log.info("insights model unavailable: %s", type(error).__name__)
+            return cards, True
+
+    def insight_wording(self, facts: list[str], sources: list[str], choice: str | None = None) -> str:
+        """INS-01: one call to the local model over the code-computed insight lines, under a current permit for exactly the sources the
+        cards were built from. The model sees no passage; the reply is checked by the caller before any word is used."""
+        d = self._d
+        _, token = d.policy.decide(sources, d.clock())
+        if token is None or token.permitted != frozenset(sources):
+            raise CoreError("source_denied")
+        context = self._builder.build(token, "Write a short card title and detail for each numbered line.", [], d.clock(), purpose="insight", facts=tuple(facts))
+        with task_mode(None, choice=choice):
+            reply = self._model.plan(token, context, d.clock()).text
+        if set(sources) - set(d.policy.revalidate(token, d.clock())[0]):
+            raise CoreError("source_denied")
+        return reply
 
     def health_history(self, request: dict[str, Any]) -> dict[str, Any]:
         """UC-018 / SCR-03: one page of one measure's readings, under a current grant for exactly the Health domain. The grant is checked before the read and again immediately before delivery."""
