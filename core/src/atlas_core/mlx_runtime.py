@@ -322,6 +322,8 @@ class MlxRuntime:
                     raise Preempted
                 first = monotonic() if first is None else first
                 parts.append(chunk)
+            if os.environ.get("ATLAS_LOAD_DIAGNOSTIC") == "1":  # opt-in; the release check's fixtures are synthetic, so this shows only synthetic text
+                print("reply_diagnostic", len(parts), repr("".join(parts)[:400]), file=sys.stderr, flush=True)
             if len(parts) >= max_new_tokens:  # one chunk per token: the reply reached the cap and may be cut mid-sentence
                 raise RuntimeFailure("output_too_long")  # refused, never shown as a complete answer
         except Preempted:
