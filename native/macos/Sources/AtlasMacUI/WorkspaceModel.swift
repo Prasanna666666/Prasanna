@@ -68,6 +68,8 @@ final class WorkspaceModel: ObservableObject {
     @Published private(set) var energy: HomeEnergy?
     @Published private(set) var portfolio: ConnectedPortfolio?
     @Published private(set) var documents: DocumentList?
+    @Published private(set) var library: LibraryResult?
+    @Published var documentQuery = ""
     @Published var query = ""
     @Published var historyView: HistoryView = .active
 
@@ -337,7 +339,15 @@ final class WorkspaceModel: ObservableObject {
         guard let core else { return }
         portfolio = try? await core.connectedPortfolio()
     }
-    /// NA-93: the Documents screen loads the Core's list of the owner's document names on open. No query, no search box.
+    /// NA-42: searches the Core's documents for the owner's query (restored by the 27 Dec 2026 commit b53ce4fa; the search field is still in the Mac screen).
+    func searchDocuments() async {
+        guard let core else { return }
+        let query = documentQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty, allowedSources.contains("documents") else { library = nil; return }
+        do { library = try await core.librarySearch(query, scope: ["documents"]) }
+        catch { library = nil; describe(error) }
+    }
+    /// NA-93: the Documents screen loads the Core's list of the owner's document names on open. No query is needed.
     func loadDocuments() async {
         guard let core else { return }
         guard allowedSources.contains("documents") else { documents = nil; return }

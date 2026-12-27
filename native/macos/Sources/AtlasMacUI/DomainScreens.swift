@@ -1,7 +1,7 @@
 import AtlasMacClient
 import SwiftUI
 
-/// Documents: the Core's list of the owner's document names (NA-93), loaded on open. No query and no search box.
+/// Documents: the Core's list of the owner's document names (NA-93), loaded on open. The search field (NA-42) is kept as restored on the branch.
 @MainActor
 struct DocumentsScreen: View {
     @ObservedObject var model: WorkspaceModel
@@ -25,7 +25,24 @@ struct DocumentsScreen: View {
     }
 
     @ViewBuilder private var results: some View {
-        if let documents = model.documents, !documents.documents.isEmpty {
+        if let library = model.library {
+            if library.results.isEmpty {
+                QuietLine(text: library.state == "denied" ? "Documents are not allowed right now." : "No documents match that search.")
+            } else {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(library.results.enumerated()), id: \.offset) { _, item in
+                        HairlineRule()
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(item.fileName ?? item.title).font(AtlasStyle.body).foregroundStyle(AtlasStyle.text)
+                            Text(item.excerpt).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted).lineLimit(2)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 10)
+                    }
+                    HairlineRule()
+                }
+                .frame(maxWidth: AtlasStyle.columnWidth, alignment: .leading)
+            }
+        } else if let documents = model.documents, !documents.documents.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(documents.documents.enumerated()), id: \.offset) { _, item in
                     HairlineRule()

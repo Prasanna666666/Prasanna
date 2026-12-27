@@ -76,6 +76,13 @@ enum DomainLoaders {
         ])
     }
 
+    static func documents(_ client: NativeCoreClient, query: String) async throws -> DomainPanel {
+        let r = try await client.librarySearch(query, scope: ["documents"])
+        return DomainPanel(note: "State: \(words(r.state))", blocks: [
+            DomainBlock(title: "Results", lines: r.results.map { "\($0.title) · \($0.excerpt)" }),
+        ])
+    }
+
     static func briefing(_ b: Briefing, areas: [String]?) -> DomainPanel {
         let sections = (b.latest?.sections ?? []).filter { s in
             s.state != "not_permitted" && s.state != "unavailable" && (areas?.contains(s.area) ?? true)
@@ -173,12 +180,14 @@ struct MobileDomainView: View {
     }
 }
 
-/// Documents: the Core's list of the owner's document names, loaded on open and on pull to refresh (NA-93). No search box.
+/// Documents: the Core's list of the owner's document names, loaded on open and on pull to refresh (NA-93), plus the restored search (NA-42).
 @MainActor
 struct MobileDocumentsView: View {
     @ObservedObject var state: MobileState
+    @State var query = ""
     @State var panel: DomainPanel?
     @State var notice: String?
+    @State var busy = false
 
     var body: some View {
         List {
@@ -199,8 +208,19 @@ struct MobileDocumentsView: View {
         .task { await reload() }
     }
 
+    /// NA-93: the list of the owner's document names, loaded on open and on pull to refresh.
     private func reload() async {
         let result = await DomainCall.run(state) { try await DomainLoaders.documents($0) }
+        panel = result.0
+        notice = result.1
+    }
+
+    private func search() async {
+        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        busy = true
+        defer { busy = false }
+        let result = await DomainCall.run(state) { try await DomainLoaders.documents($0, query: text) }
         panel = result.0
         notice = result.1
     }
