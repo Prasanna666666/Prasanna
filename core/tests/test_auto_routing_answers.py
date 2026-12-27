@@ -1,7 +1,7 @@
-"""PRD-4-06 Auto routing on the answer path: with the owner's choice at Auto (the default), each question is classed quick, research or long and the
-model is picked by that kind (quick -> the text fallback, research and long -> the primary); an explicit model choice in Settings always wins; the
-insight wording call (one source: quick, several sources: research) uses the same rule; and with no eligible model the answer is refused once with a
-closed code, never silently. SYNTHETIC questions, documents and scripted stub models only; no real model is loaded and nothing leaves the machine."""
+"""PRD-4-06 Auto routing on the answer path: with the owner's choice at Auto (the default), the model names each question's kind (quick, research or
+long) and the model is picked by that kind (quick -> the text fallback, research and long -> the primary). No keyword rule classes a question, and the
+insight wording call no longer pins a kind from its source count: with no kind the default Auto chain decides. An explicit model choice in Settings
+always wins; and with no eligible model the answer is refused once with a closed code, never silently. SYNTHETIC questions, documents and scripted stub models only; no real model is loaded and nothing leaves the machine."""
 
 from __future__ import annotations
 
@@ -12,12 +12,11 @@ from test_app import World, atlas_client
 from test_intelligence import SPECS, context, world as gateway_world
 from test_model_choice import OWNER_ID, _ask, _start, owner
 
-from atlas_core import model_route
 from atlas_core.gate import ContextBuilder, ModelUnavailable, task_mode
 from atlas_core.policy import InMemoryGrants, PolicyEngine
 from atlas_core.intelligence import Router, Signals
 
-QUICK_Q = "What time is it in a synthetic city?"
+QUICK_Q = "What time is it in a synthetic city?"  # the model is scripted below; no wording of this text picks a model
 RESEARCH_Q = "Find sources for the synthetic bridge study"
 LONG_Q = "Draft a letter to the synthetic landlord about the lease"
 
@@ -30,18 +29,34 @@ def _context_for(question: str):
 # -- the gateway: Auto picks by kind; an explicit choice or a pinned choice wins -----------------------------------------------------------------
 
 
-@pytest.mark.parametrize(("question", "expected"), [(QUICK_Q, "tfb"), (RESEARCH_Q, "prim"), (LONG_Q, "prim")])
-def test_with_auto_a_quick_question_uses_the_quick_model_and_a_research_question_the_research_model(tmp_path, question, expected):
+@pytest.mark.parametrize(("kind", "expected"), [("quick", "tfb"), ("research", "prim"), ("long", "prim")])
+def test_with_auto_the_models_kind_picks_the_model(tmp_path, kind, expected):
     gw, _rt, sig, _ = gateway_world(tmp_path)
     sig["s"] = Signals()  # the owner's choice: Auto (the default)
-    assert gw.generate(_context_for(question)).identity[0] == expected
+    gw._kind_picker = lambda question: kind  # the model named the kind of this question
+    assert gw.generate(_context_for(QUICK_Q)).identity[0] == expected
 
 
-def test_auto_is_the_default_choice_and_the_kind_is_the_classified_question(tmp_path):
+def test_with_auto_and_no_kind_the_default_chain_decides_and_no_words_of_the_question_do(tmp_path):
+    gw, _rt, sig, _ = gateway_world(tmp_path)
+    sig["s"] = Signals()
+    for question in (QUICK_Q, RESEARCH_Q, LONG_Q):  # no picker wired: the text is not read, so the primary (first in the default chain) answers
+        assert gw.generate(_context_for(question)).identity[0] == "prim"
+
+
+def test_a_picker_reply_that_is_not_an_option_gives_the_default_chain(tmp_path):
+    gw, _rt, sig, _ = gateway_world(tmp_path)
+    sig["s"] = Signals()
+    gw._kind_picker = lambda question: "not a kind"  # what the Gateway receives after model_route.parse_kind refuses a reply
+    assert gw.generate(_context_for(LONG_Q)).identity[0] == "prim"
+
+
+def test_auto_is_the_default_choice_and_the_kind_is_the_models_choice(tmp_path):
     gw, *_ = gateway_world(tmp_path)
-    assert Signals().choice == "auto" and Signals().kind is None  # the kind is set only when a question is answered
-    assert gw._router.route(Signals(choice="auto", kind=model_route.classify(QUICK_Q))).chain == ("tfb", "prim", "mfb")
-    assert gw._router.route(Signals(choice="auto", kind=model_route.classify(RESEARCH_Q))).chain == ("prim", "mfb", "tfb")
+    assert Signals().choice == "auto" and Signals().kind is None  # the kind is set only when the model names it
+    assert gw._router.route(Signals(choice="auto", kind="quick")).chain == ("tfb", "prim", "mfb")
+    assert gw._router.route(Signals(choice="auto", kind="research")).chain == ("prim", "mfb", "tfb")
+    assert gw._router.route(Signals(choice="auto", kind=None)).chain == ("prim", "mfb", "tfb")
 
 
 def test_an_explicit_choice_in_settings_wins_over_auto_for_every_kind(tmp_path):
@@ -104,8 +119,8 @@ def test_on_the_core_auto_routes_each_question_by_its_kind_and_an_explicit_choic
     seen = _record_routes(monkeypatch)
     _, answer = _ask(world, core)  # the synthetic total question, at Auto
     auto = [s for s, _ in seen if s.choice == "auto"]
-    assert auto and all(s.kind == model_route.classify(world.question("en-total")[0]) for s in auto)
-    assert answer["model"]["model_id"] == "primary-1"  # the only text model in this Core is the primary, so the mapped model is it
+    assert auto and all(s.kind is None for s in auto)  # no picker is wired on this Core: no keyword decides a kind
+    assert answer["model"]["model_id"] == "primary-1"  # the only text model in this Core is the primary, so the default chain is it
 
     owner(world).set_model_choice("primary-1")
     seen.clear()
@@ -115,12 +130,12 @@ def test_on_the_core_auto_routes_each_question_by_its_kind_and_an_explicit_choic
     assert chosen["model"]["model_id"] == "primary-1"
 
 
-def test_on_the_core_an_insight_card_call_is_quick_for_one_source_and_research_for_several(world, monkeypatch):
+def test_on_the_core_an_insight_card_call_pins_no_kind_for_one_source_or_several(world, monkeypatch):
     core = _start(world)
     seen = _record_routes(monkeypatch)
     world.question("en-total")  # selects the scripted case the stub model answers with
-    core.service.insight_wording(["one synthetic line"], ["documents"])  # one card, one source: quick
-    assert seen and seen[-1][0].kind == "quick" and seen[-1][0].choice == "auto"
+    core.service.insight_wording(["one synthetic line"], ["documents"])  # one card, one source: no source-count rule picks a kind any more
+    assert seen and seen[-1][0].kind is None and seen[-1][0].choice == "auto"
 
 
 def test_research_mode_keeps_its_own_chain_under_auto(tmp_path):

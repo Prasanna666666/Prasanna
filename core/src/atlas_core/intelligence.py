@@ -255,8 +255,10 @@ class Gateway:
         foreground_waiting: Callable[[], bool] = lambda: False,
         warm_background_only: bool = False,
         max_parallel: int = MAX_CONCURRENCY,
+        kind_picker: Callable[[str], str | None] | None = None,
     ) -> None:
         self._store, self._router, self._rt = store, router, runtime
+        self._kind_picker = kind_picker  # the model names the question's kind (model_route.classify); None means no class and the default chain decides
         self._sched = scheduler or Scheduler(max_parallel)
         self._memory, self._signals, self._evict = memory, signals or Signals, evict or (lambda: None)
         self._log = log
@@ -355,8 +357,8 @@ class Gateway:
                 signals, choice=pinned_choice
             )  # UC-L09: the model choice the task was asked under is kept too; a later choice applies to the next task
         if signals.choice == "auto":  # PRD-4-06: Auto picks the model by the kind of question; an explicit choice never reads the kind
-            kind = pinned_kind() or model_route.classify(context.question)
-            signals = replace(signals, kind=kind)
+            kind = pinned_kind() or (self._kind_picker(context.question) if self._kind_picker is not None else None)
+            signals = replace(signals, kind=kind if kind in model_route.KINDS else None)  # the model's own class, or none
         ordering = pinned_priority()
         if ordering is not None:
             signals = replace(signals, priority=ordering)

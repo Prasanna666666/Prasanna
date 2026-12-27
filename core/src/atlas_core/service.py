@@ -3006,8 +3006,7 @@ class TaskService:
         if token is None or token.permitted != frozenset(sources):
             raise CoreError("source_denied")
         context = self._builder.build(token, "Write a short card title and detail for each numbered line.", [], d.clock(), purpose="insight", facts=tuple(facts))
-        kind = "research" if len(set(sources)) > 1 else "quick"  # PRD-4-06 Auto: one source's card wording is quick; a multi-source summary is research
-        with task_mode(None, choice=choice, kind=kind):
+        with task_mode(None, choice=choice):  # no kind is pinned by the source count: the model's own choice of model decides (default chain when none)
             reply = self._model.plan(token, context, d.clock()).text
         if set(sources) - set(d.policy.revalidate(token, d.clock())[0]):
             raise CoreError("source_denied")
