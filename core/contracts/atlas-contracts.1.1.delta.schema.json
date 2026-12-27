@@ -379,7 +379,8 @@
     "McpAdapterState",
     "McpAdapterVerdict",
     "McpAdapterList",
-    "ListCursor"
+    "ListCursor",
+    "Liveness"
   ],
   "$defs": {
     "HandoffControl": {
@@ -17897,7 +17898,13 @@
             "stream.opened",
             "consent.changed",
             "model.routed",
-            "egress.decision"
+            "egress.decision",
+            "worker.failed",
+            "maintenance.failed",
+            "connector.failed",
+            "shutdown.failed",
+            "actions.audit_failed",
+            "actions.approvals_failed"
           ]
         },
         "component": {
@@ -18011,6 +18018,16 @@
             "update_manifest",
             "model_manifest"
           ]
+        },
+        "request_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{1,64}$",
+          "description": "The correlation id a client sent in X-Atlas-Request-Id (validated) or the Core generated for the request. Carries no content."
+        },
+        "exception": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$",
+          "description": "The type name of a handled exception, never its message. Carries no content."
         }
       }
     },
@@ -27477,6 +27494,19 @@
       "maxLength": 200,
       "pattern": "^[A-Za-z0-9._:-]{1,200}$",
       "description": "An opaque resume point from a list's next_cursor. Pass it back unchanged as the cursor query parameter (or body field) to read the next page; a malformed value is invalid_request, and an id that is no longer listed is conflict (read the list again)."
+    },
+    "Liveness": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ok"
+      ],
+      "properties": {
+        "ok": {
+          "const": true
+        }
+      },
+      "description": "Unauthenticated liveness of the Core: the process answers. Carries nothing else."
     }
   }
 }

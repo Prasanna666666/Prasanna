@@ -85,6 +85,10 @@ CONSENT = re.compile(
     r"^/v1/(?:(consent)|consent/([A-Za-z0-9_-]{8,64})|(index/(?:status|run))|(mode)|(index/unreadable)(?:/(d[0-9a-f]{24}))?|(fetch)|(model-choice))$"
 )  # API 1.1 only, and only when the Core was given a consent service
 H_NONCE_NAME = "x-atlas-nonce"
+H_REQUEST_ID = "x-atlas-request-id"  # a client's correlation id: echoed back and logged, never trusted for anything else
+REPLY_REQUEST_ID = "X-Atlas-Request-Id"
+REQUEST_ID = re.compile(r"[A-Za-z0-9._-]{1,64}")
+HEALTH = "/v1/health"  # API 1.1 only, unauthenticated liveness: {"ok": true} and nothing else
 NEWS_FILE = "/v1/interests/news-file"
 NEWS_PREPARE = "/v1/interests/news-brief"
 NEWS_BRIEFING = "/v1/interests/news"
@@ -325,6 +329,17 @@ def _json(status: int, value: Any) -> Response:
     return Response(status, {"content-type": JSON}, json.dumps(value).encode())
 
 
+def _request_id(headers: dict[str, str]) -> str:
+    """The client's X-Atlas-Request-Id when it is 1-64 characters of [A-Za-z0-9._-]; otherwise a new id. Anything else is ignored, never echoed."""
+    sent = headers.get(H_REQUEST_ID) or ""
+    return sent if REQUEST_ID.fullmatch(sent) else new_id()
+
+
+def _with_request_id(response: Response, request_id: str) -> Response:
+    response.headers[REPLY_REQUEST_ID] = request_id
+    return response
+
+
 def _error(code: str, task_id: str | None = None) -> Response:
     return _json(status_of(code) if status_of(code) >= HTTP_ERROR else 409, user_error(code, task_id))
 
@@ -537,21 +552,27 @@ class CoreApi:
     def handle(self, request: Request) -> Response:
         correlation, began = new_id(), time.perf_counter()
         headers = {k.lower(): v for k, v in request.headers.items()}
+        request_id = _request_id(headers)
         version = _applied(request, headers)
         try:
             response = self._dispatch(request, headers, correlation, version)
         except CoreError as e:
-            self._log.emit("client.rejected" if e.code in ("unauthenticated", "forbidden") else "api.request", "api", correlation, error_code=e.code)
+            self._log.emit(
+                "client.rejected" if e.code in ("unauthenticated", "forbidden") else "api.request", "api", correlation, error_code=e.code, request_id=request_id
+            )
             response = _error(e.code, e.task_id)
         except ContractError:
             response = _error("invalid_request")
         except Exception:  # noqa: BLE001  (the one place that must never leak: whatever happened, the owner sees a fixed message)
-            self._log.emit("api.request", "api", correlation, error_code="internal_error")
+            self._log.emit("api.request", "api", correlation, error_code="internal_error", request_id=request_id)
             response = _error("internal_error")
         self._prepare_reply_headers(request, headers, response, version)
+        response.headers[REPLY_REQUEST_ID] = request_id
         if response.delivery_guard is not None and response.delivery_error is None:  # a route's own fallback (e.g. the unavailable report) is kept
-            response.delivery_error = lambda reason: self._delivery_refusal(reason, request, headers, version)
-        self._log.emit("api.request", "api", correlation, status=response.status, duration_ms=round((time.perf_counter() - began) * 1000, 3))
+            response.delivery_error = lambda reason: _with_request_id(self._delivery_refusal(reason, request, headers, version), request_id)
+        self._log.emit(
+            "api.request", "api", correlation, status=response.status, duration_ms=round((time.perf_counter() - began) * 1000, 3), request_id=request_id
+        )
         return response
 
     def _prepare_reply_headers(self, request: Request, headers: dict[str, str], response: Response, version: str) -> None:
@@ -797,6 +818,8 @@ class CoreApi:
         if len(request.body) > MAX_BODY_BYTES:
             raise CoreError("invalid_request")
         parts = urlsplit(request.target)
+        if parts.path == HEALTH and request.method == "GET" and version == "1.1":
+            return self._liveness()  # before any identity check: a liveness probe holds no key
         if parts.path == ENROL and request.method == "POST" and version == "1.1":
             return self._enrol(request, headers, version)  # decides for itself whether a signature is required
         if parts.path == DEVICE_PAIR and request.method == "POST" and version == "1.1":
@@ -1045,6 +1068,11 @@ class CoreApi:
             raise CoreError("invalid_request")
         self._model_choice.set(body["choice"])
         return self._reply(200, {"choice": self._model_choice.get(), "eligible": self._model_choice.eligible()}, "ModelChoiceState", "1.1")
+
+    def _liveness(self) -> Response:
+        reply = self._reply(200, {"ok": True}, "Liveness", "1.1")
+        reply.headers["Cache-Control"] = "no-store"
+        return reply
 
     def _version(self, request: Request) -> Response:
         if request.method != "GET":
