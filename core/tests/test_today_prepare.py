@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import re
 import sys
+import threading
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -75,6 +76,31 @@ def test_a_figure_the_records_do_not_show_is_replaced_by_the_fixed_step(chat, re
     page, _ = prepare(chat, reply)
     shown = block(page)
     assert reply not in page and "a figure that your records do not show" in shown and "Open the record, check its date and figures" in shown
+
+
+def test_a_running_next_step_offers_a_refresh_link_and_no_automatic_reload(chat):
+    release = threading.Event()
+
+    def complete(model_id, context, *args, **kwargs):
+        release.wait(10)
+        return ModelAnswer("Open the record.", citations=())
+
+    chat.world.runtime.complete = complete
+    _, _, page = chat.request("GET", "/today")
+    ref = re.search(r"action='/today/prepare-step'><input type='hidden' name='ref' value='([0-9a-f]{32})'", page)[1]
+    _, location, _ = chat.request("POST", "/today/prepare-step", {"ref": ref})
+    task_id = parse_qs(urlsplit(location).query)["step"][0]
+    try:
+        _, _, waiting = chat.request("GET", location)
+        shown = block(waiting)
+        assert "http-equiv" not in waiting and "Preparing from your permitted records." in shown
+        assert f"<a href='/today?step={task_id}'>Refresh</a>" in shown
+    finally:
+        release.set()
+    for _ in range(400):
+        if chat.link.task(task_id, "")["state"] in ("completed", "partially_completed", "failed", "cancelled", "expired"):
+            break
+        time.sleep(0.02)
 
 
 def test_an_unrelated_task_and_an_unknown_item_prepare_nothing(chat):

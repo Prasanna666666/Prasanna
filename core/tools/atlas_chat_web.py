@@ -1,5 +1,5 @@
 """The home page's chat: a question goes to the Core as a task (POST /v1/tasks). The Core checks permissions, the specialists read the
-owner's sources, and the local model writes a cited answer. While the task runs the page refreshes. If no model is installed the Core
+owner's sources, and the local model writes a cited answer. While the task runs, a Refresh link checks again; nothing reloads by itself. If no model is installed the Core
 answers with the matching passages instead, labelled as such. Everything shown is escaped."""
 
 from __future__ import annotations
@@ -40,7 +40,6 @@ from atlas_core.tasks import progress
 TASK_ID = re.compile(r"[A-Za-z0-9_-]{8,64}")
 SOURCES = ["documents", "mail", "photos"]  # the Core grants only what the owner allowed; anything else is refused by the Core
 TERMINAL = frozenset({"completed", "partially_completed", "failed", "cancelled", "expired"})
-REFRESH_SECONDS = 3
 QUESTION_LIMIT = 500
 LIMITATION_TEXT = {
     "attachments_not_searched": "attachments were not searched",
@@ -367,15 +366,20 @@ def reply(link: Any, task_id: str, answer: str) -> bool:
     return link.post(f"/v1/agent-runs/{task_id}/reply", {"answer": answer}) is not None
 
 
+def refresh_link(href: str) -> str:
+    """A visible Refresh link. The page never reloads by itself, so typed input is never lost."""
+    return f"<p><a href='{_e(href)}'>Refresh</a></p>"
+
+
 def block(link: Any, task_id: str, *, page: str, playback: Any = None) -> str:
-    """The chat block for one task: a refresh and a stop control while it runs, then the answer, the found passages, or the reason it ended."""
+    """The chat block for one task: a refresh link and a stop control while it runs, then the answer, the found passages, or the reason it ended."""
     record = link.task(task_id, "") if link is not None else None
     if record is None:
         state = getattr(link, "connection", None)
         if state == "reconnecting":
             return (
-                f"<meta http-equiv='refresh' content='{REFRESH_SECONDS};url={quote(page, safe='/?=&')}'>"
-                "<p role='status'>Reconnecting to the Core. Nothing is sent again; this page checks the same task.</p>"
+                refresh_link(quote(page, safe="/?=&"))
+                + "<p role='status'>Reconnecting to the Core. Nothing is sent again; use Refresh to check the same task.</p>"
             )
         said = "Disconnected from the Core. " if state == "disconnected" else ""
         return f"<p role='alert'>{said}The Core did not answer.</p>"
@@ -384,8 +388,9 @@ def block(link: Any, task_id: str, *, page: str, playback: Any = None) -> str:
         return earlier + asked + _waiting(link, task_id, record)
     if record.get("state") not in TERMINAL:
         return (
-            f"{earlier}{asked}<meta http-equiv='refresh' content='{REFRESH_SECONDS};url={quote(page, safe='/?=&')}'>"
-            "<p role='status'>Thinking. This page refreshes until the answer is ready.</p>"
+            f"{earlier}{asked}"
+            "<p role='status'>Thinking. Use Refresh to check whether the answer is ready.</p>"
+            + refresh_link(quote(page, safe="/?=&"))
             + steps_block(link, task_id, record)
             + _progress(record)
             + f"<form method='post' action='/chat/stop'><input type='hidden' name='task' value='{_e(task_id)}'>"

@@ -6,6 +6,7 @@ The backup itself is `backup.create_backup` (verified before it is renamed into 
   is left to what the operating system reports through those checks; nothing here inspects it further. A destination that is missing at backup time (an unplugged disk) is reported, never created.
 * **Schedule.** Daily at an hour the owner chose (local time), persisted in the data folder and run by the Core's background tick. A day's backup is attempted once; when the destination is missing it
   is skipped and reported (`destination_missing`), and tried again on a later tick of the same day, so plugging the disk back in is enough.
+* **Restore drill.** After a backup that verified, the same tick restores that backup into a scratch place (`backup.run_restore_drill`, as the owner's `drill` command does) when the last drill is 30 days old or missing. It uses the recovery passphrase the keychain already holds for verification; if that is unavailable the result is recorded as `not_run_passphrase_not_available` and the backup stands. A backup that does not verify is never drilled.
 * **Retention.** After a backup, the newest `keep` backups that verify under this installation's store keys are kept and older verified ones are removed. A backup that does not verify is never
   deleted. Only folders named exactly as this module names them are ever considered, a link is never followed, and the newest verified backup is never deleted (`keep` is at least 1).
 * **Content-free state.** The settings file and the status hold codes, counts, times and the destination the owner chose; never a key, a passphrase or a row.
@@ -24,14 +25,27 @@ import shutil
 import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime, tzinfo
+from datetime import UTC, datetime, timedelta, tzinfo
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any, Protocol
 
-from .backup import MANIFEST, BackupError, VerifyResult, create_backup, drill_proof, manifest_digest, storage_inventory, verify_backup
+from .backup import (
+    MANIFEST,
+    BackupError,
+    DrillResult,
+    VerifyResult,
+    create_backup,
+    drill_proof,
+    manifest_digest,
+    run_restore_drill,
+    storage_inventory,
+    verify_backup,
+)
 
 SETTINGS_FILE = "backup-settings.json"
 DEFAULT_KEEP, MAX_KEEP = 7, 30
+DRILL_INTERVAL = timedelta(days=30)  # the scheduled tick re-proves the newest verified backup this often (the Finance/Health gate allows 90 days)
 BACKUP_NAME = re.compile(r"atlas-backup-(\d{8}T\d{6}Z)\Z")  # exactly what create_backup names a finished backup
 DESTINATION_STATES = ("ready", "not_set", "not_absolute", "missing", "not_a_folder", "not_writable", "inside_data_folder")
 OUTCOMES = frozenset(
@@ -117,6 +131,10 @@ class KeyedBackups:
     def verify(self, folder: Path) -> VerifyResult:
         return verify_backup(folder, self.passphrase(), db_keys=self.db_keys)
 
+    def drill(self, folder: Path, scratch: Path) -> DrillResult:
+        """The same restore drill as the owner's `drill` command, with the recovery passphrase the verification step already reads from the keychain."""
+        return run_restore_drill(folder, self.passphrase(), scratch, self.data_dir, self.clock)
+
 
 def memory_destination_stamp(path: Path) -> str | None:
     """Bind the owner opt-in to a directory, not only to a folder name or mounted volume path."""
@@ -171,6 +189,7 @@ class BackupSchedule:
         self._file = data_dir / SETTINGS_FILE
         self._lock = threading.Lock()  # the tick thread and the API thread
         self._state = self._load()
+        self._verified_folder: Path | None = None  # the backup the last run verified, the only one a scheduled drill may prove
 
     # ---- persisted state ---------------------------------------------------------------------------------------------------------------------------
     def _load(self) -> dict[str, Any]:
@@ -185,6 +204,8 @@ class BackupSchedule:
             "memory_destination_stamp": None,
             "verified_backups": 0,
             "latest_verified_at": None,
+            "last_drill_outcome": None,
+            "last_drill_at": None,
         }
         try:
             stored = json.loads(self._file.read_text(encoding="utf-8"))
@@ -380,6 +401,7 @@ class BackupSchedule:
         if not owner_active():
             return "backup_authority_ended"
         self._prune(destination, owner_active)
+        self._verified_folder = folder
         return "backed_up"
 
     def backup_now(self, *, owner_active: Callable[[], bool] = lambda: True) -> dict[str, Any]:
@@ -444,7 +466,32 @@ class BackupSchedule:
                     self._record(waiting)  # visible without using the day's attempt, so same-day recovery works
                 return
             self._state["last_day"] = today  # one attempt per day, whatever its outcome (a full disk is not hammered)
-            self._record(self._run())
+            self._verified_folder = None
+            outcome = self._run()
+            self._record(outcome)
+            if outcome == "backed_up" and self._verified_folder is not None and self._drill_due():
+                self._scheduled_drill(self._verified_folder)
+
+    def _drill_due(self) -> bool:
+        proof = drill_proof(self._data_dir, self._clock)  # None when missing, unreadable, or older than the 90-day gate
+        return proof is None or self._clock() - proof[1] >= DRILL_INTERVAL
+
+    def _scheduled_drill(self, folder: Path) -> None:
+        """Restore the verified backup in a scratch place and record the marker, as the owner's drill does. A failure is recorded, never raised, and the backup stands."""
+        now = self._clock().isoformat()
+        try:
+            if not isinstance(self._engine, KeyedBackups):
+                outcome = "not_run_drill_unavailable"
+            else:
+                with TemporaryDirectory(prefix="atldrill") as scratch:
+                    result = self._engine.drill(folder, Path(scratch) / "restore")
+                outcome = "drill_ok" if result.ok else f"drill_refused_{result.code}"
+        except BackupError as error:
+            outcome = "not_run_passphrase_not_available" if error.code == "recovery_phrase_not_set" else f"not_run_{error.code}"
+        except OSError:
+            outcome = "not_run_io_failed"
+        self._state["last_drill_outcome"], self._state["last_drill_at"] = outcome, now
+        self._save()
 
 
 def _time_of(folder: Path) -> str | None:

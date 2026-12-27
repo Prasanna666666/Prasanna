@@ -207,7 +207,7 @@ def _prepared(link: Any, found: dict[str, Any], goal: dict[str, Any]) -> str:
     task_id, item = held["task_id"], _named(goal, held.get("milestone_id"))
     head = f"<section class='card' id='prepared'><h2>Prepared next step</h2><p class='muted'>For {_e(item['title'] if item else goal['text'])}</p>"
     if record.get("state") not in atlas_chat_web.TERMINAL:
-        return head + "<meta http-equiv='refresh' content='3;url=/goals'><p role='status'>Atlas is reading your sources and preparing this.</p></section>"
+        return head + "<p role='status'>Atlas is reading your sources and preparing this.</p><p><a href='/goals'>Refresh</a></p></section>"
     more = f"<p><a href='/home?task={_e(task_id)}'>Open the full reply and its sources</a></p>"
     answer = link.task(task_id, "answer") or {}
     if not answer.get("answer"):

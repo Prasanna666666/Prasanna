@@ -26,7 +26,6 @@ from atlas_core.browser_engine import BrowserBlocked, WorkerBrowser
 from atlas_core.site_sessions import SessionError, SignedSites
 
 HOST = "127.0.0.1"
-REFRESH_SECONDS = 2
 KEPT_JOBS = 5
 STOP_PATH = "/browse/stop"
 DRAFT_PATH = "/browse/draft"
@@ -233,8 +232,9 @@ class Comparisons:
         if running:
             done = len(job.offers) + len(job.failed)
             head = (
-                f"<meta http-equiv='refresh' content='{REFRESH_SECONDS};url=/home?compare={_e(key)}'>{head}"
+                f"{head}"
                 f"<p role='status'>Reading pages: {done} of {len(job.urls)} done.</p>"
+                f"<p><a href='/home?compare={_e(key)}'>Refresh</a></p>"
                 f"<form method='post' action='{STOP_PATH}'><input type='hidden' name='job' value='{_e(key)}'>"
                 "<button type='submit'>Stop the comparison</button></form>"
             )
