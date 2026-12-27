@@ -288,3 +288,23 @@ final class DeviceCacheRulingTests: XCTestCase {
         XCTAssertEqual(calls.map(\.path), ["/v1/devices/revoke"])
     }
 }
+
+final class TripMapPinTests: XCTestCase {
+    func testMapVisualKeepsOnlyItemsWithCoordinates() throws {
+        let json = """
+        {"status":"ok","page":"travel","summary":{},"insights":[],"visuals":[
+          {"kind":"map","title":"Trips","items":[
+            {"id":"lisbon","title":"Lisbon","latitude":38.72,"longitude":-9.14,"detail":"Flight in 12 days"},
+            {"id":"no-place","title":"Unplaced","detail":"No coordinates"},
+            {"id":"bad","title":"Out of range","latitude":120,"longitude":10,"detail":"x"},
+            {"id":"text-coords","title":"Kyoto","latitude":"35.01","longitude":"135.76"}
+          ]}
+        ]}
+        """
+        let page = try JSONDecoder().decode(PageSurface.self, from: Data(json.utf8))
+        let pins = page.visuals[0].mapPins
+        XCTAssertEqual(pins.map(\.title), ["Lisbon", "Kyoto"])
+        XCTAssertEqual(pins[0].detail, "Flight in 12 days")
+        XCTAssertEqual(pins[1].latitude, 35.01, accuracy: 0.0001)
+    }
+}

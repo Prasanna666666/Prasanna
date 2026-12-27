@@ -1,3 +1,4 @@
+import MapKit
 import SwiftUI
 import AtlasMacClient
 
@@ -41,6 +42,8 @@ struct DomainPanel: Sendable {
     /// Tiles, timeline rows or section cards, drawn in `entryStyle`.
     var entries: [DomainEntry] = []
     var entryStyle: DomainEntryStyle = .list
+    /// Map pins from the page's map visual (Travel). Empty when the Core sent none with coordinates.
+    var pins: [MapPin] = []
 }
 
 /// How a page's entries are drawn: a grid of tiles, a timeline, section cards, or plain rows.
@@ -483,6 +486,7 @@ enum DomainLoaders {
             DomainInsight(id: "insight-\(index)", title: insight.title ?? "", value: insight.value ?? "",
                           note: insight.detail ?? insight.source ?? "")
         }
+        panel.pins = surface.visuals.flatMap { $0.mapPins }
         return panel
     }
 
@@ -611,6 +615,7 @@ struct MobileDomainView: View {
         CanvasPage {
             VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
                 ScreenHeader(title: title)
+                if let pins = panel?.pins, !pins.isEmpty { TripMapPanel(pins: pins) }
                 DomainSections(panel: panel, notice: notice, emptyLine: emptyLine,
                                nextStep: nextStep, onNextStep: { state.openNextStep($0.destination, draft: $0.draft) },
                                onOpen: { self.open = $0 })
@@ -1248,5 +1253,37 @@ struct MobileMailTile: View {
         }
         .padding(14)
         .frame(width: 150, height: 120, alignment: .topLeading)
+    }
+}
+
+/// The trips map on the phone: one large map with a marker per pin. Tapping a marker shows its title and detail below the map.
+/// The pins are the Core's; the phone places them and computes nothing about them.
+struct TripMapPanel: View {
+    let pins: [MapPin]
+    @State private var selection: String?
+    @State private var position: MapCameraPosition = .automatic
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Map(position: $position, selection: $selection) {
+                ForEach(pins) { pin in
+                    Marker(pin.title, coordinate: CLLocationCoordinate2D(latitude: pin.latitude, longitude: pin.longitude))
+                        .tint(AtlasStyle.accent)
+                        .tag(pin.id)
+                }
+            }
+            .mapStyle(.standard)
+            .frame(maxWidth: .infinity, minHeight: 360)
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+            if let pin = pins.first(where: { $0.id == selection }) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(pin.title).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.text)
+                    if !pin.detail.isEmpty {
+                        Text(pin.detail).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
     }
 }

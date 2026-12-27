@@ -542,6 +542,28 @@ public struct PageVisual: Decodable, Sendable {
             return PageRow(id: index, fields: fields)
         }
     }
+
+    /// The pins of a `map` visual: each item with a latitude and longitude the Core wrote. Items without coordinates are skipped.
+    public var mapPins: [MapPin] {
+        guard kind == "map" else { return [] }
+        return items.enumerated().compactMap { index, item in
+            guard case .object(let fields) = item,
+                  let latitude = fields["latitude"]?.number, let longitude = fields["longitude"]?.number,
+                  (-90...90).contains(latitude), (-180...180).contains(longitude) else { return nil }
+            let row = PageRow(id: index, fields: fields)
+            return MapPin(id: "\(index)-\(fields["id"]?.text ?? "")", title: row.text("title") ?? row.label,
+                          detail: row.text("detail") ?? "", latitude: latitude, longitude: longitude)
+        }
+    }
+}
+
+/// One pin of a map visual: the Core's title and detail for a place, at its latitude and longitude.
+public struct MapPin: Identifiable, Sendable, Equatable {
+    public let id: String
+    public let title: String
+    public let detail: String
+    public let latitude: Double
+    public let longitude: Double
 }
 
 /// One item of a visual. Its text and numbers are the Core's; nothing here computes a figure.

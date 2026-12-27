@@ -56,6 +56,7 @@ struct PageVisualView: View {
         case "grid": grid
         case "list": list
         case "carousel": carousel
+        case "map": TripMapView(pins: visual.mapPins)
         default: EmptyView()
         }
     }
@@ -184,5 +185,8 @@ struct PageVisualView: View {
 
 extension PageVisual {
     /// True when the visual has something to draw: at least one item or a value the Core wrote.
-    var hasContent: Bool { !rows.isEmpty || !(value ?? "").isEmpty }
+    var hasContent: Bool {
+        if kind == "map" { return !mapPins.isEmpty }
+        return !rows.isEmpty || !(value ?? "").isEmpty
+    }
 }
