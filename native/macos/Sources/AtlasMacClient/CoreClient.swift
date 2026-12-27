@@ -42,6 +42,7 @@ private struct EmptySyncQueue: Encodable {
     init() { ops = [] }
 }
 private struct DeviceRevokeRequest: Encodable { let deviceId: String }
+private struct LibrarySearchRequest: Encodable { let query: String; let scope: [String] }
 
 public struct NativeCoreClient: Sendable {
     private let connection: any SignedAtlasCoreConnection
@@ -175,6 +176,18 @@ public struct NativeCoreClient: Sendable {
     public func healthSummary() async throws -> HealthSummary { try ownerOnly(); return try await get(HealthSummary.self, "/v1/health/summary") }
     /// Owner photo timeline, metadata only (GET /v1/photos/timeline, API 1.1). A 404 means no photo source is configured.
     public func photoTimeline() async throws -> PhotoTimeline { try ownerOnly(); return try await get(PhotoTimeline.self, "/v1/photos/timeline") }
+    /// Library search (POST /v1/library/search, API 1.1). The Core needs a non-empty query of at most 200 characters, no control characters, and an allowed scope.
+    public func librarySearch(_ query: String, scope: [String]) async throws -> LibraryResult {
+        try ownerOnly()
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed.unicodeScalars.count <= 200, !trimmed.unicodeScalars.contains(where: { $0.value < 32 }),
+              !scope.isEmpty, scope.count <= 12 else { throw NativeCoreError.invalidInput }
+        return try await post(LibraryResult.self, "/v1/library/search", LibrarySearchRequest(query: trimmed, scope: scope))
+    }
+    /// Home energy summary (GET /v1/home/energy). Computed by the Core; any status other than `available` means no data.
+    public func homeEnergy() async throws -> HomeEnergy { try ownerOnly(); return try await get(HomeEnergy.self, "/v1/home/energy") }
+    /// Connected investments (GET /v1/investments/connected). `status` says whether the Core reports data.
+    public func connectedPortfolio() async throws -> ConnectedPortfolio { try ownerOnly(); return try await get(ConnectedPortfolio.self, "/v1/investments/connected") }
     public func pendingApprovals() async throws -> PendingApprovalList { try ownerOnly(); return try await get(PendingApprovalList.self, "/v1/actions/pending") }
     public func review(_ entry: PendingApprovalList.Entry, now: Date = Date()) async throws -> ApprovalReview {
         try ownerOnly(); return try await review(id: entry.approvalId, action: entry.action, now: now)

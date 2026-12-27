@@ -6,7 +6,8 @@ final class WorkspaceModel: ObservableObject {
     /// The only sidebar destinations, in sidebar order.
     enum Destination: String, CaseIterable, Identifiable, Hashable {
         case home = "Home", today = "Today", photos = "Photos", documents = "Documents", health = "Health",
-             travel = "Travel", finance = "Finance", energy = "Home & Energy", activity = "Activity", settings = "Settings"
+             travel = "Travel", finance = "Finance", energy = "Home & Energy", investments = "Investments",
+             activity = "Activity", settings = "Settings"
         var id: String { rawValue }
         var icon: String {
             switch self {
@@ -18,6 +19,7 @@ final class WorkspaceModel: ObservableObject {
             case .travel: return "airplane"
             case .finance: return "chart.line.uptrend.xyaxis"
             case .energy: return "bolt"
+            case .investments: return "chart.pie"
             case .activity: return "list.bullet"
             case .settings: return "gearshape"
             }
@@ -62,6 +64,10 @@ final class WorkspaceModel: ObservableObject {
     @Published private(set) var updateBusy = false
     @Published private(set) var reviewBusy = false
     @Published private(set) var refreshing = false
+    @Published private(set) var energy: HomeEnergy?
+    @Published private(set) var portfolio: ConnectedPortfolio?
+    @Published private(set) var library: LibraryResult?
+    @Published var documentQuery = ""
     @Published var query = ""
     @Published var historyView: HistoryView = .active
 
@@ -76,6 +82,12 @@ final class WorkspaceModel: ObservableObject {
     }
 
     var hasConnection: Bool { core != nil }
+    /// NA-48: Investments appear in the rail only when the Core reports data for them.
+    var investmentsReported: Bool { connected && portfolio?.status == "reported" }
+    /// The rail: every destination except Investments until the Core reports its data.
+    var railDestinations: [Destination] {
+        Destination.allCases.filter { $0 != .investments || investmentsReported }
+    }
     var running: Bool { activeTaskID != nil }
     var canAsk: Bool {
         connected && !running && !submitting && !waitingForRetry && !modelChanging && !refreshing &&
@@ -112,7 +124,7 @@ final class WorkspaceModel: ObservableObject {
             selectedSources.formIntersection(allowedSources)
             if selectedSources.isEmpty { selectedSources = Set(allowedSources) }
         } catch {
-            connected = false; allowedSources = []; selectedSources = []; modelChoice = nil
+            connected = false; allowedSources = []; selectedSources = []; modelChoice = nil; portfolio = nil
             await continuity?.markOffline()
             for index in turns.indices { turns[index].freshness = .offline }
             describe(error); return
@@ -123,6 +135,7 @@ final class WorkspaceModel: ObservableObject {
             if let index = turns.firstIndex(where: { $0.taskID == id }) { turns[index].answer = found }
         }
         do { modelChoice = try await core.modelChoice() } catch { modelChoice = nil; describe(error) }
+        await refreshPortfolio()
     }
 
     func chooseModel(_ id: String) async {
@@ -306,6 +319,24 @@ final class WorkspaceModel: ObservableObject {
     func refreshPhotos() async {
         guard let core else { return }; photos = nil
         do { photos = try await core.photoTimeline() } catch { describe(error) }
+    }
+    /// Home & Energy summary from the Core. A non-available status shows one plain line on the screen.
+    func refreshEnergy() async {
+        guard let core else { return }; energy = nil
+        do { energy = try await core.homeEnergy() } catch { describe(error) }
+    }
+    /// NA-48 probe. Errors are silent: the rail simply keeps Investments hidden.
+    func refreshPortfolio() async {
+        guard let core else { return }
+        portfolio = try? await core.connectedPortfolio()
+    }
+    /// NA-42: searches the Core's documents for the owner's query. Nothing is searched without a query or a granted documents source.
+    func searchDocuments() async {
+        guard let core else { return }
+        let query = documentQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty, allowedSources.contains("documents") else { library = nil; return }
+        do { library = try await core.librarySearch(query, scope: ["documents"]) }
+        catch { library = nil; describe(error) }
     }
     func refreshHistory() async {
         guard let core else { return }; history = nil

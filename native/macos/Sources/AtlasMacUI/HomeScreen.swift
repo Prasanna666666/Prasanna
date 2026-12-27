@@ -13,6 +13,9 @@ struct HomeScreen: View {
                 CanvasPage {
                     VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
                         ScreenHeader(title: greeting)
+                        if model.connected && model.allowedSources.isEmpty {
+                            GetStarted(model: model)
+                        }
                         AskField(model: model)
                         if !model.allowedSources.isEmpty {
                             if let notice = model.modelNotice {
@@ -37,6 +40,20 @@ struct HomeScreen: View {
         if hour < 12 { return "Good morning" }
         if hour < 18 { return "Good afternoon" }
         return "Good evening"
+    }
+}
+
+/// NA-47: the first-run step. Shown only while the Core reports no allowed source; one consent step through the existing allowSources path.
+@MainActor
+struct GetStarted: View {
+    @ObservedObject var model: WorkspaceModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            QuietLine(text: "Allow Atlas to read your own documents, finance and health records. You only do this once.")
+            Button("Allow") { Task { await model.allowDefaultSources() } }
+                .buttonStyle(.plain).font(AtlasStyle.body).foregroundStyle(AtlasStyle.accent)
+        }
     }
 }
 

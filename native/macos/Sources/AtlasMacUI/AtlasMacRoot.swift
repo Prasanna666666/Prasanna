@@ -66,14 +66,14 @@ public struct AtlasMacRoot: View {
                     .foregroundStyle(AtlasStyle.inkText)
             }
             .padding(.horizontal, 12).padding(.bottom, 28)
-            ForEach(WorkspaceModel.Destination.allCases) { destination in
+            ForEach(model.railDestinations) { destination in
                 navigationRow(destination)
             }
             Spacer()
             VStack(alignment: .leading, spacing: 8) {
                 Text(model.connected ? "Private Core connected" : "Core unavailable")
                     .font(.system(size: 12)).foregroundStyle(AtlasStyle.inkMuted)
-                Button("Refresh") { Task { await model.refreshConnection() } }
+                Button("Try again") { Task { await model.refreshConnection() } }
                     .buttonStyle(.plain).font(.system(size: 13, weight: .medium))
                     .foregroundStyle(AtlasStyle.accent)
                     .disabled(!model.hasConnection || model.refreshing)
@@ -110,11 +110,10 @@ public struct AtlasMacRoot: View {
         case .finance: FinanceScreen(model: model)
         case .travel: TravelScreen(model: model)
         case .photos: PhotosScreen(model: model)
-        case .documents: DomainScreen(model: model, title: "Documents", areas: [],
-                                      begin: "Connect a document source in Settings.")
+        case .documents: DocumentsScreen(model: model)
         case .health: HealthScreen(model: model)
-        case .energy: DomainScreen(model: model, title: "Home & Energy", areas: [],
-                                   begin: "Connect an energy source in Settings.")
+        case .energy: EnergyScreen(model: model)
+        case .investments: InvestmentsScreen(model: model)
         case .activity: ActivityScreen(model: model)
         case .settings: SettingsScreen(model: model)
         }

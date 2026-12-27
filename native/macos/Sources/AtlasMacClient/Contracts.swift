@@ -300,3 +300,32 @@ public struct PhotoTimeline: Decodable, Sendable {
     public let latest: [Item]?
     public let months: [Month]?
 }
+
+// API 1.1 Library search, Home energy and connected portfolio (core/contracts/atlas-contracts.1.1.schema.json).
+// Only the fields the screens show are decoded.
+public struct LibraryResult: Decodable, Sendable {
+    public struct Item: Decodable, Sendable {
+        public let sourceId: String; public let sourceType: String; public let title: String
+        public let excerpt: String; public let fileName: String?
+    }
+    /// `state` is one of results, no_results, denied, partial, partial_no_results.
+    public let state: String
+    public let results: [Item]
+}
+
+public struct HomeEnergy: Decodable, Sendable {
+    public struct Summary: Decodable, Sendable { public let measuredWh: Int; public let estimatedWh: Int; public let missingSeconds: Int }
+    /// `available` carries `summary`; any other status is shown as one plain line.
+    public let status: String
+    public let summary: Summary?
+}
+
+public struct ConnectedPortfolio: Decodable, Sendable {
+    public struct Instrument: Decodable, Sendable { public let instrument: String; public let currency: String; public let valueMinor: Int; public let lots: Int }
+    /// `reported` carries the instruments and totals; `not_permitted`, `not_connected` and `unavailable` do not.
+    public let status: String
+    public let coverage: String?
+    public let stale: Bool?
+    public let instruments: [Instrument]?
+    public let totalsByCurrency: [String: Int]?
+}
