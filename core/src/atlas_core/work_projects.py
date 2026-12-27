@@ -23,6 +23,20 @@ def _text(value: Any, limit: int, allow_empty: bool = False) -> str:
     return value
 
 
+def _project_due(due: Any) -> None:
+    if due is not None and (not isinstance(due, str) or not DATE.fullmatch(due) or date.fromisoformat(due).isoformat() != due):
+        raise ValueError("invalid_project")
+
+
+def _project_deps(raw: dict[str, Any], identity: str) -> list[Any]:
+    deps = raw["depends_on"]
+    if not isinstance(deps, list) or len(deps) > MAX_LINKS or any(not (ID.fullmatch(_text(dep, 80)) or _qualified(dep)) for dep in deps):
+        raise ValueError("invalid_project")
+    if identity in deps or len(set(deps)) != len(deps):  # a qualified dependency on this same id in another source is allowed; see project_snapshots
+        raise ValueError("invalid_project")
+    return deps
+
+
 def _project(raw: Any) -> dict[str, Any]:
     if not isinstance(raw, dict) or set(raw) != {"id", "title", "stage", "due", "deliverable", "blocker", "depends_on"}:
         raise ValueError("invalid_project")
@@ -32,13 +46,8 @@ def _project(raw: Any) -> dict[str, Any]:
     if not ID.fullmatch(identity) or state not in STAGES:
         raise ValueError("invalid_project")
     due = raw["due"]
-    if due is not None and (not isinstance(due, str) or not DATE.fullmatch(due) or date.fromisoformat(due).isoformat() != due):
-        raise ValueError("invalid_project")
-    deps = raw["depends_on"]
-    if not isinstance(deps, list) or len(deps) > MAX_LINKS or any(not (ID.fullmatch(_text(dep, 80)) or _qualified(dep)) for dep in deps):
-        raise ValueError("invalid_project")
-    if identity in deps or len(set(deps)) != len(deps):  # a qualified dependency on this same id in another source is allowed; see project_snapshots
-        raise ValueError("invalid_project")
+    _project_due(due)
+    deps = _project_deps(raw, identity)
     return {
         "id": identity,
         "title": title,

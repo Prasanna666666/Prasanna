@@ -456,6 +456,34 @@ class TaskStore:
              _iso(now) if to == "running" else None, _iso(now) if to in TERMINAL else None, task_id),
         )  # fmt: skip
 
+    def _replace_final_events(self, task_id: str) -> None:
+        """The closing `final` event of a withdrawn task becomes the fixed `source_denied` error."""
+        for event in self._conn.execute("SELECT seq, payload FROM task_events WHERE task_id=?", (task_id,)).fetchall():
+            if json.loads(event["payload"]).get("type") == "final":
+                error = {**_error("source_denied", task_id), "seq": event["seq"], "task_id": task_id}
+                self._conn.execute("UPDATE task_events SET payload=? WHERE task_id=? AND seq=?", (json.dumps(error), task_id, event["seq"]))
+
+    def _purge_one(self, row: Any, source_type: str, replacement: Callable[[str, frozenset[str]], dict[str, Any]]) -> bool:
+        """Scrub one task row. Returns whether the task held anything from `source_type`."""
+        data = json.loads(row["checkpoint_data"])
+        used = frozenset(p["evidence"]["source_type"] for p in data.get("passages", []))
+        envelope = self._conn.execute("SELECT envelope FROM answers WHERE task_id=?", (row["task_id"],)).fetchone()
+        cited = frozenset(c["evidence"]["source_type"] for c in json.loads(envelope["envelope"])["citations"]) if envelope else frozenset()
+        restricted = self._rules.is_restricted(source_type)
+        has_coverage = restricted and source_type in data.get("coverage_types", [])
+        if source_type not in used | cited and not has_coverage:
+            return False
+        cleaned = scrub(data, source_type)
+        if restricted:
+            if cleaned.pop("draft", None) is not None:
+                cleaned["discarded_draft_sources"] = sorted({source_type, *cleaned.get("discarded_draft_sources", [])})
+            cleaned.pop("coverage", None)
+        self._conn.execute("UPDATE tasks SET checkpoint_data=? WHERE task_id=?", (json.dumps(cleaned), row["task_id"]))
+        if envelope is not None and (restricted or row["state"] in TERMINAL):
+            self._conn.execute("UPDATE answers SET envelope=? WHERE task_id=?", (json.dumps(replacement(row["task_id"], used | cited)), row["task_id"]))
+        self._replace_final_events(row["task_id"])
+        return True
+
     def purge_type(self, source_type: str, replacement: Callable[[str, frozenset[str]], dict[str, Any]]) -> int:
         """Everything a task holds that came from `source_type` is removed (passage text, quotes, the draft), the saved answer of a finished task that used it is replaced by
         `replacement(task_id, used types)` (a content-free withheld answer) and its closing `final` event by the fixed `source_denied` error. Idempotent; returns how many tasks changed."""
@@ -464,29 +492,8 @@ class TaskStore:
             self._conn.execute("BEGIN IMMEDIATE")
             try:
                 for row in self._conn.execute("SELECT task_id, state, checkpoint_data FROM tasks").fetchall():
-                    data = json.loads(row["checkpoint_data"])
-                    used = frozenset(p["evidence"]["source_type"] for p in data.get("passages", []))
-                    envelope = self._conn.execute("SELECT envelope FROM answers WHERE task_id=?", (row["task_id"],)).fetchone()
-                    cited = frozenset(c["evidence"]["source_type"] for c in json.loads(envelope["envelope"])["citations"]) if envelope else frozenset()
-                    restricted = self._rules.is_restricted(source_type)
-                    has_coverage = restricted and source_type in data.get("coverage_types", [])
-                    if source_type not in used | cited and not has_coverage:
-                        continue
-                    changed += 1
-                    cleaned = scrub(data, source_type)
-                    if restricted:
-                        if cleaned.pop("draft", None) is not None:
-                            cleaned["discarded_draft_sources"] = sorted({source_type, *cleaned.get("discarded_draft_sources", [])})
-                        cleaned.pop("coverage", None)
-                    self._conn.execute("UPDATE tasks SET checkpoint_data=? WHERE task_id=?", (json.dumps(cleaned), row["task_id"]))
-                    if envelope is not None and (restricted or row["state"] in TERMINAL):
-                        self._conn.execute(
-                            "UPDATE answers SET envelope=? WHERE task_id=?", (json.dumps(replacement(row["task_id"], used | cited)), row["task_id"])
-                        )
-                    for event in self._conn.execute("SELECT seq, payload FROM task_events WHERE task_id=?", (row["task_id"],)).fetchall():
-                        if json.loads(event["payload"]).get("type") == "final":
-                            error = {**_error("source_denied", row["task_id"]), "seq": event["seq"], "task_id": row["task_id"]}
-                            self._conn.execute("UPDATE task_events SET payload=? WHERE task_id=? AND seq=?", (json.dumps(error), row["task_id"], event["seq"]))
+                    if self._purge_one(row, source_type, replacement):
+                        changed += 1
                 self._conn.execute("COMMIT")
             except BaseException:
                 self._conn.execute("ROLLBACK")

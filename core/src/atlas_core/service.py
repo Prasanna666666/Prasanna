@@ -789,11 +789,8 @@ CASH_FLOW_REFERENCES = 100
 _REFERENCE = re.compile(r"[A-Za-z0-9._-]{1,128}")
 
 
-def _cash_flow_view(txs: list[Any], records: list[Any]) -> dict[str, Any]:
-    groups: dict[str, list[Any]] = {}
-    for tx in txs:
-        groups.setdefault(tx.currency, []).append(tx)
-    refunds: dict[str, dict[str, Decimal]] = {}
+def _refund_versions(records: list[Any]) -> dict[str, tuple[str, str, Decimal]]:
+    """Each legacy refund record once, by record id; a record id seen with two different values is a conflict."""
     unique: dict[str, tuple[str, str, Decimal]] = {}
     for record in records:
         if record.domain != MONEY_DOMAIN or record.fields.get("kind") != "legacy_refund":
@@ -802,64 +799,74 @@ def _cash_flow_view(txs: list[Any], records: list[Any]) -> dict[str, Any]:
         current = (currency, month, amount)
         if unique.setdefault(record.record_id, current) != current:
             raise CalcError("conflicting_transaction_versions")
+    return unique
+
+
+def _refund_totals(unique: dict[str, tuple[str, str, Decimal]]) -> dict[str, dict[str, Decimal]]:
+    refunds: dict[str, dict[str, Decimal]] = {}
     for currency, month, amount in unique.values():
         values = refunds.setdefault(currency, {})
         values[month] = values.get(month, Decimal(0)) + amount
-    rows = []
+    return refunds
+
+
+def _cash_flow_row(currency: str, items: list[Any], by_month_refunds: dict[str, Decimal], unique: dict[str, tuple[str, str, Decimal]]) -> dict[str, Any]:
+    month = max({t.month for t in items} | by_month_refunds.keys())
+    income, expense, net = cash_flow(items, month)
+    returned = by_month_refunds.get(month)
+    used = {t.record_id for t in items if t.month == month} | {record_id for record_id, (unit, when, _) in unique.items() if (unit, when) == (currency, month)}
+    named = sorted(record_id for record_id in used if _REFERENCE.fullmatch(record_id))
+    return {
+        "currency": currency,
+        "month": month,
+        "income": str(income),
+        "expense": str(expense),
+        "net": str(net + returned) if returned is not None else str(net),
+        **({"refunds": str(returned)} if returned is not None else {}),
+        "record_ids": named[:CASH_FLOW_REFERENCES],
+        **({"more_record_ids": True} if len(used) > len(named[:CASH_FLOW_REFERENCES]) else {}),
+    }
+
+
+def _cash_flow_view(txs: list[Any], records: list[Any]) -> dict[str, Any]:
+    groups: dict[str, list[Any]] = {}
+    for tx in txs:
+        groups.setdefault(tx.currency, []).append(tx)
+    unique = _refund_versions(records)
+    refunds = _refund_totals(unique)
     currencies = sorted(groups.keys() | refunds.keys())
-    for currency in currencies[:20]:
-        items = groups.get(currency, [])
-        by_month_refunds = refunds.get(currency, {})
-        month = max({t.month for t in items} | by_month_refunds.keys())
-        income, expense, net = cash_flow(items, month)
-        returned = by_month_refunds.get(month)
-        used = {t.record_id for t in items if t.month == month} | {
-            record_id for record_id, (unit, when, _) in unique.items() if (unit, when) == (currency, month)
-        }
-        named = sorted(record_id for record_id in used if _REFERENCE.fullmatch(record_id))
-        rows.append(
-            {
-                "currency": currency,
-                "month": month,
-                "income": str(income),
-                "expense": str(expense),
-                "net": str(net + returned) if returned is not None else str(net),
-                **({"refunds": str(returned)} if returned is not None else {}),
-                "record_ids": named[:CASH_FLOW_REFERENCES],
-                **({"more_record_ids": True} if len(used) > len(named[:CASH_FLOW_REFERENCES]) else {}),
-            }
-        )
+    rows = [_cash_flow_row(currency, groups.get(currency, []), refunds.get(currency, {}), unique) for currency in currencies[:20]]
     return {"cash_flow": rows, "more_cash_flow": len(currencies) > len(rows)} if rows else {}
+
+
+def _render_statement(s: Any, excluded: list[tuple[str, str]]) -> dict[str, Any]:
+    derived = ("income", "expenses", "computed_closing", "difference")
+    migrated = (s.statement_id or "").startswith("legacy-stmt-")
+    # A proven legacy statement includes only its exact archived debits/credits,
+    # including its own transfers and refunds; other accounts do not affect it.
+    partial = not s.archive_membership_verified if migrated else any(s.currency == currency and s.start <= day <= s.end for currency, day in excluded)
+    state = "recorded_only" if not s.transaction_ids else ("matched" if s.matched else "differs")
+    return {
+        "period_start": s.start,
+        "period_end": s.end,
+        "currency": s.currency,
+        "opening": str(s.opening),
+        "closing": str(s.closing),
+        **{k: None if partial else str(getattr(s, k)) for k in derived},
+        "state": "archive_scope_incomplete" if partial else state,
+        "transaction_count": 0 if partial else len(s.transaction_ids),
+        "transaction_ids": [] if partial else list(s.transaction_ids[:200]),
+        **({"statement_id": s.statement_id} if s.statement_id is not None else {}),
+    }
 
 
 def _statement_view(records: list[Any], txs: list[Any]) -> tuple[list[dict[str, Any]], int]:
     """Stated closing figures versus exact recorded entries, or statement-only when none exist."""
-    derived = ("income", "expenses", "computed_closing", "difference")
     excluded = [
         (r.fields["currency"], r.date[:10]) for r in records if r.domain == MONEY_DOMAIN and r.fields.get("kind") in ("legacy_transfer", "legacy_refund")
     ]
     checks = statement_checks(records, txs)
-
-    def rendered(s: Any) -> dict[str, Any]:
-        migrated = (s.statement_id or "").startswith("legacy-stmt-")
-        # A proven legacy statement includes only its exact archived debits/credits,
-        # including its own transfers and refunds; other accounts do not affect it.
-        partial = not s.archive_membership_verified if migrated else any(s.currency == currency and s.start <= day <= s.end for currency, day in excluded)
-        state = "recorded_only" if not s.transaction_ids else ("matched" if s.matched else "differs")
-        return {
-            "period_start": s.start,
-            "period_end": s.end,
-            "currency": s.currency,
-            "opening": str(s.opening),
-            "closing": str(s.closing),
-            **{k: None if partial else str(getattr(s, k)) for k in derived},
-            "state": "archive_scope_incomplete" if partial else state,
-            "transaction_count": 0 if partial else len(s.transaction_ids),
-            "transaction_ids": [] if partial else list(s.transaction_ids[:200]),
-            **({"statement_id": s.statement_id} if s.statement_id is not None else {}),
-        }
-
-    return [rendered(s) for s in checks[-FINANCE_STATEMENT_LIMIT:]], max(0, len(checks) - FINANCE_STATEMENT_LIMIT)
+    return [_render_statement(s, excluded) for s in checks[-FINANCE_STATEMENT_LIMIT:]], max(0, len(checks) - FINANCE_STATEMENT_LIMIT)
 
 
 class SimulatedCrash(Exception):
@@ -1061,6 +1068,44 @@ def _is_bounded(results: list[dict[str, Any]], found: list[dict[str, Any]], stil
 def _goal_refs(found: list[dict[str, Any]], results: list[dict[str, Any]], still_permitted: frozenset[str]) -> list[dict[str, Any]]:
     visible = {row["source_id"] for row in results}
     return [p["evidence"] for p in found if p["evidence"]["source_id"] in visible and p["evidence"]["source_type"] in still_permitted]
+
+
+@dataclass(frozen=True)
+class _DraftRound:
+    """The fixed inputs of one answer-writing round: the question, its ranked passages and chat context, and the model choice."""
+
+    question: str
+    ranked: list[dict[str, Any]]
+    facts: Any
+    turns: Any
+    mode: Any
+    priority: str | None
+    choice: Any
+
+
+def _finance_empty(txs: list[Any], blank: dict[str, Any], records: list[Any], statements: list[dict[str, Any]], omitted_statements: int) -> dict[str, Any]:
+    return {
+        "state": "empty",
+        **blank,
+        "transaction_count": len(txs),
+        "statements": statements,
+        **_cash_flow_view(txs, records),
+        **({"omitted_counts": {"statements": omitted_statements}} if omitted_statements else {}),
+    }
+
+
+def _finance_unusual_rows(unusual_rows: list[Any]) -> list[dict[str, Any]]:
+    return [
+        {
+            "record_id": u.record_id,
+            "day": u.day,
+            "category": u.category,
+            "currency": u.currency,
+            "amount": format(u.amount, "f"),
+            "typical": format(u.typical, "f"),
+        }
+        for u in unusual_rows[-FINANCE_UNUSUAL_LIMIT:]
+    ]
 
 
 class TaskService:
@@ -1838,6 +1883,32 @@ class TaskService:
                 row["state"] = settled.get(self._d.agent_approval(row["approval_id"]) or "", "held")
         return rows
 
+    def _receipt_permit(self, task_id: str, record: Mapping[str, Any], data: Mapping[str, Any]) -> Any:
+        """The live permit whose grants match the task's bindings. Anything else is not found."""
+        d = self._d
+        bindings = data.get("specialist_grants")
+        _, permit = d.policy.decide(record["source_scope"], d.clock())
+        if not bindings or permit is None or bindings != {kind: list(grant) for kind, grant in permit.grants.items()}:
+            raise CoreError("not_found")
+        return permit
+
+    @staticmethod
+    def _receipt_rows(record: Mapping[str, Any], data: Mapping[str, Any]) -> list[dict[str, Any]]:
+        rows = data.get("specialist_receipt", [])
+        if record["state"] in TERMINAL:
+            replacement = {"cancelled": "cancelled", "expired": "expired"}.get(record["state"], "skipped")
+            rows = [{**row, "state": replacement} if row["state"] == "queued" else row for row in rows]
+        return rows
+
+    def _receipt_steps(self, task_id: str, data: Mapping[str, Any]) -> dict[str, Any]:
+        d = self._d
+        steps = {"steps": self._agent_progress(data["agent"]), "paused": d.store.is_paused(task_id)} if "agent" in data else {}
+        if not steps and data.get("essential_question"):
+            steps = {"steps": [], "paused": d.store.is_paused(task_id)}  # waiting for the owner: nothing is planned yet
+        if "recommendation" in data:
+            steps["recommendation"] = data["recommendation"]
+        return steps
+
     def specialist_receipt(self, task_id: str, owner: str) -> dict[str, Any]:
         """Return the receipt of a specialist task for its owner, if the owner created the task."""
         d = self._d
@@ -1845,22 +1916,12 @@ class TaskService:
             raise CoreError("not_found")
         record = d.store.record(task_id)
         _, data = d.store.checkpoint(task_id)
-        bindings = data.get("specialist_grants")
-        _, permit = d.policy.decide(record["source_scope"], d.clock())
-        if not bindings or permit is None or bindings != {kind: list(grant) for kind, grant in permit.grants.items()}:
-            raise CoreError("not_found")
-        rows = data.get("specialist_receipt", [])
-        if record["state"] in TERMINAL:
-            replacement = {"cancelled": "cancelled", "expired": "expired"}.get(record["state"], "skipped")
-            rows = [{**row, "state": replacement} if row["state"] == "queued" else row for row in rows]
+        permit = self._receipt_permit(task_id, record, data)
+        rows = self._receipt_rows(record, data)
         current, denied = d.policy.revalidate(permit, d.clock())
         if current != permit.permitted or denied or (d.owner_client_active is not None and not d.owner_client_active(owner)):
             raise CoreError("not_found")
-        steps = {"steps": self._agent_progress(data["agent"]), "paused": d.store.is_paused(task_id)} if "agent" in data else {}
-        if not steps and data.get("essential_question"):
-            steps = {"steps": [], "paused": d.store.is_paused(task_id)}  # waiting for the owner: nothing is planned yet
-        if "recommendation" in data:
-            steps["recommendation"] = data["recommendation"]
+        steps = self._receipt_steps(task_id, data)
         return {"task_id": task_id, "state": record["state"], "specialists": rows, **steps}
 
     def _retrieval_coverage(self, token: PermitToken, types: tuple[str, ...], capped: tuple[str, ...] = ()) -> dict[str, Any]:
@@ -1902,6 +1963,38 @@ class TaskService:
         priority = {source: number for number, source in enumerate(order) if source in ids}
         return sorted(passages, key=lambda p: priority.get(p["evidence"]["source_id"], len(order)))
 
+    def _answer_with_skills(
+        self, task_id: str, token: PermitToken, rnd: _DraftRound, context: Any, answer: Any
+    ) -> tuple[Any, Any, list[dict[str, Any]], int, dict[str, Any], list[dict[str, Any]]]:
+        """Let the model call its allowed skills in turn (at most MAX_CALLS rounds), then return the final answer and its bookkeeping."""
+        d = self._d
+        question, ranked, facts, turns = rnd.question, rnd.ranked, rnd.facts, rnd.turns
+        mode, priority, choice = rnd.mode, rnd.priority, rnd.choice
+        measured = [dict(answer.metrics or {})]  # one entry per answer-writing model call, numbers only
+        added: list[dict[str, Any]] = []
+        calls = 0
+        limits: dict[str, Any] = {"capped": set(), "excluded": 0}  # what the model's own searches hit (PRD-Q09) or left out (sensitive items)
+        for _ in range(skill_calls.MAX_CALLS):
+            call = skill_calls.parse_model_text(answer.text)
+            if call is None:
+                if skill_calls.looks_like_call(answer.text):
+                    answer = skill_calls.refused_answer(answer)  # asked for a skill that cannot run: never shown as the answer
+                break
+            found = self._run_skill(task_id, token, call, [*context.passages, *added], limits)
+            if found is None:
+                answer = skill_calls.refused_answer(answer)
+                break
+            added += found
+            calls += 1
+            context = self._builder.build(
+                token, question, self._prioritize_personal_sources(task_id, question, ranked + added), d.clock(), facts=facts, turns=turns
+            )
+            answer = self._draft_step(task_id, token, context, mode, priority, choice)
+            measured.append(dict(answer.metrics or {}))
+        if skill_calls.looks_like_call(answer.text):
+            answer = skill_calls.refused_answer(answer)  # still asked for after the last allowed round: never shown as the answer
+        return answer, context, added, calls, limits, measured
+
     def _draft(self, task_id: str, token: PermitToken, question: str, passages: list[dict[str, Any]]) -> None:
         d = self._d
         self._boundary(task_id)
@@ -1919,31 +2012,9 @@ class TaskService:
             mode = saved.get("model_mode")
             choice = saved.get("model_choice")
             priority = "background" if d.store.record(task_id)["idempotency_key"].startswith("highlights-") else None
-
             answer = self._draft_step(task_id, token, context, mode, priority, choice)
-            measured = [dict(answer.metrics or {})]  # one entry per answer-writing model call, numbers only
-            added: list[dict[str, Any]] = []
-            calls = 0
-            limits: dict[str, Any] = {"capped": set(), "excluded": 0}  # what the model's own searches hit (PRD-Q09) or left out (sensitive items)
-            for _ in range(skill_calls.MAX_CALLS):
-                call = skill_calls.parse_model_text(answer.text)
-                if call is None:
-                    if skill_calls.looks_like_call(answer.text):
-                        answer = skill_calls.refused_answer(answer)  # asked for a skill that cannot run: never shown as the answer
-                    break
-                found = self._run_skill(task_id, token, call, [*context.passages, *added], limits)
-                if found is None:
-                    answer = skill_calls.refused_answer(answer)
-                    break
-                added += found
-                calls += 1
-                context = self._builder.build(
-                    token, question, self._prioritize_personal_sources(task_id, question, ranked + added), d.clock(), facts=facts, turns=turns
-                )
-                answer = self._draft_step(task_id, token, context, mode, priority, choice)
-                measured.append(dict(answer.metrics or {}))
-            if skill_calls.looks_like_call(answer.text):
-                answer = skill_calls.refused_answer(answer)  # still asked for after the last allowed round: never shown as the answer
+            rnd = _DraftRound(question, ranked, facts, turns, mode, priority, choice)
+            answer, context, added, calls, limits, measured = self._answer_with_skills(task_id, token, rnd, context, answer)
         except ModelUnavailable:
             self._fail(task_id, "model_unavailable")
             raise _Stop(d.store.record(task_id)) from None
@@ -2329,6 +2400,35 @@ class TaskService:
         still_allowed()
         return taint, still_allowed
 
+    def _goal_lookup(self, goal: str, permit: Any, binding: dict[str, tuple[str, ...]]) -> Callable[[str], dict[str, Any]]:
+        def lookup(kind: str) -> dict[str, Any]:
+            if permit is None or kind not in self._d.policy.revalidate(permit, self._d.clock())[0]:
+                return {"state": "denied", "results": []}
+            return self._gated_search(goal, [kind], original_grants=binding, retain_goal_refs=True)
+
+        return lookup
+
+    @staticmethod
+    def _goal_is_partial(result: Mapping[str, Any]) -> bool:
+        return result.get("comparison_state") == "unavailable" or any(
+            phase["state"] in ("denied", "expired", "failed", "cancelled", "skipped", "partial", "partial_no_results") for phase in result["sources"]
+        )
+
+    def _goal_deliverable(
+        self, permit: Any, refs: list[Any], still_owner: Callable[[], bool], evidence: Callable[[dict[str, Any]], StoredSource | None]
+    ) -> bool:
+        if not still_owner():
+            return False
+        if permit is None:
+            return not refs
+        now = self._d.clock()
+        return (
+            now < permit.expires_at
+            and permit.permitted <= self._d.policy.revalidate(permit, now)[0]
+            and all(evidence(ref) is not None for ref in refs)
+            and still_owner()
+        )
+
     def goal_preview(
         self,
         goal: str,
@@ -2343,11 +2443,7 @@ class TaskService:
             raise CoreError("source_denied")
         _, permit = self._d.policy.decide(scope, self._d.clock())
         binding: dict[str, tuple[str, ...]] = {} if permit is None else dict(permit.grants)
-
-        def lookup(kind: str) -> dict[str, Any]:
-            if permit is None or kind not in self._d.policy.revalidate(permit, self._d.clock())[0]:
-                return {"state": "denied", "results": []}
-            return self._gated_search(goal, [kind], original_grants=binding, retain_goal_refs=True)
+        lookup = self._goal_lookup(goal, permit, binding)
 
         def evidence(ref: dict[str, Any]) -> StoredSource | None:
             return self._goal_source(permit, ref) if permit is not None and still_owner() else None
@@ -2365,27 +2461,44 @@ class TaskService:
         refs = result.pop("_goal_refs")
         if permit is not None:
             self._publish_goal_evidence(result, refs, scope, permit, still_owner, evidence)
-        if result.get("comparison_state") == "unavailable" or any(
-            phase["state"] in ("denied", "expired", "failed", "cancelled", "skipped", "partial", "partial_no_results") for phase in result["sources"]
-        ):
+        if self._goal_is_partial(result):
             result["status"] = "partially_completed"
 
         def deliver() -> bool:
-            if not still_owner():
-                return False
-            if permit is None:
-                return not refs
-            now = self._d.clock()
-            return (
-                now < permit.expires_at
-                and permit.permitted <= self._d.policy.revalidate(permit, now)[0]
-                and all(evidence(ref) is not None for ref in refs)
-                and still_owner()
-            )
+            return self._goal_deliverable(permit, refs, still_owner, evidence)
 
         if not deliver():
             raise CoreError("source_denied")
         return result, deliver
+
+    def _reviewed_closures(
+        self,
+        goal: str,
+        scope: list[str],
+        sources: Mapping[str, Any],
+        selected: Mapping[str, Any],
+        permit: Any,
+        binding: dict[str, tuple[str, ...]],
+        current: Callable[[], bool],
+    ) -> tuple[Callable[[str], dict[str, Any]], Callable[[dict[str, Any]], StoredSource | None]]:
+        def lookup(kind: str) -> dict[str, Any]:
+            if not current():
+                return {"state": "denied", "results": []}
+            if kind in sources:
+                checked, partial = selected[kind]
+                state = ("partial" if checked else "partial_no_results") if partial else ("results" if checked else "no_results")
+                return {"state": state, "results": [{"source_id": sources[kind].source_id}] if checked else [], "goal_refs": checked}
+            return self._gated_search(goal, [kind], original_grants=binding, retain_goal_refs=True)
+
+        def evidence(ref: dict[str, Any]) -> StoredSource | None:
+            if not current():
+                return None
+            kind = ref["source_type"]
+            if kind in sources:
+                return sources[kind] if ref in selected[kind][0] else None
+            return self._goal_source(permit, ref)
+
+        return lookup, evidence
 
     def goal_preview_reviewed_file(
         self,
@@ -2409,23 +2522,7 @@ class TaskService:
             now = self._d.clock()
             return still_owner() and now < permit.expires_at and set(scope) <= self._d.policy.revalidate(permit, now)[0]
 
-        def lookup(kind: str) -> dict[str, Any]:
-            if not current():
-                return {"state": "denied", "results": []}
-            if kind in sources:
-                checked, partial = selected[kind]
-                state = ("partial" if checked else "partial_no_results") if partial else ("results" if checked else "no_results")
-                return {"state": state, "results": [{"source_id": sources[kind].source_id}] if checked else [], "goal_refs": checked}
-            return self._gated_search(goal, [kind], original_grants=binding, retain_goal_refs=True)
-
-        def evidence(ref: dict[str, Any]) -> StoredSource | None:
-            if not current():
-                return None
-            kind = ref["source_type"]
-            if kind in sources:
-                return sources[kind] if ref in selected[kind][0] else None
-            return self._goal_source(permit, ref)
-
+        lookup, evidence = self._reviewed_closures(goal, scope, sources, selected, permit, binding, current)
         result = prepare_goal(
             goal,
             full_scope,
@@ -2731,26 +2828,12 @@ class TaskService:
         currencies = sorted({t.currency for t in txs if t.kind == "expense"})
         statements, omitted_statements = _statement_view(records, txs)
         if not currencies:
-            return {
-                "state": "empty",
-                **blank,
-                "transaction_count": len(txs),
-                "statements": statements,
-                **_cash_flow_view(txs, records),
-                **({"omitted_counts": {"statements": omitted_statements}} if omitted_statements else {}),
-            }
+            return _finance_empty(txs, blank, records, statements, omitted_statements)
         currency = "EUR" if "EUR" in currencies else currencies[0]
         primary = only(txs, currency)
         spending = by_month(primary)
         if not spending:
-            return {
-                "state": "empty",
-                **blank,
-                "transaction_count": len(txs),
-                "statements": statements,
-                **_cash_flow_view(txs, records),
-                **({"omitted_counts": {"statements": omitted_statements}} if omitted_statements else {}),
-            }
+            return _finance_empty(txs, blank, records, statements, omitted_statements)
         month = max(spending)
         latest = _latest_finance_spending(primary, spending, month)
         others = [c for c in currencies if c != currency]
@@ -2775,17 +2858,9 @@ class TaskService:
             "total": str(counted.amount),
             "total_status": counted.status,
             "duplicate_groups": [list(group) for group in counted.duplicate_groups],
-            "unusual": [  # computed by code: more than three times the median of the earlier expenses in the same category (still counted)
-                {
-                    "record_id": u.record_id,
-                    "day": u.day,
-                    "category": u.category,
-                    "currency": u.currency,
-                    "amount": format(u.amount, "f"),
-                    "typical": format(u.typical, "f"),
-                }
-                for u in unusual_rows[-FINANCE_UNUSUAL_LIMIT:]
-            ],
+            "unusual": _finance_unusual_rows(
+                unusual_rows
+            ),  # computed by code: more than three times the median of the earlier expenses in the same category (still counted)
             "months": [{"month": m, "total": str(t)} for m, t in list(spending.items())[-FINANCE_MONTH_LIMIT:]],
             "latest": latest,
             "budgets": budgets,
@@ -3234,6 +3309,18 @@ class TaskService:
         1.1 contract ties to that coverage are added. An answer that was withheld, denied or stopped carries an empty coverage, never the index size of a source no longer permitted."""
         return self._upgrade(task_id, self.answer(task_id))
 
+    @staticmethod
+    def _upgrade_owned_extras(out: dict[str, Any], envelope: dict[str, Any], saved: Mapping[str, Any], own: bool, coverage: Any) -> None:
+        """Fields that belong only to the owner's own saved answer (never a withheld or denied replacement)."""
+        if own and "model" in saved:
+            out["model"] = saved["model"]
+        if own and "call_metrics" in saved:
+            # per-source counts are given only with the coverage saved at answer time: not after one of its sources was withdrawn
+            out["activity"] = _activity(saved, envelope, with_sources="coverage" not in saved or coverage == saved["coverage"])
+        if own and "used_facts" in saved:  # "why used": ids and versions; the owner reads the fact text through the memory routes
+            facts = [{"memory_id": memory_id, "version": number} for memory_id, number in saved["used_facts"]]
+            out["used_context"] = {"facts": facts, "turns": saved["used_turns"]}
+
     def _upgrade(self, task_id: str, envelope: dict[str, Any]) -> dict[str, Any]:
         saved = self._d.store.checkpoint(task_id)[1]
         own = envelope == self._d.store.answer(task_id)  # the saved answer itself, not a withheld/denied replacement
@@ -3247,14 +3334,7 @@ class TaskService:
             out["answer_id"] = "a" + hashlib.sha256(envelope["answer"].encode()).hexdigest()[:31]  # UC-060: this exact verified text of this task
         if conflicts:
             out["conflicts"] = conflicts  # API 1.1: cited sources that state different figures for the same thing, each with its source and date
-        if own and "model" in saved:
-            out["model"] = saved["model"]
-        if own and "call_metrics" in saved:
-            # per-source counts are given only with the coverage saved at answer time: not after one of its sources was withdrawn
-            out["activity"] = _activity(saved, envelope, with_sources="coverage" not in saved or coverage == saved["coverage"])
-        if own and "used_facts" in saved:  # "why used": ids and versions; the owner reads the fact text through the memory routes
-            facts = [{"memory_id": memory_id, "version": number} for memory_id, number in saved["used_facts"]]
-            out["used_context"] = {"facts": facts, "turns": saved["used_turns"]}
+        self._upgrade_owned_extras(out, envelope, saved, own, coverage)
         return out
 
     def _coverage_for_delivery(self, task_id: str, saved: dict[str, Any]) -> dict[str, Any]:

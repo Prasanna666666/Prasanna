@@ -23,6 +23,36 @@ def terms(query: str) -> list[str]:
     return [word for word in query.split() if word]
 
 
+def _search_source(
+    access: Any,
+    source_type: str,
+    index: Any,
+    query: str,
+    words: Any,
+    filters: Mapping[str, Any],
+    bound: dict[str, Any],
+) -> tuple[dict[str, Any], list[dict[str, Any]] | None]:
+    """Search one source (or record why not). Returns its coverage entry and its hits when it was searched."""
+    if not access.permitted(source_type):
+        return {"source_type": source_type, "searched": False, "reason": "not_permitted", "total": 0, "complete": False}, None
+    stats = index.coverage()
+    if filters and not isinstance(index, PhotoIndex):
+        bound[source_type] = _grant(access, source_type)
+        entry = {"source_type": source_type, "searched": False, "reason": "filter_not_supported", "total": stats["total"], "complete": bool(stats["complete"])}
+        return entry, None
+    bound[source_type] = _grant(access, source_type)
+    hits = _photo_hits(index, words, filters) if isinstance(index, PhotoIndex) else _text_hits(index, source_type, query, words)
+    entry = {
+        "source_type": source_type,
+        "searched": True,
+        "reason": None,
+        "total": stats["total"],
+        "matched": len(hits),
+        "complete": bool(stats["complete"]),
+    }
+    return entry, hits
+
+
 def unified_search(
     query: str, *, indexes: Mapping[str, Any], access: Any, filters: Mapping[str, Any] | None = None, limit: int = RESULT_LIMIT
 ) -> dict[str, Any]:
@@ -39,30 +69,10 @@ def unified_search(
     gathered: dict[str, list[dict[str, Any]]] = {}
     coverage: list[dict[str, Any]] = []
     for source_type in sorted(indexes):
-        index = indexes[source_type]
-        if not access.permitted(source_type):
-            coverage.append({"source_type": source_type, "searched": False, "reason": "not_permitted", "total": 0, "complete": False})
-            continue
-        stats = index.coverage()
-        if filters and not isinstance(index, PhotoIndex):
-            bound[source_type] = _grant(access, source_type)
-            coverage.append(
-                {"source_type": source_type, "searched": False, "reason": "filter_not_supported", "total": stats["total"], "complete": bool(stats["complete"])}
-            )
-            continue
-        bound[source_type] = _grant(access, source_type)
-        hits = _photo_hits(index, words, filters) if isinstance(index, PhotoIndex) else _text_hits(index, source_type, query, words)
-        gathered[source_type] = hits
-        coverage.append(
-            {
-                "source_type": source_type,
-                "searched": True,
-                "reason": None,
-                "total": stats["total"],
-                "matched": len(hits),
-                "complete": bool(stats["complete"]),
-            }
-        )
+        entry, hits = _search_source(access, source_type, indexes[source_type], query, words, filters, bound)
+        coverage.append(entry)
+        if hits is not None:
+            gathered[source_type] = hits
     still = _still_granted(access, bound)  # the last check, atomic over every bound grant; then again at delivery by the route
     results = [hit for source_type in sorted(still & set(gathered)) for hit in gathered[source_type]]
     for entry in coverage:

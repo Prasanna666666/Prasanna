@@ -196,6 +196,11 @@ def notification_id(dedupe_key: str) -> str:
     return "n" + hashlib.sha256(dedupe_key.encode()).hexdigest()[:31]
 
 
+def _valid_items(values: list[Any]) -> list[dict[str, Any]]:
+    """Stored notification items of a known kind and state; anything else is damage and is dropped."""
+    return [i for i in values if isinstance(i, dict) and i.get("kind") in CATEGORIES and i.get("state") in ITEM_STATES and isinstance(i.get("record_id"), str)]
+
+
 def _held_from(raw: Any) -> Notification | None:
     if not (isinstance(raw, dict) and raw.get("kind") in CATEGORIES and raw.get("priority") in ("normal", URGENT)):
         return None
@@ -271,27 +276,27 @@ class NotificationCenter(Notifier):
         except (OSError, ValueError):
             return None, False  # damaged, or sealed with another key: start empty rather than fail the Core
 
+    @staticmethod
+    def _listed(raw: dict[str, Any], name: str) -> list[Any]:
+        """A field of the wrong type is damage too: it reads as empty, never as a start-up failure."""
+        value = raw.get(name)
+        return value if isinstance(value, list) else []
+
+    def _load_seen(self, raw: dict[str, Any]) -> None:
+        keys = list(dict.fromkeys(k for k in self._listed(raw, "seen") if isinstance(k, str)))[-MAX_SEEN:]
+        self._recent_keys.extend(keys)
+        self._seen = set(keys)
+
     def _load(self) -> None:
         if not self._path.exists():
             return
         raw, legacy = self._read_state()
         if not isinstance(raw, dict):
             raw = {}  # a damaged file: start empty rather than fail the Core (at worst a notification is shown again)
-
-        def listed(name: str) -> list[Any]:  # a field of the wrong type is damage too: it reads as empty, never as a start-up failure
-            value = raw.get(name)
-            return value if isinstance(value, list) else []
-
-        keys = list(dict.fromkeys(k for k in listed("seen") if isinstance(k, str)))[-MAX_SEEN:]
-        self._recent_keys.extend(keys)
-        self._seen = set(keys)
-        self._off = {c for c in listed("off") if c in CATEGORIES}
-        self._items = [
-            i
-            for i in listed("items")
-            if isinstance(i, dict) and i.get("kind") in CATEGORIES and i.get("state") in ITEM_STATES and isinstance(i.get("record_id"), str)
-        ]
-        self.held = [n for n in (_held_from(h) for h in listed("held")) if n is not None]
+        self._load_seen(raw)
+        self._off = {c for c in self._listed(raw, "off") if c in CATEGORIES}
+        self._items = _valid_items(self._listed(raw, "items"))
+        self.held = [n for n in (_held_from(h) for h in self._listed(raw, "held")) if n is not None]
         if legacy:
             self._save()  # replace the plain-text file with the sealed one at once
 
