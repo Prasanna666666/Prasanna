@@ -431,7 +431,7 @@ class _ModelChoice:
 
 
 class Core:
-    _weather_provider: WeatherProvider | None = None  # the owner's weather provider; none is wired until one is chosen (outside input), so no trip has weather
+    _weather_provider: WeatherProvider | None = None  # test seam; None uses the same Open-Meteo provider as the home weather
     """Top-level application object that wires together the stores, indexes and services of Atlas."""
 
     def __init__(self, config: CoreConfig) -> None:
@@ -1367,8 +1367,9 @@ class Core:
     def _trip_weather(self) -> list[dict[str, Any]]:
         """Weather at each upcoming trip's destination (Travel records with a destination and a date). Needs the Travel grant, a provider and the
         owner's provider key; otherwise []. The destination name is what the provider receives; the home city is never used here."""
-        if self._weather_provider is None or self.edits is None or self.access.grant_id("travel") is None:
+        if self.edits is None or self.access.grant_id("travel") is None:
             return []
+        provider = self._weather_provider or OpenMeteoProvider(_open_meteo_fetch, self.config.data_dir / LOCATION_CACHE)
         today = self.clock().astimezone(self.config.timezone).date()
         rows = [
             {
@@ -1380,7 +1381,7 @@ class Core:
             }
             for stored in self.edits.in_domain("travel")
         ]
-        return trip_weather.weather_facts(rows, self._weather_provider, self.config.data_dir / CONFIG_FILE, today)
+        return trip_weather.weather_facts(rows, provider, self.config.data_dir / CONFIG_FILE, today)
 
     def _travel_evidence(self, body: dict[str, Any]) -> tuple[dict[str, Any], Callable[[], bool]]:
         """SCR-05: the owner's travel quotes and booking documents, read only under the current Documents grant."""
