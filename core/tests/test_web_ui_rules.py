@@ -1,7 +1,8 @@
 """Website UI rules (owner direction, Dec 2026): the website follows the same rules as the native apps.
 
 Only what is served is checked: no search box outside Home, no explanation paragraph under the Photos header, the Atlas green accent in the
-served stylesheet, the Page visuals drawn from the Core's GET /v1/pages/{page} (no list of text), and Settings in six plain sections. Synthetic data only.
+served stylesheet, the Page visuals drawn from the Core's GET /v1/pages/{page} (no list of text), Settings in six plain sections, Home with no
+paragraph (the chat, one line and the starters), Travel with trip cards and the map and no form, and no inline event handler on Settings. Synthetic data only.
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ import re
 import threading
 
 import atlas_page_web
+import atlas_travel_web
 import atlas_web
 import pytest
 
@@ -157,3 +159,49 @@ def test_travel_map_has_no_outside_url_script_or_form():
     html = atlas_page_web.block(_FakeLink(value), "travel")
     assert "http" not in html and "//" not in html and "src=" not in html
     assert "<script" not in html and "<form" not in html and "<input" not in html
+
+
+_PARAGRAPH = re.compile(r"<p[\s>]")
+_INLINE_HANDLER = re.compile(r"<[a-zA-Z][^>]*\son[a-zA-Z]+\s*=")
+
+
+def _body(html):
+    """The page's own content: inside <main>, so the shared frame (sidebar, Quick find dialog, footer) is not counted."""
+    return html[html.index("<main") : html.index("</main>")]
+
+
+def test_home_has_no_paragraph_only_the_chat_one_line_and_the_starters(served):
+    port, site = served
+    status, html = _get(port, site, "/home")
+    assert status == 200
+    assert _PARAGRAPH.search(_body(html)) is None, _PARAGRAPH.search(_body(html)).start()
+    assert "How can I help?" in html and "id='home-ask'" in html and "class='starters'" in html
+    assert _INLINE_HANDLER.search(_body(html)) is None
+
+
+def test_travel_page_has_no_form_and_shows_trip_cards_and_the_map():
+    value = {"status": "ok", "page": "travel", "visuals": [{"kind": "map", "title": "Trips", "items": _TRIPS}]}
+    records = {"records": [{"id": "t1", "version": 1, "title": "Lisbon week", "fields": {"starts": "2027-03-01T09:00:00+01:00", "ends": "2027-03-05T18:00:00+01:00"}}]}
+
+    def fetch(path):
+        return records if path == "/v1/records/travel" else value if path == "/v1/pages/travel" else None
+
+    html = atlas_travel_web.overview(fetch).decode()
+    assert "class='trip-card" in html and "Lisbon week" in html
+    assert _body(html).count("class='pin'") == 2 and "data-kind='map'" in html  # pins are the Core's map items with coordinates
+    content = _body(html)
+    assert "<form" not in content and "<input" not in content and "<button" not in content
+    assert "Your trips" not in content and "Booking preview" not in content
+
+
+def test_travel_page_served_has_no_form(served):
+    port, site = served
+    status, html = _get(port, site, "/travel")
+    assert status == 200 and "<form" not in _body(html)  # the page's content; the frame's Quick find form is not the page
+
+
+def test_settings_has_no_inline_event_handler_and_the_theme_button_uses_a_data_attribute(served):
+    port, site = served
+    _, html = _get(port, site, "/settings")
+    assert _INLINE_HANDLER.search(_body(html)) is None, _INLINE_HANDLER.search(_body(html)).group(0)
+    assert "data-click-target='theme'" in html and "<script nonce=" in html

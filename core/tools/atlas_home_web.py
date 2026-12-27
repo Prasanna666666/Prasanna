@@ -251,11 +251,11 @@ def _conversation_controls(follow: str, temporary: bool, ticked: bool = False) -
     if temporary:
         return (
             f"{hidden}<input type='hidden' form='home-ask' name='temporary' value='1'><input type='hidden' form='home-ask' name='follow_temporary' value='1'>"
-            "<p role='status'>Temporary chat on. "
-            "<a href='/home?notice=Temporary+chat+ended.+Saved+facts+are+used+again.'>End</a></p>"
+            "<span role='status'>Temporary chat on. "
+            "<a href='/home?notice=Temporary+chat+ended.+Saved+facts+are+used+again.'>End</a></span>"
         )
-    new = "<p class='sr'>Your next question follows this one.</p>" if follow else ""
-    return f"{hidden}{new}<p><label><input type='checkbox' form='home-ask' name='temporary' value='1'{' checked' if ticked else ''} aria-label='Temporary chat'></label></p>"
+    new = "<span class='sr'>Your next question follows this one.</span>" if follow else ""
+    return f"{hidden}{new}<div><label><input type='checkbox' form='home-ask' name='temporary' value='1'{' checked' if ticked else ''} aria-label='Temporary chat'></label></div>"
 
 
 DEVICE_REASON = "needs permission on this computer"  # the Core has no permission report yet, so camera and microphone stay disabled
@@ -325,7 +325,7 @@ def model_picker(state: dict[str, Any] | None, follow: str = "") -> str:
     """PRD-4-06: the model for the next question: Auto, or one eligible local model the Core reports. Only what the Core lists is offered; with no Core, nothing is offered.
     `follow` is the conversation the next question continues; it is sent back with the choice so the same conversation stays open."""
     if not isinstance(state, dict) or not isinstance(state.get("eligible"), list):
-        return "<p class='lede'>Model: the Core is not connected.</p>"
+        return "<span class='lede'>Model: the Core is not connected.</span>"
     current = state.get("choice") if isinstance(state.get("choice"), str) else "auto"
     options = [("auto", "Auto: Atlas chooses")]
     for item in state["eligible"]:
@@ -409,18 +409,18 @@ def home_page(  # noqa: PLR0913 - one page, its optional parts and the two conve
     public-research state from the Core (None when the Core is not connected). `draft` is accepted speech (UC-013), put in the editable question box.
     `attached` is the file on this question (atlas_attach_web), shown inside the same composer. `ask_error` is the message for an empty question:
     it is tied to the question field by id (WCAG 3.3.1)."""
-    alert = f"<p class='notice' role='status'>{_e(notice)}</p>" if notice else ""
+    alert = f"<div class='notice' role='status'>{_e(notice)}</div>" if notice else ""
     ask_note = field_error("ask-error", ask_error) if ask_error else ""
     ask_attrs = field_error_attributes("ask-error") if ask_error else ""
     picker = model_picker(model_choice, follow)
     if internet is None:
-        switch = "<p class='lede'>Internet: the Core is not connected.</p>"
+        switch = "<span class='lede'>Internet: the Core is not connected.</span>"
     elif internet:
         switch = "<form method='post' action='/internet/disconnect'><button type='submit'>Internet: on (disconnect)</button></form>"
     else:
         switch = "<form method='post' action='/internet/connect'><button type='submit'>Internet: off (connect)</button></form>"
     connected = getattr(site, "core_link", None) is not None
-    hello = f"<div class='hello'>{MARK}<div><p class='ask'>How can I help?</p></div></div>"
+    hello = f"<div class='hello'>{MARK}<div><div class='ask'>How can I help?</div></div></div>"
     new = "<a class='new' href='/home?new=1'>New chat</a>" if follow and not temporary else ""
     # Ask is the first submit button of the question form in page order, so the Enter key asks; the tools' own submit buttons come after it.
     agent = "<button type='submit' form='home-ask' name='agent' value='1'>Work through it</button>" if connected and not attached else ""

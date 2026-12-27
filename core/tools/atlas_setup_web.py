@@ -369,6 +369,14 @@ def _plain(panel: str) -> str:
     return panel.replace("<section class='card'", "<section")
 
 
+# A button with data-click-target="<id>" presses that element (the theme switch). A script block, not an onclick attribute: the server gives
+# every inline script the response's nonce, and script-src allows only nonce'd scripts, so event-handler attributes would be refused.
+SETTINGS_SCRIPT = (
+    "<script>document.querySelectorAll('[data-click-target]').forEach(function(b){"
+    "b.addEventListener('click',function(){var t=document.getElementById(b.getAttribute('data-click-target'));if(t)t.click();});});</script>"
+)
+
+
 def settings_page(
     site: Any,
     notice: str = "",
@@ -413,7 +421,7 @@ def settings_page(
         "</section>"
     )
     insights = f"<section><h2>Insights</h2><h3>Storage</h3>{_storage_card(storage, index)}</section>"
-    appearance = "<section><h2>Appearance</h2><p><button class='btn ghost' type='button' onclick=\"document.getElementById('theme').click()\">Light or dark</button></p></section>"
+    appearance = "<section><h2>Appearance</h2><p><button class='btn ghost' type='button' data-click-target='theme'>Light or dark</button></p></section>"
     notifications = f"<section><h2>Notifications</h2>{_places_card(places)}</section>"
     more = (
         f"<section><h2>More</h2>{_plain(host_panel(getattr(site, 'core_link', None)))}"
@@ -427,6 +435,7 @@ def settings_page(
     )
     page = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
-        "<title>Atlas settings</title><style>" + _CSS + "</style></head><body>" + open_shell("settings") + body + close_shell() + "</body></html>"
+        "<title>Atlas settings</title><style>" + _CSS + "</style></head><body>" + open_shell("settings") + body + close_shell()
+        + SETTINGS_SCRIPT + "</body></html>"
     )
     return page.encode()

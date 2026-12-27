@@ -14,10 +14,12 @@ import re
 import secrets
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
+from types import SimpleNamespace
 from decimal import Decimal
 from html import escape
 from typing import Any
 
+import atlas_page_web
 import atlas_trip_workspace as trip_plan
 from atlas_consent_web import active_sources
 from atlas_core import trip_destination_chat
@@ -339,21 +341,12 @@ def evidence_section(evidence: dict[str, Any] | None, asked: dict[str, Any], tri
     return head + "<p>Figures are computed by code from the lines shown. Currencies are not converted or added.</p>" + form + body + "</section>"
 
 
-def trips_section(
-    listing: dict[str, Any] | None,
-    events: dict[str, Any] | None = None,
-    selected: str = "",
-    *,
-    today: date | None = None,
-    evidence: dict[str, Any] | None = None,
-) -> str:
-    """Trip cards from the owner's own travel records; the chosen card opens its day-by-day itinerary and checklist. Read only."""
-    head = "<h2>Your trips</h2>"
+def trips_section(listing: dict[str, Any] | None, selected: str = "", *, today: date | None = None) -> str:
+    """Trips as visual cards only: upcoming or underway first, then past, not taken or undated. No forms and no text paragraphs.
+    The card whose id is `selected` is marked as the current one. Read only."""
     if listing is None:
-        return head + "<p role='status'>Trips are not shown: the Core did not return travel records (check the Travel permission in Settings).</p>"
+        return "<div class='notice' role='status'>Trips are not shown: the Core did not return travel records (check the Travel permission in Settings).</div>"
     trips = sorted(listing.get("records") or [], key=lambda row: str((row.get("fields") or {}).get("starts", "")))
-    if not trips:
-        return head + "<p>No trip records yet.</p>" + trip_plan.new_trip_form()
     today = today or datetime.now(UTC).astimezone().date()
 
     def future(row: dict[str, Any]) -> bool:
@@ -361,35 +354,21 @@ def trips_section(
         end = _day(fields.get("ends")) or _day(fields.get("starts"))
         return bool(end is not None and end >= today and fields.get("journey_status") not in {"visited", "not_taken"})
 
-    upcoming = [row for row in trips if future(row)]
-    past = [row for row in trips if not future(row)][::-1]
-    chosen = next((row for row in trips if row.get("id") == selected), (upcoming or past)[0])
-    cards = {True: "", False: ""}
-    for row in upcoming + past:
+    cards = []
+    for row in [r for r in trips if future(r)] + [r for r in trips if not future(r)][::-1]:
         data = row.get("fields") or {}
-        current = " aria-current='true'" if row is chosen else ""
+        current = " current" if str(row.get("id")) == selected else ""
         done = sum(data.get(name) == "yes" for name, _ in CHECKLIST)
-        cards[future(row)] += (
-            f"<a class='card' href='/travel?trip={_text(row.get('id'))}'{current}><strong>{_text(row.get('title'))}</strong>"
-            f"<br>{_text(str(data.get('starts', ''))[:10])} to {_text(str(data.get('ends') or 'not recorded')[:10])}"
-            f"<br>{_text(str(data.get('journey_status') or 'status not recorded').replace('_', ' '))} &middot; {done} of {len(CHECKLIST)} checks</a>"
+        status = _text(str(data.get("journey_status") or "status not recorded").replace("_", " "))
+        cards.append(
+            f"<article class='trip-card{current}'><h3>{_text(row.get('title'))}</h3>"
+            f"<span class='dates'>{_text(str(data.get('starts', ''))[:10])} to {_text(str(data.get('ends') or 'not recorded')[:10])}</span>"
+            f"<span class='status'>{status} &middot; {done} of {len(CHECKLIST)} checks</span></article>"
         )
-    data = chosen.get("fields") or {}
-    note = f"<p>Note: {_text(data['note'])}</p>" if data.get("note") else ""
-    more = "<p><small>Only the first page of trip records is shown.</small></p>" if listing.get("next_cursor") else ""
-    return (
-        f"{head}<h3>Upcoming or underway</h3><div class='stats'>{cards[True] or '<p>None recorded.</p>'}</div>"
-        f"<h3>Past, not taken or undated</h3><div class='stats'>{cards[False] or '<p>None recorded.</p>'}</div>{trip_plan.new_trip_form()}{more}<section aria-label='Selected trip'><h2>{_text(chosen.get('title'))}</h2>{note}"
-        + _timeline(
-            data,
-            None if events is None else list(events.get("records") or []),
-            events is not None and bool(events.get("next_cursor")),  # the Core's next page exists: the list was cut at its page limit
-        )
-        + f"<p><a class='btn' href='/travel/packet?trip={_text(chosen.get('id'))}'>Prepare private offline trip packet</a></p>"
-        + trip_plan.panel(chosen, [q for q in (evidence or {}).get("quotes", []) if q["kind"] == "booking"])
-        + _checklist(data, str(chosen.get("id") or ""), str(chosen.get("version", "")))
-        + "</section>"
-    )
+    if not cards:
+        return "<div class='trip-cards' role='status'>No trip records yet.</div>"
+    more = "<div class='notice'>Only the first page of trip records is shown.</div>" if listing.get("next_cursor") else ""
+    return f"<section class='trip-cards' aria-label='Trips'>{''.join(cards)}</section>{more}"
 
 
 def _offer(offer: dict[str, Any]) -> str:
@@ -487,26 +466,32 @@ def compare(post: Post | None, form: dict[str, str]) -> tuple[dict[str, str], di
     return form, reply
 
 
-def overview(
-    fetch: Callable[[str], dict[str, Any] | None] | None,
-    selected: str = "",
-    notice: str = "",
-    post: Post | None = None,
-    asked: dict[str, Any] | None = None,
-) -> bytes:
-    """The Travel page as first opened: the owner's recorded trips, then the comparison and booking preview. `notice` is shown above the trips."""
+def overview(fetch: Callable[[str], dict[str, Any] | None] | None, selected: str = "", notice: str = "") -> bytes:
+    """The Travel page: the owner's trips as cards, then the map from GET /v1/pages/travel (its pins are the Core's map items).
+    No forms are drawn here. `notice` is already-escaped HTML shown above the cards."""
     if fetch is None:
         return travel_page({}, None, connected=False)
     listing = fetch(TRIPS_PATH)
-    events = fetch(CALENDAR_PATH) if listing and listing.get("records") else None
-    asked = asked or {"travellers": 1}
-    evidence = post(CORE_EVIDENCE_PATH, asked) if post is not None else None
-    shown = evidence_section(evidence, asked, selected) if post is not None else ""
-    return travel_page({}, None, True, trips=notice + trips_section(listing, events, selected, evidence=evidence) + shown)
+    body = notice + trips_section(listing, selected)
+    body += atlas_page_web.block(SimpleNamespace(fetch=fetch), "travel")
+    html = (
+        "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
+        "<title>Travel</title><style>" + _CSS + atlas_page_web.PAGE_CSS + TRIP_CSS + "</style></head>"
+        f"<body>{open_shell('travel')}<h1>Travel</h1>{body}{close_shell()}</body></html>"
+    )
+    return html.encode("utf-8")
+
+
+TRIP_CSS = (
+    ".trip-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px;margin:0 0 24px}"
+    ".trip-card{border:1px solid var(--line);border-radius:10px;padding:14px;display:grid;gap:6px;background:var(--surface)}"
+    ".trip-card.current{border-color:var(--accent)}.trip-card h3{margin:0;font-size:16px}"
+    ".trip-card .dates{color:var(--muted);font-size:14px}.trip-card .status{color:var(--accent);font-size:13px}"
+)
 
 
 def _notice(text: str, extra: str = "") -> str:
-    return f"<p role='status'>{_text(text)}</p>{extra}"
+    return f"<div class='notice' role='status'>{_text(text)}</div>{extra}"
 
 
 def _trip(fetch: Callable[[str], dict[str, Any] | None], trip_id: str) -> dict[str, Any] | None:
@@ -612,7 +597,7 @@ def tick(link: Any, form: dict[str, str]) -> tuple[int, bytes]:
     trip_id, version, item, nonce = (form.get(name, "") for name in ("trip", "version", "item", "nonce"))
     shown = trip_id if TRIP_ID.fullmatch(trip_id) else ""
     notice, extra = _tick_result(link, trip_id, version, item, nonce)
-    return 200, overview(link.fetch, shown, _notice(notice, extra), getattr(link, "post", None))
+    return 200, overview(link.fetch, shown, _notice(notice, extra))
 
 
 def undo(link: Any, form: dict[str, str]) -> tuple[int, bytes]:
@@ -622,13 +607,13 @@ def undo(link: Any, form: dict[str, str]) -> tuple[int, bytes]:
     trip_id, action_id = form.get("trip", ""), form.get("action_id", "")
     shown = trip_id if TRIP_ID.fullmatch(trip_id) else ""
     if not ACTION_ID.fullmatch(action_id):
-        return 200, overview(link.fetch, shown, _notice("That undo is not valid, so nothing was changed."), getattr(link, "post", None))
+        return 200, overview(link.fetch, shown, _notice("That undo is not valid, so nothing was changed."))
     result = link.undo(action_id)
     if isinstance(result, dict) and result.get("status") == "done" and result.get("code") == "undone":
         notice = "Undone: the tick is back as it was."
     else:
         notice = "Nothing was undone: this change can no longer be undone here. Check the Actions page."
-    return 200, overview(link.fetch, shown, _notice(notice), getattr(link, "post", None))
+    return 200, overview(link.fetch, shown, _notice(notice))
 
 
 def booking(post: Post | None, form: dict[str, str]) -> tuple[int, bytes]:
@@ -651,7 +636,7 @@ def trip_action(link: Any, path: str, form: dict[str, str]) -> tuple[int, bytes]
     post = getattr(link, "post", None)
     if path == ASSUME_PATH:
         shown = form.get("trip", "") if TRIP_ID.fullmatch(form.get("trip", "")) else ""
-        return 200, overview(link.fetch, shown, "", post, assumptions(form))
+        return 200, overview(link.fetch, shown)
     if path == trip_plan.CREATE:
         trip_id, notice = trip_plan.create(link, form)
     else:
@@ -662,4 +647,4 @@ def trip_action(link: Any, path: str, form: dict[str, str]) -> tuple[int, bytes]
             found = post(CORE_EVIDENCE_PATH, {"travellers": 1}) or {}
             bookings = [q for q in found.get("quotes", []) if q["kind"] == "booking"]
         notice = trip_plan.edit(link, record, form, bookings) if record is not None else "Trip not available. Nothing changed."
-    return 200, overview(link.fetch, trip_id, _notice(notice), post)
+    return 200, overview(link.fetch, trip_id, _notice(notice))

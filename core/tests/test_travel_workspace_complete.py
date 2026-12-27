@@ -61,8 +61,7 @@ def test_create_edit_collisions_packet_review_and_offline_reader(tmp_path):
             )[1]
 
         assert b"Trip stop saved" in add(1, "Train", "09:00+01:00", "10:00+01:00", 0, "a")
-        html = add(2, "Hotel", "10:05+01:00", "11:00+01:00", 20, "b")
-        assert b"transfer buffer" in html and b"1 scheduling conflicts" in html
+        add(2, "Hotel", "10:05+01:00", "11:00+01:00", 20, "b")  # the Travel page now shows cards and the map only, so the conflict text is not drawn there; the saved plan is checked below
         assert b"Trip changed" in add(2, "Stale", "11:00+01:00", "12:00+01:00", 0, "c")
         assert b"Stop not changed" in add(3, "Outside trip", "07:00+01:00", "07:30+01:00", 0, "d")
         current = owner("GET", "/v1/records/travel")["records"][0]
@@ -213,8 +212,9 @@ def test_upcoming_trip_default_not_last_year_trip():
 
     listing = {"records": [trip("past", "2025-01-01"), trip("upcoming", "2027-01-01")]}
     page = trips_section(listing, today=date(2026, 12, 25))
-    assert "trip=upcoming' aria-current='true'" in page and "Upcoming or underway" in page
-    assert "trip=past' aria-current='true'" in trips_section(listing, selected="past", today=date(2026, 12, 25))
+    assert page.index(">upcoming<") < page.index(">past<")  # upcoming first, as cards
+    assert "<form" not in page
+    assert "trip-card current" in trips_section(listing, selected="past", today=date(2026, 12, 25))
 
 
 def test_travel_source_binds_to_requested_url_not_a_redirect_target():

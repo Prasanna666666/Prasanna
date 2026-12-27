@@ -94,15 +94,12 @@ def test_comparison_totals_are_exact_decimals_only_for_a_known_two_decimal_curre
     assert "<td>1005 minor units</td>" in travel_page(FORM, {**reply, "currency": "JPY"}, connected=True).decode()
 
 
-def test_ticks_are_offered_only_for_unchecked_items_of_a_saved_trip_with_a_version():
+def test_trip_cards_show_status_and_offer_no_tick_form():
     fields = {"starts": "2027-03-01T09:00:00+01:00", "route_checked": "yes", "packing_checklist": "0\tDocuments\tpass\n1\tcoat\n0\tshoes"}
     listing = {"records": [{"id": "trip-x", "version": 4, "title": "Synthetic", "fields": fields}]}
-    page = trips_section(listing, None, "trip-x")
-    assert "name='item' value='check:stay_checked'" in page and "name='item' value='check:route_checked'" not in page
-    assert "name='item' value='pack:0'" in page and "name='item' value='pack:2'" in page and "name='item' value='pack:1'" not in page
-    assert "name='version' value='4'" in page
-    no_version = trips_section({"records": [{"id": "trip-x", "title": "Synthetic", "fields": fields}]}, None, "trip-x")
-    assert "name='item'" not in no_version  # without a version the page offers no tick at all
+    page = trips_section(listing)
+    assert "Synthetic" in page and "1 of 4 checks" in page
+    assert "<form" not in page and "<input" not in page and "name='item'" not in page  # the trip page is cards only
 
 
 def test_a_tick_changes_only_its_own_item_and_an_unknown_or_checked_item_changes_nothing():
@@ -115,13 +112,6 @@ def test_a_tick_changes_only_its_own_item_and_an_unknown_or_checked_item_changes
     assert _change(fields, "pack:0 ") is None and _change(fields, "delete:route_checked") is None
 
 
-def test_a_calendar_list_cut_at_its_page_limit_says_more_exist_and_a_short_one_says_nothing():
-    fields = {"starts": "2027-03-01T09:00:00+01:00", "ends": "2027-03-01T18:00:00+01:00"}
-    listing = {"records": [{"id": "trip-x", "version": 1, "title": "Synthetic", "fields": fields}]}
-    event = {"title": "Synthetic meeting", "fields": {"starts": "2027-03-01T10:00:00+01:00"}}
-    capped = trips_section(listing, {"records": [event], "next_cursor": "50:7"}, "trip-x")
-    assert "Showing the first calendar events only; more events exist" in capped
-    assert "Synthetic meeting" in capped
-    under = trips_section(listing, {"records": [event], "next_cursor": None}, "trip-x")
-    assert "more events exist" not in under and "Synthetic meeting" in under
-    assert "more events exist" not in trips_section(listing, None, "trip-x")  # no calendar read at all: the missing notice is shown instead
+def test_a_trip_list_the_core_did_not_return_says_so_and_draws_no_card():
+    page = trips_section(None)
+    assert "Trips are not shown" in page and "<article" not in page
