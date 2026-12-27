@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import AtlasMacClient
+import AtlasRemoteKit
 
 /// A verified paired-device connection must be supplied by the future private
 /// transport/pairing integration. No owner key, arbitrary host or credential
@@ -16,15 +17,28 @@ struct MobileSession: Sendable {
     }
 }
 
+/// Every destination the Mac rail has. On a phone the first four are tabs and the rest sit under More.
 enum MobileDestination: String, CaseIterable, Identifiable {
     case chat = "Chat", today = "Today", history = "History", activity = "Activity"
+    case home = "Home", photos = "Photos", documents = "Documents", health = "Health"
+    case travel = "Travel", finance = "Finance", energy = "Home & Energy", settings = "Settings"
     var id: String { rawValue }
+    static let phoneTabs: [MobileDestination] = [.chat, .today, .history, .activity]
+    static var phoneMore: [MobileDestination] { allCases.filter { !phoneTabs.contains($0) } }
     var symbol: String {
         switch self {
         case .chat: return "bubble.left.and.bubble.right"
         case .today: return "sun.max"
         case .history: return "clock.arrow.circlepath"
         case .activity: return "list.bullet.rectangle"
+        case .home: return "house"
+        case .photos: return "photo.on.rectangle"
+        case .documents: return "doc.text"
+        case .health: return "heart"
+        case .travel: return "airplane"
+        case .finance: return "chart.line.uptrend.xyaxis"
+        case .energy: return "bolt"
+        case .settings: return "gearshape"
         }
     }
 }
@@ -33,7 +47,7 @@ enum MobileLinkState: Equatable {
     case unavailable, checking, authorized, reconnecting, failed(String)
     var text: String {
         switch self {
-        case .unavailable: return "Private Mac connection not configured in this build."
+        case .unavailable: return "Not connected to a paired Mac yet."
         case .checking: return "Checking the paired connection…"
         case .authorized: return "Paired connection verified for the current read."
         case .reconnecting: return "Connection lost. Reconnecting; nothing is being sent again."
@@ -75,7 +89,8 @@ final class MobileState: ObservableObject {
     @Published private(set) var citationNotice: String?
     @Published private var currentConversationStart = 0
 
-    private let session: MobileSession?
+    /// Set once this phone is paired (NA-62); nil means the pairing screen is shown.
+    @Published private(set) var session: MobileSession?
     private var workEpoch: UInt64 = 0
     private var handoffEpoch: UInt64 = 0
     private var citationEpoch: UInt64 = 0
@@ -99,6 +114,32 @@ final class MobileState: ObservableObject {
             && selectedSources.isSubset(of: Set(allowedSources))
     }
     var hasConnectionInput: Bool { session != nil }
+    /// The shared signed client for the paired role. Domain screens use it; the Core decides what it returns.
+    var nativeClient: NativeCoreClient? { session?.client }
+
+    /// NA-62: pair once with the code shown on the Mac. Nothing is kept unless the Core proves its key; the phone's key goes to the Keychain.
+    func pair(invite: String, label: String) async throws {
+        guard session == nil else { return }
+        let enrolment = try await Task.detached(priority: .userInitiated) {
+            try DevicePairing.pair(inviteText: invite, label: label)
+        }.value
+        guard let paired = PairedMac.session(from: enrolment) else { throw AtlasError.local("invite") }
+        try PairedMac.save(enrolment)
+        session = paired
+        linkState = .unavailable
+        await refreshConnection()
+    }
+
+    /// NA-62: removes this phone's pairing and everything it displayed from the Mac.
+    func forgetPairing() {
+        PairedMac.forget()
+        session = nil
+        turns = []
+        handoffs = nil
+        purgeAnswerCache()
+        linkState = .unavailable
+        handoffNotice = nil
+    }
 
     func changeSource(_ source: String, include: Bool) {
         guard allowedSources.contains(source) else { return }

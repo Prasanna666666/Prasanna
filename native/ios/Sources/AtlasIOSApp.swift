@@ -3,9 +3,9 @@ import SwiftUI
 @main
 @MainActor
 struct AtlasIOSApp: App {
-    // The qualified host pairing/transport is not part of this source-only
-    // candidate. Do not construct a fake owner connection or show sample data.
-    @StateObject private var state = MobileState()
+    // NA-62: the pairing kept in the Keychain, if this phone is paired. No pairing means the
+    // pairing screen is shown instead; no sample data or fake owner connection is ever built.
+    @StateObject private var state = MobileState(session: PairedMac.restore())
 
     var body: some Scene {
         WindowGroup { AtlasMobileRoot(state: state) }
@@ -18,10 +18,13 @@ struct AtlasMobileRoot: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.scenePhase) private var scenePhase
     @State private var destination: MobileDestination = .chat
+    @State private var phoneTab: PhoneTab = .screen(.chat)
 
     var body: some View {
         Group {
-            if sizeClass == .regular {
+            if state.session == nil {
+                PairingScreen(state: state)
+            } else if sizeClass == .regular {
                 NavigationSplitView {
                     List(MobileDestination.allCases) { item in
                         Button {
@@ -35,15 +38,19 @@ struct AtlasMobileRoot: View {
                     }
                     .navigationTitle("Atlas")
                 } detail: {
-                    NavigationStack { screen(destination) }
+                    NavigationStack { mobileScreen(destination, state: state) }
                 }
             } else {
-                TabView(selection: $destination) {
-                    ForEach(MobileDestination.allCases) { item in
-                        NavigationStack { screen(item) }
+                // Phone: four tabs and a More list for the rest of the Mac rail.
+                TabView(selection: $phoneTab) {
+                    ForEach(MobileDestination.phoneTabs) { item in
+                        NavigationStack { mobileScreen(item, state: state) }
                             .tabItem { Label(item.rawValue, systemImage: item.symbol) }
-                            .tag(item)
+                            .tag(PhoneTab.screen(item))
                     }
+                    NavigationStack { MobileMoreList(state: state) }
+                        .tabItem { Label("More", systemImage: "ellipsis.circle") }
+                        .tag(PhoneTab.more)
                 }
             }
         }
@@ -67,14 +74,12 @@ struct AtlasMobileRoot: View {
         }
     }
 
-    @ViewBuilder private func screen(_ item: MobileDestination) -> some View {
-        switch item {
-        case .chat: MobileChatView(state: state)
-        case .today: MobileTodayView(state: state)
-        case .history: MobileHistoryView(state: state)
-        case .activity: MobileActivityView(state: state)
-        }
-    }
+}
+
+/// Selection of the phone's tab bar: one of the four tabs, or the More list.
+enum PhoneTab: Hashable {
+    case screen(MobileDestination)
+    case more
 }
 
 @MainActor
