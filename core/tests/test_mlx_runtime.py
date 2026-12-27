@@ -202,7 +202,7 @@ def test_local_runtime_hints_at_languages_but_cannot_claim_support(tag, confiden
     assert response.language.requested is None and not response.language.path_unsupported
 
 
-def test_a_reply_that_reaches_the_token_cap_is_refused_not_shown_cut_short(tmp_path):
+def test_a_reply_that_reaches_the_token_cap_is_returned_without_a_length_refusal(tmp_path):
     from atlas_core.mlx_runtime import MAX_NEW_TOKENS
 
     class Endless(FakeMlx):
@@ -213,13 +213,11 @@ def test_a_reply_that_reaches_the_token_cap_is_refused_not_shown_cut_short(tmp_p
 
     rt = runtime(Endless())
     rt.load(verified(tmp_path))
-    with pytest.raises(RuntimeFailure) as refused:
-        rt.complete("m1", ctx(), 32768)
-    assert refused.value.args[0] == "output_too_long"
+    assert rt.complete("m1", ctx(), 32768).text.count("a") == MAX_NEW_TOKENS  # no length refusal in the chat answer path: the reply is returned as produced
     assert MAX_NEW_TOKENS == 1024
 
 
-def test_research_budget_lets_a_longer_reply_finish_and_the_default_cap_still_refuses_it(tmp_path):
+def test_research_budget_lets_a_longer_reply_finish_and_the_default_cap_does_not_refuse_it(tmp_path):
     from atlas_core.intelligence import RESEARCH_OUTPUT_TOKENS
     from atlas_core.mlx_runtime import MAX_NEW_TOKENS
 
@@ -234,9 +232,7 @@ def test_research_budget_lets_a_longer_reply_finish_and_the_default_cap_still_re
     rt.load(verified(tmp_path))
     answer = rt.complete("m1", ctx(), 32768, max_new_tokens=RESEARCH_OUTPUT_TOKENS)
     assert answer.text.count("a") == 1500 and fake.runs[-1][3] == RESEARCH_OUTPUT_TOKENS  # the research cap was asked of the engine
-    with pytest.raises(RuntimeFailure) as refused:
-        rt.complete("m1", ctx(), 32768)
-    assert refused.value.args[0] == "output_too_long" and MAX_NEW_TOKENS == 1024
+    assert rt.complete("m1", ctx(), 32768).text.count("a") == 1500 and MAX_NEW_TOKENS == 1024  # the default cap no longer refuses a reply
 
 
 def test_the_model_chat_template_wraps_the_prompt_before_generation():
