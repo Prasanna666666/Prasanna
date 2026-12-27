@@ -129,6 +129,7 @@ final class WorkspaceModel: ObservableObject {
     /// UC-004 / DSK-02: `agent` asks the local model to work through the request in approved steps.
     func ask(agent: Bool = false) async {
         guard canAsk else { return }
+        if selectedSources.isEmpty { message = "No source is connected yet."; return }
         agentRun = agent; agentPaused = false
         request = TaskRequest(objective: draft, sourceScope: selectedSources.sorted(),
                               followUpOf: lastConversationTask, temporary: temporary, agent: agent)
