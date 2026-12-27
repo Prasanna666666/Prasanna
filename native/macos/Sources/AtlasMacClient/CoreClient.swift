@@ -184,6 +184,14 @@ public struct NativeCoreClient: Sendable {
               !scope.isEmpty, scope.count <= 12 else { throw NativeCoreError.invalidInput }
         return try await post(LibraryResult.self, "/v1/library/search", LibrarySearchRequest(query: trimmed, scope: scope))
     }
+    /// NA-93: the document name list with no query (GET /v1/library/documents). The owner, or a paired device that may read Documents.
+    public func documentList() async throws -> DocumentList {
+        switch role {
+        case .localOwner: break
+        case .pairedDevice(let allowed): guard allowed.contains("documents") else { throw NativeCoreError.permission }
+        }
+        return try await get(DocumentList.self, "/v1/library/documents")
+    }
     /// Home energy summary (GET /v1/home/energy). Computed by the Core; any status other than `available` means no data.
     public func homeEnergy() async throws -> HomeEnergy { try ownerOnly(); return try await get(HomeEnergy.self, "/v1/home/energy") }
     /// Connected investments (GET /v1/investments/connected). `status` says whether the Core reports data.

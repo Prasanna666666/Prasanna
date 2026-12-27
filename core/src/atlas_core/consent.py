@@ -341,6 +341,14 @@ class ConsentService:
                 return {"file_id": file_id, "relative_path": relative}
         raise CoreError("not_found")
 
+    def list_documents(self) -> dict[str, Any]:
+        """NA-93: the owner's indexed document names for the Documents screen. No query; names and dates only."""
+        index = self._document_index()
+        try:
+            return {"documents": index.list_documents()}
+        except PermissionRevoked:
+            raise CoreError("source_denied") from None
+
     def search_document_ocr_drafts(self, query: str) -> dict[str, Any]:
         """Search the OCR drafts of the document source for a query."""
         source = self.document_scan_source()

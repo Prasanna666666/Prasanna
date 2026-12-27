@@ -385,6 +385,7 @@ class SnapshotFeed:
 OCRWorker = Callable[[bytes, int, Callable[[], bool] | None], list[dict[str, Any]]]
 OCR_SEARCH_MAX_TERMS = 12
 OCR_SEARCH_MAX_RESULTS = 12
+DOCUMENT_LIST_LIMIT = 200  # NA-93: the Documents screen lists names, newest first, without a query
 _OCR_POSTINGS_PAGE_LIMIT = 250
 _OCR_EXCERPT_LIMIT = 360
 OCR_BETTER_COPY_BELOW = 0.7  # UC-L05: the qualified recognition threshold (document_worker qualification); below it a clearer copy is asked for
@@ -1414,6 +1415,19 @@ class DocumentIndex(IndexStore):
                     }
                 )
         return found
+
+    def list_documents(self, limit: int = DOCUMENT_LIST_LIMIT) -> list[dict[str, Any]]:
+        """The indexed documents, newest first, by file name and modification time only: no text, no passage and no folder path. Needs no query. Raises PermissionRevoked while the documents source is not permitted (the same guard every read uses)."""
+        self._require()
+        with self._lock:
+            rows = self._conn.execute(
+                f"SELECT rel_path, mtime FROM docs WHERE {_SEARCHABLE} ORDER BY (mtime IS NULL), mtime DESC, rel_path LIMIT ?",  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
+                (limit,),
+            ).fetchall()
+        return [
+            {"source_id": source_id_for(row["rel_path"]), "title": PurePosixPath(row["rel_path"]).name, "modified": iso_utc(row["mtime"])}
+            for row in rows
+        ]
 
     def _store_added_ocr(self, file_id: str, page: int, version: str, lines: list[dict[str, Any]]) -> bool:
         current = self._scan_snapshot_row(file_id)

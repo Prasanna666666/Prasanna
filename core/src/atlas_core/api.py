@@ -245,6 +245,7 @@ STATEMENT_RECONCILE = "/v1/finance/statement-reconcile"
 UNREADABLE_RETRY = "/v1/index/unreadable/retry"
 UNREADABLE_PAGE = "/v1/index/unreadable/page"
 UNREADABLE_SCAN = "/v1/index/unreadable/scan-input"
+LIBRARY_DOCUMENTS = "/v1/library/documents"  # NA-93: the owner's document names, no query; GET, owner only
 OCR_DRAFT_SEARCH = "/v1/library/scan-drafts"
 OCR_DRAFT_REVIEW = "/v1/library/scan-drafts/review"
 DOCUMENT_SCAN_BUDGET = "/v1/index/document-budget"
@@ -687,6 +688,7 @@ class CoreApi:
             UNREADABLE_RETRY: lambda: self._retry_unreadable(request, client),
             UNREADABLE_PAGE: lambda: self._unreadable_page(request, client),
             UNREADABLE_SCAN: lambda: self._unreadable_scan(request, client),
+            LIBRARY_DOCUMENTS: lambda: self._library_documents(request, client),
             OCR_DRAFT_SEARCH: lambda: self._ocr_draft_search(request, client),
             OCR_DRAFT_REVIEW: lambda: self._ocr_draft_review(request, client),
             DOCUMENT_SCAN_BUDGET: lambda: self._document_scan_budget(request, client),
@@ -976,6 +978,19 @@ class CoreApi:
         validate("UnreadablePageRequest", body, "1.1")
         port, source = self._consent, body["source_type"]
         return self._reply_under_sources([source], client, lambda: self._reply(200, port.unreadable_page(source, body.get("cursor")), "UnreadablePage", "1.1"))
+
+    def _library_documents(self, request: Request, client: str) -> Response:
+        port = self._consent
+        if port is None:
+            raise CoreError("not_found")
+        if request.method != "GET":
+            raise _method_error(request)
+        if urlsplit(request.target).query:
+            raise CoreError("invalid_request")
+        if not self._registry.is_owner(client) and not self._service.device_may_ask(["documents"]):
+            raise CoreError("source_denied")  # the same device ceiling a Library search has, before any index is touched
+        source = port.document_scan_source()
+        return self._reply_under_sources([source], client, lambda: self._reply(200, port.list_documents(), "DocumentList", "1.1"))
 
     def _ocr_draft_search(self, request: Request, client: str) -> Response:
         if not self._active_local_owner(client):

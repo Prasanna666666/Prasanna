@@ -601,6 +601,7 @@ ALLOWED_FREE_TEXT = {
     "LocalCalendarTargets/properties/calendars/items/properties/label",  # private authorised local calendar display label
     "XLiveResult/properties/posts/items/properties/text",  # requested bounded untrusted provider text, never logged
     "DocumentOCRDrafts/properties/drafts/items/properties/excerpt",  # private OCR excerpt from an explicit local-owner search only
+    "DocumentList/properties/documents/items/properties/title",  # NA-93: owner file name for the local Documents list only; names, never text, never logged
     "UnreadableScanInput/properties/automatic_draft/items/properties/text",  # private, local owner, exact selected page only; never logs or Ask
     "AttachmentReviewChoices/properties/choices/items/properties/name",  # owner-only inert label from the exact selected message
     "AttachmentReviewPreview/properties/name",  # same owner and selected part, never logged
@@ -769,6 +770,7 @@ OPENAPI_10 = yaml.safe_load((DIR / "openapi.yaml").read_text())
 OPENAPI_11_PATH = DIR / "openapi-1.1.yaml"
 OPENAPI_11 = yaml.safe_load(OPENAPI_11_PATH.read_text())
 NEW_PATHS = {
+    "/v1/library/documents",  # NA-93: owner-only GET list of indexed document names, no query; names and dates only
     "/v1/records/export",  # GDPR Art. 15 and 20: owner-only sealed export of every Health and Finance record, read-audited (no approval)
     "/v1/health",  # observability 5: unauthenticated liveness, {"ok": true} only (no identity, no content)
     "/v1/finance/entry/erase",  # GDPR Art. 17: owner-only, approval-gated permanent erasure of one Finance record

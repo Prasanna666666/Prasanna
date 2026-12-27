@@ -2959,6 +2959,25 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '405':
           $ref: '#/components/responses/ErrorVersioned'
+  /v1/library/documents:
+    get:
+      operationId: listDocuments
+      summary: List the owner's indexed document names, newest first, with no query. Names only; no text or passage.
+      x-atlas-status: served by the Core (Library surface) under a current Documents grant
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      responses:
+        '200':
+          description: The owner's indexed documents. Empty while the Documents source is not permitted.
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/DocumentList
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/library/scan-drafts:
     post:
       operationId: searchDocumentOCRDrafts

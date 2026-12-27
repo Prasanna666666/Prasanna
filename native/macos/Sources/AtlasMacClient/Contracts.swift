@@ -313,6 +313,14 @@ public struct LibraryResult: Decodable, Sendable {
     public let results: [Item]
 }
 
+/// NA-93: the owner's indexed document names, newest first (GET /v1/library/documents). Names and dates only; no text.
+public struct DocumentList: Decodable, Sendable {
+    public struct Item: Decodable, Sendable {
+        public let sourceId: String; public let title: String; public let modified: String?
+    }
+    public let documents: [Item]
+}
+
 public struct HomeEnergy: Decodable, Sendable {
     public struct Summary: Decodable, Sendable { public let measuredWh: Int; public let estimatedWh: Int; public let missingSeconds: Int }
     /// `available` carries `summary`; any other status is shown as one plain line.

@@ -67,8 +67,7 @@ final class WorkspaceModel: ObservableObject {
     @Published private(set) var refreshing = false
     @Published private(set) var energy: HomeEnergy?
     @Published private(set) var portfolio: ConnectedPortfolio?
-    @Published private(set) var library: LibraryResult?
-    @Published var documentQuery = ""
+    @Published private(set) var documents: DocumentList?
     @Published var query = ""
     @Published var historyView: HistoryView = .active
 
@@ -338,13 +337,12 @@ final class WorkspaceModel: ObservableObject {
         guard let core else { return }
         portfolio = try? await core.connectedPortfolio()
     }
-    /// NA-42: searches the Core's documents for the owner's query. Nothing is searched without a query or a granted documents source.
-    func searchDocuments() async {
+    /// NA-93: the Documents screen loads the Core's list of the owner's document names on open. No query, no search box.
+    func loadDocuments() async {
         guard let core else { return }
-        let query = documentQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty, allowedSources.contains("documents") else { library = nil; return }
-        do { library = try await core.librarySearch(query, scope: ["documents"]) }
-        catch { library = nil; describe(error) }
+        guard allowedSources.contains("documents") else { documents = nil; return }
+        do { documents = try await core.documentList() }
+        catch { documents = nil; describe(error) }
     }
     func refreshHistory() async {
         guard let core else { return }; history = nil
