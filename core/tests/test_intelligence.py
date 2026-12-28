@@ -707,19 +707,21 @@ def test_a_slow_model_load_does_not_hold_the_host_pressure_update(tmp_path, monk
         worker.join(10)
 
 
-def test_named_route_cache_survives_interleaved_questions_without_retaining_text(tmp_path):
+
+def test_named_route_cache_survives_interleaved_questions_without_retaining_text(tmp_path, monkeypatch):
+    gw, _, sig, _ = world(tmp_path, names_kinds=True)
+    sig["s"] = Signals(choice="tfb")
+    gw.generate(context()[0])  # a fallback is already resident; only now can classification avoid a swap
+    sig["s"] = Signals()
     calls = []
 
-    def picker(question):
-        calls.append(question)
-        return "quick"
+    def classify(_route, ctx, _background):
+        calls.append(ctx.question)
+        return ModelAnswer("quick")
 
-    gw, _, sig, _ = world(tmp_path, names_kinds=True, kind_picker=picker)
-    sig["s"] = Signals(choice="tfb")
-    gw.generate(context()[0])  # only classify when a fallback is already resident
-    sig["s"] = Signals()
+    monkeypatch.setattr(gw, "_run", classify)
     first, _ = context()
-    second = replace(first, question="A synthetic follow-up")
+    second = replace(first, question="A synthetic follow-up", permit_id="another-task")
     assert gw._named_kind(first, Signals()) == "quick"
     assert gw._named_kind(second, Signals()) == "quick"
     assert gw._named_kind(first, Signals()) == "quick"
@@ -728,39 +730,39 @@ def test_named_route_cache_survives_interleaved_questions_without_retaining_text
     assert "A synthetic follow-up" not in repr(tuple(gw._named.keys()))
 
 
-def test_route_classifier_receives_prior_questions_but_not_prior_answers(tmp_path):
-    gw, runtime, sig, _ = world(tmp_path, names_kinds=True)
+def test_route_classifier_receives_prior_questions_but_not_prior_answers(tmp_path, monkeypatch):
+    gw, _, sig, _ = world(tmp_path, names_kinds=True)
     sig["s"] = Signals(choice="tfb")
     gw.generate(context()[0])
     sig["s"] = Signals()
     ctx, _ = context()
     ctx = replace(ctx, turns=(("What did the boiler repair cost?", "It cost 148.50 euros."),))
     seen = []
-    complete = runtime.complete
 
-    def record(model_id, context, max_context, should_stop=lambda: False, max_new_tokens=None):
-        if context.purpose == "route":
-            seen.append(context)
-        return complete(model_id, context, max_context, should_stop, max_new_tokens)
+    def classify(_route, route_context, _background):
+        seen.append(route_context)
+        return ModelAnswer("research")
 
-    runtime.complete = record
-    gw._named_kind(ctx, Signals())
+    monkeypatch.setattr(gw, "_run", classify)
+    assert gw._named_kind(ctx, Signals()) == "research"
     assert len(seen) == 1
     assert seen[0].turns == (("What did the boiler repair cost?", ""),)
     assert "148.50" not in repr(seen[0].turns)
 
 
-def test_unusable_route_classification_is_not_cached(tmp_path):
-    calls = []
-
-    def picker(_question):
-        calls.append(True)
-        return None if len(calls) == 1 else "research"
-
-    gw, _, sig, _ = world(tmp_path, names_kinds=True, kind_picker=picker)
+def test_unusable_route_classification_is_not_cached(tmp_path, monkeypatch):
+    gw, _, sig, _ = world(tmp_path, names_kinds=True)
     sig["s"] = Signals(choice="tfb")
     gw.generate(context()[0])
     sig["s"] = Signals()
+    replies = iter(("not a kind", "research"))
+    calls = []
+
+    def classify(_route, _context, _background):
+        calls.append(True)
+        return ModelAnswer(next(replies))
+
+    monkeypatch.setattr(gw, "_run", classify)
     ctx, _ = context()
     assert gw._named_kind(ctx, Signals()) is None
     assert gw._named_kind(ctx, Signals()) == "research"
@@ -768,32 +770,42 @@ def test_unusable_route_classification_is_not_cached(tmp_path):
 
 
 def test_cold_start_skips_separate_route_inference_and_loads_no_temporary_model(tmp_path):
-    calls = []
-    gw, runtime, *_ = world(tmp_path, names_kinds=True, kind_picker=lambda question: calls.append(question) or "quick")
+    gw, runtime, *_ = world(tmp_path, names_kinds=True)
     ctx, _ = context()
     assert gw._named_kind(ctx, Signals()) is None
-    assert calls == []
     assert runtime.loaded() == frozenset()
 
 
-def test_route_cache_distinguishes_same_follow_up_with_different_prior_questions(tmp_path):
-    calls = []
-    gw, _, sig, _ = world(tmp_path, names_kinds=True, kind_picker=lambda question: calls.append(question) or "research")
+def test_route_cache_distinguishes_same_follow_up_with_different_prior_questions(tmp_path, monkeypatch):
+    gw, _, sig, _ = world(tmp_path, names_kinds=True)
     sig["s"] = Signals(choice="tfb")
     gw.generate(context()[0])
     sig["s"] = Signals()
+    replies = iter(("research", "quick"))
+    calls = []
+
+    def classify(_route, route_context, _background):
+        calls.append(route_context.turns)
+        return ModelAnswer(next(replies))
+
+    monkeypatch.setattr(gw, "_run", classify)
     first, _ = context()
     first = replace(first, question="And last year?", turns=(("What did the boiler repair cost?", ""),))
     second = replace(first, turns=(("What did the rent cost?", ""),))
     assert gw._named_kind(first, Signals()) == "research"
-    assert gw._named_kind(second, Signals()) == "research"
-    assert calls == ["And last year?", "And last year?"]
+    assert gw._named_kind(second, Signals()) == "quick"
+    assert calls == [
+        (("What did the boiler repair cost?", ""),),
+        (("What did the rent cost?", ""),),
+    ]
 
 
-def test_primary_resident_skips_classifier_inference_for_every_question_kind(tmp_path):
-    calls = []
-    gw, runtime, *_ = world(tmp_path, names_kinds=True, kind_picker=lambda question: calls.append(question) or "quick")
-    gw.generate(context()[0])  # cold start loads the primary directly
+def test_primary_resident_skips_classifier_inference_for_every_question_kind(tmp_path, monkeypatch):
+    gw, runtime, *_ = world(tmp_path, names_kinds=True)
+    ctx, _ = context()
+    gw.generate(ctx)  # cold start loads the primary directly
     assert "prim" in runtime.loaded()
-    assert gw._named_kind(context()[0], Signals()) is None
+    calls = []
+    monkeypatch.setattr(gw, "_run", lambda *args: calls.append(args))
+    assert gw._named_kind(ctx, Signals()) is None
     assert calls == []
