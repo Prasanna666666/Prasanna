@@ -57,9 +57,7 @@ def kind_prompt(question: str, earlier_questions: Sequence[str] = ()) -> str:
         if cleaned:
             earlier.append(cleaned[:MAX_EARLIER_QUESTION_CHARS])
 
-    prompt = [
-        f"Classify the question below. Reply with exactly one word: {', '.join(KINDS)}."
-    ]
+    prompt = [f"Classify the question below. Reply with exactly one word: {', '.join(KINDS)}."]
     prompt.extend(options)
     prompt.append("")
     if earlier:
