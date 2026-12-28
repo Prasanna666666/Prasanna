@@ -707,7 +707,6 @@ def test_a_slow_model_load_does_not_hold_the_host_pressure_update(tmp_path, monk
         worker.join(10)
 
 
-
 def test_named_route_cache_survives_interleaved_questions_without_retaining_text(tmp_path, monkeypatch):
     gw, _, sig, _ = world(tmp_path, names_kinds=True)
     sig["s"] = Signals(choice="tfb")
