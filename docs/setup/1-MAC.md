@@ -11,7 +11,7 @@ Free disk space: about 65 GB while it installs on a Mac with 32 GB memory or mor
 2. Paste this line and press **Return**:
 
    ```
-   /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Prasanna666666/Prasanna/ui4-native-scratch/scripts/setup_mac.sh)"
+   /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Prasanna666666/Prasanna/genesis-stage2-foundation/scripts/setup_mac.sh)"
    ```
 
 3. Do what each window asks:
@@ -50,10 +50,10 @@ If Atlas is already open, just switch back to it. If it stops responding, quit w
 
 1. If the Mac asks to allow access to files, a drive, Calendar, Reminders or Notes, click **Allow**.
 2. Open **Settings** → **Your data**.
-3. **Documents** → **Update now**.
+3. **Documents** → confirm the authorised folder is available. Atlas searches it through macOS Spotlight; it does not need a separate full-text indexing pass.
 4. **Photos** → **Update now**. The first time takes long; leave the Mac on.
 5. **Notes, reminders and calendar** → **Update now**.
-6. Wait for the first document indexing pass to finish (check **Settings → Your data → Documents** for coverage/status). Then go to **Chat** and ask something about one of your documents. The first pass can take time because files must be extracted; later questions should use the saved index.
+6. Go to **Chat** and ask something about one of your documents. Atlas uses Spotlight to find relevant files, then reads only selected matches. Unsupported or unreadable files are reported; Atlas must not silently create a duplicate full-text index.
 
 ## Every day
 
@@ -63,7 +63,8 @@ If Atlas is already open, just switch back to it. If it stops responding, quit w
 - In a browser instead: click **Atlas Website**, also in **Applications**.
 
 - Mail and notes update by themselves at **05:00**. The Mac must be on; if it slept, they update when it wakes.
-- Documents and photos update only when you press **Update now**. Documents are searched from a persistent, encrypted local index. The first Update now extracts and indexes the selected folder; later searches reuse that index and do not make the model open every document. When the source is updated, Atlas processes only new or changed files in bounded batches. A changed file may be re-extracted to ensure an answer never cites stale text.
+- Documents are discovered through macOS Spotlight; Atlas does not maintain a duplicate full-text document index by default. For a question, it searches only authorised locations, reads relevant matches on demand, and cites the original file and page/paragraph where available. Any fallback for a format or location Spotlight cannot search must be explicit, bounded and temporary—not a silent full-library indexing job.
+- Photos may have a separate catalogue/recognition workflow; that is not document full-text indexing.
 
 ## If setup fails
 
