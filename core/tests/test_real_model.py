@@ -1,6 +1,6 @@
 """The Core with a real local model in its closed worker, on made-up data: photo questions, follow-ups, languages, hostile text, what is not known.
 
-Skipped unless ATLAS_REAL_MODEL_DIR names an MLX model folder (the "Real checks" workflow downloads a small public one). It says nothing about the speed of the
+Skipped unless ATLAS_REAL_MODEL_DIR names a model folder, MLX or one GGUF file (the "Real checks" workflow downloads a small public one). It says nothing about the speed of the
 owner's Mac or the quality of the larger model used there. Every question and answer is printed, so a person can judge it."""
 
 from __future__ import annotations
@@ -8,12 +8,14 @@ from __future__ import annotations
 import os
 import sys
 import time
+from pathlib import Path
 
 import pytest
 from conftest import World, grant, request
 from test_api import CLIENT, Harness
 
 from atlas_core.asked_photo import AskedPhotos
+from atlas_core.intelligence import RuntimeFailure
 from atlas_core.isolated import IsolatedEngine
 from atlas_core.mlx_runtime import MlxRuntime
 
@@ -58,15 +60,23 @@ class Model:
 
     def generate(self, context):
         started = time.monotonic()
-        answer = self.runtime.complete("real", context, CONTEXT, max_new_tokens=REPLY)
+        try:
+            answer = self.runtime.complete("real", context, CONTEXT, max_new_tokens=REPLY)
+        except RuntimeFailure as failed:
+            print(f"   ({context.purpose}, {time.monotonic() - started:.0f} s) failed: {failed}", flush=True)
+            raise
         print(f"   ({context.purpose}, {time.monotonic() - started:.0f} s) {answer.text!r}", flush=True)
         return answer
 
 
 @pytest.fixture(scope="module")
 def runtime():
-    engine = Engine("mlx")
-    engine.load(MODEL)
+    if any(Path(MODEL).rglob("*.gguf")):
+        engine = IsolatedEngine("llama_cpp")  # the runtime for a machine without Apple's graphics chip, in the unchanged closed worker
+        engine.load_with_context(MODEL, CONTEXT)
+    else:
+        engine = Engine("mlx")
+        engine.load(MODEL)
     assert engine.network_denied in ("launcher", "seccomp")
     made = MlxRuntime(engine)
     made._loaded = {"real"}

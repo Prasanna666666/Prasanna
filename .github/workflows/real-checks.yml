@@ -29,21 +29,38 @@ jobs:
       matrix:
         part: [test_real_model.py, test_real_model_work.py]  # slow without a Mac's graphics chip, so in two parts side by side
     runs-on: ubuntu-latest
-    timeout-minutes: 90
-    env:
-      MODEL: mlx-community/gemma-4-e2b-it-4bit  # the smallest of the family scripts/get_model.py installs
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
         with:
           python-version: "3.13"
-      - run: pip install -q -e "kit[secure]" -e core "mlx[cpu]" "mlx-lm>=0.31" huggingface_hub pytest pillow pyyaml
-      - run: python -c "import os; from huggingface_hub import snapshot_download; print(snapshot_download(os.environ['MODEL'], local_dir='model'))"
-      - name: The library alone, outside the closed worker
-        run: MLX_DISABLE_COMPILE=1 python -c "import mlx_lm; m,t=mlx_lm.load('model'); print(repr(mlx_lm.generate(m,t,prompt='The capital of France is',max_tokens=8)))"
+      - name: The Core and llama.cpp, the supported runtime for a machine without Apple's graphics chip
+        run: pip install -q --prefer-binary --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu -e "kit[secure]" -e "core[gguf]" huggingface_hub pytest pillow pyyaml
+        env:
+          CMAKE_BUILD_PARALLEL_LEVEL: "4"
+      - name: The smallest model of the family scripts/get_model.py installs
+        shell: python
+        run: |
+          from huggingface_hub import HfApi, hf_hub_download
+          for repo in ("ggml-org/gemma-4-E2B-it-GGUF", "unsloth/gemma-4-E2B-it-GGUF"):
+              try:
+                  names = [n for n in HfApi().list_repo_files(repo) if n.endswith(".gguf") and "mmproj" not in n.lower() and "/" not in n]
+              except Exception as error:
+                  print(repo, type(error).__name__)
+                  continue
+              print(repo, names)
+              found = next((n for kind in ("q4_k_m", "q4_0", "q8_0") for n in names if kind in n.lower()), None)
+              if found:
+                  print(hf_hub_download(repo, found, local_dir="model"))
+                  break
+          else:
+              raise SystemExit("no model file found")
       - name: The Core with a real model in its closed worker
         working-directory: core
-        run: ATLAS_REAL_MODEL_DIR="$GITHUB_WORKSPACE/model" python -m pytest -q -s -p no:cacheprovider --tb=short tests/${{ matrix.part }}
+        run: |
+          mkdir -p ../staged && mv ../model/*.gguf ../staged/
+          ATLAS_REAL_MODEL_DIR="$GITHUB_WORKSPACE/staged" python -m pytest -q -s -p no:cacheprovider --tb=short tests/${{ matrix.part }}
   mac:
     strategy:
       fail-fast: false
