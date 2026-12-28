@@ -22,7 +22,9 @@ private actor FixtureConnection: SignedAtlasCoreConnection {
                 "expires_at": ISO8601DateFormatter().string(from: Date().addingTimeInterval(600)),
                 "question": "Synthetic shared question", "state": "completed"
             ]], "more": false])
-        case ("POST", "/v1/sync"): return try reply(["results": [Any]()])  // UC-L16: no ruling on what the phone keeps
+        case ("POST", "/v1/sync"):   // UC-L16: the Core's ruling on what the phone keeps, as it sends it to a paired phone
+            return try reply(["results": [Any](), "cache": ["keep": ["notes"], "wipe": false, "reason": "",
+                                                          "expires_at": ISO8601DateFormatter().string(from: Date().addingTimeInterval(600))]])
         case ("POST", "/v1/tasks"):
             acceptedBody = try JSONSerialization.jsonObject(with: body ?? Data()) as? [String: Any] ?? [:]
             return try reply(task(), status: 201)
