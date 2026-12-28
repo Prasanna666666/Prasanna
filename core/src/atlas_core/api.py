@@ -1126,7 +1126,10 @@ class CoreApi:
             trips=inputs.get("trips"),
         )
         if page == "today":
-            cards, model_unavailable = service.today_cards(**card_inputs)  # the mixed items; the model orders them, the code picks the mix
+            # the candidates from every granted area; the model picks three to five and writes their headlines, the code keeps the numbers
+            cards, model_unavailable = service.today_cards(
+                **card_inputs, spending=inputs.get("spending"), health_week=inputs.get("health_week"), today=service.today_date()
+            )
         else:
             cards, model_unavailable = service.insight_cards(**card_inputs)
         body = service.page_body(page, inputs, cards) | {"model_unavailable": model_unavailable}
@@ -1144,11 +1147,19 @@ class CoreApi:
             money = self._insight_read(service.finance_summary)
             if money is not None and money.get("state") != "denied":
                 inputs["money"] = money
+                if page == "today":  # Today: the spending so far today against the usual day, under the same Finance grant
+                    spending = self._insight_read(service.today_spending)
+                    if spending is not None and spending.get("state") == "ready":
+                        inputs["spending"] = spending
         if "wellbeing" in areas and may("wellbeing"):
             health = self._insight_read(lambda: service.health_summary(None))
             if health is not None and health.get("state") != "denied":
                 trend = self._insight_read(service.health_trend)  # PAGE-01: the 30-day trend, under the same grant; {} with fewer than seven readings
                 inputs["wellbeing"] = health | ({"trend": trend} if trend else {})
+                if page == "today":  # Today: the newest reading against the last seven days' average, under the same Health grant
+                    week = self._insight_read(lambda: service.health_summary(7))
+                    if week is not None and week.get("state") == "ready":
+                        inputs["health_week"] = week
         if "papers" in areas and may("papers") and self._consent is not None:
             listed = self._insight_read(self._consent.list_documents)
             if listed is not None:

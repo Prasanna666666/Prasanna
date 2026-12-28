@@ -3047,20 +3047,60 @@ class TaskService:
         cards were built from. The model sees no passage; the reply is checked by the caller before any word is used."""
         return self._insight_plan("Write a short card title and detail for each numbered line.", facts, sources, choice)
 
+    def today_date(self) -> date:
+        """Today: the owner's date for the Today candidates (UTC, as the Health trend reads it)."""
+        return self._d.clock().astimezone(UTC).date()
+
+    def today_spending(self) -> dict[str, Any]:
+        """Today: the expense recorded today against the usual day (the mean daily expense of the SPENDING_WINDOW days before), exact sums computed
+        by code from the Finance records. Served only under a current grant for exactly the Finance domain; a withdrawn grant answers `denied`."""
+        d = self._d
+        if d.finance_records is None:
+            raise CoreError("not_found")
+        token = self._summary_permit(MONEY_DOMAIN, None)
+        if token is None:
+            return {"state": "denied"}
+        today = self.today_date()
+        currency, spent_today, usual = insights.spending_split(transactions(list(d.finance_records())), today)
+        if MONEY_DOMAIN not in d.policy.revalidate(token, d.clock())[0]:
+            return {"state": "denied"}
+        return {
+            "state": "ready",
+            "currency": currency,
+            "today": f"{spent_today.quantize(Decimal('0.01'))}",
+            "usual": f"{usual.quantize(Decimal('0.01'))}",
+            "window_days": insights.SPENDING_WINDOW,
+            "computed_by_code": True,
+        }
+
     def today_cards(
-        self, *, money, documents, mail, travel, health, sources: list[str], trips=None
+        self,
+        *,
+        money,
+        documents,
+        mail,
+        travel,
+        health,
+        sources: list[str],
+        trips=None,
+        spending=None,
+        health_week=None,
+        today: date | None = None,
     ) -> tuple[list[dict[str, str]], bool]:
-        """Today: the mixed items from every granted area (insights.today_candidates), in the order the local model gives them under a permit for
-        exactly the granted sources, then one from each area with data (insights.today_mix). A model failure keeps the code's order and sets the flag."""
-        cards = insights.today_candidates(money=money, documents=documents, mail=mail, travel=travel, health=health, trips=trips)
+        """Today: the candidate cards from every granted area (insights.today_candidates). The local model picks three to five and writes one
+        headline for each, from those cards' own facts, under a permit for exactly the granted sources (insights.today_pick). A model failure
+        gives the fixed fallback order (insights.today_mix) and sets the flag."""
+        cards = insights.today_candidates(
+            money=money, documents=documents, mail=mail, travel=travel, health=health, trips=trips, spending=spending, health_week=health_week, today=today
+        )
         if not cards:
             return [], False
         try:
-            order = insights.parse_order(self._insight_plan("Order the numbered lines by how useful each is to the owner today. Reply with the line numbers only, most useful first.", insights.facts(cards), sources, None), len(cards))
+            reply = self._insight_plan(insights.TODAY_INSTRUCTION, insights.facts(cards), sources, None)
         except Exception as error:  # the model is optional for Today; log the error class only
             log.info("today model unavailable: %s", type(error).__name__)
             return insights.today_mix(cards), True
-        return insights.today_mix(cards, order), False
+        return insights.today_pick(cards, reply), False
 
     def _insight_plan(self, instruction: str, facts: list[str], sources: list[str], choice: str | None) -> str:
         """One local model call over the numbered insight lines, under a current permit for exactly `sources`; the caller checks the reply."""
