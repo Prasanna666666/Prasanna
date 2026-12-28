@@ -168,7 +168,9 @@ def test_a_store_written_by_a_newer_version_is_refused_not_guessed_at(tmp_path):
 def test_no_source_file_names_an_existing_database_or_writes_outside_its_own_store():
     for path in SRC.glob("*.py"):
         text = path.read_text()
-        if path.name == "photo_earlier.py":  # owner direction, 28 Dec 2026: reuses the earlier photo index, read-only (test_photo_agent.py proves its bytes stay the same)
+        if (
+            path.name == "photo_earlier.py"
+        ):  # owner direction, 28 Dec 2026: reuses the earlier photo index, read-only (test_photo_agent.py proves its bytes stay the same)
             assert "mode=ro&immutable=1" in text and not re.search(r"INSERT|UPDATE|DELETE", text)
             continue
         assert not re.search(r"finance\.db|library\.db|aperture\.db|ATLAS_DB_KEY|database_key", text), path.name

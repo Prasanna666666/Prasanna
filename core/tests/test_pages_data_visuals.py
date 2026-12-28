@@ -5,8 +5,7 @@ A visual shows only what its granted source holds: an ungranted source (its port
 
 from __future__ import annotations
 
-from conftest import World, grant
-from test_insights import _docs, _Consent
+from test_insights import _Consent, _docs
 from test_pages import _owner, _page
 
 from atlas_core import pages
@@ -41,7 +40,9 @@ def test_a_synthetic_trip_shows_on_the_travel_page(tmp_path):
 def test_trip_weather_is_added_to_the_trip_card_where_present(tmp_path):
     h = _owner(tmp_path, ["travel"])
     h.api._trip_records_port = lambda: [LISBON]
-    h.api._trip_weather_port = lambda: [{"trip": "trip-lisbon", "title": "Lisbon week", "destination": "Lisbon", "days_until": 70, "temperature_c": 14.0, "condition": "clear"}]
+    h.api._trip_weather_port = lambda: [
+        {"trip": "trip-lisbon", "title": "Lisbon week", "destination": "Lisbon", "days_until": 70, "temperature_c": 14.0, "condition": "clear"}
+    ]
     _, body = _page(h, "travel")
     assert _visual(body, "Trips")["items"][0]["value"] == "Lisbon · 2027-03-10 · 14.0 C, clear"
 

@@ -65,7 +65,9 @@ def schedule(records: Iterable[tuple[str, str, Mapping[str, Any]]], meals: Mappi
     return rows + planned
 
 
-def _dated(records: Iterable[tuple[str, str, Mapping[str, Any]]], wanted: Mapping[str, Any], today: date, first: int, last: int) -> list[tuple[int, dict[str, str]]]:
+def _dated(
+    records: Iterable[tuple[str, str, Mapping[str, Any]]], wanted: Mapping[str, Any], today: date, first: int, last: int
+) -> list[tuple[int, dict[str, str]]]:
     found = []
     for domain, title, fields in records:
         if domain in ("admin", "projects", "commitments") and fields.get("status") not in (None, "open"):

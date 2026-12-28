@@ -30,17 +30,22 @@ def _territories() -> str:
 
     def rail(scope: str, tone: int) -> str:
         return "".join(
-            f'{scope}:is(.navlink,.life)[href="{path}"]{{--hue:{TERRITORIES[name][tone]};--hue-soft:{TERRITORIES[name][tone + 1]}}}' for name, path in RAIL_PATHS.items()
+            f'{scope}:is(.navlink,.life)[href="{path}"]{{--hue:{TERRITORIES[name][tone]};--hue-soft:{TERRITORIES[name][tone + 1]}}}'
+            for name, path in RAIL_PATHS.items()
         )
 
     dark, picked = ':root:not([data-theme="light"]) ', ':root[data-theme="dark"] '  # named first: Python 3.11 allows no reused quote in an f-string
-    return (
-        f"@layer territories{{{light}{rail('', 0)}@media (prefers-color-scheme:dark){{{system}{rail(dark, 2)}}}"
-        f"{chosen}{rail(picked, 2)}}}"
-    )
+    return f"@layer territories{{{light}{rail('', 0)}@media (prefers-color-scheme:dark){{{system}{rail(dark, 2)}}}{chosen}{rail(picked, 2)}}}"
 
 
-RAIL_PATHS = {"photos": "/pages/photos", "search": "/pages/documents", "health": "/pages/health", "travel": "/pages/travel", "finance": "/pages/money", "house": "/pages/energy"}
+RAIL_PATHS = {
+    "photos": "/pages/photos",
+    "search": "/pages/documents",
+    "health": "/pages/health",
+    "travel": "/pages/travel",
+    "finance": "/pages/money",
+    "house": "/pages/energy",
+}
 
 BASE = """
 @font-face{font-family:"Atlas Inter";src:url(/static/fonts/inter-latin-wght.woff2) format("woff2");font-weight:100 900;font-style:normal;font-display:swap}

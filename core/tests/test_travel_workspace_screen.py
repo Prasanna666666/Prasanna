@@ -155,7 +155,9 @@ def test_a_booking_document_is_attached_to_a_stop_persists_and_is_withheld_when_
     saved = bench.rows()[0]
     assert (saved["evidence_id"], saved["evidence_version"], saved["evidence_name"]) == (stay["source_id"], stay["version"], "stay.txt")
     assert "Booking reference: SYN-42" in workspace.panel(bench.record(), bookings)
-    missing = bench.operation("museum", "save", evidence="missing") | {k: str(v) for k, v in saved.items() if k not in ("id", "evidence_id", "evidence_version", "evidence_name")}
+    missing = bench.operation("museum", "save", evidence="missing") | {
+        k: str(v) for k, v in saved.items() if k not in ("id", "evidence_id", "evidence_version", "evidence_name")
+    }
     assert workspace.edit(bench.link, bench.record(), missing, bookings) == "Stop not changed: enter valid offset times inside the trip and a transfer buffer."
     assert bench.rows()[0] == saved
     (bench.world.docs / "stay.txt").write_text(DOCUMENTS["stay.txt"].replace("300.00", "999.00"), encoding="utf-8")

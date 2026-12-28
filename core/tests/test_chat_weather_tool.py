@@ -7,7 +7,7 @@ import json
 from datetime import UTC, datetime
 
 from atlas_core import chat_weather_tool as tool
-from atlas_core.weather import CONFIG_FILE, LOCATION_CACHE, GEOCODE_URL, OpenMeteoProvider, WeatherReading
+from atlas_core.weather import CONFIG_FILE, GEOCODE_URL, LOCATION_CACHE, OpenMeteoProvider, WeatherReading
 
 CITY = "Testville"
 KEY = "SYNTHETIC-KEY-0002"

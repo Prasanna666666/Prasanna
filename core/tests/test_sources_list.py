@@ -20,7 +20,6 @@ from atlas_core.operations import DeviceOperations
 from atlas_core.rules import load_rules
 from atlas_core.sources_list import SourceFacts, build_sources
 
-
 OWNER = "owner-mac-0001"
 PHONE = "owner-phone-0001"
 REVOKED = "owner-tablet-0002"
@@ -89,7 +88,12 @@ def test_a_deferred_source_is_blocked_with_no_action():
 def test_every_row_is_a_short_plain_sentence_under_the_contract_and_has_no_path_or_secret():
     combos = [
         SourceFacts(),
-        SourceFacts(granted=frozenset({"documents", "mail", "calendar"}), offered=frozenset({"documents", "mail", "calendar", "photos"}), gmail="connected", weather_configured=True),
+        SourceFacts(
+            granted=frozenset({"documents", "mail", "calendar"}),
+            offered=frozenset({"documents", "mail", "calendar", "photos"}),
+            gmail="connected",
+            weather_configured=True,
+        ),
         SourceFacts(offered=frozenset({"mail", "photos"}), gmail="waiting", deferred=frozenset({"mail_attachment"})),
         SourceFacts(granted=frozenset({"mail"}), gmail="unavailable"),
     ]

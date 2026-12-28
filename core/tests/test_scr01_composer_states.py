@@ -49,7 +49,7 @@ def test_a_picture_is_previewed_removed_with_the_words_kept_and_asked_about_in_a
             box.fill(QUESTION)
 
             # 1. chosen: the picture is previewed in the composer and the question is kept
-            page.locator("#main").evaluate("e => e.firstElementChild.setAttribute(\'data-before\', \'\')")
+            page.locator("#main").evaluate("e => e.firstElementChild.setAttribute('data-before', '')")
             page.locator("#attach-file").set_input_files(str(tmp_path / "letter.png"))
             page.locator("section.attached").wait_for()
             chip = page.locator("section.attached")
@@ -58,19 +58,19 @@ def test_a_picture_is_previewed_removed_with_the_words_kept_and_asked_about_in_a
             assert "Read for this question only, not saved" in chip.inner_text()
 
             # 2. removed: the chip goes, the typed question stays, nothing is saved
-            page.locator("#main").evaluate("e => e.firstElementChild.setAttribute(\'data-before\', \'\')")
+            page.locator("#main").evaluate("e => e.firstElementChild.setAttribute('data-before', '')")
             page.get_by_role("button", name="Remove letter.png").click()
             page.locator("section.attached").wait_for(state="detached")
             assert page.locator("section.attached").count() == 0 and box.input_value() == QUESTION
             assert set(world.docs.iterdir()) == before
 
             # 3. a text file is chosen, saved on its own step, and its chip shows the saved state
-            page.locator("#main").evaluate("e => e.firstElementChild.setAttribute(\'data-before\', \'\')")
+            page.locator("#main").evaluate("e => e.firstElementChild.setAttribute('data-before', '')")
             page.locator("#attach-file").set_input_files(str(tmp_path / "repair.txt"))
             page.get_by_role("button", name="Save repair.txt to Documents").wait_for()
             save = page.get_by_role("button", name="Save repair.txt to Documents")
             assert save.count() == 1
-            page.locator("#main").evaluate("e => e.firstElementChild.setAttribute(\'data-before\', \'\')")
+            page.locator("#main").evaluate("e => e.firstElementChild.setAttribute('data-before', '')")
             save.click()
             page.get_by_text("Saved repair.txt to your documents folder.").first.wait_for()
             assert "Saved repair.txt to your documents folder." in page.content()

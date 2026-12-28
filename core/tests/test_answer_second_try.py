@@ -79,7 +79,10 @@ def test_an_answer_keeps_its_lists_and_bold_words_and_never_its_markup():
     import atlas_chat_web
 
     drawn = atlas_chat_web.worded("Pack **light**:\n- a coat\n- <script>x</script>\n\nHave fun.")
-    assert drawn == "<div class='reply rich'><p>Pack <strong>light</strong>:</p><ul><li>a coat</li><li>&lt;script&gt;x&lt;/script&gt;</li></ul><p>Have fun.</p></div>"
+    assert (
+        drawn
+        == "<div class='reply rich'><p>Pack <strong>light</strong>:</p><ul><li>a coat</li><li>&lt;script&gt;x&lt;/script&gt;</li></ul><p>Have fun.</p></div>"
+    )
     assert atlas_chat_web.worded("Just <b>words</b>.") == "<p class='reply'>Just &lt;b&gt;words&lt;/b&gt;.</p>"
 
 

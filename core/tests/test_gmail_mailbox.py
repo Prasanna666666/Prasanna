@@ -143,7 +143,7 @@ def test_a_finished_sign_in_is_kept_only_in_the_keychain_and_removed_on_disconne
     assert connect.resume("owner", owner_current=lambda: True)  # as after a restart: no browser, no typing
     assert connect.status("owner", "gmail", owner_current=lambda: True) == "connected" and connect.account("owner", "gmail") == "owner@example.test"
     google.asked.clear()
-    connect._sessions.revoke_at_provider = lambda provider, token: True  # noqa: SLF001 - the end of the grant at Google has its own tests
+    connect._sessions.revoke_at_provider = lambda provider, token: True
     connect.disconnect("owner", "gmail")
     assert chain == {} and not connect.resume("owner", owner_current=lambda: True)
 
@@ -172,7 +172,7 @@ def test_no_mail_body_is_stored_and_what_the_model_understood_is_kept_until_the_
     source, version, text = unread["Subject: Boiler service"]
     assert "12 January 2027" in text  # fetched now, for the model
     index.keep_understood(source, version, ("appointment_travel", "Boiler service", "2027-01-12", None))
-    stored = " ".join(str(value) for row in index._conn.execute("SELECT * FROM msgs") for value in tuple(row))  # noqa: SLF001
+    stored = " ".join(str(value) for row in index._conn.execute("SELECT * FROM msgs") for value in tuple(row))
     assert "Boiler service" in stored and "12 January" not in stored and "4711" not in stored
     assert index.understood()[source][2] == "2027-01-12" and len(index.not_understood(10)) == 2
     google.asked.clear()

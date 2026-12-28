@@ -91,9 +91,7 @@ def _file_name_in(card: dict) -> bool:
 
 
 def test_a_synthetic_trip_bill_and_reading_produce_candidates_with_their_facts():
-    cards = insights.today_candidates(
-        money=_bills(), documents=_documents(), trips=[_trip()], health_week=_week(), spending=_spending(), today=TODAY
-    )
+    cards = insights.today_candidates(money=_bills(), documents=_documents(), trips=[_trip()], health_week=_week(), spending=_spending(), today=TODAY)
     titles = {card["title"] for card in cards}
     assert {"Next trip", "Bills due this month", "Change from 7-day average", "Spending today", "Recent documents"} <= titles
     assert next(c for c in cards if c["title"] == "Next trip")["detail"] == "Lisbon · 5 days to go"

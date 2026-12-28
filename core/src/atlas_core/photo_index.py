@@ -301,7 +301,8 @@ class PhotoIndex:
                 return
             details = {**json.loads(row[1]), **{name: value for name, value in seen.items() if value}}
             self._conn.execute(
-                "UPDATE photos SET details=?, haystack=? WHERE id=?", (json.dumps(details, sort_keys=True), _columns(row[0], details)[4] + seen_text(details).lower(), source_id)
+                "UPDATE photos SET details=?, haystack=? WHERE id=?",
+                (json.dumps(details, sort_keys=True), _columns(row[0], details)[4] + seen_text(details).lower(), source_id),
             )
 
     def shown(self, limit: int = 12) -> list[tuple[str, int]]:

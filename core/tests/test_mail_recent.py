@@ -16,14 +16,34 @@ from atlas_core.access import AllowAll
 from atlas_core.mail import useful_kind
 from atlas_core.policy import PermissionRevoked
 
-BILL = {"message_id": "msg-bill@example.invalid", "sender": "billing@example.invalid", "date": "2026-06-01T09:00:00+00:00",
-        "subject": "Your invoice", "body": "Amount due 42.50 by 2026-06-20. BILL-SENTINEL-1"}
-TRAVEL = {"message_id": "msg-travel@example.invalid", "sender": "travel@example.invalid", "date": "2026-06-03T09:00:00+00:00",
-          "subject": "Booking confirmed", "body": "Your flight leaves at 08:10. TRAVEL-SENTINEL-2"}
-PLAIN = {"message_id": "msg-plain@example.invalid", "sender": "friend@example.invalid", "date": "2026-06-04T09:00:00+00:00",
-         "subject": "Hello", "body": "Just saying hi. PLAIN-SENTINEL-3"}
-REPLY = {"message_id": "msg-reply@example.invalid", "sender": "colleague@example.invalid", "date": "2026-06-05T09:00:00+00:00",
-         "subject": "Plan", "body": "Could you confirm the room? REPLY-SENTINEL-4"}
+BILL = {
+    "message_id": "msg-bill@example.invalid",
+    "sender": "billing@example.invalid",
+    "date": "2026-06-01T09:00:00+00:00",
+    "subject": "Your invoice",
+    "body": "Amount due 42.50 by 2026-06-20. BILL-SENTINEL-1",
+}
+TRAVEL = {
+    "message_id": "msg-travel@example.invalid",
+    "sender": "travel@example.invalid",
+    "date": "2026-06-03T09:00:00+00:00",
+    "subject": "Booking confirmed",
+    "body": "Your flight leaves at 08:10. TRAVEL-SENTINEL-2",
+}
+PLAIN = {
+    "message_id": "msg-plain@example.invalid",
+    "sender": "friend@example.invalid",
+    "date": "2026-06-04T09:00:00+00:00",
+    "subject": "Hello",
+    "body": "Just saying hi. PLAIN-SENTINEL-3",
+}
+REPLY = {
+    "message_id": "msg-reply@example.invalid",
+    "sender": "colleague@example.invalid",
+    "date": "2026-06-05T09:00:00+00:00",
+    "subject": "Plan",
+    "body": "Could you confirm the room? REPLY-SENTINEL-4",
+}
 
 
 def test_only_actionable_mail_is_listed_newest_first_with_structured_fields(tmp_path):
@@ -86,7 +106,7 @@ def test_the_useful_mail_answers_validate_against_the_contract(tmp_path):
         build(index)
         contracts.validate("MailUseful", {"state": "available", "items": index.list_useful()}, "1.1")
         contracts.validate("MailUseful", {"state": "not_connected", "items": []}, "1.1")
-        with pytest.raises(Exception):
+        with pytest.raises(contracts.ContractError):
             contracts.validate("MailUseful", {"state": "available", "items": [], "subject": "x"}, "1.1")
     finally:
         index.close()

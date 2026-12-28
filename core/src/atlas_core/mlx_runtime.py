@@ -8,6 +8,7 @@ claim about speed, memory or quality: those are measured on the target Mac (noth
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import importlib
 import json
@@ -124,7 +125,7 @@ PLAN_INSTRUCTIONS = (
     'and reply with one JSON object only: {"lookups": [{"source": "<source name>", "query": "<search words>"}]}. '
     "Use only the source names the owner allows, each at most once, and name every one that could help. calendar holds the owner's events, trips, promises and due dates; "
     "notes holds notes, projects and belongings; finance holds payments and bills; health holds readings; documents holds papers. "
-    "Keep each query to plain words taken from the question. Add \"team\": true next to \"lookups\" only when the answer must combine or compare facts from "
+    'Keep each query to plain words taken from the question. Add "team": true next to "lookups" only when the answer must combine or compare facts from '
     "more than one source. Do not answer the question."
 )
 
@@ -189,7 +190,7 @@ def _notes(context: ModelContext) -> str:
     return f"{NOTES_INSTRUCTIONS}\n\nSPECIALIST NOTES (data):\n{rows}\n\n"
 
 
-def build_prompt(context: ModelContext) -> str:
+def build_prompt(context: ModelContext) -> str:  # noqa: PLR0911 - one return per purpose
     """Build the model prompt from the purpose-specific instructions and the whitespace-normalised question."""
     if (instructions := TASK_PLAN_INSTRUCTIONS.get(getattr(context, "purpose", "answer"))) is not None:
         return f"{instructions}\n\nREQUEST: {' '.join(context.question.split())}\n\nJSON:"
@@ -295,12 +296,10 @@ class AnswerTextStream:
         for char in chunk:
             if self._escape:
                 self._escape += char
-                complete = len(self._escape) == 2 if self._escape[1] != "u" else len(self._escape) == 6
+                complete = len(self._escape) == len("\\n" if self._escape[1] != "u" else "\\u0000")
                 if complete:
-                    try:
-                        out.append(json.loads('"' + self._escape + '"'))
-                    except ValueError:
-                        pass  # a malformed escape is dropped here; the parsed reply decides the final text
+                    with contextlib.suppress(ValueError):
+                        out.append(json.loads('"' + self._escape + '"'))  # a malformed escape is dropped here; the parsed reply decides the final text
                     self._escape = ""
             elif char == "\\":
                 self._escape = "\\"
@@ -310,7 +309,6 @@ class AnswerTextStream:
             else:
                 out.append(char)
         return "".join(out)
-
 
     def _plain(self, chunk: str) -> str:
         out: list[str] = []
@@ -358,7 +356,10 @@ def _used(answer: str, listed: str, passages: Sequence[Any]) -> tuple[dict[str, 
         lines = [(line.strip(), {word.casefold() for word in _WORD.findall(line)}) for line in text.splitlines() if line.strip()]
         nearest = [max(lines, key=lambda line: len(line[1] & words) / (len(line[1]) + 4)) for words in said] if lines else []
         near = [line for (line, held), words in zip(nearest, said, strict=False) if len(held & words) >= _NEAR]
-        cited.extend({"evidence": evidence, "quote": line} for line in dict.fromkeys(near or ([max(lines, key=lambda line: len(line[1] & set().union(*said)))[0]] if lines and said else [])))
+        cited.extend(
+            {"evidence": evidence, "quote": line}
+            for line in dict.fromkeys(near or ([max(lines, key=lambda line: len(line[1] & set().union(*said)))[0]] if lines and said else []))
+        )
     return tuple(cited)
 
 

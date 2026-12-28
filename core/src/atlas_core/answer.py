@@ -630,14 +630,35 @@ def _spoken(draft: str) -> list[str]:
 _SHARED_WORDS = 2  # a sentence and a source clause sharing this many words speak of the same thing
 
 
-_PERIOD = re.compile(
-    r"\b(?:per|a|an|each|every)\s+(day|week|month|year)\b|\b(daily|weekly|monthly|yearly|annual|annually|annum)\b", re.IGNORECASE
-)
+_PERIOD = re.compile(r"\b(?:per|a|an|each|every)\s+(day|week|month|year)\b|\b(daily|weekly|monthly|yearly|annual|annually|annum)\b", re.IGNORECASE)
 _PERIOD_OF = {"daily": "day", "weekly": "week", "monthly": "month", "yearly": "year", "annual": "year", "annually": "year", "annum": "year"}
 
 
 _MONTH_FIRST = re.compile(r"\b([^\W\d_]{3,9})\.? (\d{1,2})(?:st|nd|rd|th)?, (\d{4})\b")  # "January 14, 2027": its comma ends no clause
-_ONLY_A_PRICE = frozenset("cost costs costing price priced pay payment payments paid paying pays amount amounts comes total totals charge charged fee premium".split())
+_ONLY_A_PRICE = frozenset(
+    [
+        "cost",
+        "costs",
+        "costing",
+        "price",
+        "priced",
+        "pay",
+        "payment",
+        "payments",
+        "paid",
+        "paying",
+        "pays",
+        "amount",
+        "amounts",
+        "comes",
+        "total",
+        "totals",
+        "charge",
+        "charged",
+        "fee",
+        "premium",
+    ]
+)
 
 
 def _one_date(text: str) -> str:
@@ -681,7 +702,9 @@ def _faithful(draft: str, cited: Sequence[str], citations: Sequence[dict[str, An
             if told:
                 words = words | spoken_of
             stated_periods = _periods(part)  # one payment is not "a year": a period needs a cited clause on the same subject that says it
-            said = {period for piece, (about, held, _limited) in zip(pieces, sources, strict=True) if words & about or stated <= held for period in _periods(piece)}
+            said = {
+                period for piece, (about, held, _limited) in zip(pieces, sources, strict=True) if words & about or stated <= held for period in _periods(piece)
+            }
             if stated_periods - said:
                 return False
             spoken_of |= words
@@ -855,7 +878,9 @@ def recheck_saved_answer(envelope: dict[str, Any], sources: SourceStore, *, rest
             "verification": {"status": "unverified", "unproven_figures": [], "unproven_dates": [], "citation_failures": []},
         }
     refreshed = _restore_evidence_limits(envelope, cited, sources)
-    return _withhold_unverified_restricted(refreshed, faithful=_faithful(envelope["answer"], cited, envelope["citations"], sources)) if restricted else refreshed
+    return (
+        _withhold_unverified_restricted(refreshed, faithful=_faithful(envelope["answer"], cited, envelope["citations"], sources)) if restricted else refreshed
+    )
 
 
 def _restore_evidence_limits(envelope: dict[str, Any], cited: list[str], sources: SourceStore) -> dict[str, Any]:

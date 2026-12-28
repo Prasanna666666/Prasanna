@@ -188,13 +188,13 @@ def test_a_large_library_is_matched_quickly(world):
 
 
 def test_an_interrupted_first_read_keeps_what_it_has_and_goes_on_from_there(world):
-    core, index = world.start()
+    _core, index = world.start()
     for number in range(4):
         _photo(world.photos, f"more{number}.png", "white")
     asked = []
     index.request_scan()
-    index.run(yield_to=lambda: asked.append(1) or len(asked) > 2)  # noqa: PLR2004 - a question arrives part of the way
+    index.run(yield_to=lambda: asked.append(1) or len(asked) > 2)
     kept = index.coverage()
-    assert 2 <= kept["total"] < 6 and not kept["scan_complete"]  # noqa: PLR2004
+    assert 2 <= kept["total"] < 6 and not kept["scan_complete"]
     index.run()
-    assert index.coverage()["total"] == 6 and index.coverage()["scan_complete"]  # noqa: PLR2004
+    assert index.coverage()["total"] == 6 and index.coverage()["scan_complete"]

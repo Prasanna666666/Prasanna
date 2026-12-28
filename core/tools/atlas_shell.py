@@ -22,7 +22,12 @@ MY_LIFE = (
 )
 QUIET = (
     ("actions", "Activity", "/actions", "M4 7h11M11 4l4 3-4 3M20 17H9M13 14l-4 3 4 3"),
-    ("settings", "Settings", "/settings", "M4 7h9m5 0h2M4 17h2m5 0h9M15.5 4.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5zM8.500 14.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5z"),
+    (
+        "settings",
+        "Settings",
+        "/settings",
+        "M4 7h9m5 0h2M4 17h2m5 0h9M15.5 4.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5zM8.500 14.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5z",
+    ),
 )
 # SCR-01 (owner direction, 21 Dec 2026): the rail holds only the domain workspaces, Activity and Settings. Radar, Practice, Mail, Dates and
 # Calendar have no rail entry; they are reached from Quick find and in-page links.

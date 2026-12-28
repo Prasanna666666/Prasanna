@@ -95,7 +95,9 @@ def test_a_specialist_with_nothing_to_say_is_left_out_and_the_answer_is_still_wr
 
 
 def test_a_team_needs_two_chosen_sources_that_gave_something():
-    plan = chat_plan.validate('{"lookups": [{"source": "mail", "query": "a"}, {"source": "finance", "query": "b"}], "team": true}', ["mail", "finance", "health"], "q")
+    plan = chat_plan.validate(
+        '{"lookups": [{"source": "mail", "query": "a"}, {"source": "finance", "query": "b"}], "team": true}', ["mail", "finance", "health"], "q"
+    )
     assert plan.team and plan.named == ("mail", "finance")
     assert not chat_plan.validate('{"lookups": [{"source": "mail", "query": "a"}], "team": true}', ["mail"], "q").team
     stored = {"team": True, "named": ["mail", "finance"]}

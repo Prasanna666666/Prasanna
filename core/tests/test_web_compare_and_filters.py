@@ -76,7 +76,7 @@ def _finance_world(tmp_path):
     return world
 
 
-@pytest.mark.skip(reason='Home no longer shows the compare control (owner UI rule, Dec 2026); the compare route keeps its tests')
+@pytest.mark.skip(reason="Home no longer shows the compare control (owner UI rule, Dec 2026); the compare route keeps its tests")
 def test_home_compares_a_reviewed_lease_with_the_paid_rent_record_and_opens_both_sources(tmp_path):
     world = _finance_world(tmp_path)
     core = world.build()
@@ -172,7 +172,7 @@ def _photo(folder: Path, name: str, stamp: int, lat: float | None = None, lon: f
     os.utime(folder / name, (stamp, stamp))
 
 
-@pytest.mark.skip(reason='Home no longer shows the search filters (owner UI rule, Dec 2026); the filter logic keeps its tests in the Core')
+@pytest.mark.skip(reason="Home no longer shows the search filters (owner UI rule, Dec 2026); the filter logic keeps its tests in the Core")
 def test_home_search_filters_apply_exactly_or_say_why_a_source_was_skipped(tmp_path):
     photos = tmp_path / "photos"
     photos.mkdir()

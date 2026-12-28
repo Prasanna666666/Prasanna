@@ -24,6 +24,8 @@ from urllib.parse import urlencode
 NOT_CONFIGURED, OK, PROVIDER_ERROR = "not_configured", "ok", "provider_error"
 STATUSES = (NOT_CONFIGURED, OK, PROVIDER_ERROR)  # closed: the route answers one of these and nothing else
 CONDITIONS = ("clear", "cloudy", "rain", "snow", "fog", "storm", "other")  # closed categories: a provider text is never returned
+COLDEST_C, HOTTEST_C = -90.0, 60.0  # a reading outside what the Earth has seen is refused
+MIN_LOCATION, MAX_LOCATION, MAX_KEY = 2, 80, 256  # characters
 CONFIG_FILE = "weather.json"  # under the data folder: {"location": "...", "provider_key": "..."}
 LOCATION_CACHE = "weather_location.json"  # under the data folder: the geocoded latitude and longitude of the saved location
 GEOCODE_URL = "https://geocoding-api.open-meteo.com/v1/search"
@@ -66,9 +68,9 @@ def load_settings(path: Path) -> WeatherSettings | None:
     if not isinstance(value, dict):
         return None
     location, key = value.get("location"), value.get("provider_key")
-    if not isinstance(location, str) or not 2 <= len(location.strip()) <= 80:
+    if not isinstance(location, str) or not MIN_LOCATION <= len(location.strip()) <= MAX_LOCATION:
         return None
-    if not isinstance(key, str) or not key.strip() or len(key) > 256:
+    if not isinstance(key, str) or not key.strip() or len(key) > MAX_KEY:
         return None
     return WeatherSettings(location.strip(), key.strip())
 
@@ -144,7 +146,7 @@ class WeatherService:
             return {"status": NOT_CONFIGURED}
         try:
             reading = self._provider.current(settings.location, settings.key)
-        except Exception:  # any provider failure is the same closed answer; its text may hold the key, so it is dropped
+        except Exception:  # noqa: BLE001 - any provider failure is the same closed answer; its text may hold the key, so it is dropped
             return {"status": PROVIDER_ERROR}
         if not _reading_ok(reading):
             return {"status": PROVIDER_ERROR}
@@ -245,7 +247,10 @@ class OpenMeteoProvider:
                 daily["precipitation_probability_max"],
                 strict=True,
             )
-            days = [{"day": day, "condition": condition_for_code(code), "low_c": low, "high_c": high, "rain_percent": rain} for day, code, low, high, rain in columns]
+            days = [
+                {"day": day, "condition": condition_for_code(code), "low_c": low, "high_c": high, "rain_percent": rain}
+                for day, code, low, high, rain in columns
+            ]
             for name, column in EXTRAS.items():
                 for day, value in zip(days, daily.get(column) or [], strict=False):
                     if isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(value):

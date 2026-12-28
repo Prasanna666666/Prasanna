@@ -334,7 +334,9 @@ def _found(found: dict[str, Any]) -> str:
     """PRD-Q09 / PRD-Q13: the search without a model shows a ranked shortlist, and says so, and says when an excerpt was cut."""
     hits = [hit for hit in found.get("results", []) if isinstance(hit, dict)]
     return f"<ul class='results'>{''.join(_match(hit) for hit in hits[:FIRST_HITS])}</ul>" + (
-        f"<details class='more-hits'><summary>{len(hits) - FIRST_HITS} more</summary><ul class='results'>{''.join(_match(hit) for hit in hits[FIRST_HITS:])}</ul></details>" if hits[FIRST_HITS:] else ""
+        f"<details class='more-hits'><summary>{len(hits) - FIRST_HITS} more</summary><ul class='results'>{''.join(_match(hit) for hit in hits[FIRST_HITS:])}</ul></details>"
+        if hits[FIRST_HITS:]
+        else ""
     )
 
 
@@ -505,7 +507,17 @@ tick();flow();
 })();"""
 
 
-SOURCE_WORDS = {"documents": "documents", "finance": "finance", "health": "health", "travel": "trips", "photos": "photos", "mail": "mail", "calendar": "calendar", "notes": "notes", "energy": "energy"}
+SOURCE_WORDS = {
+    "documents": "documents",
+    "finance": "finance",
+    "health": "health",
+    "travel": "trips",
+    "photos": "photos",
+    "mail": "mail",
+    "calendar": "calendar",
+    "notes": "notes",
+    "energy": "energy",
+}
 
 
 def _sources_said(kinds: list[str]) -> str:
@@ -623,7 +635,7 @@ def _earlier(link: Any, task_id: str, playback: Any = None) -> str:
         if record is None:
             break
         answer = link.task(previous, "answer") or {}
-        said = worded(answer['answer']) if answer.get("answer") else "<p class='reply'>No answer was given.</p>"
+        said = worded(answer["answer"]) if answer.get("answer") else "<p class='reply'>No answer was given.</p>"
         link_to = f"<small><a href='/home?task={_e(previous)}'>Sources</a></small>"
         hear = playback_web.answer_control(playback, previous, answer)  # UC-060: an earlier verified answer can be heard too
         turns.append(f"{_asked(previous, record)}<div class='answer'>{ANSWER_MARK}{said}{link_to}{hear}</div>")
@@ -870,7 +882,9 @@ def _source_chips(answer: dict[str, Any], task_id: str, link: Any) -> str:
             f"<blockquote><span class='quote' style='white-space: pre-wrap'>{_e(item.get('quote') or '')}</span>"
             f"<small>{_where(evidence.get('locator'))} · <a href='/source?task={_e(task_id)}&amp;n={index}'>Open</a>{_review_link(item)}{_sender(link, task_id, index, item)}</small></blockquote>"
         )
-    chips = "".join(f"<li><details name='source'><summary data-kind='{_e(kind)}'>{name}</summary>{quotes}</details></li>" for (kind, name), quotes in named.items())
+    chips = "".join(
+        f"<li><details name='source'><summary data-kind='{_e(kind)}'>{name}</summary>{quotes}</details></li>" for (kind, name), quotes in named.items()
+    )
     return f"<ol class='chips citations' aria-label='Sources'>{chips}</ol>" if chips else ""
 
 
@@ -887,7 +901,9 @@ def _finished(link: Any, task_id: str, record: dict[str, Any], how: str = "", pl
         kinds = [str((item.get("evidence") or {}).get("source_type") or "") for item in answer.get("citations") or [] if isinstance(item, dict)]
         searched = [str(row.get("source_type")) for row in (answer.get("coverage") or {}).get("sources") or [] if isinstance(row, dict) and row.get("searched")]
         # The answer reads as an answer. How it was made is one closed line above it; the sources are small chips below it.
-        made = _made(link, task_id, searched or kinds, f"{_missing(answer)}{uncited}{_details(answer, record, about)}{_answer_facts(link, task_id, answer)}{goal}{after}")
+        made = _made(
+            link, task_id, searched or kinds, f"{_missing(answer)}{uncited}{_details(answer, record, about)}{_answer_facts(link, task_id, answer)}{goal}{after}"
+        )
         return f"<div class='answer'>{ANSWER_MARK}{made}{words}{_conflicts(answer)}{_source_chips(answer, task_id, link)}{hear}</div>"
     found = link.task(task_id, "found")
     if found and found.get("state") in ("results", "partial"):
@@ -895,7 +911,11 @@ def _finished(link: Any, task_id: str, record: dict[str, Any], how: str = "", pl
         made = _made(link, task_id, kinds, f"{_found_notes(found)}{atlas_memory_web.saved_facts(link, task_id)}{_found_details(found, record)}{how}")
         models = link.fetch("/v1/model-choice") if callable(getattr(link, "fetch", None)) else None
         ready = bool(isinstance(models, dict) and models.get("eligible"))
-        why = "I was busy and could not write an answer just now. This is what I found; ask again for more." if ready else "Here is what I found. Add a model in Settings and I can answer in words."
+        why = (
+            "I was busy and could not write an answer just now. This is what I found; ask again for more."
+            if ready
+            else "Here is what I found. Add a model in Settings and I can answer in words."
+        )
         return f"<div class='answer'>{ANSWER_MARK}{made}<p class='reply' role='status'>{why}</p>{_found(found)}</div>"
     if found and found.get("state") in ("no_results", "partial_no_results"):
         partly = "<p>The search was not complete, so more may exist.</p>" if found.get("state") == "partial_no_results" else ""
@@ -1380,9 +1400,8 @@ def _model_answer(link: Any, question: str, words: list[str], hits: list[Any], o
     if not items:
         return ""
     left = f" {len(hits) - sent} further matching line(s) were not sent to it." if len(hits) > sent else ""
-    return (
-        f"<ul class='citations quotes'>{''.join(_quote_item(hit, part) for hit, part in items)}</ul>"
-        + folded(f"<p>Cited by your local model. Exact quotes only, chosen from {sent} matching line(s); the model saw nothing else of your {of}.{left}</p>")
+    return f"<ul class='citations quotes'>{''.join(_quote_item(hit, part) for hit, part in items)}</ul>" + folded(
+        f"<p>Cited by your local model. Exact quotes only, chosen from {sent} matching line(s); the model saw nothing else of your {of}.{left}</p>"
     )
 
 
@@ -1480,7 +1499,9 @@ def research_block(link: Any, question: str, words: list[str], plan: list[tuple[
         + f"<h3>Progress</h3><ul>{outcomes}</ul>"
     )
     if not items:
-        return "<p class='reply' role='status'>I couldn’t confirm an answer.</p>" + folded(head + f"<p>Cited answer: unavailable. {why or 'No source gave a line to cite.'}</p>")
+        return "<p class='reply' role='status'>I couldn’t confirm an answer.</p>" + folded(
+            head + f"<p>Cited answer: unavailable. {why or 'No source gave a line to cite.'}</p>"
+        )
     quoted = "".join(
         _quote_item(hit, part, "".join(f"; also in {_e(name)}" for name in also.get(" ".join(hit.excerpt.split()).casefold(), []))) for hit, part in items
     )
@@ -1498,11 +1519,8 @@ def research_block(link: Any, question: str, words: list[str], plan: list[tuple[
         if missing
         else "<p role='status'>Every planned lookup was complete for its words.</p>"
     )
-    return (
-        f"<ul class='citations quotes'>{quoted}</ul>{differ}"
-        + folded(
-            f"{head}{complete}<p>Cited by your local model. Exact quotes only, chosen from {sent} line(s) of these lookups. Nothing was indexed or saved.</p>"
-        )
+    return f"<ul class='citations quotes'>{quoted}</ul>{differ}" + folded(
+        f"{head}{complete}<p>Cited by your local model. Exact quotes only, chosen from {sent} line(s) of these lookups. Nothing was indexed or saved.</p>"
     )
 
 

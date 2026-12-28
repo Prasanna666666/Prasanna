@@ -11,7 +11,11 @@ from test_web_conversation import chat  # noqa: F401  (fixture)
 def test_the_chat_sentence_saves_the_trip_destination_and_confirms_it(chat):  # noqa: F811
     chat.link._client.post_json(
         "/v1/actions",
-        {"action": "travel.create", "payload": {"id": "trip-lisbon", "date": "2027-01-10", "title": "Lisbon city break", "fields": {"starts": "2027-01-10T09:00:00Z"}}, "idempotency_key": "dest-web-create"},
+        {
+            "action": "travel.create",
+            "payload": {"id": "trip-lisbon", "date": "2027-01-10", "title": "Lisbon city break", "fields": {"starts": "2027-01-10T09:00:00Z"}},
+            "idempotency_key": "dest-web-create",
+        },
     )
     status, _location, body = chat.request("POST", "/chat", {"q": "set the Lisbon trip destination to Lisbon"})
     assert status == 200

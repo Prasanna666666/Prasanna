@@ -48,7 +48,9 @@ FIT = """
 
 def test_the_groups_are_built_from_the_rail_and_every_destination_appears_once():
     html = atlas_shell.close_shell()
-    assert re.findall(r"<a class='life[^']*' href='[^']*'>.*?<span>([^<]*)</span>", html) == [label.replace("&", "&amp;") for label in MY_LIFE_ORDER]  # the tiles come first
+    assert re.findall(r"<a class='life[^']*' href='[^']*'>.*?<span>([^<]*)</span>", html) == [
+        label.replace("&", "&amp;") for label in MY_LIFE_ORDER
+    ]  # the tiles come first
     html = html[html.index("id='pal-list'") :]
     titles = re.findall(r"<h3 id='[^']*'>([^<]*)</h3>", html)
     assert titles == GROUPS, titles

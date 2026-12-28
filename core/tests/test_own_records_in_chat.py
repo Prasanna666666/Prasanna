@@ -9,8 +9,8 @@ import pytest
 from test_app import KEY, World
 
 from atlas_core.gate import _CONTEXT_MINT, ModelContext
-from atlas_core.mlx_runtime import build_prompt
 from atlas_core.mail import parse
+from atlas_core.mlx_runtime import build_prompt
 from atlas_core.records import LOCAL_EDIT_DOMAINS, Record
 from atlas_core.recordstore import OwnRecords, RecordStore, StoredRecords
 
@@ -37,7 +37,9 @@ def _texts(core, query, source):
 
 def test_a_trip_and_a_project_the_owner_saved_are_found_and_follow_their_edits(world):
     core = world.build()
-    core.edits.create(Record("trip-1", "travel", "2027-01-21", "Lisbon weekend", {"starts": "2027-01-21T08:00:00+00:00", "destination": "Lisbon"}), origin="owner")
+    core.edits.create(
+        Record("trip-1", "travel", "2027-01-21", "Lisbon weekend", {"starts": "2027-01-21T08:00:00+00:00", "destination": "Lisbon"}), origin="owner"
+    )
     core.edits.create(Record("proj-1", "projects", "2027-02-01", "Paint the hallway", {"status": "open", "due_on": "2027-02-01"}), origin="owner")
     core.start()
     world.enable(core, "calendar", "notes")

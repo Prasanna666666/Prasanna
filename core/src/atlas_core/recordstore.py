@@ -27,7 +27,7 @@ from typing import Any
 from kit.db import connect
 
 from .errors import CoreError
-from .finance_calc import DUPLICATE_OF, MONEY_DOMAIN, CalcError, all_transactions, planned_bills, transactions
+from .finance_calc import DUPLICATE_OF, MONEY_DOMAIN, CalcError, all_transactions, month_figures, planned_bills, transactions
 from .health_calc import HEALTH_DOMAIN
 from .mail import Listed, ListPage
 from .records import DOCUMENT_REF, Record, RecordError, as_message, check_times
@@ -1348,7 +1348,12 @@ class OwnRecords:
         store = self._store()
         if store is None:
             return ListPage([], None)
-        rows = [(s.record.record_id, f"v{s.version}", s.record.date) for domain in self._kinds for s in store.in_domain(domain) if s.record.date or self._source == "notes"]
+        rows = [
+            (s.record.record_id, f"v{s.version}", s.record.date)
+            for domain in self._kinds
+            for s in store.in_domain(domain)
+            if s.record.date or self._source == "notes"
+        ]
         rows += [(identity, _version(page), page["date"]) for identity, page in self._documents(store).items()]
         return _listing(rows, cursor, limit)
 
@@ -1365,6 +1370,49 @@ class OwnRecords:
             return None
         message = as_message(record)
         return {**message, "body": f"{self._kinds[record.domain]}\n{message['body']}"}
+
+
+class WithMonthFigures:
+    """The Finance records as the chat searches them, with one page per month that states its exact totals: a question such as what was spent this
+    month is answered by the sum the code made, not by the model adding up payments. The pages are worked out when read and stored nowhere else."""
+
+    DERIVED = "month-figures-"  # how the id of a worked-out page starts: read by the chat, never counted as a record
+    RECORDS = "records"  # the cursor that starts the records themselves
+
+    def __init__(self, source: Any) -> None:
+        self._source = source
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._source, name)
+
+    def _figures(self) -> dict[str, dict[str, str]]:
+        try:
+            months = month_figures(self._source.records.values())
+        except CalcError:
+            return {}  # a record that cannot be counted: no total is stated
+        return {
+            f"{self.DERIVED}{key}": {
+                "message_id": f"{self.DERIVED}{key}",
+                "sender": "finance totals",
+                "date": day,
+                "subject": f"Spending and income {key}",
+                "body": words,
+            }
+            for key, day, words in months
+        }
+
+    def list_page(self, cursor: str | None, limit: int) -> Any:
+        """The months first, then the records in their own order."""
+        if cursor is None:
+            months = self._figures()
+            if months:
+                return ListPage([Listed(identity, _version(page), page["date"]) for identity, page in months.items()], self.RECORDS)
+        return self._source.list_page(None if cursor == self.RECORDS else cursor, limit)
+
+    def read(self, message_id: str) -> dict[str, str] | None:
+        """One month's page as it is now, or one record."""
+        found: dict[str, str] | None = self._figures().get(message_id) if message_id.startswith(self.DERIVED) else self._source.read(message_id)
+        return found
 
 
 class StoredRecords:
@@ -1563,7 +1611,13 @@ class StoredRecords:
             while True:
                 log = self._store.medication_log(before)
                 for entry in log["entries"]:
-                    pages += _pages(f"medication-{entry['id']}", "medication log", entry["recorded_at"], f"Medication taken: {entry['name']}", {"taken at": entry["recorded_at"], "note": entry["note"]})
+                    pages += _pages(
+                        f"medication-{entry['id']}",
+                        "medication log",
+                        entry["recorded_at"],
+                        f"Medication taken: {entry['name']}",
+                        {"taken at": entry["recorded_at"], "note": entry["note"]},
+                    )
                 if not log["has_earlier"]:
                     break
                 before = log["entries"][-1]["id"]

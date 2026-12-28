@@ -61,7 +61,9 @@ def test_create_edit_collisions_packet_review_and_offline_reader(tmp_path):
             )[1]
 
         assert b"Trip stop saved" in add(1, "Train", "09:00+01:00", "10:00+01:00", 0, "a")
-        add(2, "Hotel", "10:05+01:00", "11:00+01:00", 20, "b")  # the Travel page now shows cards and the map only, so the conflict text is not drawn there; the saved plan is checked below
+        add(
+            2, "Hotel", "10:05+01:00", "11:00+01:00", 20, "b"
+        )  # the Travel page now shows cards and the map only, so the conflict text is not drawn there; the saved plan is checked below
         assert b"Trip changed" in add(2, "Stale", "11:00+01:00", "12:00+01:00", 0, "c")
         assert b"Stop not changed" in add(3, "Outside trip", "07:00+01:00", "07:30+01:00", 0, "d")
         current = owner("GET", "/v1/records/travel")["records"][0]

@@ -51,9 +51,7 @@ class Grants:
 def test_a_searched_attachment_gives_name_type_date_sender_amount_and_due_date():
     entries = [{"name": "bill.txt", "status": "searched", "reason": "", "lines": ["Synthetic invoice", "Total 1250.50", "Due date: 2026-04-30"]}]
     facts = mail_attachment_facts.attachment_facts(entries, sender="billing@example.invalid", sent="2026-03-14")
-    assert facts == [
-        {"name": "bill.txt", "type": "txt", "date": "2026-03-14", "sender": "billing@example.invalid", "amount": "1250.50", "due": "2026-04-30"}
-    ]
+    assert facts == [{"name": "bill.txt", "type": "txt", "date": "2026-03-14", "sender": "billing@example.invalid", "amount": "1250.50", "due": "2026-04-30"}]
 
 
 def test_an_attachment_that_was_not_searched_gives_no_fact_and_a_missing_amount_or_due_date_is_none():
@@ -100,7 +98,9 @@ def test_the_model_cannot_change_a_number_in_an_attachment_card():
 
 
 def test_the_facts_sent_to_the_model_contain_the_computed_card_lines_only():
-    cards = insights.compute_cards(mail={"state": "available", "items": [], "attachments": [_fact("a.txt", "1250.50", "2026-04-30", sender="x@example.invalid")]})
+    cards = insights.compute_cards(
+        mail={"state": "available", "items": [], "attachments": [_fact("a.txt", "1250.50", "2026-04-30", sender="x@example.invalid")]}
+    )
     lines = insights.facts(cards)
     assert any(line.startswith("2|inbox|Next attachment due|2026-04-30|Bills total 1,250.50") for line in lines)
     assert not any("x@example.invalid" in line or "a.txt" in line for line in lines)
@@ -110,7 +110,12 @@ def test_the_facts_sent_to_the_model_contain_the_computed_card_lines_only():
 
 
 def test_the_money_page_lists_the_priced_bills_with_their_exact_total():
-    money = {"state": "ready", "currency": "EUR", "months": [{"month": "2026-03", "total": "10.00"}, {"month": "2026-04", "total": "20.00"}], "transaction_count": 2}
+    money = {
+        "state": "ready",
+        "currency": "EUR",
+        "months": [{"month": "2026-03", "total": "10.00"}, {"month": "2026-04", "total": "20.00"}],
+        "transaction_count": 2,
+    }
     attached = [_fact("bill.txt", "1250.50", "2026-04-30"), _fact("note.txt", None)]
     body = pages.build("money", {"money": money, pages.ATTACHMENTS_KEY: attached}, [])
     bills = [v for v in body["visuals"] if v["title"] == "Bills in mail attachments"]
@@ -119,7 +124,14 @@ def test_the_money_page_lists_the_priced_bills_with_their_exact_total():
 
 
 def test_the_documents_page_lists_every_attachment_with_sender_date_and_due_date():
-    body = pages.build("documents", {"papers": [{"title": "plan.txt", "modified": "2026-02-01T00:00:00+00:00"}], pages.ATTACHMENTS_KEY: [_fact("bill.txt", "1.00", "2026-04-30", sender="s@example.invalid")]}, [])
+    body = pages.build(
+        "documents",
+        {
+            "papers": [{"title": "plan.txt", "modified": "2026-02-01T00:00:00+00:00"}],
+            pages.ATTACHMENTS_KEY: [_fact("bill.txt", "1.00", "2026-04-30", sender="s@example.invalid")],
+        },
+        [],
+    )
     visual = next(v for v in body["visuals"] if v["title"] == "Mail attachments")
     assert visual["value"] == "1" and visual["items"] == [{"label": "bill.txt", "value": "s@example.invalid · 2026-03-14 · due 2026-04-30"}]
 
@@ -137,11 +149,18 @@ def _indexed_with_attachments(tmp_path: Path, access) -> tuple[MailIndex, mail_s
     index = MailIndex(tmp_path / "mail.db", "k" * 64, box(INVOICE), MAIL, access=access, attachment_store=store)
     build(index)
     row = index._conn.execute("SELECT source_id, content_sha FROM msgs WHERE status='indexed'").fetchone()
-    raw = message("ignored", "billing@example.invalid", "2026-03-14T09:30:00+00:00", "Invoice", "See attached.", [
-        ("bill.txt", "text/plain", SYNTH_BILL),
-        ("note.txt", "text/plain", SYNTH_NOTE),
-        ("scan.png", "image/png", b"\x89PNG synthetic"),
-    ])["raw"]
+    raw = message(
+        "ignored",
+        "billing@example.invalid",
+        "2026-03-14T09:30:00+00:00",
+        "Invoice",
+        "See attached.",
+        [
+            ("bill.txt", "text/plain", SYNTH_BILL),
+            ("note.txt", "text/plain", SYNTH_NOTE),
+            ("scan.png", "image/png", b"\x89PNG synthetic"),
+        ],
+    )["raw"]
     store.ensure(row["source_id"], row["content_sha"], raw)
     return index, store
 
@@ -185,7 +204,7 @@ def test_a_stored_entry_for_an_older_message_version_is_never_used(tmp_path):
 
 
 def test_the_accessor_writes_nothing_to_the_attachment_store(tmp_path):
-    index, store = _indexed_with_attachments(tmp_path, AllowAll())
+    index, _store = _indexed_with_attachments(tmp_path, AllowAll())
     before = sorted(p.name for p in (tmp_path / "att").iterdir())
     index.list_attachment_facts()
     assert sorted(p.name for p in (tmp_path / "att").iterdir()) == before
@@ -248,7 +267,12 @@ def test_the_model_cannot_change_a_number_on_the_route(tmp_path):
     _, body = h.json("GET", INSIGHTS, version="1.1")
     card = body["cards"][index - 1]
     # the line invents 999.99, so the whole reply line is refused and the computed wording stays
-    assert card["value"] == "2026-04-30" and card["detail"] == "Bills total 1,250.50" and card["title"] == "Next attachment due" and body["model_unavailable"] is False
+    assert (
+        card["value"] == "2026-04-30"
+        and card["detail"] == "Bills total 1,250.50"
+        and card["title"] == "Next attachment due"
+        and body["model_unavailable"] is False
+    )
 
 
 def test_a_paired_phone_never_gets_attachment_cards_and_a_revoked_phone_is_refused(tmp_path):
@@ -272,7 +296,7 @@ def test_a_paired_phone_never_gets_attachment_cards_and_a_revoked_phone_is_refus
     h.api._devices = Devices(paired=True)
     response = get(PHONE)
     assert response.status == 200
-    assert all("Mail attachments" != card["title"] for card in json.loads(response.body)["cards"])
+    assert all(card["title"] != "Mail attachments" for card in json.loads(response.body)["cards"])
 
     h.api._devices = Devices(paired=False)  # the owner has revoked the phone
     assert get(PHONE).status == 403
@@ -290,7 +314,7 @@ def test_a_refused_attachment_read_is_an_empty_list_on_the_route(tmp_path):
 
     h = _owner(tmp_path, Refusing(mail={"state": "available", "items": []}))
     status, body = h.json("GET", INSIGHTS, version="1.1")
-    assert status == 200 and all("Mail attachments" != card["title"] for card in body["cards"])
+    assert status == 200 and all(card["title"] != "Mail attachments" for card in body["cards"])
 
 
 def test_the_money_and_documents_pages_show_the_attachment_visuals(tmp_path):

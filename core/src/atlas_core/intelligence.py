@@ -133,11 +133,15 @@ class Router:
         chain = tuple(e.model_id for role in order for e in by_role.get(role, ()))
         if not chain:
             raise ModelUnavailable("capability_required")
-        if signals.kind in model_route.KINDS and signals.mode == "default":  # Auto picks by kind in the default mode; Research keeps its own chain (the deep tier first when approved)
-            capable = [{"model_id": e.model_id, "role": e.role} for e in sorted(self._entries.values(), key=lambda e: e.model_id) if need <= set(e.capabilities)]
+        if (
+            signals.kind in model_route.KINDS and signals.mode == "default"
+        ):  # Auto picks by kind in the default mode; Research keeps its own chain (the deep tier first when approved)
+            capable = [
+                {"model_id": e.model_id, "role": e.role} for e in sorted(self._entries.values(), key=lambda e: e.model_id) if need <= set(e.capabilities)
+            ]
             mapped = model_route.choose_for_kind(signals.kind, capable).model_id
             if mapped is not None:
-                chain = (mapped,) + tuple(m for m in chain if m != mapped)
+                chain = (mapped, *(m for m in chain if m != mapped))
         first = self._entries[chain[0]]
         return Route(
             chain,
@@ -506,7 +510,9 @@ class Gateway:
                 try:
                     context.revalidate()  # queue and model load can take long enough for the exact grant to change
                     given = _fitted(context, context_tokens)
-                    answer = self._rt.complete(model_id, given, context_tokens, self._run_stop_check(context, background))  # no reply cap: the runtime answers up to the model's context
+                    answer = self._rt.complete(
+                        model_id, given, context_tokens, self._run_stop_check(context, background)
+                    )  # no reply cap: the runtime answers up to the model's context
                     context.revalidate()  # never return an answer grounded in a source that changed during inference
                 finally:
                     with self._cond:
@@ -522,7 +528,13 @@ class Gateway:
             main = {"research_deep": "deep_model", "primary": "primary_model"}.get(route.reason, "fallback_model")
             reason = (skipped or "fallback_model") if position else main  # a profile with no primary may start on an approved fallback
             self._routed(context, reason, entry)
-            return replace(answer, trimmed=len(given.passages) < len(context.passages), identity=(entry.model_id, entry.role, entry.runtime), route_reason=reason, version=model_version(entry.upstream_revision))
+            return replace(
+                answer,
+                trimmed=len(given.passages) < len(context.passages),
+                identity=(entry.model_id, entry.role, entry.runtime),
+                route_reason=reason,
+                version=model_version(entry.upstream_revision),
+            )
         self._routed(context, "model_refused", None)
         raise ModelUnavailable("no_model")
 

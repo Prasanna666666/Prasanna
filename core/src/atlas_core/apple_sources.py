@@ -145,7 +145,7 @@ def _when(line: str) -> str | None:
     value = line.rpartition(":")[2]
     try:
         if len(value) == len("20261228"):
-            return datetime.strptime(value, "%Y%m%d").date().isoformat()
+            return datetime.strptime(value, "%Y%m%d").date().isoformat()  # noqa: DTZ007 - a day, without a time
         return datetime.strptime(value, "%Y%m%dT%H%M%SZ").replace(tzinfo=UTC).isoformat()
     except ValueError:
         return None
@@ -361,7 +361,9 @@ class _Revoked(Exception):
     """The owner's documents grant was withdrawn part-way through an export."""
 
 
-def export(root: Path, reminders: RemindersBackend, notes: NotesBackend, permitted: Callable[[], bool] = lambda: True, calendar: CalendarBackend | None = None) -> dict[str, object]:
+def export(
+    root: Path, reminders: RemindersBackend, notes: NotesBackend, permitted: Callable[[], bool] = lambda: True, calendar: CalendarBackend | None = None
+) -> dict[str, object]:
     """Write what the backends can read into root/Apple. A backend that is unavailable leaves its files as they were and is reported by
     reason; a file that is written is written in full, through a temporary file, so the index never sees half of one. Files the owner
     created are never replaced or removed: only paths recorded in the Atlas manifest are touched. The grant is checked before every

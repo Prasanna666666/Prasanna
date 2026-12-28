@@ -86,7 +86,9 @@ def _page(title: str, body: str) -> bytes:
         + _CSS
         + "</style></head><body>"
         + open_shell("mail")
-        + f"<h1>{_e(title)}</h1><nav class='pill-row' aria-label='Mail sections'><a href='/mail'>Mail</a><a href='/mail/drafts'>Drafts</a></nav>{body}" + close_shell() + "</body></html>"
+        + f"<h1>{_e(title)}</h1><nav class='pill-row' aria-label='Mail sections'><a href='/mail'>Mail</a><a href='/mail/drafts'>Drafts</a></nav>{body}"
+        + close_shell()
+        + "</body></html>"
     ).encode()
 
 

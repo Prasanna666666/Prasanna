@@ -213,7 +213,7 @@ def test_long_question_is_sent_whole_at_the_route(served):
     link = FakeLink(grants=("documents",))
     site.core_link = link
     form = "q=" + "x" * 600
-    status, headers, _ = request(port, "POST", "/chat", site, body=form.encode(), headers={"Content-Type": "application/x-www-form-urlencoded"})
+    status, _headers, _ = request(port, "POST", "/chat", site, body=form.encode(), headers={"Content-Type": "application/x-www-form-urlencoded"})
     assert status in (200, 303) and [body["objective"] for p, body in link.posts if p == "/v1/tasks"] == ["x" * 600]  # whole, never cut
 
 

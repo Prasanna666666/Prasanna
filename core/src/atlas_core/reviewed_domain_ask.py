@@ -86,7 +86,8 @@ class _ExplicitDomainRetriever:
         """Search the reviewed domain for a query, refusing other source types or when the domain is not permitted."""
         if source_type != self.joined.domain or not self.joined.permitted():
             raise PolicyViolation("passage_not_permitted")
-        for index, p in enumerate(self.underlying.search(source_type, query)):
+        records = (p for p in self.underlying.search(source_type, query) if not p.get("derived"))  # the owner's own records, never a worked-out total
+        for index, p in enumerate(records):
             if index == _MAX_CANDIDATES:  # one more passage exists than may be read: counted, not silently dropped
                 self.joined.candidates_left_out = True
                 break

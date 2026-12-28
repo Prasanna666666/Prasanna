@@ -36,7 +36,9 @@ class _SignIn:
 class ProviderMailConnect:
     """One explicit desktop sign-in at a time; no browser auto-launch, persistent credentials, or phone access."""
 
-    def __init__(self, sessions: ProviderMailSession, *, new_oauth: Callable[..., DesktopMailOAuth] = DesktopMailOAuth, sign_in: GmailSignIn | None = None) -> None:
+    def __init__(
+        self, sessions: ProviderMailSession, *, new_oauth: Callable[..., DesktopMailOAuth] = DesktopMailOAuth, sign_in: GmailSignIn | None = None
+    ) -> None:
         self._sessions, self._new_oauth, self._sign_in = sessions, new_oauth, sign_in  # `sign_in`: where a Gmail sign-in is kept for the morning copy
         self._lock = threading.Lock()
         self._active: _SignIn | None = None

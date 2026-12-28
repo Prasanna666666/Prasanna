@@ -119,8 +119,10 @@ def place_coordinates(name: str) -> tuple[float, float] | None:
     """Where a named city is, from the same bundled offline list (the largest city of that name); None when the list does not hold it."""
     from geonamescache import GeonamesCache
 
-    wanted = name.split(",")[0].strip().casefold()
-    found = [c for c in GeonamesCache().get_cities().values() if wanted and (c["name"].casefold() == wanted or wanted in (a.casefold() for a in c["alternatenames"]))]
+    wanted = name.split(",", maxsplit=1)[0].strip().casefold()
+    found = [
+        c for c in GeonamesCache().get_cities().values() if wanted and (c["name"].casefold() == wanted or wanted in (a.casefold() for a in c["alternatenames"]))
+    ]
     best = max(found, key=lambda c: (c["name"].casefold() == wanted, c["population"]), default=None)
     return None if best is None else (float(best["latitude"]), float(best["longitude"]))
 
@@ -516,7 +518,9 @@ def _legacy_view(folder: Path, saved: dict, result: PhotoResult, stopped: Callab
         state = _legacy_state(folder)
         result.legacy_more = (bool(state) and type(state.get("next_id")) is int) or (not state and bool(saved))
         result.catalogue_notice = result.catalogue_notice or state.get("notice", "")
-    if not cache_box.locked() and (budget is not None or result.legacy_more):  # without the key nothing can be taken over: the bounded view shows the photos themselves
+    if not cache_box.locked() and (
+        budget is not None or result.legacy_more
+    ):  # without the key nothing can be taken over: the bounded view shows the photos themselves
         budget = 0  # an old index is present; do not begin recomputing on opening its view
         if not result.catalogue_notice:
             result.catalogue_notice = "Historical catalogue present. Saved rows are used first; explicit scan is required for new or changed files."

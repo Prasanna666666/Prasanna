@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from typing import ClassVar
 
 from conftest import StubModel, World, grant, request
 
@@ -19,7 +20,7 @@ class StreamingModel(StubModel):
     `live` records what the task's stream held while the model was still answering."""
 
     world: World | None = None
-    live: list[dict] = []
+    live: ClassVar[list[dict]] = []
 
     def generate(self, context: ModelContext):
         sink = partial_answer_sink()

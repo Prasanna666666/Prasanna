@@ -30,7 +30,7 @@ from .connector_transport import request
 from .mail import MAX_BODY_CHARS, MAX_FIELD_CHARS, Listed, ListPage, MailError
 from .provider_mail_oauth import MailCredentials, renewed
 
-SECRET = "gmail-sign-in"  # the Keychain item's name; the value is one JSON object
+SECRET = "gmail-sign-in"  # noqa: S105 # nosec B105 - the Keychain item's name; the value is one JSON object
 _LIST = "https://gmail.googleapis.com/gmail/v1/users/me/messages"
 _ID = re.compile(r"[a-f0-9]{8,24}")
 _PAGE = re.compile(r"[A-Za-z0-9_-]{1,512}")
@@ -195,9 +195,7 @@ class GmailMailbox:
             guard()
             try:
                 token = self._sign_in.credentials().access_token
-                status, raw = self._transport(
-                    "GET", path, {"Authorization": f"Bearer {token}"}, None, require_public=True, before_send=self._sign_in.kept
-                )
+                status, raw = self._transport("GET", path, {"Authorization": f"Bearer {token}"}, None, require_public=True, before_send=self._sign_in.kept)
             except OSError:
                 raise MailError("source_unavailable") from None
             guard()

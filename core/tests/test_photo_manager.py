@@ -627,7 +627,7 @@ def test_a_heic_photo_is_read_through_the_macs_own_converter(tmp_path, monkeypat
     monkeypatch.setattr(ap, "ALLOWED", ap.ALLOWED | ap.HEIC)
     monkeypatch.setattr(ap.subprocess, "run", sips)
     assert ap.thumbnail(tmp_path, "IMG_1.HEIC").startswith(b"\xff\xd8") and photo.read_bytes() == b"heic"
-    row = ap._row(tmp_path, photo)  # noqa: SLF001
+    row = ap._row(tmp_path, photo)
     assert (row["width"], row["height"]) == (30, 20)
 
 

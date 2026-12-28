@@ -539,6 +539,30 @@ def summary_records(records: Iterable[Record]) -> list[Record]:
     return out
 
 
+MONTHS_WRITTEN = 13  # this month and the year before it
+
+
+def month_figures(records: Iterable[Record]) -> list[tuple[str, str, str]]:
+    """(month and currency, last day counted, words): what was spent and received in each of the latest months, for the chat to read. Every
+    figure is computed here from the counted transactions of that month in one currency; nothing is estimated or converted."""
+    txs = transactions(records)
+    months = sorted({t.month for t in txs}, reverse=True)[:MONTHS_WRITTEN]
+    out = []
+    for month, currency in sorted({(t.month, t.currency) for t in txs if t.month in months}, reverse=True):
+        mine = only((t for t in txs if t.month == month), currency)
+        spent, received = ([t for t in mine if t.kind == kind] for kind in TRANSACTION_KINDS)
+        name = date.fromisoformat(f"{month}-01").strftime("%B %Y")
+        lines = [f"What you spend and earn in a month, for {name} ({month}): how much in total, added up by Atlas from every payment on record."]
+        if spent:
+            lines.append(f"Total spending: you spent {currency} {total(spent):,.2f} in {name} ({len(spent)} payments).")
+            largest = sorted(by_category(spent, month).items(), key=lambda row: (-row[1], row[0]))
+            lines += [f"Spending on {category} in {name}: {currency} {amount:,.2f}." for category, amount in largest[:CATEGORY_ROWS]]
+        if received:
+            lines.append(f"Total income: you received {currency} {total(received):,.2f} in {name}.")
+        out.append((f"{month}-{currency}", max(t.day for t in mine), "\n".join(lines)))
+    return out
+
+
 def verify_summary(summary: Record, records: Iterable[Record]) -> bool:
     """Recompute a summary from the transactions it names and compare. False means the figure must not be shown."""
     note = summary.fields.get("note", "")

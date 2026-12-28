@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import pytest
-
 import os
 import re
 import sys
 import time
 from pathlib import Path
+
+import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
@@ -115,7 +115,7 @@ def test_search_only_reads_no_document_without_the_grant_or_from_a_swapped_folde
         world.close()
 
 
-@pytest.mark.skip(reason='Home no longer shows the Search only button (owner UI rule, Dec 2026)')
+@pytest.mark.skip(reason="Home no longer shows the Search only button (owner UI rule, Dec 2026)")
 def test_search_only_without_a_core_reads_the_chosen_folder(tmp_path):
     (tmp_path / "note.txt").write_text("synthetic kettle receipt\n", encoding="utf-8")
     web = Website(tmp_path, atlas_core_link.CoreLink(None))

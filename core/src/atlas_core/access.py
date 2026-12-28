@@ -109,7 +109,9 @@ class SourceAccess:
         """granted only on fresh, positive evidence for exactly this source type. An error, stale or future-dated evidence, or evidence about another type is 'unknown'."""
         if self.account_held(source_type):
             return UNKNOWN
-        if self._rules.is_restricted(source_type):  # the owner's own restricted-domain stores (policy-rules.json) need no macOS permission; the owner's grant still gates them
+        if self._rules.is_restricted(
+            source_type
+        ):  # the owner's own restricted-domain stores (policy-rules.json) need no macOS permission; the owner's grant still gates them
             return GRANTED
         try:
             evidence = self._provider.current(source_type)

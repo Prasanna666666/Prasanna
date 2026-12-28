@@ -307,7 +307,7 @@ def test_an_ask_with_nothing_indexed_looks_up_mail_and_documents_and_indexes_not
         web.close()
 
 
-@pytest.mark.skip(reason='Home no longer shows the Gmail ask box (owner UI rule, Dec 2026); the Gmail routes keep their own tests')
+@pytest.mark.skip(reason="Home no longer shows the Gmail ask box (owner UI rule, Dec 2026); the Gmail routes keep their own tests")
 def test_an_unticked_ask_sends_nothing_to_gmail(tmp_path):
     paths: list[str] = []
     web = three(tmp_path, paths)
@@ -636,7 +636,7 @@ def test_retrieved_content_can_neither_start_nor_widen_a_lookup(tmp_path, monkey
     (web.site.docs / "note.txt").write_text(hostile + "\n", encoding="utf-8")
     seen = scripted(web, {"lookups": [{"source": "mail", "query": "boiler"}]})
     try:
-        page = web.call("/chat", {"q": "What about the boiler?", "also_gmail": "1"})
+        web.call("/chat", {"q": "What about the boiler?", "also_gmail": "1"})
         assert len(seen) == 1 and "password" not in "".join(seen[0]) and "password" not in "".join(paths)
         assert len([p for p in paths if "/messages?" in p]) == 1 and "password" not in "".join(paths)
     finally:

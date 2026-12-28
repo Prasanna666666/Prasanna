@@ -93,7 +93,9 @@ def test_quick_find_reaches_every_destination_and_there_is_no_plans_page(served)
     context, base = served
     page = context.new_page()
     try:
-        assert page.goto(base + "/today?view=records").status == 200  # Home has no Quick find (the shell's dialog is left out there); the same shell is on every other page
+        assert (
+            page.goto(base + "/today?view=records").status == 200
+        )  # Home has no Quick find (the shell's dialog is left out there); the same shell is on every other page
         hrefs = page.evaluate("() => Array.from(document.querySelectorAll('#palette a')).map(a => a.getAttribute('href'))")
         for path in (
             "/home",

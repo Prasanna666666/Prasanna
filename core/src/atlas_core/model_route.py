@@ -101,4 +101,18 @@ def choose_for_kind(kind: str | None, eligible: Sequence[Mapping[str, str]], cho
     return KindChoice(kind, None, "no_mapping")
 
 
-__all__ = ["KINDS", "KIND_OPTIONS", "KIND_ROLES", "LONG", "QUICK", "RESEARCH", "ROUTE_KIND_VERSION", "KindChoice", "choose", "choose_for_kind", "classify", "kind_prompt", "parse_kind"]
+__all__ = [
+    "KINDS",
+    "KIND_OPTIONS",
+    "KIND_ROLES",
+    "LONG",
+    "QUICK",
+    "RESEARCH",
+    "ROUTE_KIND_VERSION",
+    "KindChoice",
+    "choose",
+    "choose_for_kind",
+    "classify",
+    "kind_prompt",
+    "parse_kind",
+]

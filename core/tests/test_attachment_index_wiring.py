@@ -5,7 +5,6 @@ SYNTHETIC mail and attachments only. Without the independently qualified review 
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 from test_mail import INVOICE, MAIL, box, build
@@ -92,6 +91,8 @@ def test_a_stored_entry_is_used_only_when_its_version_equals_the_mail_rows_conte
     # an entry written under another version is never read: the facts are empty
     other = tmp_path / "other"
     stale = mail_search.AttachmentIndex(other, index._attachment_store._key)
-    stale.ensure(row["source_id"], "0" * 64, message("ignored", "b@example.invalid", "2026-03-14T09:30:00+00:00", "I", "x", [("bill.txt", "text/plain", BILL)])["raw"])
+    stale.ensure(
+        row["source_id"], "0" * 64, message("ignored", "b@example.invalid", "2026-03-14T09:30:00+00:00", "I", "x", [("bill.txt", "text/plain", BILL)])["raw"]
+    )
     index._attachment_store = stale
     assert consent.list_mail_attachments() == {"state": "available", "items": []}

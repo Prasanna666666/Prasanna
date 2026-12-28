@@ -392,7 +392,7 @@ def _greeting(hour: int) -> str:
 def _greeting_block() -> str:
     """The empty chat's greeting: the Atlas mark and the time-of-day word, centred above the composer."""
     mark = f"<svg class='hmark' viewBox='0 0 100 100' aria-hidden='true' focusable='false'>{WAYFINDER}</svg>"
-    return f"<section class='hero'>{mark}<h2 class='greet'>{_greeting(datetime.now().hour)}</h2></section>"
+    return f"<section class='hero'>{mark}<h2 class='greet'>{_greeting(datetime.now().hour)}</h2></section>"  # noqa: DTZ005 - the hour on this computer
 
 
 MIC = (
@@ -409,7 +409,14 @@ def _next_up(link: Any) -> list[tuple[str, str, str, str]]:
     rows = []
     for bill in (link.fetch("/v1/finance/summary") or {}).get("planned_bills") or []:
         sign = {"EUR": "€", "GBP": "£", "USD": "$"}.get(str(bill.get("currency")), f"{bill.get('currency')} ")
-        rows.append((str(bill.get("due_date")), "finance", f"{bill.get('description')} · {sign}{bill.get('amount')}", f"What do I know about {bill.get('description')}?"))
+        rows.append(
+            (
+                str(bill.get("due_date")),
+                "finance",
+                f"{bill.get('description')} · {sign}{bill.get('amount')}",
+                f"What do I know about {bill.get('description')}?",
+            )
+        )
     for trip in (link.fetch("/v1/records/travel") or {}).get("records") or []:
         fields = trip.get("fields") or {}
         rows.append((str(fields.get("starts") or trip.get("date"))[:10], "travel", str(trip.get("title")), f"Tell me about {trip.get('title')}"))
@@ -459,9 +466,13 @@ def home_page(  # noqa: PLR0913 - one page, its optional parts and the two conve
     # The answer, notices and errors appear when they exist. New chat is an icon with an accessible name, shown only while a conversation is open.
     fresh = not (core_html or attached)
     new = (
-        "<a class='new' href='/home?new=1' aria-label='New chat' title='New chat'>"
-        "<svg viewBox='0 0 24 24' width='18' height='18' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' aria-hidden='true'><path d='M12 5v14M5 12h14'/></svg></a>"
-    ) if follow and not temporary else ""
+        (
+            "<a class='new' href='/home?new=1' aria-label='New chat' title='New chat'>"
+            "<svg viewBox='0 0 24 24' width='18' height='18' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' aria-hidden='true'><path d='M12 5v14M5 12h14'/></svg></a>"
+        )
+        if follow and not temporary
+        else ""
+    )
     page = (
         f"<div class='home{' fresh' if fresh else ''}'><h1 class='visually-hidden'>Chat</h1>"
         + (f"<header class='page-head'><nav aria-label='Conversation'>{new}</nav></header>" if new else "")
@@ -959,7 +970,8 @@ def actions_page(
         running = tasks if "task-card" in tasks or "<article" in tasks or "role='alert'" in tasks else ""
         quiet = (
             "<section class='clear' role='status'><svg viewBox='0 0 120 120' aria-hidden='true'><circle cx='60' cy='60' r='52'/><path d='m38 61 15 15 30-32'/></svg><h2>All clear</h2></section>"
-            if not (waiting or listing or running) else ""
+            if not (waiting or listing or running)
+            else ""
         )
         lost = "<p role='alert'>The Core did not return the action receipts.</p>" if receipts is None else ""
         # Looking up an old decision and changing many records at once are rare: each is its own view, never on the page itself.
@@ -1110,7 +1122,11 @@ def _conversation(item: dict[str, Any], view: str, query: str) -> str:
     archive = _change_form(task_id, "unarchive", "Unarchive", view) if item.get("archived") else _change_form(task_id, "archive", "Archive", view)
     delete = f"<form method='post' action='/history/delete'>{_hidden(task_id=task_id, query=query, view=view)}<button type='submit'>Delete…</button></form>"
     said = ANSWER_WORDS.get(str(item.get("answer")), "unknown")
-    about = [_day_words(str(item.get("created_at"))), *([] if item.get("answer") == "ready" else [said]), *([marks] if marks else [])]  # an answered chat needs no word for it
+    about = [
+        _day_words(str(item.get("created_at"))),
+        *([] if item.get("answer") == "ready" else [said]),
+        *([marks] if marks else []),
+    ]  # an answered chat needs no word for it
     return (
         f"<li class='past'><a href='/home?task={_e(task_id)}'>{_e(item.get('question'))}<small>{_e(' · '.join(part for part in about if part))}</small></a>"
         f"<details><summary aria-label='Options for this chat'>···</summary><div>{pin}{archive}{delete}</div></details></li>"

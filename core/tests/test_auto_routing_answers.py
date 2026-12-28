@@ -8,13 +8,13 @@ from __future__ import annotations
 import pytest
 from conftest import CORPUS, T0, grant, labels, passage
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from test_app import World, atlas_client
-from test_intelligence import SPECS, context, world as gateway_world
+from test_app import World
+from test_intelligence import world as gateway_world
 from test_model_choice import OWNER_ID, _ask, _start, owner
 
 from atlas_core.gate import ContextBuilder, ModelUnavailable, task_mode
-from atlas_core.policy import InMemoryGrants, PolicyEngine
 from atlas_core.intelligence import Router, Signals
+from atlas_core.policy import InMemoryGrants, PolicyEngine
 
 QUICK_Q = "What time is it in a synthetic city?"  # the model is scripted below; no wording of this text picks a model
 RESEARCH_Q = "Find sources for the synthetic bridge study"

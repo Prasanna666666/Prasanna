@@ -31,7 +31,7 @@ def confine(executable: str | None) -> str:
         raise sandbox.SandboxUnavailable("browser_home")
     return sandbox.install_filesystem_deny(
         read_roots=[*roots, "/proc", "/sys", "/opt/google", "/var/cache/fontconfig", "/var/lib/dbus"],
-        write_roots=[home, "/dev/shm", "/proc/self", "/dev/pts"],  # noqa: S108 - Chromium's shared memory, not a temporary file path
+        write_roots=[home, "/dev/shm", "/proc/self", "/dev/pts"],  # noqa: S108 # nosec B108 - Chromium's shared memory, not a temporary file path
     )
 
 

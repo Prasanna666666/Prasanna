@@ -1483,10 +1483,7 @@ class DocumentIndex(IndexStore):
                 f"SELECT rel_path, mtime FROM docs WHERE {_SEARCHABLE} ORDER BY (mtime IS NULL), mtime DESC, rel_path LIMIT ?",  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
                 (limit,),
             ).fetchall()
-        return [
-            {"source_id": source_id_for(row["rel_path"]), "title": PurePosixPath(row["rel_path"]).name, "modified": iso_utc(row["mtime"])}
-            for row in rows
-        ]
+        return [{"source_id": source_id_for(row["rel_path"]), "title": PurePosixPath(row["rel_path"]).name, "modified": iso_utc(row["mtime"])} for row in rows]
 
     def _store_added_ocr(self, file_id: str, page: int, version: str, lines: list[dict[str, Any]]) -> bool:
         current = self._scan_snapshot_row(file_id)

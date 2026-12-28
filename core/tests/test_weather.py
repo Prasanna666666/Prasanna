@@ -93,11 +93,14 @@ def test_a_provider_error_is_the_closed_status_and_its_text_is_dropped(tmp_path)
     assert KEY not in json.dumps(body) and LOCATION not in json.dumps(body)
 
 
-@pytest.mark.parametrize("reading", [
-    WeatherReading(float("nan"), "clear", "2026-01-01T00:00:00Z"),  # not finite
-    WeatherReading(500.0, "clear", "2026-01-01T00:00:00Z"),  # outside the plausible range
-    WeatherReading(10.0, "sunny-ish text", "2026-01-01T00:00:00Z"),  # a condition outside the closed list
-])
+@pytest.mark.parametrize(
+    "reading",
+    [
+        WeatherReading(float("nan"), "clear", "2026-01-01T00:00:00Z"),  # not finite
+        WeatherReading(500.0, "clear", "2026-01-01T00:00:00Z"),  # outside the plausible range
+        WeatherReading(10.0, "sunny-ish text", "2026-01-01T00:00:00Z"),  # a condition outside the closed list
+    ],
+)
 def test_an_implausible_provider_reading_is_a_provider_error_not_a_number(tmp_path, reading):
     path = tmp_path / CONFIG_FILE
     _settings(path)

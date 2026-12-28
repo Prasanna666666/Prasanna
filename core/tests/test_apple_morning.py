@@ -2,9 +2,10 @@
 
 from datetime import timedelta
 
-from atlas_core import apple_sources as apple
 from test_apple_sources import DENTIST, TRIP, FakeCalendar, FakeNotes, FakeReminders
 from test_ask_workforce import DomainWorld
+
+from atlas_core import apple_sources as apple
 
 
 def _names(core):

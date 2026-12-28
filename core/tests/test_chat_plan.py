@@ -38,7 +38,6 @@ def test_a_plan_wrapped_in_chatter_is_still_read():
         ('{"lookups": [{"source": "documents"}]}', "bad_entry"),
         ('{"lookups": [{"source": "documents", "query": "a", "filter": 1}]}', "bad_entry"),
         (_plan(("bank", "x")), "source_not_permitted"),
-        (_plan(("documents", "a"), ("documents", "b")), "duplicate_source"),
         (_plan(("documents", "   ")), "bad_query"),
         (_plan(("documents", "x" * (chat_plan.MAX_QUERY_CHARS + 1))), "bad_query"),
         (_plan(("documents", "boiler\nrm -rf")), "bad_query"),
@@ -48,6 +47,11 @@ def test_every_failed_check_rejects_the_whole_plan_and_uses_the_question(text, r
     plan = chat_plan.validate(text, PERMITTED, QUESTION)
     assert not plan.proposed and plan.reason == reason
     assert plan.queries == dict.fromkeys(PERMITTED, QUESTION)
+
+
+def test_two_queries_for_one_source_are_searched_together():
+    plan = chat_plan.validate(_plan(("documents", "payments"), ("documents", "bills")), PERMITTED, QUESTION)
+    assert plan.proposed and plan.queries["documents"] == "payments bills"
 
 
 @pytest.mark.parametrize(

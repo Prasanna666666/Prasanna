@@ -3,6 +3,7 @@
 from datetime import UTC, datetime, timedelta
 
 import pytest
+
 from atlas_core.contracts import validate
 from atlas_core.errors import CoreError
 from atlas_core.rules import load_rules

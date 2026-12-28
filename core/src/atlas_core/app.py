@@ -29,7 +29,7 @@ from typing import Any
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from . import apple_sources, day_glance, occasions
+from . import apple_sources, day_glance, occasions, trip_weather
 from .access import OSPermissionProvider, SourceAccess
 from .actions import (
     APPROVAL_SCHEMA_VERSION,
@@ -65,6 +65,7 @@ from .calendar_plan import selection as calendar_selection
 from .calendar_plan import suggestions as calendar_suggestions
 from .capabilities import CoreState, asks_first, registry
 from .changes import ChangeLog
+from .chat_internet import SWITCH_FILE, ChatInternetSwitch
 from .connected_portfolio import summarize as connected_portfolio_summary
 from .connector_transport import request as connector_request
 from .connectors import Adapter, ConnectorHub, SecretStore, catalogue
@@ -136,10 +137,6 @@ from .photo_earlier import EarlierPhotos, earlier_photos
 from .photo_index import PhotoIndex
 from .photo_look import Look
 from .photo_timeline import MAX_INPUT as PHOTO_MAX_INPUT
-
-PLACE_NAME_CACHE = 64  # the model's place names kept for the photos page (photo_timeline.place_groups)
-from . import trip_weather
-from .chat_internet import SWITCH_FILE, ChatInternetSwitch
 from .photo_timeline import PhotoPageChanged
 from .photo_timeline import timeline as photos_timeline
 from .policy import PermissionRevoked, PolicyEngine, PolicyViolation
@@ -149,7 +146,7 @@ from .provider_mail_session import ProviderMailSession, SealedFileHistory
 from .read_audit import ReadAuditFile
 from .record_actions import register_conversation_erase, register_record_actions
 from .records import DOCUMENT_REF, LOCAL_EDIT_DOMAINS, Record
-from .recordstore import OWN_RECORD_SOURCES, RESTRICTED_ERASE_DOMAINS, OwnRecords, RecordStore, StoredRecords, StoreError
+from .recordstore import OWN_RECORD_SOURCES, RESTRICTED_ERASE_DOMAINS, OwnRecords, RecordStore, StoredRecords, StoreError, WithMonthFigures
 from .recordstore import SCHEMA_VERSION as records_schema
 from .research_settings import ResearchSettings
 from .reviewed_domain_ask import ReviewedDocument, ReviewedDomainAsk, ReviewedDomainRequest
@@ -175,6 +172,7 @@ from .x_timeline import TimelineSession
 
 INDEX_SLICE = 20
 MAX_FINANCE_SOURCE_PATH = 1024
+PLACE_NAME_CACHE = 64  # the model's place names kept for the photos page (photo_timeline.place_groups)
 LOW_DISK_INDEX_SLICE = 4
 CLOSE_DRAIN_SECONDS = 10.0  # how long close() waits for requests in flight before it closes the stores
 EARLIER_SLICE = 500  # photos looked up in an earlier index in one maintenance round
@@ -311,7 +309,9 @@ class CoreConfig:
         default_factory=dict
     )  # Stage 5 domains: source type -> (read-only record source, that store's own key); one encrypted index per type
     understand: tuple[str, ...] = ()  # the sources whose new items the local model reads by itself (understanding.py)
-    watch_pace: Mapping[str, str] = field(default_factory=dict)  # "morning" or "asked" for a source (source_watch.PACES); one not named is looked at every few minutes
+    watch_pace: Mapping[str, str] = field(
+        default_factory=dict
+    )  # "morning" or "asked" for a source (source_watch.PACES); one not named is looked at every few minutes
     index_on_grant: bool = False  # chat is open on all the owner's data: a source is indexed as soon as it is allowed, without a second "Index now"
     search_own_records: bool = False  # a question may also be asked of the owner's own trips, events, promises, notes and projects (the edits store)
     clock: Callable[[], datetime] = lambda: datetime.now(UTC)
@@ -573,11 +573,14 @@ class Core:
                     c.data_dir / "mail.db", c.mail_key, adapter, name, access=self.access, attachment_permitted=allowed, attachment_store=attachments
                 )
             for name, (source, key) in c.records.items():
-                indexes[name] = MailIndex(c.data_dir / f"{name}.db", key, source, name, access=self.access)
+                readable = WithMonthFigures(source) if name == MONEY_DOMAIN and inspect.getattr_static(source, "records", None) is not None else source
+                indexes[name] = MailIndex(c.data_dir / f"{name}.db", key, readable, name, access=self.access)
             for name in OWN_RECORD_SOURCES if c.search_own_records and c.edits_key is not None else ():
                 if name not in indexes:
                     key = hmac.new(c.edits_key.encode(), f"atlas own {name} index v1".encode(), hashlib.sha256).hexdigest()  # its own derived key
-                    indexes[name] = MailIndex(c.data_dir / f"own-{name}.db", key, OwnRecords(lambda: getattr(self, "edits", None), name), name, access=self.access)
+                    indexes[name] = MailIndex(
+                        c.data_dir / f"own-{name}.db", key, OwnRecords(lambda: getattr(self, "edits", None), name), name, access=self.access
+                    )
         except BaseException:
             self.indexes = indexes  # the ones already open are closed by the constructor's failure path
             raise
@@ -705,7 +708,7 @@ class Core:
                 model_eligible=self._model_eligible,
                 personal_source_priority=self._personal_source_priority,
                 chat_internet=self.chat_internet,  # the owner's "Internet for answers" switch: web_lookup is offered only while it is on
-                web_search=lambda query: self.service.public_only_search(query),  # the same public-only search and gates as the Search page
+                web_search=lambda query: self.service.public_only_search(query),  # noqa: PLW0108 - the service is made after this; the same public-only search and gates as the Search page
                 owner_client_active=self._active_owner_client,
                 memory_facts=self._memory_facts,
                 memory_version=self._memory_version,

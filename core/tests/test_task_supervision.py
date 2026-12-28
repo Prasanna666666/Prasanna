@@ -233,7 +233,9 @@ def test_the_no_evidence_answer_is_the_only_partial_answer_with_no_citation_and_
     w = World(tmp_path, [grant("documents")])
     w.retriever.only = set()  # the source is searched and has nothing that matches
     empty = w.run_new(request(key="idem-key-0001"))
-    assert empty["state"] == "partially_completed" and all(call.passages == () for call in w.model.calls)  # it may answer from what it knows, never as a found fact
+    assert empty["state"] == "partially_completed" and all(
+        call.passages == () for call in w.model.calls
+    )  # it may answer from what it knows, never as a found fact
     for answer in (w.service.answer(empty["task_id"]), w.service.answer_v11(empty["task_id"])):
         assert answer["citations"] == [] and "partial_work" in answer["limitations"]
     w.retriever.only = None

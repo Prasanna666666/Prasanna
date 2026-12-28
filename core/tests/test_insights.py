@@ -7,16 +7,13 @@ reply that invents a number is ignored. No granted source gives `no_source`; a m
 from __future__ import annotations
 
 import json
-from decimal import Decimal
 
-import pytest
 from conftest import World, grant, signed
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from test_api import CLIENT, Harness
+from test_api import Harness
 
 from atlas_core import insights
 from atlas_core.api import INSIGHTS, Request
-from atlas_core.identity import ClientRegistry
 
 PHONE = "client-phone-0001"
 

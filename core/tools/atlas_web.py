@@ -1024,10 +1024,7 @@ class Handler(BaseHTTPRequestHandler):
         plan = self._planned(text, offered)
         if plan is None:
             return False
-        how = (
-            "<p>The local model planned one read-only lookup for each source; Atlas checked the plan before "
-            "running it. Nothing was indexed or saved.</p>"
-        )
+        how = "<p>The local model planned one read-only lookup for each source; Atlas checked the plan before running it. Nothing was indexed or saved.</p>"
         reads: list[tuple[Callable[[], bool], str]] = []  # each source's permission check and its section, without an answer
         lines: list[Any] = []  # the exact lines of every source that was read, for one cited answer
         words: list[str] = []
@@ -1050,11 +1047,11 @@ class Handler(BaseHTTPRequestHandler):
         if not still_permitted():
             block = _WITHDRAWN
         else:
-            answer = chat_web._model_answer(link, text, words, lines, of="sources") if lines else "<p class='reply' role='status'>I found nothing about that.</p>"
-            if not still_permitted():
-                block = _WITHDRAWN
-            else:
-                block = answer + chat_web.folded(how + "".join(section for _, section in reads))
+            answer = (
+                chat_web._model_answer(link, text, words, lines, of="sources") if lines else "<p class='reply' role='status'>I found nothing about that.</p>"
+            )
+            shown = answer + chat_web.folded(how + "".join(section for _, section in reads))
+            block = shown if still_permitted() else _WITHDRAWN
         self._home({}, block + self._left_out(question, offered, chat=chat), question)
         return True
 
@@ -1135,7 +1132,10 @@ class Handler(BaseHTTPRequestHandler):
             with contextlib.suppress(Exception):  # nothing extra is shown when the folder could not be read
                 block = chat_web.on_demand_documents(link, self.site, words, question)
                 if block:
-                    block += chat_web.folded("<p>No file or mail is indexed, so your documents folder was read for this question. Nothing was indexed or saved.</p>", "Looked up just now")
+                    block += chat_web.folded(
+                        "<p>No file or mail is indexed, so your documents folder was read for this question. Nothing was indexed or saved.</p>",
+                        "Looked up just now",
+                    )
             look.set_result(block)
 
         threading.Thread(target=read, daemon=True, name="atlas-look").start()
@@ -1177,7 +1177,9 @@ class Handler(BaseHTTPRequestHandler):
             block += f"<p><a href='/home?task={quote(task_id)}'>See the answer from your saved records</a></p>"
         block += chat_web.on_demand_documents(self.site.core_link, self.site, words, question)
         block += mail_gmail_web.on_demand(self.site.mail_connect, words)
-        block += chat_web.folded(FIXED_RULES + "<p>No file or mail is indexed, so these are exact passages found for your question's words.</p>", "Looked up just now")
+        block += chat_web.folded(
+            FIXED_RULES + "<p>No file or mail is indexed, so these are exact passages found for your question's words.</p>", "Looked up just now"
+        )
         self._home({}, block, question)
 
     def _lookup_post(self) -> None:
@@ -1490,7 +1492,9 @@ class Handler(BaseHTTPRequestHandler):
             name = parts.path[len("/pages/") :]
             running = name == "photos" and self.site.scan.snapshot()["status"] == "running"
             photos = _all_photos(self.site) if name in ("photos", "today", "travel") else ()
-            return self._send(200, atlas_page_web.page(self.site.core_link, name, running=running, photos=photos, locate=atlas_photos.place_coordinates, docs=self.site.docs))
+            return self._send(
+                200, atlas_page_web.page(self.site.core_link, name, running=running, photos=photos, locate=atlas_photos.place_coordinates, docs=self.site.docs)
+            )
         if parts.path == "/photos/index":
             return self._send(200, render_index(self.site, query.get("notice", [""])[0][:200], self._photo_query(query)))
         if parts.path == "/apple":
@@ -2172,7 +2176,9 @@ class Handler(BaseHTTPRequestHandler):
         receipts = None if link is None else link.receipts_page("", receipt) if receipt else link.receipts_page(cursor)
         self._actions_send(receipts, query.get("notice", [""])[0][:200], selected_task=query.get("task", [""])[0][:64], view=query.get("view", [""])[0])
 
-    def _actions_send(self, receipts: dict | None, notice: str = "", bulk: dict | None = None, search: str = "", selected_task: str = "", view: str = "") -> None:
+    def _actions_send(
+        self, receipts: dict | None, notice: str = "", bulk: dict | None = None, search: str = "", selected_task: str = "", view: str = ""
+    ) -> None:
         """The Actions page: the approval queue (PRD-4-01), the receipts, the decision history and the bulk forms."""
         link = self.site.core_link
         approvals = home_web.approvals_panel(link) if link is not None else ""
@@ -2433,7 +2439,7 @@ def _open_sign_in_link(options, link: str) -> None:
         webbrowser.open(link.replace("/?token=", "/settings?token=") if options.setup else link)
 
 
-def main() -> int:
+def main() -> int:  # noqa: PLR0915 - the start-up steps in order
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--docs", default="atlas-docs", help="folder for your documents (created if missing)")
     parser.add_argument("--no-index", action="store_true", help="do not save visual and text-in-picture data (every search reads the photos again)")

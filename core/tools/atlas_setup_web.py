@@ -389,13 +389,10 @@ def _places_card(places: dict[str, Any] | None) -> str:
         state = "on" if t["enabled"] else "off"
         rows += f"<form method='post' action='/places'><div>{_e(t['id'])}: {_e(t['on'])}, {_e(t['radius_m'])} m, {state}</div>{control}</form>"
     notes = "".join(f"<div>{_e(DISCLOSURE[key])}</div>" for key in ("permission", "battery", "kept"))
-    return (
-        f"<details><summary>Permission and battery notes</summary>{notes}</details>{rows}"
-        + (
-            f"<form method='post' action='/places'><span>Place reminders</span><input type='hidden' name='action' value='turn_off'><button type='submit'>Turn all off</button></form>{PLACE_SCRIPT}"
-            if places.get("wants_location")
-            else "<div class='line-row' role='status'><strong>Place reminders</strong><span class='muted'>Off</span></div>"
-        )
+    return f"<details><summary>Permission and battery notes</summary>{notes}</details>{rows}" + (
+        f"<form method='post' action='/places'><span>Place reminders</span><input type='hidden' name='action' value='turn_off'><button type='submit'>Turn all off</button></form>{PLACE_SCRIPT}"
+        if places.get("wants_location")
+        else "<div class='line-row' role='status'><strong>Place reminders</strong><span class='muted'>Off</span></div>"
     )
 
 
@@ -403,10 +400,7 @@ def _host_line(panel: str) -> str:
     """The host panel is a card elsewhere; in Settings it is one status line, and its explanation is left out."""
     title = re.search(r"role='status'><strong>(.*?)</strong>", panel)
     link = re.search(r"<a href='/actions'>.*?</a>", panel)
-    return (
-        f"<div>Home host: <strong>{title.group(1) if title else 'unavailable'}</strong></div>"
-        + (f"<div>{link.group(0)}</div>" if link else "")
-    )
+    return f"<div>Home host: <strong>{title.group(1) if title else 'unavailable'}</strong></div>" + (f"<div>{link.group(0)}</div>" if link else "")
 
 
 SETTINGS_SCRIPT = """<script>(function(){var root=document.documentElement;function show(){var now=root.getAttribute('data-theme')||'';document.querySelectorAll('[data-theme-pick]').forEach(function(b){var on=b.getAttribute('data-theme-pick')===now;b.classList.toggle('on',on);b.setAttribute('aria-pressed',String(on));});}
@@ -506,7 +500,7 @@ def _backup_line(backup: dict[str, Any] | None) -> str:
     return f"{words.get(str(state), 'Backup status unavailable')}{' · ' + when if when and state in words else ''}"
 
 
-def settings_page(
+def settings_page(  # noqa: PLR0913 - one named input per group
     site: Any,
     notice: str = "",
     internet: bool | None = None,
@@ -525,12 +519,20 @@ def settings_page(
         chat_internet = state.get("chat_internet") if isinstance(state, dict) and isinstance(state.get("chat_internet"), bool) else None
     off = "<span class='muted'>Unavailable</span>"
     lookups = off if internet is None else _switch("Public lookups", "/internet/disconnect" if internet else "/internet/connect", internet, {})
-    answers = off if chat_internet is None else _switch("Internet for answers", "/setup/save", chat_internet, {"chat_internet": "off" if chat_internet else "on"})
+    answers = (
+        off if chat_internet is None else _switch("Internet for answers", "/setup/save", chat_internet, {"chat_internet": "off" if chat_internet else "on"})
+    )
     host = re.search(r"role='status'><strong>(.*?)</strong>", host_panel(getattr(site, "core_link", None)))
     watched = link.fetch("/v1/watchers") if link is not None else None
     rows = {str(row["watcher_id"]): row for row in (watched or {}).get("watchers", []) if row.get("pace") and row.get("state") != "stopped"}
     groups = (
-        ("Assistant", _row("Internet for answers", answers, "Your data never leaves") + _row("Public lookups", lookups) + _row("Memory", href="/memory") + _row("Practice a conversation", href="/home?practice=1")),
+        (
+            "Assistant",
+            _row("Internet for answers", answers, "Your data never leaves")
+            + _row("Public lookups", lookups)
+            + _row("Memory", href="/memory")
+            + _row("Practice a conversation", href="/home?practice=1"),
+        ),
         (
             "Your data",
             _morning_rows(rows)
@@ -547,15 +549,31 @@ def settings_page(
             + _row("Private host", href="/host")
             + _row("Change many at once", href="/actions?view=bulk"),
         ),
-        ("Storage", _storage_rows(storage, index) + (f"<details class='more-sizes'><summary>Index and sources</summary>{sources}</details>" if sources else "")),
-        ("Appearance", _row("Theme", "<span class='themes' role='group' aria-label='Theme'><button type='button' data-theme-pick='light'>Light</button><button type='button' data-theme-pick='dark'>Dark</button><button type='button' data-theme-pick=''>Auto</button></span>")),
+        (
+            "Storage",
+            _storage_rows(storage, index) + (f"<details class='more-sizes'><summary>Index and sources</summary>{sources}</details>" if sources else ""),
+        ),
+        (
+            "Appearance",
+            _row(
+                "Theme",
+                "<span class='themes' role='group' aria-label='Theme'><button type='button' data-theme-pick='light'>Light</button><button type='button' data-theme-pick='dark'>Dark</button><button type='button' data-theme-pick=''>Auto</button></span>",
+            ),
+        ),
         ("Notifications", f"<div class='places-box'>{_places_card(places)}</div>"),
     )
     body = "".join(f"<section><h2>{title}</h2><div class='lines'>{rows}</div></section>" for title, rows in groups)
     page = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
-        "<title>Atlas settings</title><style>" + _CSS + SETTINGS_CSS + "</style></head><body>" + open_shell("settings")
-        + f"<h1>Settings</h1>{alert}<div class='settings'>{body}</div>" + close_shell() + SETTINGS_SCRIPT + "</body></html>"
+        "<title>Atlas settings</title><style>"
+        + _CSS
+        + SETTINGS_CSS
+        + "</style></head><body>"
+        + open_shell("settings")
+        + f"<h1>Settings</h1>{alert}<div class='settings'>{body}</div>"
+        + close_shell()
+        + SETTINGS_SCRIPT
+        + "</body></html>"
     )
     return page.encode()
 

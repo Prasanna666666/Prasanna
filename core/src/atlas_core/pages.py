@@ -188,7 +188,9 @@ def papers_page(documents: Sequence[Mapping[str, Any]] | None) -> tuple[dict[str
     listed = list(documents)
     newest = [{"label": d["title"], "value": str(d["modified"])[:10] if d.get("modified") else "undated"} for d in listed]
     kinds = Counter(_document_type(d["title"]) for d in listed)
-    by_type = [{"label": kind, "value": f"{count} document{'' if count == 1 else 's'}"} for kind, count in sorted(kinds.items(), key=lambda kv: (-kv[1], kv[0]))]
+    by_type = [
+        {"label": kind, "value": f"{count} document{'' if count == 1 else 's'}"} for kind, count in sorted(kinds.items(), key=lambda kv: (-kv[1], kv[0]))
+    ]
     out = {"document_count": len(listed), "dated": sum(1 for d in listed if d.get("modified"))}
     return out, _keep(
         _visual("list", "Documents", str(len(listed)), newest),

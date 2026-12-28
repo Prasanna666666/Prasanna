@@ -8,9 +8,10 @@ from __future__ import annotations
 import json
 import re
 
-from atlas_core import insights, pages
 from test_insights import _Consent, _docs, _money
 from test_pages import _health, _owner, _page
+
+from atlas_core import insights, pages
 
 # A file name or any file extension: "transactions.csv", "health-readings.pdf", "notes.txt".
 FILE_NAME = re.compile(r"[A-Za-z0-9_-]+\.[A-Za-z]{2,4}\b")
@@ -37,7 +38,7 @@ def _labels(body: dict) -> str:
 def test_no_page_visual_or_insight_contains_a_file_name_or_extension(tmp_path):
     h = _owner(tmp_path, ["finance", "documents", "health"])
     h.api._consent = _Consent(_docs(*SYNTHETIC_DOCS))
-    h.w.service.finance_summary = lambda: _money_with_bills()
+    h.w.service.finance_summary = _money_with_bills
     h.w.service.health_summary = lambda days=None: _health()
     for page in ("today", "health", "money"):
         _, body = _page(h, page)
@@ -55,7 +56,7 @@ def test_the_insight_cards_never_carry_a_document_name_to_the_model_or_the_page(
 def test_today_contains_items_from_at_least_two_granted_sources_when_both_have_data(tmp_path):
     h = _owner(tmp_path, ["finance", "documents", "health"])
     h.api._consent = _Consent(_docs(*SYNTHETIC_DOCS))
-    h.w.service.finance_summary = lambda: _money_with_bills()
+    h.w.service.finance_summary = _money_with_bills
     h.w.service.health_summary = lambda days=None: _health()
     _, body = _page(h, "today")
     kinds = {card["kind"] for card in body["insights"]}
@@ -67,7 +68,7 @@ def test_today_contains_items_from_at_least_two_granted_sources_when_both_have_d
 def test_today_is_not_led_by_finance_when_other_sources_have_data(tmp_path):
     h = _owner(tmp_path, ["finance", "documents", "health"])
     h.api._consent = _Consent(_docs(*SYNTHETIC_DOCS))
-    h.w.service.finance_summary = lambda: _money_with_bills()
+    h.w.service.finance_summary = _money_with_bills
     h.w.service.health_summary = lambda days=None: _health()
     _, body = _page(h, "today")
     money = [card for card in body["insights"] if card["kind"] == "money"]
@@ -89,7 +90,9 @@ def test_a_source_with_no_grant_contributes_nothing_to_today(tmp_path):
 
 def test_the_mix_takes_one_item_from_each_area_before_a_second_one_from_any(tmp_path):
     money = [{"kind": "money", "title": f"Money {i}", "value": "1", "detail": "", "source": "finance", "action": "Open Money"} for i in range(4)]
-    health = [{"kind": "wellbeing", "title": "Latest reading", "value": "61 bpm", "detail": "heart_rate on 2026-12-02", "source": "health", "action": "Open Health"}]
+    health = [
+        {"kind": "wellbeing", "title": "Latest reading", "value": "61 bpm", "detail": "heart_rate on 2026-12-02", "source": "health", "action": "Open Health"}
+    ]
     papers = [{"kind": "papers", "title": "Documents indexed", "value": "2", "detail": "2 with a date", "source": "documents", "action": "Open Documents"}]
     mix = insights.today_mix(money + health + papers)
     assert [card["kind"] for card in mix] == ["money", "money", "wellbeing", "papers"]  # two from money at most, then the others
@@ -103,7 +106,9 @@ def test_the_model_order_is_read_from_its_numbers_and_unknown_numbers_are_droppe
 
 
 def test_pages_build_for_today_takes_only_the_cards_it_is_given():
-    cards = [{"kind": "wellbeing", "title": "Latest reading", "value": "61 bpm", "detail": "heart_rate on 2026-12-02", "source": "health", "action": "Open Health"}]
+    cards = [
+        {"kind": "wellbeing", "title": "Latest reading", "value": "61 bpm", "detail": "heart_rate on 2026-12-02", "source": "health", "action": "Open Health"}
+    ]
     body = pages.build("today", {"wellbeing": _health()}, cards)
     assert body["visuals"][0]["items"] == [{"label": "Latest reading", "value": "61 bpm · heart_rate on 2026-12-02"}]
     assert body["missing"] == [] and not FILE_NAME.search(_labels(body))

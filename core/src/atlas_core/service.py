@@ -1048,7 +1048,7 @@ def _merged(reads: list[Retrieved]) -> Retrieved:
     )
 
 
-class _StillWriting(Exception):  # noqa: N818 - not an error: the model needs longer than a page may wait
+class _StillWriting(Exception):
     """The local model has not finished this wording yet. The page is served without it."""
 
 
@@ -1768,7 +1768,11 @@ class TaskService:
             # an unclassified planning error: the plan is optional, so it degrades to no plan and the direct search answer stands (not a crash of the task)
             text = ""
         plan = chat_plan.validate(text, token.permitted, question)
-        d.store.note(task_id, {"chat_plan": {"queries": plan.queries, "proposed": plan.proposed, "reason": plan.reason, "named": list(plan.named), "team": plan.team}}, d.clock())
+        d.store.note(
+            task_id,
+            {"chat_plan": {"queries": plan.queries, "proposed": plan.proposed, "reason": plan.reason, "named": list(plan.named), "team": plan.team}},
+            d.clock(),
+        )
         return plan.queries
 
     def _plan_call(self, task_id: str, token: PermitToken, context: ModelContext) -> Any:
@@ -2057,7 +2061,7 @@ class TaskService:
         priority = {source: number for number, source in enumerate(order) if source in ids}
         return sorted(passages, key=lambda p: priority.get(p["evidence"]["source_id"], len(order)))
 
-    def _answer_with_web(
+    def _answer_with_web(  # noqa: PLR0913 - one named input per source
         self,
         task_id: str,
         token: PermitToken,
@@ -2211,7 +2215,12 @@ class TaskService:
     ) -> dict[str, Any]:
         """The draft's stored payload: the answer, citations, skill passages, excluded and capped counts, coverage and the model identity."""
         d = self._d
-        payload = {"draft": answer.text, "citations": list(answer.citations), "truncated": context.truncated or answer.trimmed, "language": vars(answer.language)}
+        payload = {
+            "draft": answer.text,
+            "citations": list(answer.citations),
+            "truncated": context.truncated or answer.trimmed,
+            "language": vars(answer.language),
+        }
         if calls:
             payload["skill_passages"] = added  # passages the model asked for; verification checks citations against them too
             payload["skill_calls"] = calls  # a count only, never the query words
@@ -2233,7 +2242,9 @@ class TaskService:
                 payload["model"]["version"] = answer.version  # PRD-4-06: the manifest revision that ran, closed form only
         return payload
 
-    def _draft_step(self, task_id: str, token: PermitToken, context: ModelContext, mode: str | None, priority: str | None, choice: str | None = None, *, live: bool = True) -> Any:
+    def _draft_step(
+        self, task_id: str, token: PermitToken, context: ModelContext, mode: str | None, priority: str | None, choice: str | None = None, *, live: bool = True
+    ) -> Any:
         """One model call for the draft or for one specialist's notes (`live` false: never shown as it is written), supervised as an agent step. UC-L09: the task's own mode and model choice are set inside the step's thread."""
         d = self._d
 
@@ -2871,7 +2882,11 @@ class TaskService:
                 {"kind": "read", "source_type": r["source_type"], "title": " ".join(str(r["file_name"] or r["title"]).split())[:WORK_WORDS], "done": done}
                 for r in results[:WORK_ITEMS]
             ]
-        steps += [{"kind": "think", "source_type": w["source_type"], "done": w["done"] or ended} for w in saved.get("specialist_work") or [] if w["source_type"] in allowed]
+        steps += [
+            {"kind": "think", "source_type": w["source_type"], "done": w["done"] or ended}
+            for w in saved.get("specialist_work") or []
+            if w["source_type"] in allowed
+        ]
         if found and (step in ("retrieved", "drafted", "verified")):
             steps.append({"kind": "write", "done": ended or step != "retrieved"})
         if step in ("drafted", "verified"):
@@ -3202,7 +3217,7 @@ class TaskService:
             return insights.apply_wording(cards, self.insight_wording(insights.facts(cards), sources)), False
         except _StillWriting:
             return cards, False  # the page is served now with the computed cards; the wording is there on its next live refresh
-        except Exception as error:  # the model is optional for these cards; log the error class only
+        except Exception as error:  # noqa: BLE001 - the model is optional for these cards; log the error class only
             log.info("insights model unavailable: %s", type(error).__name__)
             return cards, True
 
@@ -3237,7 +3252,7 @@ class TaskService:
             "computed_by_code": True,
         }
 
-    def today_cards(
+    def today_cards(  # noqa: PLR0913 - one named input per source
         self,
         *,
         money,
@@ -3263,7 +3278,7 @@ class TaskService:
             reply = self._insight_plan(insights.TODAY_INSTRUCTION, insights.facts(cards), sources, None)
         except _StillWriting:
             return insights.today_mix(cards), False
-        except Exception as error:  # the model is optional for Today; log the error class only
+        except Exception as error:  # noqa: BLE001 - the model is optional for Today; log the error class only
             log.info("today model unavailable: %s", type(error).__name__)
             return insights.today_mix(cards), True
         return insights.today_pick(cards, reply), False

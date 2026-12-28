@@ -103,7 +103,12 @@ def test_page_draws_visuals_from_the_core_and_no_text_list():
         "page": "money",
         "summary": {"currency": "EUR"},
         "visuals": [
-            {"kind": "timeline", "title": "Spending by month", "value": "EUR 300.00", "items": [{"label": "2026-11", "value": "EUR 300.00"}, {"label": "2026-10", "value": "EUR 150.00"}]},
+            {
+                "kind": "timeline",
+                "title": "Spending by month",
+                "value": "EUR 300.00",
+                "items": [{"label": "2026-11", "value": "EUR 300.00"}, {"label": "2026-10", "value": "EUR 150.00"}],
+            },
             {"kind": "ring", "title": "Share of the last two months", "value": "67%", "items": [{"label": "2026-11", "value": "EUR 300.00"}]},
         ],
         "insights": [],
@@ -186,7 +191,9 @@ def test_home_has_no_paragraph_only_the_chat_one_line_and_the_starters(served):
 
 def test_travel_page_has_no_form_and_shows_trip_cards_and_the_map():
     value = {"status": "ok", "page": "travel", "visuals": [{"kind": "map", "title": "Trips", "items": _TRIPS}]}
-    records = {"records": [{"id": "t1", "version": 1, "title": "Lisbon week", "fields": {"starts": "2027-03-01T09:00:00+01:00", "ends": "2027-03-05T18:00:00+01:00"}}]}
+    records = {
+        "records": [{"id": "t1", "version": 1, "title": "Lisbon week", "fields": {"starts": "2027-03-01T09:00:00+01:00", "ends": "2027-03-05T18:00:00+01:00"}}]
+    }
 
     def fetch(path):
         return records if path == "/v1/records/travel" else value if path == "/v1/pages/travel" else None
@@ -226,7 +233,6 @@ def test_settings_and_photos_render_no_text_field_and_no_form_except_buttons(ser
     assert field is None, field.group(0)
     for form in re.findall(r"<form\b.*?</form>", content, re.DOTALL):
         assert "<button" in form, form[:200]
-
 
 
 def test_photos_nav_opens_the_photos_page_and_its_one_button_scans(served):

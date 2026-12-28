@@ -22,7 +22,12 @@ def _answer(draft: str, quotes: list[str]) -> tuple[dict, FixtureStore]:
     return build_envelope(item, store), store
 
 
-RENEWS, PREMIUM, RENT, CLAIM = "Your policy renews on 14 January 2027.", "The yearly premium is EUR 342.00.", "The rent is EUR 1,150.00.", "The claim was not approved."
+RENEWS, PREMIUM, RENT, CLAIM = (
+    "Your policy renews on 14 January 2027.",
+    "The yearly premium is EUR 342.00.",
+    "The rent is EUR 1,150.00.",
+    "The claim was not approved.",
+)
 
 
 @pytest.mark.parametrize(

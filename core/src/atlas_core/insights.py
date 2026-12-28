@@ -19,6 +19,7 @@ from .rules import load_rules
 from .trip_weather import card_detail, days_text, temperature_text
 
 MAX_CARDS = 5
+MIN_TO_COMPARE = 2  # months or readings needed before one can be compared with another
 TODAY_ITEMS = 5  # the Today list holds at most this many items (the PageView contract bounds insights at five)
 TODAY_PER_KIND = 2  # and at most this many from one area, so no single source fills it
 TODAY_MIN = 3  # the model picks three to five items; fewer valid picks are padded from the fixed fallback order
@@ -62,7 +63,7 @@ def money_cards(summary: Mapping[str, Any] | None) -> list[dict[str, str]]:
     last = months[-1]
     total = Decimal(str(last["total"]))
     cards = [_card("money", f"Spending in {last['month']}", f"{currency} {total:,.2f}", f"Across {summary.get('transaction_count', 0)} transactions")]
-    if len(months) >= 2:
+    if len(months) >= MIN_TO_COMPARE:
         previous = months[-2]
         before = Decimal(str(previous["total"]))
         change = total - before
@@ -156,7 +157,14 @@ def compute_cards(
 ) -> list[dict[str, str]]:
     """Up to MAX_CARDS cards, in a fixed order, from the granted inputs only. A missing or ungranted input contributes nothing."""
     attachments = (mail or {}).get("attachments")
-    groups = (money_cards(money), document_cards(documents), mail_cards(mail), attachment_cards(attachments), (trip_cards(trips) + travel_cards(travel))[:2], health_cards(health))
+    groups = (
+        money_cards(money),
+        document_cards(documents),
+        mail_cards(mail),
+        attachment_cards(attachments),
+        (trip_cards(trips) + travel_cards(travel))[:2],
+        health_cards(health),
+    )
     cards = [card for group in groups for card in group[:2]]  # at most two per area so one source cannot crowd out the others
     return cards[:MAX_CARDS]
 
@@ -179,7 +187,7 @@ def apply_wording(cards: Sequence[dict[str, str]], reply: str) -> list[dict[str,
     out = [dict(card) for card in cards]
     for line in reply.splitlines():
         parts = [part.strip() for part in line.split("|")]
-        if len(parts) != 3 or not parts[0].isdigit():
+        if len(parts) != len(("day", "month", "year")) or not parts[0].isdigit():
             continue
         index = int(parts[0]) - 1
         if not 0 <= index < len(out):
@@ -269,7 +277,7 @@ def health_change_card(week: Mapping[str, Any] | None) -> list[dict[str, str]]:
     """The newest reading of the last seven days against that window's own average, for one measure with at least two readings (computed by code)."""
     if not week or week.get("state") != "ready":
         return []
-    measured = [m for m in week.get("measures", []) if m.get("latest") and int(m.get("count", 0)) >= 2 and m.get("average") is not None]
+    measured = [m for m in week.get("measures", []) if m.get("latest") and int(m.get("count", 0)) >= MIN_TO_COMPARE and m.get("average") is not None]
     if not measured:
         return []
     newest = max(measured, key=lambda m: (str(m["latest"]["date"]), str(m["measure"])))
@@ -298,7 +306,7 @@ def recent_document_card(documents: Sequence[Mapping[str, Any]] | None, today: d
     return [_card("papers", "Recent documents", str(len(recent)), f"Newest dated {newest}")]
 
 
-def today_candidates(
+def today_candidates(  # noqa: PLR0913 - one named input per source
     *,
     money: Mapping[str, Any] | None = None,
     documents: Sequence[Mapping[str, Any]] | None = None,
@@ -391,4 +399,3 @@ def today_mix(cards: Sequence[dict[str, str]], order: Sequence[int] | None = Non
         if len(chosen) >= TODAY_ITEMS:
             break
     return [dict(ranked[j]) for j in sorted(chosen)[:TODAY_ITEMS]]
-

@@ -7,14 +7,14 @@ from __future__ import annotations
 import json
 
 import pytest
-from conftest import T0, World, grant, signed
+from conftest import World, grant, signed
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+from atlas_core.actions import ActionGateway
 from atlas_core.api import CoreApi, Request
 from atlas_core.devices import CoreIdentity, DeviceDirectory
 from atlas_core.identity import ClientRegistry
 from atlas_core.operations import DeviceOperations, Operations
-from atlas_core.actions import ActionGateway
 
 pytestmark = pytest.mark.criterion(14)
 
@@ -92,7 +92,18 @@ class Rig:
         identity = CoreIdentity(tmp_path / "identity.key")
         self.directory = DeviceDirectory(self.registry, identity, tmp_path / "devices.json", clock=self.w.clock)
         devices = DeviceOperations(self.directory, identity.public_key, identity.sign_reply)
-        self.api = CoreApi(self.w.service, self.registry, self.w.log, self.w.clock, check_responses=True, devices=devices, ops=Operations(ActionGateway(), None), model_choice=ModelChoice(), connectors=Connectors(), consent=Consent())
+        self.api = CoreApi(
+            self.w.service,
+            self.registry,
+            self.w.log,
+            self.w.clock,
+            check_responses=True,
+            devices=devices,
+            ops=Operations(ActionGateway(), None),
+            model_choice=ModelChoice(),
+            connectors=Connectors(),
+            consent=Consent(),
+        )
         offer = self.directory.open_offer(OWNER)
         self.directory.pair(offer.code, PHONE, "Phone", self.keys[PHONE].public_key(), "nonce-phone")
         offer = self.directory.open_offer(OWNER)

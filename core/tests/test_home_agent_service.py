@@ -116,7 +116,10 @@ def test_a_question_that_finds_nothing_is_planned_over_permitted_sources_only_an
     before = core.access.consent_state()
     task_id, record, shown = ask_on_home(world, core, *site, "zebra quokka lighthouse?")
     assert record["state"] == "partially_completed"
-    assert [(c.purpose, c.sources, c.passages) for c in contexts] == [("plan", ("documents",), ()), ("reply", (), ())]  # one plan, then the model's own words with no evidence
+    assert [(c.purpose, c.sources, c.passages) for c in contexts] == [
+        ("plan", ("documents",), ()),
+        ("reply", (), ()),
+    ]  # one plan, then the model's own words with no evidence
     saved = core.service._d.store.checkpoint(task_id)[1]
     assert saved["chat_plan"]["proposed"] is True and saved["chat_plan"]["queries"] == {"documents": "zebra lighthouse"}
     assert saved["coverage_types"] == ["documents"] and core.access.consent_state() == before  # nothing else was read and no grant changed

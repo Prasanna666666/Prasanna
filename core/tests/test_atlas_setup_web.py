@@ -107,6 +107,6 @@ def test_the_privacy_label_is_on_settings_your_data_and_not_on_every_page(tmp_pa
 def test_the_settings_page_has_no_paragraph_element(tmp_path):
     """Settings is label and control only: no explanatory paragraph, sub-caption or footnote. The shared navigation frame is not Settings text, so only the body is read."""
     page = setup_web.settings_page(_site(tmp_path)).decode()
-    body = page[page.index("<h1>Settings</h1>"): page.index("</main>")]
+    body = page[page.index("<h1>Settings</h1>") : page.index("</main>")]
     assert re.search(r"<p[\s>]", body) is None
     assert "Atlas never looks things up" not in body and "Atlas does not count" not in body

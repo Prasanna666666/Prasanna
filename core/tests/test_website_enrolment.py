@@ -13,9 +13,9 @@ from test_app import World
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "client"))
 
-import atlas_core_setup  # noqa: E402
-from atlas_client import AtlasClient, ClientError  # noqa: E402
-from atlas_core_link import WEBSITE_CLIENT, load_owner_key  # noqa: E402
+import atlas_core_setup
+from atlas_client import AtlasClient, ClientError
+from atlas_core_link import WEBSITE_CLIENT, load_owner_key
 
 pytestmark = pytest.mark.skipif(sys.platform not in ("linux", "darwin"), reason="peer credentials are implemented for Linux and macOS only")
 
@@ -55,7 +55,7 @@ def website(tmp_path):
 
 
 def test_a_fresh_data_folder_enrols_the_website_owner_once(website, tmp_path):
-    world, core, run, calls, socket_path = website
+    _world, core, run, calls, _socket_path = website
     data = tmp_path / "Core"
     run(data)
     assert calls == [WEBSITE_CLIENT]
@@ -64,7 +64,7 @@ def test_a_fresh_data_folder_enrols_the_website_owner_once(website, tmp_path):
 
 
 def test_a_restart_keeps_the_same_client_and_does_not_enrol_again(website, tmp_path):
-    world, core, run, calls, socket_path = website
+    _world, core, run, calls, _socket_path = website
     data = tmp_path / "Core"
     run(data)
     key_before = (data / "website.key").read_bytes()
@@ -77,7 +77,7 @@ def test_a_restart_keeps_the_same_client_and_does_not_enrol_again(website, tmp_p
 
 def test_a_stale_marker_does_not_stop_enrolment_when_the_core_forgot_the_website(website, tmp_path):
     """The 401 on the owner's Mac: the marker says 'enrolled', but the Core no longer holds this client, so every signed call is refused."""
-    world, core, run, calls, socket_path = website
+    _world, core, run, calls, _socket_path = website
     data = tmp_path / "Core"
     run(data)
     core.clients.remove(WEBSITE_CLIENT)  # the Core's client record is gone; the website's key and marker remain
@@ -88,7 +88,7 @@ def test_a_stale_marker_does_not_stop_enrolment_when_the_core_forgot_the_website
 
 
 def test_a_wrong_signature_is_still_refused_after_enrolment(website, tmp_path):
-    world, core, run, calls, socket_path = website
+    world, _core, run, _calls, socket_path = website
     data = tmp_path / "Core"
     run(data)
     intruder = AtlasClient(socket_path, Ed25519PrivateKey.generate(), WEBSITE_CLIENT, clock=world.clock)

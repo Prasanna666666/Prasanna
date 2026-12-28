@@ -415,12 +415,17 @@ def _watcher_card(row: dict[str, Any]) -> str:
         return f"<h2>{_e(_source_name(key))}</h2>{facts}"
     paused = state == "paused"
     controls = _button("/watchers/settings", "Resume" if paused else "Pause", watcher_id=key, paused="no" if paused else "yes")
-    controls += "" if pace else (  # a paced source has no minutes or budget to set (UC-038)
-        "<form method='post' action='/watchers/settings'>"
-        f"<input type='hidden' name='watcher_id' value='{_e(key)}'>"
-        f"<label>Every <input type='number' name='cadence_minutes' min='1' max='1440' value='{_e(row.get('cadence_minutes'))}' required> minutes</label> "
-        f"<label>At most <input type='number' name='daily_budget' min='1' max='1440' value='{_e(row.get('daily_budget'))}' required> reads a day</label> "
-        "<button type='submit'>Save</button></form>"
+    controls += (
+        ""
+        if pace
+        # a paced source has no minutes or budget to set (UC-038)
+        else (
+            "<form method='post' action='/watchers/settings'>"
+            f"<input type='hidden' name='watcher_id' value='{_e(key)}'>"
+            f"<label>Every <input type='number' name='cadence_minutes' min='1' max='1440' value='{_e(row.get('cadence_minutes'))}' required> minutes</label> "
+            f"<label>At most <input type='number' name='daily_budget' min='1' max='1440' value='{_e(row.get('daily_budget'))}' required> reads a day</label> "
+            "<button type='submit'>Save</button></form>"
+        )
     )
     if "prepare_review" in row:  # PRD-4-03: offered only where the Core can draft a review; off until the owner turns it on
         on = row["prepare_review"] is True

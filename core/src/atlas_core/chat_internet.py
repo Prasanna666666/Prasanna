@@ -22,6 +22,7 @@ from .errors import CoreError
 from .identity import write_durably
 
 SWITCH_FILE = "chat-internet.json"  # under the data folder: the JSON boolean true or false, nothing else
+MIN_NEEDLE = 3  # a private word shorter than this is too common to look for
 MAX_QUERY_CHARS = 200
 OFF, SEARCHED = "off", "searched"  # the closed statuses of one model web lookup
 WEB_LOOKUP_TOOL = {
@@ -72,7 +73,7 @@ def personal_data_refusal(query: str, personal_values: Iterable[str] = ()) -> st
     folded = " ".join(query.casefold().split())
     for value in personal_values:
         needle = " ".join(str(value).casefold().split())
-        if len(needle) >= 3 and needle in folded:
+        if len(needle) >= MIN_NEEDLE and needle in folded:
             return "owner_value"
     return None
 

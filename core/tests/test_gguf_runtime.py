@@ -2,6 +2,7 @@
 
 from pathlib import Path
 from types import SimpleNamespace
+from typing import ClassVar
 
 import pytest
 from test_mlx_runtime import FakeMlx, ctx, runtime
@@ -287,7 +288,7 @@ def test_a_model_with_its_own_chat_template_is_spoken_to_in_it():
     from atlas_core.gguf_runtime import GgufEngine
 
     class Chatty:
-        metadata = {"tokenizer.chat_template": "synthetic"}
+        metadata: ClassVar = {"tokenizer.chat_template": "synthetic"}
         asked = None
 
         def tokenize(self, text, *, add_bos, special):

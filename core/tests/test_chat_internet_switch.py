@@ -11,8 +11,8 @@ from test_first_use_workflow import _api
 from test_operations_api import OpsWorld
 
 from atlas_core.chat_internet import OFF, SEARCHED, ChatInternetSwitch, personal_data_refusal, web_lookup
-from atlas_core.errors import CoreError
 from atlas_core.egress import EgressGateway, Response
+from atlas_core.errors import CoreError
 
 SETTINGS = "/v1/settings/public-research"
 TEMPLATE = "https://search.example.invalid/?q={query}"

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import hashlib
 import heapq
+import inspect
 import json
 import re
 import threading
@@ -49,6 +50,7 @@ from .policy import PermissionRevoked
 from .rules import Rules, load_rules
 from .understanding import ACTIONS
 
+DERIVED_LIMIT = 3  # worked-out pages in one result
 MAX_BODY_CHARS = 1_000_000  # a larger body is 'oversized': reported, never truncated
 MAX_FIELD_CHARS = 500
 MAX_MESSAGES = 50_000  # at most this many messages are ever admitted to one scan: the NEWEST ones; a larger mailbox says so and coverage is never complete
@@ -327,6 +329,7 @@ class _Guarded:
 
     def __init__(self, mailbox: Mailbox, guard: Callable[[], None]) -> None:
         self._mailbox, self._guard = mailbox, guard
+        self.derived = str(inspect.getattr_static(mailbox, "DERIVED", ""))  # how the ids of worked-out pages start
 
     @property
     def keeps_words_elsewhere(self) -> bool:
@@ -397,10 +400,12 @@ _ISO_DAY = re.compile(r"(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)")
 
 def _valid_day(text: str) -> bool:
     try:
-        datetime.strptime(text, "%Y-%m-%d")
+        datetime.strptime(text, "%Y-%m-%d")  # noqa: DTZ007 - a day, without a time
     except ValueError:
         return False
     return True
+
+
 # Ordered: the first kind whose words match wins. Used only until the local model has read the message (understanding.py).
 _USEFUL_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("bill", re.compile(r"\b(invoice|bill|payment due|amount due|pay by|payment reminder|overdue)\b", re.I)),
@@ -475,7 +480,7 @@ class MailIndex(IndexStore):
 
     def _newest_items(self) -> str:
         words = "'From: ' || coalesce(sender, '') || char(10) || 'Subject: ' || coalesce(subject, '') || char(10) || coalesce(body, '')"
-        return f"SELECT source_id, content_sha, {words} AS words FROM msgs WHERE status='indexed' ORDER BY sort_ts DESC, source_id LIMIT {USEFUL_SCAN_LIMIT}"
+        return f"SELECT source_id, content_sha, {words} AS words FROM msgs WHERE status='indexed' ORDER BY sort_ts DESC, source_id LIMIT {USEFUL_SCAN_LIMIT}"  # nosec B608 - fixed SQL, a constant limit
 
     def close(self) -> None:
         """Close the underlying database connection."""
@@ -683,8 +688,13 @@ class MailIndex(IndexStore):
     # -- coverage ------------------------------------------------------------------------------------------------------------------------------------------
     def coverage(self) -> dict[str, Any]:
         """Summarise indexed message counts by status and by reason for coverage reporting."""
+        derived = self._mailbox.derived  # pages the Core works out from the items are read by the chat, and are not items of the owner's
+        own = (len(derived), derived) if derived else (1, "")
         with self._lock:
-            counts = {r["status"]: r["n"] for r in self._conn.execute("SELECT status, count(*) AS n FROM msgs GROUP BY status")}
+            counts = {
+                r["status"]: r["n"]
+                for r in self._conn.execute("SELECT status, count(*) AS n FROM msgs WHERE substr(message_id, 1, ?) != ? GROUP BY status", own)
+            }
             reasons = {r["reason"]: r["n"] for r in self._conn.execute("SELECT reason, count(*) AS n FROM msgs WHERE reason IS NOT NULL GROUP BY reason")}
             failed_reasons = {
                 r["reason"]: r["n"]
@@ -753,9 +763,7 @@ class MailIndex(IndexStore):
             if (known := read.get(r["source_id"])) is not None:  # the model has read this message: what it says it is, and what code could confirm
                 kind, _, day, money = known
                 if kind in ACTIONS:
-                    out.append(
-                        {"source_id": r["source_id"], "kind": kind, "sender": r["sender"], "date": iso_utc(r["sort_ts"]), "amount": money, "due": day}
-                    )
+                    out.append({"source_id": r["source_id"], "kind": kind, "sender": r["sender"], "date": iso_utc(r["sort_ts"]), "amount": money, "due": day})
                 continue
             kind = useful_kind(r["subject"] or "", r["body"] or "")
             if kind is None:
@@ -997,14 +1005,25 @@ class MailIndex(IndexStore):
         if source_type != self.source_type or not words:
             return []
         self._require()
-        return self._rank(
+        derived = self._mailbox.derived
+        if not derived:
+            return self._best(words)
+        # worked-out pages have places of their own, so they never push the owner's own records out of the result
+        return self._best(words, derived, True)[:DERIVED_LIMIT] + self._best(words, derived, False)
+
+    def _best(self, words: list[str], derived: str = "", worked_out: bool = False) -> list[dict[str, Any]]:
+        def wanted(key: str) -> bool:
+            return not derived or key.startswith(derived) == worked_out
+
+        found = self._rank(
             words,
             self._fetch,
             self._passages,
             lambda row: (-(row["sort_ts"] or 0.0), row["message_id"]),
             lambda sid: self.get(sid) is not None,
-            ordered=lambda value: self._ordered_bounds(value, "JOIN msgs m ON m.message_id=p.key", "m.sort_ts"),
+            ordered=lambda value: [row for row in self._ordered_bounds(value, "JOIN msgs m ON m.message_id=p.key", "m.sort_ts") if wanted(row[0])],
         )
+        return [passage for passage in found if bool(passage.get("derived")) == worked_out]
 
     def _fetch(self, keys: list[str]) -> list[Any]:
         rows: list[Any] = []
@@ -1035,6 +1054,7 @@ class MailIndex(IndexStore):
                     "span": {"start": start, "end": end},
                 },
                 "text": text[start:end],
+                **({"derived": True} if self._mailbox.derived and row["message_id"].startswith(self._mailbox.derived) else {}),
                 **({"attribution": "quoted"} if quoted else {}),  # UC-047: not the stored sender's own words
             }
             for part, start, end, quoted in spans

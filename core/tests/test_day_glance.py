@@ -33,7 +33,10 @@ def test_the_schedule_is_today_and_tomorrow_in_time_order_with_todays_meals():
 
 
 def test_what_is_due_is_open_soonest_first_and_a_bill_keeps_its_exact_amount():
-    bills = [{"description": "Electricity", "due_date": "2026-12-29", "currency": "EUR", "amount": "86.40"}, {"description": "Later", "due_date": "2027-02-01", "currency": "EUR", "amount": "1.00"}]
+    bills = [
+        {"description": "Electricity", "due_date": "2026-12-29", "currency": "EUR", "amount": "86.40"},
+        {"description": "Later", "due_date": "2027-02-01", "currency": "EUR", "amount": "1.00"},
+    ]
     assert day_glance.due(RECORDS, bills, TODAY) == [
         {"label": "Parking permit", "value": "1 day late"},
         {"label": "Send photos", "value": "Today"},
@@ -50,7 +53,13 @@ def test_coming_up_holds_birthdays_and_renewals():
 def _provider(tmp_path, asked, **daily):
     body = {
         "current": {"temperature_2m": 6.8, "weather_code": 61},
-        "daily": {"time": ["2026-12-28", "2026-12-29"], "weather_code": [61, 1], "temperature_2m_min": [3.2, 2.0], "temperature_2m_max": [8.1, 7.0], "precipitation_probability_max": [70, None]}
+        "daily": {
+            "time": ["2026-12-28", "2026-12-29"],
+            "weather_code": [61, 1],
+            "temperature_2m_min": [3.2, 2.0],
+            "temperature_2m_max": [8.1, 7.0],
+            "precipitation_probability_max": [70, None],
+        }
         | daily,
     }
 
@@ -91,7 +100,12 @@ def test_today_carries_the_day_before_any_money_or_health_source_is_on():
 
 
 def _forecast(**day):
-    return {"status": "ok", "temperature_c": 12.0, "condition": "cloudy", "days": [{"day": "2026-12-28", "low_c": 10.0, "high_c": 14.0, "rain_percent": 5, "condition": "cloudy"} | day]}
+    return {
+        "status": "ok",
+        "temperature_c": 12.0,
+        "condition": "cloudy",
+        "days": [{"day": "2026-12-28", "low_c": 10.0, "high_c": 14.0, "rain_percent": 5, "condition": "cloudy"} | day],
+    }
 
 
 @pytest.mark.parametrize(

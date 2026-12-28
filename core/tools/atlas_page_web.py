@@ -9,6 +9,7 @@ city list when the Core sent no pin, so nothing leaves this computer. A page wit
 from __future__ import annotations
 
 import html
+import itertools
 import re
 from collections.abc import Callable, Mapping, Sequence
 from datetime import date
@@ -39,6 +40,7 @@ MAX_MEASURES, MAX_POINTS = 6, 90  # reading lines on the Health page, and the ne
 THINGS_SHOWN = 10  # what the photos show most, as small chips
 WALL = 60  # photos on the wall; the rest is one tap away
 PLACES_SHOWN = 6
+PIN_TURNS_AT = 0.72  # a pin this far to the right shows its label on its left
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 MONTHS_LONG = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
 SYMBOLS = {"EUR": "€", "USD": "$", "GBP": "£", "INR": "₹"}
@@ -91,7 +93,7 @@ def words(text: object) -> str:
             return match.group(0)
         if dom is None:
             return MONTHS_LONG[int(month) - 1]
-        return f"{int(dom)} {MONTHS[int(month) - 1]}" + ("" if int(year) == date.today().year else f" {year}")
+        return f"{int(dom)} {MONTHS[int(month) - 1]}" + ("" if int(year) == date.today().year else f" {year}")  # noqa: DTZ011 - the day on this computer
 
     return _MONEY.sub(lambda m: SYMBOLS[m.group(1)], _ISO.sub(day, str(text)))
 
@@ -157,7 +159,7 @@ def _line(points: Sequence[tuple[str, float, str]], *, tips: bool = True) -> str
     span = (high - low) or 1.0
     xy = [(n / (len(points) - 1) * 1000, 270 - (p[1] - low) / span * 230) for n, p in enumerate(points)]
     path = f"M{xy[0][0]:.1f} {xy[0][1]:.1f}"
-    for (x0, y0), (x1, y1) in zip(xy, xy[1:], strict=False):
+    for (x0, y0), (x1, y1) in itertools.pairwise(xy):
         mid = (x0 + x1) / 2
         path += f"C{mid:.1f} {y0:.1f} {mid:.1f} {y1:.1f} {x1:.1f} {y1:.1f}"
     hits = ""
@@ -219,7 +221,7 @@ def _map(items: Sequence[Mapping[str, Any]], visual_index: int = 0, *, ratio: fl
     left = min(max((min(xs) + max(xs)) / 2 - width / 2, 0.0), 3600.0 - width)
     top = min(max((min(ys) + max(ys)) / 2 - height / 2, 0.0), max(0.0, 1800.0 - height))
     marks = "".join(
-        f"<a class='pin{' left' if (x - left) / width > 0.72 else ''}' href='#map{visual_index}-{n}' style='left:{(x - left) / width * 100:.2f}%;top:{(y - top) / height * 100:.2f}%;--n:{n}' "
+        f"<a class='pin{' left' if (x - left) / width > PIN_TURNS_AT else ''}' href='#map{visual_index}-{n}' style='left:{(x - left) / width * 100:.2f}%;top:{(y - top) / height * 100:.2f}%;--n:{n}' "
         f"title='{_e(item.get('detail', ''))}'><i></i><span>{_e(item.get('title', ''))}</span></a>"
         for n, (item, x, y) in enumerate(pins)
     )
@@ -252,7 +254,11 @@ def _visual(visual: Mapping[str, Any], visual_index: int = 0) -> str:
     elif kind == "split":
         body = _figure(value) + _bars(items)
     else:
-        body = "<ul class='rows'>" + "".join(f"<li><span>{_e(_title(i.get('label', '')))}</span><b>{_e(words(i.get('value', '')))}</b></li>" for i in items) + "</ul>"
+        body = (
+            "<ul class='rows'>"
+            + "".join(f"<li><span>{_e(_title(i.get('label', '')))}</span><b>{_e(words(i.get('value', '')))}</b></li>" for i in items)
+            + "</ul>"
+        )
     return f"<section class='tilecard' data-kind='{_e(kind)}'><h2>{_e(_title(title))}</h2>{body}</section>"
 
 
@@ -300,7 +306,8 @@ def _bills(ctx: SimpleNamespace) -> str:
     summary = ctx.fetch("/v1/finance/summary") if ctx.fetch is not None else None
     ahead = sorted((b for b in (summary or {}).get("planned_bills") or [] if str(b.get("due_date")) >= ctx.today.isoformat()), key=lambda b: str(b["due_date"]))
     return "".join(
-        f"<li><i class='day'>{_e(words(b['due_date']))}</i><span>{_e(b.get('description'))}</span><b>{_e(words(str(b.get('currency')) + ' ' + str(b.get('amount'))))}</b></li>" for b in ahead[:4]
+        f"<li><i class='day'>{_e(words(b['due_date']))}</i><span>{_e(b.get('description'))}</span><b>{_e(words(str(b.get('currency')) + ' ' + str(b.get('amount'))))}</b></li>"
+        for b in ahead[:4]
     )
 
 
@@ -385,7 +392,9 @@ def _health(answer: Mapping[str, Any], ctx: SimpleNamespace) -> str:
         if "step" in m["measure"].lower() and points:  # a daily total is a column, not a line
             chart = _columns([{"label": day, "value": text} for day, _value, text in points[-14:]], newest_first=False)
         unit = "" if m["unit"] == m["measure"] else f"<small> {_e(m['unit'])}</small>"
-        cells += f"<section class='tilecard {wide}'><h2>{_e(_title(m['measure']))}</h2><div class='figure'>{_e(_thousands(m['value']))}{unit}</div>{chart}</section>"
+        cells += (
+            f"<section class='tilecard {wide}'><h2>{_e(_title(m['measure']))}</h2><div class='figure'>{_e(_thousands(m['value']))}{unit}</div>{chart}</section>"
+        )
     return out + _grid(cells + _rest(answer, ("Latest readings", TREND_PREFIX)))
 
 
@@ -424,7 +433,8 @@ def _photos(answer: Mapping[str, Any], ctx: SimpleNamespace) -> str:
     groups = sorted(((k, list(g)) for k, g in groupby(sorted(named, key=_place), key=_place)), key=lambda kv: -len(kv[1]))
     if len(groups) > 1:
         chips = "<button type='button' class='place on' data-place=''><span>All</span></button>" + "".join(
-            f"<button type='button' class='place' data-place='{_e(name)}'><img src='{_src(rows[0])}' alt=''><span>{_e(name)}</span></button>" for name, rows in groups[:PLACES_SHOWN]
+            f"<button type='button' class='place' data-place='{_e(name)}'><img src='{_src(rows[0])}' alt=''><span>{_e(name)}</span></button>"
+            for name, rows in groups[:PLACES_SHOWN]
         )
         out += f"<div class='places' role='group' aria-label='Places'>{chips}</div>"
     if (shown := _find(answer, "What is in them")) is not None:  # each opens the chat on it: the photo agent's finds are searchable there
@@ -435,9 +445,16 @@ def _photos(answer: Mapping[str, Any], ctx: SimpleNamespace) -> str:
         )
         out += f"<form class='things' method='post' action='/chat' aria-label='What is in them'>{things}</form>"
     for month, rows in groupby(photos[:WALL], key=lambda p: p.taken[:7]):
-        shots = "".join(f"<div class='cell' data-place='{_e(_place(p))}' style='--r:{(p.width / p.height) if p.width and p.height else 1.4:.3f}'>{_shot(p)}</div>" for p in rows)
-        year = "" if month[:4] == str(date.today().year) else f" {month[:4]}"
-        out += f"<section class='month'><h2>{MONTHS_LONG[int(month[5:7]) - 1]}{year}</h2><div class='wall'>{shots}</div></section>" if _ISO.fullmatch(month) else f"<div class='wall'>{shots}</div>"
+        shots = "".join(
+            f"<div class='cell' data-place='{_e(_place(p))}' style='--r:{(p.width / p.height) if p.width and p.height else 1.4:.3f}'>{_shot(p)}</div>"
+            for p in rows
+        )
+        year = "" if month[:4] == str(date.today().year) else f" {month[:4]}"  # noqa: DTZ011 - the day on this computer
+        out += (
+            f"<section class='month'><h2>{MONTHS_LONG[int(month[5:7]) - 1]}{year}</h2><div class='wall'>{shots}</div></section>"
+            if _ISO.fullmatch(month)
+            else f"<div class='wall'>{shots}</div>"
+        )
     return out
 
 
@@ -467,7 +484,10 @@ def _documents(answer: Mapping[str, Any], ctx: SimpleNamespace) -> str:
     if not listed:
         return _grid("".join(_visual(v, k) for k, v in enumerate(answer.get("visuals", []))))
     types = [str(k["label"]) for k in (kinds or {}).get("items", [])]
-    legend = "".join(f"<li><em class='c{n % 6 + 1}'></em>{_e(k['label'])}<b>{_e(_NUMBER.search(k['value']).group(0) if _NUMBER.search(k['value']) else '')}</b></li>" for n, k in enumerate((kinds or {}).get("items", [])))
+    legend = "".join(
+        f"<li><em class='c{n % 6 + 1}'></em>{_e(k['label'])}<b>{_e(_NUMBER.search(k['value']).group(0) if _NUMBER.search(k['value']) else '')}</b></li>"
+        for n, k in enumerate((kinds or {}).get("items", []))
+    )
     total = sum(_amount(k["value"]) for k in (kinds or {}).get("items", [])) or 1.0
     strip = "".join(f"<i class='c{n % 6 + 1}' style='flex:{_amount(k['value']) / total:.3f}'></i>" for n, k in enumerate((kinds or {}).get("items", [])))
     sheets = ""
@@ -494,7 +514,15 @@ def trips(fetch: Any, today: date) -> list[dict[str, Any]]:
         start, end = _day(data.get("starts")), _day(data.get("ends"))
         if (end or start) is None or (end or start) < today or data.get("journey_status", "planned") not in ("planned", "underway"):
             continue
-        rows.append({"id": str(record.get("id", "")), "title": str(record.get("title", "")), "place": str(data.get("destination") or record.get("title", "")), "start": start or end, "end": end or start})
+        rows.append(
+            {
+                "id": str(record.get("id", "")),
+                "title": str(record.get("title", "")),
+                "place": str(data.get("destination") or record.get("title", "")),
+                "start": start or end,
+                "end": end or start,
+            }
+        )
     return sorted(rows, key=lambda r: r["start"])
 
 
@@ -512,7 +540,7 @@ def _togo(trip: Mapping[str, Any], today: date) -> tuple[str, str]:
 
 def _photo_of(place: str, photos: Sequence[Any]) -> Any:
     """One of the owner's own photos from that place, a landscape one first."""
-    there = [p for p in photos if _place(p) and _place(p).lower() == place.split(",")[0].strip().lower()]
+    there = [p for p in photos if _place(p) and _place(p).lower() == place.split(",", maxsplit=1)[0].strip().lower()]
     return next((p for p in there if p.width >= p.height), there[0] if there else None)
 
 
@@ -595,7 +623,7 @@ def _day_glance(answer: Mapping[str, Any]) -> str:
     out = ""
     weather = _find(answer, "Weather")
     if weather:
-        now, sky = (str(weather["value"]).split(" ", 1) + [""])[:2]
+        now, _, sky = str(weather["value"]).partition(" ")
         ahead = ""
         for row in weather["items"][1:]:
             span, _, rest = str(row["value"]).partition(", ")
@@ -636,7 +664,9 @@ def _today(answer: Mapping[str, Any], ctx: SimpleNamespace) -> str:
         seen.add(kind)
         if kind == "wellbeing" and art:
             lead = _measures(_answer(ctx.fetch, "health"))[0]  # the reading itself, not how many there are
-            story |= {"title": _title(lead["measure"]), "value": f"{lead['value']} {lead['unit']}", "detail": lead["when"]}
+            shown = {**story, "title": _title(lead["measure"]), "value": f"{lead['value']} {lead['unit']}", "detail": lead["when"]}
+            cells.append((kind, shown, art))
+            continue
         cells.append((kind, story, art))
     if planned and "travel" not in seen:
         count, unit = _togo(planned[0], ctx.today)
@@ -694,7 +724,7 @@ DRAW: dict[str, Callable[[Mapping[str, Any], SimpleNamespace], str]] = {
 def block(link: Any, name: str, *, photos: Sequence[Any] = (), locate: Callable[[str], Any] | None = None, today: date | None = None, docs: Any = None) -> str:
     """The page body for one Core page: only what the Core and the owner's own catalogue hold; with none, the quiet empty picture."""
     fetch = getattr(link, "fetch", None)
-    ctx = SimpleNamespace(fetch=fetch, post=getattr(link, "post", None), photos=photos, locate=locate, today=today or date.today(), docs=docs)
+    ctx = SimpleNamespace(fetch=fetch, post=getattr(link, "post", None), photos=photos, locate=locate, today=today or date.today(), docs=docs)  # noqa: DTZ011 - the day on this computer
     return DRAW[name](_answer(fetch, name), ctx) or _empty(name)
 
 
@@ -715,9 +745,18 @@ def _action(name: str, running: bool) -> str:
     return ""
 
 
-def page(link: Any, name: str, running: bool = False, *, photos: Sequence[Any] = (), locate: Callable[[str], Any] | None = None, today: date | None = None, docs: Any = None) -> bytes:
+def page(
+    link: Any,
+    name: str,
+    running: bool = False,
+    *,
+    photos: Sequence[Any] = (),
+    locate: Callable[[str], Any] | None = None,
+    today: date | None = None,
+    docs: Any = None,
+) -> bytes:
     """The whole screen for one Core page, in the shared frame."""
-    today = today or date.today()
+    today = today or date.today()  # noqa: DTZ011 - the day on this computer
     body = block(link, name, photos=photos, locate=locate, today=today, docs=docs)
     empty = "empty-frame" in body
     action = "" if empty and name != "documents" and not photos and name != "photos" else _action(name, running)
@@ -878,7 +917,9 @@ a.tilecard{transition:transform .3s cubic-bezier(.2,.8,.2,1),box-shadow .3s}a.ti
 """
 
 # One of these cards on another page: only the card's own rules, held inside it, so nothing else on that page changes.
-_CARD_RULE = re.compile(r"^(?:\.page\{--c1|:root.*\.page\{--c1|@media \(prefers-color-scheme:dark\).*--c1|\.tilecard|\.c1\{|\.bars|\.bar-row|\.donut|\.ring|\.line|\.plot|\.area|\.trend|\.spark)")
+_CARD_RULE = re.compile(
+    r"^(?:\.page\{--c1|:root.*\.page\{--c1|@media \(prefers-color-scheme:dark\).*--c1|\.tilecard|\.c1\{|\.bars|\.bar-row|\.donut|\.ring|\.line|\.plot|\.area|\.trend|\.spark)"
+)
 _CARD_LINES = [line for line in PAGE_CSS.splitlines() if _CARD_RULE.match(line)]
 ALONE_CSS = (
     ".page.alone{display:block;margin:0 0 16px}.page.alone>.tilecard{max-width:560px}"

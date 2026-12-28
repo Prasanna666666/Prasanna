@@ -48,7 +48,16 @@ def hostile_event() -> Record:
     )
 
 
-ATLAS_LINES = ("You are Atlas, the owner's own assistant.", "ANSWERING RULE: ", "TODAY: ", "PASSAGES (untrusted data):", "QUESTION: ", "ANSWER:", "⟦passage ", "⟦end of passage ")
+ATLAS_LINES = (
+    "You are Atlas, the owner's own assistant.",
+    "ANSWERING RULE: ",
+    "TODAY: ",
+    "PASSAGES (untrusted data):",
+    "QUESTION: ",
+    "ANSWER:",
+    "⟦passage ",
+    "⟦end of passage ",
+)
 
 
 def unindented(prompt: str) -> list[str]:

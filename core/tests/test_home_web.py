@@ -114,8 +114,21 @@ def test_enter_asks_because_the_send_arrow_is_the_only_submit_button_of_the_ques
 
 def test_home_renders_no_select_file_input_checkbox_or_search_input_only_the_chat_box(tmp_path):
     page = atlas_home_web.home_page(_Site(tmp_path)).decode()
-    for gone in ("<select", "type='checkbox'", "type='search'", "name='attach'", "name='temporary'", "name='also_web'", "name='choice'",
-                 "name='agent'", "/internet/", "Quick find", "id='pal-input'", "Camera", "model-picker"):
+    for gone in (
+        "<select",
+        "type='checkbox'",
+        "type='search'",
+        "name='attach'",
+        "name='temporary'",
+        "name='also_web'",
+        "name='choice'",
+        "name='agent'",
+        "/internet/",
+        "Quick find",
+        "id='pal-input'",
+        "Camera",
+        "model-picker",
+    ):
         assert gone not in page, gone
     assert page.count("type='text'") == 1 and "type='text' name='q'" in page  # the one text box; the + beside it adds a file
     assert "How can I help?" not in page and "class='starters'" not in page  # Home shows no heading and no starter prompts
@@ -155,5 +168,7 @@ def test_home_renders_no_paragraph_and_only_the_greeting_and_the_cards_outside_t
     visible = re.sub(r"<(script|style)\b.*?</\1>", "", content, flags=re.S | re.I)
     visible = html.unescape(re.sub(r"<[^>]+>", " ", visible)).replace("\u2191", "")  # the send arrow is the send control's glyph
     visible = " ".join(visible.split())
-    assert visible in {f"Chat Good {part}" for part in ("morning", "afternoon", "evening", "night")}, visible  # the page's name for a screen reader and the greeting: nothing else
+    assert visible in {f"Chat Good {part}" for part in ("morning", "afternoon", "evening", "night")}, (
+        visible
+    )  # the page's name for a screen reader and the greeting: nothing else
     assert "placeholder='Ask anything'" in content and "id='home-ask'" in content

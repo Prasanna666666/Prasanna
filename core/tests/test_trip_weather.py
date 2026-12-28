@@ -7,7 +7,7 @@ sent to the provider for a trip."""
 from __future__ import annotations
 
 import json
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from types import SimpleNamespace
 
 import pytest
@@ -84,7 +84,7 @@ def test_a_trip_with_no_date_or_no_destination_gets_none(tmp_path):
 def test_past_visited_and_unknown_trips_get_none_and_nearest_comes_first(tmp_path):
     provider = FakeProvider()
     later = {"id": "trip-later", "title": "Later", "starts": "2027-04-01T09:00:00+00:00", "destination": "Oslo", "journey_status": "planned"}
-    facts = _facts(tmp_path, provider, ROWS + [later])
+    facts = _facts(tmp_path, provider, [*ROWS, later])
     assert [fact["trip"] for fact in facts] == ["trip-lisbon", "trip-later"]
     assert provider.calls == [("Lisbon", KEY), ("Oslo", KEY)]
 
@@ -159,7 +159,7 @@ def test_no_travel_grant_on_the_core_gives_no_trip_weather(tmp_path):
         _weather_provider=provider,
         edits=SimpleNamespace(in_domain=lambda domain: stored),
         access=SimpleNamespace(grant_id=lambda source: None),  # no Travel grant
-        clock=lambda: datetime(2026, 12, 27, 9, 0, tzinfo=timezone.utc),
+        clock=lambda: datetime(2026, 12, 27, 9, 0, tzinfo=UTC),
         config=SimpleNamespace(timezone=None, data_dir=tmp_path),
     )
     assert Core._trip_weather(fake) == []

@@ -26,7 +26,9 @@ from urllib.parse import urlencode, urlsplit
 SET = Path(__file__).with_name("q14_heldout_v1.json")
 DOCUMENTS = 1_400
 OK = 200
-_CHIP = re.compile(r"<summary data-kind='documents'>(.*?)</summary><blockquote><span class='quote'[^>]*>(.*?)</span>", re.S)  # a Core answer: the source's name, then its words
+_CHIP = re.compile(
+    r"<summary data-kind='documents'>(.*?)</summary><blockquote><span class='quote'[^>]*>(.*?)</span>", re.S
+)  # a Core answer: the source's name, then its words
 _QUOTE = re.compile(r"<span class='quote'[^>]*>(.*?)</span>\s*<small>(.*?)</small>", re.S)
 
 Call = Callable[[str, "dict[str, str] | None"], "tuple[int, str]"]
@@ -76,7 +78,9 @@ def run(call: Call, chosen: list[dict[str, str]], before_cold: Callable[[], bool
             started = time.perf_counter()
             status, page = call("/chat", form)
             seconds = time.perf_counter() - started
-            found = status == OK and any(quote in case["expect"] and (case["file"] in where or Path(case["file"]).stem == where) for quote, where in cited(page))
+            found = status == OK and any(
+                quote in case["expect"] and (case["file"] in where or Path(case["file"]).stem == where) for quote, where in cited(page)
+            )
             rows.append({"id": case["id"], "run": state, "cache_dropped": dropped, "status": status, "cited": found, "seconds": seconds})
     return rows
 

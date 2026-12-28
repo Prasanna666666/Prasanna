@@ -133,7 +133,9 @@ def _renewal_token(raw: bytes) -> str | None:
     return token if _is_token(token) else None
 
 
-def renewed(client_id: str, client_secret: str, refresh_token: str, *, transport: Callable[..., tuple[int, bytes]] = request, now: Callable[[], float] = monotonic) -> MailCredentials:
+def renewed(
+    client_id: str, client_secret: str, refresh_token: str, *, transport: Callable[..., tuple[int, bytes]] = request, now: Callable[[], float] = monotonic
+) -> MailCredentials:
     """Trade a kept Gmail renewal token for a new short access. OSError when Google refuses it."""
     if not _CLIENT_IDS["gmail"].fullmatch(client_id) or not _is_token(refresh_token):
         raise OSError("mail_connection_unavailable")

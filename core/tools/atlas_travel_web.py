@@ -491,7 +491,10 @@ def _overlaps(fields: dict[str, Any]) -> str:
     try:
         rows = json.loads(fields.get("itinerary_plan") or "[]")
         titles = {str(row["id"]): str(row["title"]) for row in rows}
-        pairs = [f"{titles[found['first']]} and {titles[found['second']]} {'overlap' if found['kind'] == 'overlap' else 'are very close'}" for found in conflicts(rows)]
+        pairs = [
+            f"{titles[found['first']]} and {titles[found['second']]} {'overlap' if found['kind'] == 'overlap' else 'are very close'}"
+            for found in conflicts(rows)
+        ]
     except (ValueError, KeyError, TypeError):
         return ""
     return "".join(f"<p class='clash' role='alert'>{_text(pair)}</p>" for pair in pairs)
@@ -596,7 +599,15 @@ def trip_destination_reply(link: Any, question: str) -> str | None:
         for record in listed["records"]:
             if isinstance(record, dict):
                 fields = record.get("fields") if isinstance(record.get("fields"), dict) else {}
-                rows.append({"id": record.get("id"), "title": record.get("title"), "starts": fields.get("starts"), "destination": fields.get("destination"), "version": record.get("version")})
+                rows.append(
+                    {
+                        "id": record.get("id"),
+                        "title": record.get("title"),
+                        "starts": fields.get("starts"),
+                        "destination": fields.get("destination"),
+                        "version": record.get("version"),
+                    }
+                )
         if not listed.get("next_cursor"):
             break
         path = f"{TRIPS_PATH}?cursor={listed['next_cursor']}"
@@ -604,7 +615,9 @@ def trip_destination_reply(link: Any, question: str) -> str | None:
     if outcome is None or outcome.edit is None:
         return outcome.reply if outcome else None
     edit = outcome.edit
-    value = link.travel_edit({"id": edit.record_id, "expected_version": edit.expected_version, "fields": {"destination": edit.destination}}, "travel-dest-" + secrets.token_hex(16))
+    value = link.travel_edit(
+        {"id": edit.record_id, "expected_version": edit.expected_version, "fields": {"destination": edit.destination}}, "travel-dest-" + secrets.token_hex(16)
+    )
     return outcome.reply if value and value.get("status") == "done" else "The trip changed or Atlas refused the edit, so nothing changed."
 
 

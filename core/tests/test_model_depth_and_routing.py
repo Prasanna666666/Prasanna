@@ -5,10 +5,11 @@ from __future__ import annotations
 from dataclasses import replace
 
 import pytest
-from atlas_core.gate import ModelAnswer
-from atlas_core.intelligence import Signals, partial_answers
 from test_auto_routing_answers import QUICK_Q, _context_for
 from test_intelligence import world as gateway_world
+
+from atlas_core.gate import ModelAnswer
+from atlas_core.intelligence import Signals, partial_answers
 
 
 def _naming(tmp_path, reply):

@@ -19,7 +19,6 @@ LAYER = {
     "sources_list": 1,  # GET /v1/sources rows: pure, built from the policy table and the facts the app passes; imports nothing from the Core
     "folder_lock": 1,  # OS-only primitive shared by Core launch and recovery
     "contracts": 1,
-    "rules": 1,
     "values": 1,
     "task_outcome": 1,  # UC-016: pure mapping of a task state to one owner-facing outcome; imports nothing
     "models": 1,

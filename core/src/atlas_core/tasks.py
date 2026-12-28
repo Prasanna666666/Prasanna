@@ -435,7 +435,9 @@ class TaskStore:
                     self._conn.execute("INSERT OR REPLACE INTO answers (task_id, envelope) VALUES (?,?)", (task_id, json.dumps(answer)))
                 self._fire("after_state")
                 if to in TERMINAL:
-                    self._blank_partials(task_id)  # draft text is not kept once the task is finished; the seq numbers stay so a resumed stream never repeats one
+                    self._blank_partials(
+                        task_id
+                    )  # draft text is not kept once the task is finished; the seq numbers stay so a resumed stream never repeats one
                 for event in events:
                     self._append_in_txn(task_id, event)
                 self._fire("after_events")

@@ -489,8 +489,12 @@ class _ApiPorts(TypedDict, total=False):
     finance_review: Callable[[dict[str, Any], str, Callable[[], bool]], tuple[dict[str, Any], Callable[[], bool]]] | None
     travel_evidence: Callable[[dict[str, Any]], tuple[dict[str, Any], Callable[[], bool]]] | None
     trip_weather: Callable[[], list[dict[str, Any]]] | None  # weather facts at upcoming trips' destinations; the Travel grant is checked by the caller
-    trip_map: Callable[[list[dict[str, Any]]], list[dict[str, Any]]] | None  # map pins for the Travel page, given the trip weather facts; the Travel grant is checked by the caller
-    day: Callable[[list[dict[str, Any]]], dict[str, Any]] | None  # Today: weather, schedule, due and coming up, given the planned bills; the calendar grant is checked by the caller
+    trip_map: (
+        Callable[[list[dict[str, Any]]], list[dict[str, Any]]] | None
+    )  # map pins for the Travel page, given the trip weather facts; the Travel grant is checked by the caller
+    day: (
+        Callable[[list[dict[str, Any]]], dict[str, Any]] | None
+    )  # Today: weather, schedule, due and coming up, given the planned bills; the calendar grant is checked by the caller
     trip_records: Callable[[], list[dict[str, Any]]] | None  # the Travel records as trip rows for the Travel page's trip cards; [] without the Travel grant
     bank_statement_import: Callable[[dict[str, Any], str, Callable[[], bool]], dict[str, Any]] | None
     saved_portfolio: Callable[[int | None, str | None, bytes | None, str, Callable[[], bool]], dict[str, Any]] | None
@@ -1050,7 +1054,7 @@ class CoreApi:
         granted.append(source)
         return found
 
-    def _insights(self, request: Request, client: str) -> Response:
+    def _insights(self, request: Request, client: str) -> Response:  # noqa: PLR0912 - one read per source area
         """INS-01: insight cards. Each input is read only under its own grant; numbers come from code, the model only words them."""
         if request.method != "GET":
             raise _method_error(request)
@@ -1127,7 +1131,7 @@ class CoreApi:
             sources.append("travel")  # the trip weather facts are the Travel records' facts: the model sees them under that grant
         if "inbox" in inputs and inputs["inbox"].get("attachments"):
             sources.append(service.attachment_source())  # the model may only see attachment facts under that grant
-        card_inputs = dict(
+        card_inputs = dict(  # noqa: C408 - the names of the keyword arguments they become
             money=inputs.get("money"),
             documents=inputs.get("papers"),
             mail=inputs.get("inbox"),
@@ -1163,7 +1167,7 @@ class CoreApi:
         found = {"trips": trips, "trip_map": self._trip_map_pins(trips), "trip_records": self._trip_record_rows()}
         return {name: value for name, value in found.items() if value}
 
-    def _page_inputs(self, page: str, owner: bool, may: Callable[[str], bool]) -> dict[str, Any]:  # noqa: PLR0912 - one read per source area
+    def _page_inputs(self, page: str, owner: bool, may: Callable[[str], bool]) -> dict[str, Any]:  # noqa: C901, PLR0912 - one read per source area
         """PAGE-01: the granted inputs of one page, each read under its own grant; an absent, denied or refused area is simply not in the result."""
         service = self._service
         inputs: dict[str, Any] = {}
@@ -3242,7 +3246,9 @@ class CoreApi:
             raise _method_error(request)
         if not self._active_local_owner(client):  # it names the owner's own items, so a paired device is not told
             raise CoreError("not_found")
-        return self._reply_under_sources(self._service.get(task_id)["source_scope"], client, lambda: self._reply(200, self._service.work(task_id), "TaskWork", "1.1"))
+        return self._reply_under_sources(
+            self._service.get(task_id)["source_scope"], client, lambda: self._reply(200, self._service.work(task_id), "TaskWork", "1.1")
+        )
 
     def _handoff_device_reply(self, client: str, report: dict[str, Any], contract: str, current: Callable[[], bool]) -> Response:
         reply = self._reply(200, report, contract, "1.1")

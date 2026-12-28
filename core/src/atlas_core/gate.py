@@ -321,7 +321,7 @@ class GatedRetrieval:
                 break
             if (only is not None and passage["evidence"]["source_type"] != only) or not token.allows(passage["evidence"]["source_type"], moment):
                 raise PolicyViolation("retriever_returned_denied_source")
-            returned += 1
+            returned += 0 if passage.get("derived") else 1  # a worked-out total has a place of its own, outside the source's limit
             if not token.allows_item(passage["evidence"]["source_type"], self._labels.of(passage), moment):
                 excluded += 1
                 continue

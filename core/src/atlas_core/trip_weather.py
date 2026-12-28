@@ -16,9 +16,9 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from .weather import CONDITIONS, Fetch, WeatherError, WeatherProvider, WeatherReading, geocode, load_settings
+from .weather import COLDEST_C, CONDITIONS, HOTTEST_C, Fetch, WeatherError, WeatherProvider, WeatherReading, geocode, load_settings
 
-MAX_DESTINATION = 80
+MIN_DESTINATION, MAX_DESTINATION = 2, 80
 MAX_TRIPS = 20
 PLACES_FILE = "trip_places.json"  # under the data folder: {destination name: {"latitude": .., "longitude": ..}}, geocoded once per name
 MAX_PLACES = 200  # the cache is small; a destination past this count is geocoded for its answer and not kept
@@ -39,7 +39,7 @@ def _destination(value: object) -> str | None:
     if not isinstance(value, str):
         return None
     text = value.strip()
-    return text if 2 <= len(text) <= MAX_DESTINATION and text.isprintable() else None
+    return text if MIN_DESTINATION <= len(text) <= MAX_DESTINATION and text.isprintable() else None
 
 
 def upcoming(rows: Sequence[Mapping[str, Any]], today: date) -> list[tuple[Mapping[str, Any], str, date]]:
@@ -58,7 +58,7 @@ def _reading_ok(reading: object) -> bool:
         isinstance(reading, WeatherReading)
         and isinstance(reading.temperature_c, float)
         and math.isfinite(reading.temperature_c)
-        and -90.0 <= reading.temperature_c <= 60.0
+        and COLDEST_C <= reading.temperature_c <= HOTTEST_C
         and reading.condition in CONDITIONS
     )
 
@@ -74,7 +74,7 @@ def weather_facts(rows: Sequence[Mapping[str, Any]], provider: WeatherProvider |
     for row, destination, day in upcoming(rows, today):
         try:
             reading = provider.current(destination, settings.key)
-        except Exception:  # the provider's text may carry the key or the place: it is dropped, and so is this trip's fact
+        except Exception:  # noqa: BLE001, S112 # nosec B112 - the provider's text may carry the key or the place: it is dropped, and so is this trip's fact
             continue
         if not _reading_ok(reading):
             continue
@@ -118,6 +118,7 @@ def _planned_with_destination(rows: Sequence[Mapping[str, Any]]) -> list[tuple[M
         if destination is None or row.get("journey_status", "planned") != "planned":
             continue
         found.append((row, destination))
+
     def order(item: tuple[Mapping[str, Any], str]) -> tuple[bool, date, str]:
         day = _day(item[0].get("starts"))
         return (day is None, day or date.max, str(item[0].get("id")))

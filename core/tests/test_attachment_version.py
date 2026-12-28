@@ -5,8 +5,9 @@ SYNTHETIC mail and attachments only.
 
 from __future__ import annotations
 
-from atlas_core import mail_search
 from test_mail_search import message
+
+from atlas_core import mail_search
 
 BILL = b"Synthetic invoice\nTotal 1250.50\nDue date: 2026-04-30\n"
 KEY = bytes(range(32))

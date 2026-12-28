@@ -19,11 +19,12 @@ from pathlib import Path
 from typing import Any
 
 from .chat_internet import personal_data_refusal
-from .weather import CONDITIONS, NOT_CONFIGURED, OK, PROVIDER_ERROR, WeatherProvider, WeatherReading, load_settings
+from .weather import COLDEST_C, CONDITIONS, HOTTEST_C, NOT_CONFIGURED, OK, PROVIDER_ERROR, WeatherProvider, WeatherReading, load_settings
 
 TOOL_NAME = "weather_lookup"
 MAX_ROUNDS = 2  # tool runs per answer; the model is asked again after each
-MAX_PLACE_CHARS = 80
+MIN_PLACE_CHARS, MAX_PLACE_CHARS = 2, 80
+MAX_TIME_CHARS = 40
 PLACE_REFUSED = "place_not_plain"  # a named place with digits or symbols (an address, an id) never leaves the Core
 REFUSED_TEXT = "I could not check the weather, so no answer was written."
 TOOL_INSTRUCTION = (
@@ -51,7 +52,7 @@ class Outcome:
     statuses: tuple[str, ...]
 
 
-def parse(text: str) -> Call | None:
+def parse(text: str) -> Call | None:  # noqa: PLR0911 - one refusal per rule
     """The weather call in the model's reply, or None when the reply is an answer. Any other tool name or shape is None."""
     start, end = text.find("{"), text.rfind("}")
     if start < 0 or end < start:
@@ -68,7 +69,7 @@ def parse(text: str) -> Call | None:
     place = args.get("place")
     if place is None:
         return Call(None)
-    if not isinstance(place, str) or not 2 <= len(place.strip()) <= MAX_PLACE_CHARS or _CONTROL.search(place):
+    if not isinstance(place, str) or not MIN_PLACE_CHARS <= len(place.strip()) <= MAX_PLACE_CHARS or _CONTROL.search(place):
         return None
     return Call(place.strip())
 
@@ -82,10 +83,10 @@ def _reading(reading: Any) -> bool:
     return (
         isinstance(reading, WeatherReading)
         and isinstance(reading.temperature_c, float)
-        and -90.0 <= reading.temperature_c <= 60.0
+        and COLDEST_C <= reading.temperature_c <= HOTTEST_C
         and reading.condition in CONDITIONS
         and isinstance(reading.observed_at, str)
-        and 0 < len(reading.observed_at) <= 40
+        and 0 < len(reading.observed_at) <= MAX_TIME_CHARS
     )
 
 

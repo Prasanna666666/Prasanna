@@ -10,7 +10,6 @@ import json
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
-import pytest
 from test_mlx_runtime import FakeMlx, ctx, runtime, verified
 
 from atlas_core.intelligence import partial_answer_sink, partial_answers
@@ -39,9 +38,8 @@ def test_the_answer_text_is_read_out_of_the_reply_as_it_arrives_and_citations_ar
 
 
 def test_escapes_split_across_chunks_are_decoded_once_complete():
-    reply = '{"answer": "line one\\nline \\u00e9 \\"quoted\\" back\\\\slash", "citations": []}'
     stream = AnswerTextStream()
-    pieces = [stream.feed(part) for part in ("{\"answer\": \"line one\\", "n", "line \\u00", "e9 \\\"quoted\\\" back\\\\", "slash\", \"cit")]
+    pieces = [stream.feed(part) for part in ('{"answer": "line one\\', "n", "line \\u00", 'e9 \\"quoted\\" back\\\\', 'slash", "cit')]
     assert "".join(pieces) == 'line one\nline \u00e9 "quoted" back\\slash'
 
 
@@ -150,7 +148,11 @@ def test_partial_answer_text_is_not_stored_after_a_task_is_cancelled(tmp_path):
 
     store = TaskStore(tmp_path / "tasks.db", KEY)
     try:
-        task, _new = store.create({"source_scope": ["documents"], "budget": {"max_seconds": 600, "max_retries": 0}, "idempotency_key": "answer-flow-2", "objective": "x"}, DECISION, NOW)
+        task, _new = store.create(
+            {"source_scope": ["documents"], "budget": {"max_seconds": 600, "max_retries": 0}, "idempotency_key": "answer-flow-2", "objective": "x"},
+            DECISION,
+            NOW,
+        )
         _run(store, task["task_id"])
         store.append_partial(task["task_id"], "draft words")
         store.transition(task["task_id"], "cancelled", NOW, reason="cancelled", events=[_error("task_cancelled", task["task_id"])])
