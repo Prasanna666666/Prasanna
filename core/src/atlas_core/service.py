@@ -1772,6 +1772,7 @@ class TaskService:
         owner_planner = bool(creator and d.owner_client_active is not None and d.owner_client_active(creator))
         if not owner_planner or not token.permitted or not self._can_plan(task_id):
             d.store.note(task_id, {"retrieval_started": sorted(token.permitted)}, d.clock())
+            d.faults.hit("after:attempt")
             return self._step(
                 task_id,
                 lambda: self._with_previous_question(task_id, token, self._retrieval.fetch(token, d.retriever, question, d.clock(), d.policy, d.clock)),
@@ -1782,6 +1783,7 @@ class TaskService:
         if queries:
             # Durable marker immediately before the selected reads, never for sources the model did not choose.
             d.store.note(task_id, {"retrieval_started": sorted(queries)}, d.clock())
+            d.faults.hit("after:attempt")
         if self._becomes_errand(task_id, token):
             return self._agent_retrieve(task_id, token, question)
         if not queries:
