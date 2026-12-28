@@ -39,8 +39,18 @@ def _browser(body: dict[str, Any], text: str) -> dict[str, Any]:
     return {**_empty("planned"), "sources": plan["sources"], "terms": plan["terms"], "constraints": plan["constraints"], "form": form}
 
 
+def _without_blanks(text: str) -> str:
+    """The plan without the empty fields a model fills in for the other kind of step ({"action": "type", "text": "milk", "button": ""}). Nothing else is changed."""
+    try:
+        plan = json.loads(text)
+        plan["steps"] = [{key: value for key, value in step.items() if value not in ("", None)} for step in plan["steps"]]
+    except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
+        return text  # check_steps says what is wrong with it
+    return json.dumps(plan)
+
+
 def _desktop(text: str) -> dict[str, Any]:
-    steps = check_steps(text)
+    steps = check_steps(_without_blanks(text))
     if steps is None:
         return _empty("not_planned")
     rows = [{"action": s["action"].removeprefix("desktop."), "value": s.get("text", s.get("button"))} for s in steps]

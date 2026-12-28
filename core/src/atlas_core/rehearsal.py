@@ -41,7 +41,7 @@ _MAX_REF_FIELD = 256
 _MAX_OUTPUT = 2_400
 _RECENT_ROUNDS = 2
 _LIFETIME = timedelta(minutes=30)
-_SECTIONS = re.compile(r"\AQUESTION:\s*(.*?)\nFEEDBACK:\s*(.*?)\nNOTES:\s*(.*?)\Z", re.DOTALL)
+_SECTIONS = re.compile(r"\A(?:ASK|QUESTION):\s*(.*?)\nFEEDBACK:\s*(.*?)\nNOTES:\s*(.*?)\Z", re.DOTALL)
 _WRAP_SECTIONS = re.compile(r"\AFEEDBACK:\s*(.*?)\nNOTES:\s*(.*?)\Z", re.DOTALL)
 
 
@@ -167,18 +167,22 @@ def _exact_evidence(
     return tuple(items)
 
 
+_OPENING = "Simulate an imaginary"
+
+
 def _prompt(setup: PracticeSetup, *, first: bool, final: bool) -> str:
     action = "Begin a new role-play. Do not review a reply yet." if first else "Coach the owner's latest reply and honor their latest practice adjustment."
     if final:
         action += " This is the final reply; provide wrap-up feedback and preparation suggestions only. Do not ask another question."
     format_text = (
-        "The answer field must contain two sections in this exact order: FEEDBACK: <wrap-up coaching>\nNOTES: <preparation suggestions>."
+        "Write only these two sections, in this order: FEEDBACK: <wrap-up coaching>\nNOTES: <preparation suggestions>."
         if final
-        else "The answer field must contain three sections in this exact order: QUESTION: <next practice question>\n"
+        else "Write only these three sections, in this order, and never repeat these instructions: "
+        "ASK: <the one question the other person in the role-play now puts to the owner>\n"
         "FEEDBACK: <constructive suggestions, empty if first round>\nNOTES: <preparation suggestions>."
     )
     return (
-        f"Simulate an imaginary {setup.kind} for the owner. {action} The goal is: {setup.goal}. "
+        f"{_OPENING} {setup.kind} for the owner. {action} The goal is: {setup.goal}. "
         "Only use the selected passages as factual context. Do not invent personal facts, counterpart intentions or actual events. "
         "Offer constructive specific coaching based on the owner's own reply and short preparation suggestions. "
         "This is practice, not contact or impersonation. No actions, tools, additional lookups or promises. Use a hypothetical role, not a real person. "
@@ -188,6 +192,8 @@ def _prompt(setup: PracticeSetup, *, first: bool, final: bool) -> str:
 
 
 def _coach_sections(draft: ModelAnswer, *, final: bool) -> tuple[str, str, str]:
+    if isinstance(draft.text, str) and _OPENING in draft.text:
+        raise CoreError("model_unavailable")  # its own instructions, said back: never shown as a practice question
     match = (_WRAP_SECTIONS if final else _SECTIONS).fullmatch(draft.text.strip()) if isinstance(draft.text, str) and len(draft.text) <= _MAX_OUTPUT else None
     if match is None:
         raise CoreError("model_unavailable")

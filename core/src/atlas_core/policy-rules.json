@@ -9,49 +9,49 @@
   ],
   "source_types": {
     "documents": {
-      "label": "your documents",
+      "label": "your documents", "holds": "papers: contracts, bills, letters, manuals",
       "sensitivity": "medium"
     },
     "mail": {
-      "label": "your mail",
+      "label": "your mail", "holds": "e-mails: bills, bookings, deliveries, what people wrote",
       "sensitivity": "high"
     },
     "mail_attachment": {
-      "label": "your mail attachments",
+      "label": "your mail attachments", "holds": "files that came with e-mails",
       "sensitivity": "high"
     },
     "finance": {
-      "label": "your finance records",
+      "label": "your finance records", "holds": "payments and bills already recorded",
       "sensitivity": "restricted",
       "requires_adapter": true
     },
     "health": {
-      "label": "your health records",
+      "label": "your health records", "holds": "readings such as steps, sleep and weight",
       "sensitivity": "restricted",
       "requires_adapter": true
     },
     "calendar": {
-      "label": "your calendar",
+      "label": "your calendar", "holds": "events, trips, promises and due dates",
       "sensitivity": "medium",
       "requires_adapter": true
     },
     "contacts": {
-      "label": "your contacts",
+      "label": "your contacts", "holds": "people and how to reach them",
       "sensitivity": "high",
       "requires_adapter": true
     },
     "notes": {
-      "label": "your notes",
+      "label": "your notes", "holds": "notes, reminders, projects, belongings and the home with its energy use",
       "sensitivity": "medium",
       "requires_adapter": true
     },
     "photos": {
-      "label": "your photos",
+      "label": "your photos", "holds": "pictures: who, what and where is on them",
       "sensitivity": "high",
       "requires_adapter": true
     },
     "public_web": {
-      "label": "public web search (off unless you turn it on)",
+      "label": "public web search (off unless you turn it on)", "holds": "public facts, nothing about the owner",
       "sensitivity": "low",
       "requires_adapter": true,
       "consent_only": true

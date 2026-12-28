@@ -108,7 +108,7 @@ from atlas_core import (  # noqa: E402
 from atlas_core.chat_plan import ToolRequest  # noqa: E402
 from atlas_core.gate import ModelUnavailable  # noqa: E402
 from atlas_core.macos import KeychainError  # noqa: E402
-from atlas_core.mlx_runtime import PLAN_INSTRUCTIONS  # noqa: E402
+from atlas_core.mlx_runtime import PLAN_INSTRUCTIONS, allowed_sources  # noqa: E402
 from atlas_core.policy import load_rules  # noqa: E402
 from atlas_core.provider_mail_connect import ProviderMailConnect  # noqa: E402
 from atlas_core.provider_mail_search import ProviderMailSearch  # noqa: E402
@@ -1019,7 +1019,7 @@ class Handler(BaseHTTPRequestHandler):
         model = self.site.tool_model
         if model is None or not offered:
             return None
-        names = ", ".join(offered)
+        names = allowed_sources(offered)
         prompt = f"{PLAN_INSTRUCTIONS}\n\nSources the owner allows: {names}\n\nQUESTION: {text}\n\nJSON:"
         try:
             reply = model(text, prompt)

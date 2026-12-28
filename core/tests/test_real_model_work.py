@@ -47,7 +47,7 @@ def test_a_question_over_two_sources_is_planned_and_answered_with_its_sources(tm
         real(world, runtime)
         record = _run(world, core)
         assert record["state"] in ("completed", "partially_completed")
-        assert core.service._d.store.checkpoint(record["task_id"])[1]["chat_plan"]["proposed"] is True  # the model's own plan passed the Core's check
+        assert core.service._d.store.checkpoint(record["task_id"])[1]["chat_plan"]["proposed"] is True  # the plan of the model passed the check
         answer = json.dumps(core.service._d.store.record(record["task_id"]))
         print("A:", answer[:1500], flush=True)
         assert "412.30" in answer

@@ -514,3 +514,12 @@ def test_source_numbering_stays_contiguous_when_a_long_excerpt_is_skipped():
     assert notes.startswith(f"Source 1: “{'L' * 1000}”\nSource 2: “Synthetic quote includes delivery.”")
     assert "Source 3" not in notes
     assert notes.endswith("1 further checked excerpt(s) shown in the evidence below, not copied here.")
+
+
+def test_a_coach_that_says_its_own_instructions_back_is_never_shown():
+    owner = Owner()
+    owner.model.generate = lambda context: ModelAnswer(f"QUESTION: {context.question}\nFEEDBACK:\nNOTES: Be ready.")
+    with pytest.raises(CoreError):
+        owner.start()
+    owner.model.generate = lambda _context: ModelAnswer("ASK: What did you build?\n\nFEEDBACK:\n\nNOTES: Be ready.")
+    assert owner.start().view().turns[0].question == "What did you build?"

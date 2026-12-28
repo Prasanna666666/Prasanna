@@ -128,3 +128,9 @@ def test_a_normal_launch_plans_both_tasks_with_the_model_through_the_core(world,
         assert [c.purpose for c in asked] == ["browser_task", "desktop_task"]
     finally:
         web.close()
+
+
+def test_an_empty_field_for_the_other_kind_of_step_does_not_spoil_a_desktop_plan():
+    plan = plan_owner_task(Model('{"steps": [{"action": "type", "text": "milk", "button": ""}]}'), EDIT)
+    assert plan["steps"] == [{"action": "type", "value": "milk"}]
+    assert plan_owner_task(Model('{"steps": [{"action": "type", "text": "milk", "button": "Send"}]}'), EDIT)["state"] == "not_planned"

@@ -32,6 +32,10 @@ class Rules:
         entry = self.raw["source_types"].get(source_type)
         return None if entry is None else str(entry["sensitivity"])
 
+    def holds(self, source_type: str) -> str:
+        """What a source holds, in a few plain words for the planning model; empty for a name the policy does not describe."""
+        return str(self.raw["source_types"].get(source_type, {}).get("holds", ""))
+
     @property
     def mail_index_source(self) -> str:
         """Return the source type used for the mail index."""

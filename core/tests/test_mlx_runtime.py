@@ -11,7 +11,7 @@ from conftest import CORPUS, T0, grant, labels, passage
 from test_intelligence import FakeRuntime, context, world  # noqa: F401
 from test_models import entry_dict, sha, signed  # noqa: F401
 
-from atlas_core.gate import ContextBuilder
+from atlas_core.gate import _CONTEXT_MINT, ContextBuilder, ModelContext
 from atlas_core.intelligence import RuntimeFailure
 from atlas_core.mlx_runtime import MlxEngine, MlxRuntime, build_prompt, parse_answer
 from atlas_core.models import ModelStore
@@ -272,3 +272,16 @@ def test_the_reasoning_block_is_removed_before_the_answer_is_parsed():
     raw = '<|channel>thought\nPlan: cite passage 1.\n<channel|>```json\n{"answer": "x", "citations": []}\n```'
     assert _without_thinking(raw) == '```json\n{"answer": "x", "citations": []}\n```'
     assert _without_thinking("plain text") == "plain text"
+
+
+def test_the_planner_hears_only_of_the_sources_the_owner_allows():
+    prompt = build_prompt(ModelContext("What did the rent cost?", (), False, "", _CONTEXT_MINT, purpose="plan", sources=("documents", "notes")))
+    assert "documents: papers" in prompt and "notes: notes" in prompt and "finance" not in prompt and "health" not in prompt
+
+
+def test_a_reply_that_names_no_source_is_quoted_only_where_it_repeats_a_passage_word_for_word():
+    evidence = {"source_id": "s-1", "source_type": "documents"}
+    seen = ModelContext("What is new?", ({"text": "New chip halves the power\nAnother line of text", "evidence": evidence},), False, "", _CONTEXT_MINT)
+    said = parse_answer("The news is this:\n\nNew chip halves the power\n\nThat should help.", seen)
+    assert said.citations == ({"evidence": evidence, "quote": "New chip halves the power"},)
+    assert parse_answer("There is a new chip that needs half the power.", seen).citations == ()

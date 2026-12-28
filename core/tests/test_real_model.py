@@ -6,6 +6,7 @@ owner's Mac or the quality of the larger model used there. Every question and an
 from __future__ import annotations
 
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -23,7 +24,7 @@ MODEL = os.environ.get("ATLAS_REAL_MODEL_DIR", "")
 pytestmark = pytest.mark.skipif(not MODEL, reason="needs a real model folder (ATLAS_REAL_MODEL_DIR)")
 CONTEXT, REPLY = 8192, 260
 FOOD = {
-    "memory_id": "m-1",
+    "memory_id": "0123456789abcdef0123456789abcdef",
     "version": 1,
     "text": "I never eat nuts or anything made from nuts. Everything else is fine.",
     "topic": "food",
@@ -116,6 +117,7 @@ def test_a_photo_a_saved_fact_and_a_follow_up_photo(ask):
     shelf = "Shows shelf.\nWritten in it, by where it stands in the picture:\n- top left: Almond bar | almonds, honey\n- top right: Oat bar | oats, raisins"
     first, answer = ask("Which of these can I eat?", photo=shelf)
     assert "oat" in answer.lower()
+    assert not re.search(r"\b(can|could|may)\b[^.\n]*\balmond", re.sub(r"\b(can|could|may)(no|n)[o']?t\b|\bnot\b[^.\n]*", "", answer.lower())), answer
     _, answer = ask("And this one?", photo="Shows packet.\nWritten in it: Rice cakes | rice, salt", follow_up_of=first)
     assert "rice" in answer.lower() or "yes" in answer.lower()
 
