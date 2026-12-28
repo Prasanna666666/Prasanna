@@ -45,10 +45,13 @@ class KindChoice:
     reason: str  # "owner_choice", "kind_mapping", "no_kind" (no class was given) or "no_mapping" (the default Auto chain decides)
 
 
+MAX_EARLIER_QUESTION_CHARS = 320
+
+
 def kind_prompt(question: str, earlier_questions: Sequence[str] = ()) -> str:
-    """Classify the current request, using earlier user questions only to resolve elliptical follow-ups."""
+    """Classify the current request, using a bounded amount of earlier user text for follow-ups."""
     options = "\n".join(f"- {option}" for option in KIND_OPTIONS)
-    earlier = tuple(" ".join(str(item).split()) for item in earlier_questions[-4:] if str(item).strip())
+    earlier = tuple(" ".join(str(item).split())[:MAX_EARLIER_QUESTION_CHARS] for item in earlier_questions[-4:] if str(item).strip())
     context = (
         "Earlier user questions (context only; classify the current question, not these):\n"
         + "\n".join(f"- {item}" for item in earlier)
