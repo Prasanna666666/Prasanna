@@ -52,7 +52,7 @@ def reader() -> bool:
         print("PDF not read:", repr(error))
         roots, files, _ = _runtime_paths()
         profile = sandbox.mac_document_strict_profile(roots, files, sys.executable)
-        done = subprocess.run(["/usr/bin/sandbox-exec", "-p", profile, sys.executable, "-I", "-S", "-B", "-c", sandbox._DOCUMENT_PROOF, "/etc/hosts", "9"], capture_output=True, text=True, cwd="/", check=False)
+        done = subprocess.run(["/usr/bin/sandbox-exec", "-p", profile, sys.executable, "-I", "-S", "-B", "-c", sandbox._DOCUMENT_PROOF, "/etc/hosts"], capture_output=True, text=True, cwd="/", check=False)
         print(done.returncode, done.stdout[-600:], done.stderr[-1200:])
         return False
 

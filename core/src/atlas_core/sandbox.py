@@ -13,7 +13,6 @@ import json
 import os
 import platform
 import resource
-import socket
 import struct
 import subprocess  # nosec B404
 import sys
@@ -325,21 +324,25 @@ def tried(name, action):
     try:
         action()
         found[name] = "allowed"
-    except OSError:
+    except PermissionError:
         found[name] = "refused"
+    except OSError:
+        found[name] = "unclear"
 def run():
     child = os.fork()
     if child == 0:
         try:
             os.execv("/bin/echo", ["echo"])
-        except OSError:
+        except PermissionError:
             os._exit(7)
+        finally:
+            os._exit(8)
     if os.waitstatus_to_exitcode(os.waitpid(child, 0)[1]) == 7:
-        raise OSError
+        raise PermissionError
 tried("read", lambda: open(sys.argv[1], "rb").read())
 tried("list", lambda: os.listdir(os.path.dirname(sys.argv[1])))
 tried("write", lambda: open(sys.argv[1] + ".new", "wb"))
-tried("connect", lambda: socket.create_connection(("127.0.0.1", int(sys.argv[2])), 2))
+tried("connect", lambda: socket.create_connection(("127.0.0.1", 9), 2))
 tried("run", run)
 print(json.dumps(found))
 """
@@ -351,11 +354,11 @@ _PROOF_SECONDS = 30
 def _document_profile_proved(profile: str, python: str) -> None:
     """Prove the profile on this Mac: a stand-in private file, its folder, a local connection and another program must all be refused. Anything else, a
     profile that does not start included, raises and no document is opened. A failure is not remembered, so the next document tries again."""
-    with tempfile.TemporaryDirectory(prefix="atlas-document-proof-") as place, socket.create_server(("127.0.0.1", 0)) as listener:
+    with tempfile.TemporaryDirectory(prefix="atlas-document-proof-") as place:
         private = os.path.join(_real(place), "private.txt")
         with open(private, "wb") as handle:
             handle.write(b"synthetic")
-        command = ["/usr/bin/sandbox-exec", "-p", profile, python, "-I", "-S", "-B", "-c", _DOCUMENT_PROOF, private, str(listener.getsockname()[1])]
+        command = ["/usr/bin/sandbox-exec", "-p", profile, python, "-I", "-S", "-B", "-c", _DOCUMENT_PROOF, private]
         try:
             done = subprocess.run(  # noqa: S603 - fixed program and arguments, no shell  # nosec B603
                 command, stdin=subprocess.DEVNULL, capture_output=True, timeout=_PROOF_SECONDS, check=True, cwd="/", env={"LANG": "C"}

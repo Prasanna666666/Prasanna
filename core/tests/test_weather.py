@@ -58,7 +58,7 @@ def test_with_a_provider_but_no_owner_settings_nothing_is_read_and_the_answer_is
 def test_a_damaged_or_incomplete_settings_file_is_not_configured(tmp_path):
     provider = FakeProvider(WeatherReading(12.5, "cloudy", "2026-01-01T00:00:00Z"))
     path = tmp_path / CONFIG_FILE
-    for text in ("{not json", json.dumps({"location": LOCATION}), json.dumps({"location": "", "provider_key": KEY}), json.dumps(["x"])):
+    for text in ("{not json", json.dumps({"provider_key": KEY}), json.dumps({"location": LOCATION, "provider_key": " "}), json.dumps({"location": "", "provider_key": KEY}), json.dumps(["x"])):
         path.write_text(text, encoding="utf-8")
         assert WeatherService(path, provider).status() == {"status": "not_configured"}
     assert provider.calls == []

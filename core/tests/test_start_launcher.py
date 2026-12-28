@@ -111,10 +111,11 @@ def test_a_broken_marked_env_is_moved_aside_not_deleted_and_nothing_is_switched_
     (env / "owner-note.txt").write_text("synthetic sentinel", encoding="utf-8")
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
-    (fake_bin / "python3").write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
-    (fake_bin / "python3").chmod(0o755)
+    for name in ("python3", "python3.11", "python3.12", "python3.13", "python3.14"):
+        (fake_bin / name).write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+        (fake_bin / name).chmod(0o755)
     result = _run_launcher(root, home, f"{fake_bin}:/usr/bin:/bin")
     kept = list(root.glob(".atlas-venv.broken-*"))
     assert len(kept) == 1 and (kept[0] / "owner-note.txt").read_text(encoding="utf-8") == "synthetic sentinel"
     assert not env.exists()
-    assert "Python 3 is needed" in result.stdout
+    assert "Python 3.11 or newer is needed" in result.stdout
