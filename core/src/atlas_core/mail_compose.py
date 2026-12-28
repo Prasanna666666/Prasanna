@@ -1,11 +1,12 @@
-"""Drafts kept inside Atlas, and sending a mail only with the owner's approval for that exact message.
+"""Legacy draft/send helper; NOT the current Gmail connector.
 
-- Drafts: plain text (to, subject, body), one encrypted file per draft (AES-256-GCM, key from the owner's Keychain). They are
-  not written to Apple Mail until the owner sends.
-- Sending: the action "mail.send" is registered with the approval gateway (effect `external_send`). The approval binds the
-  exact recipient, subject and body. It works once. A change after approval is refused by the gateway.
-- The Apple Mail sender runs `osascript` with the message passed as arguments (never inside the script text). On a system without
-  `osascript` it refuses with `not_on_a_mac`.
+Draft storage and approval/idempotency primitives are covered by synthetic tests.
+The sender below uses Apple Mail via osascript and is not a Gmail API sender; it is
+not wired into the current Core provider-mail request path and must not be presented
+as Gmail write/send capability. Gmail currently has provider-side search and
+selected-message reading. Gmail draft/reply/send through the Gmail API remains an
+implementation gap until a Gmail-scoped sender is wired to the approval gateway
+and tested against fake Gmail transport. Apple Mail is not a supported connector.
 """
 
 from __future__ import annotations
