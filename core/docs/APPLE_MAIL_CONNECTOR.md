@@ -1,3 +1,5 @@
+> **RETIRED — NOT PART OF CURRENT ATLAS.** The owner uses Gmail through the provider connector. Apple Mail access, Apple Mail indexing and this bridge are not current requirements or an implementation path. This file is retained only as historical design material; do not use it for setup, architecture or acceptance.
+
 # Apple Mail connector
 
 Catalogue entry `apple_mail` (read-only). Served by `atlas_core/mail_bridge.py` to the connector profile
