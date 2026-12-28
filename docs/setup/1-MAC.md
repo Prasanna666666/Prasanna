@@ -53,12 +53,12 @@ If Atlas is already open, just switch back to it. If it stops responding, quit w
 3. **Documents** → **Update now**.
 4. **Photos** → **Update now**. The first time takes long; leave the Mac on.
 5. **Notes, reminders and calendar** → **Update now**.
-6. Go to **Chat** and ask something about one of your documents.
+6. Wait for the first document indexing pass to finish (check **Settings → Your data → Documents** for coverage/status). Then go to **Chat** and ask something about one of your documents. The first pass can take time because files must be extracted; later questions should use the saved index.
 
 ## Every day
 
 - Mail and notes update by themselves at **05:00**. The Mac must be on; if it slept, they update when it wakes.
-- Documents and photos update only when you press **Update now**. Document search uses the persistent local index; Atlas does not need to ask the model to read every document in the background.
+- Documents and photos update only when you press **Update now**. Documents are searched from a persistent, encrypted local index. The first Update now extracts and indexes the selected folder; later searches reuse that index and do not make the model open every document. When the source is updated, Atlas processes only new or changed files in bounded batches. A changed file may be re-extracted to ensure an answer never cites stale text.
 
 ## If setup fails
 
