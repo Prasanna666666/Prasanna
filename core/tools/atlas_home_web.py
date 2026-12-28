@@ -490,11 +490,7 @@ def home_page(  # noqa: PLR0913 - one page, its optional parts and the two conve
     html = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
         "<title>Atlas home</title><style>" + _CSS + HOME_CSS + "</style></head>"
-        "<body>"
-        + open_shell("home")
-        + page
-        + close_shell(quick_find=False)
-        + f"<script>{DRAFT_SCRIPT}</script><script>{SEND_SCRIPT}</script></body></html>"
+        "<body>" + open_shell("home") + page + close_shell(quick_find=False) + f"<script>{DRAFT_SCRIPT}</script><script>{SEND_SCRIPT}</script></body></html>"
     )
     return html.encode()
 
