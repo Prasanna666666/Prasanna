@@ -128,7 +128,7 @@ INSIGHT_INSTRUCTIONS = (  # the Core checks every reply: a changed or added numb
     "warm and plain, and say what is worth noticing. Use only that line's facts and copy every number and date exactly as written. Reply with the lines only: "
     "no heading, no list marks, no other text."
 )
-STEP_TOKENS = {"plan": 600, "route": 16}  # a decision is a few lines; a model that rambles there must not hold the answer up. Answers have no limit.
+STEP_TOKENS = {"plan": 600, "route": 4}  # a route is one closed option word; cap rambling before it delays the plan. Answers have no limit.
 PLAN_INSTRUCTIONS = (
     "You are the intent interpreter and source-selection planner for Atlas. Understand the owner's request before choosing any tool. "
     "Decide whether answering requires information from the owner's personal sources. Greetings, small talk, general knowledge, writing requests, and ordinary conversational follow-ups normally require no personal-source lookup. "
