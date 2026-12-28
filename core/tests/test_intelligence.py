@@ -741,3 +741,17 @@ def test_route_classifier_receives_prior_questions_but_not_prior_answers(tmp_pat
     assert len(seen) == 1
     assert seen[0].turns == (("What did the boiler repair cost?", ""),)
     assert "148.50" not in repr(seen[0].turns)
+
+
+def test_unusable_route_classification_is_not_cached(tmp_path):
+    calls = []
+
+    def picker(_question):
+        calls.append(True)
+        return None if len(calls) == 1 else "research"
+
+    gw, *_ = world(tmp_path, names_kinds=True, kind_picker=picker)
+    ctx, _ = context()
+    assert gw._named_kind(ctx, Signals()) is None
+    assert gw._named_kind(ctx, Signals()) == "research"
+    assert len(calls) == 2
