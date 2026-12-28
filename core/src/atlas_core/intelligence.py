@@ -283,7 +283,7 @@ class Gateway:
         self._store, self._router, self._rt = store, router, runtime
         self._kind_picker = kind_picker  # the model names the question's kind (model_route.classify); None means no class and the default chain decides
         self._names_kinds = names_kinds  # under Auto, ask a local model for the kind of each question before choosing the model that answers it
-        self._named: OrderedDict[tuple[str, str], str] = OrderedDict()  # content-free bounded cache; interleaved tasks do not evict each other's route
+        self._named: OrderedDict[tuple[str, str, str], str] = OrderedDict()  # content-free bounded cache; interleaved tasks do not evict each other's route
         self._named_lock = threading.Lock()
         self._sched = scheduler or Scheduler(max_parallel)
         self._memory, self._signals, self._evict = memory, signals or Signals, evict or (lambda: None)
