@@ -59,7 +59,7 @@ struct OwnerLaunchView: View {
         guard !working else { return }
         working = true; defer { working = false }
         message = nil
-        if let saved = OwnerEnrolment.enrolled.load() ?? OwnerEnrolment.fromSetup(), let link = OwnerEnrolment.connection(for: saved) {
+        if let saved = OwnerEnrolment.enrolled.load() ?? OwnerEnrolment.candidate.load() ?? OwnerEnrolment.fromSetup(), let link = OwnerEnrolment.connection(for: saved) {
             _ = await CoreSupervisor.shared.ensureRunning()
             connection = link  // already enrolled: the main window shows the Core's state, or that it is unavailable
             return
