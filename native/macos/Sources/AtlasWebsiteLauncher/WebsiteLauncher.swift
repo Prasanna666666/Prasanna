@@ -78,8 +78,8 @@ final class WebsiteLauncher: ObservableObject {
         command.waitUntilExit()
 
         var children: [pid_t: [pid_t]] = [:]
-        for line in (String(data: data, encoding: .utf8) ?? "").split(separator: "\\n") {
-            let fields = line.split(whereSeparator: { $0 == " " || $0 == "\\t" })
+        for line in (String(data: data, encoding: .utf8) ?? "").split(separator: "\n") {
+            let fields = line.split(whereSeparator: { $0 == " " || $0 == "\t" })
             guard fields.count == 2, let pid = pid_t(fields[0]), let parent = pid_t(fields[1]) else { continue }
             children[parent, default: []].append(pid)
         }
