@@ -1,5 +1,4 @@
-"""The chat's planning call: the model proposes one query per source through the gate (no passages); chat_plan checks it; a rejected or
-missing plan reads every permitted source with the owner's question. The reads themselves are unchanged."""
+"""The chat's planning call: the model proposes targeted queries through the gate (no passages); chat_plan checks it; rejected or missing plans fail closed without broad source fan-out."""
 
 import json
 import sys
@@ -77,22 +76,22 @@ def test_an_accepted_plan_reads_each_source_with_its_own_query(tmp_path):
         json.dumps({"lookups": [{"source": "documents", "query": "x" * 400}]}),  # too long
     ],
 )
-def test_a_rejected_plan_reads_every_source_with_the_owners_question(tmp_path, reply):
+def test_a_rejected_plan_does_not_fan_out_to_every_permitted_source(tmp_path, reply):
     world, core, _, searched = _world(tmp_path, reply)
     try:
         record = _run(world, core)
         assert record["state"] == "completed"
-        assert sorted(searched) == [("documents", "what did the rent cost?"), ("notes", "what did the rent cost?")]
+        assert searched == []
         assert core.service._d.store.checkpoint(record["task_id"])[1]["chat_plan"]["proposed"] is False
     finally:
         world.close()
 
 
-def test_with_no_model_the_task_still_reads_with_the_owners_question(tmp_path):
+def test_with_no_model_the_task_does_not_scan_every_permitted_source(tmp_path):
     world, core, _, searched = _world(tmp_path, ModelUnavailable)
     try:
         record = _run(world, core)
         assert record["state"] == "completed"
-        assert sorted(searched) == [("documents", "what did the rent cost?"), ("notes", "what did the rent cost?")]
+        assert searched == []
     finally:
         world.close()
