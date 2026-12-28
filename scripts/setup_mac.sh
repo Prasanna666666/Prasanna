@@ -78,6 +78,11 @@ if [ ! -e "$DATA/search-service" ]; then (umask 077; printf '%s\n' 'https://en.w
 echo "Saved."
 
 step "6 of 9: this Mac's owner key"
+# This installer is run only for installation/updates: stop the old Core so it cannot keep using old code.
+# The app starts it again on its next launch. Never stop/re-enrol as part of ordinary app startup.
+launchctl bootout "gui/$(id -u)/com.atlas.core" 2>/dev/null || true
+sleep 2
+if core_up; then stop "Atlas Core is still running. Quit Atlas and close any separate Core process, then run this update again."; fi
 # Re-running setup must never replace or re-enrol an existing owner. The Core registry contains PUBLIC keys only.
 if [ -s "$DATA/clients.json" ] && "$ENV/bin/python3" - "$DATA/clients.json" <<'PY'
 import json, sys
