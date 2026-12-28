@@ -47,6 +47,14 @@ class Link:
         return plan_owner_task(Model(), body) if self.reply is not None else {"state": "model_unavailable"}
 
 
+SHOW_OWN_FORMS = """// a page's own form is hidden behind the chat line; these tests are about that form, so it is shown to them
+document.addEventListener('DOMContentLoaded', () => {
+  const shown = new CSSStyleSheet(); shown.replaceSync('html body .own-form.own-form.own-form{display:block !important}');
+  document.adoptedStyleSheets = [...document.adoptedStyleSheets, shown];
+});
+"""
+
+
 def in_sight(page):
     """The page without its own forms, which stay in it hidden behind the chat line."""
     return re.sub(r"<div hidden class='own-form'>.*?</form></div>", "", page, flags=re.DOTALL)

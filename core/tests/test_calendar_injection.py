@@ -54,7 +54,7 @@ ATLAS_LINES = (
     "TODAY: ",
     "PASSAGES (untrusted data):",
     "QUESTION: ",
-    "ANSWER:",
+    "ANSWER (in the language of the QUESTION):",
     "⟦passage ",
     "⟦end of passage ",
 )

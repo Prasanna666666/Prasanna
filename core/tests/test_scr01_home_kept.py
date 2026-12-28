@@ -59,9 +59,9 @@ def test_the_unsent_words_are_there_after_going_to_today_and_back_and_new_chat_c
                 page.locator("input[name=q]").fill(DRAFT)
             page.goto(f"{base}/today?view=records")
             page.locator("aside a[href='/home']").first.click()
-            assert page.locator("input[name=q]").input_value() == DRAFT
+            assert page.locator("#home-ask input[name=q]").input_value() == DRAFT
             page.goto(f"{base}/home?new=1")
-            assert page.locator("input[name=q]").input_value() == ""
+            assert page.locator("#home-ask input[name=q]").input_value() == ""
         finally:
             browser.close()
 

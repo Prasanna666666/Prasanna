@@ -199,7 +199,7 @@ SAY_CSS = (
     ".say{position:sticky;bottom:0;z-index:3;margin:26px 0 0;padding:14px 0 22px;background:linear-gradient(to top,var(--bg) 74%,transparent)}"
     ".say .ask-row{display:flex;align-items:center;gap:4px;padding:9px;border-radius:33px;background:var(--surface);box-shadow:0 0 0 1px var(--line)}"
     ".say .ask-row:focus-within{box-shadow:0 0 0 2px var(--accent)}"
-    ".say input[type=text]{flex:1 1 auto;width:auto;max-width:none;min-width:0;min-height:48px;margin:0;padding:0 14px;border:0;background:none;font-size:1.05rem}.say input:focus-visible{outline:none}"
+    ".say input[type=text]{flex:1 1 auto;width:auto;max-width:none;min-width:0;min-height:48px;margin:0;padding:0 14px;border:0;background:none;font-size:1.05rem}.say input:focus-visible{outline:2px solid var(--accent);outline-offset:-3px;border-radius:26px}"
     ".say .send{flex:0 0 auto;display:grid;place-items:center;width:48px;height:48px;min-height:0;padding:0;margin:0;border-radius:50%}"
     ".said .row{display:flex;justify-content:space-between;gap:18px;padding:10px 0;border-bottom:1px solid var(--line)}.said .row strong{text-align:right;white-space:pre-wrap}"
     "[data-asks] input:is([type=text],:not([type])){width:100%;max-width:none;min-height:52px;padding:0 20px;border:0;border-radius:33px;background:var(--surface);box-shadow:0 0 0 1px var(--line);font-size:1.05rem}"

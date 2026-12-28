@@ -18,6 +18,7 @@ import atlas_core_link
 from test_memory import MemoryWorld
 from test_site_sessions import CHROMIUM
 from test_web_compare_and_filters import Website, _indexed
+from test_web_say import SHOW_OWN_FORMS
 
 playwright = pytest.importorskip("playwright.sync_api")
 
@@ -147,6 +148,7 @@ def site(tmp_path_factory):
 def page(site):
     context, base = site
     opened = context.new_page()
+    opened.add_init_script(SHOW_OWN_FORMS)
     opened.set_default_timeout(20000)
     opened.base = base
     yield opened

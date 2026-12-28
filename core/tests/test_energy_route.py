@@ -172,6 +172,9 @@ def test_energy_analysis_marks_only_an_observed_high_usage_day(house):  # noqa: 
         web.close()
 
 
+SHOW = "document.querySelectorAll('.own-form').forEach(e => { e.hidden = false; e.className = ''; })"  # the page's own form, which waits behind the chat line
+
+
 @pytest.mark.skipif(CHROMIUM is None, reason="usable local Chromium not installed")
 def test_owner_uses_real_browser_to_save_room_and_edit_schedule_comparison(house):  # noqa: F811
     playwright = pytest.importorskip("playwright.sync_api")
@@ -193,10 +196,12 @@ def test_owner_uses_real_browser_to_save_room_and_edit_schedule_comparison(house
             page = context.new_page()
             assert page.goto(url + "/house?view=records").status == 200
             page.get_by_text("Saved rooms · review meter assignments").click()
+            page.evaluate(SHOW)
             page.locator("form[aria-label='Review energy meter room assignment']").locator("[name=device]").select_option("living")
             page.fill("[name=room]", "Living room")
             page.get_by_role("button", name="Save reviewed room assignment").click()
             page.get_by_text("Room assignment saved").wait_for(timeout=10_000)  # the page changes in place
+            page.evaluate(SHOW)
             page.locator("details").evaluate_all("all => all.forEach(d => { d.open = true; })")  # each part waits behind its own name
             page.select_option("[name=energy_meter]", "device:living")
             page.fill("[name=energy_watts]", "1000")
