@@ -420,9 +420,18 @@ class Gateway:
         A model that cannot say leaves the default chain."""
         if not self._names_kinds or context.purpose not in ROUTED or signals.mode != "default" or (pinned_priority() or signals.priority) != "interactive":
             return None
-        # Keep only a digest of the question: route reuse must not retain another copy of
-        # private chat text, and a bounded LRU handles interleaved conversations safely.
-        asked = (context.permit_id, hashlib.sha256(context.question.encode("utf-8")).hexdigest())
+        loaded = self._rt.loaded()
+        if not loaded:
+            return None  # cold start: load the primary once and let the planner understand the request; never load a second model just to classify it
+        primary = self._router.route(replace(signals, kind=model_route.RESEARCH)).chain[0]
+        if primary in loaded:
+            return None  # the resident primary is already the best general route; an extra classifier would add latency without avoiding a model swap
+        # Cache only digests. Include prior user questions because "and last year?" can mean
+        # different things in different conversations; prior answers and source content never enter the classifier.
+        question_digest = hashlib.sha256(context.question.encode("utf-8")).hexdigest()
+        history = tuple(question for question, _ in context.turns[-4:])
+        history_digest = hashlib.sha256("\\0".join(history).encode("utf-8")).hexdigest()
+        asked = (context.permit_id, question_digest, history_digest)
         with self._named_lock:
             if asked in self._named:
                 self._named.move_to_end(asked)
