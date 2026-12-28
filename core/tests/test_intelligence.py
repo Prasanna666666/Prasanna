@@ -704,3 +704,40 @@ def test_a_slow_model_load_does_not_hold_the_host_pressure_update(tmp_path, monk
     finally:
         release.set()
         worker.join(10)
+
+
+def test_named_route_cache_survives_interleaved_questions_without_retaining_text(tmp_path):
+    calls = []
+
+    def picker(question):
+        calls.append(question)
+        return "quick"
+
+    gw, *_ = world(tmp_path, names_kinds=True, kind_picker=picker)
+    first, _ = context()
+    second = replace(first, question="A synthetic follow-up")
+    assert gw._named_kind(first, Signals()) == "quick"
+    assert gw._named_kind(second, Signals()) == "quick"
+    assert gw._named_kind(first, Signals()) == "quick"
+    assert calls == [first.question, second.question]
+    assert first.question not in repr(tuple(gw._named.keys()))
+    assert "A synthetic follow-up" not in repr(tuple(gw._named.keys()))
+
+
+def test_route_classifier_receives_prior_questions_but_not_prior_answers(tmp_path):
+    gw, runtime, *_ = world(tmp_path, names_kinds=True)
+    ctx, _ = context()
+    ctx = replace(ctx, turns=(("What did the boiler repair cost?", "It cost 148.50 euros."),))
+    seen = []
+    complete = runtime.complete
+
+    def record(model_id, context, max_context, should_stop=lambda: False, max_new_tokens=None):
+        if context.purpose == "route":
+            seen.append(context)
+        return complete(model_id, context, max_context, should_stop, max_new_tokens)
+
+    runtime.complete = record
+    gw._named_kind(ctx, Signals())
+    assert len(seen) == 1
+    assert seen[0].turns == (("What did the boiler repair cost?", ""),)
+    assert "148.50" not in repr(seen[0].turns)
