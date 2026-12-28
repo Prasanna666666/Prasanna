@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import Darwin
 import SwiftUI
 
 @MainActor
@@ -57,7 +58,42 @@ final class WebsiteLauncher: ObservableObject {
     func stop() {
         guard let child = process, child.isRunning else { return }
         status = "Stopping Atlas Website…"
+        // The shell launcher owns the website and may have started a Core child.
+        // Stop the complete descendant tree so no web server is orphaned when this app quits.
+        for pid in Self.descendants(of: child.processIdentifier).reversed() {
+            _ = kill(pid, SIGTERM)
+        }
         child.terminate()
+    }
+
+    private static func descendants(of root: pid_t) -> [pid_t] {
+        let command = Process()
+        let pipe = Pipe()
+        command.executableURL = URL(fileURLWithPath: "/bin/ps")
+        command.arguments = ["-axo", "pid=,ppid="]
+        command.standardOutput = pipe
+        command.standardError = FileHandle.nullDevice
+        guard (try? command.run()) != nil else { return [] }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        command.waitUntilExit()
+
+        var children: [pid_t: [pid_t]] = [:]
+        for line in (String(data: data, encoding: .utf8) ?? "").split(separator: "\\n") {
+            let fields = line.split(whereSeparator: { $0 == " " || $0 == "\\t" })
+            guard fields.count == 2, let pid = pid_t(fields[0]), let parent = pid_t(fields[1]) else { continue }
+            children[parent, default: []].append(pid)
+        }
+
+        func walk(_ parent: pid_t, into result: inout [pid_t], visited: inout Set<pid_t>) {
+            for child in children[parent, default: []] where visited.insert(child).inserted {
+                result.append(child)
+                walk(child, into: &result, visited: &visited)
+            }
+        }
+        var result: [pid_t] = []
+        var visited: Set<pid_t> = [root]
+        walk(root, into: &result, visited: &visited)
+        return result
     }
 }
 
