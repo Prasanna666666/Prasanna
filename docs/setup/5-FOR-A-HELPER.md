@@ -1,8 +1,8 @@
 # 5. For a person or another AI helping the owner
 
-Give your helper this page's link. Everything needed is in this public repository; branch **`ui4-native-scratch`**.
+Give your helper this page's link. Everything needed is in this public repository; branch **`genesis-stage2-foundation`**.
 
-> Copy to ChatGPT or Gemini: "Help me set up Atlas on my Mac. First read https://github.com/Prasanna666666/Prasanna/tree/ui4-native-scratch/docs/setup, all files, starting with 5-FOR-A-HELPER.md. Go one step at a time and wait for my answer. If you cannot open the link, ask me to paste the files."
+> Copy to ChatGPT or Gemini: "Help me set up Atlas on my Mac. First read https://github.com/Prasanna666666/Prasanna/tree/genesis-stage2-foundation/docs/setup, all files, starting with 5-FOR-A-HELPER.md. Go one step at a time and wait for my answer. If you cannot open the link, ask me to paste the files."
 
 ## What Atlas is
 
