@@ -416,7 +416,7 @@ class Gateway:
         finally:
             self._sched.release(signals.priority)
 
-    def _named_kind(self, context: ModelContext, signals: Signals) -> str | None:
+    def _named_kind(self, context: ModelContext, signals: Signals) -> str | None:  # noqa: PLR0911 - explicit fail-closed gates keep routing optional
         """The kind a local model gives this question, or None. It may see the current request and earlier user questions, never passages, facts or prior answers.
         A model that cannot say leaves the default chain."""
         if not self._names_kinds or context.purpose not in ROUTED or signals.mode != "default" or (pinned_priority() or signals.priority) != "interactive":
