@@ -2289,8 +2289,10 @@ class Core:
         self._look_at_photos()
 
     def _read_new_items(self) -> None:
-        """The reading agent: once a source is indexed, the local model reads what is new in it, one item at a time, and gives way to any question.
-        It starts no model when there is nothing new. A model that is missing or busy is tried again later; the items simply stay unread."""
+        """Optional model enrichment for sources explicitly named by policy's read_by_model list (currently mail only).
+        This is not document retrieval: DocumentIndex searches its persistent encrypted postings index and returns exact passages without
+        asking the model to read the folder. New/changed documents are extracted into that index by _index_slice; foreground questions
+        pre-empt both maintenance workers. A missing or busy model leaves eligible enrichment items unread for a later round."""
         for source_type in self.config.understand:
             index = self.indexes.get(source_type)
             if not isinstance(index, DocumentIndex | MailIndex) or time.monotonic() < self._read_again_at:
