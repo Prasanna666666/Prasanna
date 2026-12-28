@@ -97,23 +97,7 @@ def test_quick_find_reaches_every_destination_and_there_is_no_plans_page(served)
             page.goto(base + "/today?view=records").status == 200
         )  # Home has no Quick find (the shell's dialog is left out there); the same shell is on every other page
         hrefs = page.evaluate("() => Array.from(document.querySelectorAll('#palette a')).map(a => a.getAttribute('href'))")
-        for path in (
-            "/home",
-            "/pages/today",
-            "/pages/photos",
-            "/pages/documents",
-            "/pages/health",
-            "/pages/travel",
-            "/pages/money",
-            "/pages/energy",
-            "/actions",
-            "/settings",
-            "/radar",
-            "/practice",
-            "/mail",
-            "/occasions",
-            "/calendar",
-        ):
+        for path in ("/pages/photos", "/pages/documents", "/pages/health", "/pages/travel", "/pages/money", "/pages/energy"):
             assert path in hrefs, path
         assert "/plans" not in hrefs
         assert page.goto(base + "/plans").status == 404

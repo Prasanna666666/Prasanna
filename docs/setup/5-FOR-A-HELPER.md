@@ -52,7 +52,7 @@ Wanted: macOS 14 or newer and `arm64`; a line with the version; `state = running
 
 ## How the screens work
 
-- The chat is the only place to type. Website pages have one chat line at the bottom: say what to add, check the card, press its button.
+- Chat is the only place to type. The other screens only show the owner's things.
 - Accounts, keys and website addresses are the exception: they are typed once on their own connection page.
 - Mail and notes update at 05:00. Documents and photos only with **Update now**.
 

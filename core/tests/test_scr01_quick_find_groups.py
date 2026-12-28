@@ -1,9 +1,4 @@
-"""SCR-01 (phone My life grouping, PRD-Q06): Quick find lists its destinations in labelled groups, not one flat list.
-
-Checks in a real headless browser at 390x844 with deviceScaleFactor 1, with SYNTHETIC data only: the groups appear in the order My life,
-Today and Home, Activity and settings, More; My life holds the domain workspaces in rail order; every destination of the flat list is
-still present once; typing a query hides groups with no match and the first visible match is the Enter target; the dialog fits the
-phone width. Owner visual approval is separate."""
+"""SCR-01 (phone My life): the phone menu holds the six My life screens and nothing else, in the order of the side list, and fits the phone."""
 
 from __future__ import annotations
 
@@ -11,7 +6,6 @@ import http.server
 import re
 import sys
 import threading
-from html import unescape
 from pathlib import Path
 
 import pytest
@@ -26,38 +20,13 @@ from test_site_sessions import CHROMIUM  # noqa: E402
 
 playwright = pytest.importorskip("playwright.sync_api")
 
-GROUPS = ["Today and Home", "Activity and settings", "More"]
 MY_LIFE_ORDER = ["Photos", "Documents", "Health", "Travel", "Finance", "Home & Energy"]
 
-GROUP_TEXT = """
-() => Array.from(document.querySelectorAll('#pal-list .pal-group')).map(sec => ({
-  title: sec.querySelector('h3').textContent.trim(),
-  hidden: sec.hidden,
-  links: Array.from(sec.querySelectorAll('li:not([hidden]) a')).map(a => a.textContent.trim()),
-}))
-"""
 
-FIT = """
-() => {
-  const dialog = document.getElementById('palette');
-  const r = dialog.getBoundingClientRect();
-  return {scroll: document.documentElement.scrollWidth, width: window.innerWidth, left: r.left, right: r.right};
-}
-"""
-
-
-def test_the_groups_are_built_from_the_rail_and_every_destination_appears_once():
-    html = atlas_shell.close_shell()
-    assert re.findall(r"<a class='life[^']*' href='[^']*'>.*?<span>([^<]*)</span>", html) == [
-        label.replace("&", "&amp;") for label in MY_LIFE_ORDER
-    ]  # the tiles come first
-    html = html[html.index("id='pal-list'") :]
-    titles = re.findall(r"<h3 id='[^']*'>([^<]*)</h3>", html)
-    assert titles == GROUPS, titles
-    labels = [unescape(label) for label in re.findall(r"<a href='[^']*'>([^<]*)</a>", html)]
-    assert len(labels) == len(set(labels)), labels
-    assert not set(labels) & set(MY_LIFE_ORDER), labels
-    assert "Activity" in labels and "Settings" in labels and "Search" in labels
+def test_the_menu_holds_the_six_screens_and_nothing_else():
+    dialog = atlas_shell.close_shell().split("<dialog")[1].split("</dialog>")[0]
+    assert re.findall(r"<span>([^<]*)</span>", dialog) == [label.replace("&", "&amp;") for label in MY_LIFE_ORDER]
+    assert dialog.count("<a ") == len(MY_LIFE_ORDER) and "<input" not in dialog
 
 
 @pytest.fixture(scope="module")
@@ -89,14 +58,9 @@ def test_on_a_phone_quick_find_opens_grouped_and_fits_the_width(served):
         page.locator("#palette-open-small").click()
         assert page.locator("#palette").evaluate("d => d.open")
         assert page.locator("#palette .life").all_inner_texts() == MY_LIFE_ORDER
-        page.locator("#palette .pal-more>summary").click()
-        groups = page.evaluate(GROUP_TEXT)
-        assert [g["title"] for g in groups] == GROUPS, groups
-        all_links = [name for g in groups for name in g["links"]]
-        assert len(all_links) == len(set(all_links)), all_links
-        for name in ("Chat", "Today", "Mail", "Radar", "Calendar", "Dates", "Goals"):
-            assert name in all_links, name
-        fit = page.evaluate(FIT)
+        fit = page.evaluate(
+            "() => { const r = document.getElementById('palette').getBoundingClientRect(); return {scroll: document.documentElement.scrollWidth, width: innerWidth, left: r.left, right: r.right}; }"
+        )
         assert fit["scroll"] <= fit["width"] + 1, fit
         assert fit["left"] >= 0 and fit["right"] <= fit["width"] + 1, fit
     finally:

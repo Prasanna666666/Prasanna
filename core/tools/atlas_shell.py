@@ -42,35 +42,6 @@ OTHERS = (
 # entry. Only its page heading (eyebrow) is kept here.
 LEGACY_ROUTES = (("do", "Web and app tasks", "/do", "M4 6h16v10H4zM2 20h20M10 9l4 2-4 2z"),)
 SECTIONS = (*TOP, *MY_LIFE, *QUIET, *OTHERS, *LEGACY_ROUTES)
-PALETTE_ITEMS = (
-    *((label, path) for _key, label, path, _icon in (*MY_LIFE, *TOP, *QUIET, *OTHERS)),
-    ("Search", "/"),
-    ("Goals", "/goals"),
-    ("Past chats", "/history"),
-    ("Meals and activity", "/week"),
-    ("Household", "/household"),
-    ("Signed-in sites", "/sites"),
-    ("Connections", "/connections"),
-)
-
-
-def _palette_groups() -> str:
-    """Quick find grouped (PRD-Q06, SCR-01 owner direction): My life first, then Today and Home, Activity and settings, and the rest."""
-    named = (("Today and Home", TOP), ("Activity and settings", QUIET))
-    placed = {path for _key, _label, path, _icon in (*MY_LIFE, *TOP, *QUIET)}
-    rest = tuple((label, path) for label, path in PALETTE_ITEMS if path not in placed)
-    sections = []
-    for number, (title, rows) in enumerate(named):
-        links = "".join(f"<li><a href='{path}'>{escape(label)}</a></li>" for _key, label, path, _icon in rows)
-        sections.append(_group(number, title, links))
-    if rest:
-        links = "".join(f"<li><a href='{path}'>{escape(label)}</a></li>" for label, path in rest)
-        sections.append(_group(len(named), "More", links))
-    return "".join(sections)
-
-
-def _group(number: int, title: str, links: str) -> str:
-    return f"<section class='pal-group' aria-labelledby='pal-group-{number}'><h3 id='pal-group-{number}'>{escape(title)}</h3><ul>{links}</ul></section>"
 
 
 def _icon(d: str) -> str:
@@ -129,8 +100,7 @@ def close_shell(quick_find: bool = True) -> str:
     bar = [f"<a href='{path}' aria-label='{escape(label)}'>{_icon(icon)}<span>{escape(label)}</span></a>" for _key, label, path, icon in (*TOP, QUIET[1])]
     bar.insert(2, f"<button type='button' id='palette-open-small' aria-label='My life' aria-haspopup='dialog'>{_icon(GRID)}<span>My life</span></button>")
     tiles = "".join(f"<a class='life l-{key}' href='{path}'>{_icon(icon)}<span>{escape(label)}</span></a>" for key, label, path, icon in MY_LIFE)
-    more = "" if not quick_find else f"<details class='pal-more'><summary>More</summary><div class='pal-list' id='pal-list'>{_palette_groups()}</div></details>"
-    dialog = f"<dialog id='palette' aria-labelledby='palette-title'><h2 id='palette-title'>My life</h2><nav class='lives' aria-label='My life'>{tiles}</nav>{more}</dialog>"
+    dialog = f"<dialog id='palette' aria-labelledby='palette-title'><h2 id='palette-title'>My life</h2><nav class='lives' aria-label='My life'>{tiles}</nav></dialog>"
     return f"</main></div><nav class='tabbar' aria-label='Main, small screens'>{''.join(bar)}</nav>{dialog}<script data-frame>{SCRIPT}</script>"
 
 

@@ -56,8 +56,7 @@ def _without_figures(web: Website) -> None:
 def _compared(web: Website) -> str:
     page = web.call("POST", "/travel/compare", TRIPS)
     assert "Lowest cost: synthetic-a." in page and "<td>40000</td>" in page
-    line = re.search(r"name='say' value='(\w+)'", page)  # without a Core there is no model to read a sentence, so the form stays
-    typed = [field.now for form in web.site.said.get(line.group(1))[1] for field in form.fields] if line else re.findall(r"value='([^']*)'", page)
+    typed = re.findall(r"value='([^']*)'", page)
     assert "100000" in typed and "synthetic-b" in typed  # what was typed stays, behind the page's one chat line
     return page
 

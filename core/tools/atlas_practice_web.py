@@ -144,7 +144,7 @@ def page(state: Practice, link: Any, notice: str = "") -> bytes:
     body += chat_web.block(link, current.task_id, page=ROUTE) + "</section>"
     if not running and len(session.rounds) < MAX_ROUNDS:
         body += (
-            "<form method='post' action='/practice/next' class='card' data-talk>"
+            "<form method='post' action='/practice/next' class='card'>"
             f"<p><label>Your reply <input name='reply' size='60' maxlength='{REPLY_LIMIT}'></label></p>"
             "<p><button class='btn' type='submit'>Next round</button></p></form>"
         )

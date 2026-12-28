@@ -1613,7 +1613,7 @@ def house_page(
     cards = "".join(f"<section class='card'>{part}</section>" for part in rest)
     return _house_html(
         title,
-        f"{_status(notice)}{extra}<p class='pill-row'><a href='/household'>Rooms, shopping and projects</a></p>{analysis}{context}<div class='panels'>{cards}</div>",
+        f"{_status(notice)}{extra}{analysis}{context}<div class='panels'>{cards}</div>",
     )
 
 

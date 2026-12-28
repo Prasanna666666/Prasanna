@@ -213,7 +213,7 @@ class Site:
         self.recovery_verification = atlas_recovery_web.Verification()
         self.trip_packet = atlas_trip_packet_web.Workflow()
         self.emergency = atlas_emergency_web.Workflow()  # UC-045: one transient reviewed snapshot
-        self.said = atlas_say_web.Said()  # CMP-01: the forms of the pages shown last, in memory only
+        self.old_pages_closed = False  # the website the owner starts sets it (main)
         self.staged = attach_web.Staged()  # DOC-02: files attached to a question not yet asked, in memory only
         self.comparisons: dict[str, dict[str, Any]] = {}  # SRC-07: the last few Home comparisons, in memory only
         self.photo_reviews: dict[str, dict] = {}  # single-use reviews of a move, copy, rename or trash, in memory only
@@ -590,7 +590,7 @@ class Handler(BaseHTTPRequestHandler):
     def _send(self, status: int, body: bytes, kind: str = "text/html; charset=utf-8", extra: dict | None = None) -> None:
         nonce = secrets.token_urlsafe(16)  # F2: a fresh nonce for every response; only inline scripts that carry it run
         if kind.startswith("text/html"):
-            body = self._one_chat_line(body)
+            body = self._typed_in_chat(body)
             body = body.replace(b"</head>", FAVICON_LINK + b"</head>", 1)
             body = INLINE_SCRIPT.sub(lambda tag: b'<script nonce="' + nonce.encode() + b'"' + tag.group(1) + b">", body)
         self.send_response(status)
@@ -604,21 +604,11 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def _one_chat_line(self, body: bytes) -> bytes:
-        """CMP-01: every form with a box to type in becomes the one chat line, wherever the Core can read a sentence."""
-        path = urlsplit(self.path).path
-        if getattr(self.site.core_link, "task_plan", None) is None or not atlas_say_web.applies(path):
+    def _typed_in_chat(self, body: bytes) -> bytes:
+        """CMP-01: no page but Chat has a place to type, wherever the Core is there to be told in Chat."""
+        if getattr(self.site.core_link, "task_plan", None) is None or not atlas_say_web.applies(urlsplit(self.path).path):
             return body
-        page = self.path if self.command == "GET" else urlsplit(self.headers.get("Referer", "")).path or "/home"
-        return atlas_say_web.rewrite(page, body.decode("utf-8", "replace"), self.site.said).encode("utf-8")
-
-    def _say_post(self) -> None:
-        try:
-            form = read_form(self, atlas_say_web.MAX_FORM_BYTES)
-        except ValueError:
-            return self._send(400, b"That is too long.", "text/plain")
-        status, body, where = atlas_say_web.answer(self.site.core_link, self.site.said, {key: str(value) for key, value in form.items()})
-        self._send(status, body, extra={"Location": where} if where else None)
+        return atlas_say_web.rewrite(body.decode("utf-8", "replace")).encode("utf-8")
 
     def _same_token(self, given: str) -> bool:
         """F4: a constant-time comparison. Both sides are bytes, so a header with odd characters cannot raise."""
@@ -1526,6 +1516,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(303, b"", "text/plain", {"Location": home, "Set-Cookie": f"{COOKIE}={self.site.token}; HttpOnly; SameSite=Strict; Path=/"})
         if not self._cookie_ok():
             return self._send(403, b"Open the sign-in link printed in the terminal.", "text/plain")
+        if self.site.old_pages_closed and parts.path in atlas_say_web.OLD_PAGES:  # an old bookmark opens the screen that took its place
+            return self._send(303, b"", "text/plain", {"Location": atlas_say_web.OLD_PAGES[parts.path]})
         if parts.path == compare_web.SITES_PATH:
             return self._sites_page(compare_web.sites_block(self.site.sites))
         if parts.path == "/occasions":
@@ -1716,8 +1708,6 @@ class Handler(BaseHTTPRequestHandler):
         parts = urlsplit(self.path)
         if atlas_independent_web.post(self, parts.path, read_form) or atlas_next_workspaces.post(self, parts.path, read_form):
             return None
-        if parts.path == atlas_say_web.ROUTE:
-            return self._say_post()
         if parts.path in ("/photos/scan", "/photos/stop", "/photos/label", "/photos/import-catalogue"):
             return self.photos_post(parts.path)
         if parts.path in WORKSPACE_POSTS:
@@ -2516,6 +2506,7 @@ def main() -> int:  # noqa: PLR0915 - the start-up steps in order
     if photos is not None:
         photos.mkdir(parents=True, exist_ok=True)
     site = Site(docs, save_topics=not options.no_index, photos=photos)
+    site.old_pages_closed = True
     site.speech = _mac_speech()
     # UC-060: playback only from a host-qualified installed offline renderer for this platform; otherwise None and Hear stays disabled
     site.playback, _ = speech_playback.qualify(speech_playback.PROFILES, sys.platform, playback_web.answer_resolver(lambda: site.core_link))

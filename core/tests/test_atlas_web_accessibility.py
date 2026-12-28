@@ -143,9 +143,8 @@ def test_on_a_phone_every_destination_opens_from_the_bottom_bar(served):
         assert page.evaluate("() => document.activeElement.id") == "palette-open-small"
         more.click()
         assert page.locator("#palette").evaluate("d => d.open")
-        page.locator("#palette .pal-more>summary").click()
         labels = page.locator("#palette a").all_inner_texts()
-        for name in ("Chat", "Search", "Photos", "Mail", "Health", "Finance", "Travel"):
+        for name in ("Photos", "Documents", "Health", "Finance", "Travel"):
             assert any(label.strip() == name for label in labels), (name, labels)
     finally:
         page.close()
