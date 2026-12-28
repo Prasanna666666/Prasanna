@@ -99,6 +99,23 @@ The fallback must preserve the task's required modality and policy guarantees. T
 - No always-on verifier model. Deterministic arithmetic/date/unit/schema/citation checks always run. Same-model span checking is optional; a different-family verifier is permitted only if a blinded ablation shows material benefit.
 - Start with at most two jobs (one interactive, one background), with interactive priority. Never let background work starve an interactive request.
 
+### 5.2.1 How a query moves through Atlas
+
+The planner is the model's first decision point for ordinary owner chat. It sees the current request, the permitted source names and earlier user questions, but no source passages or earlier answers. It returns a checked plan; code enforces the source allow-list and the number/shape of lookups. The retrieval layer reads only the selected sources. The writer receives the gathered evidence and produces the answer; evidence and policy checks run before it is shown.
+
+| Request shape | Model decision and work | Expected answer path |
+|---|---|---|
+| "Hi" / "Thanks" | Planner recognises small talk and returns a short reply with no lookups. | One model call; no index, mail, web or specialist work. |
+| "What is the capital of France?" | Planner selects no personal source; the writer answers general knowledge. | No personal-data search. |
+| "What did the boiler repair cost?" | Planner selects the relevant document or mail source and creates a query using the repair/invoice terms. | Read that source's saved index, then write from matching evidence and cite it. |
+| "Compare the boiler invoice with the quote Sam emailed me and the note I saved." | Planner selects documents, mail and notes, with a separate query for each; it marks the plan as a team task. | Each source is retrieved within its own permission. A specialist sees only its own source's passages; the writer then sees the gathered passages and specialist notes, reconciles differences and cites the original evidence. |
+| "Compare my heating spend in winter and summer, and explain the change." | Planner can select several sources and multiple queries for separate periods; calculations must use deterministic code where supported. | Retrieve each selected period/source, calculate from verified values, disclose missing or conflicting records and cite evidence. |
+| "Book the engineer and invite Sam." | The request enters the bounded action workflow: plan steps, check each tool and permission, prepare the exact changes. | Read-only steps can run; consequential sends or external effects wait for the owner's explicit approval. |
+
+A multi-source team is not started merely because several sources are connected. The model must explicitly mark a validated plan as needing cross-source synthesis and select more than one source. The specialists are deliberately sequential on a one-model device; each receives only its own source's passages. The final writer retains all retrieved passages, so a failed specialist does not erase source evidence. A retry reuses the saved plan and never broadens it to every connected source.
+
+These are the intended decision paths, not claims that a live model has passed the full accuracy or latency evaluation. The synthetic regression suite checks the source boundaries and orchestration; the real model still needs a blinded semantic evaluation and target-device latency measurements.
+
 ### 5.3 Memory, context and degradation
 
 - Default context is 32K. 64K/128K require separate recall, latency and memory tests.
