@@ -1,5 +1,4 @@
-"""The chat's lookup plan: an accepted plan gives each source its own query; any failed check rejects the whole plan and falls back to the
-owner's question for every permitted source."""
+"""The chat's lookup plan: the model selects only needed sources; an empty plan means no retrieval, and invalid plans fail closed."""
 
 from __future__ import annotations
 
@@ -33,7 +32,7 @@ def test_a_plan_wrapped_in_chatter_is_still_read():
     [
         ("no json at all", "not_a_plan"),
         ('{"lookups": "documents"}', "not_a_plan"),
-        ('{"lookups": []}', "bad_count"),
+        ('{"lookups": []}', "accepted"),
         (json.dumps({"lookups": [{"source": "documents", "query": "a"}] * (chat_plan.MAX_LOOKUPS + 1)}), "bad_count"),
         ('{"lookups": [{"source": "documents"}]}', "bad_entry"),
         ('{"lookups": [{"source": "documents", "query": "a", "filter": 1}]}', "bad_entry"),
@@ -46,8 +45,11 @@ def test_a_plan_wrapped_in_chatter_is_still_read():
 )
 def test_every_failed_check_rejects_the_whole_plan_and_uses_the_question(text, reason):
     plan = chat_plan.validate(text, PERMITTED, QUESTION)
-    assert not plan.proposed and plan.reason == reason
-    assert plan.queries == dict.fromkeys(PERMITTED, QUESTION)
+    assert plan.reason == reason
+    if reason == "accepted":
+        assert plan.proposed and plan.queries == {}
+    else:
+        assert not plan.proposed and plan.queries == {}
 
 
 @pytest.mark.parametrize(
