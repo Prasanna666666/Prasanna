@@ -33,6 +33,8 @@ If it stops, read the last line, fix that one thing, and paste the same line aga
 
 **If you see `bad interpreter` mentioning `.atlas-venv.new-.../python3.11`:** this is a stale `pip` launcher path, not an internet failure. Do not delete `.atlas-venv` or any `.atlas-venv.new-*` folder. The installer now runs pip through the environment's Python (`python3 -m pip`), which avoids that stale launcher. Run the install line again to update the installer and resume. If it still stops, copy the complete Terminal output and ask for help.
 
+If the installer reaches **7 of 9: the AI model** and starts downloading a model you already installed, stop it with **Control + C**. The installer previously checked only for `model-signing.pub`, which could miss an installed model. The corrected installer checks the installed model manifest at `~/Library/Application Support/Atlas/Core/models/manifest.json` as well. Re-run the install line above to get the corrected version; it will preserve an existing model manifest and skip the download.
+
 ## First use
 
 1. If the Mac asks to allow access to files, a drive, Calendar, Reminders or Notes, click **Allow**.
