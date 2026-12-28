@@ -10,7 +10,9 @@ switch: a switch happens inside one `generate`, under the same permit and contex
 
 from __future__ import annotations
 
+import hashlib
 import threading
+from collections import OrderedDict
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -279,7 +281,8 @@ class Gateway:
         self._store, self._router, self._rt = store, router, runtime
         self._kind_picker = kind_picker  # the model names the question's kind (model_route.classify); None means no class and the default chain decides
         self._names_kinds = names_kinds  # under Auto, ask a local model for the kind of each question before choosing the model that answers it
-        self._named: tuple[tuple[str | None, str], str | None] | None = None  # the last question named, so the rounds of one answer ask once
+        self._named: OrderedDict[tuple[str, str], str | None] = OrderedDict()  # content-free bounded cache; interleaved tasks do not evict each other's route
+        self._named_lock = threading.Lock()
         self._sched = scheduler or Scheduler(max_parallel)
         self._memory, self._signals, self._evict = memory, signals or Signals, evict or (lambda: None)
         self._log = log
@@ -415,9 +418,13 @@ class Gateway:
         fact or earlier turn), and of a model that is already loaded when there is one. A model that cannot say leaves the default chain."""
         if not self._names_kinds or context.purpose not in ROUTED or signals.mode != "default" or (pinned_priority() or signals.priority) != "interactive":
             return None
-        asked = (context.permit_id, context.question)
-        if self._named is not None and self._named[0] == asked:
-            return self._named[1]
+        # Keep only a digest of the question: route reuse must not retain another copy of
+        # private chat text, and a bounded LRU handles interleaved conversations safely.
+        asked = (context.permit_id, hashlib.sha256(context.question.encode("utf-8")).hexdigest())
+        with self._named_lock:
+            if asked in self._named:
+                self._named.move_to_end(asked)
+                return self._named[asked]
         firsts = {self._router.route(replace(signals, kind=kind)).chain[0] for kind in model_route.KINDS}
         if len(firsts) < 2:  # noqa: PLR2004 - one model answers every kind: nothing to choose
             return None
@@ -427,13 +434,19 @@ class Gateway:
             return None
         try:
             with partial_answers(None):  # one word for the router, never part of the answer the owner sees
-                reply = self._run(Route((ready[0],), "primary"), replace(context, passages=(), facts=(), turns=(), web=(), purpose="route"), False)
+                earlier = tuple((question, "") for question, _ in context.turns[-4:])
+                route_context = replace(context, passages=(), facts=(), turns=earlier, web=(), purpose="route")
+                reply = self._run(Route((ready[0],), "primary"), route_context, False)
             kind = model_route.parse_kind(reply.text)
         except ModelUnavailable:
             kind = None
         finally:
             self._sched.release("interactive")
-        self._named = (asked, kind)
+        with self._named_lock:
+            self._named[asked] = kind
+            self._named.move_to_end(asked)
+            while len(self._named) > 128:
+                self._named.popitem(last=False)
         return kind
 
     def _should_stop(self, background: bool) -> bool:
