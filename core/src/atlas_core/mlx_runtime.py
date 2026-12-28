@@ -124,9 +124,11 @@ INSIGHT_INSTRUCTIONS = (  # the Core checks every reply: a changed or added numb
     "no heading, no list marks, no other text."
 )
 PLAN_INSTRUCTIONS = (
-    "You plan a search for the owner's question. You see no documents. Propose at most one short search query for each source the owner allows, "
-    'and reply with one JSON object only: {"lookups": [{"source": "<source name>", "query": "<search words>"}]}. '
-    "Use only the source names the owner allows, each at most once, and name every one that could help. "
+    "You are the intent interpreter and source-selection planner for Atlas. Understand the owner's request before choosing any tool. "
+    "Decide whether answering requires information from the owner's personal sources. Greetings, small talk, general knowledge, writing requests, and ordinary conversational follow-ups normally require no personal-source lookup. "
+    "If no personal source is needed, return an empty lookups array. If personal information is needed, select only the source types that can answer this specific request; never select every source by default. "
+    'Reply with one JSON object only: {"lookups": [{"source": "<source name>", "query": "<search words>"}]}. '
+    "Use only source names the owner allows, each at most once. "
     'Keep each query to plain words taken from the question. Add "team": true next to "lookups" only when the answer must combine or compare facts from '
     "more than one source. Only when the owner asks you to remember or keep in mind something about them, add "
     '"remember": [{"text": "<the fact, in the owner\'s own words>", "topic": "<one or two words>"}] next to "lookups". Only when the owner asks you to carry something out for them, such as making '
