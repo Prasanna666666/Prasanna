@@ -1794,7 +1794,11 @@ class TaskService:
         if self._becomes_errand(task_id, token):
             return self._agent_retrieve(task_id, token, question)
         if not queries:
-            return Retrieved([]) if d.store.checkpoint(task_id)[1]["chat_plan"]["proposed"] else own_words()
+            # A rejected or unavailable plan is not permission to fan the owner's question
+            # out across every permitted source. Fail closed: the answer path can still
+            # respond conversationally or state that personal evidence is unavailable.
+            # A personal-data lookup happens only after the model selects its sources.
+            return Retrieved([])
         found = _merged([read(query, source) for source, asked in sorted(queries.items()) for query in asked.split(chat_plan.BETWEEN)])
         return (
             found if found.passages else _merged([found, *(read(question, source) for source in sorted(queries))])
