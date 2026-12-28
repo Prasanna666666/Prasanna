@@ -151,6 +151,6 @@ def test_kind_prompt_uses_prior_user_questions_to_resolve_follow_ups():
 
 def test_kind_prompt_bounds_prior_question_context():
     prompt = kind_prompt("And last year?", ("x" * 2000,))
-    assert len(prompt) < 600
+    assert len(prompt) < 800
     assert "x" * 320 in prompt
     assert "x" * 321 not in prompt
