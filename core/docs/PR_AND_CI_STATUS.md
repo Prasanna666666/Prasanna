@@ -25,3 +25,15 @@ Stays draft and unmerged (CLAUDE.md).
 
 **Internet-binding guard:** `tests/test_devices.py` now has a narrow, checked exception for the three token-protected loopback bridges (`local_files_bridge`, `desktop_bridge`, `mail_bridge`). Each must bind only `127.0.0.1` on a port the Core chooses, with no hard-coded port, no `0.0.0.0`, no `AF_INET6`, no `connect`, and no `create_server`. The guard's other checks are unchanged. `tests/test_devices.py` passes locally: 11 passed.
 
+
+
+## Website launcher follow-up (28 Dec 2026)
+
+This entry records the separate `ui4-website-app` branch; it does not change or claim a result for PR #8.
+
+- Branch head: `6ba770c9ee6f0a6f1626d530933315e73c8ca3b6`.
+- Changes include the separate no-Terminal Website app, installer integration, website setup guide, CI build/artifact step, corrected process-tree parsing, and a readiness probe before enabling **Open Website**.
+- Mac installer step labels now consistently read 1 of 10 through 10 of 10.
+- Source review confirms the existing website launcher passes `--open`, so it opens the browser after the local server starts; the native wrapper waits for an HTTP response before enabling its manual Open button.
+- Latest hosted runs for this head: CI `52360005094` and Native apps `52360005105`. Both were queued at the time of this record. No compilation or test pass is claimed until these runs complete.
+- Runtime verification on the owner's M6 Mac remains outstanding; it cannot be performed by hosted CI.
