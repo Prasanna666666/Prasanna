@@ -62,7 +62,7 @@ def _json_object(text: str) -> dict | None:
 
 def _entries(lookups: list, permitted: Collection[str]) -> tuple[dict[str, str] | None, str]:
     """The sources and queries of a plan's lookups, or the reason the first failing check rejects it."""
-    if not lookups or len(lookups) > MAX_LOOKUPS:
+    if len(lookups) > MAX_LOOKUPS:
         return None, "bad_count"
     queries: dict[str, str] = {}
     for item in lookups:
