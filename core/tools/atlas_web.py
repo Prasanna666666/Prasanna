@@ -1418,6 +1418,16 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(303, b"", "text/plain", {"Location": "/setup?notice=" + quote("That did not work. Try again.")})
         self._send(303, b"", "text/plain", {"Location": "/setup"})
 
+    def _notify_post(self) -> None:
+        try:
+            form = read_form(self)
+        except ValueError:
+            return self._send(400, b"The form is too large or not valid.", "text/plain")
+        body, link = {"category": str(form.get("category", "")), "on": form.get("on") == "yes"}, self.site.core_link
+        known = body["category"] in atlas_briefing_web.CATEGORY_NAMES
+        done = known and link is not None and link.post(f"{atlas_briefing_web.NOTIFICATIONS}/preferences", body) is not None
+        self._send(303, b"", "text/plain", {"Location": "/setup" if done else "/setup?notice=" + quote("That did not work. Try again.")})
+
     def _apple_docs(self) -> Path | None:
         """APL-01: the synced Reminders and Notes are read only while the owner has the documents source on (the Core's consent state)."""
         link = self.site.core_link
@@ -1777,6 +1787,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._setup_choose()
         if parts.path == "/consent/enable":
             return self._consent_post()
+        if parts.path == "/setup/notify":  # NOT-01: one kind of notice on or off, kept by the Core
+            return self._notify_post()
         if parts.path == "/setup/update":
             return self._update_post()
         if parts.path == "/documents/upload":  # DOC-02: the owner's own upload control (multipart), same rules as /upload

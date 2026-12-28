@@ -124,3 +124,76 @@ final class MobileStateTests: XCTestCase {
         XCTAssertThrowsError(try MobileAttachment(name: "empty.txt", data: Data(), isImage: false))
     }
 }
+
+/// A task that is still being written the first time it is asked for, and finished the second time.
+private actor WritingConnection: SignedAtlasCoreConnection {
+    private var key = ""
+    private var asked = 0
+    func request(method: String, path: String, body: Data?) async throws -> SignedCoreReply {
+        switch (method, path) {
+        case ("GET", "/v1/handoffs"): return try reply(["handoffs": [Any](), "more": false])
+        case ("POST", "/v1/tasks"):
+            let sent = try JSONSerialization.jsonObject(with: body ?? Data()) as? [String: Any]
+            key = sent?["idempotency_key"] as? String ?? ""
+            return try reply(task("queued"), status: 201)
+        case ("GET", "/v1/tasks/writing-1"):
+            asked += 1
+            return try reply(task(asked == 1 ? "running" : "completed"))
+        case ("GET", "/v1/tasks/writing-1/events?after=0"):
+            let lines = #"data: {"seq":1,"task_id":"writing-1","type":"partial_answer","delta":"First words"}"#
+            return SignedCoreReply(status: 200, apiVersion: "1.1", body: Data(lines.utf8))
+        case ("GET", "/v1/tasks/writing-1/answer"):
+            return try reply(["task_id": "writing-1", "answer": "The finished answer", "verification": ["status": "verified", "citation_failures": [Any]()],
+                              "citations": [Any](), "coverage": ["state": "complete", "searched": 1, "total": 1, "as_of": "2026-12-25T12:00:00Z"],
+                              "limitations": [Any](), "not_searched": [Any]()])
+        default: throw NativeCoreError.permission
+        }
+    }
+    private func task(_ state: String) -> [String: Any] {
+        ["task_id": "writing-1", "conversation_id": "writing-thread", "idempotency_key": key, "source_scope": ["documents"],
+         "state": state, "cancel_requested": false, "temporary": false]
+    }
+    private func reply(_ value: [String: Any], status: Int = 200) throws -> SignedCoreReply {
+        SignedCoreReply(status: status, apiVersion: "1.1", body: try JSONSerialization.data(withJSONObject: value))
+    }
+}
+
+final class PhoneBehaviourTests: XCTestCase {
+    // CHAT-02: the words appear while the Core writes, and the finished answer replaces them.
+    @MainActor func testTheAnswerIsShownWhileItIsWrittenAndThenReplaced() async throws {
+        let state = MobileState(session: MobileSession(verifiedConnection: WritingConnection(), allowedSources: ["documents"]))
+        await state.refreshConnection()
+        state.changeSource("documents", include: true)
+        state.draft = "Synthetic question"
+        let sending = Task { await state.send() }
+        var early = ""
+        for _ in 0..<80 where early.isEmpty {
+            try await Task.sleep(nanoseconds: 50_000_000)
+            early = state.currentTurns.last?.streamed.text ?? ""
+        }
+        XCTAssertEqual(early, "First words")
+        XCTAssertNil(state.currentTurns.last?.answer)
+        await sending.value
+        XCTAssertEqual(state.currentTurns.last?.answer?.answer, "The finished answer")
+    }
+
+    // NOT-01: each switch stops its own kind of notice and no other; the first switch stops all of them.
+    func testEachNoticeSwitchStopsOnlyItsOwnKind() {
+        let store = UserDefaults.standard
+        let keys = AtlasPreferences.Notice.allCases.map(\.key) + [AtlasPreferences.notifyAllKey]
+        let kept = keys.map { store.object(forKey: $0) }
+        defer { for (key, value) in zip(keys, kept) { store.set(value, forKey: key) } }
+        keys.forEach { store.removeObject(forKey: $0) }
+        XCTAssertTrue(AtlasPreferences.Notice.allCases.allSatisfy { AtlasPreferences.notifies($0) })
+        for off in AtlasPreferences.Notice.allCases {
+            store.set(false, forKey: off.key)
+            XCTAssertEqual(AtlasPreferences.Notice.allCases.filter { !AtlasPreferences.notifies($0) }, [off])
+            store.set(true, forKey: off.key)
+        }
+        store.set(false, forKey: AtlasPreferences.notifyAllKey)
+        XCTAssertFalse(AtlasPreferences.Notice.allCases.contains { AtlasPreferences.notifies($0) })
+        XCTAssertEqual(LocalNotifier.notice(forInsightKind: "money"), .bills)
+        XCTAssertEqual(LocalNotifier.notice(forInsightKind: "travel"), .trips)
+        XCTAssertNil(LocalNotifier.notice(forInsightKind: "papers"))
+    }
+}

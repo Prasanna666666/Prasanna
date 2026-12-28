@@ -70,6 +70,6 @@ jobs:
       - name: The iPhone app's own tests on a simulated iPhone
         run: |
           id="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for r,ds in sorted(json.load(sys.stdin)["devices"].items(), reverse=True) if "iOS" in r for d in ds if d["name"].startswith("iPhone")))')"
-          xcodebuild test -project native/ios/AtlasIOS.xcodeproj -scheme AtlasIOS -destination "id=$id" -derivedDataPath ios-test CODE_SIGNING_ALLOWED=NO > test.log 2>&1 && ok=0 || ok=1
+          xcodebuild test -project native/ios/AtlasIOS.xcodeproj -scheme AtlasIOS -destination "id=$id" -derivedDataPath ios-test ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO > test.log 2>&1 && ok=0 || ok=1
           grep -E "error:|Test Case|Executed|failed" test.log | sort -u | tail -80
           exit $ok

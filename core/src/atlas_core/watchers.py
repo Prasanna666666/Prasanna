@@ -16,7 +16,7 @@ import secrets
 import tempfile
 import threading
 from collections import defaultdict, deque
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
 from pathlib import Path
@@ -80,6 +80,16 @@ def calendar_conflicts(events: Iterable[tuple[str, datetime, datetime]], *, limi
             if limit is not None and len(out) >= limit:
                 return out
     return out
+
+
+def approvals_waiting(approval_ids: Iterable[str]) -> list[Notification]:
+    """One notice for each approval that waits for the owner: its opaque id only, never what it would do."""
+    return [Notification("approval_waiting", key, "normal", f"approval:{key}") for key in approval_ids]
+
+
+def trips_starting(items: Iterable[Mapping[str, Any]]) -> list[Notification]:
+    """One notice for each trip of `briefing.upcoming_sections` that starts soon; a changed start date is told again."""
+    return [Notification("trip_starting", str(i["record_id"]), "normal", f"trip:{i['record_id']}:{str(i['at'])[:10]}") for i in items]
 
 
 def unusual_transactions(record_ids: Iterable[str]) -> list[Notification]:
@@ -185,6 +195,8 @@ CATEGORIES = (
     "source_changed",
     "storage_pressure",
     "place_reminder",  # UC-037
+    "approval_waiting",
+    "trip_starting",
 )  # the kinds the owner can turn on or off, one switch each
 MAX_KEPT = 200  # notifications kept for the in-app list (the oldest dismissed, then the oldest read, go first; unread ones are kept)
 MAX_SEEN = 5000  # dedupe keys remembered across restarts

@@ -689,11 +689,13 @@ public struct ReplyView: View {
     private let work: TaskWork?
     private let working: Bool
     private let sources: [ReplySource]
+    private let answeredBy: String?
     private let openSource: (Int) -> Void
     @State private var opened = false
 
-    public init(text: String, work: TaskWork?, working: Bool, sources: [ReplySource] = [], openSource: @escaping (Int) -> Void = { _ in }) {
-        self.text = text; self.work = work; self.working = working; self.sources = sources; self.openSource = openSource
+    public init(text: String, work: TaskWork?, working: Bool, sources: [ReplySource] = [], answeredBy: String? = nil,
+                openSource: @escaping (Int) -> Void = { _ in }) {
+        self.text = text; self.work = work; self.working = working; self.sources = sources; self.answeredBy = answeredBy; self.openSource = openSource
     }
 
     public var body: some View {
@@ -738,9 +740,17 @@ public struct ReplyView: View {
                     Text(step.words).font(.footnote).foregroundStyle(.secondary)
                 }
                 .padding(.leading, 12)
+                if let answeredBy, !working {
+                    Text(answeredBy).font(.footnote).foregroundStyle(.secondary).padding(.leading, 12)
+                }
             }
         }
     }
+}
+
+extension AnswerEnvelope {
+    /// The model line of a reply's steps, or nil when no model was called.
+    public var answeredBy: String? { (activity?.modelCalls ?? 0) > 0 ? model?.answeredBy(selection: activity?.modelSelection) : nil }
 }
 
 /// One source an answer used. `id` is the first citation of it.

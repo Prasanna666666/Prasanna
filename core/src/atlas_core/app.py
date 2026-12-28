@@ -22,7 +22,7 @@ import stat
 import threading
 import time
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import astuple, dataclass, field
+from dataclasses import astuple, dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta, tzinfo
 from pathlib import Path
 from typing import Any
@@ -58,7 +58,7 @@ from .attachment_review import MailAttachmentAuthority, SelectedMailReviewPort
 from .backup import drill_passed
 from .backup_schedule import BackupEngine, BackupSchedule
 from .bank_statement import import_statement
-from .briefing import BriefingService, BriefingSources
+from .briefing import BriefingService, BriefingSources, upcoming_sections
 from .briefing_inputs import Obligations, PriorityBriefingMail, connected_travel, connected_weather
 from .briefing_inputs import unavailable as briefing_unavailable
 from .calendar_plan import Window as CalendarWindow
@@ -168,12 +168,13 @@ from .tasks import SCHEMA_VERSION as tasks_schema
 from .tasks import TaskStore
 from .transport import PrivateSocketUnavailable, UnixServer, serve_unix
 from .updater import UpdateOperations
-from .watchers import Notification, NotificationCenter, storage_pressure
+from .watchers import Notification, NotificationCenter, approvals_waiting, bills_due, storage_pressure, trips_starting
 from .weather import CONFIG_FILE, HTTP_OK, LOCATION_CACHE, OpenMeteoProvider, WeatherError, WeatherProvider, WeatherService
 from .web import EngineFactory, WebReader
 from .workspace import Workspace
 from .x_timeline import TimelineSession
 
+BILL_HOUR = 9  # the hour of the due day a planned bill counts as due
 INDEX_SLICE = 20
 MAX_FINANCE_SOURCE_PATH = 1024
 PLACE_NAME_CACHE = 64  # the model's place names kept for the photos page (photo_timeline.place_groups)
@@ -1834,18 +1835,42 @@ class Core:
         what is not urgent). Returns how many were delivered now."""
         delivered = self.notifications.release_held() + self.source_watch.retry_notifications()
         if self.operations is None:
-            return delivered + self._watch_unusual_spending()
+            return delivered + self._watch_unusual_spending() + self._watch_bills()
         for item in self.operations.attention()["items"]:
             n = Notification(item["kind"], item["record_id"], item["priority"], item["key"])
             delivered += self.notifications.offer(n) == "delivered"
-        return delivered + self._watch_unusual_spending()
+        for n in (*approvals_waiting(row["approval_id"] for row in self.operations.pending_approvals()["items"]), *self._trips_soon()):
+            delivered += self.notifications.offer(n) == "delivered"
+        return delivered + self._watch_unusual_spending() + self._watch_bills()
+
+    def _trips_soon(self) -> list[Notification]:
+        """NOT-01: the owner's own trips that start today or tomorrow."""
+        if self.edits is None or not self.notifications.enabled("trip_starting"):
+            return []
+        trips = [("travel", s.record.record_id, s.record.title, s.record.fields) for s in self.edits.in_domain("travel")]
+        return trips_starting(upcoming_sections(trips, self.clock(), "daily", self.config.timezone)["travel"]["items"])
+
+    def _watch_bills(self) -> int:
+        """NOT-01: a bill the owner planned, three days before it is due and on the day, under the Finance grant it was read with."""
+        if not self.notifications.enabled("bill_due"):
+            return 0
+        grant, zone, dated = self.access.grant_id(MONEY_DOMAIN), self.config.timezone, []
+        for row in (self._briefing_bills() or {}).get("bills", ()):
+            with contextlib.suppress(ValueError):  # a bill without a usable date is never guessed
+                due = datetime.fromisoformat(str(row["date"])[:10]).replace(hour=BILL_HOUR)
+                due = due.replace(tzinfo=zone) if zone is not None else due.astimezone()
+                dated.append((hashlib.sha256(str(row["id"]).encode()).hexdigest()[:32], due))
+        found = bills_due(dated, self.clock()) if grant is not None else []
+        return sum(self.notifications.offer(replace(n, grant_id=grant)) == "delivered" for n in found)
 
     def _notification_grant_current(self, kind: str, record: str, grant: str | None) -> bool:
         if kind == "place_reminder":
             return self.places.permits_notice(record, grant)
         if kind == "source_changed":
             return grant is not None and self._watcher_binding(record) == grant and self.source_watch.permits_notification(record)
-        if kind == "unusual_transaction":
+        if kind == "approval_waiting":  # gone from the list as soon as it was decided or ran out
+            return self.action_gateway is not None and self.action_gateway.pending_approval(record) is not None
+        if kind in ("unusual_transaction", "bill_due"):
             return grant is not None and MONEY_DOMAIN in self.access.retain_granted({MONEY_DOMAIN: grant})
         if kind == "briefing_ready":
             return grant is None and self.briefing.permits_notice(record)

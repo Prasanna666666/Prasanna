@@ -48,6 +48,7 @@ FETCH_PATHS = frozenset(
         "/v1/briefing",  # UC-014 / UC-029: the schedule and the latest briefing
         "/v1/location-triggers",  # UC-037
         "/v1/invoice-monitor",  # UC-058 owner reviewed invoice deadline subset
+        "/v1/sources",  # SRC-09: every source once, with its status and one action
         "/v1/watchers",  # UC-038: each watched source's state, cadence, budget and counts
         "/v1/consent",
         "/v1/backup",  # UC-L15: the backup status, read only

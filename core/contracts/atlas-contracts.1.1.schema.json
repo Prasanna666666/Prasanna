@@ -17309,7 +17309,9 @@
                   "briefing_ready",
                   "source_changed",
                   "storage_pressure",
-                  "place_reminder"
+                  "place_reminder",
+                  "approval_waiting",
+                  "trip_starting"
                 ]
               },
               "record_id": {
@@ -17368,7 +17370,9 @@
                   "briefing_ready",
                   "source_changed",
                   "storage_pressure",
-                  "place_reminder"
+                  "place_reminder",
+                  "approval_waiting",
+                  "trip_starting"
                 ]
               },
               "on": {
@@ -17398,7 +17402,9 @@
             "briefing_ready",
             "source_changed",
             "storage_pressure",
-            "place_reminder"
+            "place_reminder",
+            "approval_waiting",
+            "trip_starting"
           ]
         },
         "on": {

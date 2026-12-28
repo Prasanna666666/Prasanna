@@ -317,3 +317,65 @@ final class TripMapPinTests: XCTestCase {
         XCTAssertEqual(pins[1].latitude, 35.01, accuracy: 0.0001)
     }
 }
+
+final class SharedClientTests: XCTestCase {
+    private func decode<T: Decodable>(_ type: T.Type, _ json: String) throws -> T {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        return try decoder.decode(type, from: Data(json.utf8))
+    }
+
+    // CHAT-02: the pieces of an answer are added once, in order, and only for this task; an error clears them.
+    func testPartialAnswersAreFoldedInOrderAndAnErrorClearsThem() {
+        let body = """
+        event: partial_answer
+        data: {"seq":2,"task_id":"task-1","type":"partial_answer","delta":" world"}
+
+        event: partial_answer
+        data: {"seq":1,"task_id":"task-1","type":"partial_answer","delta":"Hello"}
+
+        data: {"seq":3,"task_id":"other-task","type":"partial_answer","delta":" never"}
+        data: not json
+        """
+        let events = parsePartialAnswerEvents(Data(body.utf8), taskID: "task-1")
+        var shown = StreamedAnswer()
+        shown.apply(events)
+        shown.apply(events)
+        XCTAssertEqual(shown.text, "Hello world")
+        XCTAssertEqual(shown.seq, 2)
+        shown.apply(parsePartialAnswerEvents(Data(#"data: {"seq":4,"task_id":"task-1","type":"error"}"#.utf8), taskID: "task-1"))
+        XCTAssertEqual(shown.text, "")
+        XCTAssertTrue(shown.blocked)
+    }
+
+    // AUTO-01: the reply says which model answered and why.
+    func testTheModelLineSaysWhichModelAndWhy() throws {
+        func line(_ reason: String) throws -> ModelDescriptor {
+            try decode(ModelDescriptor.self, #"{"model_id":"m-1","runtime":"mlx","role":"primary","route_reason":"\#(reason)"}"#)
+        }
+        XCTAssertEqual(try line("deep_model").answeredBy(selection: "auto"), "Answered by m-1, the deeper model")
+        XCTAssertEqual(try line("deep_model").answeredBy(selection: "owner"), "Answered by m-1, your choice")
+        XCTAssertEqual(try line("memory_fallback").answeredBy(selection: "auto"), "Answered by m-1, because it fits in the free memory")
+    }
+
+    // SRC-09: every source once, with the Core's own state and at most one step.
+    func testTheSourceListKeepsTheCoresStateAndStep() throws {
+        let list = try decode(SourceList.self, """
+        {"sources":[{"id":"documents","title":"Documents","status":"connected","detail":"Atlas can read these.","action":null,"explain_next":"Ask Atlas a question about them."},
+        {"id":"mail","title":"Gmail","status":"not_connected","detail":"Gmail is allowed but not connected.","action":"connect","explain_next":"Choose Connect Gmail."}]}
+        """)
+        XCTAssertEqual(list.sources.map(\.id), ["documents", "mail"])
+        XCTAssertNil(list.sources[0].action)
+        XCTAssertEqual(list.sources[1].setupSentence, "Choose Connect Gmail.")
+        XCTAssertTrue(SourceList.notConnected.sources.allSatisfy { $0.status == "not_connected" })
+    }
+
+    // TRV-03: a pin carries the trip's date and weather exactly as the Core wrote them.
+    func testATripPinCarriesItsDateAndWeather() throws {
+        let page = try JSONDecoder().decode(PageSurface.self, from: Data("""
+        {"status":"ok","page":"travel","summary":{},"insights":[],"visuals":[{"kind":"map","title":"Trips","items":[
+        {"id":"trip-1","title":"Lisbon","latitude":38.72,"longitude":-9.14,"detail":"2027-01-10 \u{00B7} 12.5 C, cloudy"}]}]}
+        """.utf8))
+        XCTAssertEqual(page.visuals[0].mapPins.first?.detail, "2027-01-10 \u{00B7} 12.5 C, cloudy")
+    }
+}

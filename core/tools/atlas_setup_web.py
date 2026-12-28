@@ -16,6 +16,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from atlas_briefing_web import CATEGORY_NAMES
 from atlas_host_recovery_web import panel as host_panel
 from atlas_shell import close_shell, open_shell
 from atlas_style import CSS as _CSS  # one stylesheet for every page
@@ -527,6 +528,39 @@ def _detect_rows(row: dict[str, Any] | None) -> str:
     return f"<details class='more-sizes'><summary>What to look for in photos</summary>{lines}</details>"
 
 
+SOURCE_WORDS = {"connected": "Connected", "not_connected": "Not connected", "needs_setup": "Needs one step", "blocked": "Not available yet"}
+SOURCE_PAGES = {
+    "mail": "/connections",
+    "travel": "/pages/travel",
+    "weather": "/pages/travel",
+}  # where the one step is done; every other source is allowed on /consent
+SOURCE_STEPS = {"allow": "Allow", "connect": "Connect", "setup": "Set up"}
+
+
+def _source_rows(reply: dict[str, Any] | None) -> str:
+    """SRC-09: every source once, as the Core reports it: its state in one word and at most one step."""
+    out = ""
+    for row in (reply or {}).get("sources", []):
+        ident, step = str(row.get("id")), SOURCE_STEPS.get(str(row.get("action")))
+        where = "/consent" if row.get("action") == "allow" else SOURCE_PAGES.get(ident, "/consent")
+        said, title = SOURCE_WORDS.get(str(row.get("status")), ""), str(row.get("title"))
+        button = f"<a class='soft' href='{where}' aria-label='{step} {_e(title)}'>{step}</a>"
+        out += _row(title, button, said) if step else _row(title, f"<span class='state'>{said}</span>")
+    return out
+
+
+def _notice_rows(reply: dict[str, Any] | None) -> str:
+    """NOT-01: one switch for each kind of notice. The Core keeps the choice and raises nothing of a kind that is off."""
+    return "".join(
+        _row(
+            CATEGORY_NAMES[kind],
+            _switch(f"Notify: {CATEGORY_NAMES[kind].lower()}", "/setup/notify", on, {"category": kind, "on": "no" if on else "yes"}),
+        )
+        for kind, on in ((str(c.get("category")), c.get("on") is True) for c in (reply or {}).get("categories", []))
+        if kind in CATEGORY_NAMES
+    )
+
+
 def _folder_row(label: str, kind: str, folder: Any, updated: dict[str, Any] | None = None) -> str:
     button = _update_button(label.lower(), label) if updated is not None else ""
     button += f"<form method='post' action='/setup/choose'><input type='hidden' name='kind' value='{kind}'><button class='soft' type='submit' aria-label='Choose {label.lower()} folder'>Choose</button></form>"
@@ -584,6 +618,7 @@ def settings_page(  # noqa: PLR0913 - one named input per group
     host = re.search(r"role='status'><strong>(.*?)</strong>", host_panel(getattr(site, "core_link", None)))
     watched = link.fetch("/v1/watchers") if link is not None else None
     rows = {str(row["watcher_id"]): row for row in (watched or {}).get("watchers", []) if row.get("pace") and row.get("state") != "stopped"}
+    listed = _source_rows(link.fetch("/v1/sources")) if link is not None else ""
     groups = (
         (
             "Assistant",
@@ -598,6 +633,7 @@ def settings_page(  # noqa: PLR0913 - one named input per group
             + _folder_row("Documents", "docs", site.docs, rows.get("documents"))
             + _folder_row("Photos", "photos", site.photos, rows.get("photos"))
             + _detect_rows(rows.get("photos"))
+            + (f"<details class='more-sizes'><summary>All sources</summary>{listed}</details>" if listed else "")
             + _row("Connections", href="/connections")
             + _row("Your data", href="/consent"),
         ),
@@ -620,7 +656,10 @@ def settings_page(  # noqa: PLR0913 - one named input per group
                 "<span class='themes' role='group' aria-label='Theme'><button type='button' data-theme-pick='light'>Light</button><button type='button' data-theme-pick='dark'>Dark</button><button type='button' data-theme-pick=''>Auto</button></span>",
             ),
         ),
-        ("Notifications", f"<div class='places-box'>{_places_card(places)}</div>"),
+        (
+            "Notifications",
+            _notice_rows(link.fetch("/v1/notifications") if link is not None else None) + f"<div class='places-box'>{_places_card(places)}</div>",
+        ),
     )
     body = "".join(f"<section><h2>{title}</h2><div class='lines'>{rows}</div></section>" for title, rows in groups)
     page = (

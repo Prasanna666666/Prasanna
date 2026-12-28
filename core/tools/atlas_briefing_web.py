@@ -94,6 +94,8 @@ CATEGORY_NAMES = {
     "source_changed": "Watched source changed",
     "storage_pressure": "Storage space",
     "place_reminder": "Place reminder",
+    "approval_waiting": "Approval waiting",
+    "trip_starting": "Trip starting",
 }
 # A page to look at, never a run: by the suggested action's area, else by the notification's kind (the watcher round keeps no action name).
 # Storage opens the storage card on Settings; a possible duplicate opens a page of its own that shows the two records.
@@ -106,6 +108,8 @@ _REVIEW_KINDS = {
     "bill_due": "/pages/money",
     "storage_pressure": "/settings",
     "place_reminder": "/settings",
+    "approval_waiting": "/actions",
+    "trip_starting": "/pages/travel",
 }
 _STOPPED = {"source_revoked": "disconnected", "not_permitted": "not allowed", "schedule_finished": "its watch period ended"}
 _OPAQUE = re.compile(r"[A-Za-z0-9_-]{1,64}")

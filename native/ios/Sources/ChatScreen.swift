@@ -237,7 +237,7 @@ struct MobileTurnView: View {
             }
             AskBubble(turn.question)
             if state.isAuthorized {
-                ReplyView(text: words, work: turn.work, working: turn.pending && turn.answer == nil, sources: turn.answer.map { ReplySource.of($0) } ?? [],
+                ReplyView(text: words, work: turn.work, working: turn.pending && turn.answer == nil, sources: turn.answer.map { ReplySource.of($0) } ?? [], answeredBy: turn.answer?.answeredBy,
                           openSource: openCitation)
             } else {
                 QuietLine(text: "Your Mac is not connected.")

@@ -72,7 +72,7 @@ struct AtlasReply: View {
 
     var body: some View {
         ReplyView(text: words, work: turn.work, working: turn.taskID == model.activeTaskID && turn.answer == nil && !turn.state.terminal,
-                  sources: turn.answer.map { ReplySource.of($0) } ?? []) { index in
+                  sources: turn.answer.map { ReplySource.of($0) } ?? [], answeredBy: turn.answer?.answeredBy) { index in
             guard let answer = turn.answer, answer.citations.indices.contains(index) else { return }
             Task { await model.openSource(taskID: turn.taskID, index: index, citation: answer.citations[index]) }
         }

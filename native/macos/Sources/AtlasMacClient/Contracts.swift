@@ -76,6 +76,18 @@ public struct ConsentState: Decodable, Sendable {
 public struct ModelDescriptor: Decodable, Sendable, Identifiable {
     public let modelId: String; public let runtime: String; public let role: String; public let routeReason: String?
     public var id: String { modelId }
+
+    /// AUTO-01: which model answered and why it was the one, in plain words. The reason is the Core's own closed code.
+    public func answeredBy(selection: String?) -> String {
+        if selection == "owner" { return "Answered by \(modelId), your choice" }
+        switch routeReason {
+        case "primary_model": return "Answered by \(modelId), the everyday model"
+        case "deep_model": return "Answered by \(modelId), the deeper model"
+        case "fallback_model": return "Answered by \(modelId), because the first choice could not run"
+        case "memory_fallback": return "Answered by \(modelId), because it fits in the free memory"
+        default: return "Answered by \(modelId)"
+        }
+    }
 }
 public struct ModelChoice: Decodable, Sendable { public let choice: String; public let eligible: [ModelDescriptor]? }
 /// One source's updates (UC-038). `pace` is "morning" (mail and notes) or "asked" (documents and photos, only from Update now).
