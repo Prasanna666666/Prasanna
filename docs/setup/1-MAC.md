@@ -66,6 +66,6 @@ Do not delete the Atlas data folder, model files, signing keys, or virtual envir
 
 ## Update Atlas
 
-Quit Atlas and paste the install line from the Install section again. Your data and installed model should be preserved.
+Quit Atlas and paste the install line from the Install section again. The updater stops the old background Core so the new code is used on the next launch, preserves the existing owner identity, data and installed model, then rebuilds the app in Applications. Open Atlas normally when it finishes.
 
 **Next:** [Your checklist](0-CHECKLIST.md) · [Website](2-WEBSITE.md) · [iPhone](3-IPHONE.md) · [Remove the blockers](4-BLOCKERS.md)
