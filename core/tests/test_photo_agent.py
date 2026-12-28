@@ -9,9 +9,11 @@ import pytest
 from PIL import Image
 from test_domains import DomainWorld
 
+from atlas_core.contracts import validate
+from atlas_core.errors import CoreError
 from atlas_core.photo_earlier import earlier_photos
 from atlas_core.photo_folder import read_entries
-from atlas_core.photo_look import AppleLook, seen_text
+from atlas_core.photo_look import KINDS, AppleLook, colours, seen_text
 from atlas_core.rules import load_rules
 
 PHOTOS = load_rules().photo_timeline_source
@@ -67,10 +69,11 @@ def world(tmp_path):
     world, photos = DomainWorld(tmp_path), tmp_path / "pictures"
     _photo(photos, "one.png", "blue")
     _photo(photos, "two.png", "red")
-    looked = []
+    looked, asked = [], []
 
-    def look(path):
+    def look(path, kinds):
         looked.append(path.name)
+        asked.append(kinds)
         return {"shows": "mountain, snow", "people": "1", "text_in_photo": ""}
 
     def start():
@@ -82,7 +85,7 @@ def world(tmp_path):
         return core, index
 
     try:
-        yield SimpleNamespace(photos=photos, looked=looked, start=start)
+        yield SimpleNamespace(photos=photos, looked=looked, asked=asked, start=start)
     finally:
         world.close()
 
@@ -103,14 +106,15 @@ def test_each_photo_is_looked_at_once_and_can_be_found_by_what_it_shows(world):
     assert world.looked.count("one.png") == 2
 
 
-def test_results_from_another_computer_are_reused_and_only_the_rest_is_looked_at(world):
+def test_results_from_another_computer_are_kept_and_what_is_seen_here_is_added(world):
     database = _earlier(world.photos, digest=_digest(world.photos, "one.png"))
     before = database.read_bytes()
     core, index = world.start()
     assert index.coverage()["total"] == 2  # the earlier index's previews are not counted as photos
     core._look_at_photos()
-    assert world.looked == ["two.png"]
+    assert sorted(world.looked) == ["one.png", "two.png"]
     text = index.search(PHOTOS, "beach dog")[0]["text"]
+    assert "Shows beach, dog, mountain, snow" in text  # what was known comes first, what was seen here is added
     assert "one.png" in text and "A dog runs along the water." in text and "Test Person" in text and "Strandcafe" in text
     assert "Hidden Person" not in text and "maybe" not in text and "/Volumes" not in text
     assert index.search(PHOTOS, "zandvoort")
@@ -153,21 +157,165 @@ class _Request:
         return self._found
 
 
-def test_apples_recognition_becomes_plain_words():
-    def label(name, sure):
-        return SimpleNamespace(identifier=lambda: name, confidence=lambda: sure)
+def _seen(name, sure=1.0, area=(0, 0, 1, 1), **more):
+    left, low, wide, high = area
+    place = SimpleNamespace(origin=SimpleNamespace(x=left, y=low), size=SimpleNamespace(width=wide, height=high))
+    values = {"identifier": name, "confidence": sure, "boundingBox": place, **more}
+    return SimpleNamespace(**{key: (lambda value=value: value) for key, value in values.items()})
 
-    text = SimpleNamespace(topCandidates_=lambda n: [SimpleNamespace(string=lambda: "Gate  B4")])
-    handler = SimpleNamespace(initWithURL_options_=lambda url, options: SimpleNamespace(performRequests_error_=lambda requests, error: (True, None)))
-    vision = SimpleNamespace(
-        VNClassifyImageRequest=_Request([label("night_sky", 0.5), label("airport", 0.9), label("cat", 0.1)]),
-        VNDetectFaceRectanglesRequest=_Request([1, 2]),
-        VNRecognizeTextRequest=_Request([text]),
-        VNImageRequestHandler=SimpleNamespace(alloc=lambda: handler),
+
+def _words(text):
+    return SimpleNamespace(topCandidates_=lambda n: [SimpleNamespace(string=lambda: text)])
+
+
+def _vision(missing=(), fails=(), **found):
+    names = {
+        "things": "VNClassifyImageRequest",
+        "animals": "VNRecognizeAnimalsRequest",
+        "faces": "VNDetectFaceRectanglesRequest",
+        "bodies": "VNDetectHumanRectanglesRequest",
+        "words": "VNRecognizeTextRequest",
+        "codes": "VNDetectBarcodesRequest",
+        "papers": "VNDetectDocumentSegmentationRequest",
+        "subject": "VNGenerateObjectnessBasedSaliencyImageRequest",
+        "purpose": "VNCalculateImageAestheticsScoresRequest",
+    }
+    requests = {wanted: _Request(found.get(name, [])) for name, wanted in names.items() if name not in missing}
+    broken = {id(requests[names[name]]) for name in fails}
+    handler = SimpleNamespace(
+        initWithURL_options_=lambda url, options: SimpleNamespace(performRequests_error_=lambda asked, error: (not broken & {id(r) for r in asked}, None))
     )
-    seen = AppleLook(vision, str)(Path("/x.jpg"))
-    assert seen == {"shows": "airport, night sky", "people": "2", "text_in_photo": "Gate B4"}
-    assert seen_text(seen) == " Shows airport, night sky, 2 people. Text in the photo: Gate B4."
+    return SimpleNamespace(**requests, VNImageRequestHandler=SimpleNamespace(alloc=lambda: handler))
+
+
+def _painted(tmp_path, *parts, back="white", size=(400, 400)):
+    picture = Image.new("RGB", size, back)
+    for colour, (left, low, wide, high) in parts:  # as Apple measures: shares of the photo from the bottom left
+        box = (int(left * size[0]), int((1 - low - high) * size[1]), int((left + wide) * size[0]), int((1 - low) * size[1]))
+        picture.paste(colour, box)
+    picture.save(tmp_path / "x.png")
+    return tmp_path / "x.png"
+
+
+def test_the_colour_of_the_dog_and_of_the_clothes_can_be_found(tmp_path):
+    dog, person = (0.05, 0.05, 0.3, 0.3), (0.6, 0.2, 0.3, 0.6)
+    path = _painted(tmp_path, ((120, 72, 30), dog), ((200, 20, 25), person), back=(90, 170, 80))
+    seen = AppleLook(_vision(animals=[_seen("", area=dog, labels=[_seen("Dog")])], bodies=[_seen("", area=person)], things=[_seen("grass", 0.9)]), str)(path)
+    assert seen["shows"] == "dog, grass" and seen["people"] == "1"
+    assert "brown dog" in seen["looks"] and "person in red" in seen["looks"] and "mostly green" in seen["looks"]
+    assert "Shows dog, grass, 1 person, brown dog, person in red" in seen_text(seen)
+
+
+def test_everything_apples_recognition_offers_becomes_plain_words(tmp_path):
+    face = _seen("", area=(0.2, 0.2, 0.5, 0.5))
+    vision = _vision(
+        things=[_seen("night_sky", 0.5), _seen("airport", 0.9), _seen("cat", 0.1)],
+        faces=[face] * 5,
+        words=[_words("Gate  B4")],
+        codes=[_seen("", symbology="VNBarcodeSymbologyQR"), _seen("", symbology="VNBarcodeSymbologyEAN13")],
+        papers=[_seen("")],
+        purpose=[_seen("", isUtility=True)],
+    )
+    seen = AppleLook(vision, str)(_painted(tmp_path))
+    assert seen["shows"] == "airport, night sky, QR code, barcode, document, screenshot or note, group photo, close-up of a face"
+    assert seen["people"] == "5" and seen["text_in_photo"] == "Gate B4"
+
+
+def test_an_older_macos_or_one_failing_kind_still_gives_the_rest(tmp_path):
+    path = _painted(tmp_path)
+    vision = _vision(missing=("purpose", "papers", "animals"), fails=("codes",), things=[_seen("beach", 0.9)])
+    assert AppleLook(vision, str)(path)["shows"] == "beach"
+    every = ("things", "animals", "faces", "bodies", "words", "codes", "papers", "subject", "purpose")
+    assert AppleLook(_vision(fails=every), str)(path) is None
+
+
+def test_a_format_only_apple_can_open_keeps_what_apple_saw(tmp_path):
+    path = tmp_path / "x.cr3"
+    path.write_bytes(b"camera raw")
+    seen = AppleLook(_vision(things=[_seen("beach", 0.9)], bodies=[_seen("", area=(0, 0, 1, 1))]), str)(path)
+    assert seen == {"shows": "beach", "people": "1", "looks": "", "text_in_photo": ""}
+
+
+def test_what_the_picture_itself_is_like(tmp_path):
+    def looks(path, **found):
+        return AppleLook(_vision(things=[], **found), str)(path)["looks"]
+
+    assert "dark photo" in looks(_painted(tmp_path, back=(5, 5, 10)))
+    assert "panorama" in looks(_painted(tmp_path, back="blue", size=(900, 300))) and "mostly blue" in looks(tmp_path / "x.png")
+    assert "black and white" in looks(_painted(tmp_path, ("black", (0, 0, 0.5, 1)), back="grey"))
+    main = SimpleNamespace(salientObjects=lambda: [_seen("", area=(0.3, 0.3, 0.4, 0.4))])
+    assert "yellow main subject" in looks(_painted(tmp_path, ((240, 220, 20), (0.3, 0.3, 0.4, 0.4)), back="grey"), subject=[main])
+    exif = Image.Exif()
+    exif.get_ifd(0x8769).update({0x9003: "2026:07:01 19:30:00", 0xA434: "iPhone front camera 2.7mm"})
+    Image.new("RGB", (300, 300), "green").save(tmp_path / "s.jpg", exif=exif)
+    assert "selfie, taken in the evening" in looks(tmp_path / "s.jpg")
+
+
+@pytest.mark.parametrize(
+    ("rgb", "name"),
+    [
+        ((200, 30, 30), "red"),
+        ((240, 140, 20), "orange"),
+        ((120, 72, 30), "brown"),
+        ((225, 205, 165), "beige"),
+        ((30, 60, 200), "blue"),
+        ((30, 150, 50), "green"),
+        ((235, 110, 170), "pink"),
+        ((120, 40, 170), "purple"),
+        ((15, 15, 15), "black"),
+        ((250, 250, 250), "white"),
+        ((128, 128, 128), "grey"),
+    ],
+)
+def test_colours_have_their_everyday_names(rgb, name):
+    assert colours(Image.new("RGB", (50, 50), rgb)) == [name]
+
+
+def test_the_owner_chooses_what_is_looked_for_and_a_new_choice_goes_back_over_every_photo(world):
+    core, index = world.start()
+    core.source_watch.configure({"watcher_id": PHOTOS, "detects": {"animals": False, "colours": False}})
+    core._look_at_photos()
+    assert len(world.looked) == 2 and world.asked[0] == frozenset(KINDS) - {"animals", "colours"}
+    listed = core.source_watch.configure({"watcher_id": PHOTOS, "detects": {"colours": True}})
+    validate("WatcherList", listed, "1.1")
+    row = next(item for item in listed["watchers"] if item["watcher_id"] == PHOTOS)
+    assert row["detects"] == {kind: kind != "animals" for kind in KINDS}
+    core._look_at_photos()
+    core._look_at_photos()
+    assert len(world.looked) == 4  # each existing photo once more, for the colours
+    core.source_watch.configure({"watcher_id": PHOTOS, "detects": {"words": False}})
+    core._look_at_photos()
+    assert len(world.looked) == 4 and index.search(PHOTOS, "snow mountain")  # switching off looks at nothing again and forgets nothing
+    for wrong in ({"faces": True}, {"words": "no"}, {}):
+        with pytest.raises(CoreError):
+            core.source_watch.configure({"watcher_id": PHOTOS, "detects": wrong})
+
+
+def test_a_photo_looked_at_by_an_older_atlas_is_looked_at_again(world):
+    core, index = world.start()
+    for source_id, stat in index._conn.execute("SELECT id, stat FROM photos").fetchall():
+        index.keep_seen(source_id, stat, {"shows": "beach", "description": "An old note.", "looked": "yes"})
+    core._look_at_photos()
+    assert len(world.looked) == 2
+    text = index.search(PHOTOS, "beach")[0]["text"]
+    assert "An old note." in text and "Shows beach, mountain, snow" in text
+
+
+def test_photos_on_a_drive_that_is_not_connected_wait_for_it(world):
+    core, index = world.start()
+    away = world.photos.with_name("away")
+    world.photos.rename(away)
+    core._look_at_photos()
+    assert world.looked == [] and index.not_looked_at() is not None
+    away.rename(world.photos)
+    core._look_at_photos()
+    assert len(world.looked) == 2
+
+
+def test_only_the_chosen_kinds_are_asked_of_apple(tmp_path):
+    vision = _vision(things=[_seen("beach", 0.9)], words=[_words("Gate B4")], faces=[_seen("")])
+    seen = AppleLook(vision, str)(_painted(tmp_path), frozenset({"words"}))
+    assert seen == {"shows": "", "people": "", "looks": "", "text_in_photo": "Gate B4"}
 
 
 def test_a_large_library_is_matched_quickly(world):

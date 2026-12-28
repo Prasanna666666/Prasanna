@@ -456,6 +456,33 @@ def _morning_rows(rows: dict[str, dict[str, Any]]) -> str:
         on, label = row.get("state") != "paused", f"Update {name.lower()} automatically"
         switch = _switch(label, "/setup/update", on, {"source": source, "auto": "off" if on else "on"})
         out += _row(name, _update_button(source, name), _when(row)) + _row(label, switch, "Every morning at 05:00" if on else "Off")
+        if "attachments" in row:
+            out += _attachments_row(source, row)
+    return out
+
+
+NOT_OPENED = {
+    "contains_a_program_or_macro": "has a program or macro inside",
+    "contains_another_file": "has another program inside",
+    "not_what_its_name_says": "is not the kind of file its name says",
+    "unpacks_to_too_much": "unpacks to far too much",
+    "encrypted": "is locked with a password",
+    "a_kind_atlas_does_not_open": "is a kind Atlas does not open",
+    "too_large": "is too large",
+    "oversized": "is too large",
+    "too_many_files": "was one of too many files",
+    "ocr_required": "is a scan without text",
+}
+
+
+def _attachments_row(source: str, row: dict[str, Any]) -> str:
+    """The switch for reading attached files, and on a tap the files that were not opened, each with its reason."""
+    on, files = row.get("attachments") is True, row.get("unopened") or []
+    switch = _switch("Read mail attachments", "/setup/update", on, {"source": source, "files": "off" if on else "on"})
+    out = _row("Read mail attachments", switch, "Each file is checked before it is opened" if on else "Off")
+    if files:
+        said = "".join(f"<li>{_e(f['name'])} {_e(NOT_OPENED.get(f['reason'], 'could not be read'))}</li>" for f in files)
+        out += f"<details class='more-sizes'><summary>{len(files)} not opened</summary><ul>{said}</ul></details>"
     return out
 
 
@@ -466,7 +493,38 @@ def update_requests(form: dict[str, str]) -> list[dict[str, Any]]:
         return [{"watcher_id": source, "update_now": True}]
     if source in MORNING and form.get("auto") in ("on", "off"):
         return [{"watcher_id": source, "paused": form["auto"] == "off"}]
+    if source == "photos" and form.get("kind") in DETECTS and form.get("look") in ("on", "off"):
+        return [{"watcher_id": source, "detects": {form["kind"]: form["look"] == "on"}}]
+    if source == "mail" and form.get("files") in ("on", "off"):
+        return [{"watcher_id": source, "read_attachments": form["files"] == "on"}]
     return []
+
+
+DETECTS = {
+    "things": "Things and scenes",
+    "animals": "Animals",
+    "people": "People",
+    "words": "Written words",
+    "codes": "Documents and codes",
+    "colours": "Colours",
+    "picture": "Light, sharpness and time of day",
+}
+
+
+def _detect_rows(row: dict[str, Any] | None) -> str:
+    """What Atlas looks for in photos, one switch each, behind one tap."""
+    kinds = (row or {}).get("detects") or {}
+    if not kinds:
+        return ""
+    lines = "".join(
+        _row(
+            DETECTS[kind],
+            _switch(f"Look for {DETECTS[kind].lower()} in photos", "/setup/update", on, {"source": "photos", "kind": kind, "look": "off" if on else "on"}),
+        )
+        for kind, on in kinds.items()
+        if kind in DETECTS
+    )
+    return f"<details class='more-sizes'><summary>What to look for in photos</summary>{lines}</details>"
 
 
 def _folder_row(label: str, kind: str, folder: Any, updated: dict[str, Any] | None = None) -> str:
@@ -539,6 +597,7 @@ def settings_page(  # noqa: PLR0913 - one named input per group
             _morning_rows(rows)
             + _folder_row("Documents", "docs", site.docs, rows.get("documents"))
             + _folder_row("Photos", "photos", site.photos, rows.get("photos"))
+            + _detect_rows(rows.get("photos"))
             + _row("Connections", href="/connections")
             + _row("Your data", href="/consent"),
         ),

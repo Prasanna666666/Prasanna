@@ -21,7 +21,7 @@ import inspect
 import json
 import re
 import threading
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -53,6 +53,7 @@ from .understanding import ACTIONS
 DERIVED_LIMIT = 3  # worked-out pages in one result
 MAX_BODY_CHARS = 1_000_000  # a larger body is 'oversized': reported, never truncated
 MAX_FIELD_CHARS = 500
+MAX_UNOPENED = 50  # attached files that were not opened, kept by name so the owner can be told
 MAX_MESSAGES = 50_000  # at most this many messages are ever admitted to one scan: the NEWEST ones; a larger mailbox says so and coverage is never complete
 MAX_MALFORMED_ROWS = (
     1_000  # at most this many malformed listing entries are recorded (as identity-free failed rows); the rest only keep the scan from being complete
@@ -343,6 +344,11 @@ class _Guarded:
         self._guard()
         return found
 
+    @property
+    def unopened(self) -> list[tuple[str, str]]:
+        """The attached files of the message read last that were not opened."""
+        return list(getattr(self._mailbox, "unopened", []))
+
     def list_page(self, cursor: str | None, limit: int, yield_to: Callable[[], bool] | None = None) -> ListPage:
         """Return one page of listings, with checkpoints that stop early when the caller asks to yield."""
 
@@ -476,7 +482,34 @@ class MailIndex(IndexStore):
             return found
         with self._lock:
             names = {str(r[0]): str(r[1]) for r in self._conn.execute("SELECT source_id, message_id FROM msgs WHERE status='indexed'")}
-        return [(source_id, version, self._mailbox.words(names[source_id]) or text) for source_id, version, text in found if source_id in names]
+        items = []
+        for source_id, version, text in found:
+            if source_id in names:
+                items.append((source_id, version, self._mailbox.words(names[source_id]) or text))
+                self._keep_unopened(source_id, self._mailbox.unopened)
+        return items
+
+    def _keep_unopened(self, source_id: str, files: Sequence[tuple[str, str]]) -> None:
+        """Remember which attached files were not opened and why, newest last, in the encrypted index; the owner is told."""
+        kept = [row for row in self._unopened() if row[0] != source_id]
+        rows = [*kept, *([source_id, name[:120], reason] for name, reason in files)][-MAX_UNOPENED:]
+        if rows != self._unopened():
+            self._transaction(lambda: self._set_meta("unopened", json.dumps(rows)))
+
+    def _unopened(self) -> list[list[str]]:
+        try:
+            rows = json.loads(self._meta("unopened", "[]"))
+        except ValueError:
+            return []
+        return rows if isinstance(rows, list) else []
+
+    def unopened(self) -> list[dict[str, str]]:
+        """The attached files that were not opened, newest first, for messages that still exist."""
+        if not self._access.permitted(self.source_type):
+            return []
+        with self._lock:
+            here = {str(row[0]) for row in self._conn.execute("SELECT source_id FROM msgs WHERE status='indexed'")}
+        return [{"name": name or "a file", "reason": reason} for source_id, name, reason in reversed(self._unopened()) if source_id in here]
 
     def _newest_items(self) -> str:
         words = "'From: ' || coalesce(sender, '') || char(10) || 'Subject: ' || coalesce(subject, '') || char(10) || coalesce(body, '')"

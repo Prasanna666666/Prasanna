@@ -15,6 +15,10 @@ Attachment text reaches the local model only when all of these hold:
 
 A failed or partial extraction is shown as such. It is never presented as complete.
 
+**Since 28 Dec 2026 (DECISIONS, 33):** the files of a new Gmail message are also read with it in the morning update or on Update now, by the local model only, while the owner's "Read mail attachments" switch is on.
+
+**Before anything is opened,** every mail attachment passes the safety check in `core/src/atlas_core/attachment_check.py`: programs, macros, scripts, embedded programs, disguised files, locked files and files that unpack to far too much are refused. `core/tests/test_attachment_check.py` holds the hostile files.
+
 ## 2. Format matrix
 
 | Format | Extractor | Citation locator | Refused, never guessed | Notes |

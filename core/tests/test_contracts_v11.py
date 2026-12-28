@@ -491,6 +491,8 @@ def new_string_fields(node, path="", out=None):
 # News briefs are bounded public editorial copy from the bundled catalogue only; the GET route accepts no private input and returns no model-generated text.
 # None of these fields is permitted as log content. Owner object maps are enumerated separately below.
 ALLOWED_FREE_TEXT = {
+    # MAIL-10: the name of a mail attachment that was not opened, shown to the owner in Settings with the reason; owner only, never logged.
+    "Watcher/properties/unopened/items/properties/name",
     # /v1/sources: the source's fixed name, its state in fixed words and the fixed next step; owner only, no record text.
     "SourceRow/properties/title",
     "SourceRow/properties/detail",

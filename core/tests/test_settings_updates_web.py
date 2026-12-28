@@ -34,6 +34,23 @@ def test_mail_and_notes_are_switched_one_by_one(tmp_path):
     assert "aria-label='Update mail now'" in page  # a stopped source still updates when asked
 
 
+def test_attachments_have_a_switch_and_name_what_was_not_opened(tmp_path):
+    files = [{"name": "<b>invoice.docm", "reason": "contains_a_program_or_macro"}]
+    page = web.settings_page(_site(tmp_path, _row("mail", "morning", attachments=True, unopened=files), _row("notes", "morning"))).decode()
+    assert page.count("aria-label='Read mail attachments'") == 1 and "Each file is checked before it is opened" in page
+    assert "&lt;b&gt;invoice.docm has a program or macro inside" in page and "1 not opened" in page
+    assert web.update_requests({"source": "mail", "files": "off"}) == [{"watcher_id": "mail", "read_attachments": False}]
+    assert web.update_requests({"source": "photos", "files": "on"}) == []
+
+
+def test_what_to_look_for_in_photos_has_a_switch_each(tmp_path):
+    page = web.settings_page(_site(tmp_path, _row("photos", "asked", detects=dict.fromkeys(web.DETECTS, True) | {"people": False}))).decode()
+    assert page.count("in photos' ") + page.count("in photos'>") == len(web.DETECTS)
+    assert "aria-checked='false' aria-label='Look for people in photos'" in page and "What to look for in photos" in page
+    assert web.update_requests({"source": "photos", "kind": "people", "look": "on"}) == [{"watcher_id": "photos", "detects": {"people": True}}]
+    assert web.update_requests({"source": "photos", "kind": "secrets", "look": "on"}) == []
+
+
 def test_nothing_is_offered_without_the_core_or_a_mailbox(tmp_path):
     assert "Update now" not in web.settings_page(SimpleNamespace(docs=tmp_path, photos=tmp_path, core_link=None)).decode()
     assert "automatically" not in web.settings_page(_site(tmp_path, _row("documents", "asked"))).decode()

@@ -25,6 +25,7 @@ from itertools import islice
 from pathlib import PurePosixPath
 from typing import Any, Protocol, cast
 
+from . import attachment_check
 from .document_formats import EXTRACTORS, MAX_BYTES, Extracted, ExtractionError, delimited_location
 from .document_worker import BINARY_FORMATS, extract_binary
 from .errors import CoreError
@@ -930,6 +931,9 @@ def _payload(part: EmailMessage) -> bytes:
 
 
 def _extract(suffix: str, data: bytes) -> Extracted:
+    """The one door to a parser: the safety check runs first, always."""
+    if (unsafe := attachment_check.refusal(suffix, data)) is not None:
+        raise ExtractionError("encrypted" if unsafe == attachment_check.LOCKED else unsafe)
     if suffix in BINARY_FORMATS:
         return extract_binary(suffix, data)
     return EXTRACTORS[suffix].extract(data)
@@ -1005,3 +1009,37 @@ def review_selected_attachment(
         return _review(_part(raw, selection.part), selection, current_authority)
     except (LookupError, RecursionError, TypeError, ValueError):
         raise AttachmentRefused("attachment_mime_invalid") from None
+
+
+MAX_READ_ATTACHMENTS = 5
+_UNREAD_KINDS = {"attachment_unsupported_format": "a_kind_atlas_does_not_open", "attachment_oversized": "too_large"}
+
+
+def read_attachments(raw: bytes, room: int, current_authority: Callable[[], bool]) -> tuple[str, list[tuple[str, str]]]:
+    """The words of the files attached to one message, for the local model, and the files that were not opened as (name, reason). Each file goes through
+    the safety check and the separate parser process. Pictures carry no words here and are passed over. Nothing is written."""
+    words: list[str] = []
+    unopened: list[tuple[str, str]] = []
+    try:
+        choices, blocked = list_selected_attachments(raw)
+    except AttachmentRefused:
+        return "", []
+    if blocked:
+        unopened.append(("", "unsafe_name"))
+    digest = hashlib.sha256(raw).hexdigest()
+    for path, name in choices[:MAX_READ_ATTACHMENTS]:
+        if PurePosixPath(name).suffix.casefold() in _IMAGE_TYPES:
+            continue
+        try:
+            found = review_selected_attachment(SelectedAttachment(digest, path), read_message_snapshot=lambda: raw, current_authority=current_authority)
+        except AttachmentRefused as error:
+            unopened.append((name, _UNREAD_KINDS.get(str(error), "damaged")))
+            continue
+        if found.extracted is None:
+            unopened.append((name, found.status))
+        elif room > 0:
+            text = f"Attachment {name}:\n{found.extracted.text}"[:room]
+            words.append(text)
+            room -= len(text)
+    unopened += [(name, "too_many_files") for _path, name in choices[MAX_READ_ATTACHMENTS:]]
+    return "\n\n".join(words), unopened

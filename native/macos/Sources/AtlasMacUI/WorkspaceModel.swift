@@ -201,10 +201,24 @@ final class WorkspaceModel: ObservableObject {
         await loadSourceUpdates()
     }
 
-    /// UC-038: the one switch for the morning update of mail and notes.
+    /// UC-038: one source's switch for its morning update.
     func setMorningUpdate(_ source: String, _ on: Bool) async {
         guard let core else { return }
         do { try await core.pauseUpdates(source, !on) } catch { describe(error) }
+        await loadSourceUpdates()
+    }
+
+    /// PHO-04: one switch of what is looked for in photos.
+    func setLookFor(_ kind: String, in source: String, _ on: Bool) async {
+        guard let core else { return }
+        do { try await core.lookFor(kind, in: source, on) } catch { describe(error) }
+        await loadSourceUpdates()
+    }
+
+    /// G-O18: the switch for reading the files attached to mail.
+    func setReadAttachments(_ source: String, _ on: Bool) async {
+        guard let core else { return }
+        do { try await core.readAttachments(source, on) } catch { describe(error) }
         await loadSourceUpdates()
     }
 

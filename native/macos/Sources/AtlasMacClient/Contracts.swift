@@ -75,9 +75,14 @@ public struct ModelChoice: Decodable, Sendable { public let choice: String; publ
 /// One source's updates (UC-038). `pace` is "morning" (mail and notes) or "asked" (documents and photos, only from Update now).
 public struct SourceUpdate: Decodable, Sendable, Identifiable {
     public let watcherId: String; public let state: String; public let pace: String?; public let updating: Bool?; public let lastPollAt: String?
+    public let attachments: Bool?; public let unopened: [UnopenedFile]?
+    public let detects: [String: Bool]?
     public var id: String { watcherId }
 }
 public struct SourceUpdateList: Decodable, Sendable { public let watchers: [SourceUpdate] }
+public struct UnopenedFile: Decodable, Sendable { public let name: String; public let reason: String }
+struct DetectsRequest: Encodable { let watcherId: String; let detects: [String: Bool] }
+struct ReadAttachmentsRequest: Encodable { let watcherId: String; let readAttachments: Bool }
 struct UpdateNowRequest: Encodable { let watcherId: String; let updateNow = true }
 struct UpdatePauseRequest: Encodable { let watcherId: String; let paused: Bool }
 /// The disk Atlas keeps its data on and what Atlas itself holds there (UC-L24). Sizes only: no name, path or content.

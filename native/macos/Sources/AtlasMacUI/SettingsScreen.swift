@@ -209,6 +209,20 @@ struct SettingsScreen: View {
                         if update.pace == "morning" {
                             toggleRow("Update \(Self.updateName(update.watcherId).lowercased()) every morning", morningUpdate(update.watcherId))
                         }
+                        if let detects = update.detects {
+                            DisclosureGroup("What to look for in photos") {
+                                ForEach(Self.photoKinds.filter { detects[$0.0] != nil }, id: \.0) { kind, name in
+                                    toggleRow(name, lookFor(kind, update.watcherId))
+                                }
+                            }
+                            .font(AtlasStyle.body).foregroundStyle(AtlasStyle.muted)
+                        }
+                        if update.attachments != nil {
+                            toggleRow("Read mail attachments", readAttachments(update.watcherId))
+                            ForEach(Array((update.unopened ?? []).enumerated()), id: \.offset) { _, file in
+                                row(file.name, "Not opened: " + file.reason.replacingOccurrences(of: "_", with: " "))
+                            }
+                        }
                     }
                 }
             }
@@ -258,6 +272,25 @@ struct SettingsScreen: View {
         Binding(
             get: { model.sourceUpdates.contains { $0.watcherId == source && $0.state != "paused" } },
             set: { on in Task { await model.setMorningUpdate(source, on) } }
+        )
+    }
+
+    private static let photoKinds = [
+        ("things", "Things and scenes"), ("animals", "Animals"), ("people", "People"), ("words", "Written words"),
+        ("codes", "Documents and codes"), ("colours", "Colours"), ("picture", "Light, sharpness and time of day"),
+    ]
+
+    private func lookFor(_ kind: String, _ source: String) -> Binding<Bool> {
+        Binding(
+            get: { model.sourceUpdates.contains { $0.watcherId == source && $0.detects?[kind] == true } },
+            set: { on in Task { await model.setLookFor(kind, in: source, on) } }
+        )
+    }
+
+    private func readAttachments(_ source: String) -> Binding<Bool> {
+        Binding(
+            get: { model.sourceUpdates.contains { $0.watcherId == source && $0.attachments == true } },
+            set: { on in Task { await model.setReadAttachments(source, on) } }
         )
     }
 

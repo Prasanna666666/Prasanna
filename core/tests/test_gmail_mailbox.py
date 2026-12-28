@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import base64
+import email
+import email.policy
 import json
 from urllib.parse import parse_qs, urlsplit
 
@@ -41,7 +43,7 @@ class Google:
     def __init__(self, messages: dict[str, bytes]) -> None:
         self.messages, self.asked, self.tokens, self.down, self.refused, self.page = messages, [], 0, False, False, 2
 
-    def __call__(self, method, url, headers, body, *, require_public, before_send):
+    def __call__(self, method, url, headers, body, *, require_public, before_send, most=1_000_000):
         assert require_public and before_send()
         parts = urlsplit(url)
         self.asked.append((method, parts.path))
@@ -68,6 +70,12 @@ class Google:
         name = parts.path.rsplit("/", 1)[1]
         if name not in self.messages:
             return 404, b"{}"
+        if "format=metadata" in parts.query:
+            message = email.message_from_bytes(self.messages[name], policy=email.policy.default)
+            headers = [{"name": key, "value": str(value)} for key, value in message.items()]
+            return 200, json.dumps({"id": name, "internalDate": str(NOW), "payload": {"headers": headers}}).encode()
+        if len(self.messages[name]) * 4 // 3 > most:
+            raise OSError("connector_reply_too_large")
         raw = base64.urlsafe_b64encode(self.messages[name]).decode().rstrip("=")
         return 200, json.dumps({"id": name, "internalDate": str(NOW), "raw": raw}).encode()
 

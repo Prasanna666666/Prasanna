@@ -21,7 +21,7 @@ import json
 import re
 import secrets
 import threading
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import suppress
 from datetime import UTC, date, datetime, timedelta, tzinfo
 from pathlib import Path
@@ -35,6 +35,7 @@ FILE = "watchers.json"
 DEFAULT_CADENCE_MINUTES = 5
 DEFAULT_DAILY_BUDGET = 288  # one look every five minutes, all day
 PACES = ("morning", "asked")  # once each morning, or only when the owner asks; every other source keeps its minutes
+MAX_SHOWN_UNOPENED = 20
 MORNING_HOUR = 5  # the owner's own time: done before they are up
 A_DAY = 24 * 60
 MAX_MINUTES, MAX_BUDGET = 1440, 1440
@@ -91,6 +92,8 @@ def _fresh() -> dict[str, Any]:
         "alert_mode": "any_change",
         "stop_after": None,
         "prepare_token": None,  # nosec B105 - a field name or a state marker, not a credential
+        "attachments": True,  # G-O18: files attached to mail are read with it, each after its safety check; only a mail source shows this switch
+        "not_detected": [],  # PHO-04: the kinds of thing the owner does not want looked for in photos
         "background_runs": False,  # UC-030: the owner turned runs on for this watcher's changes
         "prepare_left_out": 0,  # changed records beyond MAX_PREPARED_ITEMS that got no draft (shown to the owner, never silent)
         "pending_notification": None,
@@ -115,8 +118,12 @@ class SourceWatchers:
         on_change: Callable[[str, str, dict[str, str], bool], None] | None = None,
         resumed: Callable[[str], None] | None = None,
         pace: Mapping[str, str] | None = None,
+        unopened: Mapping[str, Callable[[], list[dict[str, str]]]] | None = None,
+        kinds: Mapping[str, Sequence[str]] | None = None,
     ) -> None:
         self._file, self._permitted, self._clock, self._notify, self._tz = data_dir / FILE, permitted, clock, notify, tz
+        self._kinds = dict(kinds or {})  # the sources that are looked at for several kinds of thing, each with its own switch
+        self._unopened = dict(unopened or {})  # the sources whose items carry files, and what was not opened of them
         self._lock = threading.RLock()
         self._dispatching: set[str] = set()
         self._binding = current_binding
@@ -157,6 +164,9 @@ class SourceWatchers:
             self._restore_entry(candidate, raw, self._clock(), external=source_type.startswith(EXTERNAL_PREFIX))
             candidate["pending_notification"] = self._saved_notice(raw.get("pending_notification"))
             candidate["background_runs"] = raw.get("background_runs") is True
+            candidate["attachments"] = raw.get("attachments", True) is True
+            off = raw.get("not_detected")
+            candidate["not_detected"] = [kind for kind in self._kinds.get(source_type, ()) if isinstance(off, list) and kind in off]
             saved_token = raw.get("prepare_token")
             if source_type in self._prepare_sources and isinstance(saved_token, str) and _DIGEST.fullmatch(saved_token):
                 candidate["prepare_token"] = saved_token
@@ -605,6 +615,8 @@ class SourceWatchers:
             "watcher_id": source_type,
             **({"pace": self._pace[source_type]} if source_type in self._pace else {}),
             **({"updating": True} if source_type in self._asked else {}),
+            **({"attachments": entry["attachments"], "unopened": self._unopened[source_type]()[:MAX_SHOWN_UNOPENED]} if source_type in self._unopened else {}),
+            **({"detects": {kind: kind not in entry["not_detected"] for kind in self._kinds[source_type]}} if source_type in self._kinds else {}),
             "background_runs": entry["background_runs"],
             "state": state,
             "stop_reason": stopped,
@@ -625,6 +637,18 @@ class SourceWatchers:
             **({"last_poll_unavailable": entry["last_poll_unavailable"]} if source_type.startswith(EXTERNAL_PREFIX) else {}),
         }
 
+    def reads_attachments(self, source_type: str) -> bool:
+        """Whether the owner lets the files attached to this source's items be read."""
+        with self._lock:
+            entry = self._state.get(source_type)
+            return source_type in self._unopened and entry is not None and entry["attachments"] is True
+
+    def detects(self, source_type: str) -> list[str]:
+        """The kinds of thing the owner lets Atlas look for in this source."""
+        with self._lock:
+            entry = self._state.get(source_type)
+            return [] if entry is None else [kind for kind in self._kinds.get(source_type, ()) if kind not in entry["not_detected"]]
+
     def listing(self) -> dict[str, Any]:
         """Return the listing of watchers, with their rows as of now."""
         with self._lock:
@@ -640,8 +664,17 @@ class SourceWatchers:
             raise CoreError("invalid_request")  # updated in the morning or when asked: it has no minutes to set
         if "update_now" in body and (body["update_now"] is not True or source.startswith(EXTERNAL_PREFIX) or not self._permitted(source)):
             raise CoreError("invalid_request")
+        if "read_attachments" in body and (type(body["read_attachments"]) is not bool or source not in self._unopened):
+            raise CoreError("invalid_request")
+        if "detects" in body:
+            self._check_detects(source, body["detects"])
         self._check_prepare_review(source, body)
         self._check_background_runs(source, body)
+
+    def _check_detects(self, source: str, wanted: Any) -> None:
+        known = self._kinds.get(source, ())
+        if not isinstance(wanted, dict) or not wanted or any(kind not in known or type(on) is not bool for kind, on in wanted.items()):
+            raise CoreError("invalid_request")
 
     @staticmethod
     def _check_numeric_limits(body: Mapping[str, Any]) -> None:
@@ -686,6 +719,12 @@ class SourceWatchers:
             entry["prepare_token"] = secrets.token_hex(16) if enabled else None
         if "background_runs" in body:
             entry["background_runs"] = body["background_runs"]
+        if "read_attachments" in body:
+            entry["attachments"] = body["read_attachments"]
+        if "detects" in body:
+            entry["not_detected"] = sorted(
+                {kind for kind in entry["not_detected"] if kind not in body["detects"]} | {k for k, on in body["detects"].items() if not on}
+            )
         if "paused" in body:
             entry["paused"] = body["paused"]
         for key in ("cadence_minutes", "daily_budget"):

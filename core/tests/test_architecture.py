@@ -29,6 +29,7 @@ LAYER = {
     "home_energy": 1,
     "energy_analysis": 1,
     "energy_rooms": 5,
+    "live_home": 5,  # UC-052: the connected home asked live by a question, nothing copied
     "decision_workspace": 1,
     "life_rewind": 1,
     "home_devices": 2,
@@ -75,6 +76,7 @@ LAYER = {
     "reviewed_domain_ask": 6,  # ephemeral join through the Core policy gate
     "domain_answer": 6,  # G-021: one restricted Finance or Health answer through the same local gate
     "attachment_answer": 6,  # one ephemeral owner-selected answer through the same local gate
+    "attachment_check": 2,  # G-O18: the byte-level safety check before any attachment is opened
     "attachment_review": 2,  # quarantined byte-only review; no live Mail or task integration
     "booking_workflow": 5,  # exact selected provider offer plus private records, only the action gateway writes
     "approval_queue": 5,  # depends on actions and encrypted RecordStore; no execution path

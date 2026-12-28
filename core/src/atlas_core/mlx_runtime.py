@@ -124,7 +124,7 @@ PLAN_INSTRUCTIONS = (
     "You plan a search for the owner's question. You see no documents. Propose at most one short search query for each source the owner allows, "
     'and reply with one JSON object only: {"lookups": [{"source": "<source name>", "query": "<search words>"}]}. '
     "Use only the source names the owner allows, each at most once, and name every one that could help. calendar holds the owner's events, trips, promises and due dates; "
-    "notes holds notes, projects and belongings; finance holds payments and bills; health holds readings; documents holds papers. "
+    "notes holds notes, projects, belongings and the home with its energy use; finance holds payments and bills; health holds readings; documents holds papers. "
     'Keep each query to plain words taken from the question. Add "team": true next to "lookups" only when the answer must combine or compare facts from '
     "more than one source. Do not answer the question."
 )

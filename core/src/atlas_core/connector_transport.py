@@ -23,6 +23,7 @@ _PRIVATE_RANGES = tuple(
     )
 )
 MAX_REPLY_BYTES = 1_000_000
+LARGE_TIMEOUT = 60  # seconds for one mail with its attachments, asked for by its caller
 MAX_DNS_RESULTS = 32
 REDIRECT_OR_ERROR = 300
 TIMEOUT = 15.0
@@ -134,20 +135,21 @@ class _DirectConnection(http.client.HTTPConnection):
             raise
 
 
-def _bounded_body(reply: http.client.HTTPResponse, wire: socket.socket, deadline: float) -> bytes:
+def _bounded_body(reply: http.client.HTTPResponse, wire: socket.socket, deadline: float, most: int | None = None) -> bytes:
+    most = MAX_REPLY_BYTES if most is None else most
     declared = reply.length
-    if declared is not None and declared > MAX_REPLY_BYTES:
+    if declared is not None and declared > most:
         raise OSError("connector_reply_too_large")
     result = bytearray()
     while not reply.isclosed():
         # A Connection: close response owns the last socket reference once the headers arrive.
         # Reading the final framed bytes closes that reference, so never re-arm a finished reply.
         wire.settimeout(_remaining(deadline))
-        chunk = reply.read1(min(65_536, MAX_REPLY_BYTES + 1 - len(result)))
+        chunk = reply.read1(min(65_536, most + 1 - len(result)))
         if not chunk:
             break
         result.extend(chunk)
-        if len(result) > MAX_REPLY_BYTES:
+        if len(result) > most:
             raise OSError("connector_reply_too_large")
     if declared is not None and len(result) != declared:
         raise OSError("connector_reply_incomplete")
@@ -176,7 +178,7 @@ def _checked_addresses(host: str, secure: bool, headers: dict[str, str], require
     return addresses
 
 
-def _exchange(
+def _exchange(  # noqa: PLR0913 - one request, each part named
     conn: _DirectConnection,
     method: str,
     target: str,
@@ -184,6 +186,7 @@ def _exchange(
     headers: dict[str, str],
     before_send: Callable[[], bool] | None,
     deadline: float,
+    most: int | None = None,
 ) -> tuple[int, bytes]:
     """Connect, send the request once the owner's access check passes, and read a bounded reply before the deadline."""
     conn.connect()
@@ -199,7 +202,7 @@ def _exchange(
         _remaining(deadline)
         if reply.status >= REDIRECT_OR_ERROR:
             return reply.status, b""
-        return reply.status, _bounded_body(reply, wire, deadline)
+        return reply.status, _bounded_body(reply, wire, deadline, most)
 
 
 def request(
@@ -210,11 +213,12 @@ def request(
     *,
     require_public: bool = False,
     before_send: Callable[[], bool] | None = None,
+    most: int | None = None,
 ) -> tuple[int, bytes]:
     """Return a direct bounded HTTP(S) response, never following redirects or ambient proxy settings."""
     if method not in _HTTP_METHODS:
         raise OSError("method_not_permitted")
-    deadline = monotonic() + TIMEOUT
+    deadline = monotonic() + (TIMEOUT if most is None or most <= MAX_REPLY_BYTES else LARGE_TIMEOUT)
     try:
         parts = _parts(url)
         host = parts.hostname
@@ -225,7 +229,7 @@ def request(
         target = (parts.path or "/") + ("?" + parts.query if parts.query else "")
         conn = _DirectConnection(host, parts.port or (443 if secure else 80), addresses[0], secure=secure, deadline=deadline)
         try:
-            return _exchange(conn, method, target, body, headers, before_send, deadline)
+            return _exchange(conn, method, target, body, headers, before_send, deadline, most)
         finally:
             conn.close()
     except (http.client.HTTPException, ValueError) as error:

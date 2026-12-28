@@ -265,22 +265,23 @@ class PhotoIndex:
             self._write_scan(changed, gone, state)
         return {"indexed": len(changed), "removed": len(gone)}
 
-    def not_looked_at(self, tried: str = "") -> tuple[str, str, dict[str, str], Path] | None:
+    def not_looked_at(self, tried: str = "", marks: Sequence[str] = ('"looked"',)) -> tuple[str, str, dict[str, str], Path] | None:
         """The newest photo nobody has looked at as it is now: (id, file state, details, path). A changed file is a new row, so it is looked at
-        again. With `tried`, photos already looked up in that earlier index are passed over."""
-        waiting = "kind='photo' AND instr(details, '\"looked\"')=0 AND (?='' OR instr(details, ?)=0)"
+        again. With `tried`, photos already looked up in that earlier index are passed over. `marks` name what a photo must have been looked at for."""
+        waiting = f"kind='photo' AND ({' OR '.join('instr(details, ?)=0' for _ in marks)}) AND (?='' OR instr(details, ?)=0)"
+        asked, order = (*marks, tried, tried), "|".join((tried, *marks))
         with self._lock:
             row = None
             while row is None:
-                if self._to_look[0] != tried or not self._to_look[1]:  # the order is worked out once for many photos, not again for each one
+                if self._to_look[0] != order or not self._to_look[1]:  # the order is worked out once for many photos, not again for each one
                     ids = self._conn.execute(
                         f"SELECT id FROM photos WHERE {waiting} ORDER BY COALESCE(captured, taken) DESC, id LIMIT {LOOK_ORDER}",  # nosec B608 - fixed SQL
-                        (tried, tried),
+                        asked,
                     ).fetchall()
-                    self._to_look = (tried, [str(r[0]) for r in reversed(ids)])
+                    self._to_look = (order, [str(r[0]) for r in reversed(ids)])
                     if not ids:
                         break
-                row = self._conn.execute(f"SELECT id, stat, details FROM photos WHERE id=? AND {waiting}", (self._to_look[1][-1], tried, tried)).fetchone()  # nosec B608
+                row = self._conn.execute(f"SELECT id, stat, details FROM photos WHERE id=? AND {waiting}", (self._to_look[1][-1], *asked)).fetchone()  # nosec B608
                 if row is None:
                     self._to_look[1].pop()  # looked at, changed or gone since
         if row is None:

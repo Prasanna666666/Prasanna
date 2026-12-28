@@ -20982,6 +20982,63 @@
         "notification_pending": {
           "type": "boolean"
         },
+        "detects": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": false,
+          "properties": {
+            "things": {
+              "type": "boolean"
+            },
+            "animals": {
+              "type": "boolean"
+            },
+            "people": {
+              "type": "boolean"
+            },
+            "words": {
+              "type": "boolean"
+            },
+            "codes": {
+              "type": "boolean"
+            },
+            "colours": {
+              "type": "boolean"
+            },
+            "picture": {
+              "type": "boolean"
+            }
+          },
+          "description": "What is looked for in photos, each with its own switch. Present only for a photo source that can be looked at."
+        },
+        "attachments": {
+          "type": "boolean",
+          "description": "Whether files attached to mail are read with it, each after its safety check. Present only for a mail source that can read them."
+        },
+        "unopened": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "reason"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              },
+              "reason": {
+                "type": "string",
+                "pattern": "^[a-z][a-z_]{1,63}$"
+              }
+            }
+          },
+          "description": "Attached files that were not opened and why, newest first."
+        },
         "pace": {
           "enum": [
             "morning",
@@ -21067,6 +21124,39 @@
         },
         "paused": {
           "type": "boolean"
+        },
+        "detects": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": false,
+          "properties": {
+            "things": {
+              "type": "boolean"
+            },
+            "animals": {
+              "type": "boolean"
+            },
+            "people": {
+              "type": "boolean"
+            },
+            "words": {
+              "type": "boolean"
+            },
+            "codes": {
+              "type": "boolean"
+            },
+            "colours": {
+              "type": "boolean"
+            },
+            "picture": {
+              "type": "boolean"
+            }
+          },
+          "description": "Switch kinds of thing to look for in photos on or off; the kinds not named stay as they are."
+        },
+        "read_attachments": {
+          "type": "boolean",
+          "description": "Read the files attached to mail with it, each after its safety check."
         },
         "update_now": {
           "const": true,

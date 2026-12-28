@@ -121,6 +121,14 @@ public struct NativeCoreClient: Sendable {
     public func pauseUpdates(_ source: String, _ paused: Bool) async throws {
         try ownerOnly(); _ = try await wire("POST", "/v1/watchers/settings", body: encode(UpdatePauseRequest(watcherId: source, paused: paused)))
     }
+    /// PHO-04: look for one kind of thing in photos, or stop.
+    public func lookFor(_ kind: String, in source: String, _ on: Bool) async throws {
+        try ownerOnly(); _ = try await wire("POST", "/v1/watchers/settings", body: encode(DetectsRequest(watcherId: source, detects: [kind: on])))
+    }
+    /// G-O18: read the files attached to mail with it, or stop.
+    public func readAttachments(_ source: String, _ on: Bool) async throws {
+        try ownerOnly(); _ = try await wire("POST", "/v1/watchers/settings", body: encode(ReadAttachmentsRequest(watcherId: source, readAttachments: on)))
+    }
     /// "Internet for answers" (GET /v1/settings/public-research, owner only): the owner's switch, off by default.
     public func internetForAnswers() async throws -> Bool {
         try ownerOnly(); return try await get(PublicResearchState.self, "/v1/settings/public-research").chatInternet

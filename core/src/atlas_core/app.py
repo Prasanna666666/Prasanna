@@ -121,6 +121,7 @@ from .household import Household, owner_goals, owner_preferences
 from .identity import BootstrapGate, ClientRegistry, write_durably
 from .intelligence import Gateway, ModelRuntime, ModelUnavailable, Router, RuntimeFailure, Signals
 from .invoice_monitor_control import InvoiceMonitorControl
+from .live_home import LiveHome
 from .location_triggers import LocationTriggers
 from .mail import SCHEMA_VERSION as mail_schema
 from .mail import Mailbox, MailError, MailIndex
@@ -135,7 +136,9 @@ from .native_calendar_block import LocalCalendarPort, NativeCalendarBlocks
 from .operations import DeviceOperations, Operations
 from .photo_earlier import EarlierPhotos, earlier_photos
 from .photo_index import PhotoIndex
-from .photo_look import Look
+from .photo_look import KINDS as PHOTO_KINDS
+from .photo_look import Look, added
+from .photo_look import marks as photo_marks
 from .photo_timeline import MAX_INPUT as PHOTO_MAX_INPUT
 from .photo_timeline import PhotoPageChanged
 from .photo_timeline import timeline as photos_timeline
@@ -176,7 +179,7 @@ PLACE_NAME_CACHE = 64  # the model's place names kept for the photos page (photo
 LOW_DISK_INDEX_SLICE = 4
 CLOSE_DRAIN_SECONDS = 10.0  # how long close() waits for requests in flight before it closes the stores
 EARLIER_SLICE = 500  # photos looked up in an earlier index in one maintenance round
-LOOK_SLICE = 20  # photos looked at in one maintenance round
+LOOK_SLICE = 100  # photos looked at in one maintenance round
 READ_SLICE = 4  # new items the local model reads in one maintenance round
 READ_AGAIN_SECONDS = 300.0
 WATCH_SECONDS = 60  # how often the watchers look for what needs the owner's attention
@@ -380,8 +383,8 @@ def acquire_data_dir(data_dir: Path) -> int:
 
 
 class _Retriever:
-    def __init__(self, indexes: dict[str, Any], yield_to: Callable[[], bool] | None = None) -> None:
-        self._indexes = indexes
+    def __init__(self, indexes: dict[str, Any], yield_to: Callable[[], bool] | None = None, live: LiveHome | None = None) -> None:
+        self._indexes, self._live = indexes, live
         self._yield_to = yield_to  # a queued foreground question asks the changed-file reread to stop between files
         self._arrivals_lock = threading.Lock()
         self._arrivals = 0  # every search that has started, so a question that arrives and is answered during a reread still stops it
@@ -408,7 +411,7 @@ class _Retriever:
                     found = index.search(source_type, query)  # DOC-03: a changed file is answered from its current text at once
             finally:
                 self._reread_gate.release()
-        return found
+        return found if self._live is None else [*self._live.search(source_type, query), *found]
 
     def result_limit(self, source_type: str) -> int | None:
         """PRD-Q09: the most one search of this source returns, so the gate can report a search that hit it."""
@@ -418,8 +421,8 @@ class _Retriever:
 class _Sources:
     """The evidence store: a source id belongs to exactly one index, and an index resolves only its own."""
 
-    def __init__(self, indexes: dict[str, Any]) -> None:
-        self._indexes = indexes
+    def __init__(self, indexes: dict[str, Any], live: LiveHome | None = None) -> None:
+        self._indexes, self._live = indexes, live
 
     def get(self, source_id: str) -> StoredSource | None:
         """Return the stored source with a given ID from any index, or None if no index holds it."""
@@ -429,7 +432,7 @@ class _Sources:
             )  # a photo's citable text is its stored_source (PHO-02)
             if found is not None:
                 return found
-        return None
+        return None if self._live is None else self._live.get(source_id)
 
 
 class _Mode:
@@ -546,6 +549,15 @@ class Core:
             calendar=apple_sources.EventKitCalendar(),
         )
 
+    def _unopened_attachments(self) -> dict[str, Callable[[], list[dict[str, str]]]]:
+        """The mail index when its connector can read attached files, with what was not opened; the connector asks the owner's switch each time."""
+        name = load_rules().mail_index_source
+        mailbox, index = (self.config.mailbox or (None, None))[1], self.indexes.get(name)
+        if not isinstance(index, MailIndex) or not hasattr(mailbox, "attachments_allowed"):
+            return {}
+        mailbox.attachments_allowed = lambda: self.source_watch.reads_attachments(name)
+        return {name: index.unopened}
+
     def _build_indexes(self, c: CoreConfig) -> dict[str, Any]:
         """One encrypted, guarded index per configured source type: documents, Mail, and the Stage 5 domains (the same exact, purgeable index as Mail, one store and one key per type)."""
         indexes: dict[str, Any] = {}
@@ -641,6 +653,8 @@ class Core:
             on_change=self._background_event,
             resumed=self.indexing.choose,
             pace=c.watch_pace,
+            unopened=self._unopened_attachments(),
+            kinds={} if c.photos is None or c.photo_look is None else {c.photos[0]: PHOTO_KINDS},
         )  # UC-038: one watcher per local source, its cadence and budget; a source that is not permitted is not looked at
         self.obligations = Obligations(
             c.data_dir,
@@ -687,13 +701,14 @@ class Core:
             budget=None if c.web_public_pages is None else c.web_public_pages.request_budget,
         )
         self.chat_internet = ChatInternetSwitch(c.data_dir / SWITCH_FILE)
+        live_home = LiveHome(lambda: {} if getattr(self, "connectors", None) is None else self.connectors.home_energy(), self.access)
         self.service = TaskService(
             Deps(
                 self.tasks,
                 PolicyEngine(self.access),
-                _Retriever(self.indexes, yield_to=self._queued_foreground_question),
+                _Retriever(self.indexes, yield_to=self._queued_foreground_question, live=live_home),
                 self.gateway,
-                _Sources(self.indexes),
+                _Sources(self.indexes, live_home),
                 c.log,
                 clock=c.clock,
                 coverage={t: index.coverage for t, index in self.indexes.items()},
@@ -2251,7 +2266,8 @@ class Core:
                     return
 
     def _look_at_photos(self) -> None:
-        """The photo agent: first takes over what an earlier photo index already found, then looks at the photos that are left, newest first."""
+        """The photo agent: first takes over what an earlier photo index already found, so it can be searched at once, then looks at
+        every photo itself, newest first, and adds what that finds."""
         index = self.indexes.get(self.config.photos[0]) if self.config.photos else None
         if not isinstance(index, PhotoIndex) or not self.access.permitted(index.source_type):
             return
@@ -2261,25 +2277,36 @@ class Core:
                 return  # it stays open until every photo has been looked up
             earlier.close()
             self._earlier_photos = None
-        if (look := self.config.photo_look) is not None:
-            self._photo_round(index, LOOK_SLICE, lambda _details, path: look(path) if path.is_file() else None)
+        kinds = frozenset(self.source_watch.detects(index.source_type))
+        if (look := self.config.photo_look) is not None and kinds:
+            self._photo_round(index, LOOK_SLICE, lambda details, path: added(details, look(path, kinds)) if path.is_file() else None, kinds=kinds)
 
-    def _photo_round(self, index: PhotoIndex, most: int, look: Callable[[dict[str, str], Path], dict[str, str] | None], earlier: str = "") -> bool:
+    def _photo_round(
+        self,
+        index: PhotoIndex,
+        most: int,
+        look: Callable[[dict[str, str], Path], dict[str, str] | None],
+        earlier: str = "",
+        kinds: frozenset[str] = frozenset(),
+    ) -> bool:
         """One bounded round over the photos not looked at yet. True when none is left for `look`; it gives way to any question."""
+        looked = photo_marks(kinds)
         for _ in range(most):
             if self._foreground_requested() or self._host_pressure != "normal" or self._stop.is_set() or not self.access.permitted(index.source_type):
                 return False
-            found = index.not_looked_at(earlier)
+            found = index.not_looked_at(earlier, looked) if looked else index.not_looked_at(earlier)
             if found is None:
                 return True
             source_id, stat, details, path = found
+            if not earlier and not path.is_file() and not index.folder.is_dir():
+                return False  # the drive with the photos is not connected: they wait, and are not noted as looked at
             try:
                 seen = look(details, path)
             except Exception as error:  # noqa: BLE001 - one photo that cannot be read never stops the others
                 self.config.log.emit("photo.not_read", "service", "photo-agent", error_code="internal_error", exception=type(error).__name__)
                 seen = None
-            done = {"looked": "yes"} if seen is not None or not earlier else {"earlier_index": earlier}
-            index.keep_seen(source_id, stat, {**(seen or {}), **done})
+            before = [mark for mark in details.get("looked", "").split() if mark not in looked]
+            index.keep_seen(source_id, stat, {**(seen or {}), **({"earlier_index": earlier} if earlier else {"looked": " ".join([*before, *looked])})})
         return False
 
     def _found_by_reading(self, today: date) -> list[tuple[str, str, dict[str, Any]]]:

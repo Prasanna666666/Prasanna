@@ -1,10 +1,10 @@
 """The Gmail connector behind the mailbox contract (MAIL-09): read-only requests, and one sign-in kept in the Mac's Keychain.
 
 The mail itself stays at Gmail. The index is given the sender, date and subject of recent messages; the words of a message are fetched only for the moment the
-local model reads it (`words`) and are written nowhere. What the model understood is what Atlas keeps.
+local model reads it (`words`), with those of its attachments after the safety check, and are written nowhere. What the model understood is what is kept.
 
 The sign-in is Google's renewal token, stored as one Keychain item of this installation and nowhere else: no file, log or reply holds it. Each run trades it
-for a short access token kept in memory. Only the fields of the `Mailbox` contract leave this module; attachments are never decoded.
+for a short access token kept in memory. Only the fields of the `Mailbox` contract leave this module.
 """
 
 from __future__ import annotations
@@ -25,7 +25,9 @@ from time import monotonic, time
 from typing import Any, Protocol
 from urllib.parse import urlencode
 
+from . import understanding
 from .access import GRANTED, MISSING, PermissionEvidence
+from .attachment_review import MAX_REVIEW_MESSAGE_BYTES, read_attachments
 from .connector_transport import request
 from .mail import MAX_BODY_CHARS, MAX_FIELD_CHARS, Listed, ListPage, MailError
 from .provider_mail_oauth import MailCredentials, renewed
@@ -41,6 +43,8 @@ _ID_TIME_SHIFT = 20
 _FIRST_YEAR = 2004  # Gmail's first
 _BREAKS = frozenset({"br", "p", "div", "li", "tr", "h1", "h2", "h3", "h4", "table"})
 RECENT = "newer_than:60d -in:chats -in:drafts"  # what the morning run looks at; anything older is searched at Gmail when the owner asks
+_MOST = MAX_REVIEW_MESSAGE_BYTES * 4 // 3 + 100_000  # one whole message as Gmail sends it: base64, with a few fields around it
+_BODY_WITH_FILES = 2_500  # characters of the message itself when files are read with it, so that both fit in one reading
 _UNSPOKEN = frozenset({"script", "style", "head", "title"})
 
 
@@ -189,15 +193,20 @@ class GmailMailbox:
 
     def __init__(self, sign_in: GmailSignIn, *, transport: Callable[..., tuple[int, bytes]] = request) -> None:
         self._sign_in, self._transport = sign_in, transport
+        self.attachments_allowed: Callable[[], bool] = lambda: False  # the owner's switch, connected by the Core
+        self.unopened: list[tuple[str, str]] = []  # the files of the message read last that were not opened: (name, reason)
 
-    def _get(self, path: str, guard: Callable[[], None]) -> dict[str, Any] | None:
+    def _get(self, path: str, guard: Callable[[], None], most: int | None = None) -> dict[str, Any] | None:
+        size = {} if most is None else {"most": most}
         for _ in range(2):  # a second try only after Google said the access had ended
             guard()
             try:
                 token = self._sign_in.credentials().access_token
-                status, raw = self._transport("GET", path, {"Authorization": f"Bearer {token}"}, None, require_public=True, before_send=self._sign_in.kept)
-            except OSError:
-                raise MailError("source_unavailable") from None
+                status, raw = self._transport(
+                    "GET", path, {"Authorization": f"Bearer {token}"}, None, require_public=True, before_send=self._sign_in.kept, **size
+                )
+            except OSError as error:
+                raise MailError("too_large" if "connector_reply_too_large" in error.args else "source_unavailable") from None
             guard()
             if status == _UNAUTHORIZED:
                 self._sign_in.lapsed()
@@ -239,35 +248,67 @@ class GmailMailbox:
 
     def read_guarded(self, message_id: str, checkpoint: Callable[[], None]) -> dict[str, Any] | None:
         """Return who sent one message, when and about what, never its body; None when it is gone or cannot be read as a message."""
-        found = self._message(message_id, checkpoint)
-        return None if found is None else {**found, "body": ""}
+        value = self._one(message_id, "metadata", checkpoint)
+        headers = ((value or {}).get("payload") or {}).get("headers")
+        if value is None or not isinstance(headers, list):
+            return None
+        message = EmailMessage()
+        try:
+            for name in ("From", "Subject", "Date"):
+                said = next((h["value"] for h in headers if str(h["name"]).casefold() == name.casefold()), None)
+                if said is not None:
+                    message[name] = " ".join(str(said).split())
+            return {**_fields(message_id, message, value.get("internalDate")), "body": ""}
+        except (ValueError, TypeError, KeyError, LookupError, AssertionError, email.errors.MessageError):
+            return None
 
     def words(self, message_id: str, checkpoint: Callable[[], None]) -> str | None:
-        """The words of one message for the local model, fetched now and kept nowhere; None when it is gone."""
-        found = self._message(message_id, checkpoint)
-        return None if found is None else f"From: {found['sender']}\nSubject: {found['subject']}\n{found['body']}"
-
-    def _message(self, message_id: str, checkpoint: Callable[[], None]) -> dict[str, Any] | None:
-        if not _ID.fullmatch(message_id):
+        """The words of one message and of its attachments for the local model, fetched now and kept nowhere; None when it is gone."""
+        self.unopened = []
+        try:
+            value = self._one(message_id, "raw", checkpoint, _MOST)
+        except MailError as error:
+            if "too_large" not in error.args:
+                raise
+            self.unopened = [("", "too_large")]  # one huge message never stops the reading of the others
             return None
-        value = self._get(f"{_LIST}/{message_id}?format=raw", checkpoint)
-        if value is None or value.get("id") != message_id or not isinstance(value.get("raw"), str):
+        if value is None or not isinstance(value.get("raw"), str):
             return None
         try:
-            raw = value["raw"]
-            message = email.message_from_bytes(base64.b64decode(raw + "=" * (-len(raw) % 4), altchars=b"-_", validate=True), policy=email.policy.default)
-            stamp = _received(message, value.get("internalDate"))
-            body = _body(message)
+            raw = base64.b64decode(value["raw"] + "=" * (-len(value["raw"]) % 4), altchars=b"-_", validate=True)
+            message = email.message_from_bytes(raw, policy=email.policy.default)
+            found, body = _fields(message_id, message, value.get("internalDate")), _body(message)
         except (ValueError, TypeError, LookupError, AssertionError, email.errors.MessageError):
             return None
-        subject = _header(message, "Subject") or "(no subject)"
-        return {
-            "message_id": message_id,
-            "sender": _header(message, "From") or "(unknown sender)",
-            "date": stamp.isoformat(),
-            "subject": subject,
-            "body": body[: MAX_BODY_CHARS + 1],
-        }
+        head = f"From: {found['sender']}\nSubject: {found['subject']}\n"
+        files = self._files(raw, understanding.MAX_TEXT - len(head) - min(len(body), _BODY_WITH_FILES) - 2, checkpoint)
+        return f"{head}{body[:_BODY_WITH_FILES]}\n\n{files}" if files else head + body[: MAX_BODY_CHARS + 1]
+
+    def _files(self, raw: bytes, room: int, checkpoint: Callable[[], None]) -> str:
+        if not self.attachments_allowed():
+            return ""
+
+        def current() -> bool:
+            checkpoint()
+            return self.attachments_allowed()
+
+        found, self.unopened = read_attachments(raw, room, current)
+        return found
+
+    def _one(self, message_id: str, form: str, checkpoint: Callable[[], None], most: int | None = None) -> dict[str, Any] | None:
+        if not _ID.fullmatch(message_id):
+            return None
+        value = self._get(f"{_LIST}/{message_id}?format={form}", checkpoint, most)
+        return value if value is not None and value.get("id") == message_id else None
+
+
+def _fields(message_id: str, message: EmailMessage, internal: Any) -> dict[str, Any]:
+    return {
+        "message_id": message_id,
+        "sender": _header(message, "From") or "(unknown sender)",
+        "date": _received(message, internal).isoformat(),
+        "subject": _header(message, "Subject") or "(no subject)",
+    }
 
 
 def _received(message: EmailMessage, internal: Any) -> datetime:
