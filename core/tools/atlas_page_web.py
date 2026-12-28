@@ -821,7 +821,7 @@ PAGE_CSS = """
 .figure small{font-size:.48em;letter-spacing:-.01em;font-weight:600;color:inherit;opacity:.62}
 /* cards */
 .bento{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:18px;margin-top:18px}
-.rows .day{min-width:58px;font-style:normal;color:var(--muted)}.rows .day+span{flex:1}
+.rows .day{display:block;flex:none;margin:0;min-width:58px;font-style:normal;color:var(--muted)}.rows .day+span{flex:1}
 .tilecard{position:relative;grid-column:span 6;display:flex;flex-direction:column;gap:14px;min-width:0;padding:24px;border-radius:26px;background:var(--surface);color:var(--ink);box-shadow:var(--lift);overflow:hidden}
 .tilecard.wide,.w12{grid-column:span 12!important}.w7{grid-column:span 7}.w5{grid-column:span 5}.w6{grid-column:span 6}.w4{grid-column:span 4}
 .tilecard h2,.hero h2{margin:0;font-size:1rem;font-weight:600;letter-spacing:-.01em;color:var(--muted)}

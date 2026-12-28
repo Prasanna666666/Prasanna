@@ -899,14 +899,13 @@ def _finished(link: Any, task_id: str, record: dict[str, Any], how: str = "", pl
         words = worded(answer["answer"])
         uncited = "" if answer.get("citations") else _unconfirmed_link(record)  # R23: no usable source may still be recognised text awaiting review
         after = "" if record.get("temporary") else atlas_memory_web.feedback_form(task_id)  # UC-059: a temporary chat offers nothing that saves
-        goal = f"<p><small><a href='/goals?task={_e(task_id)}'>Use a source as evidence for a goal</a></small></p>" if answer.get("citations") and after else ""
         about = f"{_model_line(answer)}{_why_used(link, answer)}{_answer_coverage(answer)}{_passage_limit(answer)}{_quiet_notes(answer)}{how}"  # UC-L26: coverage from the answer's own record
         hear = playback_web.answer_control(playback, task_id, answer) if playback is not None and playback.available else ""  # UC-060
         kinds = [str((item.get("evidence") or {}).get("source_type") or "") for item in answer.get("citations") or [] if isinstance(item, dict)]
         searched = [str(row.get("source_type")) for row in (answer.get("coverage") or {}).get("sources") or [] if isinstance(row, dict) and row.get("searched")]
         # The answer reads as an answer. How it was made is one closed line above it; the sources are small chips below it.
         made = _made(
-            link, task_id, searched or kinds, f"{_missing(answer)}{uncited}{_details(answer, record, about)}{_answer_facts(link, task_id, answer)}{goal}{after}"
+            link, task_id, searched or kinds, f"{_missing(answer)}{uncited}{_details(answer, record, about)}{_answer_facts(link, task_id, answer)}{after}"
         )
         return f"<div class='answer'>{ANSWER_MARK}{made}{words}{_conflicts(answer)}{_source_chips(answer, task_id, link)}{hear}</div>"
     found = link.task(task_id, "found")

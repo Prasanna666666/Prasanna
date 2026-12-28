@@ -29,7 +29,7 @@ The steps are in [Remove the blockers](4-BLOCKERS.md).
 
 ## Add or change something
 
-You type only in **Chat**. Say it in a sentence, for example "Add the dentist on Tuesday at 9". The other screens only show your things.
+You type only in **Chat**. Say it in a sentence, for example "Add the dentist on Tuesday at 9". Chat can add calendar events and notes. The other screens only show your things.
 
 ## If the page does not open
 
