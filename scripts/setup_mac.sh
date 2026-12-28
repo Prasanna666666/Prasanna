@@ -86,8 +86,10 @@ echo "If the Mac asks about the keychain, type your Mac password and click Alway
 echo "Ready."
 
 step "7 of 9: the AI model"
-if [ -f "$DATA/model-signing.pub" ]; then
-  echo "Already installed."
+if [ -s "$DATA/models/manifest.json" ] && [ -s "$DATA/model-signing.pub" ]; then
+  echo "Already installed (model manifest and signing key found). Skipping model download."
+elif [ -s "$DATA/models/manifest.json" ]; then
+  echo "An installed model manifest exists. Preserving it; not downloading again."
 else
   "$ENV/bin/python3" scripts/get_model.py ${ATLAS_MODEL_REPO:+--repo "$ATLAS_MODEL_REPO"} || echo "Atlas works without the model, but chat cannot answer yet. Run this line again later to get it."
 fi
