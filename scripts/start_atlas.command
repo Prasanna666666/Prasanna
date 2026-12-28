@@ -45,7 +45,7 @@ if [ -z "$ATLAS_NO_SETUP" ]; then
     PARTS="dev"  # on a Mac also: PDF, Calendar, Reminders and photo recognition, iPhone photos, and the local model runtime
     if [ "$(uname -s)" = "Darwin" ]; then PARTS="dev,pdf,macos,heic"; if [ "$(uname -m)" = "arm64" ]; then PARTS="$PARTS,mlx"; fi; fi
     if [ -z "$PY" ] || ! "$PY" -m venv "$STAGE"; then echo "Python 3.11 or newer is needed. Install it from python.org, then double-click this file again."; read -r -p "Press Return to close."; exit 1; fi
-    if ! "$STAGE/bin/pip" install --quiet -e "./kit[secure]" -e "./core[$PARTS]"; then
+    if ! "$STAGE/bin/python3" -m pip install --quiet -e "./kit[secure]" -e "./core[$PARTS]"; then
       echo "Set-up did not finish (check your internet connection). Nothing was switched over."; read -r -p "Press Return to close."; exit 1
     fi
     touch "$STAGE/.atlas-owned" && mv "$STAGE" "$ENV"
