@@ -1186,6 +1186,7 @@ def _finance_unusual_rows(unusual_rows: list[Any]) -> list[dict[str, Any]]:
         for u in unusual_rows[-FINANCE_UNUSUAL_LIMIT:]
     ]
 
+
 def _empty_draft_metadata() -> tuple[list[dict[str, Any]], int, dict[str, Any], list[dict[str, Any]], int]:
     """Typed empty metadata for the planner-completed reply fast path."""
     return [], 0, {}, [], 0
