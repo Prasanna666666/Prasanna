@@ -58,6 +58,10 @@ public struct ConsentState: Decodable, Sendable {
     public struct Source: Decodable, Sendable { public let sourceType: String; public let osAccess: String }
     public let grants: [Grant]
     public let sources: [Source]
+    /// Sources the owner disconnected and has not turned on again: they are never asked for by default.
+    public func disconnectedSources() -> Set<String> {
+        Set(grants.filter(\.revoked).map(\.sourceType)).subtracting(grants.filter { !$0.revoked }.map(\.sourceType))
+    }
     public func allowedSources(now: Date = Date()) -> [String] {
         let eligible = grants.filter {
             !$0.revoked && ($0.expiresAt == nil || (timestamp($0.expiresAt ?? "").map { $0 > now } ?? false))

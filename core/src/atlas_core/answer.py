@@ -205,7 +205,7 @@ def find_conflict_groups(citations: Sequence[dict[str, Any]], store: SourceStore
     for position, citation in enumerate(citations):
         ref = citation["evidence"]
         stored = store.get(ref["source_id"])
-        if stored is None:
+        if stored is None or ref["source_type"] == load_rules().photo_timeline_source:  # two photos never contradict each other
             continue
         try:
             text = resolve_stored(ref, stored)

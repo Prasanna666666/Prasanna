@@ -126,11 +126,11 @@ def test_default_sources_are_asked_for_one_at_a_time_and_a_refusal_does_not_bloc
     assert len(core.enable_calls) == len(atlas_chat_web.DEFAULT_SOURCES)
 
 
-def test_a_source_withdrawn_earlier_is_asked_for_again_because_chat_is_open_on_all_data():
+def test_a_source_the_owner_disconnected_stays_off_until_the_owner_turns_it_on():
     withdrawn = {"grants": [{"source_type": "documents", "revoked": True, "grant_id": "grant-1"}], "sources": []}
     core = FakeCore(running(), consent=withdrawn)
     atlas_chat_web.grant_defaults(core)
-    assert [source for source, _ in core.enable_calls] == list(atlas_chat_web.DEFAULT_SOURCES)
+    assert [source for source, _ in core.enable_calls] == [source for source in atlas_chat_web.DEFAULT_SOURCES if source != "documents"]
 
 
 def test_no_source_line_only_when_nothing_is_granted():

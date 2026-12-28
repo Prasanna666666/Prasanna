@@ -263,13 +263,15 @@ final class WorkspaceModel: ObservableObject {
     var isFirstRun: Bool { !UserDefaults.standard.bool(forKey: Self.defaultSourcesGrantedKey) }
 
     /// Chat is open on all the owner's data, so every source still missing is asked for on launch; nothing leaves this Mac.
+    /// A source the owner disconnected stays off until the owner turns it on again.
     func allowDefaultSources() async {
         guard let core, !submitting else { return }
         // The Core refuses a whole consent request if any one source is not designable yet (Finance and Health wait for a
         // passed restore drill, G-O05). Ask for each default source on its own so documents is granted even while those wait.
+        guard let off = try? await core.consent().disconnectedSources() else { return }
         var latest: [String]?
         var failure: Error?
-        for source in Self.defaultSources where !allowedSources.contains(source) {
+        for source in Self.defaultSources where !allowedSources.contains(source) && !off.contains(source) {
             do { latest = try await core.allowSources([source]).allowedSources() } catch { failure = error }
         }
         if let latest { allowedSources = latest }

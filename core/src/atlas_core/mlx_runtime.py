@@ -376,6 +376,7 @@ def _plain_answer(raw: str, context: ModelContext) -> ModelAnswer:
         text = text[: block.start()]
     language = _USED_LANGUAGE.search(listed.group(1)) if listed else None
     numbers = listed.group(1)[: language.start()] if listed and language else listed.group(1) if listed else ""
+    text = text.replace("\\_", "_")  # a file name written with its underscores escaped is shown as it is named
     return ModelAnswer(text.strip(), _used(text, numbers, context.passages), _estimated_language({"detected_language": language.group(1)} if language else {}))
 
 

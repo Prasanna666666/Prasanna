@@ -88,7 +88,8 @@ _GRANT_LOCK = threading.Lock()
 
 def grant_defaults(link: Any) -> None:
     """Chat is open on all the owner's data (owner, 28 Dec 2026): every source that is not on is asked for, each on its own through the Core's consent
-    route, so one the Core cannot offer yet (no mailbox, a restore drill not passed) does not block the others. At most once per source and run."""
+    route, so one the Core cannot offer yet (no mailbox, a restore drill not passed) does not block the others. A source the
+    owner disconnected stays off until the owner turns it on again. At most once per source and run."""
     if link is None:
         return
     with _GRANT_LOCK:
@@ -96,8 +97,9 @@ def grant_defaults(link: Any) -> None:
         if not isinstance(state, dict):
             return
         on = active_sources(state)
+        off = {row.get("source_type") for row in state.get("grants") or [] if isinstance(row, dict) and row.get("revoked") is True}  # the owner's own choice
         for source in DEFAULT_SOURCES:
-            if source in on or source in _ASKED:
+            if source in on or source in off or source in _ASKED:
                 continue
             _ASKED.add(source)
             if enable := getattr(link, "enable", None):  # a link that can only read cannot ask for consent

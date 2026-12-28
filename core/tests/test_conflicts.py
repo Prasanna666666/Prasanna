@@ -332,3 +332,8 @@ def test_explicit_cad_labels_compare_exact_values_without_guesses_from_a_dollar_
     assert conflict["currency"] == "CAD"
     assert [row["exact_value"] for row in conflict["figures"]] == ["1250.00", "1275.00"]
     assert find_conflicts(cite(first, different, ambiguous, separate), store) == []
+
+
+def test_the_sizes_of_two_photos_are_not_a_disagreement():
+    photos = [StoredSource(f"photo{n}", "photos", f"Photo {n}.jpg. Kind photo. Size {size} bytes.") for n, size in ((1, 62115), (2, 72361))]
+    assert find_conflicts(cite(*photos), FixtureStore(photos)) == []
