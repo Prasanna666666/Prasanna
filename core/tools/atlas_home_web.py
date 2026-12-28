@@ -17,7 +17,7 @@ from urllib.parse import urlencode
 
 import atlas_energy_web
 from atlas_core_link import draft_digest
-from atlas_shell import close_shell, empty_state, open_shell
+from atlas_shell import WAYFINDER, close_shell, empty_state, open_shell
 from atlas_style import CSS as _CSS  # one stylesheet for every page
 from atlas_style import field_error, field_error_attributes
 
@@ -38,12 +38,15 @@ HOME_CSS = """
 .home p{max-width:none}
 /* Claude-style chat: one quiet column, no decoration. The Atlas green is only the send button's accent. */
 .content:has(.home){background:none}
+/* The chat sits on a soft green tint card; the user's bubble is an Atlas green tint, the answers are the Atlas mark beside plain text. */
+.home{--tint:color-mix(in srgb,var(--accent) 7%,var(--surface));--bubble:#dcebe6;--bubble-ink:var(--ink);background:var(--tint);border-radius:var(--radius);padding:18px 18px 12px;box-shadow:var(--shadow)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .home{--tint:color-mix(in srgb,var(--accent) 9%,var(--surface));--bubble:#243d37;--bubble-ink:var(--ink)}}
+:root[data-theme="dark"] .home{--tint:color-mix(in srgb,var(--accent) 9%,var(--surface));--bubble:#243d37;--bubble-ink:var(--ink)}
 .home .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .app[data-section='home'] .rail-head,.app[data-section='home'] .quiet .navlink>span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .home.fresh .page-head{background:transparent}
-.home.fresh .hello,.home.fresh .composer,.home.fresh .starters{animation:home-in .5s cubic-bezier(.2,.8,.2,1) both}
+.home.fresh .hero,.home.fresh .composer{animation:home-in .5s cubic-bezier(.2,.8,.2,1) both}
 .home.fresh .composer{animation-delay:.06s}
-.home.fresh .starters{animation-delay:.12s}
 @keyframes home-in{from{opacity:0;transform:translateY(10px)}}
 .home .page-head{position:sticky;top:0;z-index:3;margin:0;padding:12px 0;gap:4px;background:var(--bg)}
 .home .page-head h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
@@ -57,16 +60,30 @@ HOME_CSS = """
 .home .page-head button:hover{border-color:var(--muted);color:var(--ink)}
 .home .notice{margin:0;padding:10px 16px;border-radius:var(--radius-s);background:var(--accent-soft);color:var(--ink);font-size:.92rem}
 .home .chat-log{flex:1;display:flex;flex-direction:column;gap:28px;padding:16px 0 24px}
-.home.fresh .chat-log{flex:0;margin-top:auto;padding:0 0 8px}
+.home.fresh .chat-log{flex:0;margin-top:auto;padding:0 0 6px}
+.home.fresh .suggestions{margin-bottom:auto}
 .home.fresh .composer{position:static;background:none}
 .home.fresh>:last-child{margin-bottom:auto;padding-bottom:9vh}
-.home .hello{display:flex;align-items:center;gap:14px}
-.home .hello .mark{width:52px;height:52px;border-radius:16px;background:var(--accent-soft);color:var(--accent)}
-.home .hello .mark svg{width:34px;height:34px}
-.home .hello p{margin:0;color:var(--muted);line-height:1.45}
-.home .hello p.ask{font-family:var(--serif);font-size:clamp(1.9rem,5vw,2.7rem);font-weight:700;letter-spacing:-.04em;line-height:1.15;color:var(--ink)}
-.home .bubble.you{align-self:flex-end;max-width:80%;margin:0;padding:10px 18px;border-radius:20px 20px 6px 20px;background:var(--surface-2);color:var(--ink);font-size:1rem;line-height:1.55;white-space:pre-wrap}
-.home .answer{margin:0;max-width:100%}
+/* Empty state: a centred serif greeting and four suggestion cards. The question box below is the only text input. */
+.home .hero{display:flex;flex-direction:column;align-items:center;text-align:center;gap:14px;padding:6vh 0 4px}
+.home .hmark{width:40px;height:40px;fill:var(--accent)}
+.home .greet{margin:0;font-family:"Atlas Fraunces",Georgia,serif;font-weight:500;font-size:clamp(2.2rem,5.4vw,3.1rem);letter-spacing:-.03em;line-height:1.1;color:var(--ink)}
+.home .suggestions{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;width:100%;margin-top:18px}
+.home .suggestions form{margin:0;display:flex}
+.home .sugg{flex:1;display:flex;flex-direction:column;align-items:flex-start;gap:14px;min-height:112px;padding:16px;margin:0;border:1px solid var(--line);border-radius:20px;background:var(--surface);box-shadow:var(--shadow);color:var(--ink);font:inherit;font-size:.93rem;font-weight:600;line-height:1.35;text-align:left;cursor:pointer;transition:transform .18s ease,box-shadow .18s ease,border-color .18s ease}
+.home .sugg:hover{transform:translateY(-3px);box-shadow:0 14px 30px -14px rgba(0,0,0,.35);border-color:var(--field-line)}
+.home .sugg:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
+.home .sugg svg{width:20px;height:20px;padding:7px;box-sizing:content-box;border-radius:999px;background:var(--accent-soft);color:var(--accent);fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+@media (prefers-reduced-motion:reduce){.home .sugg,.home .sugg:hover{transition:none;transform:none}}
+.home .bubble.you{align-self:flex-end;max-width:80%;margin:0;padding:10px 18px;border-radius:20px 20px 6px 20px;background:var(--bubble);color:var(--bubble-ink);font-size:1rem;line-height:1.55;white-space:pre-wrap}
+.home .answer{margin:0;max-width:100%;position:relative;padding-left:38px}
+.home .amark{position:absolute;left:0;top:4px;width:24px;height:24px;fill:var(--accent)}
+.home .typing{display:inline-flex;align-items:center;gap:5px;min-height:24px;padding:6px 0}
+.home .typing i{width:7px;height:7px;border-radius:999px;background:var(--muted);animation:typing 1.2s ease-in-out infinite}
+.home .typing i:nth-of-type(2){animation-delay:.15s}
+.home .typing i:nth-of-type(3){animation-delay:.3s}
+@keyframes typing{0%,60%,100%{opacity:.3;transform:translateY(0)}30%{opacity:1;transform:translateY(-3px)}}
+@media (prefers-reduced-motion:reduce){.home .typing i{animation:none;opacity:.6}}
 .home .reply{font-size:1rem;line-height:1.75;white-space:pre-wrap;margin:0;color:var(--ink)}
 .home .answer>details{display:inline-block;vertical-align:top;margin:8px 8px 0 0}
 .home .answer>details[open]{display:block}
@@ -74,12 +91,18 @@ HOME_CSS = """
 .home .answer>details>summary{display:inline-block;padding:4px 12px;border:1px solid var(--line);border-radius:999px;background:var(--surface)}
 .home .answer>details>summary:hover{color:var(--ink);border-color:var(--muted)}
 .home .composer{position:sticky;bottom:0;z-index:2;padding-bottom:4px;background:var(--bg)}
-.home .ask-card{border:1px solid var(--line);border-radius:28px;background:var(--surface);box-shadow:0 4px 24px rgba(23,35,34,.07);padding:10px 10px 8px 18px}
+.home .ask-card{border:1px solid var(--field-line);border-radius:999px;background:var(--surface);box-shadow:0 10px 30px -12px rgba(23,35,34,.28);padding:8px 8px 6px 10px}
+.home .ask-card:has(.attached){border-radius:28px}
+.home:not(.fresh) .composer{border-top:1px solid var(--line);margin-top:10px;padding-top:10px}
 .home .ask-card:focus-within{border-color:var(--field-line)}
-.home .ask-card:has(.bar input:focus-visible){border-color:var(--focus);box-shadow:0 0 0 2px var(--focus)}
+.home .ask-card:has(.bar input:focus-visible){border-color:var(--focus);box-shadow:0 0 0 4px color-mix(in srgb,var(--focus) 28%,transparent)}
 .home .bar{margin:0}
-.home .bar{display:flex;align-items:flex-end;gap:8px}
-.home .bar input{flex:1 1 auto;min-width:0;min-height:44px;padding:10px 0;border:0;background:transparent;font:inherit;font-size:1rem;color:var(--ink)}
+.home .bar{display:flex;align-items:center;gap:6px}
+.home .bar .round{flex:0 0 auto;display:grid;place-items:center;width:40px;height:40px;padding:0;margin:0;border:0;border-radius:999px;background:transparent;color:var(--muted);cursor:pointer}
+.home .bar .round:hover{background:var(--surface-2);color:var(--ink)}
+.home .bar .round:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.home .bar .round svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.home .bar input{flex:1 1 auto;min-width:0;min-height:52px;padding:12px 0;border:0;background:transparent;font:inherit;font-size:1.05rem;color:var(--ink)}
 .home .bar .send{flex:0 0 auto;display:grid;place-items:center;width:38px;height:38px;min-height:38px;padding:0;margin:0;border:0;border-radius:999px;background:var(--brand);color:var(--accent-ink);font-size:1.15rem;font-weight:700;line-height:1;cursor:pointer}
 .home .bar .send:hover{filter:brightness(1.08)}
 .home .bar input::placeholder{color:var(--muted);opacity:1}
@@ -135,9 +158,6 @@ HOME_CSS = """
 .home .composer-note p{margin:0}
 .home .composer-note label{display:flex;align-items:center;gap:6px}
 .home .composer-note input{min-height:0;margin:0}
-.home .starters{display:flex;flex-wrap:wrap;align-items:center;align-content:flex-start;gap:8px;padding:4px 10px 0;font-size:.88rem;color:var(--muted)}
-.home .starters a{background:var(--bg);padding:6px 14px;border:1px solid var(--line);border-radius:999px;color:var(--ink);font-weight:550}
-.home .starters a:hover{border-color:var(--accent);background:var(--surface);text-decoration:none}
 @media (max-width:820px){
 .content:has(.home){padding:0 14px 92px;min-height:100dvh}
 .home .composer{bottom:84px}
@@ -147,6 +167,7 @@ HOME_CSS = """
 .home .device-row small{max-width:none}
 .home .device-row button,.home .pick{flex:0 0 auto}
 .home.fresh>:last-child{padding-bottom:2vh}
+.home .suggestions{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 """
 
@@ -279,6 +300,40 @@ def model_picker(state: dict[str, Any] | None, follow: str = "") -> str:
     )
 
 
+# In-page send: a question goes to /chat by fetch, and the returned page replaces the Home page in place (no reload). The composer glides
+# from where it was (the centre of an empty chat) to where it is now (the bottom bar). The answer streams through the chat's own live
+# block (atlas_chat_web LIVE_SCRIPT). Without script the form posts as before.
+SEND_SCRIPT = """
+(function(){
+  var nonce=(document.querySelector('script[nonce]')||{}).nonce||'';
+  function swap(html){
+    var doc=new DOMParser().parseFromString(html,'text/html');var next=doc.querySelector('.home');var cur=document.querySelector('.home');
+    if(!next||!cur)return false;
+    var before=cur.querySelector('.composer');var r1=before?before.getBoundingClientRect():null;
+    cur.replaceWith(next);
+    next.querySelectorAll('script').forEach(function(old){var s=document.createElement('script');s.nonce=nonce;s.textContent=old.textContent;old.replaceWith(s);});
+    var after=next.querySelector('.composer');
+    if(r1&&after&&after.animate&&!(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches)){
+      var dy=r1.top-after.getBoundingClientRect().top;
+      if(Math.abs(dy)>2)after.animate([{transform:'translateY('+dy+'px)'},{transform:'translateY(0)'}],{duration:460,easing:'cubic-bezier(.2,.8,.2,1)'});
+    }
+    return true;
+  }
+  function go(url,body){
+    return fetch(url,{method:body?'POST':'GET',body:body,credentials:'same-origin',headers:body?{'Content-Type':'application/x-www-form-urlencoded'}:{}})
+      .then(function(r){return r.text();}).then(function(text){if(!swap(text))throw new Error('no page');});
+  }
+  window.atlasSwap=function(url){return go(url).catch(function(){location.reload();});};
+  document.addEventListener('submit',function(e){
+    var f=e.target;
+    if(!(f instanceof HTMLFormElement)||f.getAttribute('action')!=='/chat'||!window.fetch)return;
+    e.preventDefault();
+    var fd=new FormData(f),sub=e.submitter;
+    if(sub&&sub.name&&!fd.has(sub.name))fd.append(sub.name,sub.value);
+    go('/chat',new URLSearchParams(fd)).catch(function(){f.submit();});
+  });
+})();
+"""
 DRAFT_SCRIPT = """
 (function(){
   var q=document.querySelector("#home-ask input[name='q']"),temporary=document.querySelector('[name=temporary]');
@@ -312,6 +367,37 @@ def model_return(form: dict[str, str], message: str) -> str:
     return "/home?" + urlencode(where)
 
 
+SUGGESTIONS = (
+    ("Plan my trip", "M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z", "<circle cx='12' cy='9.5' r='2.5'/>"),
+    ("What is due this week", "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4", ""),
+    ("Summarise my health", "M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z", ""),
+    ("Find a receipt", "M6 3h9l3 3v15H6zM9 11h6M9 15h4", ""),
+)
+GREETINGS = ((5, "Good morning"), (12, "Good afternoon"), (18, "Good evening"), (22, "Good night"))
+
+
+def _greeting(hour: int) -> str:
+    """The time-of-day greeting, from the clock the Core runs on: morning from 05:00, afternoon 12:00, evening 18:00, night 22:00."""
+    word = GREETINGS[-1][1] if hour < GREETINGS[0][0] else [w for start, w in GREETINGS if hour >= start][-1]
+    return word
+
+
+def _greeting_block() -> str:
+    """The empty chat's greeting: the Atlas mark and the time-of-day word, centred above the composer."""
+    mark = f"<svg class='hmark' viewBox='0 0 100 100' aria-hidden='true' focusable='false'>{WAYFINDER}</svg>"
+    return f"<section class='hero'>{mark}<h2 class='greet'>{_greeting(datetime.now().hour)}</h2></section>"
+
+
+def _suggestions() -> str:
+    """One suggestion card per common question, below the composer. A card posts its question as it is."""
+    cards = "".join(
+        f"<form method='post' action='/chat'><button type='submit' class='sugg' name='q' value='{_e(label)}'>"
+        f"<svg viewBox='0 0 24 24' aria-hidden='true' focusable='false'><path d='{path}'/>{extra}</svg><span>{_e(label)}</span></button></form>"
+        for label, path, extra in SUGGESTIONS
+    )
+    return f"<div class='suggestions'>{cards}</div>"
+
+
 def home_page(  # noqa: PLR0913 - one page, its optional parts and the two conversation marks
     site: Any,
     notice: str = "",
@@ -335,22 +421,26 @@ def home_page(  # noqa: PLR0913 - one page, its optional parts and the two conve
     alert = f"<div class='notice' role='status'>{_e(notice)}</div>" if notice else ""
     ask_note = field_error("ask-error", ask_error) if ask_error else ""
     ask_attrs = field_error_attributes("ask-error") if ask_error else ""
-    # Home is the chat and nothing else: no heading, starters, captions or links. The only text is the question box's placeholder (and
-    # the answer, notices and errors when they exist). New chat is an icon with an accessible name, shown only while a conversation is open.
+    # Home is the chat and nothing else. An empty chat shows the greeting and four suggestion cards, and the question box is the only input.
+    # The answer, notices and errors appear when they exist. New chat is an icon with an accessible name, shown only while a conversation is open.
+    fresh = not (core_html or attached)
     new = (
         "<a class='new' href='/home?new=1' aria-label='New chat' title='New chat'>"
         "<svg viewBox='0 0 24 24' width='18' height='18' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' aria-hidden='true'><path d='M12 5v14M5 12h14'/></svg></a>"
     ) if follow and not temporary else ""
     page = (
-        f"<div class='home{'' if core_html or attached else ' fresh'}'>"
+        f"<div class='home{' fresh' if fresh else ''}'>"
         + (f"<header class='page-head'><nav aria-label='Conversation'>{new}</nav></header>" if new else "")
-        + f"{alert}<div class='chat-log'>{core_html or ''}</div><div class='composer'><div class='ask-card'>{ask_note}"
+        + f"{alert}<div class='chat-log'>{_greeting_block() if fresh else core_html}</div><div class='composer'><div class='ask-card'>{ask_note}"
         "<form id='home-ask' class='bar' method='post' action='/chat' role='form' aria-label='Chat'>"
-        f"<input type='text' name='q' value='{_e(draft[:2000])}' aria-label='Ask a question' placeholder='Ask a question'{ask_attrs}>"
+        "<button type='button' class='round plus' aria-label='Add a file'><svg viewBox='0 0 24 24' aria-hidden='true' focusable='false'><path d='M12 5v14M5 12h14'/></svg></button>"
+        f"<input type='text' name='q' value='{_e(draft[:2000])}' aria-label='Ask a question' placeholder='Ask Atlas anything about your week, money or trips'{ask_attrs}>"
+        "<button type='button' class='round mic' aria-label='Dictate'><svg viewBox='0 0 24 24' aria-hidden='true' focusable='false'><rect x='9' y='3' width='6' height='12' rx='3'/><path d='M5 11a7 7 0 0 0 14 0M12 18v3'/></svg></button>"
         "<button type='submit' class='send' aria-label='Ask'>&#8593;</button></form>"
         f"{attached}</div>"
-        f"<div class='ask-foot'><div class='composer-note'>{_conversation_controls(follow, temporary, tick_temporary)}</div></div></div>"
-        f"{panel}</div>"  # the answer's own follow-ups (public lookup on this answer, practice, index progress), shown under the answer without a box
+        f"<div class='ask-foot'><div class='composer-note'>{_conversation_controls(follow, temporary, tick_temporary)}</div></div></div></div>"
+        + (_suggestions() if fresh else "")  # the empty state's cards sit below the composer, which is the centre of the screen
+        + f"{panel}</div>"  # the answer's own follow-ups (public lookup on this answer, practice, index progress), shown under the answer without a box
     )
     html = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
@@ -359,7 +449,7 @@ def home_page(  # noqa: PLR0913 - one page, its optional parts and the two conve
         + open_shell("home", quick_find=False)
         + page
         + close_shell(quick_find=False)
-        + f"<script>{DRAFT_SCRIPT}</script></body></html>"
+        + f"<script>{DRAFT_SCRIPT}</script><script>{SEND_SCRIPT}</script></body></html>"
     )
     return html.encode()
 

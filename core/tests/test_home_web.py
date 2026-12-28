@@ -133,6 +133,18 @@ def test_a_message_list_renders_user_and_assistant_turns_with_the_claude_layout_
     assert ".home .reply{font-size:1rem" in css
 
 
+def test_the_empty_state_renders_the_greeting_and_four_suggestion_cards(tmp_path):
+    page = atlas_home_web.home_page(_Site(tmp_path)).decode()
+    hero = page[page.index("<section class='hero'>") : page.index("</section>")]
+    assert re.search(r"<h2 class='greet'>Good (morning|afternoon|evening|night)</h2>", hero)  # the greeting, in the serif, above the composer
+    assert hero.count("<svg") == 1  # only the Atlas mark sits in the greeting
+    cards = re.findall(r"<button type='submit' class='sugg' name='q' value='([^']+)'>", page)
+    assert cards == ["Plan my trip", "What is due this week", "Summarise my health", "Find a receipt"]  # one card each, sent as the question
+    assert page.index("id='home-ask'") < page.index("class='suggestions'")  # the cards sit below the composer
+    assert page.count("action='/chat'") == 5  # each card posts its question, and the box asks the same way
+    assert "<section class='hero'>" not in atlas_home_web.home_page(_Site(tmp_path), core_html="<p>x</p>").decode()  # a conversation shows no greeting
+
+
 def test_home_has_no_starter_prompts_and_no_example_questions_in_any_state(tmp_path):
     for page in (
         atlas_home_web.home_page(_Site(tmp_path)).decode(),
@@ -142,11 +154,13 @@ def test_home_has_no_starter_prompts_and_no_example_questions_in_any_state(tmp_p
         assert "/home?draft=" not in page and "class='starters'" not in page
 
 
-def test_home_renders_no_paragraph_and_no_text_outside_the_chat_input(tmp_path):
+def test_home_renders_no_paragraph_and_only_the_greeting_and_the_cards_outside_the_chat_input(tmp_path):
     page = atlas_home_web.home_page(_Site(tmp_path)).decode()
     content = page[page.index("<main") : page.index("</main>")]  # the page's own content; the shared sidebar is not counted
-    assert "<p" not in content  # no paragraph element
+    assert re.search(r"<p[\s>]", content) is None  # no paragraph element (an SVG path is not one)
     visible = re.sub(r"<(script|style)\b.*?</\1>", "", content, flags=re.S | re.I)
     visible = html.unescape(re.sub(r"<[^>]+>", " ", visible)).replace("\u2191", "")  # the send arrow is the send control's glyph
-    assert visible.strip() == "", visible.strip()
-    assert "placeholder='Ask a question'" in content and "id='home-ask'" in content
+    visible = " ".join(visible.split())
+    greeting = next(g for g in ("Good morning", "Good afternoon", "Good evening", "Good night") if visible.startswith(g))
+    assert visible == " ".join([greeting, *(label for label, _, _ in atlas_home_web.SUGGESTIONS)]), visible  # the greeting, then the four cards and nothing else
+    assert "placeholder='Ask Atlas anything about your week, money or trips'" in content and "id='home-ask'" in content

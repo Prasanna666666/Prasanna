@@ -183,6 +183,7 @@ def test_home_has_no_paragraph_only_the_chat_one_line_and_the_starters(served):
     assert status == 200
     assert _PARAGRAPH.search(_body(html)) is None, _PARAGRAPH.search(_body(html)).start()
     assert "How can I help?" not in html and "id='home-ask'" in html and "class='starters'" not in html
+    assert "class='suggestions'" in html and html.count("class='sugg'") == 4  # the empty state's four suggestion cards
     assert _INLINE_HANDLER.search(_body(html)) is None
 
 

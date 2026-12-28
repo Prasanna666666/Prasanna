@@ -27,6 +27,7 @@ from atlas_core_link import CONSENT_PATH, DOMAIN_ASK, FILE_ASK
 from atlas_query import QueryError, compile_query
 from atlas_search import MAX_QUERY_CHARS, _text_units
 from atlas_search import search as direct_search
+from atlas_shell import WAYFINDER
 from atlas_source_web import REVEAL, file_name, message_provenance
 
 from atlas_core.document_formats import ExtractionError, TextExtractor
@@ -415,7 +416,7 @@ def steps_block(link: Any, task_id: str, record: dict[str, Any]) -> str:
 def _waiting(link: Any, task_id: str, record: dict[str, Any]) -> str:
     """UC-030: the one question a run asked before reading or planning anything, with a box for the answer and a way to stop it."""
     return (
-        f"<div class='answer'><p class='reply'>{_e(record.get('question'))}</p><p><small>Nothing was read or changed.</small></p>"
+        f"<div class='answer'>{ANSWER_MARK}<p class='reply'>{_e(record.get('question'))}</p><p><small>Nothing was read or changed.</small></p>"
         f"<form method='post' action='/chat/reply'><input type='hidden' name='task' value='{_e(task_id)}'>"
         "<p><label>Your answer<br><input name='q' maxlength='400' required></label></p><button type='submit'>Continue</button></form>"
         f"<form method='post' action='/chat/stop'><input type='hidden' name='task' value='{_e(task_id)}'>"
@@ -437,6 +438,8 @@ def refresh_link(href: str) -> str:
 
 LIVE_SCRIPT = """(function(){
 var box=document.getElementById('answer-live');if(!box)return;var tries=0;
+var gen=window.__liveGen=(window.__liveGen||0)+1;var refresh=box.querySelector("a[href^='/home']");var homeHref=refresh?refresh.getAttribute('href'):location.pathname+location.search;
+function again(){if(window.atlasSwap){window.atlasSwap(homeHref);}else{location.reload();}}  /* the finished answer swaps in place, no reload */
 var calm=!!(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 /* The draft is revealed one word at a time: data-full holds the text the Core has so far, data-shown how much is on screen. */
 function typeOut(){
@@ -448,15 +451,16 @@ function typeOut(){
   el.setAttribute('data-shown',String(n));
   var part=full.slice(0,n);if(el.textContent!==part)el.textContent=part;
 }
-typeOut();setInterval(typeOut,40);
+typeOut();if(window.__typeTimer)clearInterval(window.__typeTimer);window.__typeTimer=setInterval(typeOut,40);
 function tick(){
+  if(window.__liveGen!==gen)return;
   if(document.hidden){return setTimeout(tick,2000);}
   if(++tries>300)return;
   fetch(location.href,{credentials:'same-origin',cache:'no-store'}).then(function(r){return r.text();}).then(function(html){
     var doc=new DOMParser().parseFromString(html,'text/html');
     var fresh=doc.getElementById('answer-live');var now=document.getElementById('answer-live');
     if(!now)return;
-    if(!fresh){location.reload();return;}
+    if(!fresh){again();return;}
     if(fresh.getAttribute('data-state')==='running'){
       var old=now.querySelector('.stream');var kept=old?old.getAttribute('data-shown'):null;
       now.innerHTML=fresh.innerHTML;
@@ -464,7 +468,7 @@ function tick(){
       if(next&&kept!==null){next.setAttribute('data-shown',kept);next.textContent=(next.getAttribute('data-full')||'').slice(0,+kept);}
       setTimeout(tick,2000);
     }
-    else { location.reload(); }
+    else { again(); }
   }).catch(function(){setTimeout(tick,4000);});
 }
 setTimeout(tick,2000);
@@ -489,9 +493,10 @@ def block(link: Any, task_id: str, *, page: str, playback: Any = None) -> str:
     if record.get("state") not in TERMINAL:
         draft = draft_text(link, task_id)  # the answer text growing in the answer position; the final answer replaces it
         shown = (
-            f"<div class='answer draft'><p class='reply stream' data-full='{_e(draft)}' style='white-space: pre-wrap'>{_e(draft)}</p><p role='status'><small>Writing</small></p></div>"
+            f"<div class='answer draft'>{ANSWER_MARK}<p class='reply stream' data-full='{_e(draft)}' style='white-space: pre-wrap'>{_e(draft)}</p>"
+            "<span class='typing' role='status'><span class='sr'>Writing</span><i></i><i></i><i></i></span></div>"
             if draft
-            else "<p role='status'>Thinking. The answer appears here when it is ready.</p>"
+            else f"<div class='answer draft'>{ANSWER_MARK}<span class='typing' role='status'><span class='sr'>Thinking</span><i></i><i></i><i></i></span></div>"
         )
         return (
             f"{earlier}{asked}"
@@ -521,6 +526,9 @@ def asked_words(task_id: str, record: dict[str, Any]) -> str:
     return words if isinstance(words, str) else ""
 
 
+ANSWER_MARK = f"<svg class='amark' viewBox='0 0 100 100' aria-hidden='true' focusable='false'>{WAYFINDER}</svg>"  # the Atlas mark beside an answer
+
+
 def _asked(task_id: str, record: dict[str, Any]) -> str:
     """The owner's own question, shown as their side of the conversation."""
     words = asked_words(task_id, record)
@@ -545,7 +553,7 @@ def _earlier(link: Any, task_id: str, playback: Any = None) -> str:
         said = f"<p class='reply'>{_e(answer['answer'])}</p>" if answer.get("answer") else "<p class='reply'>No answer was given.</p>"
         link_to = f"<small><a href='/home?task={_e(previous)}'>Sources and details</a></small>"
         hear = playback_web.answer_control(playback, previous, answer)  # UC-060: an earlier verified answer can be heard too
-        turns.append(f"{_asked(previous, record)}<div class='answer'>{said}{link_to}{hear}</div>")
+        turns.append(f"{_asked(previous, record)}<div class='answer'>{ANSWER_MARK}{said}{link_to}{hear}</div>")
         previous = _TURNS.get(previous, ("", ""))[1]
     return "".join(reversed(turns))
 
@@ -750,7 +758,7 @@ def _finished(link: Any, task_id: str, record: dict[str, Any], how: str = "", pl
             sources += f"<p><small><a href='/goals?task={_e(task_id)}'>Use a source as evidence for a goal</a></small></p>"
         about = f"{_model_line(answer)}{_why_used(link, answer)}{_answer_coverage(answer)}{_passage_limit(answer)}{_quiet_notes(answer)}{how}"  # UC-L26: coverage from the answer's own record
         hear = playback_web.answer_control(playback, task_id, answer)  # UC-060
-        return f"<div class='answer'><p class='reply'>{_e(answer['answer'])}</p>{hear}{_conflicts(answer)}{_missing(answer)}{uncited}{sources}{_details(answer, record, about)}{_answer_facts(link, task_id, answer)}{after}</div>"
+        return f"<div class='answer'>{ANSWER_MARK}<p class='reply'>{_e(answer['answer'])}</p>{hear}{_conflicts(answer)}{_missing(answer)}{uncited}{sources}{_details(answer, record, about)}{_answer_facts(link, task_id, answer)}{after}</div>"
     found = link.task(task_id, "found")
     if found and found.get("state") in ("results", "partial"):
         return _found(found) + atlas_memory_web.saved_facts(link, task_id) + _found_details(found, record)
