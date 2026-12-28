@@ -140,3 +140,10 @@ def test_result_carries_no_question_text():
 
 def test_route_kind_version_moved_because_the_kind_is_now_the_models_choice():
     assert model_route.ROUTE_KIND_VERSION == "2"
+
+
+def test_kind_prompt_uses_prior_user_questions_to_resolve_follow_ups():
+    prompt = kind_prompt("And last year?", ("What did the boiler repair cost?",))
+    assert "What did the boiler repair cost?" in prompt
+    assert "Current question:\nAnd last year?" in prompt
+    assert prompt.endswith("And last year?")
