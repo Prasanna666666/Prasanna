@@ -29,6 +29,7 @@ def test_home_is_the_chat_only_with_no_sections_documents_or_spaces(tmp_path):
     (tmp_path / "boiler.txt").write_text("synthetic", encoding="utf-8")
     page = atlas_home_web.home_page(_Site(tmp_path)).decode()
     assert "action='/chat'" in page and "name='q'" in page
+    assert "palette-open-small" not in page and "id='palette'" not in page  # Chat has one place to type, not the secondary navigation palette
     for gone in ("Recently added", "boiler.txt", "documents in your folder", "Spaces", "/tasks", "/spaces"):
         assert gone not in page, gone
 
