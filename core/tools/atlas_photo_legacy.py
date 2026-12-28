@@ -24,7 +24,7 @@ MAX_LATITUDE, MAX_LONGITUDE, MAX_RELATIVE = 90, 180, 1024
 WINDOW_IDS = 500  # saved ids examined per statement: a page of non-image rows is walked in small steps, never aborted
 MAX_WINDOWS = 200  # per call: at most this many windows, then a resumable page is returned
 DIGEST = re.compile(r"[0-9a-f]{64}")
-KINDS = {".jpg": "jpeg", ".jpeg": "jpeg", ".png": "png", ".gif": "gif", ".webp": "webp"}
+KINDS = {".jpg": "jpeg", ".jpeg": "jpeg", ".png": "png", ".gif": "gif", ".webp": "webp", ".heic": "heif", ".heif": "heif"}
 REQUIRED = {
     "id",
     "rel_path",

@@ -9,10 +9,11 @@ Videos get the file's own facts only: no video metadata parser is built here.
 import hashlib
 import os
 import re
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 
 from .records import Record, RecordError
@@ -58,7 +59,7 @@ PHOTO_SUFFIXES = frozenset(
     }
 )
 VIDEO_SUFFIXES = frozenset({".mov", ".mp4", ".m4v"})
-MAX_FILES = 50_000  # a bound on one read; the timeline reports when it is cut (PRD-Q09)
+MAX_FILES = 500_000  # a bound on one read; the timeline reports when it is cut (PRD-Q09)
 MAX_DETAILS = 200  # per photo: every EXIF tag up to this many, then the rest are left out
 MAX_VALUE_CHARS = 200
 MAX_LATITUDE = 90.0
@@ -128,21 +129,27 @@ def _record_id(relative: str) -> str:
     return "ph" + hashlib.sha256(relative.encode()).hexdigest()[:40]
 
 
-def _entry(path: Path, relative: str, kind: str) -> Entry | None:
-    """The metadata entry of one file, or None when it cannot be read (the file is then skipped)."""
+def _entry(path: Path, relative: str, kind: str, known: Mapping[str, tuple[str, str]] = MappingProxyType({})) -> Entry | None:
+    """The metadata entry of one file, or None when it cannot be read (the file is then skipped). A file that is as it was when it was last read
+    (`known`: record id -> its state and its date) is not opened again."""
     try:
         st = path.stat()
         file_time = datetime.fromtimestamp(st.st_mtime, UTC).replace(microsecond=0).isoformat()
-        capture = _capture_time(path) if kind == "photo" else None
+        state = f"{st.st_size}:{st.st_mtime_ns}"
+        before = known.get(_record_id(relative))
+        if before is not None and before[0] == state:
+            capture = before[1] if before[1] != file_time else None
+        else:
+            capture = _capture_time(path) if kind == "photo" else None
         stamp = capture or file_time  # PHO-02: the capture date when the photo holds one
         date_source = "exif" if capture else "file_modified"  # PHO-02: which source gave the date, never guessed
         record = Record(_record_id(relative), DOMAIN, stamp, path.name[:120], {"kind": kind, "taken": stamp, "date_source": date_source})
-        return Entry(record, path, relative, f"{st.st_size}:{st.st_mtime_ns}")
+        return Entry(record, path, relative, state)
     except (OSError, RecordError, ValueError):
         return None
 
 
-def read_entries(folder: Path) -> list[Entry]:
+def read_entries(folder: Path, known: Mapping[str, tuple[str, str]] = MappingProxyType({})) -> list[Entry]:
     """Every photo and video directly or indirectly in `folder`, up to MAX_FILES, with the path needed to read its details."""
     entries: list[Entry] = []
     if not folder.is_dir():
@@ -150,7 +157,7 @@ def read_entries(folder: Path) -> list[Entry]:
     for path, relative, kind in _candidates(folder):
         if len(entries) >= MAX_FILES:
             break
-        entry = _entry(path, relative, kind)
+        entry = _entry(path, relative, kind, known)
         if entry is not None:
             entries.append(entry)
     return entries

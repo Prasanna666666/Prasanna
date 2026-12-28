@@ -581,6 +581,56 @@ def test_old_aperture_index_is_reused_in_pages_without_opening_originals(folder,
     assert "Load next saved historical catalogue batch" not in web.get("/photos/index")
 
 
+def test_the_whole_earlier_index_is_taken_over_in_the_background(folder, web, monkeypatch):
+    import hashlib
+    import sqlite3
+
+    import atlas_photo_legacy
+
+    db = folder / "Aperture" / "data" / "aperture.db"
+    db.parent.mkdir(parents=True)
+    names = ("porto.jpg", "sea.jpg")
+    with sqlite3.connect(db) as connection:
+        connection.executescript("""
+        PRAGMA user_version=15;
+        CREATE TABLE items(id INTEGER PRIMARY KEY, rel_path TEXT, kind TEXT, size INTEGER, mtime REAL, width INTEGER, height INTEGER, taken_at TEXT, taken_exif INTEGER,
+            gps_lat REAL, gps_lon REAL, place TEXT, sha256 TEXT, meta_done INTEGER, missing INTEGER, error TEXT);
+        CREATE TABLE file_metadata(item_id INTEGER PRIMARY KEY, sha256 TEXT);
+        """)
+        for number, name in enumerate(names, 1):
+            stat = (folder / name).stat()
+            digest = hashlib.sha256((folder / name).read_bytes()).hexdigest()
+            row = (number, name, "image", stat.st_size, stat.st_mtime, 480, 320, "2025-07-14 10:00:00", 1, None, None, "", digest, 1, 0, None)
+            connection.execute("INSERT INTO items VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", row)
+    original = db.read_bytes()
+    monkeypatch.setattr(atlas_photo_legacy, "MAX_ROWS", 1)
+    monkeypatch.setattr(ap, "_row", lambda *_: pytest.fail("the photos themselves are not read"))
+    assert "version 15" in ap.take_over_legacy(folder)
+    assert catalogue(folder) == sorted(names) and db.read_bytes() == original and not ap.legacy_has_more(folder)
+    assert "Load next saved historical catalogue batch" not in web.get("/photos/index")  # nothing is left for the owner to press
+
+
+def test_a_heic_photo_is_read_through_the_macs_own_converter(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from PIL import Image
+
+    photo = tmp_path / "IMG_1.HEIC"
+    photo.write_bytes(b"heic")
+
+    def sips(command, **_):
+        assert command[:4] == [ap.SIPS, "-s", "format", "jpeg"] and command[4] == str(photo)
+        Image.new("RGB", (30, 20), "blue").save(command[6])
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(ap, "HEIC_READER", False)
+    monkeypatch.setattr(ap, "ALLOWED", ap.ALLOWED | ap.HEIC)
+    monkeypatch.setattr(ap.subprocess, "run", sips)
+    assert ap.thumbnail(tmp_path, "IMG_1.HEIC").startswith(b"\xff\xd8") and photo.read_bytes() == b"heic"
+    row = ap._row(tmp_path, photo)  # noqa: SLF001
+    assert (row["width"], row["height"]) == (30, 20)
+
+
 def test_a_long_run_of_non_image_rows_does_not_stall_the_historical_import(folder, web, monkeypatch):
     import hashlib
     import sqlite3

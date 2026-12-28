@@ -20,6 +20,9 @@ import io
 import os
 import secrets
 import shutil
+import subprocess  # nosec B404 - the Mac's own picture converter only
+import sys
+import tempfile
 import threading
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
@@ -32,8 +35,18 @@ import atlas_photo_legacy
 from atlas_query import matches, parse
 from PIL import Image, ImageOps, UnidentifiedImageError
 
-ALLOWED = {".jpg", ".jpeg", ".png", ".gif", ".webp"}
+try:  # HEIC, the iPhone format: Pillow's optional reader where it is installed, else the Mac's own converter (open_picture)
+    from pillow_heif import register_heif_opener
+
+    register_heif_opener()
+    HEIC_READER = True
+except ImportError:
+    HEIC_READER = False
+HEIC = frozenset({".heic", ".heif"})
+SIPS = "/usr/bin/sips"  # part of macOS
+ALLOWED = {".jpg", ".jpeg", ".png", ".gif", ".webp"} | (HEIC if HEIC_READER or sys.platform == "darwin" else frozenset())
 MAX_PHOTO_BYTES = 50 * 1024 * 1024
+EXIF_IFD = 0x8769
 EXIF_DATE_TAG = 36867  # DateTimeOriginal
 ORIENTATION = 0x0112  # the EXIF tag that says which way up a photo is
 EXIF_FORMAT = "%Y:%m:%d %H:%M:%S"
@@ -80,7 +93,7 @@ def _dms(value, ref) -> float | None:
 
 def _gps(path: Path) -> tuple[float, float] | None:
     """The GPS position stored in the photo's EXIF data, if any."""
-    with Image.open(path) as image:
+    with open_picture(path) as image:
         gps = image.getexif().get_ifd(GPS_IFD)
     if not gps or GPS_LAT not in gps or GPS_LON not in gps:
         return None
@@ -168,13 +181,36 @@ def _files(folder: Path) -> list[Path]:
     return sorted(found, key=lambda p: p.relative_to(folder).as_posix())
 
 
+@functools.lru_cache(maxsize=2)  # one photo is opened several times in a row: its date, its place, its size
+def _converted(path: str, _stamp: tuple[int, int]) -> bytes:
+    """A HEIC photo as JPEG with its metadata, made by the Mac's own converter in a private temporary folder. The original is only read."""
+    with tempfile.TemporaryDirectory(prefix="atlas-heic-") as place:
+        target = Path(place) / "photo.jpg"
+        done = subprocess.run([SIPS, "-s", "format", "jpeg", path, "--out", str(target)], capture_output=True, timeout=60, check=False)  # noqa: S603 - fixed tool, an absolute path from the folder walk  # nosec B603
+        if done.returncode != 0 or not target.is_file():
+            raise UnidentifiedImageError("heic")
+        return target.read_bytes()
+
+
+def open_picture(path: Path) -> Image.Image:
+    """The picture in a file, HEIC included."""
+    if path.suffix.lower() not in HEIC or HEIC_READER:
+        return Image.open(path)
+    stat = path.stat()
+    try:
+        return Image.open(io.BytesIO(_converted(str(path.absolute()), (stat.st_size, stat.st_mtime_ns))))
+    except subprocess.TimeoutExpired:
+        raise UnidentifiedImageError("heic") from None
+
+
 def _taken(path: Path) -> tuple[str, str, str]:
     """(ISO date, source, kind). Raises if the file is not a readable image."""
-    with Image.open(path) as image:
+    with open_picture(path) as image:
         image.verify()
-    with Image.open(path) as image:
+    with open_picture(path) as image:
         kind = (image.format or "unknown").lower()
-        raw = image.getexif().get(EXIF_DATE_TAG)
+        exif = image.getexif()
+        raw = exif.get_ifd(EXIF_IFD).get(EXIF_DATE_TAG) or exif.get(EXIF_DATE_TAG)  # cameras keep it in the Exif part
     if raw:
         try:
             return datetime.strptime(str(raw), EXIF_FORMAT).replace(tzinfo=UTC).isoformat(timespec="seconds"), "exif", kind
@@ -239,7 +275,7 @@ NEAR_COLOUR = 12  # and their colours by at most this much on average (of 255)
 
 def _look(path: Path) -> str:
     """The picture in short: 64 bits (is each point of a 9 x 8 grey reduction brighter than its right neighbour) and a 4 x 4 colour reduction."""
-    with Image.open(path) as image:
+    with open_picture(path) as image:
         image.draft("RGB", (256, 256))  # a JPEG is decoded small, which is much faster
         upright = ImageOps.exif_transpose(image).convert("RGB")
     grey = upright.convert("L").resize((9, 8), Image.Resampling.LANCZOS).tobytes()
@@ -323,7 +359,7 @@ def _row(folder: Path, path: Path) -> dict:
     try:
         taken, source, kind = _taken(path)
         position = _gps(path)
-        with Image.open(path) as image:
+        with open_picture(path) as image:
             width, height = ImageOps.exif_transpose(image).size if image.getexif().get(ORIENTATION, 1) != 1 else image.size
         look = _look(path)
         digest = _sha(path)
@@ -439,6 +475,29 @@ def import_legacy(folder: Path, stopped: Callable[[], bool] = lambda: False) -> 
         except (cache_box.CacheLocked, OSError):
             return notice + " Import progress could not be saved; retrying this page does not duplicate rows."
         return notice
+
+
+def take_over_legacy(folder: Path, stopped: Callable[[], bool] = lambda: False) -> str:
+    """Every page of the earlier index, read in the background and saved once. It reads that index only, never the photos, and changes nothing in it."""
+    gathered: dict[str, dict] = {}
+    try:
+        stamp, after = _legacy_cursor(folder)
+        while not stopped():
+            rows, notice, next_id = atlas_photo_legacy.read(folder, MAX_PHOTO_BYTES, stopped, after)
+            gathered |= rows
+            if next_id is None or next_id <= after:
+                break
+            after = next_id
+    except WorkspaceError as error:
+        return str(error)
+    if stopped() or not gathered or stamp != atlas_photo_legacy.stamp(folder):
+        return ""
+    with _catalogue_lock:
+        if not _save_rows(folder, gathered | _rows(folder)):  # existing verified rows win over old metadata
+            return ""
+        with contextlib.suppress(cache_box.CacheLocked, OSError):
+            cache_box.save_json(folder / CACHE_DIR / LEGACY_PROGRESS, "legacy-catalogue-progress", {"stamp": stamp, "next_id": None, "notice": notice})
+    return notice
 
 
 def legacy_has_more(folder: Path) -> bool:
@@ -573,7 +632,7 @@ def thumbnail(folder: Path, relative: str, size: int = THUMB_SIZE) -> bytes:
     if not _walked_photo_path(folder, relative):
         raise ValueError("not a photo in this folder")
     target = (folder / relative).resolve()
-    with Image.open(target) as source:
+    with open_picture(target) as source:
         source.draft("RGB", (size * 2, size * 2))
         picture = ImageOps.exif_transpose(source).convert("RGB")
     picture.thumbnail((size, size))

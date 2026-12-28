@@ -26,6 +26,8 @@ from .photo_folder import MAX_FILES, Entry, file_details, read_entries
 from .photo_look import seen_text
 from .records import Record, RecordError
 
+WRITE_PART = 500  # photos written at a time while a large folder is read
+LOOK_ORDER = 5_000  # photos put in order at a time for the photo agent
 FIND_LIMIT = 500  # most photos one search returns
 EARTH_RADIUS_KM = 6371.0
 KM_PER_DEGREE = 111.2  # about, for the bounding box only; the exact distance is checked after it
@@ -117,6 +119,8 @@ class PhotoIndex:
         self._access = access
         self._precise_location = precise_location  # off by default: a photo's place is stored to about 1 km (PRIV-P4)
         self._lock = threading.RLock()
+        self._run_lock = threading.Lock()  # one read of the folder at a time; searches need only `_lock`
+        self._to_look: tuple[str, list[str]] = ("", [])
         self._last_scan = float("-inf")
         self._scan_requested = False
         self._conn = connect(path, key)
@@ -168,12 +172,14 @@ class PhotoIndex:
         self._conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", (key, value))
 
     def _scan_entries(self, entries: list[Entry], known: dict[str, tuple[Any, str]], yield_to: Any) -> tuple[list[tuple[Any, ...]], set[str]] | None:
-        """New or changed photos, and every photo id present in the folder. None when a foreground request asks the run to stop."""
+        """New or changed photos, and every photo id present in the folder. None when a foreground request asks the run to stop: the photos read so far
+        are kept, so the next run goes on from there. A large library is written in parts for the same reason."""
         changed: list[tuple[Any, ...]] = []
         present: set[str] = set()
         for entry in entries:
             if yield_to is not None and yield_to():  # a foreground request (or memory pressure) wins: nothing is written, the scan is asked again later
                 self._scan_requested = True
+                self._write_part(changed)
                 return None
             record = entry.record
             kind, taken = record.fields["kind"], record.fields["taken"]
@@ -182,7 +188,15 @@ class PhotoIndex:
             if known.get(record.record_id) == (entry.stat_key, version):
                 continue  # same file (size and modified time) as last time: its stored details stand
             changed.append(self._changed_row(entry, kind, taken, version))
+            if len(changed) % WRITE_PART == 0:
+                self._write_part(changed[-WRITE_PART:])
         return changed, present
+
+    def _write_part(self, changed: list[tuple[Any, ...]]) -> None:
+        """Keep part of a scan. It removes nothing and does not count as a finished scan."""
+        with self._lock:
+            if changed and self._access.permitted(self.source_type):
+                self._write_scan(changed, [], "running")
 
     def _changed_row(self, entry: Entry, kind: str, taken: str, version: str) -> tuple[Any, ...]:
         details = file_details(entry.path, kind, entry.relative)  # read only for new or changed files
@@ -199,7 +213,7 @@ class PhotoIndex:
             *_columns(taken, details),
         )
 
-    def _write_scan(self, changed: list[tuple[Any, ...]], gone: list[tuple[str]], truncated: bool) -> None:
+    def _write_scan(self, changed: list[tuple[Any, ...]], gone: list[tuple[str]], state: str) -> None:
         self._conn.execute("BEGIN")
         try:
             self._conn.executemany(
@@ -208,7 +222,7 @@ class PhotoIndex:
                 changed,
             )
             self._conn.executemany("DELETE FROM photos WHERE id=?", gone)
-            self._set_meta("scan_state", "truncated" if truncated else "done")
+            self._set_meta("scan_state", state)
             self._set_meta("paused", "")  # a finished scan is no longer paused: the pause reason is cleared, not shown after a resumed scan
             self._conn.execute("COMMIT")
         except BaseException:
@@ -217,42 +231,58 @@ class PhotoIndex:
 
     def run(self, _batch: int = 10, *, yield_to: Any = None) -> dict[str, Any]:
         """Bring the rows up to date with the folder, if the owner's grant is current. Unchanged photos are kept as they are;
-        only new or changed photos are written, and photos no longer in the folder are removed. The whole run holds the index
-        lock, and the grant is checked again just before anything is written, so a revocation and purge cannot be undone by a run in flight."""
+        only new or changed photos are written, and photos no longer in the folder are removed. The folder is read without holding the index, so
+        the photos stay searchable meanwhile, and the grant is checked again just before anything is written."""
         if not self._access.permitted(self.source_type):
             return {}
         now = time.monotonic()
         if not self._scan_requested and now - self._last_scan < SCAN_INTERVAL_SECONDS:
             return {}  # walked recently: nothing to do until the interval passes or a scan is requested
-        with self._lock:
+        with self._run_lock:
             self._scan_requested = False
             self._last_scan = now
-            known = {i: (stat, version) for i, stat, version in self._conn.execute("SELECT id, stat, version FROM photos")}
-            entries = read_entries(self._folder)
+            with self._lock:
+                rows = self._conn.execute("SELECT id, stat, version, taken FROM photos").fetchall()
+            known = {i: (stat, version) for i, stat, version, _taken in rows}
+            entries = read_entries(self._folder, {i: (stat, taken) for i, stat, _version, taken in rows})
             truncated = len(entries) >= MAX_FILES  # the folder was cut at the read bound: photos beyond it were not seen, so none is removed
             scanned = self._scan_entries(entries, known, yield_to)
             if scanned is None:
                 return {}
             changed, present = scanned
+            return self._finish_scan(known, changed, present, truncated=truncated)
+
+    def _finish_scan(self, known: dict[str, tuple[Any, str]], changed: list[tuple[Any, ...]], present: set[str], *, truncated: bool) -> dict[str, Any]:
+        state = "truncated" if truncated else "done"
+        with self._lock:
             if not self._access.permitted(self.source_type):  # revoked while the folder was read: write nothing
                 return {}
             gone = [] if truncated else [(i,) for i in known if i not in present]
             if not changed and not gone:
-                self._set_meta("scan_state", "truncated" if truncated else "done")
+                self._set_meta("scan_state", state)
                 self._set_meta("paused", "")
                 return {"indexed": 0, "removed": 0}
-            self._write_scan(changed, gone, truncated)
+            self._write_scan(changed, gone, state)
         return {"indexed": len(changed), "removed": len(gone)}
 
     def not_looked_at(self, tried: str = "") -> tuple[str, str, dict[str, str], Path] | None:
         """The newest photo nobody has looked at as it is now: (id, file state, details, path). A changed file is a new row, so it is looked at
         again. With `tried`, photos already looked up in that earlier index are passed over."""
+        waiting = "kind='photo' AND instr(details, '\"looked\"')=0 AND (?='' OR instr(details, ?)=0)"
         with self._lock:
-            row = self._conn.execute(
-                "SELECT id, stat, details FROM photos WHERE kind='photo' AND instr(details, '\"looked\"')=0 AND (?='' OR instr(details, ?)=0) "
-                "ORDER BY COALESCE(captured, taken) DESC, id LIMIT 1",
-                (tried, tried),
-            ).fetchone()
+            row = None
+            while row is None:
+                if self._to_look[0] != tried or not self._to_look[1]:  # the order is worked out once for many photos, not again for each one
+                    ids = self._conn.execute(
+                        f"SELECT id FROM photos WHERE {waiting} ORDER BY COALESCE(captured, taken) DESC, id LIMIT {LOOK_ORDER}",  # nosec B608 - fixed SQL
+                        (tried, tried),
+                    ).fetchall()
+                    self._to_look = (tried, [str(r[0]) for r in reversed(ids)])
+                    if not ids:
+                        break
+                row = self._conn.execute(f"SELECT id, stat, details FROM photos WHERE id=? AND {waiting}", (self._to_look[1][-1], tried, tried)).fetchone()  # nosec B608
+                if row is None:
+                    self._to_look[1].pop()  # looked at, changed or gone since
         if row is None:
             return None
         details = json.loads(row[2])

@@ -2459,6 +2459,7 @@ def main() -> int:
         atlas_cache_box.activate(atlas_cache_box.key_from_keychain())
     except (KeychainError, OSError, ValueError):
         print("Owner labels and saved photo data are off: the website's Keychain key is not available on this computer.")
+    threading.Thread(target=atlas_photos.take_over_legacy, args=(site.photos,), daemon=True, name="atlas-earlier-photos").start()
     # UC-027: the time only, sealed in protected storage. Built after the key is activated, so existing sealed history loads on restart.
     kept = mail_connect_web.kept_sign_in(Path(options.core_socket).parent) if options.core_socket else None
     site.mail_connect = ProviderMailConnect(ProviderMailSession(ProviderMailSearch(), history=mail_connect_web.history_store()), sign_in=kept)

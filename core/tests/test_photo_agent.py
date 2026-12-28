@@ -6,12 +6,13 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from PIL import Image
+from test_domains import DomainWorld
+
 from atlas_core.photo_earlier import earlier_photos
 from atlas_core.photo_folder import read_entries
 from atlas_core.photo_look import AppleLook, seen_text
 from atlas_core.rules import load_rules
-from PIL import Image
-from test_domains import DomainWorld
 
 PHOTOS = load_rules().photo_timeline_source
 OLD = """
@@ -184,3 +185,16 @@ def test_a_large_library_is_matched_quickly(world):
     assert all(earlier.look({"content_sha256": f"{n:064x}"})["shows"] == "tree" for n in range(2, 5_000))
     assert time.monotonic() - started < 10
     earlier.close()
+
+
+def test_an_interrupted_first_read_keeps_what_it_has_and_goes_on_from_there(world):
+    core, index = world.start()
+    for number in range(4):
+        _photo(world.photos, f"more{number}.png", "white")
+    asked = []
+    index.request_scan()
+    index.run(yield_to=lambda: asked.append(1) or len(asked) > 2)  # noqa: PLR2004 - a question arrives part of the way
+    kept = index.coverage()
+    assert 2 <= kept["total"] < 6 and not kept["scan_complete"]  # noqa: PLR2004
+    index.run()
+    assert index.coverage()["total"] == 6 and index.coverage()["scan_complete"]  # noqa: PLR2004
