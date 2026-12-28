@@ -94,7 +94,7 @@ The fallback must preserve the task's required modality and policy guarantees. T
 ### 5.2 Deterministic routing and verification
 
 - Typed deterministic capabilities (exact search, calendar/status, calculator, approve/cancel and fixed-grammar commands) skip model inference, but never skip Core policy.
-- Free-text chat uses retrieval first and then the resident primary. No semantic model router and no model switch inferred from free-text task wording.
+- Free-text chat first classifies the current request as quick, research or long, then the planner selects only the personal sources needed. Under Auto, the selected kind routes the planner, specialists and writer to one consistent local model; explicit owner model choice remains authoritative. The classifier may use at most four earlier user questions to resolve a follow-up, never prior answers or source passages. Its bounded in-memory cache stores only a SHA-256 question digest plus permit ID; malformed or unavailable classifications are not cached and use the default route.
 - Research mode is explicitly selected by the owner. It first runs the primary with a larger reasoning budget; a deterministic, disclosed gate inside that mode decides whether to unload it and load the 31B deep tier.
 - No always-on verifier model. Deterministic arithmetic/date/unit/schema/citation checks always run. Same-model span checking is optional; a different-family verifier is permitted only if a blinded ablation shows material benefit.
 - Start with at most two jobs (one interactive, one background), with interactive priority. Never let background work starve an interactive request.
@@ -103,7 +103,7 @@ The fallback must preserve the task's required modality and policy guarantees. T
 
 - Default context is 32K. 64K/128K require separate recall, latency and memory tests.
 - Only one large model is resident. Specialists are swapped in/out; do not assume two large models can co-reside.
-- Caches are in-memory only and keyed by domain, grant identity/version, model and quantisation. Flush on session end, grant/policy change, revocation and model unload. No persistent user-content KV cache.
+- Caches are in-memory only and keyed by domain, grant identity/version, model and quantisation. Flush on session end, grant/policy change, revocation and model unload. No persistent user-content KV cache. The semantic route cache is separately bounded to 128 digest-only entries; it never stores question text.
 - One explicit fixed quantisation per model; no silent precision/model changes for Finance, Health, permissions, code changes or evidence-critical work.
 - Degradation order: stop new background inference; evict rebuildable caches; pause background work and unload specialists; shrink context and use scoped retrieval; switch only to a pre-benchmarked profile with disclosure; otherwise refuse. Never rely on memory swapping and never fall back to cloud inference.
 
