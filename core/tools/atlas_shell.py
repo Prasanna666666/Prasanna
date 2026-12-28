@@ -81,8 +81,8 @@ def _links(active: str) -> str:
     return f"<div class='rail-top'>{top}</div><p class='rail-head' id='my-life'>My life</p><div role='group' aria-labelledby='my-life'>{life}</div>"
 
 
-def open_shell(active: str, quick_find: bool = True) -> str:
-    """Everything before the page's own content: the menu and the opening of <main>. `quick_find=False` leaves out the places dialog (Chat)."""
+def open_shell(active: str) -> str:
+    """Everything before the page's own content: the menu and the opening of <main>."""
     return (
         f"<div class='app' data-section='{escape(active)}'>"
         "<aside class='side' aria-label='Sections'>"
@@ -96,11 +96,13 @@ def open_shell(active: str, quick_find: bool = True) -> str:
 
 
 def close_shell(quick_find: bool = True) -> str:
-    """The end of <main>, the phone bottom bar, the places dialog and the frame's script. `quick_find=False` leaves out the dialog (Chat has no second place to type)."""
+    """The end of <main>, the phone bottom bar, the optional navigation palette and the frame's script."""
     bar = [f"<a href='{path}' aria-label='{escape(label)}'>{_icon(icon)}<span>{escape(label)}</span></a>" for _key, label, path, icon in (*TOP, QUIET[1])]
-    bar.insert(2, f"<button type='button' id='palette-open-small' aria-label='My life' aria-haspopup='dialog'>{_icon(GRID)}<span>My life</span></button>")
-    tiles = "".join(f"<a class='life l-{key}' href='{path}'>{_icon(icon)}<span>{escape(label)}</span></a>" for key, label, path, icon in MY_LIFE)
-    dialog = f"<dialog id='palette' aria-labelledby='palette-title'><h2 id='palette-title'>My life</h2><nav class='lives' aria-label='My life'>{tiles}</nav></dialog>"
+    dialog = ""
+    if quick_find:
+        bar.insert(2, f"<button type='button' id='palette-open-small' aria-label='My life' aria-haspopup='dialog'>{_icon(GRID)}<span>My life</span></button>")
+        tiles = "".join(f"<a class='life l-{key}' href='{path}'>{_icon(icon)}<span>{escape(label)}</span></a>" for key, label, path, icon in MY_LIFE)
+        dialog = f"<dialog id='palette' aria-labelledby='palette-title'><h2 id='palette-title'>My life</h2><nav class='lives' aria-label='My life'>{tiles}</nav></dialog>"
     return f"</main></div><nav class='tabbar' aria-label='Main, small screens'>{''.join(bar)}</nav>{dialog}<script data-frame>{SCRIPT}</script>"
 
 
