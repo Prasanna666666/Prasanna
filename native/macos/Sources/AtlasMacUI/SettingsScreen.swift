@@ -92,6 +92,7 @@ struct SettingsScreen: View {
             await model.loadSources()
             await model.loadInternetForAnswers()
             await model.loadSourceUpdates()
+            await model.loadStorage()
         }
         .fileImporter(isPresented: $choosingUpdate, allowedContentTypes: [.folder]) { result in
             if case .success(let folder) = result { Task { await model.installUpdate(from: folder) } }
@@ -209,12 +210,36 @@ struct SettingsScreen: View {
                     }
                 }
             }
+            if let storage = model.storage {
+                group("Storage") {
+                    storageBar(storage)
+                    row("Atlas", Self.size(storage.atlasBytes))
+                }
+            }
             group("Welcome") {
                 Button("Run the welcome steps again") { model.restartWelcome() }
                     .buttonStyle(.plain).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.accent)
                     .padding(.vertical, AtlasStyle.rowPadding)
             }
         }
+    }
+
+    private static func size(_ bytes: Int64) -> String { ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file) }
+
+    /// The disk Atlas keeps its data on: how full it is, and the free space in words.
+    private func storageBar(_ storage: StorageStatus) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ProgressView(value: storage.usedShare)
+                .tint(storage.pressure == "ok" ? AtlasStyle.accent : Color.orange)
+                .accessibilityLabel("Disk used")
+            HStack {
+                Text("\(Self.size(storage.freeBytes)) free").foregroundStyle(AtlasStyle.text)
+                Spacer()
+                Text("of \(Self.size(storage.totalBytes))").foregroundStyle(AtlasStyle.muted)
+            }
+            .font(AtlasStyle.body)
+        }
+        .padding(.vertical, AtlasStyle.rowPadding)
     }
 
     /// Mail and notes update each morning; documents and photos only from their button (UC-038).

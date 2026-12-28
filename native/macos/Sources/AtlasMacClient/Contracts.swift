@@ -80,6 +80,13 @@ public struct SourceUpdate: Decodable, Sendable, Identifiable {
 public struct SourceUpdateList: Decodable, Sendable { public let watchers: [SourceUpdate] }
 struct UpdateNowRequest: Encodable { let watcherId: String; let updateNow = true }
 struct UpdatePauseRequest: Encodable { let watcherId: String; let paused: Bool }
+/// The disk Atlas keeps its data on and what Atlas itself holds there (UC-L24). Sizes only: no name, path or content.
+public struct StorageStatus: Decodable, Sendable {
+    public struct Held: Decodable, Sendable { public let category: String; public let bytes: Int64 }
+    public let pressure: String; public let freeBytes: Int64; public let totalBytes: Int64; public let categories: [Held]
+    public var usedShare: Double { totalBytes > 0 ? min(1, max(0, Double(totalBytes - freeBytes) / Double(totalBytes))) : 0 }
+    public var atlasBytes: Int64 { categories.reduce(0) { $0 + $1.bytes } }
+}
 /// The owner's "Internet for answers" switch, read from the Core's public-research settings (its chat_internet field).
 public struct PublicResearchState: Decodable, Sendable { public let chatInternet: Bool }
 public struct ChatInternetRequest: Encodable, Sendable { public let chatInternet: Bool }

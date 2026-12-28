@@ -56,6 +56,7 @@ final class WorkspaceModel: ObservableObject {
     @Published private(set) var allowedSources: [String] = []
     @Published private(set) var modelChoice: ModelChoice?
     @Published private(set) var internetForAnswers: Bool?
+    @Published private(set) var storage: StorageStatus?
     @Published private(set) var sourceUpdates: [SourceUpdate] = []
     @Published var temporary = false
     @Published private(set) var turns: [Turn] = []
@@ -181,6 +182,11 @@ final class WorkspaceModel: ObservableObject {
         guard let core else { return }
         do { internetForAnswers = try await core.setInternetForAnswers(on) }
         catch { internetForAnswers = try? await core.internetForAnswers(); describe(error) }
+    }
+
+    func loadStorage() async {
+        guard let core else { storage = nil; return }
+        storage = try? await core.storage()
     }
 
     func loadSourceUpdates() async {

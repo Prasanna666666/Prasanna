@@ -248,6 +248,15 @@ final class DeviceCacheRulingTests: XCTestCase {
         return try decoder.decode(DeviceCacheRuling.self, from: Data(json.utf8))
     }
 
+    func testStorageGivesTheUsedShareAndWhatAtlasHolds() throws {
+        let json = #"{"pressure":"ok","free_bytes":250,"total_bytes":1000,"categories":[{"category":"indexes","bytes":30},{"category":"models","bytes":12}],"doing":[],"never":[],"budget_bytes":null,"over_budget":false}"#
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let storage = try decoder.decode(StorageStatus.self, from: Data(json.utf8))
+        XCTAssertEqual(storage.usedShare, 0.75, accuracy: 0.0001)
+        XCTAssertEqual(storage.atlasBytes, 42)
+    }
+
     func testKeptRulingKeepsOnlyOwnRecordDomainsUntilExpiry() throws {
         let kept = try ruling(#"{"keep":["notes","finance","calendar"],"wipe":false,"reason":"","expires_at":"2027-06-01T00:00:00Z"}"#)
         XCTAssertEqual(kept.outcome(now: now), .keep(["notes", "calendar"]))  // finance is never cached on a device

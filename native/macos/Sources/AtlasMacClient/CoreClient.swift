@@ -109,6 +109,8 @@ public struct NativeCoreClient: Sendable {
         guard id == "auto" || current.eligible?.contains(where: { $0.modelId == id }) == true else { throw NativeCoreError.changed }
         return try await post(ModelChoice.self, "/v1/model-choice", ["choice": id])
     }
+    /// UC-L24: free space and what Atlas holds (owner only).
+    public func storage() async throws -> StorageStatus { try ownerOnly(); return try await get(StorageStatus.self, "/v1/storage") }
     /// UC-038: when each source was last updated, and by what rule (owner only).
     public func sourceUpdates() async throws -> [SourceUpdate] { try ownerOnly(); return try await get(SourceUpdateList.self, "/v1/watchers").watchers }
     /// UC-038: look at one source once, now.
