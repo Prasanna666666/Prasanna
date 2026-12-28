@@ -158,11 +158,7 @@ def test_explicit_multi_source_plan_runs_source_scoped_specialists_before_synthe
         if context.purpose == "specialist":
             assert len(sources) == 1, "each specialist must receive only its own source"
             return ModelAnswer(text=f"Reviewed {sources[0]} evidence.")
-        citations = tuple(
-            {"evidence": passage["evidence"], "quote": passage["text"][:35]}
-            for passage in context.passages
-            if passage["text"]
-        )
+        citations = tuple({"evidence": passage["evidence"], "quote": passage["text"][:35]} for passage in context.passages if passage["text"])
         return ModelAnswer(
             text="The invoice records 420 EUR; your note records a 390 EUR quote. They are different figures.",
             citations=citations,
