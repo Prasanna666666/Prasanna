@@ -51,7 +51,11 @@ MAX_EARLIER_QUESTION_CHARS = 320
 def kind_prompt(question: str, earlier_questions: Sequence[str] = ()) -> str:
     """Classify the current request, using a bounded amount of earlier user text for follow-ups."""
     options = "\n".join(f"- {option}" for option in KIND_OPTIONS)
-    earlier = tuple(" ".join(str(item).split())[:MAX_EARLIER_QUESTION_CHARS] for item in earlier_questions[-4:] if str(item).strip())
+    earlier = tuple(
+        " ".join(str(item).split())[:MAX_EARLIER_QUESTION_CHARS]
+        for item in earlier_questions[-4:]
+        if str(item).strip()
+    )
     context = (
         "Earlier user questions (context only; classify the current question, not these):\n"
         + "\n".join(f"- {item}" for item in earlier)
@@ -59,7 +63,10 @@ def kind_prompt(question: str, earlier_questions: Sequence[str] = ()) -> str:
         if earlier
         else ""
     )
-    return f"Classify the question below. Reply with exactly one word: {', '.join(KINDS)}.\n{options}\n\n{context}Current question:\n{question}"
+    return (
+        f"Classify the question below. Reply with exactly one word: {', '.join(KINDS)}.\n"
+        f"{options}\n\n{context}Current question:\n{question}"
+    )
 
 
 def parse_kind(reply: object) -> str | None:
