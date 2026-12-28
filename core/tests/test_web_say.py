@@ -47,6 +47,11 @@ class Link:
         return plan_owner_task(Model(), body) if self.reply is not None else {"state": "model_unavailable"}
 
 
+def in_sight(page):
+    """The page without its own forms, which stay in it hidden behind the chat line."""
+    return re.sub(r"<div hidden class='own-form'>.*?</form></div>", "", page, flags=re.DOTALL)
+
+
 def shown(link, sentence, page=FORM):
     kept = say.Said()
     body = say.rewrite("/trips", f"<main>{page}</main>", kept)
@@ -57,7 +62,8 @@ def shown(link, sentence, page=FORM):
 def test_the_form_becomes_the_one_chat_line_and_its_values_are_shown_before_the_pages_own_button_sends_them():
     link = Link({"form": "form1", "values": {"place": "Lisbon <b>", "start": "2027-05-02", "kind": "work", "token": "stolen", "unknown": "x"}})
     body, (status, page, _where) = shown(link, "Work trip to Lisbon on 2 May")
-    assert "/trips/add" not in body and len(re.findall(BOX, body)) == 1 and "add trip" in body
+    seen = in_sight(body)
+    assert "/trips/add" not in seen and len(re.findall(BOX, seen)) == 1 and "add trip" in body
     asked = link.asked[0]["forms"][0]
     assert [field["name"] for field in asked["fields"]] == ["place", "start", "kind"] and "t1" not in json.dumps(
         asked
@@ -92,7 +98,7 @@ def test_a_search_opens_its_result_and_a_conversation_goes_straight_to_its_page(
     talk = say.rewrite(
         "/practice", "<main><form method='post' action='/practice/next' data-talk><label>Your reply <input name='reply'></label></form></main>", say.Said()
     )
-    assert "action='/practice/next'" in talk and "name='reply'" in talk and "/say" not in talk
+    assert "action='/practice/next'" in talk and "name='reply'" in in_sight(talk) and "/say" not in talk
 
 
 def test_a_list_with_a_question_box_keeps_its_rows_beside_the_question():
@@ -121,7 +127,7 @@ def test_every_page_of_the_website_has_no_text_box_but_the_chat_line(tmp_path):
         world.enable(core, "documents")
         for path in ("/memory", "/emergency", "/actions?view=bulk", "/practice", "/calendar", "/history", "/week", "/household", "/setup"):
             status, body, _headers = local.call("GET", path)
-            boxes = re.findall(BOX, body.decode())
+            boxes = re.findall(BOX, in_sight(body.decode()))
             assert status == 200 and len(boxes) <= 1 and all("aria-label='Tell Atlas'" in box for box in boxes), (path, boxes)
         body = local.call("GET", "/calendar")[1].decode()
         token = re.search(r"name='say' value='(\w+)'", body).group(1)

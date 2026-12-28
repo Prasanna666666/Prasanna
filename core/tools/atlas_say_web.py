@@ -28,7 +28,8 @@ KEPT = 32
 EXEMPT = ("/", "/home", "/chat", "/say", "/connections", "/mail/connect", "/sites", "/setup", "/settings")
 _FORM = re.compile(r"<form\b[^>]*>.*?</form>", re.DOTALL | re.IGNORECASE)
 _HEADING = re.compile(r"<h[1-3]\b[^>]*>(.*?)</h[1-3]>", re.DOTALL | re.IGNORECASE)
-_TABLE = re.compile(r"<table\b.*?</table>", re.DOTALL | re.IGNORECASE)
+_SHOWN = re.compile(r"<(table|p|ul|dl)\b.*?</\1>", re.DOTALL | re.IGNORECASE)
+_PARTS = re.compile(r"<(input|textarea|select|button|label)\b|\bid=", re.IGNORECASE)
 _TAG = re.compile(r"<[^>]+>")
 _KINDS = {"date": "date", "time": "time", "datetime-local": "datetime", "number": "number", "range": "number"}
 _TYPED = ("text", "search", "email", "tel", "url")
@@ -194,6 +195,7 @@ def read_form_of(block: str) -> Form:
 
 
 SAY_CSS = (
+    ".own-form{display:none}"
     ".say{position:sticky;bottom:0;z-index:3;margin:26px 0 0;padding:14px 0 22px;background:linear-gradient(to top,var(--bg) 74%,transparent)}"
     ".say .ask-row{display:flex;align-items:center;gap:4px;padding:9px;border-radius:33px;background:var(--surface);box-shadow:0 0 0 1px var(--line)}"
     ".say .ask-row:focus-within{box-shadow:0 0 0 2px var(--accent)}"
@@ -256,7 +258,8 @@ def rewrite(page: str, body: str, said: Said) -> str:
         before = list(_HEADING.finditer(body, 0, found.start()))
         form.about = _plain(inner.group(1) if inner else before[-1].group(1) if before else "")
         taken.append(form)
-        return "".join(table for table in _TABLE.findall(found.group(0)) if not re.search(r"<(input|textarea|select)\b", table))
+        shown = [part.group(0) for part in _SHOWN.finditer(found.group(0)) if not _PARTS.search(part.group(0))]  # what the form told the owner stays in sight
+        return f"{''.join(shown)}<div hidden class='own-form'>{found.group(0)}</div>"
 
     changed = _FORM.sub(swap, body)
     if not taken:
