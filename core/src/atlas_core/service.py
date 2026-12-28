@@ -1797,7 +1797,7 @@ class TaskService:
         return eligible is None or eligible(self._d.store.checkpoint(task_id)[1].get("model_mode"))
 
     def _plan(self, task_id: str, token: PermitToken, question: str) -> dict[str, str]:
-        """The per-source queries for the chat. The model proposes them through the gate, with no passages; chat_plan checks them. A plan is stored once, so a retry reads the same queries. Without a model, or with a rejected plan, every permitted source is read with the owner's question."""
+        """The model's source selections for the chat. It sees no passages; chat_plan checks its decision. Empty or rejected plans select no sources. A plan is stored once so a retry repeats no planning or retrieval decision."""
         d = self._d
         _, prior = d.store.checkpoint(task_id)
         if "chat_plan" in prior:
