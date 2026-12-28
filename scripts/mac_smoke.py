@@ -82,6 +82,7 @@ def answer(core: Any) -> bool:
     question = "What does the boiler service at Fernhill cost?"
     for attempt in range(3):
         time.sleep(20)
+        print("documents:", str(core.get("/v1/watchers"))[:700], flush=True)
         task = core.ask(
             question, ["documents"], budget={"max_seconds": 600, "max_retries": 1}
         )
@@ -94,7 +95,7 @@ def answer(core: Any) -> bool:
                 else None
             )
 
-        state = until("the task ends", ended, 620)
+        state = until("the task ends", ended, 240)
         try:
             reply = core.get(f"/v1/tasks/{task}/answer")
         except Exception as error:  # noqa: BLE001

@@ -67,6 +67,7 @@ Wanted: macOS 14 or newer and `arm64`; a line with the version; `state = running
 | "The Mac app was not built" | The website still works. Send the error lines to a helper |
 | Page does not open | Double-click `start_atlas.command` again; look at the last lines of the log |
 | Keychain asks again and again | Type the Mac password, click **Always Allow**, not Allow |
+| Documents never finish reading | Look at `cat ~/.atlas_docs_folder`. It must not be the `atlas` program folder. Paste the set-up line again; it corrects this |
 | Documents or notes stay empty | [Mac permissions](4-BLOCKERS.md#2-mac-permissions), then **Update now** |
 | Photos stay empty | Plug in the drive, check the folder, **Update now** |
 | Money and Health are closed | [Backup not proven](4-BLOCKERS.md#3-money-and-health) |

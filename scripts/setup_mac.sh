@@ -67,7 +67,8 @@ if [ -z "$QUIET" ]; then
   if [ ! -s "$HOME/.atlas_docs_folder" ]; then F="$(pick_folder 'Choose your documents folder')"; [ -n "$F" ] && printf '%s\n' "$F" > "$HOME/.atlas_docs_folder"; fi
   if [ ! -s "$HOME/.atlas_photos_folder" ]; then F="$(pick_folder 'Choose your photos folder (it can be on a drive)')"; [ -n "$F" ] && printf '%s\n' "$F" > "$HOME/.atlas_photos_folder"; fi
 fi
-[ -s "$HOME/.atlas_docs_folder" ] || { mkdir -p "$HOME/Atlas"; printf '%s\n' "$HOME/Atlas" > "$HOME/.atlas_docs_folder"; }
+# A Mac does not tell ~/Atlas from ~/atlas, so the program's own folder is never taken for the owner's documents.
+if [ ! -s "$HOME/.atlas_docs_folder" ] || [ "$(cat "$HOME/.atlas_docs_folder")" -ef "$HOME_DIR" ]; then mkdir -p "$HOME/Atlas Documents"; printf '%s\n' "$HOME/Atlas Documents" > "$HOME/.atlas_docs_folder"; fi
 mkdir -p "$DATA" && chmod 700 "$DATA"
 if [ -z "$QUIET" ] && [ ! -e "$DATA/weather.json" ]; then
   CITY="$(osascript -e 'text returned of (display dialog "Your city, for the weather:" default answer "" buttons {"Skip", "Save"} default button "Save" cancel button "Skip")' 2>/dev/null)"

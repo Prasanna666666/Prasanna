@@ -53,13 +53,13 @@ if [ -z "$ATLAS_NO_SETUP" ]; then
   fi
 fi
 # The folders are set on the website's Folders page (no typing in Terminal). Until they are set, the
-# documents folder is ~/Atlas (created, empty) and the site opens the Folders page first.
+# documents folder is "~/Atlas Documents" (never ~/Atlas: a Mac takes that for ~/atlas, the program itself; created, empty) and the site opens the Folders page first.
 SAVED="$HOME/.atlas_docs_folder"
 FIRST_RUN=""
 if [ -f "$SAVED" ]; then
   DOCS="$(cat "$SAVED")"
 else
-  DOCS="$HOME/Atlas"
+  DOCS="$HOME/Atlas Documents"
   mkdir -p "$DOCS"
   FIRST_RUN="--setup"
 fi

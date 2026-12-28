@@ -157,7 +157,7 @@ def _exchange(
             raise ExtractionError("timeout") from None
         finally:
             if child.returncode is None:
-                with suppress(ProcessLookupError):
+                with suppress(ProcessLookupError, PermissionError):  # macOS answers "not permitted" for a group whose only process has just ended
                     os.killpg(child.pid, signal.SIGKILL)
         return output
 
