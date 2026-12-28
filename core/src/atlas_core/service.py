@@ -1638,6 +1638,10 @@ class TaskService:
             d.store.note(task_id, {"retrieval_started": [prior["watched_review"]["source"]]}, d.clock())
             d.faults.hit("after:attempt")
             result = self._step(task_id, lambda: self._watch_passages(prior["watched_review"], token))
+        elif "chat_team" in prior:
+            # An ordinary chat team retries its validated, source-scoped plan; it must not
+            # turn the full permission scope into a search of every connected source.
+            result = self._ordinary_retrieve(task_id, token, question)
         elif "specialist_grants" in prior and self._is_errand(task_id):
             d.store.note(task_id, {"retrieval_started": sorted(token.permitted)}, d.clock())
             d.faults.hit("after:attempt")
@@ -1787,6 +1791,19 @@ class TaskService:
 
         # Intent and source selection precede retrieval. The planner receives no document passages.
         queries = self._plan(task_id, token, question)
+        _, saved = d.store.checkpoint(task_id)
+        plan = saved.get("chat_plan", {})
+        if plan.get("team") is True and len(queries) > 1:
+            # Only an explicit multi-source plan earns specialist analysis. Keep the full
+            # grant snapshot for revocation checks, but retry through this scoped planner path.
+            d.store.note(
+                task_id,
+                {
+                    "chat_team": True,
+                    "specialist_grants": {kind: list(grant) for kind, grant in token.grants.items()},
+                },
+                d.clock(),
+            )
         if queries:
             # Durable marker immediately before the selected reads, never for sources the model did not choose.
             d.store.note(task_id, {"retrieval_started": sorted(queries)}, d.clock())
