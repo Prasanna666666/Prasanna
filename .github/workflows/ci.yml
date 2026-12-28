@@ -44,8 +44,6 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: pip install -e "../kit[secure]" -e ".[dev]"
       - run: ruff check .
-      - name: Temporary formatter diff for chat changes
-        run: ruff format --diff src/atlas_core/model_route.py tests/test_home_plan_without_literal_hits.py || true
       - run: ruff format --check .
       - run: mypy src
       - name: Install the browser the engine drives (Playwright Chromium)
