@@ -99,7 +99,10 @@ def mail_cards(mail: Mapping[str, Any] | None) -> list[dict[str, str]]:
     dates = sorted(str(item["date"])[:10] for item in items if item.get("date"))
     detail = f"Most common: {top.replace('_', ' ')} ({kinds[top]})"
     cards = [_card("inbox", "Mail to act on", str(len(items)), detail)]
-    if dates:
+    owed = sorted((str(item["due"]), str(item.get("amount") or "")) for item in items if item.get("due"))
+    if owed:  # what the mail or its attached files say is due says more than when a mail was sent
+        cards.append(_card("inbox", "Next due", owed[0][0], f"Amount {owed[0][1]}" if owed[0][1] else f"{len(owed)} with a due date"))
+    elif dates:
         cards.append(_card("inbox", "Earliest dated item", dates[0], f"{len(dates)} items have a date"))
     return cards
 

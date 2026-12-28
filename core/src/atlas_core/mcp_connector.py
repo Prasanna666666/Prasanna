@@ -11,7 +11,8 @@ entry's read scopes, its write actions and their approval categories stay Atlas'
 * **Approvals.** Writes go through the connector hub and the Action Gateway like any connector action, so the PRD 4.4 approval list
   applies unchanged; a tool result counts as done only when the server did not report an error.
 
-The wire form is MCP JSON-RPC 2.0 (`tools/list`, `tools/call`) over HTTP POST, through an injected transport."""
+The wire form is MCP JSON-RPC 2.0 (`tools/list`, `tools/call`) over HTTP POST ("Streamable HTTP", `McpHttp`), through an
+injected transport."""
 
 from __future__ import annotations
 
@@ -24,13 +25,77 @@ from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlsplit
 
-from .connector_transport import loopback_host
-from .connector_transport import request as urllib_transport
+from .connector_transport import loopback_host, request
 from .connectors import ADDRESS, ConnectorHub, Entry, Transport, catalogue
 from .errors import CoreError
 
-HTTP_OK = 200
+HTTP_OK, HTTP_GONE, HTTP_REDIRECT = 200, 404, 300
+PROTOCOL = "2025-06-18"
 UNAUTHORISED = (401, 403)
+
+
+def _answer(raw: bytes, wanted: Any) -> bytes:
+    """The one JSON-RPC answer to request `wanted`, from a plain JSON reply or from an event stream. Whatever else the server sends is left out."""
+    text = raw.decode("utf-8", "replace").replace("\r\n", "\n")
+    events = ["\n".join(line[5:].lstrip() for line in block.split("\n") if line.startswith("data:")) for block in text.split("\n\n")]
+    for candidate in (text, *events):
+        try:
+            message = json.loads(candidate)
+        except ValueError:
+            continue
+        if isinstance(message, dict) and message.get("id") == wanted and ("result" in message or "error" in message):
+            return candidate.encode()
+    return b""
+
+
+class McpHttp:
+    """The transport of a real MCP server ("Streamable HTTP"): it greets the server once, keeps the session the server names, and reads either reply form.
+    It offers the server nothing (no roots, no sampling), so a request the server makes of Atlas is never answered. A session is kept in memory only,
+    under the address and a digest of the token."""
+
+    def __init__(self, send: Callable[..., tuple[int, bytes]] = request) -> None:
+        self._send = send
+        self._sessions: dict[tuple[str, str], dict[str, str]] = {}
+        self._lock = threading.Lock()
+
+    def _greet(self, method: str, url: str, headers: dict[str, str]) -> tuple[int, dict[str, str]]:
+        hello = {"protocolVersion": PROTOCOL, "capabilities": {}, "clientInfo": {"name": "atlas", "version": "1"}}
+        named = {"mcp-session-id": ""}
+        status, raw = self._send(
+            method, url, headers, json.dumps({"jsonrpc": "2.0", "id": "hello", "method": "initialize", "params": hello}).encode(), take=named
+        )
+        result = json.loads(_answer(raw, "hello") or b"{}").get("result")
+        if status != HTTP_OK or not isinstance(result, dict):
+            return (status if status != HTTP_OK else 0), {}
+        session = {"MCP-Protocol-Version": str(result.get("protocolVersion", PROTOCOL))[:20]}
+        if named["mcp-session-id"]:
+            session["Mcp-Session-Id"] = named["mcp-session-id"]
+        self._send(method, url, headers | session, json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}).encode())
+        return HTTP_OK, session
+
+    def __call__(self, method: str, url: str, headers: dict[str, str], body: bytes | None) -> tuple[int, bytes]:
+        """Send one request within a session and return its status and its one answer."""
+        headers = headers | {"Accept": "application/json, text/event-stream"}
+        key = (url, hashlib.sha256(headers.get("Authorization", "").encode()).hexdigest())
+        wanted = json.loads(body or b"{}").get("id")
+        for _attempt in range(2):  # a session the server has ended (404) is opened once more
+            with self._lock:
+                session = self._sessions.get(key)
+            if session is None:
+                status, session = self._greet(method, url, headers)
+                if status != HTTP_OK:
+                    return status, b""
+                with self._lock:
+                    self._sessions[key] = session
+            status, raw = self._send(method, url, headers | session, body)
+            if status != HTTP_GONE:
+                break
+            with self._lock:
+                self._sessions.pop(key, None)
+        return status, _answer(raw, wanted) if status < HTTP_REDIRECT else b""
+
+
+mcp_transport = McpHttp()
 
 
 @dataclass(frozen=True)
@@ -56,7 +121,7 @@ def _check_config(config: McpServerConfig, entries: Mapping[str, Entry]) -> None
 class McpAdapter:
     """Store the server configuration, the transport and the approval check used by this adapter."""
 
-    def __init__(self, config: McpServerConfig, transport: Transport = urllib_transport, approved: Callable[[], bool] = lambda: False) -> None:
+    def __init__(self, config: McpServerConfig, transport: Transport = mcp_transport, approved: Callable[[], bool] = lambda: False) -> None:
         self.config = config
         self._approved = approved
         self._transport = transport
@@ -161,7 +226,7 @@ class McpServers:
                 raise CoreError("conflict")
             self._configs[config.name] = config
 
-    def verify(self, name: str, credentials: Mapping[str, str], transport: Transport = urllib_transport) -> dict[str, Any]:
+    def verify(self, name: str, credentials: Mapping[str, str], transport: Transport = mcp_transport) -> dict[str, Any]:
         """Ask the declared server for its tools and compare them with the config. Makes one `tools/list` request; installs nothing and approves nothing."""
         with self._lock:
             config = self._configs.get(name)
@@ -225,7 +290,7 @@ class McpServers:
         if hub is not None and config is not None:
             hub.unlink(config.connector_id)
 
-    def install(self, hub: ConnectorHub, name: str, transport: Transport = urllib_transport, *, by_owner: bool = False) -> McpAdapter:
+    def install(self, hub: ConnectorHub, name: str, transport: Transport = mcp_transport, *, by_owner: bool = False) -> McpAdapter:
         """Put an approved, verified server's adapter in place of its catalogue entry's adapter. Anything else is refused."""
         with self._lock:
             config = self._configs.get(name)
@@ -244,7 +309,7 @@ class McpOwnerPort:
     address and token only for its one `tools/list` probe: they are neither stored nor returned. Installation goes through the connector hub,
     which replaces the catalogue entry's adapter and revokes its earlier credential, and only for an approved, verified registration."""
 
-    def __init__(self, servers: McpServers, hub: ConnectorHub, transport: Transport = urllib_transport) -> None:
+    def __init__(self, servers: McpServers, hub: ConnectorHub, transport: Transport = mcp_transport) -> None:
         self._servers, self._hub, self._transport = servers, hub, transport
 
     def listing(self) -> dict[str, Any]:

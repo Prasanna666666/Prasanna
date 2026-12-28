@@ -102,8 +102,17 @@ def _import_nodes(source: str) -> tuple[ast.stmt, ...]:
     )
 
 
-def dependencies(rel: str, root: Path = ROOT) -> set[str]:
+class Seen:
+    """What one run has already read. A new run starts empty, so a changed file is always read again."""
+
+    def __init__(self) -> None:
+        self.imports: dict[str, set[str]] = {}
+        self.digests: dict[str, bytes] = {}
+
+
+def dependencies(rel: str, root: Path = ROOT, read: Seen | None = None) -> set[str]:
     """The cited file and every local module it imports, transitively (repository paths). A sign-off depends on all of them."""
+    known = (read or Seen()).imports
     seen: set[str] = set()
     todo = [rel]
     while todo:
@@ -111,16 +120,18 @@ def dependencies(rel: str, root: Path = ROOT) -> set[str]:
         if current in seen:
             continue
         seen.add(current)
-        target = root / current
-        if not target.is_file() or target.suffix != ".py":
-            continue
-        todo.extend(hit for hit in _imports(target, root) if hit not in seen)
+        if current not in known:
+            target = root / current
+            python = target.suffix == ".py" and target.is_file()
+            known[current] = _imports(target, root) if python else set()
+        todo.extend(hit for hit in known[current] if hit not in seen)
     return seen
 
 
-def fingerprint(row: dict, root: Path = ROOT) -> str:
+def fingerprint(row: dict, root: Path = ROOT, read: Seen | None = None) -> str:
     """A digest of the row's wording, category, source, status, evidence, code and notes, and of the content of every file it cites
     and every local module those files import, transitively."""
+    read = read or Seen()
     h = hashlib.sha256()
     for part in (
         row["id"],
@@ -135,18 +146,16 @@ def fingerprint(row: dict, root: Path = ROOT) -> str:
         h.update(part.encode("utf-8") + b"\0")
     files = set()
     for rel in (*row["evidence"], *row["code"]):
-        files |= dependencies(rel, root)
+        files |= dependencies(rel, root, read)
     for rel in sorted(files):
-        target = root / rel
-        h.update(
-            rel.encode("utf-8")
-            + b"\0"
-            + (
+        if rel not in read.digests:
+            target = root / rel
+            read.digests[rel] = (
                 hashlib.sha256(target.read_bytes()).digest()
                 if target.is_file()
                 else b"missing"
             )
-        )
+        h.update(rel.encode("utf-8") + b"\0" + read.digests[rel])
     return h.hexdigest()
 
 
@@ -228,7 +237,9 @@ def sign_off_problem(row: dict, sign: dict, root: Path = ROOT) -> str | None:
     return None
 
 
-def acceptance(row: dict, signoffs: dict[str, dict], root: Path = ROOT) -> str:
+def acceptance(
+    row: dict, signoffs: dict[str, dict], root: Path = ROOT, read: Seen | None = None
+) -> str:
     """`accepted by <reviewer> on <date>` only when the sign-off is well formed, eligible, and its fingerprint matches now.
     `STALE` when the fingerprint does not match; `INVALID` when the sign-off cannot count; else `not accepted`."""
     sign = signoffs.get(row["id"])
@@ -237,7 +248,7 @@ def acceptance(row: dict, signoffs: dict[str, dict], root: Path = ROOT) -> str:
     problem = sign_off_problem(row, sign, root)
     if problem:
         return f"INVALID sign-off ({problem})"
-    if sign.get("fingerprint") != fingerprint(row, root):
+    if sign.get("fingerprint") != fingerprint(row, root, read):
         return "STALE (row or cited file changed since sign-off; re-review)"
     return f"accepted by {sign['reviewer']} on {sign['date']}"
 
@@ -251,7 +262,8 @@ def build(
     )
     # Retired requirements remain traceable in REQUIREMENTS.md, not in the live acceptance view.
     rows = [r for r in rows if r["status"] != "Dropped"]
-    accept = {r["id"]: acceptance(r, signoffs, root) for r in rows}
+    read = Seen()
+    accept = {r["id"]: acceptance(r, signoffs, root, read) for r in rows}
     accepted = {
         ident for ident, value in accept.items() if value.startswith("accepted by")
     }

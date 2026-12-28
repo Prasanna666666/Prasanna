@@ -18,6 +18,11 @@ jobs:
           python-version: "3.13"
       - run: pip install -q -e "kit[secure]" -e core
       - run: python scripts/live_checks.py
+      - name: The connector protocol against its own reference server
+        run: |
+          npm install --silent --prefix "$RUNNER_TEMP/mcp" @modelcontextprotocol/server-everything@1.0.0
+          pip install -q pytest
+          cd core && ATLAS_MCP_SERVER="$RUNNER_TEMP/mcp/node_modules/@modelcontextprotocol/server-everything/dist/index.js" python -m pytest -q -p no:cacheprovider --tb=short tests/test_mcp_real_server.py
   model:
     runs-on: ubuntu-latest
     timeout-minutes: 90

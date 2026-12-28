@@ -18,6 +18,7 @@ from atlas_core.access import AllowAll
 from atlas_core.attachment_review import read_attachments
 from atlas_core.errors import CoreError
 from atlas_core.gmail_mailbox import GmailMailbox, GmailSignIn
+from atlas_core.insights import mail_cards
 from atlas_core.mail import MailIndex
 from atlas_core.source_watch import SourceWatchers
 
@@ -154,6 +155,10 @@ def test_the_morning_reading_has_the_attachment_and_only_the_meaning_is_kept(tmp
     source, version, text = index.not_understood(1)[0]
     assert len(text) <= 6_000 and "EUR 950.00" in text  # a long message leaves room for its files
     index.keep_understood(source, version, ("bill", "Rent for January", "2027-01-05", "950.00"))
+    useful = index.list_useful()
+    assert [(row["kind"], row["due"], row["amount"]) for row in useful] == [("bill", "2027-01-05", "950.00")]
+    due = mail_cards({"state": "available", "items": useful})[1]  # INS-01: a bill that stands only in the attached file reaches the owner's cards
+    assert (due["title"], due["value"], due["detail"]) == ("Next due", "2027-01-05", "Amount 950.00")
     assert index.unopened() == [{"name": "macro.docx", "reason": attachment_check.ACTIVE}]
     stored = " ".join(str(value) for row in index._conn.execute("SELECT * FROM msgs") for value in tuple(row))
     assert "The rent is" not in stored

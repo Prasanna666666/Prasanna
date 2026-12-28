@@ -187,6 +187,7 @@ def _exchange(  # noqa: PLR0913 - one request, each part named
     before_send: Callable[[], bool] | None,
     deadline: float,
     most: int | None = None,
+    take: dict[str, str] | None = None,
 ) -> tuple[int, bytes]:
     """Connect, send the request once the owner's access check passes, and read a bounded reply before the deadline."""
     conn.connect()
@@ -200,12 +201,14 @@ def _exchange(  # noqa: PLR0913 - one request, each part named
     wire.settimeout(_remaining(deadline))
     with conn.getresponse() as reply:
         _remaining(deadline)
+        for name in take or ():
+            take[name] = reply.getheader(name) or ""  # type: ignore[index]
         if reply.status >= REDIRECT_OR_ERROR:
             return reply.status, b""
         return reply.status, _bounded_body(reply, wire, deadline, most)
 
 
-def request(
+def request(  # noqa: PLR0913 - one request, each part named
     method: str,
     url: str,
     headers: dict[str, str],
@@ -214,8 +217,9 @@ def request(
     require_public: bool = False,
     before_send: Callable[[], bool] | None = None,
     most: int | None = None,
+    take: dict[str, str] | None = None,
 ) -> tuple[int, bytes]:
-    """Return a direct bounded HTTP(S) response, never following redirects or ambient proxy settings."""
+    """Return a direct bounded HTTP(S) response, never following redirects or ambient proxy settings. `take` names the reply headers to fill in."""
     if method not in _HTTP_METHODS:
         raise OSError("method_not_permitted")
     deadline = monotonic() + (TIMEOUT if most is None or most <= MAX_REPLY_BYTES else LARGE_TIMEOUT)
@@ -229,7 +233,7 @@ def request(
         target = (parts.path or "/") + ("?" + parts.query if parts.query else "")
         conn = _DirectConnection(host, parts.port or (443 if secure else 80), addresses[0], secure=secure, deadline=deadline)
         try:
-            return _exchange(conn, method, target, body, headers, before_send, deadline, most)
+            return _exchange(conn, method, target, body, headers, before_send, deadline, most, take)
         finally:
             conn.close()
     except (http.client.HTTPException, ValueError) as error:
