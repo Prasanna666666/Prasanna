@@ -43,7 +43,7 @@ CARD_AREAS = ("money", "wellbeing", "papers", "inbox", "travel")
 ATTACHMENT_PAGES: tuple[str, ...] = tuple(_RULES.get("page_attachment_pages", ()))  # pages that show mail attachment facts (policy data)
 TRIPS_KEY = "trips"  # the input key of the weather facts at upcoming trips (grant-checked by the api); it is not a page area
 TRIP_RECORDS_KEY = "trip_records"  # the input key of the Travel records as trip rows (id, title, starts, destination, journey_status), read under the Travel grant; not a page area
-PHOTO_PLACE_TITLE = "Photos by place"  # shown only when the photo index holds place names (a photo's `place`)
+PHOTO_PLACE_TITLE = "Photos by place"  # the place groups of the photos with GPS (photo_timeline.place_groups); hidden when no photo has GPS
 PHOTO_DATE_TITLE = "Recent photos by date"
 DOCUMENTS_TYPE_TITLE = "Documents by type"
 TRIP_PAGES = ("travel", "today")
@@ -206,7 +206,7 @@ def travel_page(evidence: Mapping[str, Any] | None) -> tuple[dict[str, Any], lis
 
 def photos_page(timeline: Mapping[str, Any] | None) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """Photos and videos per month from the metadata snapshot, as a carousel of months; the indexed photos grouped by place (only where the index
-    holds a place name) and by their recent dates. An empty index gives no visual."""
+    holds a place name or the local model's name) and by their recent dates. An empty index gives no visual."""
     if not timeline or timeline.get("state") != "metadata_snapshot":
         return {}, []
     months = list(timeline.get("months", []))
@@ -214,12 +214,12 @@ def photos_page(timeline: Mapping[str, Any] | None) -> tuple[dict[str, Any], lis
     out = {"total_in_snapshot": total, "input_capped": bool(timeline.get("input_capped", False))}
     rows = [{"label": m["month"], "value": f"{m['photos']} photos, {m['videos']} videos"} for m in months]
     latest = [dict(asset) for asset in timeline.get("latest", [])]  # newest first, as the snapshot sorts them
-    places = Counter(str(asset["place"]) for asset in latest if asset.get("place"))
+    places = [dict(group) for group in timeline.get("places", [])]  # the place groups the Core formed (no coordinates); the largest first
     by_place = _visual(
         "list",
         PHOTO_PLACE_TITLE,
-        str(sum(places.values())),
-        [{"label": place, "value": f"{count} photos"} for place, count in sorted(places.items(), key=lambda kv: (-kv[1], kv[0]))],
+        str(sum(int(group["photos"]) for group in places)),
+        [{"label": group["label"], "value": f"{group['photos']} photos"} for group in places],
     )
     days = Counter(str(asset["taken_at"])[:10] if asset.get("taken_at") else "Date unknown" for asset in latest)
     by_date = _visual("list", PHOTO_DATE_TITLE, str(len(latest)), [{"label": day, "value": f"{count} photos"} for day, count in days.items()])

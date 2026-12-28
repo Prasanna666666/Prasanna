@@ -133,6 +133,7 @@ from .native_calendar_block import LocalCalendarPort, NativeCalendarBlocks
 from .operations import DeviceOperations, Operations
 from .photo_index import PhotoIndex
 from .photo_timeline import MAX_INPUT as PHOTO_MAX_INPUT
+PLACE_NAME_CACHE = 64  # the model's place names kept for the photos page (photo_timeline.place_groups)
 from .photo_timeline import PhotoPageChanged
 from .photo_timeline import timeline as photos_timeline
 from .policy import PermissionRevoked, PolicyEngine
@@ -1637,7 +1638,7 @@ class Core:
             raise CoreError("source_denied")
         try:
             records, capped = self._read_photo_snapshot(adapter, source, filters)
-            report = photos_timeline(records, source, self.clock(), filters, grant=grant, input_capped=capped)
+            report = photos_timeline(records, source, self.clock(), filters, grant=grant, input_capped=capped, namer=self._place_namer(source))
         except PhotoPageChanged:
             if source not in self.access.retain_granted({source: grant}):
                 raise CoreError("source_denied") from None
@@ -1649,6 +1650,21 @@ class Core:
         if source not in self.access.retain_granted({source: grant}):
             raise CoreError("source_denied")
         return report
+
+    def _place_namer(self, source: str) -> Callable[[list[str]], str]:
+        """Names the photo place groups with the local model, under the photos grant. The facts carry only counts and dates, never coordinates;
+        the answers are cached by their facts so an unchanged library asks the model once."""
+        cache: dict[str, str] = self.__dict__.setdefault("_place_name_cache", {})
+
+        def namer(facts: list[str]) -> str:
+            key = "\n".join(facts)
+            if key not in cache:
+                if len(cache) >= PLACE_NAME_CACHE:  # bounded: the answers for the newest library shapes only
+                    cache.clear()
+                cache[key] = self.service.insight_wording(facts, [source])
+            return cache[key]
+
+        return namer
 
     def _read_photo_snapshot(self, adapter: Any, source: str, filters: dict[str, str]) -> tuple[list[Record], bool]:
         """The bounded photo snapshot and whether the cap left records out (PRD-Q09)."""

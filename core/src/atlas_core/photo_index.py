@@ -78,6 +78,11 @@ def snapshot_record(source_id: str, source_type: str, kind: str, taken: str, cap
         fields["size"] = f"{details['width']}x{details['height']}"
     if details.get("content_sha256"):
         fields["content_sha256"] = details["content_sha256"]
+    lat, lon = _number(details.get("latitude")), _number(details.get("longitude"))
+    if lat is not None and lon is not None and math.isfinite(lat) and math.isfinite(lon):
+        fields["latitude"], fields["longitude"] = f"{lat:.{LOCATION_DECIMALS}f}", f"{lon:.{LOCATION_DECIMALS}f}"  # the stored place, rounded (PRIV-P4)
+    if details.get("place"):
+        fields["place"] = str(details["place"])[:80]  # a place name the index holds (none is read from EXIF today)
     try:
         return Record(source_id, source_type, when, (details.get("file_name") or kind)[:120], fields)
     except RecordError:

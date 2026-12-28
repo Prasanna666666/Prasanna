@@ -16205,6 +16205,21 @@
             "input_capped": {
               "type": "boolean",
               "description": "PRD-Q09: true when the owner has more photos than the bounded snapshot reads; optional so existing payloads stay valid"
+            },
+            "places": {
+              "type": "array",
+              "maxItems": 100,
+              "description": "Photos with GPS grouped by place on the Core (no coordinates): a label (the index's place name, the local model's name or a date label), a photo count and how the label was made; optional so existing payloads stay valid",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["label", "photos", "named_by"],
+                "properties": {
+                  "label": {"type": "string", "minLength": 1, "maxLength": 60},
+                  "photos": {"type": "integer", "minimum": 1, "maximum": 5000},
+                  "named_by": {"enum": ["index", "model", "dates"]}
+                }
+              }
             }
           }
         }

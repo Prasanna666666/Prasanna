@@ -21,9 +21,9 @@ def _visual(body: dict, title: str) -> dict:
     return next(v for v in body["visuals"] if v["title"] == title)
 
 
-def _photos(latest: list[dict]) -> dict:
+def _photos(latest: list[dict], places: list[dict] | None = None) -> dict:
     months = [{"month": "2026-12", "photos": len(latest), "videos": 0}] if latest else []  # an empty index has no months
-    return {"state": "metadata_snapshot", "total_in_snapshot": len(latest), "input_capped": False, "months": months, "latest": latest}
+    return {"state": "metadata_snapshot", "total_in_snapshot": len(latest), "input_capped": False, "months": months, "latest": latest, "places": places or []}
 
 
 # -- Travel: the trip records as trip cards ----------------------------------------------------------------------------------------------
@@ -118,11 +118,12 @@ def test_an_ungranted_document_source_shows_nothing(tmp_path):
 def test_a_synthetic_photo_with_a_place_shows_on_the_photos_page(tmp_path):
     h = _owner(tmp_path, ["photos"])
     latest = [
-        {"id": "p1", "taken_at": "2026-12-20T10:00:00Z", "kind": "photo", "place": "Lisbon"},
-        {"id": "p2", "taken_at": "2026-12-20T11:00:00Z", "kind": "photo", "place": "Lisbon"},
+        {"id": "p1", "taken_at": "2026-12-20T10:00:00Z", "kind": "photo"},
+        {"id": "p2", "taken_at": "2026-12-20T11:00:00Z", "kind": "photo"},
         {"id": "p3", "taken_at": "2026-12-18T09:00:00Z", "kind": "photo"},
     ]
-    h.api._photo_timeline_port = lambda filters: _photos(latest)
+    places = [{"label": "Lisbon", "photos": 2, "named_by": "index"}]
+    h.api._photo_timeline_port = lambda filters: _photos(latest, places)
     status, body = _page(h, "photos")
     assert status == 200 and body["status"] == "ok"
     assert _visual(body, pages.PHOTO_PLACE_TITLE)["items"] == [{"label": "Lisbon", "value": "2 photos"}]

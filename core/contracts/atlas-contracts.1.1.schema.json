@@ -20091,6 +20091,39 @@
             "input_capped": {
               "type": "boolean",
               "description": "PRD-Q09: true when the owner has more photos than the bounded snapshot reads; optional so existing payloads stay valid"
+            },
+            "places": {
+              "type": "array",
+              "maxItems": 100,
+              "description": "Photos with GPS grouped by place on the Core (no coordinates): a label (the index's place name, the local model's name or a date label), a photo count and how the label was made; optional so existing payloads stay valid",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "label",
+                  "photos",
+                  "named_by"
+                ],
+                "properties": {
+                  "label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 60
+                  },
+                  "photos": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 5000
+                  },
+                  "named_by": {
+                    "enum": [
+                      "index",
+                      "model",
+                      "dates"
+                    ]
+                  }
+                }
+              }
             }
           }
         }
@@ -23460,10 +23493,92 @@
         }
       }
     },
+    "SourceRow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "title",
+        "status",
+        "detail",
+        "action",
+        "explain_next"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "enum": [
+            "documents",
+            "photos",
+            "finance",
+            "health",
+            "travel",
+            "mail",
+            "mail_attachments",
+            "calendar",
+            "notes",
+            "weather"
+          ]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "connected",
+            "not_connected",
+            "needs_setup",
+            "blocked"
+          ]
+        },
+        "detail": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "action": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "allow",
+            "connect",
+            "setup",
+            null
+          ]
+        },
+        "explain_next": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        }
+      }
+    },
     "SourceType": {
       "type": "string",
       "pattern": "^[a-z][a-z_]{1,31}$",
       "description": "A kind of source (for example documents or mail). The known kinds and their sensitivity are data in policy-rules.json, not code."
+    },
+    "SourcesList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sources"
+      ],
+      "properties": {
+        "sources": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "items": {
+            "$ref": "#/$defs/SourceRow"
+          }
+        }
+      }
     },
     "SpaceItem": {
       "type": "object",
@@ -28373,88 +28488,6 @@
                 "type": "boolean"
               }
             }
-          }
-        }
-      }
-    },
-    "SourceRow": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "id",
-        "title",
-        "status",
-        "detail",
-        "action",
-        "explain_next"
-      ],
-      "properties": {
-        "id": {
-          "type": "string",
-          "enum": [
-            "documents",
-            "photos",
-            "finance",
-            "health",
-            "travel",
-            "mail",
-            "mail_attachments",
-            "calendar",
-            "notes",
-            "weather"
-          ]
-        },
-        "title": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
-        },
-        "status": {
-          "type": "string",
-          "enum": [
-            "connected",
-            "not_connected",
-            "needs_setup",
-            "blocked"
-          ]
-        },
-        "detail": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 120
-        },
-        "action": {
-          "type": [
-            "string",
-            "null"
-          ],
-          "enum": [
-            "allow",
-            "connect",
-            "setup",
-            null
-          ]
-        },
-        "explain_next": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 160
-        }
-      }
-    },
-    "SourcesList": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "sources"
-      ],
-      "properties": {
-        "sources": {
-          "type": "array",
-          "minItems": 1,
-          "maxItems": 20,
-          "items": {
-            "$ref": "#/$defs/SourceRow"
           }
         }
       }

@@ -329,10 +329,15 @@
         "date_source",
         "size",
         "favourite",
-        "content_sha256"
+        "content_sha256",
+        "latitude",
+        "longitude",
+        "place"
       ],
       "not_indexed": [
-        "content_sha256"
+        "content_sha256",
+        "latitude",
+        "longitude"
       ],
       "required": [
         "kind",

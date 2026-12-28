@@ -500,6 +500,8 @@ ALLOWED_FREE_TEXT = {
     "PageView/properties/visuals/items/anyOf/0/properties/value",
     "PageView/properties/visuals/items/anyOf/0/properties/items/items/properties/label",
     "PageView/properties/visuals/items/anyOf/0/properties/items/items/properties/value",
+    # PAGE-01: a photo place group's label: the index's place name, or the local model's name of at most a few words with no digit (photo_timeline.place_groups), or a month label; no coordinates. Owner or paired device, never logged.
+    "PhotoTimeline/oneOf/1/properties/places/items/properties/label",
     # PAGE-01: the owner's own transaction category name, shown on the money page donut only; owner or paired device, never logged.
     "FinanceSummary/properties/categories/properties/rows/items/properties/category",
     # PAGE-01: the input a visual needs, a fixed sentence per visual name (pages.MISSING_NEEDS); never an owner's record text.
