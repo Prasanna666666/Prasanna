@@ -43,3 +43,24 @@ Source presence and unit tests establish implementation evidence only. They do *
 5. **Owner accepted** — the owner confirms the result.
 
 No claim of visual acceptance is made by this map. Website and native screens are separate implementations and must each be checked.
+
+
+## Document retrieval architecture (verified from source)
+
+Document retrieval should use the existing persistent index, not a model-driven walk through the folder for each question.
+
+- `DocumentIndex` stores extracted document text, block/page boundaries, content versions and metadata in its encrypted SQLite store.
+- The `postings` table is an inverted term index (`term → document path`). It is prepared from existing indexed text and updated when a document is indexed or replaced.
+- A query is tokenized, candidate documents are selected through the postings table, and passages are ranked and returned with exact evidence spans. The search path does not need an LLM to read all documents.
+- The search layer checks current file state and excludes stale indexed text. If a previously indexed file changed, that specific file can be re-extracted before it is used as evidence; this is a correctness safeguard, not a full-folder reread.
+- Folder discovery/indexing is a separate maintenance operation. It is incremental and bounded; new or changed files are extracted in slices, with foreground questions taking priority.
+- Model-based enrichment is separate from document indexing. The current policy has `read_by_model: ["mail"]`; document retrieval must not depend on background model reading of each document.
+
+**Decision:** keep and reuse the existing encrypted inverted index for document search. Do not introduce a second index or use model-by-model document reading as the retrieval mechanism. If the UI reports that a greeting is searching documents, fix the chat intent/routing path so greetings and ordinary conversation do not invoke source retrieval; do not hide the status text and do not solve this by scanning more files.
+
+**Performance acceptance tests still required:**
+- A greeting such as “Hi” causes zero document/mail/photo source searches and does not start model inference unless the conversational response itself requires it.
+- Repeating the same document question does not re-extract unchanged files; it reuses indexed text and postings.
+- Adding or changing one file indexes/re-extracts only that file (plus any explicitly required metadata work), not the whole folder.
+- Search latency is measured separately for a warm index and a first-time index; report candidate count, passages examined, changed files re-read and elapsed time without logging document content or paths.
+- A changed file is never answered from stale text; if its fresh extraction is not ready, the answer must say the source is not yet searchable rather than silently using the old version.
