@@ -1631,18 +1631,21 @@ class TaskService:
         d = self._d
         self._boundary(task_id)
         d.faults.hit("before:retrieved")
-        d.store.note(
-            task_id, {"retrieval_started": sorted(token.permitted)}, d.clock()
-        )  # durable BEFORE the search: a crash after it must not look untouched (source types only, no content); it proves an ATTEMPT, not a retrieval
-        d.faults.hit("after:attempt")
         _, prior = d.store.checkpoint(task_id)
         if "watched_review" in prior:
+            d.store.note(task_id, {"retrieval_started": [prior["watched_review"]["source"]]}, d.clock())
+            d.faults.hit("after:attempt")
             result = self._step(task_id, lambda: self._watch_passages(prior["watched_review"], token))
         elif "specialist_grants" in prior and self._is_errand(task_id):
+            d.store.note(task_id, {"retrieval_started": sorted(token.permitted)}, d.clock())
+            d.faults.hit("after:attempt")
             result = self._agent_retrieve(task_id, token, question)
         elif "specialist_grants" in prior:
+            d.store.note(task_id, {"retrieval_started": sorted(token.permitted)}, d.clock())
+            d.faults.hit("after:attempt")
             result = self._workforce_retrieve(task_id, token, question, self._plan(task_id, token, question))
         else:
+            # Ordinary owner chat records only the sources the model actually selected.
             result = self._ordinary_retrieve(task_id, token, question)
         result = self._with_photos(token, prior.get("photos") or [], result, now=bool(prior.get("photo_sent")))
         d.log.emit("retrieval.finished", "gate", task_id, count=len(result.passages))
@@ -1768,6 +1771,7 @@ class TaskService:
         creator = d.store.creator(task_id)
         owner_planner = bool(creator and d.owner_client_active is not None and d.owner_client_active(creator))
         if not owner_planner or not token.permitted or not self._can_plan(task_id):
+            d.store.note(task_id, {"retrieval_started": sorted(token.permitted)}, d.clock())
             return self._step(
                 task_id,
                 lambda: self._with_previous_question(task_id, token, self._retrieval.fetch(token, d.retriever, question, d.clock(), d.policy, d.clock)),
@@ -1775,6 +1779,9 @@ class TaskService:
 
         # Intent and source selection precede retrieval. The planner receives no document passages.
         queries = self._plan(task_id, token, question)
+        if queries:
+            # Durable marker immediately before the selected reads, never for sources the model did not choose.
+            d.store.note(task_id, {"retrieval_started": sorted(queries)}, d.clock())
         if self._becomes_errand(task_id, token):
             return self._agent_retrieve(task_id, token, question)
         if not queries:
