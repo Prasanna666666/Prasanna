@@ -46,7 +46,7 @@ TRIP_RECORDS_KEY = "trip_records"  # the input key of the Travel records as trip
 PHOTO_PLACE_TITLE = "Photos by place"  # the place groups of the photos with GPS (photo_timeline.place_groups); hidden when no photo has GPS
 PHOTO_DATE_TITLE = "Recent photos by date"
 DOCUMENTS_TYPE_TITLE = "Documents by type"
-TRIP_PAGES = ("travel", "today")
+TRIP_PAGES = ("travel",)  # the Travel page lists its trips; Today shows the next trip through its cards
 MAP_KEY = "trip_map"  # the input key of the Travel map pins (trip_weather.map_pins, one per planned trip with a destination); it is not a page area
 MAP_PAGE = "travel"  # the map shows on the Travel page only
 MAP_ITEM_KEYS = ("id", "title", "latitude", "longitude", "detail")
@@ -283,8 +283,9 @@ def trip_map_visual(pins: Sequence[Mapping[str, Any]]) -> dict[str, Any] | None:
 
 
 def today_page(cards: Sequence[Mapping[str, str]]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """The day's cards as a list, so the first screen shows what the other pages hold."""
-    rows = [{"label": card["title"], "value": card["value"]} for card in cards]
+    """The day's mixed items (insights.today_mix: a short list from every granted area, in the model's order). Each row is the item's title and its
+    value with the computed detail; no per-area visual is added, so no one area fills the page."""
+    rows = [{"label": card["title"], "value": " · ".join(part for part in (card["value"], card["detail"]) if part)} for card in cards]
     return {"cards": len(cards)}, _keep(_visual("list", "Today", str(len(cards)), rows))
 
 
@@ -330,10 +331,16 @@ def build(page: str, inputs: Mapping[str, Any], cards: Sequence[Mapping[str, str
     summary: dict[str, Any] = {}
     visuals: list[dict[str, Any]] = []
     if page == "today":
+        # Today is the mixed item list only: every granted area contributes through its cards, not through its own visuals
         summary, visuals = today_page(cards)
-        for area in PAGE_AREAS[page]:
-            if area in inputs and area in BUILDERS:
-                visuals.extend(BUILDERS[area](inputs[area])[1])
+        return {
+            "status": "ok",
+            "page": page,
+            "summary": summary,
+            "visuals": visuals[:MAX_VISUALS],
+            "insights": [dict(card) for card in cards],
+            "missing": [],
+        }
     else:
         for area in PAGE_AREAS[page]:
             if area in inputs:

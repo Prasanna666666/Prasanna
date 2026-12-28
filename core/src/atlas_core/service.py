@@ -3037,7 +3037,7 @@ class TaskService:
         if not cards:
             return cards, False
         try:
-            return insights.apply_wording(cards, self.insight_wording(insights.facts(cards, documents or ()), sources)), False
+            return insights.apply_wording(cards, self.insight_wording(insights.facts(cards), sources)), False
         except Exception as error:  # the model is optional for these cards; log the error class only
             log.info("insights model unavailable: %s", type(error).__name__)
             return cards, True
@@ -3045,13 +3045,30 @@ class TaskService:
     def insight_wording(self, facts: list[str], sources: list[str], choice: str | None = None) -> str:
         """INS-01: one call to the local model over the code-computed insight lines, under a current permit for exactly the sources the
         cards were built from. The model sees no passage; the reply is checked by the caller before any word is used."""
+        return self._insight_plan("Write a short card title and detail for each numbered line.", facts, sources, choice)
+
+    def today_cards(
+        self, *, money, documents, mail, travel, health, sources: list[str], trips=None
+    ) -> tuple[list[dict[str, str]], bool]:
+        """Today: the mixed items from every granted area (insights.today_candidates), in the order the local model gives them under a permit for
+        exactly the granted sources, then one from each area with data (insights.today_mix). A model failure keeps the code's order and sets the flag."""
+        cards = insights.today_candidates(money=money, documents=documents, mail=mail, travel=travel, health=health, trips=trips)
+        if not cards:
+            return [], False
+        try:
+            order = insights.parse_order(self._insight_plan("Order the numbered lines by how useful each is to the owner today. Reply with the line numbers only, most useful first.", insights.facts(cards), sources, None), len(cards))
+        except Exception as error:  # the model is optional for Today; log the error class only
+            log.info("today model unavailable: %s", type(error).__name__)
+            return insights.today_mix(cards), True
+        return insights.today_mix(cards, order), False
+
+    def _insight_plan(self, instruction: str, facts: list[str], sources: list[str], choice: str | None) -> str:
+        """One local model call over the numbered insight lines, under a current permit for exactly `sources`; the caller checks the reply."""
         d = self._d
         _, token = d.policy.decide(sources, d.clock())
         if token is None or token.permitted != frozenset(sources):
             raise CoreError("source_denied")
-        context = self._builder.build(
-            token, "Write a short card title and detail for each numbered line.", [], d.clock(), purpose="insight", facts=tuple(facts)
-        )
+        context = self._builder.build(token, instruction, [], d.clock(), purpose="insight", facts=tuple(facts))
         with task_mode(None, choice=choice):  # no kind is pinned by the source count: the model's own choice of model decides (default chain when none)
             reply = self._model.plan(token, context, d.clock()).text
         if set(sources) - set(d.policy.revalidate(token, d.clock())[0]):

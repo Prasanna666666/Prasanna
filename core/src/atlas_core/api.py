@@ -1116,7 +1116,7 @@ class CoreApi:
             sources.append("travel")  # the trip weather facts are the Travel records' facts: the model sees them under that grant
         if "inbox" in inputs and inputs["inbox"].get("attachments"):
             sources.append(service.attachment_source())  # the model may only see attachment facts under that grant
-        cards, model_unavailable = service.insight_cards(
+        card_inputs = dict(
             money=inputs.get("money"),
             documents=inputs.get("papers"),
             mail=inputs.get("inbox"),
@@ -1125,6 +1125,10 @@ class CoreApi:
             sources=sources,
             trips=inputs.get("trips"),
         )
+        if page == "today":
+            cards, model_unavailable = service.today_cards(**card_inputs)  # the mixed items; the model orders them, the code picks the mix
+        else:
+            cards, model_unavailable = service.insight_cards(**card_inputs)
         body = service.page_body(page, inputs, cards) | {"model_unavailable": model_unavailable}
         log.info("page served: page=%s areas=%d visuals=%d", page, len(inputs), len(body["visuals"]))
         reply = self._reply(200, body, "PageView", "1.1")

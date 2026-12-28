@@ -95,12 +95,12 @@ def test_only_title_and_detail_are_ever_changed_by_the_model():
     assert {key: worded[0][key] for key in ("kind", "value", "source", "action")} == {key: cards[0][key] for key in ("kind", "value", "source", "action")}
 
 
-def test_the_facts_sent_to_the_model_carry_no_mail_senders_and_at_most_three_names():
+def test_the_facts_sent_to_the_model_carry_no_mail_senders_and_no_file_names():
     cards = insights.document_cards(_docs("a.txt"))
-    lines = insights.facts(cards, _docs("one.txt", "two.txt", "three.txt", "four.txt"))
+    lines = insights.facts(cards)
     assert lines[0].startswith("1|papers|Documents indexed|1|")
-    assert [line for line in lines if line.startswith("name|")] == ["name|one.txt", "name|two.txt", "name|three.txt"]
-    assert not any("sender" in line for line in lines)
+    assert len(lines) == len(cards)  # no name line: a file name is an internal source name, never sent or shown
+    assert not any("sender" in line or ".txt" in line for line in insights.facts(insights.document_cards(_docs("one.txt", "two.txt"))))
 
 
 # -- the route -----------------------------------------------------------------------------------------------------------------------------

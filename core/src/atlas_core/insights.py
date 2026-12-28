@@ -15,11 +15,12 @@ from .finance_calc import MONEY_DOMAIN
 from .mail_attachment_facts import total_amount
 from .health_calc import HEALTH_DOMAIN
 from .rules import load_rules
-from .trip_weather import card_detail, temperature_text
+from .trip_weather import card_detail, days_text, temperature_text
 
 MAX_CARDS = 5
+TODAY_ITEMS = 5  # the Today list holds at most this many items (the PageView contract bounds insights at five)
+TODAY_PER_KIND = 2  # and at most this many from one area, so no single source fills it
 MAX_WORDS = 11  # each reworded field stays under 12 words
-MAX_NAME = 40  # a document or mail title shown to the model, cut to this many characters
 NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
 _RULES = load_rules().raw  # the source names are policy data, never written here
 KINDS = ("money", "papers", "inbox", "travel", "wellbeing")
@@ -35,10 +36,6 @@ SOURCES = {
 
 def _card(kind: str, title: str, value: str, detail: str) -> dict[str, str]:
     return {"kind": kind, "title": title, "value": value, "detail": detail, "source": SOURCES[kind], "action": ACTIONS[kind]}
-
-
-def _short(name: str) -> str:
-    return name if len(name) <= MAX_NAME else name[: MAX_NAME - 1] + "…"
 
 
 def money_cards(summary: Mapping[str, Any] | None) -> list[dict[str, str]]:
@@ -63,11 +60,11 @@ def money_cards(summary: Mapping[str, Any] | None) -> list[dict[str, str]]:
 
 
 def document_cards(documents: Sequence[Mapping[str, Any]] | None) -> list[dict[str, str]]:
-    """The indexed document count and the date of the newest one, read from the index's own dates."""
+    """The indexed document count and the date of the newest one, read from the index's own dates. File names are never card text (they are internal source names)."""
     if documents is None:
         return []
     dated = [d for d in documents if d.get("modified")]
-    cards = [_card("papers", "Documents indexed", str(len(documents)), f"Newest: {_short(documents[0]['title'])}" if documents else "Nothing indexed yet")]
+    cards = [_card("papers", "Documents indexed", str(len(documents)), "Nothing indexed yet" if not documents else f"{len(dated)} with a date")]
     if dated:
         newest = max(str(d["modified"])[:10] for d in dated)
         cards.append(_card("papers", "Latest document date", newest, f"{len(dated)} dated documents"))
@@ -149,10 +146,9 @@ def compute_cards(
     return cards[:MAX_CARDS]
 
 
-def facts(cards: Sequence[Mapping[str, str]], documents: Sequence[Mapping[str, Any]] = ()) -> list[str]:
-    """The text the model may use: each card's computed text, plus at most three short document names. Mail carries no titles, so none is sent."""
-    lines = [f"{index}|{card['kind']}|{card['title']}|{card['value']}|{card['detail']}" for index, card in enumerate(cards, 1)]
-    return lines + [f"name|{_short(str(d['title']))}" for d in list(documents)[:3]]
+def facts(cards: Sequence[Mapping[str, str]]) -> list[str]:
+    """The text the model may use: each card's computed text only. No file or document name and no mail title is sent."""
+    return [f"{index}|{card['kind']}|{card['title']}|{card['value']}|{card['detail']}" for index, card in enumerate(cards, 1)]
 
 
 def _numbers(text: str) -> set[str]:
@@ -183,4 +179,82 @@ def apply_wording(cards: Sequence[dict[str, str]], reply: str) -> list[dict[str,
         out[index] = original | {"title": title, "detail": detail}
     return out
 
+
+# -- Today: a short mix of every granted area, ordered by the model -------------------------------------------------------------------------
+
+
+def bill_card(summary: Mapping[str, Any] | None) -> list[dict[str, str]]:
+    """The planned bills due by the month end, from the Finance month-end projection (computed by code)."""
+    projection = (summary or {}).get("month_end") if summary and summary.get("state") == "ready" else None
+    if not projection or not int(projection.get("bill_count", 0)):
+        return []
+    currency = str(summary.get("currency", "EUR"))
+    owed = Decimal(str(projection["bills_due"]))
+    return [_card("money", "Bills due this month", f"{currency} {owed:,.2f}", f"{projection['bill_count']} planned bills by {projection['month_end']}")]
+
+
+def latest_reading_card(summary: Mapping[str, Any] | None) -> list[dict[str, str]]:
+    """The most recent health reading across the measures, with its measure, value and date (computed by code)."""
+    if not summary or summary.get("state") != "ready":
+        return []
+    measured = [m for m in summary.get("measures", []) if m.get("latest")]
+    if not measured:
+        return []
+    newest = max(measured, key=lambda m: str(m["latest"]["date"]))
+    return [_card("wellbeing", "Latest reading", f"{newest['latest']['value']} {newest['unit']}", f"{newest['measure']} on {newest['latest']['date']}")]
+
+
+def next_trip_card(trips: Sequence[Mapping[str, Any]] | None) -> list[dict[str, str]]:
+    """The nearest upcoming trip: its name, the destination and the days to go (trip_weather computes the days and the weather)."""
+    if not trips:
+        return []
+    first = trips[0]
+    return [_card("travel", "Next trip", str(first.get("title") or first["destination"]), f"{first['destination']} · {days_text(first)}")]
+
+
+def today_candidates(
+    *,
+    money: Mapping[str, Any] | None = None,
+    documents: Sequence[Mapping[str, Any]] | None = None,
+    mail: Mapping[str, Any] | None = None,
+    travel: Mapping[str, Any] | None = None,
+    health: Mapping[str, Any] | None = None,
+    trips: Sequence[Mapping[str, Any]] | None = None,
+) -> list[dict[str, str]]:
+    """Every card the Today page may choose from, across the granted inputs only (an ungranted or missing input contributes nothing)."""
+    groups = (
+        money_cards(money)[:2] + bill_card(money),
+        document_cards(documents)[:2],
+        (mail_cards(mail) + attachment_cards((mail or {}).get("attachments")))[:2],
+        next_trip_card(trips) + travel_cards(travel)[:1],
+        health_cards(health) + latest_reading_card(health),
+    )
+    return [card for group in groups for card in group]
+
+
+def parse_order(reply: str, count: int) -> list[int]:
+    """The model's ordering: the card numbers in the order it gives them. Unknown or repeated numbers are dropped; an empty result keeps the code's order."""
+    seen: list[int] = []
+    for number in re.findall(r"\d+", reply):
+        index = int(number) - 1
+        if 0 <= index < count and index not in seen:
+            seen.append(index)
+    return seen
+
+
+def today_mix(cards: Sequence[dict[str, str]], order: Sequence[int] | None = None) -> list[dict[str, str]]:
+    """The Today list: the cards in the model's order (the code's order when there is none), first one from each granted area so every
+    area with data is shown, then more up to TODAY_PER_KIND per area and TODAY_ITEMS in all. Not a fixed finance-first order."""
+    ranked_indexes = list(order or []) + [i for i in range(len(cards)) if i not in set(order or [])]
+    ranked = [cards[i] for i in ranked_indexes]
+    chosen: list[int] = []
+    for index, card in enumerate(ranked):
+        if not any(ranked[j]["kind"] == card["kind"] for j in chosen):
+            chosen.append(index)
+    for index, card in enumerate(ranked):
+        if index not in chosen and sum(ranked[j]["kind"] == card["kind"] for j in chosen) < TODAY_PER_KIND:
+            chosen.append(index)
+        if len(chosen) >= TODAY_ITEMS:
+            break
+    return [dict(ranked[j]) for j in sorted(chosen)[:TODAY_ITEMS]]
 
