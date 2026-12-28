@@ -34,6 +34,9 @@ from .watchers import Notification
 FILE = "watchers.json"
 DEFAULT_CADENCE_MINUTES = 5
 DEFAULT_DAILY_BUDGET = 288  # one look every five minutes, all day
+PACES = ("morning", "asked")  # once each morning, or only when the owner asks; every other source keeps its minutes
+MORNING_HOUR = 5  # the owner's own time: done before they are up
+A_DAY = 24 * 60
 MAX_MINUTES, MAX_BUDGET = 1440, 1440
 STATES = ("active", "paused", "stopped", "budget_reached")
 STOP_REASONS = ("source_revoked", "not_permitted", "schedule_finished")
@@ -111,6 +114,7 @@ class SourceWatchers:
         prepare_review: Callable[[str, str, str, dict[str, str]], None] | None = None,
         on_change: Callable[[str, str, dict[str, str], bool], None] | None = None,
         resumed: Callable[[str], None] | None = None,
+        pace: Mapping[str, str] | None = None,
     ) -> None:
         self._file, self._permitted, self._clock, self._notify, self._tz = data_dir / FILE, permitted, clock, notify, tz
         self._lock = threading.RLock()
@@ -126,7 +130,11 @@ class SourceWatchers:
             else _fresh()
             for t in self._types
         }
+        self._pace = {source: kept for source, kept in (pace or {}).items() if kept in PACES}
+        self._asked: set[str] = set()  # the owner pressed "Update now": one look, even while the automatic update is off
         self._load()
+        for source in self._pace.keys() & self._state.keys():
+            self._state[source]["cadence_minutes"] = A_DAY  # its pace decides; saved minutes from before it had one do not
 
     def _load(self) -> None:
         try:
@@ -248,13 +256,16 @@ class SourceWatchers:
     def _save(self) -> None:
         save_json_state(self._file, self._state)
 
-    def look_now(self, source_type: str) -> None:
-        """The owner asked for a look now: the watcher is due at once. Its daily budget and pause still apply."""
+    def look_now(self, source_type: str) -> bool:
+        """The owner asked for a look now: the watcher is due at once. Its daily budget and pause still apply.
+        False when it had never been looked at, so it was due already."""
         with self._lock:
             entry = self._state.get(source_type)
             if entry is not None and entry["last_poll_at"] is not None:
                 entry["last_poll_at"] = None
                 self._save()
+                return True
+            return False
 
     def _commit_entry(self, source: str, replacement: dict[str, Any]) -> None:
         previous = self._state[source]
@@ -384,10 +395,25 @@ class SourceWatchers:
             if entry["stopped"] is not None:
                 entry["stopped"] = None  # permitted again: the watcher starts again (from a fresh baseline after a revocation)
                 self._save()
-            if entry["paused"] or entry["pending_notification"] is not None:
+            if entry["pending_notification"] is not None:
                 return False
-            last = _parse(entry["last_poll_at"])
-            return self._budget_available(entry, now) and (last is None or now - last >= timedelta(minutes=entry["cadence_minutes"]))
+            if source_type in self._asked:
+                return True
+            next_at = None if entry["paused"] else self._planned(source_type, entry, _parse(entry["last_poll_at"]), now)
+            return self._budget_available(entry, now) and next_at is not None and now >= next_at
+
+    def _planned(self, source: str, entry: Mapping[str, Any], last: datetime | None, now: datetime) -> datetime | None:
+        """When this source is looked at next without being asked: now if it never was, then at its own pace. None: only when the owner asks."""
+        if last is None:
+            return now
+        pace = self._pace.get(source)
+        if pace == "asked":
+            return None
+        if pace is None:
+            return last + timedelta(minutes=entry["cadence_minutes"])
+        local = last.astimezone(self._tz)
+        morning = local.replace(hour=MORNING_HOUR, minute=0, second=0, microsecond=0)
+        return (morning if local < morning else morning + timedelta(days=1)).astimezone(UTC)
 
     @staticmethod
     def _current_digests(prints: Mapping[str, tuple[str, str | None]] | None, complete: bool) -> dict[str, str] | None:
@@ -425,6 +451,7 @@ class SourceWatchers:
             if current is not None and notice_for and self._notify is not None:
                 self._mark_pending_notice(entry, current, notice_for, grant_id)
             self._commit_entry(source_type, entry)
+            self._asked.discard(source_type)
             if prints is not None:
                 self._prepare_matching_items(source_type, grant_id, entry, prints, notice_for)
                 self._report_changes(source_type, grant_id, prints, notice_for, previous or {})
@@ -470,11 +497,10 @@ class SourceWatchers:
         last = _parse(entry["last_poll_at"])
         return (
             not self._finish(entry, now)
-            and not entry["paused"]
+            and (source in self._asked or (not entry["paused"] and self._budget_available(entry, now)))
             and self._permitted(source)
             and entry["pending_notification"] is None
             and self._same_binding(source, grant)
-            and self._budget_available(entry, now)
             and (last is None or now >= last)
         )
 
@@ -486,7 +512,7 @@ class SourceWatchers:
         if state["day"] != today:
             state["day"], state["polls_today"] = today, 0
         state["polls_today"] += 1
-        state["last_poll_catch_up"] = _overdue(_parse(state["last_poll_at"]), now, state["cadence_minutes"])
+        state["last_poll_catch_up"] = self._pace.get(source) != "asked" and _overdue(_parse(state["last_poll_at"]), now, state["cadence_minutes"])
         state["last_poll_at"] = _iso(now)
         if source.startswith(EXTERNAL_PREFIX):
             state["last_poll_unavailable"] = unavailable
@@ -557,12 +583,14 @@ class SourceWatchers:
             state = "active"
         return state, stopped, today_polls
 
-    @staticmethod
-    def _next_poll(entry: dict[str, Any], state: str, last: datetime | None, now: datetime) -> datetime | None:
-        """When an active watcher polls next: now if it never polled, else one cadence after the last poll, not after its stop date."""
+    def _next_poll(self, source: str, entry: dict[str, Any], state: str, last: datetime | None, now: datetime) -> datetime | None:
+        """When an active watcher polls next on its own (`_planned`), not after its stop date."""
         if state != "active" or entry["pending_notification"] is not None:
             return None
-        next_at = now if last is None else max(now, last + timedelta(minutes=entry["cadence_minutes"]))
+        planned = self._planned(source, entry, last, now)
+        if planned is None:
+            return None
+        next_at = max(now, planned)
         cutoff = _parse(entry["stop_after"])
         if cutoff is not None and next_at >= cutoff:
             return None
@@ -572,9 +600,11 @@ class SourceWatchers:
         entry = self._state[source_type]
         state, stopped, today_polls = self._row_state(source_type, entry, now)
         last = _parse(entry["last_poll_at"])
-        next_at = self._next_poll(entry, state, last, now)
+        next_at = self._next_poll(source_type, entry, state, last, now)
         return {
             "watcher_id": source_type,
+            **({"pace": self._pace[source_type]} if source_type in self._pace else {}),
+            **({"updating": True} if source_type in self._asked else {}),
             "background_runs": entry["background_runs"],
             "state": state,
             "stop_reason": stopped,
@@ -605,6 +635,10 @@ class SourceWatchers:
         # Checks run in this order and all happen before anything changes.
         self._check_numeric_limits(body)
         if "paused" in body and type(body["paused"]) is not bool:
+            raise CoreError("invalid_request")
+        if source in self._pace and body.keys() & {"cadence_minutes", "daily_budget"}:
+            raise CoreError("invalid_request")  # updated in the morning or when asked: it has no minutes to set
+        if "update_now" in body and (body["update_now"] is not True or source.startswith(EXTERNAL_PREFIX) or not self._permitted(source)):
             raise CoreError("invalid_request")
         self._check_prepare_review(source, body)
         self._check_background_runs(source, body)
@@ -678,6 +712,9 @@ class SourceWatchers:
             if not owner_active():
                 raise CoreError("forbidden")
             self._commit_entry(source, entry)
-        if self._resumed is not None and not source.startswith(EXTERNAL_PREFIX) and not entry["paused"]:
+            asked = "update_now" in body
+            if asked:
+                self._asked.add(source)
+        if self._resumed is not None and not source.startswith(EXTERNAL_PREFIX) and (asked or not entry["paused"]):
             self._resumed(source)
         return self.listing()

@@ -22,7 +22,7 @@ import stat
 import threading
 import time
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import astuple, dataclass, field
 from datetime import UTC, date, datetime, timedelta, tzinfo
 from pathlib import Path
 from typing import Any
@@ -117,7 +117,7 @@ from .health_export import health_original as open_health_original
 from .heating_schedule import HeatingSchedule
 from .household import Household, owner_goals, owner_preferences
 from .identity import BootstrapGate, ClientRegistry, write_durably
-from .intelligence import Gateway, ModelRuntime, Router, Signals
+from .intelligence import Gateway, ModelRuntime, ModelUnavailable, Router, RuntimeFailure, Signals
 from .invoice_monitor_control import InvoiceMonitorControl
 from .location_triggers import LocationTriggers
 from .mail import SCHEMA_VERSION as mail_schema
@@ -139,7 +139,7 @@ from . import trip_weather
 from .chat_internet import SWITCH_FILE, ChatInternetSwitch
 from .photo_timeline import PhotoPageChanged
 from .photo_timeline import timeline as photos_timeline
-from .policy import PermissionRevoked, PolicyEngine
+from .policy import PermissionRevoked, PolicyEngine, PolicyViolation
 from .provider_mail_connect import DesktopMailPort, ProviderMailConnect
 from .provider_mail_search import ProviderMailSearch
 from .provider_mail_session import ProviderMailSession, SealedFileHistory
@@ -174,6 +174,8 @@ INDEX_SLICE = 20
 MAX_FINANCE_SOURCE_PATH = 1024
 LOW_DISK_INDEX_SLICE = 4
 CLOSE_DRAIN_SECONDS = 10.0  # how long close() waits for requests in flight before it closes the stores
+READ_SLICE = 4  # new items the local model reads in one maintenance round
+READ_AGAIN_SECONDS = 300.0
 WATCH_SECONDS = 60  # how often the watchers look for what needs the owner's attention
 DAY_DOMAINS = ("calendar", "travel", "admin", "projects", "commitments", "inventory")  # the records Today reads its schedule and deadlines from
 RETRY_BASE_SECONDS = 0.05  # the pause between rounds of a worker loop, and the first retry wait after a failure
@@ -301,6 +303,8 @@ class CoreConfig:
     records: Mapping[str, tuple[Mailbox, str]] = field(
         default_factory=dict
     )  # Stage 5 domains: source type -> (read-only record source, that store's own key); one encrypted index per type
+    understand: tuple[str, ...] = ()  # the sources whose new items the local model reads by itself (understanding.py)
+    watch_pace: Mapping[str, str] = field(default_factory=dict)  # "morning" or "asked" for a source (source_watch.PACES); one not named is looked at every few minutes
     index_on_grant: bool = False  # chat is open on all the owner's data: a source is indexed as soon as it is allowed, without a second "Index now"
     search_own_records: bool = False  # a question may also be asked of the owner's own trips, events, promises, notes and projects (the edits store)
     clock: Callable[[], datetime] = lambda: datetime.now(UTC)
@@ -522,12 +526,18 @@ class Core:
         )
 
     def apple_sync(self) -> dict[str, object]:
-        """Copy the owner's Apple Reminders and Notes into the documents folder, only while the Core's documents grant is current."""
+        """Copy the owner's Apple Calendar, Reminders and Notes into the documents folder, only while the Core's documents grant is current."""
         if self.config.documents is None:
             return {"error": "no_documents_folder"}
         _, root = self.config.documents
         source = load_rules().document_index_source
-        return apple_sources.export(root, apple_sources.EventKitReminders(), apple_sources.AppleScriptNotes(), permitted=lambda: self.access.permitted(source))
+        return apple_sources.export(
+            root,
+            apple_sources.EventKitReminders(),
+            apple_sources.AppleScriptNotes(),
+            permitted=lambda: self.access.permitted(source),
+            calendar=apple_sources.EventKitCalendar(),
+        )
 
     def _build_indexes(self, c: CoreConfig) -> dict[str, Any]:
         """One encrypted, guarded index per configured source type: documents, Mail, and the Stage 5 domains (the same exact, purgeable index as Mail, one store and one key per type)."""
@@ -620,6 +630,7 @@ class Core:
             prepare_review=self._prepare_watch_review,
             on_change=self._background_event,
             resumed=self.indexing.choose,
+            pace=c.watch_pace,
         )  # UC-038: one watcher per local source, its cadence and budget; a source that is not permitted is not looked at
         self.obligations = Obligations(
             c.data_dir,
@@ -818,6 +829,9 @@ class Core:
 
     def _initialize_runtime_locks(self) -> None:
         self.server: UnixServer | None = None
+        self._written: dict[str, int | None] = {}  # each own store's change count when it was last looked at
+        self._read_again_at = 0.0  # when the reading agent may try again after the model could not be used
+        self._own_change: set[str] = set()  # due only because the owner saved something in Atlas, so nothing outside it is read
         self._scanned: dict[str, datetime] = {}
         self._watched: float | None = None
         self._task_lock = threading.Lock()
@@ -1451,6 +1465,9 @@ class Core:
             return out
         today = self.clock().astimezone(self.config.timezone).date()
         records = [(domain, row.record.title, row.record.fields) for domain in DAY_DOMAINS for row in self.edits.in_domain(domain)]
+        if self.config.documents is not None and self.access.permitted(load_rules().document_index_source):
+            records += apple_sources.day_records(self.config.documents[1])
+        records += self._found_by_reading(today)
         people = [] if self.memory is None else occasions.commitments(self.memory, today)
         meals = (self.edits.household("week")[1] or {}).get("meals") or {}
         return out | {
@@ -2163,6 +2180,7 @@ class Core:
             return
         if self._watched is None or time.monotonic() - self._watched >= WATCH_SECONDS:
             self._watched = time.monotonic()
+            self.gateway.release_idle()
             self.watch()
         self._refresh_adapter_types()
         if self._foreground_requested():
@@ -2191,6 +2209,41 @@ class Core:
         if self.operations is not None:
             self.operations.sweep_approval_previews()
         self._index_slice()
+        self._read_new_items()
+
+    def _read_new_items(self) -> None:
+        """The reading agent: once a source is indexed, the local model reads what is new in it, one item at a time, and gives way to any question.
+        It starts no model when there is nothing new. A model that is missing or busy is tried again later; the items simply stay unread."""
+        for source_type in self.config.understand:
+            index = self.indexes.get(source_type)
+            if not isinstance(index, DocumentIndex | MailIndex) or time.monotonic() < self._read_again_at:
+                continue
+            for _ in range(READ_SLICE):
+                if self._foreground_requested() or self._host_pressure != "normal" or self._stop.is_set() or not self.access.permitted(source_type):
+                    return
+                try:
+                    item = next(iter(index.not_understood(1)), None)
+                    if item is None:
+                        break
+                    source_id, version, text = item
+                    index.keep_understood(source_id, version, astuple(self.service.understand(source_type, text)))
+                except (CoreError, ModelUnavailable, RuntimeFailure, PermissionRevoked, PolicyViolation) as error:
+                    self._read_again_at = time.monotonic() + READ_AGAIN_SECONDS
+                    self.config.log.emit("reading.waits", "service", "reading-agent", error_code="internal_error", exception=type(error).__name__)
+                    return
+
+    def _found_by_reading(self, today: date) -> list[tuple[str, str, dict[str, Any]]]:
+        """What the reading agent found with a day attached, as rows of the day view: soon under To do, later under Coming up."""
+        found = []
+        for source_type in self.config.understand:
+            index = self.indexes.get(source_type)
+            if not isinstance(index, DocumentIndex | MailIndex) or not self.access.permitted(source_type):
+                continue
+            for kind, about, due, _ in index.understood().values():
+                if about and due and kind != "information":
+                    late = (date.fromisoformat(due) - today).days > day_glance.DUE_DAYS
+                    found.append(("read_later" if late else "read", about, {"due_on": due}))
+        return found
 
     def _prepare_watch_review(self, source: str, grant: str, rule: str, raw_refs: dict[str, str]) -> None:
         if source == load_rules().document_index_source:
@@ -2335,6 +2388,7 @@ class Core:
             if self._host_pressure == "critical":
                 index.pause_growth("memory_pressure")
                 continue
+            self._notice_own_changes(source_type, index)
             now = self.clock()
             arrivals = hasattr(index, "watch_arrivals")  # UC-039: a designated folder's arrivals are journalled once and applied a bounded batch per round
             if self.source_watch.due(source_type, now) and not self._scan_source(source_type, index, now):
@@ -2350,6 +2404,28 @@ class Core:
             if rebuildable and index.rebuild_state() == "rebuilding":
                 index.finish_cache_rebuild(index.coverage()["pending"])
 
+    def _notice_own_changes(self, source_type: str, index: DocumentIndex | MailIndex) -> None:
+        """What the owner saves in Atlas itself (a note, a trip, an imported statement) is looked at once it is saved; nothing is read to find that out."""
+        written = getattr(index, "written", None)
+        if written is not None and (count := written()) != self._written.get(source_type):
+            self._written[source_type] = count
+            if self.source_watch.look_now(source_type):
+                self._own_change.add(source_type)
+
+    def _read_apple_notes(self, source_type: str) -> None:
+        """The morning (or asked) update of notes also reads Apple Notes and Reminders on this Mac, and takes in only what that wrote: the rest of
+        the documents folder still waits for the owner. On a machine without them, or without the owner's permission, nothing is written."""
+        if source_type in self._own_change:
+            self._own_change.discard(source_type)
+            return
+        rules = load_rules()
+        documents = self.indexes.get(rules.document_index_source)
+        if source_type != rules.raw["apple_notes_source"] or not isinstance(documents, DocumentIndex) or not self.access.permitted(documents.source_type):
+            return
+        with contextlib.suppress(OSError, BackgroundYield, PermissionRevoked):
+            self.apple_sync()
+            documents.detect_arrivals(yield_to=self._foreground_requested, only=apple_sources.SUBFOLDER)
+
     def _scan_source(self, source_type: str, index: DocumentIndex | MailIndex, now: datetime) -> bool:
         binding = self._watcher_binding(source_type)
         if binding is None:
@@ -2364,6 +2440,7 @@ class Core:
         except MailError:
             pass  # the previous index stands; the source can retry on its normal cadence
         self._scanned[source_type] = now
+        self._read_apple_notes(source_type)
         prints = index.fingerprints() if hasattr(index, "fingerprints") else None
         if self._watcher_binding(source_type) == binding:
             self.source_watch.polled(source_type, prints, bool(index.coverage()["complete"]), now, grant_id=binding)

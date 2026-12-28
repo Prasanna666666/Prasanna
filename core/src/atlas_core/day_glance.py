@@ -21,9 +21,10 @@ _DUE = {
     "admin": (("due_on", ""),),
     "projects": (("due_on", ""),),
     "commitments": (("due_on", ""),),
+    "read": (("due_on", ""),),  # found by the local model in a mail or document
     "inventory": (("return_by", "Return"), ("maintenance_due", "Maintenance"), ("repair_due", "Repair")),
 }
-_LATER = {"admin": (("renewal_on", "Renews"),), "inventory": (("warranty_until", "Warranty ends"),)}
+_LATER = {"read_later": (("due_on", ""),), "admin": (("renewal_on", "Renews"),), "inventory": (("warranty_until", "Warranty ends"),)}
 
 
 def _moment(value: object, zone: tzinfo | None) -> tuple[date, str] | None:

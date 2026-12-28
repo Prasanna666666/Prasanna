@@ -46,6 +46,7 @@ from .maintenance import BACKUP_PHRASE_ITEM, BUNDLE_ITEMS, KEY_ITEMS
 from .mlx_runtime import MlxRuntime
 from .models import Manifest, ModelRejected
 from .recordstore import OWN_RECORD_SOURCES, RecordStore, StoredRecords
+from .rules import load_rules
 from .sandbox import SandboxUnavailable, WorkerReadScope
 from .updater import Installer, UpdateError, UpdateOperations
 from .x_timeline import TimelineSession
@@ -488,6 +489,8 @@ def build_config(data_dir: Path, socket_path: Path, bootstrap_code: str | None, 
         records=records,
         index_on_grant=True,
         search_own_records=True,
+        understand=tuple(load_rules().raw["read_by_model"]),
+        watch_pace=load_rules().raw["watch_pace"],
         closers=closers,
         manifest=manifest,
         model_record_key=record_key,

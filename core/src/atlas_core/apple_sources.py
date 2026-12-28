@@ -1,7 +1,8 @@
-"""Apple Reminders and Notes, read-only, written as files into a subfolder of the owner's documents folder (Apple/). The documents index
+"""Apple Calendar, Reminders and Notes, read-only, written as files into a subfolder of the owner's documents folder (Apple/). The documents index
 then reads them under the documents grant, with the same exact citations as any file. Each backend is replaced by a fake in tests; on a
 machine that is not macOS, or without the owner's permission, a backend reports itself unavailable and nothing is written.
 
+Calendar (with the birthdays macOS keeps in it): EventKit, events only, from a month back to a year ahead.
 Reminders: EventKit through pyobjc (the optional `macos` extra), read with the owner's Reminders permission.
 Notes: Notes' own AppleScript dictionary, read-only (the owner's Automation permission for Notes is required)."""
 
@@ -17,11 +18,14 @@ import sys
 import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Protocol
 
 SUBFOLDER = "Apple"  # written inside the documents folder; the scanner indexes it like any other folder
 REMINDERS_FILE = "reminders.ics"
+CALENDAR_FILE = "calendar.ics"
+EVENTS_BACK, EVENTS_AHEAD = timedelta(days=31), timedelta(days=366)
 NOTES_FOLDER = "notes"
 _UNIT, _RECORD = "\x1f", "\x1e"
 _NOTE_FIELDS = 4  # folder, title, body, id
@@ -60,6 +64,24 @@ class Note:
     item_id: str = ""  # the id the Mac driver addresses (x-coredata://...); written as the note file's last line so the site can add to it
 
 
+@dataclass(frozen=True)
+class Event:
+    """An event read from Apple Calendar. `starts` and `ends` are a day (whole-day event) or a moment with its zone."""
+
+    title: str
+    starts: date | datetime
+    ends: date | datetime | None = None
+    place: str = ""
+    calendar: str = ""
+
+
+class CalendarBackend(Protocol):
+    """Reads the owner's events; it never adds, changes or removes one."""
+
+    def events(self) -> list[Event]:
+        """Return the events from EVENTS_BACK ago to EVENTS_AHEAD from now."""
+
+
 class RemindersBackend(Protocol):
     """Source of reminders that can list them."""
 
@@ -94,6 +116,62 @@ def reminders_ics(items: list[Reminder]) -> bytes:
         lines += [f"STATUS:{'COMPLETED' if item.completed else 'NEEDS-ACTION'}", "END:VTODO"]
     lines.append("END:VCALENDAR")
     return ("\r\n".join(lines) + "\r\n").encode("utf-8")
+
+
+def _stamp(name: str, moment: date | datetime) -> str:
+    if isinstance(moment, datetime):
+        return f"{name}:{moment.astimezone(UTC):%Y%m%dT%H%M%SZ}"
+    return f"{name};VALUE=DATE:{moment:%Y%m%d}"
+
+
+def calendar_ics(items: list[Event]) -> bytes:
+    """One VEVENT per event: its title, start, end, place and calendar, in time order."""
+    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Atlas//Apple Calendar export//EN"]
+    for index, item in enumerate(sorted(items, key=lambda event: (str(event.starts), event.title))):
+        lines += ["BEGIN:VEVENT", f"UID:atlas-event-{index}", f"SUMMARY:{_escape(item.title)}", _stamp("DTSTART", item.starts)]
+        lines += [_stamp("DTEND", item.ends)] if item.ends is not None else []
+        lines += [f"LOCATION:{_escape(item.place)}"] if item.place else []
+        lines += [f"CATEGORIES:{_escape(item.calendar)}", "END:VEVENT"]
+    lines.append("END:VCALENDAR")
+    return ("\r\n".join(lines) + "\r\n").encode("utf-8")
+
+
+def _unescape(value: str) -> str:
+    return re.sub(r"\\(.)", lambda found: " " if found.group(1) in "nN" else found.group(1), value)
+
+
+def _when(line: str) -> str | None:
+    """A date or UTC time written by this module, as ISO text."""
+    value = line.rpartition(":")[2]
+    try:
+        if len(value) == len("20261228"):
+            return datetime.strptime(value, "%Y%m%d").date().isoformat()
+        return datetime.strptime(value, "%Y%m%dT%H%M%SZ").replace(tzinfo=UTC).isoformat()
+    except ValueError:
+        return None
+
+
+def day_records(root: Path) -> list[tuple[str, str, dict[str, Any]]]:
+    """What the last export holds for the day view, as (domain, title, fields): events with their start, and open reminders with their due date.
+    Only the two files this module wrote are read; a missing or changed file gives nothing."""
+    target = root / SUBFOLDER
+    owned = _owned(target)
+    found: list[tuple[str, str, dict[str, Any]]] = []
+    for name, domain, stamp, field in ((CALENDAR_FILE, "calendar", "DTSTART", "starts"), (REMINDERS_FILE, "commitments", "DUE", "due_on")):
+        path = target / name
+        if name not in owned or path.is_symlink() or not _inside(path, target):
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, ValueError):
+            continue
+        for block in re.split(r"BEGIN:V(?:EVENT|TODO)", text)[1:]:
+            lines = block.split("\n")
+            title = next((_unescape(line[8:].strip()) for line in lines if line.startswith("SUMMARY:")), "")
+            at = next((_when(line.strip()) for line in lines if line.startswith(stamp)), None)
+            if title and at and "STATUS:COMPLETED" not in block:
+                found.append((domain, title, {field: at}))
+    return found
 
 
 def note_text(note: Note) -> bytes:
@@ -156,6 +234,34 @@ class AppleScriptNotes:
         return out
 
 
+class EventKitCalendar:
+    """Events through EventKit (pyobjc). Read-only: it fetches events and never saves or removes one."""
+
+    def events(self) -> list[Event]:
+        """Read the events of every calendar the owner has, birthdays included."""
+        if sys.platform != "darwin":
+            raise BackendUnavailable("not_macos")
+        try:
+            import EventKit  # the optional macos extra; not installed on other systems
+            from Foundation import NSDate
+        except ImportError:
+            raise BackendUnavailable("eventkit_not_installed") from None
+        store = EventKit.EKEventStore.alloc().init()  # pragma: no cover - needs the macOS store
+        if not _wait_for_access(store, EventKit.EKEntityTypeEvent):  # pragma: no cover
+            raise BackendUnavailable("calendar_permission")
+        now = datetime.now(UTC)  # pragma: no cover
+        first, last = (NSDate.dateWithTimeIntervalSince1970_(moment.timestamp()) for moment in (now - EVENTS_BACK, now + EVENTS_AHEAD))  # pragma: no cover
+        rows = store.eventsMatchingPredicate_(store.predicateForEventsWithStartDate_endDate_calendars_(first, last, None)) or []  # pragma: no cover
+        return [_event(row) for row in rows]  # pragma: no cover
+
+
+def _event(row: Any) -> Event:  # pragma: no cover - needs an EventKit event
+    whole = bool(row.isAllDay())
+    moments = [datetime.fromtimestamp(at.timeIntervalSince1970(), tz=UTC) if at is not None else None for at in (row.startDate(), row.endDate())]
+    starts, ends = (at.astimezone().date() if whole and at is not None else at for at in moments)
+    return Event(str(row.title() or ""), starts or datetime.now(UTC), None if whole else ends, str(row.location() or ""), str(row.calendar().title()))
+
+
 class EventKitReminders:
     """Reminders through EventKit (pyobjc). Read-only: it fetches reminders and never saves or removes one."""
 
@@ -168,7 +274,7 @@ class EventKitReminders:
         except ImportError:
             raise BackendUnavailable("eventkit_not_installed") from None
         store = EventKit.EKEventStore.alloc().init()
-        granted = _wait_for_reminders_access(store)
+        granted = _wait_for_access(store, 1)  # EKEntityTypeReminder == 1
         if not granted:
             raise BackendUnavailable("reminders_permission")
         calendars = store.calendarsForEntityType_(EventKit.EKEntityTypeReminder) or []
@@ -180,7 +286,7 @@ class EventKitReminders:
         return out
 
 
-def _wait_for_reminders_access(store: Any) -> bool:  # pragma: no cover - needs the macOS permission prompt
+def _wait_for_access(store: Any, kind: int) -> bool:  # pragma: no cover - needs the macOS permission prompt
     import threading
 
     done = threading.Event()
@@ -190,7 +296,11 @@ def _wait_for_reminders_access(store: Any) -> bool:  # pragma: no cover - needs 
         result.append(bool(granted))
         done.set()
 
-    store.requestAccessToEntityType_completion_(1, handler)  # EKEntityTypeReminder == 1
+    full = {0: "requestFullAccessToEventsWithCompletion_", 1: "requestFullAccessToRemindersWithCompletion_"}[kind]  # macOS 14 and later
+    if hasattr(store, full):
+        getattr(store, full)(handler)
+    else:
+        store.requestAccessToEntityType_completion_(kind, handler)
     done.wait(120)
     return bool(result and result[0])
 
@@ -226,8 +336,8 @@ NOTE_FILE = re.compile(rf"{NOTES_FOLDER}/[0-9a-f]{{24}}\.txt")  # the exact shap
 
 
 def _generated(rel: object) -> bool:
-    """True only for the exact paths the exporter writes: reminders.ics or notes/<generated-name>.txt."""
-    return isinstance(rel, str) and (rel == REMINDERS_FILE or NOTE_FILE.fullmatch(rel) is not None)
+    """True only for the exact paths the exporter writes: reminders.ics, calendar.ics or notes/<generated-name>.txt."""
+    return isinstance(rel, str) and (rel in (REMINDERS_FILE, CALENDAR_FILE) or NOTE_FILE.fullmatch(rel) is not None)
 
 
 def _inside(path: Path, target: Path) -> bool:
@@ -251,7 +361,7 @@ class _Revoked(Exception):
     """The owner's documents grant was withdrawn part-way through an export."""
 
 
-def export(root: Path, reminders: RemindersBackend, notes: NotesBackend, permitted: Callable[[], bool] = lambda: True) -> dict[str, object]:
+def export(root: Path, reminders: RemindersBackend, notes: NotesBackend, permitted: Callable[[], bool] = lambda: True, calendar: CalendarBackend | None = None) -> dict[str, object]:
     """Write what the backends can read into root/Apple. A backend that is unavailable leaves its files as they were and is reported by
     reason; a file that is written is written in full, through a temporary file, so the index never sees half of one. Files the owner
     created are never replaced or removed: only paths recorded in the Atlas manifest are touched. The grant is checked before every
@@ -285,11 +395,27 @@ def export(root: Path, reminders: RemindersBackend, notes: NotesBackend, permitt
             report["notes"] = _export_notes(target, notes, owned, gate)
         except BackendUnavailable as unavailable:
             report["notes"] = unavailable.reason
+        if calendar is not None:
+            report["calendar"] = _export_calendar(target, calendar, owned, gate)
         gate()
         _write(target / MANIFEST, json.dumps({"files": sorted(owned)}).encode("utf-8"))
     except _Revoked:
-        return {**report, **{key: "not_permitted" for key in ("reminders", "notes") if key not in report}}
+        return {**report, **{key: "not_permitted" for key in ("reminders", "notes", *(("calendar",) if calendar is not None else ())) if key not in report}}
     return report
+
+
+def _export_calendar(target: Path, calendar: CalendarBackend, owned: set[str], gate: Callable[[], None]) -> object:
+    gate()
+    try:
+        items = calendar.events()
+    except BackendUnavailable as unavailable:
+        return unavailable.reason
+    if (target / CALENDAR_FILE).exists() and CALENDAR_FILE not in owned:
+        return "existing_file_not_owned"
+    gate()
+    _write(target / CALENDAR_FILE, calendar_ics(items))
+    owned.add(CALENDAR_FILE)
+    return len(items)
 
 
 def _export_notes(target: Path, notes: NotesBackend, owned: set[str], gate: Callable[[], None] = lambda: None) -> int:

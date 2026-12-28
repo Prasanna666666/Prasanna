@@ -4,13 +4,15 @@
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 cd "$here"
-xcodebuild -scheme AtlasMacApp -destination 'platform=macOS' -derivedDataPath "$HOME/atlas-build" build
+config=${ATLAS_CONFIGURATION:-Debug}
+out=${ATLAS_OUT:-$HOME/Desktop}
+xcodebuild -scheme AtlasMacApp -configuration "$config" -destination 'platform=macOS' -derivedDataPath "$HOME/atlas-build" build
 
-product="$HOME/atlas-build/Build/Products/Debug/AtlasMacApp"
+product="$HOME/atlas-build/Build/Products/$config/AtlasMacApp"
 [ -x "$product" ] || { echo "Build failed: no AtlasMacApp executable at $product" >&2; exit 1; }
 [ -x "$HOME/atlas/.venv/bin/python3" ] || echo "Note: $HOME/atlas/.venv/bin/python3 is missing; the app needs the Atlas checkout at $HOME/atlas." >&2
 
-app="$HOME/Desktop/Atlas.app"
+app="$out/Atlas.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$product" "$app/Contents/MacOS/AtlasMacApp"
@@ -28,6 +30,9 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 <key>CFBundleVersion</key><string>1</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>
+<key>NSCalendarsFullAccessUsageDescription</key><string>Atlas shows your day and answers from your calendar. It stays on this Mac.</string>
+<key>NSRemindersFullAccessUsageDescription</key><string>Atlas shows what is due and answers from your reminders. They stay on this Mac.</string>
+<key>NSAppleEventsUsageDescription</key><string>Atlas reads your notes to answer from them. They stay on this Mac.</string>
 </dict></plist>
 PLIST
 
@@ -42,4 +47,5 @@ for s in 16 32 128 256 512; do
 done
 iconutil -c icns "$iconset" -o "$app/Contents/Resources/AppIcon.icns"
 
-echo "Built $app. Double-click Atlas on the Desktop."
+codesign --force --sign - "$app"  # a local signature only: not notarised, so a downloaded copy is opened the first time with right-click, Open
+echo "Built $app. Double-click Atlas to open it."

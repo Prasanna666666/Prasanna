@@ -47,6 +47,7 @@ from .evidence import dated as _dated
 from .mail_attachment_facts import MAX_FACTS, AttachmentStore, attachment_facts
 from .policy import PermissionRevoked
 from .rules import Rules, load_rules
+from .understanding import ACTIONS
 
 MAX_BODY_CHARS = 1_000_000  # a larger body is 'oversized': reported, never truncated
 MAX_FIELD_CHARS = 500
@@ -388,7 +389,7 @@ def _valid_day(text: str) -> bool:
     except ValueError:
         return False
     return True
-# Ordered: the first kind whose words match wins. Deterministic; the model never classifies mail.
+# Ordered: the first kind whose words match wins. Used only until the local model has read the message (understanding.py).
 _USEFUL_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("bill", re.compile(r"\b(invoice|bill|payment due|amount due|pay by|payment reminder|overdue)\b", re.I)),
     ("appointment_travel", re.compile(r"\b(appointment|booking|reservation|itinerary|flight|check-in|boarding pass|hotel)\b", re.I)),
@@ -432,6 +433,7 @@ class MailIndex(IndexStore):
         self._attachment_permitted = attachment_permitted
         self._attachment_store = attachment_store  # read-only attachment entries; None: no attachment facts
         self._mailbox = _Guarded(mailbox, self._require)
+        self.written: Callable[[], int | None] | None = getattr(mailbox, "written", None)  # Atlas's own store: its count of changes, no content
         self._write_guard = self._require
         self.hook: Callable[[str], None] | None = None  # tests: called at each boundary; an exception inside a transaction rolls it back (a simulated crash)
         self.cancelled = threading.Event()
@@ -444,10 +446,15 @@ class MailIndex(IndexStore):
                 self._conn.executescript(_SCHEMA)
                 if self._conn.execute("PRAGMA user_version").fetchone()[0] > SCHEMA_VERSION:
                     raise ValueError("newer index than this code understands")
+            self._prepare_understood("msgs")
             self._prepare_postings(self._texts)
         except BaseException:
             self._conn.close()
             raise
+
+    def _newest_items(self) -> str:
+        words = "'From: ' || coalesce(sender, '') || char(10) || 'Subject: ' || coalesce(subject, '') || char(10) || coalesce(body, '')"
+        return f"SELECT source_id, content_sha, {words} AS words FROM msgs WHERE status='indexed' ORDER BY sort_ts DESC, source_id LIMIT {USEFUL_SCAN_LIMIT}"
 
     def close(self) -> None:
         """Close the underlying database connection."""
@@ -718,9 +725,17 @@ class MailIndex(IndexStore):
             ).fetchall()
         out: list[dict[str, Any]] = []
         cap = max(0, min(limit, 100))
+        read = self.understood()
         for r in rows:
             if len(out) >= cap:
                 break
+            if (known := read.get(r["source_id"])) is not None:  # the model has read this message: what it says it is, and what code could confirm
+                kind, _, day, money = known
+                if kind in ACTIONS:
+                    out.append(
+                        {"source_id": r["source_id"], "kind": kind, "sender": r["sender"], "date": iso_utc(r["sort_ts"]), "amount": money, "due": day}
+                    )
+                continue
             kind = useful_kind(r["subject"] or "", r["body"] or "")
             if kind is None:
                 continue

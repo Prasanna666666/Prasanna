@@ -12,6 +12,7 @@ import re
 import subprocess
 import sys
 from collections.abc import Callable
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -430,9 +431,54 @@ def _switch(label: str, action: str, on: bool, fields: dict[str, str]) -> str:
     )
 
 
-def _folder_row(label: str, kind: str, folder: Any) -> str:
-    button = f"<form method='post' action='/setup/choose'><input type='hidden' name='kind' value='{kind}'><button class='soft' type='submit' aria-label='Choose {label.lower()} folder'>Choose</button></form>"
-    return _row(label, button, f"<span title='{_e(folder)}'>{_e(Path(str(folder)).name or folder)}</span>")
+def _when(row: dict[str, Any]) -> str:
+    """When this source was last updated, in the owner's own time."""
+    if row.get("updating"):
+        return "Updating now"
+    try:
+        moment = datetime.fromisoformat(str(row.get("last_poll_at"))).astimezone()
+    except ValueError:
+        return "Not updated yet"
+    day = "today" if moment.date() == datetime.now(moment.tzinfo).date() else f"{moment.day} {moment:%B}"
+    return f"Updated {day} at {moment:%H:%M}"
+
+
+def _update_button(source: str, label: str) -> str:
+    return (
+        f"<form method='post' action='/setup/update'><input type='hidden' name='source' value='{source}'><input type='hidden' name='now' value='yes'>"
+        f"<button class='soft' type='submit' aria-label='Update {label.lower()} now'>Update now</button></form>"
+    )
+
+
+MORNING = {"mail": "Mail", "notes": "Notes"}  # these update by themselves every morning; documents and photos only from their button
+
+
+def _morning_rows(rows: dict[str, dict[str, Any]]) -> str:
+    """Mail and notes update by themselves every morning; the one switch stops that, and a button updates either at any time (UC-038)."""
+    morning = [row for source in MORNING if (row := rows.get(source)) is not None]
+    if not morning:
+        return ""
+    on = any(row.get("state") != "paused" for row in morning)
+    switch = _switch("Update mail and notes every morning", "/setup/update", on, {"source": "morning", "auto": "off" if on else "on"})
+    each = "".join(_row(name, _update_button(source, name), _when(rows[source])) for source, name in MORNING.items() if source in rows)
+    return each + _row("Update mail and notes every morning", switch)
+
+
+def update_requests(form: dict[str, str]) -> list[dict[str, Any]]:
+    """What an update control asks the Core for; nothing for a form this page never made."""
+    source = form.get("source", "")
+    if source in (*MORNING, "documents", "photos") and form.get("now") == "yes":
+        return [{"watcher_id": source, "update_now": True}]
+    if source == "morning" and form.get("auto") in ("on", "off"):
+        return [{"watcher_id": each, "paused": form["auto"] == "off"} for each in MORNING]
+    return []
+
+
+def _folder_row(label: str, kind: str, folder: Any, updated: dict[str, Any] | None = None) -> str:
+    button = _update_button(label.lower(), label) if updated is not None else ""
+    button += f"<form method='post' action='/setup/choose'><input type='hidden' name='kind' value='{kind}'><button class='soft' type='submit' aria-label='Choose {label.lower()} folder'>Choose</button></form>"
+    said = "" if updated is None else f" · {_e(_when(updated))}"
+    return _row(label, f"<span class='controls'>{button}</span>", f"<span title='{_e(folder)}'>{_e(Path(str(folder)).name or folder)}</span>{said}")
 
 
 def _storage_rows(storage: dict[str, Any] | None, index: dict[str, Any] | None) -> str:
@@ -473,21 +519,23 @@ def settings_page(
 ) -> bytes:
     """Settings: six groups of lines, in the order the apps use. Each line is a name, its value and one control; nothing is typed."""
     alert = f"<div class='toast' role='status'>{_e(notice)}</div>" if notice else ""
+    link = getattr(site, "core_link", None)
     if chat_internet is None:  # read the Core's value here: the same owner switch the apps and the chat use
-        link = getattr(site, "core_link", None)
         state = link.fetch(RESEARCH_PATH) if link is not None else None
         chat_internet = state.get("chat_internet") if isinstance(state, dict) and isinstance(state.get("chat_internet"), bool) else None
     off = "<span class='muted'>Unavailable</span>"
     lookups = off if internet is None else _switch("Public lookups", "/internet/disconnect" if internet else "/internet/connect", internet, {})
     answers = off if chat_internet is None else _switch("Internet for answers", "/setup/save", chat_internet, {"chat_internet": "off" if chat_internet else "on"})
     host = re.search(r"role='status'><strong>(.*?)</strong>", host_panel(getattr(site, "core_link", None)))
-    photos = "" if site.photos == site.docs else _folder_row("Photos", "photos", site.photos)
+    watched = link.fetch("/v1/watchers") if link is not None else None
+    rows = {str(row["watcher_id"]): row for row in (watched or {}).get("watchers", []) if row.get("pace") and row.get("state") != "stopped"}
     groups = (
         ("Assistant", _row("Internet for answers", answers, "Your data never leaves") + _row("Public lookups", lookups) + _row("Memory", href="/memory") + _row("Practice a conversation", href="/home?practice=1")),
         (
             "Your data",
-            _folder_row("Documents", "docs", site.docs)
-            + (photos or _folder_row("Photos", "photos", site.photos))
+            _morning_rows(rows)
+            + _folder_row("Documents", "docs", site.docs, rows.get("documents"))
+            + _folder_row("Photos", "photos", site.photos, rows.get("photos"))
             + _row("Connections", href="/connections")
             + _row("Your data", href="/consent"),
         ),
@@ -519,7 +567,7 @@ SETTINGS_CSS = """
 .lines{border-radius:26px;background:var(--surface);box-shadow:var(--lift);padding:6px 22px}
 .line-row{display:flex;align-items:center;justify-content:space-between;gap:18px;min-height:64px;padding:10px 0;color:var(--ink);font-weight:500}.line-row+.line-row,.line-row+details{border-top:1px solid var(--line)}
 a.line-row:hover{text-decoration:none}a.line-row:hover .go{transform:translateX(4px)}.go{width:20px;height:20px;fill:none;stroke:var(--muted);stroke-width:2;stroke-linecap:round;stroke-linejoin:round;transition:transform .2s;flex:none}
-.what{display:grid;min-width:0}.what strong{font-weight:600}.what small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.line-row form{margin:0;flex:none}
+.what{display:grid;min-width:0}.what strong{font-weight:600}.what small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.line-row form{margin:0;flex:none}.controls{display:flex;gap:8px;flex:none}
 .switch{position:relative;flex:none!important;width:56px;height:34px;min-height:0;padding:0;border-radius:99px;background:var(--field-line);transition:background .25s}.switch i{position:absolute;left:4px;top:4px;width:26px;height:26px;border-radius:50%;background:#fff;box-shadow:0 2px 6px rgba(0,0,0,.25);transition:transform .3s cubic-bezier(.2,1.3,.4,1)}
 .switch[aria-checked=true]{background:var(--accent)}.switch[aria-checked=true] i,.switch[aria-busy][aria-checked=false] i{transform:translateX(22px)}.switch[aria-busy][aria-checked=true] i{transform:none}
 .soft{min-height:38px;padding:6px 16px;border-radius:99px;background:var(--accent-soft);color:var(--ink);font-size:.9rem}

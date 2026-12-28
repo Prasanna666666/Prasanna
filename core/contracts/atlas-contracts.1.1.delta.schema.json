@@ -20979,6 +20979,17 @@
         "notification_pending": {
           "type": "boolean"
         },
+        "pace": {
+          "enum": [
+            "morning",
+            "asked"
+          ],
+          "description": "When this source is updated: each morning, or only when the owner asks. Absent: every cadence_minutes."
+        },
+        "updating": {
+          "type": "boolean",
+          "description": "The owner asked for an update that has not finished."
+        },
         "last_poll_unavailable": {
           "type": "boolean"
         },
@@ -21053,6 +21064,10 @@
         },
         "paused": {
           "type": "boolean"
+        },
+        "update_now": {
+          "const": true,
+          "description": "Look at this source once now, even while its automatic update is off."
         },
         "cadence_minutes": {
           "type": "integer",

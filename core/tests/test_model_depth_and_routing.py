@@ -59,3 +59,22 @@ def test_a_short_context_reads_fewer_passages_and_says_so(tmp_path):
     small = _fitted(context, 4096)
     assert len(small.passages) == 1 and small.truncated
     assert _fitted(context, 32768) is context
+
+
+@pytest.mark.parametrize(("reply", "model"), [("quick", "tfb"), ("research", "prim")])
+def test_the_planner_the_specialists_and_the_writer_all_use_the_model_the_question_picked(tmp_path, reply, model):
+    gw, seen = _naming(tmp_path, reply)
+    context = _context_for(QUICK_Q)
+    for purpose in ("plan", "specialist", "answer"):
+        gw.generate(replace(context, purpose=purpose))
+    assert [purpose for _, purpose, *_ in seen] == ["route", "plan", "specialist", "answer"]  # the kind is asked once
+    assert {used for used, purpose, *_ in seen if purpose != "route"} == {model}
+
+
+def test_a_model_nobody_used_for_a_while_leaves_memory_and_comes_back_when_asked(tmp_path):
+    gw, _ = _naming(tmp_path, "quick")
+    gw.generate(_context_for(QUICK_Q))
+    assert not gw.release_idle() and gw._rt.loaded()  # used just now
+    assert gw.release_idle(after=0.0) and not gw._rt.loaded()
+    gw.generate(_context_for(QUICK_Q))
+    assert gw._rt.loaded()

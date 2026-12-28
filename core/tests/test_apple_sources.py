@@ -2,6 +2,7 @@
 backends are replaced by fakes here; the real EventKit and Notes calls run only on macOS with the owner's permission. Synthetic data only."""
 
 import sys
+from datetime import UTC, date, datetime
 
 import pytest
 
@@ -109,6 +110,40 @@ def test_without_the_documents_grant_nothing_is_read_or_written(tmp_path):
     assert report == {"reminders": 1, "notes": 1} and (tmp_path / "Apple" / apple.REMINDERS_FILE).exists()
 
 
+DENTIST = apple.Event("Dentist, Dr. Vos", datetime(2026, 12, 28, 14, 30, tzinfo=UTC), datetime(2026, 12, 28, 15, 0, tzinfo=UTC), "Main Street 4", "Home")
+BIRTHDAY = apple.Event("Sam's birthday", date(2026, 12, 29), calendar="Birthdays")
+
+
+class FakeCalendar(FakeNotes):
+    def events(self):
+        if self.fail:
+            raise apple.BackendUnavailable(self.fail)
+        return self.items
+
+
+def test_calendar_events_and_open_reminders_reach_the_day_and_finished_ones_do_not(tmp_path):  # APL-01, WTH-03
+    report = apple.export(tmp_path, FakeReminders([PASSPORT, BOILER]), FakeNotes(), calendar=FakeCalendar([BIRTHDAY, DENTIST]))
+    assert report == {"reminders": 2, "notes": 0, "calendar": 2}
+    assert apple.day_records(tmp_path) == [
+        ("calendar", "Dentist, Dr. Vos", {"starts": "2026-12-28T14:30:00+00:00"}),
+        ("calendar", "Sam's birthday", {"starts": "2026-12-29"}),
+        ("commitments", "Renew passport", {"due_on": "2026-11-05"}),
+    ]
+    blocks = EXTRACTORS[".ics"].extract((tmp_path / "Apple" / apple.CALENDAR_FILE).read_bytes())
+    assert "Main Street 4" in str(blocks)
+
+
+def test_a_calendar_that_is_not_allowed_keeps_the_last_copy_and_a_file_of_the_owner_is_never_read_or_replaced(tmp_path):
+    apple.export(tmp_path, FakeReminders(), FakeNotes(), calendar=FakeCalendar([DENTIST]))
+    refused = apple.export(tmp_path, FakeReminders(), FakeNotes(), calendar=FakeCalendar(fail="calendar_permission"))
+    assert refused["calendar"] == "calendar_permission" and len(apple.day_records(tmp_path)) == 1
+    other = tmp_path / "other"
+    (other / "Apple").mkdir(parents=True)
+    (other / "Apple" / apple.CALENDAR_FILE).write_text("BEGIN:VEVENT\nSUMMARY:Mine\nDTSTART:20261228T100000Z\nEND:VEVENT")
+    assert apple.export(other, FakeReminders(), FakeNotes(), calendar=FakeCalendar([DENTIST]))["calendar"] == "existing_file_not_owned"
+    assert apple.day_records(other) == []
+
+
 def test_the_core_apple_sync_reads_only_under_the_documents_grant_and_feeds_the_document_index(tmp_path, monkeypatch):  # APL-01, app level
     reads = []
 
@@ -119,21 +154,22 @@ def test_the_core_apple_sync_reads_only_under_the_documents_grant_and_feeds_the_
 
     monkeypatch.setattr(apple, "EventKitReminders", lambda: SpyReminders([PASSPORT]))
     monkeypatch.setattr(apple, "AppleScriptNotes", lambda: FakeNotes([TRIP]))
+    monkeypatch.setattr(apple, "EventKitCalendar", lambda: FakeCalendar([DENTIST]))
     world = DomainWorld(tmp_path)
     for fixture in world.docs.iterdir():
         fixture.unlink()
     core = world.build()
     try:
-        assert core.apple_sync() == {"reminders": "not_permitted", "notes": "not_permitted"}  # no documents grant yet
+        assert core.apple_sync() == {"reminders": "not_permitted", "notes": "not_permitted", "calendar": "not_permitted"}  # no documents grant yet
         assert reads == [] and not (world.docs / "Apple").exists()
         world.enable(core, "documents")
-        assert core.apple_sync() == {"reminders": 1, "notes": 1} and reads == ["reminders"]
+        assert core.apple_sync() == {"reminders": 1, "notes": 1, "calendar": 1} and reads == ["reminders"]
         index = core.indexes["documents"]
         index.scan()
         index.run(10)
         assert any("Renew passport" in hit["text"] for hit in index.search("documents", "passport"))
         core.designation.withdraw("documents", "withdraw-before-apple-sync")
-        assert core.apple_sync() == {"reminders": "not_permitted", "notes": "not_permitted"} and reads == ["reminders"]
+        assert core.apple_sync() == {"reminders": "not_permitted", "notes": "not_permitted", "calendar": "not_permitted"} and reads == ["reminders"]
     finally:
         world.close()
 
@@ -144,7 +180,7 @@ def test_the_core_apple_sync_off_macos_reports_each_source_unavailable(tmp_path,
     core = world.build()
     try:
         world.enable(core, "documents")
-        assert core.apple_sync() == {"reminders": "not_macos", "notes": "not_macos"}
+        assert core.apple_sync() == {"reminders": "not_macos", "notes": "not_macos", "calendar": "not_macos"}
         assert not (world.docs / "Apple" / apple.REMINDERS_FILE).exists()
     finally:
         world.close()

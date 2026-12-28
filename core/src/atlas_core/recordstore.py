@@ -417,6 +417,11 @@ class RecordStore:
                 raise
         return at
 
+    def written(self) -> int:
+        """How many rows this store has changed since it was opened: a cheap sign that something was saved."""
+        with self._lock:
+            return self._conn.total_changes
+
     def latest_seq(self) -> int:
         """Return the highest sequence number in the history, or 0 when the history is empty."""
         with self._lock:
@@ -1325,6 +1330,11 @@ class OwnRecords:
     def __init__(self, store: Callable[[], RecordStore | None], source_type: str) -> None:
         self._store, self._source, self._kinds = store, source_type, OWN_RECORD_SOURCES[source_type]
 
+    def written(self) -> int | None:
+        """The store's own count of changes, or None until it is open."""
+        store = self._store()
+        return None if store is None else store.written()
+
     def _documents(self, store: RecordStore) -> dict[str, dict[str, str]]:
         if self._source != "notes":
             return {}
@@ -1363,6 +1373,7 @@ class StoredRecords:
 
     def __init__(self, store: RecordStore, domain: str) -> None:
         self._store, self.domain = store, domain
+        self.written = store.written
 
     @property
     def records(self) -> dict[str, Record]:

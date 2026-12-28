@@ -21,7 +21,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, Protocol
 
-from . import ask_workforce, chat_plan, chat_web_tool, goal_workflow, insights, occasions, pages, skill_calls, skill_registry, task_outcome
+from . import ask_workforce, chat_plan, chat_web_tool, goal_workflow, insights, occasions, pages, skill_calls, skill_registry, task_outcome, understanding
 from .answer import (
     NO_EVIDENCE_TEXT,
     AnswerInput,
@@ -2140,8 +2140,7 @@ class TaskService:
             saved = d.store.checkpoint(task_id)[1]
             if saved.get("plan_refused") and "specialist_grants" not in saved:
                 raise ModelUnavailable("plan_refused")  # an ordinary question the model just refused to plan is not put to it again
-            mode = saved.get("model_mode")
-            choice = saved.get("model_choice")
+            mode, choice = saved.get("model_mode"), saved.get("model_choice")
             priority = "background" if background else None
             notes = () if alone or background else self._specialist_notes(task_id, token, question, ranked)
             context = replace(context, notes=notes, web_tool=chat_web_tool.enabled(d.chat_internet))  # web_lookup: only while the owner's switch is on
@@ -3268,6 +3267,29 @@ class TaskService:
             return insights.today_mix(cards), True
         return insights.today_pick(cards, reply), False
 
+    def understand(self, source: str, text: str) -> understanding.Meaning:
+        """One local model call that reads one new item of one source, under a permit for exactly that source. The reply is checked against the item."""
+        d = self._d
+        _, token = d.policy.decide([source], d.clock())
+        if token is None:
+            raise CoreError("source_denied")
+        text = text[: understanding.MAX_TEXT]
+        context = self._builder.build(token, "What does this mean for the owner?", [], d.clock(), purpose="understand", facts=(text,))
+        reply = self._giving_way(lambda: str(self._model.plan(token, context, d.clock()).text), None)
+        return understanding.checked(reply, text)
+
+    @staticmethod
+    def _giving_way(write: Callable[[], str], choice: str | None) -> str:
+        """Model work nobody waits for: it gives way to a question. When no model is loaded yet, this work is the first to need one."""
+        try:
+            with task_mode(None, priority="background", choice=choice):  # no kind is pinned: the default chain decides
+                return write()
+        except ModelUnavailable as error:
+            if error.args != ("held", "cold"):
+                raise
+        with task_mode(None, priority=None, choice=choice):
+            return write()
+
     def _insight_plan(self, instruction: str, facts: list[str], sources: list[str], choice: str | None) -> str:
         """One local model call over the numbered insight lines, under a current permit for exactly `sources`; the caller checks the reply."""
         d = self._d
@@ -3277,16 +3299,7 @@ class TaskService:
         context = self._builder.build(token, instruction, [], d.clock(), purpose="insight", facts=tuple(facts))
 
         def write() -> str:
-            def ask(priority: str | None) -> str:
-                with task_mode(None, priority=priority, choice=choice):  # no kind is pinned: the default chain decides
-                    return str(self._model.plan(token, context, d.clock()).text)
-
-            try:
-                return ask("background")  # a page's wording gives way to a question the owner is waiting for
-            except ModelUnavailable as error:
-                if error.args != ("held", "cold"):
-                    raise
-                return ask(None)  # no model is loaded yet: the page is the first to need one
+            return self._giving_way(lambda: str(self._model.plan(token, context, d.clock()).text), choice)
 
         chosen = d.model_choice() if d.model_choice is not None else None
         reply = self._written.get((instruction, tuple(facts), tuple(sorted(sources)), choice, chosen), write)

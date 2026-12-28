@@ -1,0 +1,41 @@
+name: Native apps
+# Compiles the Mac and iPhone apps on a hosted Mac and keeps the results as downloads. Nothing is signed for release or distributed, and no secret is used.
+on:
+  push:
+    branches: [ui4-native-scratch]
+    paths: ["native/**", "apps/AtlasClient/**", ".github/workflows/native-apps.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - name: Build Atlas.app
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          ATLAS_CONFIGURATION=Release ATLAS_OUT="$RUNNER_TEMP/out" native/macos/build_app.sh > build.log 2>&1 || { grep -E "error:|failed" build.log | sort -u | head -60; exit 1; }
+          codesign --verify --deep "$RUNNER_TEMP/out/Atlas.app"
+          ditto -c -k --keepParent "$RUNNER_TEMP/out/Atlas.app" Atlas-Mac.zip
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: Atlas-Mac
+          path: Atlas-Mac.zip
+  iphone:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - name: Build the iPhone app for the simulator
+        run: |
+          scheme="$(xcodebuild -list -json -project native/ios/AtlasIOS.xcodeproj | python3 -c 'import json,sys; print(json.load(sys.stdin)["project"]["schemes"][0])')"
+          xcodebuild -project native/ios/AtlasIOS.xcodeproj -scheme "$scheme" -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath ios-build CODE_SIGNING_ALLOWED=NO build > build.log 2>&1 || { grep -E "error:|failed" build.log | sort -u | head -60; exit 1; }
+          app="$(find ios-build/Build/Products -maxdepth 2 -name '*.app' | head -1)"
+          ditto -c -k --keepParent "$app" Atlas-iPhone-simulator.zip
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: Atlas-iPhone-simulator
+          path: Atlas-iPhone-simulator.zip

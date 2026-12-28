@@ -26,6 +26,7 @@ from .models import ManifestEntry, ModelRejected, ModelStore, VerifiedModel, aut
 
 ROUTE_POLICY_VERSION = "2"  # 2: Research mode starts on the primary; the deep tier joins the automatic chain only when approved (DECISIONS 8.3)
 MODES = ("default", "research")
+IDLE_SECONDS = 1800.0  # a model nobody has used for half an hour is taken out of memory
 ROUTED = ("plan", "agent_plan", "specialist", "answer", "reply")  # the kind of question picks one model for the planner, the specialists and the writer
 MAX_CONCURRENCY = 2  # one interactive plus one background
 DEFAULT_CONTEXT = 32768
@@ -287,6 +288,7 @@ class Gateway:
         )
         self._host_background_hold = False
         self._planner = DegradationPlanner()
+        self._used = monotonic()  # when a model was last asked for or finished
         self._cond = threading.Condition()
         self._active: dict[str, int] = {}  # model id -> inferences running on it
         self._switchers = 0  # interactive requests waiting for another model to become free
@@ -294,6 +296,21 @@ class Gateway:
         self._loading: str | None = None  # the model whose load is running outside the condition; loads are serialised by this marker
 
     # -- loading ---------------------------------------------------------------------------------------------------------------------------
+    def release_idle(self, after: float = IDLE_SECONDS) -> bool:
+        """Free the memory of a model nobody has used for `after` seconds; the next question loads it again. Never while an answer is being written."""
+        with self._cond:
+            if self._loading is not None or any(self._active.values()) or monotonic() - self._used < after or not self._rt.loaded():
+                return False
+            self._loading = "release"  # keeps a load from starting while the memory is freed
+        try:
+            for model_id in sorted(self._rt.loaded()):
+                self._unload(model_id)
+        finally:
+            with self._cond:
+                self._loading = None
+                self._cond.notify_all()
+        return True
+
     def _unload(self, model_id: str) -> None:
         self._rt.unload(model_id)
         staged = self._staged.pop(model_id, None)
@@ -456,6 +473,7 @@ class Gateway:
                     self._switchers -= 1
             if not self._cond.wait_for(lambda: self._loading is None, timeout=self.SWITCH_WAIT_SECONDS):
                 raise ModelUnavailable("busy")
+            self._used = monotonic()
             self._active[model_id] = self._active.get(model_id, 0) + 1  # reserved before the lock is released
             self._loading = model_id
         try:
@@ -492,6 +510,7 @@ class Gateway:
                     context.revalidate()  # never return an answer grounded in a source that changed during inference
                 finally:
                     with self._cond:
+                        self._used = monotonic()
                         self._active[entry.model_id] -= 1
                         self._cond.notify_all()
             except Preempted:

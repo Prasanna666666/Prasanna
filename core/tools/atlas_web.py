@@ -1377,6 +1377,20 @@ class Handler(BaseHTTPRequestHandler):
         result = "ok" if reply is not None else "refused"
         self._send(303, b"", "text/plain", {"Location": "/consent?notice=" + result})
 
+    def _update_post(self) -> None:
+        """UC-038: Update now for one source, or stop and start the morning update of mail and notes."""
+        try:
+            asked = atlas_setup_web.update_requests(read_form(self))
+        except ValueError:
+            asked = []
+        if not asked:
+            return self._send(400, b"The form is too large or not valid.", "text/plain")
+        link = self.site.core_link
+        done = [link.post(f"{atlas_briefing_web.WATCHERS}/settings", body) for body in asked] if link is not None else []
+        if not any(done):  # a source that is not here (no mailbox) has nothing to change
+            return self._send(303, b"", "text/plain", {"Location": "/setup?notice=" + quote("That did not work. Try again.")})
+        self._send(303, b"", "text/plain", {"Location": "/setup"})
+
     def _apple_docs(self) -> Path | None:
         """APL-01: the synced Reminders and Notes are read only while the owner has the documents source on (the Core's consent state)."""
         link = self.site.core_link
@@ -1734,6 +1748,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._setup_choose()
         if parts.path == "/consent/enable":
             return self._consent_post()
+        if parts.path == "/setup/update":
+            return self._update_post()
         if parts.path == "/documents/upload":  # DOC-02: the owner's own upload control (multipart), same rules as /upload
             return self._documents_upload()
         if parts.path == "/index/run":
