@@ -275,7 +275,7 @@ class CoreLink:
     def task(self, task_id: str, part: str) -> dict[str, Any] | None:
         """The owner's own task: its record ("" part), its answer ("answer"), what was found without a model ("found") or an agent run's steps
         ("specialists"). Signed GET only."""
-        if part not in ("", "answer", "found", "specialists", "receipt") or not TASK_ID.fullmatch(task_id):
+        if part not in ("", "answer", "found", "specialists", "receipt", "work") or not TASK_ID.fullmatch(task_id):
             return None
         try:
             value = self._client.get(f"/v1/tasks/{task_id}" + (f"/{part}" if part else ""))

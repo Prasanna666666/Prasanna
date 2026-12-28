@@ -76,7 +76,7 @@ def test_a_question_with_no_literal_hit_is_still_planned_and_the_planned_read_an
 
     answer = body_text(shown)
     assert f"It is {FIGURE} EUR." in answer
-    assert "Sources (1)" in answer and FIGURE_DOC in answer and "block 0" in answer
+    assert "aria-label='Sources'" in shown and FIGURE_DOC.rsplit(".", 1)[0] in answer and "block 0" in answer
     assert "Steps</h2>" not in shown
 
 
@@ -85,9 +85,10 @@ def test_a_planned_lookup_that_finds_nothing_gives_an_explicit_no_source_answer_
     seen: list = []
     scripted(core, {"lookups": [{"source": "documents", "query": "zebra lighthouse"}]}, seen)
     task_id, record, shown = ask_on_home(world, core, *site, QUESTION)
-    assert record["state"] == "partially_completed" and [call["purpose"] for call in seen] == ["plan"]
+    assert record["state"] == "partially_completed" and [call["purpose"] for call in seen] == ["plan", "reply"]
+    assert seen[-1]["passages"] == []
     answer = body_text(shown)
-    assert NO_EVIDENCE_TEXT in answer and FIGURE not in answer and "Sources (" not in answer
+    assert "Not found." in answer and FIGURE not in answer and "Sources (" not in answer
     assert core.service._d.store.checkpoint(task_id)[1]["coverage_types"] == ["documents"]  # the searched source is still named
     assert "Mail (not part of this question)" in answer
 

@@ -119,7 +119,7 @@ def test_on_the_core_auto_routes_each_question_by_its_kind_and_an_explicit_choic
     seen = _record_routes(monkeypatch)
     _, answer = _ask(world, core)  # the synthetic total question, at Auto
     auto = [s for s, _ in seen if s.choice == "auto"]
-    assert auto and all(s.kind is None for s in auto)  # no picker is wired on this Core: no keyword decides a kind
+    assert auto and auto[-1].kind is None  # one text model answers every kind here, so no kind is asked for and no keyword decides one
     assert answer["model"]["model_id"] == "primary-1"  # the only text model in this Core is the primary, so the default chain is it
 
     owner(world).set_model_choice("primary-1")

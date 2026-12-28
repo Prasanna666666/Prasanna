@@ -132,6 +132,7 @@ CONNECTOR = re.compile(r"^/v1/connectors/([a-z_]{3,30})/(connect|check|disconnec
 ADAPTERS = "/v1/connectors/adapters"  # CON-01: API 1.1 only, an enrolled OWNER client only: the MCP adapter list (GET) and declaration (POST)
 ADAPTER_STEP = re.compile(r"^/v1/connectors/adapters/([a-z0-9][a-z0-9-]{2,39})/(verify|approve|install)$")  # CON-01: owner only, POST
 HOME_ENERGY = "/v1/home/energy"
+WORK = re.compile(r"^/v1/tasks/([A-Za-z0-9_-]{8,64})/work$")  # API 1.1, owner only: what a question has done so far, step by step
 SPECIALISTS = "/v1/ask/specialists"
 SPECIALIST_RECEIPT = re.compile(r"^/v1/tasks/([A-Za-z0-9_-]{8,64})/specialists$")
 GOAL_PREVIEW = "/v1/goals/preview"
@@ -823,6 +824,8 @@ class CoreApi:
         if agent_run := AGENT_RUN_PAUSE.match(path):
             return self._agent_run_pause(request, agent_run.group(1), agent_run.group(2), client, version)
         connector, found = CONNECTOR.match(path), FOUND.match(path)
+        if (work := WORK.match(path)) is not None:
+            return self._work(request, work.group(1), client)
         if found is not None:
             return self._found(request, found.group(1), client)
         if connector is not None:
@@ -3220,6 +3223,13 @@ class CoreApi:
         return self._reply_under_sources(
             self._service.get(task_id)["source_scope"], client, lambda: self._reply(200, self._service.search_only(task_id), "SearchOnlyResult", "1.1")
         )
+
+    def _work(self, request: Request, task_id: str, client: str) -> Response:
+        if request.method != "GET":
+            raise _method_error(request)
+        if not self._active_local_owner(client):  # it names the owner's own items, so a paired device is not told
+            raise CoreError("not_found")
+        return self._reply_under_sources(self._service.get(task_id)["source_scope"], client, lambda: self._reply(200, self._service.work(task_id), "TaskWork", "1.1"))
 
     def _handoff_device_reply(self, client: str, report: dict[str, Any], contract: str, current: Callable[[], bool]) -> Response:
         reply = self._reply(200, report, contract, "1.1")

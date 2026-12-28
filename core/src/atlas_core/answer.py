@@ -593,18 +593,85 @@ class AnswerInput:
     partial: bool = False
     language: LanguageIn = field(default_factory=LanguageIn)
     excluded_sensitive: int = 0  # retrieved items left out because they were more sensitive than the grant covers
+    reply: bool = False  # the draft is the model talking, not stating a record: `plain_reply` or `says_not_found` held when it was written
 
 
-_RESTRICTED_WITHHELD = "I couldn’t verify the claim from your saved records, so I’m not showing the draft. You can open the checked sources below."
+_RESTRICTED_WITHHELD = "I couldn’t confirm that. Check it here:"
 
 
-def _withhold_unverified_restricted(envelope: dict[str, Any]) -> dict[str, Any]:
-    """Never publish an unchecked Finance or Health draft or echo its invented figures as diagnostics."""
+_ABOUT_OWNER = re.compile(
+    r"\byou(?:['’](?:re|ve)| are| have| had| were| owe| paid| spent| earn)\b|\byour\b.*\b(?:is|are|was|were|has|have|costs?|renews?|expires?)\b", re.IGNORECASE
+)
+_FIRST_PERSON = re.compile(r"\bI\b")
+_NOT_FOUND = re.compile(r"\b(?:not|no|nothing|never|cannot|\w+n['’]t)\b", re.IGNORECASE)
+
+
+def plain_reply(draft: str, known: Sequence[str]) -> bool:
+    """Whether a reply written without any of the owner's records can be shown: it says nothing about the owner as a fact, and every figure in it
+    stands in `known` (the owner's own question and the public text that was looked up)."""
+    if not draft.strip() or draft.lstrip()[0] in "{[":
+        return False
+    held = {figure for text in known for figure in _NUMBER_TOKEN.findall(text)}
+    if not set(_NUMBER_TOKEN.findall(draft)) <= held:
+        return False
+    return not any(_ABOUT_OWNER.search(part) and not _NOT_FOUND.search(part) and not part.rstrip().endswith("?") for part in _spoken(draft))
+
+
+def says_not_found(draft: str, question: str) -> bool:
+    """Whether an uncited draft only says, in the model's own words, that the records do not hold the answer."""
+    stated = [part for part in _spoken(draft) if not part.rstrip().endswith("?")]
+    return bool(stated) and plain_reply(draft, [question]) and all(_FIRST_PERSON.search(part) and _NOT_FOUND.search(part) for part in stated)
+
+
+def _spoken(draft: str) -> list[str]:
+    return [part for part in re.split(r"(?<=[.!?])\s+|\n+", draft.strip()) if part.strip()]
+
+
+_SHARED_WORDS = 2  # a sentence and a source clause sharing this many words speak of the same thing
+
+
+def _faithful(draft: str, cited: Sequence[str], citations: Sequence[dict[str, Any]], store: SourceStore) -> bool:
+    """Whether a draft in the model's own words keeps the facts of its cited text. The wording is the model's; the facts are not:
+    each figure and date stands in a cited clause about the same subject, and a sentence never turns a cited "not" or "may" into a plain
+    statement, or the reverse."""
+    if not cited or not _reference_attributions_supported(draft, list(cited)) or _status_contradicts(draft, list(cited)):
+        return False
+    pieces = [part for passage in cited for clause in _claim_clauses(passage) for part in _CLAIM_LINK.split(clause)]
+    pieces.extend(_current_typed_records(citations, store))
+    filler = _NUMERIC_SYNTAX | _CURRENCY_UNITS.keys()
+
+    def subject(text: str) -> set[str]:
+        return set(_qualitative_tokens(_NUMBER_TOKEN.sub("", text))) - filler
+
+    def figures(text: str) -> set[Decimal | str]:
+        found = ((written, exact_figure_value(written)) for written in _NUMBER_TOKEN.findall(text))
+        return {written if value is None else value for written, value in found}
+
+    sources = [(subject(piece), figures(piece), bool(_CLAIM_QUALIFIERS.search(piece))) for piece in pieces]
+    for part in _draft_parts(draft):
+        words, stated, qualified = subject(part), figures(part), bool(_CLAIM_QUALIFIERS.search(part))
+        if stated:
+            if not any(words & about and stated <= held and qualified == limited for about, held, limited in sources):
+                return False
+            continue
+        near = [limited for about, _held, limited in sources if len(words & about) >= _SHARED_WORDS]
+        if near and qualified not in near:
+            return False
+    return True
+
+
+def _withhold_unverified_restricted(envelope: dict[str, Any], *, faithful: bool = False, reply: bool = False) -> dict[str, Any]:
+    """Never publish a Finance or Health draft whose figures, dates or facts are unproven, or echo invented figures as diagnostics. A draft that is
+    faithful to its cited text is published in the model's own words, with the status that says its wording was not matched word for word."""
     proof = envelope["verification"]
     status = proof["status"]
     if status == "failed" or envelope["answer"] in {NO_EVIDENCE_TEXT, _RESTRICTED_WITHHELD}:
         return envelope
+    if reply and not envelope["citations"]:
+        return envelope  # the model talking: no record is stated, and the status already says nothing was verified
     if status == "verified" and not proof["unproven_figures"] and not proof["unproven_dates"] and "partial_work" not in envelope["limitations"]:
+        return envelope
+    if faithful and status == "partially_verified" and not proof["unproven_figures"] and not proof["unproven_dates"]:
         return envelope
     limitations = [flag for flag in envelope["limitations"] if flag not in {"figures_unproven", "dates_unproven"}]
     return {
@@ -679,15 +746,16 @@ def build_envelope(item: AnswerInput, store: SourceStore, rules: Rules | None = 
         "not_searched": not_searched,
     }
     if any(rules.is_restricted(source) for source in item.requested):
-        envelope = _withhold_unverified_restricted(envelope)
+        faithful = not failed and not item.partial and _faithful(item.draft, cited, checked_citations, store)
+        envelope = _withhold_unverified_restricted(envelope, faithful=faithful, reply=item.reply)
     validate("AnswerEnvelope", envelope)
     return envelope
 
 
-def recheck_saved_answer(envelope: dict[str, Any], sources: SourceStore, *, restricted: bool = False) -> dict[str, Any]:
+def recheck_saved_answer(envelope: dict[str, Any], sources: SourceStore, *, restricted: bool = False, reply: bool = False) -> dict[str, Any]:
     """Revalidate cited source versions and modern evidence rules before showing a saved answer."""
     if envelope["verification"]["status"] not in {"verified", "partially_verified"} or not envelope["citations"]:
-        return _withhold_unverified_restricted(envelope) if restricted else envelope
+        return _withhold_unverified_restricted(envelope, reply=reply) if restricted else envelope
     try:
         cited = [check_citation(citation, sources) for citation in envelope["citations"]]
     except CitationError:
@@ -698,7 +766,7 @@ def recheck_saved_answer(envelope: dict[str, Any], sources: SourceStore, *, rest
             "verification": {"status": "unverified", "unproven_figures": [], "unproven_dates": [], "citation_failures": []},
         }
     refreshed = _restore_evidence_limits(envelope, cited, sources)
-    return _withhold_unverified_restricted(refreshed) if restricted else refreshed
+    return _withhold_unverified_restricted(refreshed, faithful=_faithful(envelope["answer"], cited, envelope["citations"], sources)) if restricted else refreshed
 
 
 def _restore_evidence_limits(envelope: dict[str, Any], cited: list[str], sources: SourceStore) -> dict[str, Any]:

@@ -424,7 +424,7 @@ def test_unverified_finance_drafts_do_not_publish_invented_values_in_text_or_dia
     regular = build_envelope(_item(draft, refs), facts)
     assert regular["verification"]["unproven_figures"] == [404.44]
     restricted = build_envelope(_item(draft, refs, requested=("documents", "finance")), facts)
-    assert "couldn’t verify" in restricted["answer"] and "404.44" not in repr(restricted)
+    assert "couldn’t confirm" in restricted["answer"] and "404.44" not in repr(restricted)
     assert restricted["citations"] == refs and restricted["verification"]["status"] == "partially_verified"
     validate("AnswerEnvelope", restricted)
     old = {**regular, "verification": {**regular["verification"], "status": "verified"}}

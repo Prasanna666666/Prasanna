@@ -32,95 +32,85 @@ def _e(value: object) -> str:
 
 
 HOME_CSS = """
-.content[data-eyebrow]:has(.home)::before,.content[data-eyebrow]:has(.home)::after{display:none}
-.content:has(.home){max-width:none;padding-top:0;padding-bottom:16px;display:flex;flex-direction:column}
-.home{flex:1;display:flex;flex-direction:column;gap:14px;width:100%;max-width:760px;margin:0 auto}
-.home p{max-width:none}
-/* Claude-style chat: one quiet column, no decoration. The Atlas green is only the send button's accent. */
-.content:has(.home){background:none}
-/* The chat sits on a soft green tint card; the user's bubble is an Atlas green tint, the answers are the Atlas mark beside plain text. */
-.home{--tint:color-mix(in srgb,var(--accent) 7%,var(--surface));--bubble:#dcebe6;--bubble-ink:var(--ink);background:var(--tint);border-radius:var(--radius);padding:18px 18px 12px;box-shadow:var(--shadow)}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .home{--tint:color-mix(in srgb,var(--accent) 9%,var(--surface));--bubble:#243d37;--bubble-ink:var(--ink)}}
-:root[data-theme="dark"] .home{--tint:color-mix(in srgb,var(--accent) 9%,var(--surface));--bubble:#243d37;--bubble-ink:var(--ink)}
+/* The chat: one quiet column. The question is a green bubble; the answer is plain words beside the Atlas mark; the composer floats at the bottom. */
+.content:has(.home){padding-top:0;padding-bottom:0;background:radial-gradient(60% 46% at 50% 0,color-mix(in srgb,var(--accent) 12%,transparent),transparent 100%) no-repeat;background-size:100% 100dvh;animation:none}
+.home{position:relative;display:flex;flex-direction:column;width:100%;max-width:780px;min-height:100dvh;margin:0 auto}
+.home p{max-width:none}.home [hidden]{display:none!important}
 .home .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-.app[data-section='home'] .rail-head,.app[data-section='home'] .quiet .navlink>span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-.home.fresh .page-head{background:transparent}
-.home.fresh .hero,.home.fresh .composer{animation:home-in .5s cubic-bezier(.2,.8,.2,1) both}
-.home.fresh .composer{animation-delay:.06s}
-@keyframes home-in{from{opacity:0;transform:translateY(10px)}}
-.home .page-head{position:sticky;top:0;z-index:3;margin:0;padding:12px 0;gap:4px;background:var(--bg)}
-.home .page-head h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-.home .page-head nav{display:flex;flex-wrap:wrap;gap:2px;margin-left:0;flex:1;justify-content:flex-end}
-.home .page-head nav a{padding:5px 10px;border-radius:999px;font-size:.86rem;color:var(--muted)}
-.home .page-head nav a:hover{background:var(--surface-2);color:var(--ink);text-decoration:none}
-.home .page-head nav a.new{display:grid;place-items:center;width:36px;height:36px;padding:0;border-radius:999px;color:var(--muted)}
-.home .page-head nav a.new:hover{color:var(--ink)}
-.home .page-head form{margin:0}
-.home .page-head button,.home .page-head .lede{font-size:.8rem;font-weight:600;min-height:32px;padding:4px 12px;margin:0;background:transparent;color:var(--muted);border:1px solid var(--line);border-radius:999px}
-.home .page-head button:hover{border-color:var(--muted);color:var(--ink)}
-.home .notice{margin:0;padding:10px 16px;border-radius:var(--radius-s);background:var(--accent-soft);color:var(--ink);font-size:.92rem}
-.home .chat-log{flex:1;display:flex;flex-direction:column;gap:28px;padding:16px 0 24px}
-.home.fresh .chat-log{flex:0;margin-top:auto;padding:0 0 6px}
-.home.fresh .suggestions{margin-bottom:auto}
-.home.fresh .composer{position:static;background:none}
-.home.fresh>:last-child{margin-bottom:auto;padding-bottom:9vh}
-/* Empty state: a centred serif greeting and four suggestion cards. The question box below is the only text input. */
-.home .hero{display:flex;flex-direction:column;align-items:center;text-align:center;gap:14px;padding:6vh 0 4px}
-.home .hmark{width:40px;height:40px;fill:var(--accent)}
-.home .greet{margin:0;font-family:"Atlas Fraunces",Georgia,serif;font-weight:500;font-size:clamp(2.2rem,5.4vw,3.1rem);letter-spacing:-.03em;line-height:1.1;color:var(--ink)}
-.home .suggestions{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;width:100%;margin-top:18px}
-.home .suggestions form{margin:0;display:flex}
-.home .sugg{flex:1;display:flex;flex-direction:column;align-items:flex-start;gap:14px;min-height:112px;padding:16px;margin:0;border:1px solid var(--line);border-radius:20px;background:var(--surface);box-shadow:var(--shadow);color:var(--ink);font:inherit;font-size:.93rem;font-weight:600;line-height:1.35;text-align:left;cursor:pointer;transition:transform .18s ease,box-shadow .18s ease,border-color .18s ease}
-.home .sugg:hover{transform:translateY(-3px);box-shadow:0 14px 30px -14px rgba(0,0,0,.35);border-color:var(--field-line)}
-.home .sugg:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
-.home .sugg svg{width:20px;height:20px;padding:7px;box-sizing:content-box;border-radius:999px;background:var(--accent-soft);color:var(--accent);fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-@media (prefers-reduced-motion:reduce){.home .sugg,.home .sugg:hover{transition:none;transform:none}}
-.home .bubble.you{align-self:flex-end;max-width:80%;margin:0;padding:10px 18px;border-radius:20px 20px 6px 20px;background:var(--bubble);color:var(--bubble-ink);font-size:1rem;line-height:1.55;white-space:pre-wrap}
-.home .answer{margin:0;max-width:100%;position:relative;padding-left:38px}
-.home .amark{position:absolute;left:0;top:4px;width:24px;height:24px;fill:var(--accent)}
-.home .typing{display:inline-flex;align-items:center;gap:5px;min-height:24px;padding:6px 0}
-.home .typing i{width:7px;height:7px;border-radius:999px;background:var(--muted);animation:typing 1.2s ease-in-out infinite}
-.home .typing i:nth-of-type(2){animation-delay:.15s}
-.home .typing i:nth-of-type(3){animation-delay:.3s}
-@keyframes typing{0%,60%,100%{opacity:.3;transform:translateY(0)}30%{opacity:1;transform:translateY(-3px)}}
-@media (prefers-reduced-motion:reduce){.home .typing i{animation:none;opacity:.6}}
-.home .reply{font-size:1rem;line-height:1.75;white-space:pre-wrap;margin:0;color:var(--ink)}
-.home .answer>details{display:inline-block;vertical-align:top;margin:8px 8px 0 0}
-.home .answer>details[open]{display:block}
-.home .chat-log summary{font-size:.82rem;color:var(--muted);font-weight:600;cursor:pointer}
-.home .answer>details>summary{display:inline-block;padding:4px 12px;border:1px solid var(--line);border-radius:999px;background:var(--surface)}
-.home .answer>details>summary:hover{color:var(--ink);border-color:var(--muted)}
-.home .composer{position:sticky;bottom:0;z-index:2;padding-bottom:4px;background:var(--bg)}
-.home .ask-card{border:1px solid var(--field-line);border-radius:999px;background:var(--surface);box-shadow:0 10px 30px -12px rgba(23,35,34,.28);padding:8px 8px 6px 10px}
-.home .ask-card:has(.attached){border-radius:28px}
-.home:not(.fresh) .composer{border-top:1px solid var(--line);margin-top:10px;padding-top:10px}
-.home .ask-card:focus-within{border-color:var(--field-line)}
-.home .ask-card:has(.bar input:focus-visible){border-color:var(--focus);box-shadow:0 0 0 4px color-mix(in srgb,var(--focus) 28%,transparent)}
-.home .bar{margin:0}
-.home .bar{display:flex;align-items:center;gap:6px}
-.home .bar .round{flex:0 0 auto;display:grid;place-items:center;width:40px;height:40px;padding:0;margin:0;border:0;border-radius:999px;background:transparent;color:var(--muted);cursor:pointer}
-.home .bar .round:hover{background:var(--surface-2);color:var(--ink)}
-.home .bar .round:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
-.home .bar .round svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-.home .bar input{flex:1 1 auto;min-width:0;min-height:52px;padding:12px 0;border:0;background:transparent;font:inherit;font-size:1.05rem;color:var(--ink)}
-.home .bar .send{flex:0 0 auto;display:grid;place-items:center;width:38px;height:38px;min-height:38px;padding:0;margin:0;border:0;border-radius:999px;background:var(--brand);color:var(--accent-ink);font-size:1.15rem;font-weight:700;line-height:1;cursor:pointer}
-.home .bar .send:hover{filter:brightness(1.08)}
+.home .page-head{position:fixed;top:24px;right:28px;z-index:4}
+.home .page-head a.new{display:grid;place-items:center;width:46px;height:46px;border-radius:50%;background:var(--surface);color:var(--ink);box-shadow:var(--lift);transition:transform .2s}
+.home .page-head a.new:hover{transform:scale(1.06);text-decoration:none}
+.home .notice{margin:16px 0 0;padding:12px 18px;border-radius:18px;background:var(--accent-soft);color:var(--ink);font-size:.94rem}
+.home .chat-log{flex:1;display:flex;flex-direction:column;gap:26px;padding:54px 0 34px}
+.home.fresh .chat-log{flex:0 0 auto;margin-top:auto;padding:0 0 28px}
+.home.fresh .composer{position:static;padding:0;background:none}
+.home.fresh .suggestions{margin-bottom:auto;padding-bottom:12vh}
+.home .hero{display:flex;flex-direction:column;align-items:center;gap:18px;text-align:center}
+.home .hmark{width:62px;height:62px;padding:13px;border-radius:21px;background:linear-gradient(145deg,#14675c,#0f2b27);fill:#a2d8c8;box-shadow:0 18px 34px -16px rgba(20,103,92,.7);animation:float 6s ease-in-out infinite}
+@keyframes float{50%{transform:translateY(-6px)}}
+.home .greet{margin:0;font-size:clamp(2.4rem,6cqi,3.7rem);font-weight:700;letter-spacing:-.055em;line-height:1}
+/* what is coming up: a quiet row, not a wall of buttons */
+.home .suggestions{display:flex;justify-content:center;flex-wrap:wrap;gap:4px 34px;margin-top:26px}
+.home .suggestions form{margin:0}
+.home .sugg{position:relative;display:grid;gap:1px;min-height:0;padding:8px 4px 8px 20px;background:none;color:var(--ink);font-size:.98rem;font-weight:600;text-align:left}
+.home .sugg::before{content:"";position:absolute;left:0;top:15px;width:9px;height:9px;border-radius:50%;background:currentColor}
+.home .sugg small{color:var(--muted);font-weight:500}.home .sugg:hover{filter:none}.home .sugg:hover span{text-decoration:underline;text-underline-offset:4px}
+/* turns */
+.home .bubble.you{align-self:flex-end;max-width:min(82%,560px);margin:0;padding:13px 20px;border-radius:26px 26px 8px 26px;background:var(--brand-bubble);color:#fff;font-size:1.03rem;line-height:1.5;white-space:pre-wrap;transform-origin:bottom right}
+.home{--brand-bubble:linear-gradient(140deg,#14675c,#0f4f46)}
+.home .bubble.you.sent{animation:pop .38s cubic-bezier(.2,1.2,.3,1) both}@keyframes pop{from{opacity:0;transform:translateY(26px) scale(.94)}}
+.home .answer,.home .found{position:relative;margin:0;padding-left:52px;min-height:36px}
+.home .amark{position:absolute;left:0;top:0;width:36px;height:36px;padding:8px;border-radius:13px;background:var(--rail);fill:#a2d8c8}
+.home .reply{margin:0;padding-top:4px;font-size:1.07rem;line-height:1.7;white-space:pre-wrap}
+.home .stream::after{content:"";display:inline-block;width:9px;height:1.05em;margin-left:3px;border-radius:3px;background:var(--accent);vertical-align:-.16em;animation:blink 1s steps(2) infinite}@keyframes blink{50%{opacity:0}}
+.home .stream+.typing{display:none}
+.home .typing{display:inline-flex;align-items:center;gap:6px;height:36px}
+.home .typing i{width:9px;height:9px;border-radius:50%;background:var(--accent);animation:typing 1.2s ease-in-out infinite}
+.home .typing i:nth-of-type(2){animation-delay:.15s}.home .typing i:nth-of-type(3){animation-delay:.3s}
+@keyframes typing{0%,60%,100%{opacity:.25;transform:none}30%{opacity:1;transform:translateY(-6px)}}
+/* what is under an answer: quiet pills, opened by a tap */
+.home .answer>details,.home .reply-details{display:inline-block;margin:14px 8px 0 0;vertical-align:top}
+.home .answer>details[open],.home .reply-details[open]{display:block}
+.home .chat-log details>summary{list-style:none;cursor:pointer;color:var(--muted);font-size:.86rem;font-weight:600}
+.home .answer>details:not(.searched)>summary{display:inline-flex;padding:7px 15px;border-radius:99px;background:var(--surface);box-shadow:var(--lift);color:var(--ink)}
+.home .chat-log summary::-webkit-details-marker{display:none}
+.home .answer h2{margin:14px 0 6px;font-size:.92rem}.home .answer details h2:first-child{display:none}
+.home .answer>:is(form,p:not(.reply)),.home .answer li{font-size:.92rem}
+.home .chat-log button{min-height:36px;padding:6px 15px;border-radius:99px;background:var(--accent-soft);color:var(--ink);font-size:.87rem}
+.home .citations,.home .results{display:grid;gap:10px;margin:12px 0 0;padding:0;list-style:none}
+.home .citations li,.home .results li{display:grid;gap:3px;margin:0;padding:15px 18px;border-radius:20px;background:var(--surface);box-shadow:var(--lift);font-size:.95rem}
+.home .results{grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr))}
+.home .results .pill{display:flex;align-items:center;gap:7px;padding:0;background:none;color:var(--muted);font-size:.8rem;font-weight:600;text-transform:capitalize}
+.home .results p{display:-webkit-box;margin:0;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:3;color:var(--muted);font-size:.88rem;line-height:1.45}
+.home .results small{display:none}.home .results strong{line-height:1.3}
+.home .searched>.now{font-size:1rem;color:transparent!important;background:linear-gradient(90deg,var(--muted) 30%,var(--accent) 50%,var(--muted) 70%) 0/300% 100%!important;-webkit-background-clip:text!important;background-clip:text!important;animation:shine 1.8s linear infinite}@keyframes shine{from{background-position:100% 0}to{background-position:0 0}}
+.home .stream{animation:none}.home .trail{display:grid;gap:9px;margin:12px 0 14px;padding:0;list-style:none;font-size:.92rem;color:var(--muted)}.home .trail li{position:relative;margin:0;padding-left:22px;animation:rise .3s both}.home .trail li::before{content:"";position:absolute;left:3px;top:.5em;width:8px;height:8px;border-radius:50%;background:currentColor;color:var(--accent)}.home .trail .doing{color:var(--ink)}.home .trail .doing::before{animation:beat 1.1s infinite}@keyframes rise{from{opacity:0;transform:translateY(6px)}}
+.home .searched{display:block!important;margin:0 0 6px!important;padding-top:7px}.home .searched>summary{display:inline-flex!important;align-items:center;gap:6px;padding:0!important;background:none;box-shadow:none!important;color:var(--muted)!important;font-weight:500!important}.home .searched>summary::after{content:"";width:6px;height:6px;border:solid;border-width:0 1.6px 1.6px 0;transform:rotate(-45deg);transition:transform .2s}.home .searched[open]>summary::after{transform:rotate(45deg)}
+.home .made{margin:12px 0 18px;padding:4px 18px 14px;border-left:2px solid var(--line);color:var(--muted);font-size:.88rem;overflow-wrap:anywhere}.home .made dl{display:grid;grid-template-columns:auto 1fr;gap:4px 16px}.home .made dd{margin:0}
+.home .chips{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 0;padding:0;list-style:none}.home .chips li{display:contents;box-shadow:none}.home .chips details{margin:0}.home .chips details[open]{flex:1 1 100%;order:9}
+.home .chips summary,.home .more-hits>summary{display:inline-flex;align-items:center;gap:8px;padding:7px 14px;border-radius:99px;background:var(--surface);box-shadow:var(--lift);color:var(--ink)!important}.home .chips summary::before,.home .results .pill::before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor;color:var(--accent)}
+.home [data-kind=finance]::before{color:#1f5fae!important}.home [data-kind=health]::before{color:#b3313f!important}.home [data-kind=travel]::before{color:#3d6a17!important}.home [data-kind=documents]::before{color:#5a4fb0!important}.home [data-kind=photos]::before{color:#a3276f!important}
+.home .chips blockquote{margin:10px 0 0;padding:14px 18px;border-radius:18px;background:var(--surface);border:0;color:var(--ink);font-size:.94rem}.home .chips small{display:block;color:var(--muted)}
+.home .more-hits{margin-top:10px}
+/* the composer */
+.home .composer{position:sticky;bottom:0;z-index:3;padding:14px 0 22px;background:linear-gradient(to top,var(--bg) 74%,transparent)}
+.home .ask-card{display:flex;flex-direction:column;padding:9px;border-radius:33px;background:var(--surface);box-shadow:0 0 0 1px var(--line),0 22px 50px -22px rgba(15,43,39,.42);transition:box-shadow .25s}
+.home .ask-card:focus-within{box-shadow:0 0 0 2px var(--accent),0 22px 50px -22px rgba(15,43,39,.42)}
+.home .ask-card.drop{box-shadow:0 0 0 3px var(--accent)}
+.home .ask-card>[role=alert]{order:-1;margin:6px 12px}
+.home .bar{display:flex;align-items:center;gap:4px;margin:0;flex-wrap:nowrap}
+.home .bar input[name=q]{flex:1 1 auto;min-width:0;min-height:50px;padding:0 8px;border:0;background:none;font-size:1.07rem}.home .bar input:focus-visible{outline:none}
 .home .bar input::placeholder{color:var(--muted);opacity:1}
-.home .bar input:focus-visible{outline:none}
-.home .chat-log form>label{flex:1 1 260px}
-.home .ask-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
-.home .device-row,.home .device-row form,.home .send-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0}
-.home .device-row button,.home .pick{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:4px 12px;border:1px solid var(--line);border-radius:999px;background:transparent;color:var(--ink);font-size:.84rem;font-weight:600;cursor:pointer}
-.home .device-row svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
-.home .pick{position:relative}
-.home .pick:hover{border-color:var(--muted)}
-.home .pick:has(input:focus-visible){outline:3px solid var(--focus);outline-offset:3px}
-.home .pick .picked{max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.home .device-row{order:-1}
-.home .device-row button[hidden]{display:none}
-.home .ask-card{display:flex;flex-direction:column}
-.home .ask-card.drop{border-color:var(--accent);outline:2px dashed var(--accent);outline-offset:3px}
-.home .ask-card>[role=alert]{order:-1;margin:4px 8px}
+.home .bar :is(.round,.send){position:relative;flex:0 0 auto;display:grid;place-items:center;width:48px;height:48px;min-height:0;padding:0;margin:0;border-radius:50%;cursor:pointer;transition:transform .2s,background .2s,opacity .2s}
+.home .bar .round{background:none;color:var(--muted)}.home .bar .round:hover{background:var(--surface-2);color:var(--ink);filter:none}
+.home .bar .round svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.home .bar .round input{position:absolute;inset:0;opacity:0;min-height:0;cursor:pointer;font-size:0}.home .bar .round:focus-within{outline:3px solid var(--focus)}
+.home .bar .mic.on{background:#b3313f;color:#fff;animation:beat 1.3s ease-in-out infinite}@keyframes beat{50%{box-shadow:0 0 0 9px rgba(179,49,63,.2)}}
+.home .bar .send{background:var(--accent);color:var(--accent-ink);font-size:0}.home .bar .send::before{content:"";position:absolute;inset:0;margin:auto;width:20px;height:20px;background:currentColor;clip-path:polygon(50% 4%,94% 48%,80% 62%,60% 42%,60% 98%,40% 98%,40% 42%,20% 62%,6% 48%)}
+.home .bar .send:hover{transform:scale(1.06)}.home .bar .send:active{transform:scale(.94)}
+.home.busy .bar .send::before{width:15px;height:15px;clip-path:none;border-radius:4px}
+.home .heard{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:10px 14px}.home .heard button{min-height:34px;padding:4px 14px;border-radius:99px;font-size:.86rem}
+.home .ask-foot{padding:0 18px;font-size:.84rem;color:var(--muted)}.home .composer-note{display:flex}
 .home .attached{order:-1;display:flex;flex-wrap:wrap;align-items:flex-start;gap:12px;margin:2px 2px 6px;padding:10px;border-radius:16px;background:var(--surface-2)}
 .home .attached .thumb{flex:0 0 auto;display:grid;place-items:center;width:72px;height:72px;border-radius:11px;overflow:hidden;background:var(--accent-soft);color:var(--accent);font-size:.8rem}
 .home .attached .thumb img{width:100%;height:100%;object-fit:cover}
@@ -132,43 +122,16 @@ HOME_CSS = """
 .home .attached textarea{font-size:.95rem;min-height:6rem}
 .home .attached .acts{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:.84rem}
 .home .attached .acts button{flex:0 0 auto;min-height:36px;padding:4px 12px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--ink);font-size:.84rem;font-weight:600}
-.home .device-row button[disabled]{color:var(--muted);border-style:dashed;cursor:not-allowed;filter:none;transform:none}
-.home .device-row small{max-width:118px;font-size:.74rem;line-height:1.25}
-.home .send-row{margin-left:auto}
-.home .send-row button{flex:0 0 auto;min-height:40px;border-radius:999px;padding:6px 16px}
-.home .send-row button[name=agent]{order:1;background:transparent;color:var(--ink);border:1px solid var(--line);font-size:.84rem;font-weight:600}
-.home .send-row button[name=agent]:hover{border-color:var(--muted)}
-.home .send-row .send{order:2;width:40px;padding:0;font-size:1.2rem}
-.home .ask-foot{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:2px 16px;padding:6px 10px 0;font-size:.84rem;color:var(--muted)}
-.home .tools{margin:0}
-.home .tools>summary{padding:4px 0;color:var(--muted)}
-.home .tools>summary:hover{color:var(--ink)}
-.home .tools[open]{flex:1 1 100%}
-.home .tools-body{max-height:50vh;overflow-y:auto;margin:6px 0 8px;padding:2px 18px 12px;border:1px solid var(--line);border-radius:var(--radius);background:var(--surface);font-size:.9rem;color:var(--ink)}
-.home.fresh .tools-body{max-height:none}
-.home .tools-body h2{margin:16px 0 4px;font-family:var(--sans);font-size:.78rem;font-weight:700;letter-spacing:0;color:var(--muted)}
-.home .tools-body details{margin:0;border-top:1px solid var(--line)}
-.home .tools-body h2+details{border-top:0}
-.home .tools-body summary{padding:9px 0;color:var(--ink)}
-.home .tools-body button{min-height:38px;padding:6px 14px;background:transparent;color:var(--ink);border:1px solid var(--line);font-size:.86rem;flex:0 0 auto}
-.home .tools-body button:hover{border-color:var(--accent)}
-.home .tools-body .pill-row{margin:6px 0 4px}
-.home .tools-body .pill-row a{padding:5px 12px;font-size:.84rem}
-.home .composer-note{display:flex;flex-wrap:wrap;gap:2px 16px;padding:4px 0}
-.home .composer-note p{margin:0}
-.home .composer-note label{display:flex;align-items:center;gap:6px}
-.home .composer-note input{min-height:0;margin:0}
+.home .attached{background:var(--surface-2);border-radius:24px}
 @media (max-width:820px){
-.content:has(.home){padding:0 14px 92px;min-height:100dvh}
-.home .composer{bottom:84px}
-.home .page-head form{flex:0 0 auto}
-.home .page-head nav a{padding:5px 8px}
-.home .page-head nav a[href='/today']{display:none}
-.home .device-row small{max-width:none}
-.home .device-row button,.home .pick{flex:0 0 auto}
-.home.fresh>:last-child{padding-bottom:2vh}
-.home .suggestions{grid-template-columns:repeat(2,minmax(0,1fr))}
+.content:has(.home){padding:0 16px}
+.home .composer{bottom:0;padding-bottom:100px}.home.fresh .composer{padding:0}
+.home .page-head{top:14px;right:14px}
+.home .suggestions{flex-direction:column;align-items:flex-start;padding-left:14px}
+.home.fresh .suggestions{padding-bottom:120px}
+.home .answer,.home .found{padding-left:44px}.home .amark{width:32px;height:32px;padding:7px}
 }
+@media (prefers-reduced-motion:reduce){.home *{animation:none!important;transition:none!important}}
 """
 
 
@@ -300,58 +263,106 @@ def model_picker(state: dict[str, Any] | None, follow: str = "") -> str:
     )
 
 
-# In-page send: a question goes to /chat by fetch, and the returned page replaces the Home page in place (no reload). The composer glides
-# from where it was (the centre of an empty chat) to where it is now (the bottom bar). The answer streams through the chat's own live
-# block (atlas_chat_web LIVE_SCRIPT). Without script the form posts as before.
-SEND_SCRIPT = """
+# The chat in place. A question shows at once as a bubble, the composer glides to the bottom, and the reply grows word by word where it will stay
+# (atlas_chat_web LIVE_SCRIPT). Everything is fetched from this server; without script the forms post as plain ones.
+SEND_SCRIPT = r"""
 (function(){
-  var nonce=(document.querySelector('script[nonce]')||{}).nonce||'';
-  function swap(html){
-    var doc=new DOMParser().parseFromString(html,'text/html');var next=doc.querySelector('.home');var cur=document.querySelector('.home');
-    if(!next||!cur)return false;
-    var before=cur.querySelector('.composer');var r1=before?before.getBoundingClientRect():null;
-    cur.replaceWith(next);
-    next.querySelectorAll('script').forEach(function(old){var s=document.createElement('script');s.nonce=nonce;s.textContent=old.textContent;old.replaceWith(s);});
-    var after=next.querySelector('.composer');
-    if(r1&&after&&after.animate&&!(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches)){
-      var dy=r1.top-after.getBoundingClientRect().top;
-      if(Math.abs(dy)>2)after.animate([{transform:'translateY('+dy+'px)'},{transform:'translateY(0)'}],{duration:460,easing:'cubic-bezier(.2,.8,.2,1)'});
-    }
-    return true;
+  document.documentElement.classList.add('live');
+  var nonce=(document.currentScript||{}).nonce||'',calm=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function home(){return document.querySelector('.home');}
+  function field(){return document.querySelector('#home-ask input[name=q]');}
+  function down(){window.scrollTo({top:document.documentElement.scrollHeight,behavior:calm?'auto':'smooth'});}
+  function run(root){root.querySelectorAll('script').forEach(function(old){var s=document.createElement('script');s.nonce=nonce;s.textContent=old.textContent;old.replaceWith(s);});}
+  function busy(){home().classList.toggle('busy',!!document.getElementById('answer-live'));var b=document.querySelector('.home .send');if(b)b.setAttribute('aria-label',home().classList.contains('busy')?'Stop':'Ask');}
+  function put(html,typed){
+    var doc=new DOMParser().parseFromString(html,'text/html'),next=doc.querySelector('.home'),now=home();if(!next||!now)throw new Error('no chat');
+    now.className=next.className;
+    ['.page-head','.notice','.suggestions'].forEach(function(name){var a=now.querySelector(name),b=next.querySelector(name);if(a&&b)a.replaceWith(b);else if(a)a.remove();else if(b){if(name==='.suggestions')now.querySelector('.composer').after(b);else now.prepend(b);}});
+    now.querySelector('.chat-log').replaceWith(next.querySelector('.chat-log'));
+    now.querySelector('.composer-note').replaceWith(next.querySelector('.composer-note'));
+    var card=now.querySelector('.ask-card');card.querySelectorAll('.attached,[role=alert]').forEach(function(x){x.remove();});
+    next.querySelectorAll('.ask-card>.attached,.ask-card>[role=alert]').forEach(function(x){card.append(x);});
+    if(typed!==undefined)field().value=typed;else if(next.querySelector('.ask-card>.attached'))field().value=next.querySelector('#home-ask input[name=q]').value;
+    run(now.querySelector('.chat-log'));busy();
   }
-  function go(url,body){
-    return fetch(url,{method:body?'POST':'GET',body:body,credentials:'same-origin',headers:body?{'Content-Type':'application/x-www-form-urlencoded'}:{}})
-      .then(function(r){return r.text();}).then(function(text){if(!swap(text))throw new Error('no page');});
+  function go(url,opt,typed){return fetch(url,Object.assign({credentials:'same-origin',cache:'no-store'},opt||{})).then(function(r){return r.text();}).then(function(html){put(html,typed);});}
+  window.atlasSwap=function(url,quiet){
+    var seen=(document.querySelector('#answer-live .stream')||{}).textContent;
+    return go(url,null,field().value).then(function(){
+      var all=document.querySelectorAll('.home .answer'),last=all[all.length-1];
+      if(last&&!seen&&!calm)last.animate([{opacity:0,transform:'translateY(10px)'},{opacity:1,transform:'none'}],{duration:420,easing:'ease-out'});
+      down();}).catch(function(){location.reload();});};
+  function show(text){
+    var h=home(),box=h.querySelector('.composer'),was=box.getBoundingClientRect().top,log=h.querySelector('.chat-log');
+    if(h.classList.contains('fresh')){h.classList.remove('fresh');log.textContent='';var cards=h.querySelector('.suggestions');if(cards)cards.remove();}
+    var bubble=document.createElement('p');bubble.className='bubble you sent';bubble.textContent=text;
+    var wait=document.createElement('div');wait.className='answer draft';wait.innerHTML="<svg class='amark' viewBox='0 0 100 100' aria-hidden='true'>"+MARK+"</svg><details class='searched'><summary class='now' role='status'>Thinking</summary></details>";
+    log.append(bubble,wait);h.classList.add('busy');
+    var gap=was-box.getBoundingClientRect().top;
+    if(!calm&&Math.abs(gap)>2)box.animate([{transform:'translateY('+gap+'px)'},{transform:'none'}],{duration:620,easing:'cubic-bezier(.2,.85,.2,1)'});
+    down();
   }
-  window.atlasSwap=function(url){return go(url).catch(function(){location.reload();});};
+  var MARK="@MARK@";
   document.addEventListener('submit',function(e){
-    var f=e.target;
-    if(!(f instanceof HTMLFormElement)||f.getAttribute('action')!=='/chat'||!window.fetch)return;
-    e.preventDefault();
-    var fd=new FormData(f),sub=e.submitter;
-    if(sub&&sub.name&&!fd.has(sub.name))fd.append(sub.name,sub.value);
-    go('/chat',new URLSearchParams(fd)).catch(function(){f.submit();});
+    var f=e.target;if(!(f instanceof HTMLFormElement)||f.getAttribute('action')!=='/chat')return;
+    e.preventDefault();e.stopPropagation();
+    var live=document.getElementById('answer-live');
+    if(live){var stop=live.querySelector("form[action='/chat/stop']");if(stop)fetch('/chat/stop',{method:'POST',body:new URLSearchParams(new FormData(stop))});return;}
+    var data=new FormData(f),by=e.submitter,text;if(by&&by.name&&!data.has(by.name))data.append(by.name,by.value);
+    text=String(data.get('q')||'').trim();if(!text){field().focus();return;}
+    if(f.id!=='home-ask')new FormData(document.getElementById('home-ask')).forEach(function(v,k){if(k!=='q'&&!data.has(k))data.append(k,v);});
+    field().value='';show(text);
+    go('/chat',{method:'POST',body:new URLSearchParams(data)}).then(down).catch(function(){location.href='/home';});
+  },true);
+  /* + : one file on the question, read here and shown in the composer. */
+  function attach(file){var data=new FormData(document.getElementById('home-ask'));data.set('attach',file);go('/attach',{method:'POST',body:data}).catch(function(){});}
+  var pick=document.getElementById('attach-file');
+  if(pick)pick.addEventListener('change',function(){if(pick.files.length)attach(pick.files[0]);pick.value='';});
+  var card=document.querySelector('.ask-card');
+  card.addEventListener('dragover',function(e){e.preventDefault();card.classList.add('drop');});card.addEventListener('dragleave',function(){card.classList.remove('drop');});
+  card.addEventListener('drop',function(e){e.preventDefault();card.classList.remove('drop');if(e.dataTransfer.files.length)attach(e.dataTransfer.files[0]);});
+  document.addEventListener('click',function(e){
+    var b=e.target.closest(".attached button[formaction]");if(!b)return;e.preventDefault();e.stopPropagation();
+    go(b.getAttribute('formaction'),{method:'POST',body:new URLSearchParams(new FormData(document.getElementById('home-ask')))}).catch(function(){});
+  },true);
+  /* Microphone: tap to talk, tap to stop. The words are read on this computer and land in the box for the owner to check; nothing is sent. */
+  var mic=document.querySelector('.home .mic'),rec=null;
+  function wav(parts,rate){var n=parts.reduce(function(t,p){return t+p.length;},0),v=new DataView(new ArrayBuffer(44+n*2)),at=44;function w(o,s){for(var i=0;i<s.length;i++)v.setUint8(o+i,s.charCodeAt(i));}
+    w(0,'RIFF');v.setUint32(4,36+n*2,true);w(8,'WAVEfmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,rate,true);v.setUint32(28,rate*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);w(36,'data');v.setUint32(40,n*2,true);
+    parts.forEach(function(p){for(var i=0;i<p.length;i++,at+=2)v.setInt16(at,Math.max(-1,Math.min(1,p[i]))*32767,true);});return new Blob([v],{type:'audio/wav'});}
+  function hush(){if(!rec)return null;var r=rec;rec=null;clearTimeout(r.timer);r.node.onaudioprocess=null;r.stream.getTracks().forEach(function(t){t.stop();});r.ctx.close();mic.classList.remove('on');return r;}
+  function heard(){var r=hush();if(!r||!r.parts.length)return;
+    fetch('/voice/listen',{method:'POST',headers:{'Content-Type':'audio/wav'},body:wav(r.parts,r.ctx.sampleRate)}).then(function(a){return a.json();}).then(function(j){
+      if(j.status!=='needs_review'){field().placeholder=j.message||'Type instead';return;}
+      if(j.confirm&&j.confirm.length)return check(j);use(j,false);}).catch(function(){field().placeholder='Voice did not work. Type instead.';});}
+  function use(j,sure){var f=new URLSearchParams({draft_id:j.draft_id,text:j.text,edited:'0'});if(sure)f.set('confirmed','1');
+    return fetch('/voice/review',{method:'POST',headers:{Accept:'application/json'},body:f}).then(function(r){return r.json();}).then(function(k){if(k.status!=='accepted')return;var q=field();q.value=(q.value?q.value.trimEnd()+' ':'')+k.text;q.dispatchEvent(new Event('input',{bubbles:true}));q.focus();});}
+  /* Words the recogniser was unsure of are marked and need a tap before they go in the box. */
+  function check(j){var row=document.createElement('div');row.className='heard';(j.segments||[]).forEach(function(w,i){var n=document.createElement((j.uncertain||[]).includes(i)?'mark':'span');n.textContent=w.text+' ';row.append(n);});
+    [['Use',true],['Discard',false]].forEach(function(x){var b=document.createElement('button');b.type='button';b.textContent=x[0];b.onclick=function(){row.remove();if(x[1])use(j,true);else fetch('/voice/discard',{method:'POST',body:new URLSearchParams({draft_id:j.draft_id})});};row.append(b);});
+    document.querySelector('.ask-card').prepend(row);}
+  if(mic)mic.addEventListener('click',function(){
+    if(rec)return heard();
+    navigator.mediaDevices.getUserMedia({audio:true}).then(function(stream){var ctx=new AudioContext(),node=ctx.createScriptProcessor(4096,1,1),parts=[];ctx.createMediaStreamSource(stream).connect(node);node.connect(ctx.destination);
+      node.onaudioprocess=function(e){parts.push(new Float32Array(e.inputBuffer.getChannelData(0)));};rec={stream:stream,ctx:ctx,node:node,parts:parts,timer:setTimeout(heard,60000)};mic.classList.add('on');}).catch(function(){});
   });
+  window.addEventListener('pagehide',hush);
+  busy();if(!home().classList.contains('fresh'))window.scrollTo(0,document.documentElement.scrollHeight);
 })();
-"""
+""".replace("@MARK@", WAYFINDER.replace('"', "'"))
 DRAFT_SCRIPT = """
 (function(){
-  var q=document.querySelector("#home-ask input[name='q']"),temporary=document.querySelector('[name=temporary]');
+  var q=document.querySelector("#home-ask input[name='q']"),timer=null,last=q?q.value:'';
   if(!q||!window.fetch)return;
-  var timer=null,last=q.value;
   function keep(){
-    if(q.value===last||(temporary&&(temporary.checked||temporary.type==='hidden')))return;
-    last=q.value;
-    fetch('/home/draft',{method:'POST',body:new URLSearchParams({draft:q.value}),keepalive:true}).catch(function(){});
+    if(q.value===last||document.querySelector("[name=temporary]:is([type=hidden],:checked)"))return;
+    last=q.value;fetch('/home/draft',{method:'POST',body:new URLSearchParams({draft:q.value}),keepalive:true}).catch(function(){});
   }
   q.addEventListener('input',function(){clearTimeout(timer);timer=setTimeout(keep,300);});
   window.addEventListener('pagehide',keep);
-  q.form.addEventListener('submit',function(){clearTimeout(timer);last=q.value;sessionStorage.removeItem('atlas-home-scroll');});
-  var at=Number(sessionStorage.getItem('atlas-home-scroll'));
-  if(at)window.scrollTo(0,at);
-  window.addEventListener('pagehide',function(){sessionStorage.setItem('atlas-home-scroll',String(window.scrollY));});
 })();
 """
+
 
 def model_return(form: dict[str, str], message: str) -> str:
     """PRD-4-06: where a model choice sends the owner back. The same conversation (the question it follows), the file on the question, the typed
@@ -367,12 +378,6 @@ def model_return(form: dict[str, str], message: str) -> str:
     return "/home?" + urlencode(where)
 
 
-SUGGESTIONS = (
-    ("Plan my trip", "M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z", "<circle cx='12' cy='9.5' r='2.5'/>"),
-    ("What is due this week", "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4", ""),
-    ("Summarise my health", "M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z", ""),
-    ("Find a receipt", "M6 3h9l3 3v15H6zM9 11h6M9 15h4", ""),
-)
 GREETINGS = ((5, "Good morning"), (12, "Good afternoon"), (18, "Good evening"), (22, "Good night"))
 
 
@@ -388,14 +393,41 @@ def _greeting_block() -> str:
     return f"<section class='hero'>{mark}<h2 class='greet'>{_greeting(datetime.now().hour)}</h2></section>"
 
 
-def _suggestions() -> str:
-    """One suggestion card per common question, below the composer. A card posts its question as it is."""
-    cards = "".join(
-        f"<form method='post' action='/chat'><button type='submit' class='sugg' name='q' value='{_e(label)}'>"
-        f"<svg viewBox='0 0 24 24' aria-hidden='true' focusable='false'><path d='{path}'/>{extra}</svg><span>{_e(label)}</span></button></form>"
-        for label, path, extra in SUGGESTIONS
+MIC = (
+    "<button type='button' class='round mic' aria-label='Dictate'><svg viewBox='0 0 24 24' aria-hidden='true' focusable='false'><rect x='9' y='3' width='6' height='12' rx='3'/>"
+    "<path d='M5 11a7 7 0 0 0 14 0M12 18v3'/></svg></button>"
+)  # shown only where this computer can read speech
+
+
+def _next_up(link: Any) -> list[tuple[str, str, str, str]]:
+    """(day, kind, words, question) of the next things in the owner's own data: planned bills and trips from today on, soonest first. Empty when there are none."""
+    if link is None:
+        return []
+    today = date.today().isoformat()  # noqa: DTZ011 - the owner's own day on this computer
+    rows = []
+    for bill in (link.fetch("/v1/finance/summary") or {}).get("planned_bills") or []:
+        sign = {"EUR": "€", "GBP": "£", "USD": "$"}.get(str(bill.get("currency")), f"{bill.get('currency')} ")
+        rows.append((str(bill.get("due_date")), "finance", f"{bill.get('description')} · {sign}{bill.get('amount')}", f"What do I know about {bill.get('description')}?"))
+    for trip in (link.fetch("/v1/records/travel") or {}).get("records") or []:
+        fields = trip.get("fields") or {}
+        rows.append((str(fields.get("starts") or trip.get("date"))[:10], "travel", str(trip.get("title")), f"Tell me about {trip.get('title')}"))
+    ahead = sorted(row for row in rows if row[0] >= today)
+    trips = [row for row in ahead if row[1] == "travel"][:1]
+    return sorted([row for row in ahead if row[1] != "travel"][: 3 - len(trips)] + trips)
+
+
+def _when(day: str) -> str:
+    left = (date.fromisoformat(day) - date.today()).days  # noqa: DTZ011
+    return {0: "Today", 1: "Tomorrow"}.get(left, f"In {left} days")
+
+
+def _suggestions(link: Any) -> str:
+    """What is coming up, from the owner's own data. A tap asks about it. Nothing is shown when nothing is coming up."""
+    rows = "".join(
+        f"<form method='post' action='/chat'><button type='submit' class='sugg' data-kind='{kind}' name='q' value='{_e(question)}'><small>{_when(day)}</small><span>{_e(words)}</span></button></form>"
+        for day, kind, words, question in _next_up(link)
     )
-    return f"<div class='suggestions'>{cards}</div>"
+    return f"<div class='suggestions'>{rows}</div>" if rows else ""
 
 
 def home_page(  # noqa: PLR0913 - one page, its optional parts and the two conversation marks
@@ -433,13 +465,13 @@ def home_page(  # noqa: PLR0913 - one page, its optional parts and the two conve
         + (f"<header class='page-head'><nav aria-label='Conversation'>{new}</nav></header>" if new else "")
         + f"{alert}<div class='chat-log'>{_greeting_block() if fresh else core_html}</div><div class='composer'><div class='ask-card'>{ask_note}"
         "<form id='home-ask' class='bar' method='post' action='/chat' role='form' aria-label='Chat'>"
-        "<button type='button' class='round plus' aria-label='Add a file'><svg viewBox='0 0 24 24' aria-hidden='true' focusable='false'><path d='M12 5v14M5 12h14'/></svg></button>"
-        f"<input type='text' name='q' value='{_e(draft[:2000])}' aria-label='Ask a question' placeholder='Ask Atlas anything about your week, money or trips'{ask_attrs}>"
-        "<button type='button' class='round mic' aria-label='Dictate'><svg viewBox='0 0 24 24' aria-hidden='true' focusable='false'><rect x='9' y='3' width='6' height='12' rx='3'/><path d='M5 11a7 7 0 0 0 14 0M12 18v3'/></svg></button>"
+        "<label class='round plus' title='Add a file'><svg viewBox='0 0 24 24' aria-hidden='true' focusable='false'><path d='M12 5v14M5 12h14'/></svg><input type='file' id='attach-file' aria-label='Add a file'></label>"
+        f"<input type='text' name='q' value='{_e(draft[:2000])}' aria-label='Ask a question' placeholder='Ask anything' autocomplete='off'{ask_attrs}>"
+        f"{MIC if getattr(getattr(site, 'speech', None), 'available', False) else ''}"
         "<button type='submit' class='send' aria-label='Ask'>&#8593;</button></form>"
         f"{attached}</div>"
-        f"<div class='ask-foot'><div class='composer-note'>{_conversation_controls(follow, temporary, tick_temporary)}</div></div></div></div>"
-        + (_suggestions() if fresh else "")  # the empty state's cards sit below the composer, which is the centre of the screen
+        f"<div class='ask-foot'><div class='composer-note'>{_conversation_controls(follow, temporary, tick_temporary)}</div></div></div>"
+        + (_suggestions(getattr(site, "core_link", None)) if fresh else "")  # the empty state's cards sit below the composer, which is the centre of the screen
         + f"{panel}</div>"  # the answer's own follow-ups (public lookup on this answer, practice, index progress), shown under the answer without a box
     )
     html = (
@@ -893,6 +925,18 @@ def _bulk_reply(reply: dict[str, Any] | None) -> str:
     return summary
 
 
+ACTIVITY_CSS = """
+@layer pages{
+#main>h1{font-size:clamp(2.2rem,5vw,3.2rem);letter-spacing:-.045em;line-height:1;margin:0 0 26px}
+.activity-page{display:grid;gap:22px}.activity-page>section{padding:24px;border-radius:28px;background:var(--surface);box-shadow:var(--lift)}.activity-page>section>h2{margin:0 0 14px;font-size:1.15rem}
+.activity-page .wait{background:linear-gradient(140deg,#14675c,#0f3f38);color:#fff}
+.activity-page .clear{display:grid;place-items:center;align-content:center;gap:20px;min-height:52vh;background:radial-gradient(circle at 50% 42%,color-mix(in srgb,var(--accent) 20%,transparent),transparent 58%),var(--surface)}
+.clear svg{width:128px;height:128px;fill:none;stroke:var(--accent);stroke-width:7;stroke-linecap:round;stroke-linejoin:round}.clear circle{opacity:.22}.clear path{stroke-dasharray:80;animation:draw .8s .15s ease-out both}@keyframes draw{from{stroke-dashoffset:80}to{stroke-dashoffset:0}}.activity-page .clear h2{margin:0;font-size:1.7rem;letter-spacing:-.04em}
+.rare{display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px 26px;font-size:.94rem}.rare details{margin:0}.rare details[open]{flex:1 1 100%;order:2}.rare summary,.rare>a{padding:8px 0;color:var(--muted);font-weight:600;cursor:pointer}
+}
+"""
+
+
 def actions_page(
     connected: bool,
     receipts: dict[str, Any] | None,
@@ -907,17 +951,26 @@ def actions_page(
     if not connected:
         body = empty_state("Actions are not connected", "Start Atlas with the Core connection to see and undo actions.", "/home", "Back to home")
     else:
-        alert = f"<p role='status'>{_e(notice)}</p>" if notice else ""
-        listing = _receipt_rows(receipts) if receipts is not None else "<p>The Core did not return the action receipts.</p>"
-        waiting = f"<section><h2>Waiting for your approval</h2>{approvals}</section>" if approvals else ""
-        history = f"<section><h2>Approval history</h2>{decisions}</section>" if decisions else ""
-        body = (
-            f"{alert}{waiting}{tasks}<section><h2>Action receipts</h2>{listing}</section>{history}<section><h2>Bulk changes</h2>{_bulk_forms(bulk)}</section>"
+        alert = f"<p class='said' role='status'>{_e(notice)}</p>" if notice else ""
+        done = receipts.get("receipts") if receipts is not None else None
+        waiting = "" if not approvals or "Nothing is waiting" in approvals else f"<section class='wait'><h2>Waiting for you</h2>{approvals}</section>"
+        listing = f"<section><h2>Done</h2>{_receipt_rows(receipts or {})}</section>" if done else ""
+        running = tasks if "task-card" in tasks or "<article" in tasks or "role='alert'" in tasks else ""
+        quiet = (
+            "<section class='clear' role='status'><svg viewBox='0 0 120 120' aria-hidden='true'><circle cx='60' cy='60' r='52'/><path d='m38 61 15 15 30-32'/></svg><h2>All clear</h2></section>"
+            if not (waiting or listing or running) else ""
         )
+        lost = "<p role='alert'>The Core did not return the action receipts.</p>" if receipts is None else ""
+        # Looking up an old decision and changing many records at once are rare: each is its own view, never on the page itself.
+        if bulk is not None:
+            waiting, running, quiet, listing = "", "", "", f"<section><h2>Change many at once</h2>{_bulk_forms(bulk)}</section>"
+        elif decisions:
+            waiting, running, quiet, listing = "", "", "", f"<section><h2>Past decisions</h2>{decisions}</section>"
+        body = f"{alert}{lost}{waiting}{running}{quiet}{listing}<div class='rare'><a href='/history'>Past chats</a><a href='/actions?view=decisions'>Past decisions</a></div>"
     html = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
-        "<title>Actions</title><style>" + _CSS + "</style></head>"
-        f"<body>{open_shell('actions')}<h1>Actions</h1>{body}{close_shell()}</body></html>"
+        "<title>Activity</title><style>" + _CSS + ACTIVITY_CSS + "</style></head>"
+        f"<body>{open_shell('actions')}<h1>Activity</h1><div class='activity-page'>{body}</div>{close_shell()}</body></html>"
     )
     return html.encode("utf-8")
 

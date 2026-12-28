@@ -13,6 +13,7 @@ import contextlib
 import email
 import hmac
 import html
+import json
 import os
 import re
 import secrets
@@ -648,8 +649,7 @@ class Handler(BaseHTTPRequestHandler):
         if practicing:
             core_html = (core_html or "") + practice
         else:
-            panel += _fold("Practice a conversation", practice)
-        panel += _fold("Index and sources", self._index_panel())  # UC-039: index progress
+            panel += _fold("Practice a conversation", practice) if "practice" in query else ""  # opened from Settings; the chat itself stays clear
         if not draft:  # UC-013: accepted speech, put in the editable question box. A draft the owner sent back (a model switch) is the latest words
             draft = query["draft"][0][:2000] if "draft" in query else held_draft
         record = link.task(task_id, "") if link is not None and chat_web.TASK_ID.fullmatch(task_id) else None
@@ -814,7 +814,7 @@ class Handler(BaseHTTPRequestHandler):
         places = link.fetch("/v1/location-triggers") if link is not None else None
         self._send(
             200,
-            atlas_setup_web.settings_page(self.site, query.get("notice", [""])[0][:200], internet, backup, storage, index, places),
+            atlas_setup_web.settings_page(self.site, query.get("notice", [""])[0][:200], internet, backup, storage, index, places, sources=self._index_panel()),
         )
 
     def _places_status(self) -> None:
@@ -1461,7 +1461,8 @@ class Handler(BaseHTTPRequestHandler):
         if parts.path.startswith("/pages/") and parts.path[len("/pages/") :] in atlas_page_web.PAGE_NAMES:  # PAGE-01: visuals read from the Core
             name = parts.path[len("/pages/") :]
             running = name == "photos" and self.site.scan.snapshot()["status"] == "running"
-            return self._send(200, atlas_page_web.page(self.site.core_link, name, running=running))
+            photos = _all_photos(self.site) if name in ("photos", "today", "travel") else ()
+            return self._send(200, atlas_page_web.page(self.site.core_link, name, running=running, photos=photos, locate=atlas_photos.place_coordinates, docs=self.site.docs))
         if parts.path == "/photos/index":
             return self._send(200, render_index(self.site, query.get("notice", [""])[0][:200], self._photo_query(query)))
         if parts.path == "/apple":
@@ -1484,6 +1485,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, mail_web.search_page(self.site.mail, query))  # MAIL-01: the search page with its operators
         if parts.path == "/mail/connect":
             return self._send(200, mail_connect_web.connect_page(self.site.mail_connect, query.get("notice", [""])[0][:200]))
+        if parts.path == "/chat/live":  # the open chat reads the running answer from here; the page itself is never fetched again for it
+            reading = chat_web.live(self.site.core_link, str(parse_qs(parts.query).get("task", [""])[0]))
+            return self._send(200 if reading else 404, json.dumps(reading or {"done": True, "now": "", "text": ""}).encode(), "application/json")
         if parts.path == "/voice":
             return self._send(200, voice_web.voice_page(self.site.speech))
         if parts.path == "/mail/gmail":
@@ -2136,13 +2140,14 @@ class Handler(BaseHTTPRequestHandler):
         link = self.site.core_link
         cursor, receipt = query.get("cursor", [""])[0][:64], query.get("receipt", [""])[0][:16]  # one named receipt, when linked to
         receipts = None if link is None else link.receipts_page("", receipt) if receipt else link.receipts_page(cursor)
-        self._actions_send(receipts, query.get("notice", [""])[0][:200], selected_task=query.get("task", [""])[0][:64])
+        self._actions_send(receipts, query.get("notice", [""])[0][:200], selected_task=query.get("task", [""])[0][:64], view=query.get("view", [""])[0])
 
-    def _actions_send(self, receipts: dict | None, notice: str = "", bulk: dict | None = None, search: str = "", selected_task: str = "") -> None:
+    def _actions_send(self, receipts: dict | None, notice: str = "", bulk: dict | None = None, search: str = "", selected_task: str = "", view: str = "") -> None:
         """The Actions page: the approval queue (PRD-4-01), the receipts, the decision history and the bulk forms."""
         link = self.site.core_link
         approvals = home_web.approvals_panel(link) if link is not None else ""
-        decisions = home_web.decisions_panel(link, search) if link is not None else ""
+        decisions = home_web.decisions_panel(link, search) if link is not None and (search or view == "decisions") else ""
+        bulk = {} if view == "bulk" and bulk is None else bulk
         tasks = atlas_task_activity_web.panel(link, selected_task)
         self._send(200, home_web.actions_page(link is not None, receipts, notice, bulk, approvals, decisions, tasks=tasks))
 

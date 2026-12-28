@@ -133,6 +133,8 @@ class StubModel:
             self.on_call()
         if self.mode == "unavailable":
             raise ModelUnavailable
+        if not context.passages:
+            return ModelAnswer("", (), self.language)  # nothing to answer from and nothing to say: the Core's own plain statement is shown
         first = context.passages[0]
         ev = first["evidence"]
         text, quote = self.answer_text, self.quote

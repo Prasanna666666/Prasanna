@@ -33,6 +33,17 @@ DEFAULT_CONTEXT = 32768
 _PARTIAL_SINK: ContextVar[Callable[[str], None] | None] = ContextVar("atlas_partial_answer_sink", default=None)
 
 
+def _fitted(context: ModelContext, context_tokens: int) -> ModelContext:
+    """The context with as many of its passages, best first, as a model with this much room can read. Memory pressure shrinks the room, never the answer
+    to nothing: half of the room is kept for the instructions and the reply."""
+    room, used = context_tokens * 3 // 2, 0
+    for count, passage in enumerate(context.passages):
+        used += len(passage["text"])
+        if used > room and count:
+            return replace(context, passages=context.passages[:count], truncated=True)
+    return context
+
+
 @contextmanager
 def partial_answers(sink: Callable[[str], None] | None) -> Iterator[None]:
     """Within this block, a runtime hands each piece of the answer text to `sink` as the model produces it (draft text, not yet verified)."""
@@ -256,9 +267,12 @@ class Gateway:
         warm_background_only: bool = False,
         max_parallel: int = MAX_CONCURRENCY,
         kind_picker: Callable[[str], str | None] | None = None,
+        names_kinds: bool = False,
     ) -> None:
         self._store, self._router, self._rt = store, router, runtime
         self._kind_picker = kind_picker  # the model names the question's kind (model_route.classify); None means no class and the default chain decides
+        self._names_kinds = names_kinds  # under Auto, ask a local model for the kind of each question before choosing the model that answers it
+        self._named: tuple[tuple[str | None, str], str | None] | None = None  # the last question named, so the rounds of one answer ask once
         self._sched = scheduler or Scheduler(max_parallel)
         self._memory, self._signals, self._evict = memory, signals or Signals, evict or (lambda: None)
         self._log = log
@@ -357,7 +371,7 @@ class Gateway:
                 signals, choice=pinned_choice
             )  # UC-L09: the model choice the task was asked under is kept too; a later choice applies to the next task
         if signals.choice == "auto":  # PRD-4-06: Auto picks the model by the kind of question; an explicit choice never reads the kind
-            kind = pinned_kind() or (self._kind_picker(context.question) if self._kind_picker is not None else None)
+            kind = pinned_kind() or (self._kind_picker(context.question) if self._kind_picker is not None else self._named_kind(context, signals))
             signals = replace(signals, kind=kind if kind in model_route.KINDS else None)  # the model's own class, or none
         ordering = pinned_priority()
         if ordering is not None:
@@ -372,6 +386,32 @@ class Gateway:
             return self._run(route, context, background)
         finally:
             self._sched.release(signals.priority)
+
+    def _named_kind(self, context: ModelContext, signals: Signals) -> str | None:
+        """The kind a local model gives this question, or None. Asked only when the kind can change the model, on the owner's words alone (no passage,
+        fact or earlier turn), and of a model that is already loaded when there is one. A model that cannot say leaves the default chain."""
+        if not self._names_kinds or context.purpose not in ("answer", "reply") or signals.mode != "default" or (pinned_priority() or signals.priority) != "interactive":
+            return None
+        asked = (context.permit_id, context.question)
+        if self._named is not None and self._named[0] == asked:
+            return self._named[1]
+        firsts = {self._router.route(replace(signals, kind=kind)).chain[0] for kind in model_route.KINDS}
+        if len(firsts) < 2:  # noqa: PLR2004 - one model answers every kind: nothing to choose
+            return None
+        chain = self._router.route(signals).chain
+        ready = [model for model in chain if model in self._rt.loaded()] or [self._router.route(replace(signals, kind=model_route.QUICK)).chain[0]]
+        if not self._sched.acquire("interactive", timeout=30):
+            return None
+        try:
+            with partial_answers(None):  # one word for the router, never part of the answer the owner sees
+                reply = self._run(Route((ready[0],), "primary"), replace(context, passages=(), facts=(), turns=(), web=(), purpose="route"), False)
+            kind = model_route.parse_kind(reply.text)
+        except ModelUnavailable:
+            kind = None
+        finally:
+            self._sched.release("interactive")
+        self._named = (asked, kind)
+        return kind
 
     def _should_stop(self, background: bool) -> bool:
         """Polled by a running inference. Only background work ever yields."""
@@ -445,7 +485,8 @@ class Gateway:
                 context_tokens = min(self.context_tokens, entry.context_tokens)
                 try:
                     context.revalidate()  # queue and model load can take long enough for the exact grant to change
-                    answer = self._rt.complete(model_id, context, context_tokens, self._run_stop_check(context, background))  # no reply cap: the runtime answers up to the model's context
+                    given = _fitted(context, context_tokens)
+                    answer = self._rt.complete(model_id, given, context_tokens, self._run_stop_check(context, background))  # no reply cap: the runtime answers up to the model's context
                     context.revalidate()  # never return an answer grounded in a source that changed during inference
                 finally:
                     with self._cond:
@@ -460,7 +501,7 @@ class Gateway:
             main = {"research_deep": "deep_model", "primary": "primary_model"}.get(route.reason, "fallback_model")
             reason = (skipped or "fallback_model") if position else main  # a profile with no primary may start on an approved fallback
             self._routed(context, reason, entry)
-            return replace(answer, identity=(entry.model_id, entry.role, entry.runtime), route_reason=reason, version=model_version(entry.upstream_revision))
+            return replace(answer, trimmed=len(given.passages) < len(context.passages), identity=(entry.model_id, entry.role, entry.runtime), route_reason=reason, version=model_version(entry.upstream_revision))
         self._routed(context, "model_refused", None)
         raise ModelUnavailable("no_model")
 

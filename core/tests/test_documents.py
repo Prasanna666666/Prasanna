@@ -551,10 +551,10 @@ def test_a_platform_that_cannot_guarantee_race_free_reads_refuses_to_run(tmp_pat
 
 
 # ---- review 6000541597: no usable passage means no model call and no apparent answer ------------------------------------------------------------------
-def test_a_question_with_no_matching_document_never_calls_the_model(tmp_path):
+def test_a_question_with_no_matching_document_gives_the_model_no_passage(tmp_path):
     w, _ = world(tmp_path)
     record = w.run_new(request(["documents"], objective="zebra giraffe unrelated words"))
-    assert w.model.calls == [] and record["state"] == "partially_completed"
+    assert all(call.purpose == "reply" and not call.passages for call in w.model.calls) and record["state"] == "partially_completed"
     assert_no_evidence_answer(w.service.answer(record["task_id"]), excluded=False)
 
 

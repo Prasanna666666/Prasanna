@@ -1,15 +1,22 @@
-"""PAGE-01 on the website: one page per screen, read from the Core's GET /v1/pages/{page}.
+"""PAGE-01 on the website: one page per screen, read from the Core's GET /v1/pages/{page} and drawn, each in its own layout.
 
-The Core computes every number and the visuals; this module only draws them. A page with no granted source (status `no_source`), or with the
-Core not connected, shows only a blank visual frame: no text, no button. Visuals with no items are never sent by the Core, so none is drawn here.
-Bar lengths are proportions of the largest item, read from the Core's own value text; no figure is computed here.
+The Core computes every number; this module only draws. Bar lengths, ring shares and line heights are proportions of the Core's own values, and
+dates are only rewritten for reading ("26 Dec"). The Photos wall, the trip map and the reading lines use what the website already serves to the
+signed-in owner: the photo catalogue, the Travel records and the Health history. A destination is placed on the map from the bundled offline
+city list when the Core sent no pin, so nothing leaves this computer. A page with nothing to draw shows only a quiet picture of the page.
 """
 
 from __future__ import annotations
 
 import html
 import re
+from collections.abc import Callable, Mapping, Sequence
+from datetime import date
+from itertools import groupby
+from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
+from urllib.parse import quote
 
 from atlas_shell import close_shell, open_shell
 from atlas_style import CSS as _CSS
@@ -17,49 +24,177 @@ from atlas_style import CSS as _CSS
 PAGE_NAMES = ("today", "money", "health", "photos", "energy", "travel", "documents")
 TITLES = {
     "today": "Today",
-    "money": "Money",
+    "money": "Finance",
     "health": "Health",
     "photos": "Photos",
     "energy": "Home & Energy",
     "travel": "Travel",
     "documents": "Documents",
 }
+SECTION = {"documents": "search", "money": "finance", "energy": "house"}  # page -> its key in the menu
 TITLE_CATEGORY_PREFIX, TREND_PREFIX = "Spending by category", "30-day trend"  # the Core's visual titles (pages.py) that these screens draw
+TRIPS_PATH = "/v1/records/travel"
+HISTORY_PATH = "/v1/health/history"
+MAX_MEASURES, MAX_POINTS = 6, 90  # reading lines on the Health page, and the newest readings drawn on one line
+WALL = 60  # photos on the wall; the rest is one tap away
+PLACES_SHOWN = 6
+MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+MONTHS_LONG = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
+SYMBOLS = {"EUR": "€", "USD": "$", "GBP": "£", "INR": "₹"}
 _NUMBER = re.compile(r"-?[0-9][0-9,]*(?:\.[0-9]+)?")
+_ISO = re.compile(r"\b(\d{4})-(\d{2})(?:-(\d{2}))?\b")
+_MONEY = re.compile(r"\b(EUR|USD|GBP|INR) (?=[\d-])")
+_COUNTRIES = Path(__file__).with_name("static") / "map" / "countries.txt"  # Natural Earth 1:110m country outlines (public domain), as one SVG path
+
+ICONS = {
+    "money": "M4 19V9m6 10V5m6 14v-7m4 7H2",
+    "wellbeing": "M3 12h4l2-6 4 12 2-6h6",
+    "papers": "M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6",
+    "inbox": "M4 6h16v12H4zM4 7l8 6 8-6",
+    "travel": "M10.5 13.5 3 11l1.5-1.5 7 .5L16 5.500a1.600 1.600 0 0 1 2.500 2.500L14 12.500l.5 7L13 21z",
+    "photos": "M4 5h16v14H4zM4 16l4.500-4.500L12 15l2.500-2.500L20 17",
+    "energy": "M13 3 5 14h6l-1 7 8-11h-6z",
+    "scan": "M20 11a8 8 0 1 0-2.300 6M20 5v6h-6",
+    "add": "M12 5v14M5 12h14",
+}
+AREA_LINKS = {
+    "money": "/pages/money",
+    "wellbeing": "/pages/health",
+    "papers": "/pages/documents",
+    "inbox": "/mail",
+    "travel": "/pages/travel",
+    "photos": "/pages/photos",
+}
 
 
 def _e(value: object) -> str:
     return html.escape(str(value), quote=True)
 
 
-def _amount(text: str) -> float:
-    """The first number in a Core value text, for a bar length only."""
-    found = _NUMBER.search(text or "")
+def _icon(name: str) -> str:
+    return f"<svg class='i' viewBox='0 0 24 24' aria-hidden='true' focusable='false'><path d='{ICONS[name]}'/></svg>"
+
+
+def _amount(text: object) -> float:
+    """The first number in a Core value text, for a length or a height only."""
+    found = _NUMBER.search(str(text or ""))
     return float(found.group(0).replace(",", "")) if found else 0.0
 
 
-def _bars(items: list[dict[str, str]]) -> str:
-    """Horizontal bars, each as long as its share of the largest item. Labels and values are the Core's own words."""
-    top = max((_amount(item.get("value", "")) for item in items), default=0.0) or 1.0
+def words(text: object) -> str:
+    """A Core text for reading: 2026-12-26 as 26 Dec, 2026-12 as December, EUR 12.00 as €12.00. No figure is changed."""
+
+    def day(match: re.Match[str]) -> str:
+        year, month, dom = match.groups()
+        if not 1 <= int(month) <= len(MONTHS):
+            return match.group(0)
+        if dom is None:
+            return MONTHS_LONG[int(month) - 1]
+        return f"{int(dom)} {MONTHS[int(month) - 1]}" + ("" if int(year) == date.today().year else f" {year}")
+
+    return _MONEY.sub(lambda m: SYMBOLS[m.group(1)], _ISO.sub(day, str(text)))
+
+
+def _title(text: object) -> str:
+    said = words(text)
+    return said[:1].upper() + said[1:]
+
+
+def _figure(value: object) -> str:
+    """A large number that never wraps; the cents are smaller."""
+    said = _e(words(value))
+    said = re.sub(r"(\d)(\.\d\d)(?!\d)", r"\1<small>\2</small>", said)
+    return f"<div class='figure'>{said}</div>"
+
+
+def _day(raw: object) -> date | None:
+    try:
+        return date.fromisoformat(str(raw or "")[:10])
+    except ValueError:
+        return None
+
+
+# -- marks ------------------------------------------------------------------------------------------------------------------------------------
+
+
+def _columns(items: Sequence[Mapping[str, str]], *, newest_first: bool = True) -> str:
+    """One column per item, oldest on the left. The newest is the strong one; every column says its value when pointed at or focused."""
+    rows = list(items)[::-1] if newest_first else list(items)
+    top = max((_amount(row.get("value")) for row in rows), default=0.0) or 1.0
+    bars = "".join(
+        f"<li tabindex='0' data-tip='{_e(_title(row.get('label', '')))} · {_e(words(row.get('value', '')))}'>"
+        f"<i style='height:calc((100% - 24px)*{max(0.03, _amount(row.get('value')) / top):.3f})'></i><span>{_e(_short(row.get('label', '')))}</span></li>"
+        for row in rows
+    )
+    return f"<ol class='columns'>{bars}</ol>"
+
+
+def _short(label: object) -> str:
+    """The label under a column: a month as Dec, a day as its number, anything else as it is."""
+    found = _ISO.fullmatch(str(label))
+    if not found:
+        return str(label)
+    return str(int(found.group(3))) if found.group(3) else MONTHS[int(found.group(2)) - 1]
+
+
+def _bars(items: Sequence[Mapping[str, str]], *, coloured: bool = False) -> str:
+    """Rows with a thin bar, each as long as its share of the largest item."""
+    top = max((_amount(item.get("value")) for item in items), default=0.0) or 1.0
     rows = "".join(
-        f"<div class='bar-row'><span>{_e(item.get('label', ''))}</span>"
-        f"<span class='bar'><i style='width:{max(2.0, _amount(item.get('value', '')) / top * 100):.0f}%'></i></span>"
-        f"<b>{_e(item.get('value', ''))}</b></div>"
-        for item in items
+        f"<div class='bar-row'>{f'<em class=c{n % 6 + 1}></em>' if coloured else ''}<span>{_e(_title(item.get('label', '')))}</span><b>{_e(words(item.get('value', '')))}</b>"
+        f"<span class='bar'><i {f'class=c{n % 6 + 1} ' if coloured else ''}style='width:{max(2.0, _amount(item.get('value')) / top * 100):.0f}%'></i></span></div>"
+        for n, item in enumerate(items)
     )
     return f"<div class='bars'>{rows}</div>"
 
 
-def _tiles(items: list[dict[str, str]]) -> str:
-    cells = "".join(f"<div class='tile'><b>{_e(i.get('value', ''))}</b><span>{_e(i.get('label', ''))}</span></div>" for i in items)
-    return f"<div class='tiles'>{cells}</div>"
+def _line(points: Sequence[tuple[str, float, str]], *, tips: bool = True) -> str:
+    """A smooth line with a soft fill. `points` are (day, value, value text), oldest first; the curve never overshoots a reading."""
+    if len(points) < 2:  # noqa: PLR2004 - a line needs two points
+        return ""
+    low, high = min(p[1] for p in points), max(p[1] for p in points)
+    span = (high - low) or 1.0
+    xy = [(n / (len(points) - 1) * 1000, 270 - (p[1] - low) / span * 230) for n, p in enumerate(points)]
+    path = f"M{xy[0][0]:.1f} {xy[0][1]:.1f}"
+    for (x0, y0), (x1, y1) in zip(xy, xy[1:], strict=False):
+        mid = (x0 + x1) / 2
+        path += f"C{mid:.1f} {y0:.1f} {mid:.1f} {y1:.1f} {x1:.1f} {y1:.1f}"
+    hits = ""
+    if tips:
+        width = 100 / len(points)
+        hits = "".join(
+            f"<li tabindex='0' style='left:{x / 10 - width / 2:.2f}%;width:{width:.2f}%;--y:{y / 3:.1f}%' data-tip='{_e(words(day))} · {_e(text)}'></li>"
+            for (x, y), (day, _value, text) in zip(xy, points, strict=True)
+        )
+    end = f"<b class='end' style='left:100%;top:{xy[-1][1] / 3:.1f}%'></b>"
+    return (
+        f"<div class='line'><svg viewBox='0 0 1000 300' preserveAspectRatio='none' role='img' aria-label='{_e(words(points[0][0]))} to {_e(words(points[-1][0]))}'>"
+        f"<path class='fill' d='{path}V300H0Z'/><path class='stroke' pathLength='1' d='{path}'/></svg>{end}<ol>{hits}</ol></div>"
+    )
 
 
-_MAP_W, _MAP_H = 1000, 500  # an equirectangular world frame: longitude runs left to right, latitude top to bottom
+def _donut(items: Sequence[Mapping[str, str]], centre: str = "", note: str = "") -> str:
+    """A ring split by each item's share of the total, with the Core's total in the middle and the items beside it."""
+    amounts = [max(0.0, _amount(item.get("value"))) for item in items]
+    total = sum(amounts)
+    if total <= 0:
+        return ""
+    offset, segments = 0.0, []
+    for n, (item, amount) in enumerate(zip(items, amounts, strict=True)):
+        share = amount / total * 100
+        if share > 0:
+            gap = 0.8 if len(items) > 1 else 0.0
+            segments.append(
+                f"<circle class='c{n % 6 + 1}' cx='60' cy='60' r='50' pathLength='100' stroke-dasharray='{max(0.4, share - gap):.2f} {100 - max(0.4, share - gap):.2f}' "
+                f"stroke-dashoffset='{-offset:.2f}' transform='rotate(-90 60 60)'><title>{_e(_title(item.get('label', '')))} · {_e(words(item.get('value', '')))}</title></circle>"
+            )
+        offset += share
+    middle = f"<div class='hole'><b>{_e(words(centre))}</b><span>{_e(note)}</span></div>" if centre else ""
+    return f"<div class='donut-wrap'><div class='ring'><svg class='donut' viewBox='0 0 120 120' role='img' aria-label='Shares'>{''.join(segments)}</svg>{middle}</div>{_bars(items, coloured=True)}</div>"
 
 
 def _coordinate(value: object, limit: float) -> float | None:
-    """A latitude or longitude from the Core, or None when it is missing, not a number, or out of range."""
+    """A latitude or longitude, or None when it is missing, not a number, or out of range."""
     if isinstance(value, bool) or not isinstance(value, (int, float, str)):
         return None
     try:
@@ -69,149 +204,585 @@ def _coordinate(value: object, limit: float) -> float | None:
     return number if abs(number) <= limit else None  # NaN fails the comparison too
 
 
-def _map(items: list[dict[str, Any]], visual_index: int) -> str:
-    """One quiet SVG map with a numbered pin per item that has coordinates. Tapping a pin (or its legend line) shows its title and
-    detail beneath the map: a fragment link to an element that CSS shows only as the target, so no script is needed.
-    Items without usable coordinates are skipped. No tiles, no outside files and no outside links are drawn."""
+def _map(items: Sequence[Mapping[str, Any]], visual_index: int = 0, *, ratio: float = 2.4) -> str:
+    """The country outlines framed around the pins. Each pin is named on the map and opens its trip card below. No tiles and no outside files."""
     pins = []
     for item in items:
-        lat = _coordinate(item.get("latitude"), 90.0)
-        lon = _coordinate(item.get("longitude"), 180.0)
+        lat, lon = _coordinate(item.get("latitude"), 90.0), _coordinate(item.get("longitude"), 180.0)
         if lat is not None and lon is not None:
-            pins.append((item, (lon + 180.0) / 360.0 * _MAP_W, (90.0 - lat) / 180.0 * _MAP_H))
-    grid = "".join(f"<line class='map-grid' x1='{x}' y1='0' x2='{x}' y2='{_MAP_H}'/>" for x in range(_MAP_W // 6, _MAP_W, _MAP_W // 6))
-    grid += "".join(f"<line class='map-grid' x1='0' y1='{y}' x2='{_MAP_W}' y2='{y}'/>" for y in range(_MAP_H // 6, _MAP_H, _MAP_H // 6))
+            pins.append((item, (lon + 180.0) * 10, (90.0 - lat) * 10))
+    xs, ys = [x for _, x, _ in pins] or [1800.0], [y for _, _, y in pins] or [450.0]
+    width = max(900.0, (max(xs) - min(xs)) * 1.35, (max(ys) - min(ys)) * 1.7 * ratio)
+    width = min(width, 3600.0)
+    height = width / ratio
+    left = min(max((min(xs) + max(xs)) / 2 - width / 2, 0.0), 3600.0 - width)
+    top = min(max((min(ys) + max(ys)) / 2 - height / 2, 0.0), max(0.0, 1800.0 - height))
     marks = "".join(
-        f"<a href='#map{visual_index}-{n}'><circle class='pin' cx='{x:.1f}' cy='{y:.1f}' r='7'/>"
-        f"<text x='{x:.1f}' y='{y - 11:.1f}' text-anchor='middle'>{n + 1}</text></a>"
-        for n, (_, x, y) in enumerate(pins)
+        f"<a class='pin{' left' if (x - left) / width > 0.72 else ''}' href='#map{visual_index}-{n}' style='left:{(x - left) / width * 100:.2f}%;top:{(y - top) / height * 100:.2f}%;--n:{n}' "
+        f"title='{_e(item.get('detail', ''))}'><i></i><span>{_e(item.get('title', ''))}</span></a>"
+        for n, (item, x, y) in enumerate(pins)
     )
-    svg = (
-        f"<svg class='map' viewBox='0 0 {_MAP_W} {_MAP_H}' role='img' aria-label='{len(pins)} places on the map'>"
-        f"<rect class='map-sea' width='{_MAP_W}' height='{_MAP_H}'/>{grid}{marks}</svg>"
-    )
-    legend = "".join(f"<li><a href='#map{visual_index}-{n}'>{_e(item.get('title', ''))}</a></li>" for n, (item, _, _) in enumerate(pins))
-    details = "".join(
-        f"<div class='pin-detail' id='map{visual_index}-{n}'><b>{_e(item.get('title', ''))}</b>"
-        f"<span>{_e(item.get('detail', ''))}</span></div>"
-        for n, (item, _, _) in enumerate(pins)
-    )
-    key = f"<ol class='map-legend'>{legend}</ol>" if pins else ""
-    return f"<div class='map-wrap'>{svg}{key}{details}</div>"
-
-
-_PALETTE = ("var(--accent)", "#c8792b", "#4f6fa8", "#8a5fb0", "#3f8f5b", "#b5485a")  # donut segments, in the Core's order
-
-
-def _donut(items: list[dict[str, str]]) -> str:
-    """A ring split by each item's share of the total. Shares are drawn from the Core's own value text; no figure is computed here."""
-    amounts = [max(0.0, _amount(item.get("value", ""))) for item in items]
-    total = sum(amounts)
-    if total <= 0:
-        return ""
-    radius = 46.0
-    circumference = 2 * 3.141592653589793 * radius
-    offset, segments, legend = 0.0, [], []
-    for n, (item, amount) in enumerate(zip(items, amounts, strict=True)):
-        colour = _PALETTE[n % len(_PALETTE)]
-        length = amount / total * circumference
-        if length > 0:
-            segments.append(
-                f"<circle cx='60' cy='60' r='{radius:g}' fill='none' stroke='{colour}' stroke-width='18' "
-                f"stroke-dasharray='{length:.2f} {circumference - length:.2f}' stroke-dashoffset='{-offset:.2f}' transform='rotate(-90 60 60)'/>"
-            )
-        offset += length
-        legend.append(
-            f"<li><i style='background:{colour}'></i><span>{_e(item.get('label', ''))}</span><b>{_e(item.get('value', ''))}</b></li>"
-        )
-    ring = "".join(segments)
+    try:
+        land = _COUNTRIES.read_text(encoding="ascii")
+    except OSError:
+        land = ""
     return (
-        f"<div class='donut-wrap'><svg class='donut' viewBox='0 0 120 120' role='img' aria-label='Share by category'>{ring}</svg>"
-        f"<ul class='donut-legend'>{''.join(legend)}</ul></div>"
+        f"<div class='map' style='--ratio:{ratio}'><svg viewBox='{left:.0f} {top:.0f} {width:.0f} {height:.0f}' preserveAspectRatio='xMidYMid slice' role='img' aria-label='{len(pins)} places on the map'>"
+        f"<path d='{land}'/></svg>{marks}</div>"
     )
 
 
-def _visual(visual: dict[str, Any], visual_index: int = 0) -> str:
-    kind = visual.get("kind", "")
-    title = _e(visual.get("title", ""))
+# -- one Core visual, for a screen that has its own layout --------------------------------------------------------------------------------------
+
+
+def _visual(visual: Mapping[str, Any], visual_index: int = 0) -> str:
+    kind, title = str(visual.get("kind", "")), visual.get("title", "")
     items = [dict(i) for i in visual.get("items", []) if isinstance(i, dict)]
-    value = _e(visual.get("value", ""))
+    value = visual.get("value", "")
     if kind == "map":
-        body = _map(items, visual_index)
-    elif kind == "ring":
-        body = f"<div class='figure'>{value}</div>{_donut(items)}"
-    elif kind in {"split", "track"}:
-        body = f"<div class='figure'>{value}</div>{_bars(items)}"
+        return f"<section class='tilecard wide bare' data-kind='map'>{_map(items, visual_index)}</section>"
+    if kind == "ring":
+        body = _donut(items, str(value))
     elif kind == "timeline":
-        body = _bars(items)
-    else:  # grid, list, carousel: one tile per item
-        body = _tiles(items)
-    return f"<section class='visual' data-kind='{_e(kind)}'><h2>{title}</h2>{body}</section>"
+        body = _figure(value) + _columns(items)
+    elif kind == "track":
+        points = [(str(i.get("label", ""))[:10], _amount(i.get("value")), words(i.get("value", ""))) for i in items if _NUMBER.search(str(i.get("value", "")))]
+        body = _line(points) or _bars(items)
+    elif kind == "split":
+        body = _figure(value) + _bars(items)
+    else:
+        body = "<ul class='rows'>" + "".join(f"<li><span>{_e(_title(i.get('label', '')))}</span><b>{_e(words(i.get('value', '')))}</b></li>" for i in items) + "</ul>"
+    return f"<section class='tilecard' data-kind='{_e(kind)}'><h2>{_e(_title(title))}</h2>{body}</section>"
 
 
 def core_visuals(fetch: Any, name: str, title_prefix: str) -> str:
-    """Only the Core's visuals for one page whose title starts with `title_prefix`, drawn as on the page; "" when the Core does not return
-    one (no empty visual, no next-step button). Used to put one Core visual on a screen that has its own layout."""
+    """Only the Core's visuals for one page whose title starts with `title_prefix`; "" when the Core does not return one."""
+    return "".join(_visual(v, k) for k, v in enumerate(_answer(fetch, name).get("visuals", [])) if str(v.get("title", "")).startswith(title_prefix))
+
+
+def _answer(fetch: Any, name: str) -> dict[str, Any]:
+    """The Core's page body with only usable visuals; {} when the Core did not answer or has no granted source."""
     value = fetch(f"/v1/pages/{name}") if fetch is not None else None
     if not isinstance(value, dict) or value.get("status") != "ok":
+        return {}
+    return {**value, "visuals": [v for v in value.get("visuals", []) if isinstance(v, dict)]}
+
+
+def _find(answer: Mapping[str, Any], title: str) -> dict[str, Any] | None:
+    return next((v for v in answer.get("visuals", []) if str(v.get("title", "")).startswith(title)), None)
+
+
+def _empty(name: str = "") -> str:
+    """Nothing to show yet: a quiet picture of the page. No text, no button."""
+    icon = {"money": "money", "health": "wellbeing", "documents": "papers", "travel": "travel", "photos": "photos", "energy": "energy"}.get(name, "photos")
+    return f"<section class='empty-frame' data-kind='empty' aria-hidden='true'><div class='ghosts'><i></i><i></i><i></i></div>{_icon(icon)}</section>"
+
+
+# -- the pages ----------------------------------------------------------------------------------------------------------------------------------
+
+
+def _change(answer: Mapping[str, Any]) -> str:
+    """The Core's own card about the change on last month, as a small chip."""
+    card = next((c for c in answer.get("insights", []) if "change" in str(c.get("title", "")).lower() and c.get("kind") == "money"), None)
+    if card is None:
         return ""
+    return f"<span class='chip'>{_e(words(card.get('value', '')))} <em>{_e(words(card.get('detail', '')))}</em></span>"
+
+
+def _steps(items: Sequence[Mapping[str, str]]) -> str:
+    return "".join(f"<li><span>{_e(_title(i['label']))}</span><b>{_e(words(i['value']))}</b></li>" for i in items[:3])
+
+
+def _bills(ctx: SimpleNamespace) -> str:
+    """The next planned bills, each with its day: what is still to be paid."""
+    summary = ctx.fetch("/v1/finance/summary") if ctx.fetch is not None else None
+    ahead = sorted((b for b in (summary or {}).get("planned_bills") or [] if str(b.get("due_date")) >= ctx.today.isoformat()), key=lambda b: str(b["due_date"]))
     return "".join(
-        _visual(v, k)
-        for k, v in enumerate(value.get("visuals", []))
-        if isinstance(v, dict) and str(v.get("title", "")).startswith(title_prefix)
+        f"<li><i class='day'>{_e(words(b['due_date']))}</i><span>{_e(b.get('description'))}</span><b>{_e(words(str(b.get('currency')) + ' ' + str(b.get('amount'))))}</b></li>" for b in ahead[:4]
     )
 
 
-def _empty() -> str:
-    """The empty state: one blank visual frame in the shape of a data visual. No text, no button, no paragraph."""
-    return "<section class='visual empty-frame' data-kind='empty' aria-hidden='true'><div class='frame'></div></section>"
+def _money(answer: Mapping[str, Any], ctx: SimpleNamespace) -> str:
+    months, ring, ahead = _find(answer, "Spending by month"), _find(answer, TITLE_CATEGORY_PREFIX), _find(answer, "Month-end balance")
+    out = ""
+    if months:
+        latest = months["items"][0]["label"]
+        out += (
+            f"<section class='hero ledger' data-kind='timeline'><div class='hero-say'><h2>Spent in {_e(words(latest))}</h2>{_figure(months['value'])}{_change(answer)}</div>"
+            f"{_columns(months['items'])}</section>"
+        )
+    cells = ""
+    if ring:
+        cells += f"<section class='tilecard w7' data-kind='ring'><h2>Where it went</h2>{_donut(ring['items'], ring['value'].split('.')[0], _short(months['items'][0]['label']) if months else '')}</section>"
+    if ahead:
+        cells += f"<section class='tilecard w5 calm' data-kind='list'><h2>Left at month end</h2>{_figure(ahead['value'])}<ul class='rows'>{_bills(ctx) or _steps(ahead['items'])}</ul></section>"
+    used = ("Spending by month", TITLE_CATEGORY_PREFIX, "Month-end balance", "Share of the last two months")
+    return out + _grid(cells + _rest(answer, used))
 
 
-def block(link: Any, name: str) -> str:
-    """The page body for one Core page. Only the visuals the Core returned are drawn; with none, one blank frame."""
-    value = link.fetch(f"/v1/pages/{name}") if link is not None else None
-    if not isinstance(value, dict) or value.get("status") != "ok":
-        return _empty()
-    visuals = [v for v in value.get("visuals", []) if isinstance(v, dict)]
-    if not visuals:
-        return _empty()
-    return "".join(_visual(v, k) for k, v in enumerate(visuals))
+def _rest(answer: Mapping[str, Any], used: Sequence[str]) -> str:
+    return "".join(_visual(v, 10 + k) for k, v in enumerate(answer.get("visuals", [])) if not str(v.get("title", "")).startswith(tuple(used)))
 
 
-def _scan_button(running: bool) -> str:
-    """The Photos page's one action: scan the photo folder, or stop a scan that is running. No text is shown beside it."""
-    if running:
-        return "<form method='post' action='/photos/stop'><button class='btn ghost' type='submit'>Stop scan</button></form>"
-    return "<form method='post' action='/photos/scan'><button class='btn' type='submit'>Scan photos</button></form>"
+def _grid(cells: str) -> str:
+    return f"<div class='bento'>{cells}</div>" if cells else ""
 
 
-def page(link: Any, name: str, running: bool = False) -> bytes:
-    """The whole screen for one Core page, in the shared frame. Photos carries its one Scan button under the heading."""
+def readings(post: Callable[[str, dict[str, Any]], Any] | None, measure: str, unit: str) -> list[tuple[str, float, str]]:
+    """The newest readings of one measure, oldest first, from the Core's Health history. [] when the Core did not answer."""
+    page = post(HISTORY_PATH, {"measure": measure, "unit": unit}) if post is not None else None
+    if not isinstance(page, dict) or not isinstance(page.get("readings"), list):
+        return []
+    rows = []
+    for row in page["readings"][:MAX_POINTS]:
+        when, value = str(row.get("observed_at") or row.get("date") or "")[:10], row.get("value")
+        if when and _NUMBER.fullmatch(str(value)):
+            rows.append((when, _amount(value), f"{value} {unit}"))
+    return rows[::-1]
+
+
+_MEASURE = re.compile(r"(.+) \(([^()]*)\)")
+_LEAD = ("heart", "sleep", "steps", "weight")
+
+
+def _measures(answer: Mapping[str, Any]) -> list[dict[str, str]]:
+    found = []
+    for item in (_find(answer, "Latest readings") or {}).get("items", []):
+        named = _MEASURE.fullmatch(str(item.get("label", "")))
+        value, _, when = str(item.get("value", "")).partition(" on ")
+        if named:
+            found.append({"measure": named.group(1), "unit": named.group(2), "value": value, "when": when})
+    order = {word: n for n, word in enumerate(_LEAD)}
+    found.sort(key=lambda m: min((n for word, n in order.items() if word in m["measure"].lower()), default=len(order)))
+    return found[:MAX_MEASURES]
+
+
+def _thousands(value: str) -> str:
+    return f"{int(value):,}" if value.isdigit() else value
+
+
+def _health(answer: Mapping[str, Any], ctx: SimpleNamespace) -> str:
+    measures = _measures(answer)
+    if not measures:
+        return "".join(_visual(v, k) for k, v in enumerate(answer.get("visuals", [])))
+    lead, *others = measures
+    line = _line(readings(ctx.post, lead["measure"], lead["unit"]))
+    if not line:  # no history answer: the Core's own 30-day blocks
+        trend = _find(answer, f"{TREND_PREFIX}: {lead['measure']} ")
+        items = trend["items"] if trend else []
+        line = _line([(i["label"][:10], _amount(i["value"]), words(i["value"])) for i in items if _NUMBER.match(i["value"])])
+    out = (
+        f"<section class='hero pulse' data-kind='track'><div class='hero-say'><h2>{_e(_title(lead['measure']))}</h2>"
+        f"<div class='figure'>{_e(_thousands(lead['value']))}<small> {_e(lead['unit'])}</small></div></div>{line}</section>"
+    )
+    cells = ""
+    wide = {1: "w12", 2: "w6", 3: "w4", 4: "w6"}.get(len(others), "w4")
+    for m in others:
+        points = readings(ctx.post, m["measure"], m["unit"])
+        chart = _line(points)
+        if "step" in m["measure"].lower() and points:  # a daily total is a column, not a line
+            chart = _columns([{"label": day, "value": text} for day, _value, text in points[-14:]], newest_first=False)
+        unit = "" if m["unit"] == m["measure"] else f"<small> {_e(m['unit'])}</small>"
+        cells += f"<section class='tilecard {wide}'><h2>{_e(_title(m['measure']))}</h2><div class='figure'>{_e(_thousands(m['value']))}{unit}</div>{chart}</section>"
+    return out + _grid(cells + _rest(answer, ("Latest readings", TREND_PREFIX)))
+
+
+def _src(photo: Any) -> str:
+    return f"/thumb?f={quote(photo.file)}"
+
+
+def _large(photo: Any) -> str:
+    return f"/photos/image?f={quote(photo.file)}"
+
+
+def _place(photo: Any) -> str:
+    return str(photo.place or "").rsplit(",", 1)[0]
+
+
+def _shot(photo: Any, *, large: bool = False, cls: str = "") -> str:
+    """One photo that opens full screen in place. Its caption is the place and the day, never the file name."""
+    said = " · ".join(part for part in (_place(photo), words(photo.taken[:10])) if part)
+    ratio = photo.width / photo.height if photo.width and photo.height else 1.4
+    return (
+        f"<a class='shot {cls}' href='{_large(photo)}' data-shot data-say='{_e(said)}' style='--r:{ratio:.3f}'>"
+        f"<img src='{_large(photo) if large else _src(photo)}' alt='{_e(said)}' loading='{'eager' if large else 'lazy'}'></a>"
+    )
+
+
+def _photos(answer: Mapping[str, Any], ctx: SimpleNamespace) -> str:
+    photos = sorted(ctx.photos, key=lambda p: p.taken, reverse=True)
+    if not photos:
+        return _grid("".join(_visual(v, k) for k, v in enumerate(answer.get("visuals", []))))
+    out = ""
+    landscape = [p for p in photos if p.width >= p.height] or photos
+    if len(landscape) >= 5:  # noqa: PLR2004 - the collage holds five pictures
+        cover = landscape[:1] + [p for p in photos if p is not landscape[0]][:4]
+        out = "<section class='collage'>" + "".join(_shot(p, large=n == 0, cls="big" if n == 0 else "") for n, p in enumerate(cover)) + "</section>"
+    named = [p for p in photos if p.place]
+    groups = sorted(((k, list(g)) for k, g in groupby(sorted(named, key=_place), key=_place)), key=lambda kv: -len(kv[1]))
+    if len(groups) > 1:
+        chips = "<button type='button' class='place on' data-place=''><span>All</span></button>" + "".join(
+            f"<button type='button' class='place' data-place='{_e(name)}'><img src='{_src(rows[0])}' alt=''><span>{_e(name)}</span></button>" for name, rows in groups[:PLACES_SHOWN]
+        )
+        out += f"<div class='places' role='group' aria-label='Places'>{chips}</div>"
+    for month, rows in groupby(photos[:WALL], key=lambda p: p.taken[:7]):
+        shots = "".join(f"<div class='cell' data-place='{_e(_place(p))}' style='--r:{(p.width / p.height) if p.width and p.height else 1.4:.3f}'>{_shot(p)}</div>" for p in rows)
+        year = "" if month[:4] == str(date.today().year) else f" {month[:4]}"
+        out += f"<section class='month'><h2>{MONTHS_LONG[int(month[5:7]) - 1]}{year}</h2><div class='wall'>{shots}</div></section>" if _ISO.fullmatch(month) else f"<div class='wall'>{shots}</div>"
+    return out
+
+
+_SUFFIX = re.compile(r"\.[A-Za-z0-9]{1,5}$")
+
+
+def _first_words(folder: Any, name: str) -> str:
+    """The first lines of the owner's own text document, for its small sheet. '' for any other kind of file, or one outside the folder."""
+    if folder is None or not name.lower().endswith((".txt", ".md")):
+        return ""
+    try:
+        at = (folder / name).resolve()
+        if folder.resolve() not in at.parents or not at.is_file():
+            return ""
+        with at.open("r", encoding="utf-8", errors="replace") as file:
+            text = file.read(420)
+    except (OSError, ValueError):
+        return ""
+    lines = [line.strip(" #*-\t") for line in text.splitlines()]
+    kept = [line for line in lines if line][:7]
+    return f"<b>{_e(kept[0])}</b>{''.join(f'<span>{_e(line)}</span>' for line in kept[1:])}" if kept else ""
+
+
+def _documents(answer: Mapping[str, Any], ctx: SimpleNamespace) -> str:
+    listed, kinds = _find(answer, "Documents"), _find(answer, "Documents by type")
+    listed = next((v for v in answer.get("visuals", []) if v.get("title") == "Documents"), listed)
+    if not listed:
+        return _grid("".join(_visual(v, k) for k, v in enumerate(answer.get("visuals", []))))
+    types = [str(k["label"]) for k in (kinds or {}).get("items", [])]
+    legend = "".join(f"<li><em class='c{n % 6 + 1}'></em>{_e(k['label'])}<b>{_e(_NUMBER.search(k['value']).group(0) if _NUMBER.search(k['value']) else '')}</b></li>" for n, k in enumerate((kinds or {}).get("items", [])))
+    total = sum(_amount(k["value"]) for k in (kinds or {}).get("items", [])) or 1.0
+    strip = "".join(f"<i class='c{n % 6 + 1}' style='flex:{_amount(k['value']) / total:.3f}'></i>" for n, k in enumerate((kinds or {}).get("items", [])))
+    sheets = ""
+    for n, item in enumerate(sorted(listed["items"], key=lambda i: str(i.get("value", "")), reverse=True)):
+        name = str(item["label"])
+        suffix = _SUFFIX.search(name)
+        kind = suffix.group(0)[1:].upper() if suffix else ""
+        colour = types.index(kind) % 6 + 1 if kind in types else 6
+        plain = _SUFFIX.sub("", name).replace("_", " ").replace("-", " ").strip()
+        sheets += (
+            f"<a class='sheet' href='/documents?name={quote(name)}' style='--n:{n}'><span class='paper'>{_first_words(ctx.docs, name) or '<i></i><i></i><i></i><i></i><i></i>'}<em class='c{colour}'>{_e(kind or 'File')}</em></span>"
+            f"<strong>{_e(plain[:1].upper() + plain[1:])}</strong><small>{_e(words(item.get('value', '')))}</small></a>"
+        )
+    out = f"<section class='shelf-head'>{_figure(listed['value'])}<div><div class='strip-types'>{strip}</div><ul class='key'>{legend}</ul></div></section><div class='sheets'>{sheets}</div>"
+    return out + _grid(_rest(answer, ("Documents",)))
+
+
+def trips(fetch: Any, today: date) -> list[dict[str, Any]]:
+    """The owner's Travel records as upcoming trips, nearest first. [] when the Core did not return them."""
+    listing = fetch(TRIPS_PATH) if fetch is not None else None
+    rows = []
+    for record in (listing or {}).get("records") or [] if isinstance(listing, dict) else []:
+        data = record.get("fields") or {}
+        start, end = _day(data.get("starts")), _day(data.get("ends"))
+        if (end or start) is None or (end or start) < today or data.get("journey_status", "planned") not in ("planned", "underway"):
+            continue
+        rows.append({"id": str(record.get("id", "")), "title": str(record.get("title", "")), "place": str(data.get("destination") or record.get("title", "")), "start": start or end, "end": end or start})
+    return sorted(rows, key=lambda r: r["start"])
+
+
+def _span(trip: Mapping[str, Any]) -> str:
+    a, b = trip["start"], trip["end"]
+    if a == b:
+        return f"{a.day} {MONTHS[a.month - 1]}"
+    return f"{a.day}–{b.day} {MONTHS[a.month - 1]}" if a.month == b.month else f"{a.day} {MONTHS[a.month - 1]} – {b.day} {MONTHS[b.month - 1]}"
+
+
+def _togo(trip: Mapping[str, Any], today: date) -> tuple[str, str]:
+    days = (trip["start"] - today).days
+    return ("Now", "") if days <= 0 else (str(days), "day" if days == 1 else "days")
+
+
+def _photo_of(place: str, photos: Sequence[Any]) -> Any:
+    """One of the owner's own photos from that place, a landscape one first."""
+    there = [p for p in photos if _place(p) and _place(p).lower() == place.split(",")[0].strip().lower()]
+    return next((p for p in there if p.width >= p.height), there[0] if there else None)
+
+
+def _travel(answer: Mapping[str, Any], ctx: SimpleNamespace) -> str:
+    planned = trips(ctx.fetch, ctx.today)
+    pins = [dict(i) for i in (_find(answer, "Trips on the map") or {}).get("items", [])]
+    if not pins and ctx.locate is not None:
+        for trip in planned:
+            at = ctx.locate(trip["place"])
+            if at:
+                pins.append({"title": trip["place"], "latitude": at[0], "longitude": at[1], "detail": _span(trip)})
+    out = f"<section class='atlas-map' data-kind='map'>{_map(pins)}</section>" if pins else ""
+    weather = {i["label"]: i["value"].split(" · ")[-1] for i in (_find(answer, "Trips") or {}).get("items", []) if i["value"].count(" · ") > 1}
+    cards = ""
+    for n, trip in enumerate(planned):
+        count, unit = _togo(trip, ctx.today)
+        photo = _photo_of(trip["place"], ctx.photos)
+        art = f"<img src='{_large(photo)}' alt=''>" if photo is not None else f"<i class='sky s{n % 4}'></i>"
+        sky = f"<span>{_e(weather[trip['title']])}</span>" if trip["title"] in weather else ""
+        cards += (
+            f"<article class='pass' id='map0-{n}' style='--n:{n}'><div class='art'>{art}<h2>{_e(trip['place'])}</h2></div>"
+            f"<div class='stub'><b>{_e(count)}</b><small>{_e(unit)}</small></div><div class='facts'><strong>{_e(_span(trip))}</strong><span>{_e(trip['title'])}</span>{sky}</div></article>"
+        )
+    out += f"<div class='passes'>{cards}</div>" if cards else ""
+    return out + _grid(_rest(answer, ("Trips",)))
+
+
+def _energy(answer: Mapping[str, Any], ctx: SimpleNamespace) -> str:
+    split = _find(answer, "Energy in the window")
+    if not split:
+        return ""
+    report = ctx.fetch("/v1/home/energy") if ctx.fetch is not None else None
+    days = ((report or {}).get("summary") or {}).get("measured_days") or [] if isinstance(report, dict) else []
+    kwh = lambda wh: f"{_amount(wh) / 1000:,.1f}"  # noqa: E731 - watt-hours read as kilowatt-hours
+    chart = _columns([{"label": d["day"], "value": f"{kwh(d['energy_wh'])} kWh"} for d in days], newest_first=False) if days else ""
+    items = [{"label": i["label"], "value": f"{kwh(i['value'])} kWh"} for i in split["items"]]
+    over = f"{len(days)} days" if days else "Measured"
+    return (
+        f"<section class='hero sun' data-kind='split'><div class='hero-say'><h2>{over}</h2><div class='figure'>{kwh(split['items'][0]['value'])}<small> kWh</small></div></div>{chart}</section>"
+        + _grid(f"<section class='tilecard w12'>{_bars(items)}</section>" + _rest(answer, ("Energy in the window",)))
+    )
+
+
+def _today(answer: Mapping[str, Any], ctx: SimpleNamespace) -> str:
+    """Today is a front page. The Core (its model) picks the stories and their order; each story is drawn with its own area's picture."""
+    stories = [dict(c) for c in answer.get("insights", [])]
+    planned = trips(ctx.fetch, ctx.today)
+    photos = sorted(ctx.photos, key=lambda p: p.taken, reverse=True)
+    cells, seen, drawn = [], set(), set()
+    for story in stories:
+        kind = str(story.get("kind", ""))
+        monthly = kind != "money" or not any("Spending in" in str(s.get("title")) for s in stories) or "Spending in" in str(story.get("title"))
+        art = _story_art(kind, ctx, planned) if kind not in drawn and monthly else ""  # the monthly bars belong to the month's own story
+        if art:
+            drawn.add(kind)
+        seen.add(kind)
+        if kind == "wellbeing" and art:
+            lead = _measures(_answer(ctx.fetch, "health"))[0]  # the reading itself, not how many there are
+            story |= {"title": _title(lead["measure"]), "value": f"{lead['value']} {lead['unit']}", "detail": lead["when"]}
+        cells.append((kind, story, art))
+    if planned and "travel" not in seen:
+        count, unit = _togo(planned[0], ctx.today)
+        cells.insert(0, ("travel", {"title": planned[0]["place"], "value": f"{count} {unit}".strip(), "detail": _span(planned[0])}, ""))
+    out = ""
+    cover = _photo_of(planned[0]["place"], photos) if planned else None
+    lead = next((c for c in cells if c[0] == "travel"), None) if cover is not None else None
+    if lead is not None:
+        cells.remove(lead)
+        count, unit = _togo(planned[0], ctx.today)
+        out = (
+            f"<a class='cover' href='/pages/travel'><img src='{_large(cover)}' alt=''><div><span class='kicker'>{_e(_span(planned[0]))}</span>"
+            f"<h2>{_e(planned[0]['place'])}</h2></div><div class='count'><b>{_e(count)}</b><small>{_e(unit)}</small></div></a>"
+        )
+    tiles = ""
+    cells.sort(key=lambda cell: not cell[2])  # stable: the stories with a picture lead, each in the Core's order
+    pictured = sum(1 for cell in cells if cell[2])
+    sizes = ["w6"] * (pictured - pictured % 2) + ["w12"] * (pictured % 2) + _fill(len(cells) - pictured)
+    for n, ((kind, story, art), size) in enumerate(zip(cells, sizes, strict=True)):
+        tiles += (
+            f"<a class='tilecard story k-{_e(kind)} {size}' href='{AREA_LINKS.get(kind, '/today')}' style='--n:{n}'><span class='kicker'>{_icon(kind) if kind in ICONS else ''}{_e(words(story.get('title', '')))}</span>"
+            f"<div class='figure'>{_e(words(story.get('value', '')))}</div><small>{_e(words(story.get('detail', '')))}</small>{art}</a>"
+        )
+    if len(photos) >= 4:  # noqa: PLR2004 - the memory strip holds four pictures
+        tiles += "<section class='memory w12'>" + "".join(_shot(p) for p in photos[:6]) + "</section>"
+    return out + _grid(tiles)
+
+
+def _fill(count: int) -> list[str]:
+    """Widths for `count` small tiles so that every row is full: rows of three, and a last row of two or four halves, or one whole."""
+    if count % 3 == 1 and count > 1:
+        return ["w4"] * (count - 4) + ["w6"] * 4
+    return ["w4"] * (count - count % 3) + {0: [], 1: ["w12"], 2: ["w6", "w6"]}[count % 3]
+
+
+def _story_art(kind: str, ctx: SimpleNamespace, planned: Sequence[Mapping[str, Any]]) -> str:
+    """The small picture on a story: the area's own chart, from the area's own page."""
+    if kind == "money":
+        months = _find(_answer(ctx.fetch, "money"), "Spending by month")
+        return _columns(months["items"]) if months else ""
+    if kind == "wellbeing":
+        measures = _measures(_answer(ctx.fetch, "health"))
+        return _line(readings(ctx.post, measures[0]["measure"], measures[0]["unit"]), tips=False) if measures else ""
+    if kind == "travel" and planned and ctx.locate is not None:
+        at = ctx.locate(planned[0]["place"])
+        return _map([{"title": planned[0]["place"], "latitude": at[0], "longitude": at[1]}]) if at else ""
+    return ""
+
+
+DRAW: dict[str, Callable[[Mapping[str, Any], SimpleNamespace], str]] = {
+    "today": _today, "money": _money, "health": _health, "photos": _photos, "energy": _energy, "travel": _travel, "documents": _documents,
+}  # fmt: skip
+
+
+def block(link: Any, name: str, *, photos: Sequence[Any] = (), locate: Callable[[str], Any] | None = None, today: date | None = None, docs: Any = None) -> str:
+    """The page body for one Core page: only what the Core and the owner's own catalogue hold; with none, the quiet empty picture."""
+    fetch = getattr(link, "fetch", None)
+    ctx = SimpleNamespace(fetch=fetch, post=getattr(link, "post", None), photos=photos, locate=locate, today=today or date.today(), docs=docs)
+    return DRAW[name](_answer(fetch, name), ctx) or _empty(name)
+
+
+def _action(name: str, running: bool) -> str:
+    """The one quiet control a page has: look for new photos, or add a document. An icon, named for a screen reader."""
+    if name == "photos":
+        path, label = ("/photos/stop", "Stop scan") if running else ("/photos/scan", "Scan photos")
+        return f"<form method='post' action='{path}' class='act{' busy' if running else ''}'><button type='submit' aria-label='{label}' title='{label}'>{_icon('scan')}</button></form>"
+    if name == "documents":
+        return f"<form class='act'><label title='Add a document'>{_icon('add')}<input type='file' name='file' accept='.txt,.md,.pdf,.docx' aria-label='Add a document' data-send></label></form>"
+    return ""
+
+
+def page(link: Any, name: str, running: bool = False, *, photos: Sequence[Any] = (), locate: Callable[[str], Any] | None = None, today: date | None = None, docs: Any = None) -> bytes:
+    """The whole screen for one Core page, in the shared frame."""
+    today = today or date.today()
+    body = block(link, name, photos=photos, locate=locate, today=today, docs=docs)
+    empty = "empty-frame" in body
+    action = "" if empty and name != "documents" and not photos and name != "photos" else _action(name, running)
+    title = TITLES[name]
+    said = f"<span class='kicker'>{today.strftime('%A')} {today.day} {MONTHS_LONG[today.month - 1]}</span>" if name == "today" else ""
     head = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
-        f"<title>Atlas {_e(TITLES[name])}</title><style>{_CSS}{PAGE_CSS}</style></head><body>"
+        f"<title>Atlas {_e(title)}</title><style>{_CSS}{PAGE_CSS}</style></head><body>"
     )
-    action = _scan_button(running) if name == "photos" else ""
-    body = f"<div class='content-head'><h1>{_e(TITLES[name])}</h1>{action}</div>{block(link, name)}"
-    active = {"documents": "search"}.get(name, name)  # the rail key for Documents is "search"
-    return (head + open_shell(active) + body + close_shell() + "</body></html>").encode()
+    script = f"<script>{PHOTO_SCRIPT}</script>" if name in ("photos", "today") else ""
+    content = f"<div class='page p-{name}' data-live='{'5' if running else '30'}'><header class='top'><div>{said}<h1>{_e(title)}</h1></div>{action}</header>{body}</div>{script}"
+    return (head + open_shell(SECTION.get(name, name)) + content + close_shell() + "</body></html>").encode()
 
 
-PAGE_CSS = (
-    ".visual{margin:0 0 28px}.visual h2{font-size:14px;font-weight:600;color:var(--muted);margin:0 0 8px}"
-    ".figure{font-size:56px;font-weight:700;color:var(--accent);line-height:1.1;margin:8px 0}"
-    ".bars{display:grid;gap:8px}.bar-row{display:grid;grid-template-columns:minmax(80px,1fr) 3fr auto;gap:12px;align-items:center}"
-    ".bar{display:block;height:10px;background:var(--surface-2);border-radius:5px;overflow:hidden}.bar i{display:block;height:100%;background:var(--accent)}"
-    ".tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:12px}.tile{display:grid;gap:4px}"
-    ".tile b{font-size:22px;color:var(--accent)}.tile span{color:var(--muted);font-size:13px}"
-    ".map{display:block;width:100%;height:auto;border-radius:8px}.map-sea{fill:var(--surface-2)}"
-    ".map-grid{stroke:var(--muted);stroke-opacity:.18;stroke-width:1}.pin{fill:var(--accent);stroke:var(--paper,#fff);stroke-width:2}"
-    ".map text{fill:var(--accent);font-size:13px;font-weight:600}.map-legend{margin:12px 0 0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:6px 16px}"
-    ".map-legend a{color:var(--accent);text-decoration:none;font-size:14px}.pin-detail{display:none;margin-top:14px;gap:4px}"
-    ".pin-detail:target{display:grid}.pin-detail span{color:var(--muted);font-size:14px}"
-    ".donut-wrap{display:grid;grid-template-columns:minmax(120px,180px) 1fr;gap:20px;align-items:center;margin-top:8px}"
-    ".donut{width:100%;height:auto}.donut-legend{list-style:none;margin:0;padding:0;display:grid;gap:6px}"
-    ".donut-legend li{display:grid;grid-template-columns:12px 1fr auto;gap:8px;align-items:center;font-size:14px}"
-    ".donut-legend i{display:block;width:12px;height:12px;border-radius:3px}.donut-legend b{color:var(--accent)}"
-    ".empty-frame .frame{min-height:180px;border-radius:8px;background:var(--surface-2)}"
-)
+# Photos open full screen in place (arrows and swipe move, Esc closes), and a place filters the wall without a new page.
+PHOTO_SCRIPT = """
+(function(){
+  var root=document.querySelector('.page');if(!root)return;
+  function list(){return Array.prototype.filter.call(root.querySelectorAll('.wall [data-shot]'),function(a){return a.offsetParent;}).concat(root.querySelector('.wall')?[]:Array.prototype.slice.call(root.querySelectorAll('[data-shot]')));}
+  var box=null,at=0,all=[];
+  function show(n){at=(n+all.length)%all.length;var a=all[at];var img=box.querySelector('img');img.classList.remove('in');img.onload=function(){img.classList.add('in');};img.src=a.getAttribute('href');box.querySelector('p').textContent=a.getAttribute('data-say');}
+  function open(a){
+    all=list();at=all.findIndex(function(x){return x.getAttribute('href')===a.getAttribute('href');});if(at<0){all=[a];at=0;}
+    box=document.createElement('dialog');box.className='viewer-box';box.innerHTML="<img alt=''><p></p><button type='button' class='prev' aria-label='Previous'>&#8249;</button><button type='button' class='next' aria-label='Next'>&#8250;</button><button type='button' class='shut' aria-label='Close'>&#215;</button>";
+    document.body.appendChild(box);box.showModal();show(at);
+    box.addEventListener('click',function(e){if(e.target.className==='prev')show(at-1);else if(e.target.className==='next')show(at+1);else if(e.target.tagName!=='IMG')box.close();});
+    box.addEventListener('keydown',function(e){if(e.key==='ArrowLeft')show(at-1);if(e.key==='ArrowRight')show(at+1);});
+    var x=0;box.addEventListener('pointerdown',function(e){x=e.clientX;});box.addEventListener('pointerup',function(e){var d=e.clientX-x;if(Math.abs(d)>50)show(at+(d<0?1:-1));});
+    box.addEventListener('close',function(){box.remove();});
+  }
+  root.addEventListener('click',function(e){
+    var a=e.target.closest('[data-shot]');if(a){e.preventDefault();e.stopPropagation();open(a);return;}
+    var b=e.target.closest('button[data-place]');if(!b)return;
+    function run(){var want=b.getAttribute('data-place');root.querySelectorAll('button[data-place]').forEach(function(x){x.classList.toggle('on',x===b);x.setAttribute('aria-pressed',String(x===b));});
+      root.querySelectorAll('.cell').forEach(function(c){c.hidden=!!want&&c.getAttribute('data-place')!==want;});
+      root.querySelectorAll('.month').forEach(function(m){m.hidden=!m.querySelector('.cell:not([hidden])');});}
+    if(document.startViewTransition&&!matchMedia('(prefers-reduced-motion: reduce)').matches)document.startViewTransition(run);else run();
+  });
+})();
+"""
+
+
+PAGE_CSS = """
+@layer pages{
+.page{--c1:#0c8a72;--c2:#d17a1c;--c3:#3f6fd1;--c4:#c2497f;--c5:#7a9a1f;--c6:#8259c4}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .page{--c1:#2fa08c;--c2:#d07f2a;--c3:#5b8bea;--c4:#d4608f;--c5:#86a52c;--c6:#9a76dc}}
+:root[data-theme="dark"] .page{--c1:#2fa08c;--c2:#d07f2a;--c3:#5b8bea;--c4:#d4608f;--c5:#86a52c;--c6:#9a76dc}
+.top{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin:0 0 24px}
+.top h1{margin:0;font-size:clamp(2.2rem,5vw,3.2rem);letter-spacing:-.045em;line-height:1}
+.kicker{display:flex;align-items:center;gap:8px;font-size:.9rem;font-weight:600;color:var(--muted)}
+.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.act{margin:0}.act button,.act label{position:relative;display:grid;place-items:center;width:46px;height:46px;min-height:0;padding:0;border-radius:50%;background:var(--accent-soft);color:var(--accent);cursor:pointer;transition:transform .2s,background .2s}
+.act button:hover,.act label:hover{transform:scale(1.06);filter:none}.act label input{position:absolute;inset:0;width:100%;height:100%;min-height:0;opacity:0;cursor:pointer;font-size:0}
+.act label:focus-within{outline:3px solid var(--focus);outline-offset:3px}.busy .i{animation:turn 1.1s linear infinite}@keyframes turn{to{transform:rotate(360deg)}}
+.figure{font-size:clamp(2rem,4.4cqi,2.9rem);font-weight:700;letter-spacing:-.045em;line-height:1.05;font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--ink)}
+.figure small{font-size:.48em;letter-spacing:-.01em;font-weight:600;color:inherit;opacity:.62}
+/* cards */
+.bento{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:18px;margin-top:18px}
+.rows .day{min-width:58px;font-style:normal;color:var(--muted)}.rows .day+span{flex:1}
+.tilecard{position:relative;grid-column:span 6;display:flex;flex-direction:column;gap:14px;min-width:0;padding:24px;border-radius:26px;background:var(--surface);color:var(--ink);box-shadow:var(--lift);overflow:hidden}
+.tilecard.wide,.w12{grid-column:span 12!important}.w7{grid-column:span 7}.w5{grid-column:span 5}.w6{grid-column:span 6}.w4{grid-column:span 4}
+.tilecard h2,.hero h2{margin:0;font-size:1rem;font-weight:600;letter-spacing:-.01em;color:var(--muted)}
+a.tilecard{transition:transform .3s cubic-bezier(.2,.8,.2,1),box-shadow .3s}a.tilecard:hover{transform:translateY(-4px);text-decoration:none;box-shadow:var(--lift-2)}
+.calm{background:var(--accent-soft);box-shadow:none}
+.rows{display:grid;gap:0;margin-top:auto}.rows li{display:flex;justify-content:space-between;gap:16px;margin:0;padding:11px 0;border-top:1px solid color-mix(in srgb,var(--ink) 10%,transparent);font-size:.95rem}.rows b{white-space:nowrap;font-variant-numeric:tabular-nums}
+.c1{--c:var(--c1)}.c2{--c:var(--c2)}.c3{--c:var(--c3)}.c4{--c:var(--c4)}.c5{--c:var(--c5)}.c6{--c:var(--c6)}
+/* charts */
+.columns{display:flex;align-items:stretch;gap:clamp(4px,1cqi,12px);height:150px;margin:auto 0 0;padding:0;list-style:none}
+.columns li{position:relative;flex:1;min-width:0;display:flex;flex-direction:column;justify-content:flex-end;gap:8px;margin:0;border-radius:10px;outline-offset:2px}
+.columns li>i{display:block;flex:none;border-radius:8px 8px 4px 4px;background:color-mix(in srgb,var(--accent) 26%,var(--surface));transform-origin:bottom;animation:grow .7s cubic-bezier(.2,.8,.2,1) both;transition:background .2s}
+.columns li:last-child>i,.columns li:hover>i{background:var(--accent)}.columns li>span{height:16px;text-align:center;font-size:.76rem;line-height:16px;font-weight:600;color:var(--muted);white-space:nowrap}
+@keyframes grow{from{transform:scaleY(0)}}
+[data-tip]:hover::after,[data-tip]:focus-visible::after{content:attr(data-tip);position:absolute;z-index:3;left:50%;bottom:calc(100% + 6px);transform:translateX(-50%);padding:6px 11px;border-radius:10px;background:#10201c;color:#fff;font-size:.8rem;font-weight:600;white-space:nowrap;pointer-events:none}
+.columns li:first-child::after{left:0!important;transform:none!important}.columns li:last-child::after{left:auto!important;right:0;transform:none!important}
+.line{position:relative;height:150px;margin-top:auto}.line svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.line .fill{fill:var(--accent);opacity:.13}.line .stroke{fill:none;stroke:var(--accent);stroke-width:2.5;vector-effect:non-scaling-stroke;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:1;animation:draw 1.1s ease-out both}
+@keyframes draw{from{stroke-dashoffset:1}}
+.line .end{position:absolute;width:12px;height:12px;margin:-6px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 4px var(--surface)}
+.line ol{position:absolute;inset:0;margin:0;padding:0;list-style:none}.line li{position:absolute;top:0;bottom:0;margin:0}
+.line li:hover::before,.line li:focus-visible::before{content:"";position:absolute;left:50%;top:var(--y);width:12px;height:12px;margin:-6px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 4px var(--surface)}
+.line li:nth-last-child(-n+8)::after{left:auto!important;right:0;transform:none!important}.line li:nth-child(-n+8)::after{left:0!important;transform:none!important}
+.bars{display:grid;gap:14px}.bar-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 10px;align-items:center;font-size:.95rem}.bar-row>em{width:10px;height:10px;border-radius:50%;background:var(--c)}
+.bar-row>span:first-child{grid-column:1/3}.bar-row b{font-variant-numeric:tabular-nums;white-space:nowrap}.bar{grid-column:1/-1;display:block;height:6px;border-radius:99px;background:var(--surface-2);overflow:hidden}.bar i{display:block;height:100%;border-radius:99px;background:var(--c,var(--accent));transform-origin:left;animation:slide .8s cubic-bezier(.2,.8,.2,1) both}@keyframes slide{from{transform:scaleX(0)}}
+.donut-wrap{display:grid;grid-template-columns:minmax(150px,220px) minmax(0,1fr);gap:32px;align-items:center}.ring{position:relative}.donut{display:block;width:100%;height:auto;overflow:visible}
+.donut circle{fill:none;stroke:var(--c);stroke-width:13;transition:stroke-width .2s}.donut circle:hover{stroke-width:17}
+.hole{position:absolute;inset:0;display:grid;place-content:center;text-align:center;pointer-events:none}.hole b{font-size:1.45rem;letter-spacing:-.04em}.hole span{font-size:.8rem;color:var(--muted)}
+/* heroes: one per page, each its own colour and picture */
+.hero{position:relative;display:grid;grid-template-columns:minmax(220px,1fr) minmax(0,2.1fr);gap:clamp(20px,4cqi,56px);align-items:end;min-height:330px;padding:clamp(24px,3.6cqi,40px);border-radius:34px;color:#fff;--ink:#fff;--accent:#fff;--surface:transparent;overflow:hidden;isolation:isolate}
+.hero h2{color:rgba(255,255,255,.86);font-size:1.05rem}.hero .figure{font-size:clamp(3rem,7.4cqi,5rem);color:#fff}.hero .figure small{opacity:.8}.hero-say{align-self:stretch;display:flex;flex-direction:column;gap:12px}
+.hero .chip{align-self:flex-start;margin-top:auto}.chip{display:inline-flex;gap:8px;padding:8px 14px;border-radius:99px;background:rgba(255,255,255,.16);font-size:.9rem;font-weight:650}.chip em{color:rgba(255,255,255,.86);font-weight:500}
+.hero .columns,.hero .line{height:240px}.hero .columns li>i{background:rgba(255,255,255,.28)}.hero .columns li:last-child>i,.hero .columns li:hover>i{background:#fff}.hero .columns li>span{color:rgba(255,255,255,.86)}
+.hero .line .fill{opacity:.2}.hero .line .end,.hero .line li:hover::before{box-shadow:0 0 0 5px rgba(255,255,255,.25)}.hero .line .stroke{stroke-width:3.5}
+.ledger{background:linear-gradient(140deg,#0d2b4f,#1c569c 70%,#2b6fbf)}
+.pulse{background:linear-gradient(140deg,#7a1730,#b8324a 60%,#c8483f);grid-template-columns:1fr;gap:8px;padding-bottom:0}.pulse .line{margin:0 calc(-1*clamp(24px,3.6cqi,40px))}.pulse .end{left:calc(100% - 26px)!important;display:none}
+.sun{background:radial-gradient(circle at 92% -10%,#d98b16,transparent 46%),linear-gradient(140deg,#5c3500,#8a5406 60%,#9c600a)}
+/* Today: a front page */
+.cover{position:relative;display:flex;align-items:flex-end;justify-content:space-between;gap:20px;min-height:clamp(300px,42cqi,440px);padding:clamp(24px,3.6cqi,40px);border-radius:34px;overflow:hidden;color:#fff;isolation:isolate;box-shadow:var(--lift-2)}
+.cover:hover{text-decoration:none}.cover>img{position:absolute;inset:0;z-index:-2;width:100%;height:100%;object-fit:cover;aspect-ratio:auto;transition:transform 1.2s cubic-bezier(.2,.8,.2,1)}.cover:hover>img{transform:scale(1.04)}
+.cover::before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(to top,rgba(6,20,17,.82),rgba(6,20,17,.12) 62%)}
+.cover .kicker{color:#fff;font-size:1rem}.cover h2{margin:4px 0 0;font-size:clamp(3rem,9cqi,6rem);line-height:.95;letter-spacing:-.055em;color:#fff}
+.count{text-align:right;line-height:1}.count b{display:block;font-size:clamp(2.6rem,7cqi,4.6rem);letter-spacing:-.05em}.count small{color:#fff;font-size:1rem;font-weight:600}
+.story{gap:8px;min-height:180px}.story .columns,.story .line{height:110px;margin-top:auto}.story .columns li>span{display:none}.story .figure{font-size:clamp(1.7rem,3.6cqi,2.5rem);white-space:normal}.story>small{color:var(--muted);font-size:.95rem}.story .kicker{color:var(--accent)}
+.k-money{--accent:#1f5fae}.k-wellbeing{--accent:#b3313f}.k-papers,.k-inbox{--accent:#5546b8}.k-travel{--accent:#3d6a17}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .k-money{--accent:#9cc4f7}:root:not([data-theme="light"]) .k-wellbeing{--accent:#ffa3a5}:root:not([data-theme="light"]) :is(.k-papers,.k-inbox){--accent:#beb5ff}:root:not([data-theme="light"]) .k-travel{--accent:#b5da8b}}
+:root[data-theme="dark"] .k-money{--accent:#9cc4f7}:root[data-theme="dark"] .k-wellbeing{--accent:#ffa3a5}:root[data-theme="dark"] :is(.k-papers,.k-inbox){--accent:#beb5ff}:root[data-theme="dark"] .k-travel{--accent:#b5da8b}
+.memory{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px}.memory .shot{aspect-ratio:1;border-radius:20px}
+/* Photos: a gallery */
+.shot{display:block;position:relative;overflow:hidden;border-radius:14px;background:var(--surface-2)}.shot img{width:100%;height:100%;aspect-ratio:auto;object-fit:cover;transition:transform .7s cubic-bezier(.2,.8,.2,1)}.shot:hover img{transform:scale(1.05)}
+.collage{display:grid;grid-template-columns:2fr 1fr 1fr;grid-template-rows:repeat(2,clamp(130px,20cqi,215px));gap:10px;border-radius:34px;overflow:hidden}.collage .shot{border-radius:0}.collage .big{grid-row:span 2}
+.places{display:flex;gap:14px;margin:26px 0 6px;overflow-x:auto;padding:6px 4px 10px;scrollbar-width:none}
+.place{flex:0 0 auto!important;display:flex;align-items:center;gap:10px;min-height:52px;padding:6px 20px 6px 6px;border-radius:99px;background:var(--surface);color:var(--ink);box-shadow:var(--lift);font-size:.95rem}.place:first-child{padding-left:20px}.place img{width:40px;height:40px;border-radius:50%}.place.on{background:var(--accent);color:var(--accent-ink)}
+.month h2{margin:28px 0 12px;font-size:1.25rem}.wall{display:flex;flex-wrap:wrap;gap:8px}.wall::after{content:"";flex:1000 1 0}
+.cell{flex:var(--r) 1 calc(var(--r)*200px);max-width:calc(var(--r)*330px)}.cell[hidden]{display:none}.cell .shot{height:100%;aspect-ratio:var(--r)}
+.viewer-box{width:100vw;height:100dvh;max-width:none;max-height:none;margin:0;padding:0;border:0;background:rgba(8,12,11,.96);display:grid;place-items:center;animation:fade .25s both}.viewer-box img{max-width:100vw;max-height:100dvh;width:auto;height:auto;aspect-ratio:auto;object-fit:contain;opacity:0;transform:scale(.97);transition:opacity .3s,transform .3s}.viewer-box img.in{opacity:1;transform:none}
+.viewer-box p{position:absolute;left:0;right:0;bottom:22px;margin:0 auto;text-align:center;color:#fff;font-weight:600;text-shadow:0 1px 8px #000}.viewer-box button{position:absolute;display:grid;place-items:center;width:52px;height:52px;padding:0;border-radius:50%;background:rgba(255,255,255,.16);color:#fff;font-size:1.8rem;line-height:1}.viewer-box .prev{left:18px;top:calc(50% - 26px)}.viewer-box .next{right:18px;top:calc(50% - 26px)}.viewer-box .shut{right:18px;top:18px}
+@keyframes fade{from{opacity:0}}
+/* Documents: sheets on a shelf */
+.shelf-head{display:grid;grid-template-columns:auto minmax(0,1fr);gap:clamp(20px,4cqi,48px);align-items:center;padding:clamp(24px,3.4cqi,36px);border-radius:34px;color:#fff;background:linear-gradient(140deg,#2c2369,#5546b8)}.shelf-head .figure{font-size:clamp(3.4rem,8cqi,5.4rem);color:#fff}
+.strip-types{display:flex;gap:4px;height:16px}.strip-types i{border-radius:99px;background:#fff}.strip-types i:nth-child(n+2){opacity:.62}.strip-types i:nth-child(n+3){opacity:.36}.key{display:flex;flex-wrap:wrap;gap:6px 22px;margin-top:14px}.key li{margin:0;font-weight:600}.key b{margin-left:8px;opacity:.85}.key em{display:none}
+.sheets{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:30px 20px;margin-top:20px}.sheet strong{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:8px}.paper{grid-auto-rows:max-content;-webkit-mask:linear-gradient(#000 60%,rgba(0,0,0,.88))}.paper::after{content:'';position:absolute;inset:auto 0 0;height:46%;background:linear-gradient(transparent,var(--surface) 62%)}.paper em{z-index:1}.paper b,.paper span{display:block;overflow:hidden;color:var(--muted);font-size:.8rem;font-weight:500;line-height:1.35;overflow-wrap:anywhere}.paper b{color:var(--ink);font-size:.95rem;font-weight:700;letter-spacing:-.02em}.sheet{display:grid;gap:3px;min-width:0;align-content:start;color:var(--ink);animation:rise .5s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(var(--n)*30ms)}.sheet:hover{text-decoration:none}.sheet strong{margin-top:10px;line-height:1.3}.sheet small{font-weight:500}
+.paper{position:relative;display:grid;align-content:start;gap:11px;aspect-ratio:.92;overflow:hidden;padding:24px 22px;border-radius:6px 30px 14px 14px;background:var(--surface);box-shadow:var(--lift);transition:transform .35s cubic-bezier(.2,.8,.2,1),box-shadow .35s}.sheet:hover .paper{transform:translateY(-8px) rotate(-1.2deg);box-shadow:var(--lift-2)}
+.paper i{height:7px;border-radius:9px;background:var(--surface-2)}.paper i:first-child{width:52%;height:11px;margin-bottom:8px;background:var(--line)}.paper i:nth-child(3){width:86%}.paper i:nth-child(5){width:62%}.paper em{position:absolute;left:18px;bottom:18px;padding:4px 11px;border-radius:9px;background:var(--c);color:#fff;font-size:.76rem;font-weight:700}
+/* Travel: the map and the boarding passes */
+.atlas-map{border-radius:34px;overflow:hidden}.map{position:relative;aspect-ratio:var(--ratio);background:#cfe3e4;overflow:hidden}.map svg{position:absolute;inset:0;width:100%;height:100%}.map path{fill:#f3f5ec;stroke:#b9cfc6;stroke-width:1.2;vector-effect:non-scaling-stroke}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .map{background:#12272a}:root:not([data-theme="light"]) .map path{fill:#27403a;stroke:#3d5b53}}:root[data-theme="dark"] .map{background:#12272a}:root[data-theme="dark"] .map path{fill:#27403a;stroke:#3d5b53}
+.pin{position:absolute;display:flex;align-items:center;height:0;transform:translateX(-9px);gap:8px;color:#10201c;animation:drop .6s cubic-bezier(.2,1.4,.4,1) both;animation-delay:calc(var(--n)*90ms + .2s)}.pin.left{flex-direction:row-reverse;transform:translateX(calc(-100% + 9px))}.pin:hover{text-decoration:none;z-index:2}
+.pin i{width:18px;height:18px;border-radius:50%;background:#14675c;border:4px solid #fff;box-shadow:0 2px 10px rgba(0,0,0,.35);flex:none}.pin span{padding:5px 12px;border-radius:99px;background:#fff;font-size:.88rem;font-weight:650;box-shadow:0 2px 12px rgba(0,0,0,.16);white-space:nowrap}
+@keyframes drop{from{opacity:0;margin-top:-22px}}
+.passes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:18px;margin-top:18px}
+.pass{display:grid;grid-template:"art stub" 170px "facts stub" auto/minmax(0,1fr) 112px;border-radius:28px;background:var(--surface);box-shadow:var(--lift);overflow:hidden;scroll-margin:24px;animation:rise .5s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(var(--n)*60ms);transition:box-shadow .3s,transform .3s}.pass:hover{transform:translateY(-4px);box-shadow:var(--lift-2)}.pass:target{box-shadow:0 0 0 3px var(--accent),var(--lift-2)}
+.art{grid-area:art;position:relative;display:flex;align-items:flex-end;padding:18px 22px;overflow:hidden}.art::after{content:"";position:absolute;inset:0;background:linear-gradient(to top,rgba(6,20,17,.72),transparent 70%)}.art img,.sky{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;aspect-ratio:auto}.art h2{position:relative;z-index:1;margin:0;color:#fff;font-size:2rem;letter-spacing:-.045em}
+.s0{background:radial-gradient(circle at 74% 34%,#fff3d6 0 7%,transparent 8%),linear-gradient(#e58b6b,#6f4a83)}.s1{background:radial-gradient(circle at 26% 30%,#fff 0 5%,transparent 6%),linear-gradient(#1b3a6b,#2f8a84)}.s2{background:radial-gradient(circle at 70% 30%,#ffe9e2 0 8%,transparent 9%),linear-gradient(#d98aa0,#7d5a94)}.s3{background:radial-gradient(circle at 40% 32%,#fff6d0 0 7%,transparent 8%),linear-gradient(#4aa0b5,#2d6a55)}
+.stub{grid-area:stub;display:grid;place-content:center;text-align:center;border-left:3px dashed var(--bg);background:var(--accent-soft)}.stub b{font-size:2.5rem;line-height:1;letter-spacing:-.05em;color:var(--accent)}.stub small{font-weight:600}
+.facts{grid-area:facts;display:flex;flex-wrap:wrap;gap:2px 14px;padding:16px 22px 18px;color:var(--muted)}.facts strong{color:var(--ink)}
+/* nothing yet */
+.empty-frame{position:relative;display:grid;place-items:center;min-height:min(60vh,520px);border-radius:34px;background:linear-gradient(150deg,var(--accent-soft),transparent 75%);overflow:hidden}.empty-frame>.i{width:64px;height:64px;color:var(--accent);stroke-width:1.2;animation:breathe 4s ease-in-out infinite}
+.ghosts{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:22px}.ghosts i{width:26%;aspect-ratio:.86;border-radius:26px;background:var(--surface);opacity:.5}.ghosts i:first-child{transform:rotate(-5deg)}.ghosts i:last-child{transform:rotate(5deg)}@keyframes breathe{50%{transform:scale(1.08)}}
+/* arrive once */
+.page:not(.settled) :is(.hero,.cover,.collage,.shelf-head,.atlas-map){animation:rise .55s cubic-bezier(.2,.8,.2,1) both}.page:not(.settled) .bento>*{animation:rise .55s cubic-bezier(.2,.8,.2,1) both}.bento>:nth-child(1){animation-delay:.06s}.bento>:nth-child(2){animation-delay:.12s}.bento>:nth-child(3){animation-delay:.18s}.bento>:nth-child(n+4){animation-delay:.24s}
+.page.settled *{animation:none!important}
+@keyframes rise{from{opacity:0;transform:translateY(16px)}}
+@container (max-width:760px){
+.bento{gap:12px}.bento>*{grid-column:1/-1!important}.bento>.story.w4{grid-column:span 6!important}.hero{grid-template-columns:minmax(0,1fr);min-height:0;gap:26px;border-radius:28px}.hero .columns,.hero .line{height:180px}.hero .columns{gap:4px}.hero .columns li>span{font-size:.62rem;overflow:visible;margin:0 -4px}
+.donut-wrap{grid-template-columns:1fr;justify-items:center}.donut-wrap .bars{width:100%}.ring{width:min(210px,70%)}
+.cover{min-height:380px;border-radius:28px}.memory{grid-template-columns:repeat(3,minmax(0,1fr))}.collage{grid-template-columns:1fr 1fr;grid-template-rows:240px 120px 120px;border-radius:26px}.collage .big{grid-row:auto;grid-column:1/-1}
+.cell{flex-basis:calc(var(--r)*108px)}.sheets{grid-template-columns:1fr 1fr;gap:24px 14px}.shelf-head{grid-template-columns:1fr;border-radius:28px}.atlas-map{border-radius:28px}.map{aspect-ratio:1.15}.pin span{font-size:.78rem;padding:4px 9px}.pass{grid-template-columns:minmax(0,1fr) 92px}.passes{gap:12px}}
+@media (prefers-reduced-motion:reduce){.page *{animation:none!important;transition:none!important}}
+}
+"""

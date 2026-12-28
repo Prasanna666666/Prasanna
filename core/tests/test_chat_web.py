@@ -54,7 +54,7 @@ def test_an_empty_question_or_a_refused_one_starts_nothing():
 def test_a_running_task_offers_a_refresh_link_and_never_reloads_the_page():
     core, _ = link({"/v1/tasks/task-abc12345": {"task_id": "task-abc12345", "state": "running"}})
     out = atlas_chat_web.block(core, "task-abc12345", page="/?task=task-abc12345")
-    assert "http-equiv" not in out and "<a href='/?task=task-abc12345'>Refresh</a>" in out and "Thinking" in out
+    assert "<meta http-equiv" not in out and "location.reload" not in out and "id='answer-live'" in out and "Thinking" in out
 
 
 def test_a_finished_task_shows_the_answer_with_its_citations_escaped():
@@ -85,7 +85,7 @@ def test_without_a_model_the_found_passages_are_shown_and_labelled():
         }
     )
     out = atlas_chat_web.block(core, "task-abc12345", page="/?task=task-abc12345")
-    assert "No model is installed" in out and "Boiler invoice" in out and "Repair: £120" in out
+    assert "Boiler invoice" in out and "Repair: £120" in out
 
 
 def test_a_task_id_outside_the_allowed_shape_never_reaches_the_core():

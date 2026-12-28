@@ -94,6 +94,7 @@ class ModelAnswer:
     route_reason: str | None = None  # closed gateway reason, not output from model text
     version: str | None = None  # PRD-4-06: the upstream revision pinned in the signed manifest for `identity`; None when not in the closed form
     metrics: Mapping[str, float] | None = field(default=None, compare=False)  # numbers the runtime measured for this call; None when it reports none
+    trimmed: bool = False  # the model was given fewer passages than were found, because its context was short
 
 
 MODEL_VERSION = re.compile(r"^[A-Za-z0-9._:-]{1,64}$")  # PRD-4-06: the closed form a model version is shown in (the 1.1 ModelDescriptor pattern)

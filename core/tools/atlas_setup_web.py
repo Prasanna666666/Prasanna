@@ -390,8 +390,11 @@ def _places_card(places: dict[str, Any] | None) -> str:
     notes = "".join(f"<div>{_e(DISCLOSURE[key])}</div>" for key in ("permission", "battery", "kept"))
     return (
         f"<details><summary>Permission and battery notes</summary>{notes}</details>{rows}"
-        "<form method='post' action='/places'><input type='hidden' name='action' value='turn_off'><button type='submit'>Turn all off</button></form>"
-        f"{PLACE_SCRIPT if places.get('wants_location') else '<div role=status>Reminders are off.</div>'}"
+        + (
+            f"<form method='post' action='/places'><span>Place reminders</span><input type='hidden' name='action' value='turn_off'><button type='submit'>Turn all off</button></form>{PLACE_SCRIPT}"
+            if places.get("wants_location")
+            else "<div class='line-row' role='status'><strong>Place reminders</strong><span class='muted'>Off</span></div>"
+        )
     )
 
 
@@ -405,12 +408,56 @@ def _host_line(panel: str) -> str:
     )
 
 
-# A button with data-click-target="<id>" presses that element (the theme switch). A script block, not an onclick attribute: the server gives
-# every inline script the response's nonce, and script-src allows only nonce'd scripts, so event-handler attributes would be refused.
-SETTINGS_SCRIPT = (
-    "<script>document.querySelectorAll('[data-click-target]').forEach(function(b){"
-    "b.addEventListener('click',function(){var t=document.getElementById(b.getAttribute('data-click-target'));if(t)t.click();});});</script>"
-)
+SETTINGS_SCRIPT = """<script>(function(){var root=document.documentElement;function show(){var now=root.getAttribute('data-theme')||'';document.querySelectorAll('[data-theme-pick]').forEach(function(b){var on=b.getAttribute('data-theme-pick')===now;b.classList.toggle('on',on);b.setAttribute('aria-pressed',String(on));});}
+document.querySelectorAll('[data-theme-pick]').forEach(function(b){b.addEventListener('click',function(){var want=b.getAttribute('data-theme-pick');if(want)root.setAttribute('data-theme',want);else root.removeAttribute('data-theme');try{if(want)localStorage.setItem('atlas-theme',want);else localStorage.removeItem('atlas-theme');}catch(e){}show();});});show();})();</script>"""
+
+
+def _row(label: str, control: str = "", detail: str = "", href: str = "", icon: str = "") -> str:
+    """One line of Settings: what it is, its value, and its control at the end of the line. With `href` the whole line opens that page."""
+    small = f"<small>{detail}</small>" if detail else ""
+    inside = f"<span class='what'><strong>{_e(label)}</strong>{small}</span>"
+    if href:
+        return f"<a class='line-row' href='{_e(href)}'>{inside}<svg class='go' viewBox='0 0 24 24' aria-hidden='true'><path d='m9 5 7 7-7 7'/></svg></a>"
+    return f"<div class='line-row'>{inside}{control}</div>"
+
+
+def _switch(label: str, action: str, on: bool, fields: dict[str, str]) -> str:
+    """A real switch: one button that sends the opposite value. The Core stores it; the page shows what the Core then reports."""
+    hidden = "".join(f"<input type='hidden' name='{_e(name)}' value='{_e(value)}'>" for name, value in fields.items())
+    return (
+        f"<form method='post' action='{_e(action)}'>{hidden}<button type='submit' role='switch' class='switch' aria-checked='{'true' if on else 'false'}' "
+        f"aria-label='{_e(label)}'><i></i></button></form>"
+    )
+
+
+def _folder_row(label: str, kind: str, folder: Any) -> str:
+    button = f"<form method='post' action='/setup/choose'><input type='hidden' name='kind' value='{kind}'><button class='soft' type='submit' aria-label='Choose {label.lower()} folder'>Choose</button></form>"
+    return _row(label, button, f"<span title='{_e(folder)}'>{_e(Path(str(folder)).name or folder)}</span>")
+
+
+def _storage_rows(storage: dict[str, Any] | None, index: dict[str, Any] | None) -> str:
+    """The disk as one bar, and what Atlas has read from each source as one bar each. The full list of sizes opens on a tap."""
+    if storage is None or storage.get("pressure") not in _PRESSURE:
+        return _row("Storage", "<span class='muted'>Unavailable</span>")
+    free, total = storage.get("free_bytes"), storage.get("total_bytes")
+    used = (1 - free / total) * 100 if isinstance(free, int) and isinstance(total, int) and total else 0
+    level = "" if storage["pressure"] == "ok" else " high"
+    out = f"<div class='line-row tall'><span class='what'><strong>Disk</strong><small>{_size(free)} free</small></span><span class='meter{level}' role='img' aria-label='{_PRESSURE[storage['pressure']]}'><i style='width:{used:.0f}%'></i></span></div>"
+    for row in (index or {}).get("sources", []):
+        have, whole = row.get("indexed"), row.get("total")
+        if not isinstance(have, int) or not isinstance(whole, int) or not whole:
+            continue
+        name = _e(str(row.get("source_type")).capitalize())
+        out += f"<div class='line-row tall'><span class='what'><strong>{name}</strong><small>{have} of {whole}</small></span><span class='meter'><i style='width:{have / whole * 100:.0f}%'></i></span></div>"
+    return out + f"<details class='more-sizes'><summary>All sizes</summary>{_storage_card(storage, index)}</details>"
+
+
+def _backup_line(backup: dict[str, Any] | None) -> str:
+    """UC-L15: an integrity check is never shown as a restore test."""
+    state = (backup or {}).get("recovery")
+    words = {"none": "No verified backup", "integrity_only": "Checked for damage only", "restore_verified": "Restore verified"}
+    when = _e(str((backup or {}).get("restore_verified_at" if state == "restore_verified" else "latest_verified_at") or "")[:10])
+    return f"{words.get(str(state), 'Backup status unavailable')}{' · ' + when if when and state in words else ''}"
 
 
 def settings_page(
@@ -422,50 +469,66 @@ def settings_page(
     index: dict[str, Any] | None = None,
     places: dict[str, Any] | None = None,
     chat_internet: bool | None = None,
+    sources: str = "",
 ) -> bytes:
-    """Settings: your folders, the Internet switch and the privacy and sources page, in the same frame as every other page. No paragraphs: each row is a label and its control."""
-    alert = f"<div class='card' role='status'><strong>{_e(notice)}</strong></div>" if notice else ""
-    if internet is None:
-        internet_card = "<div class='muted'>Public lookups: unavailable.</div>"
-    elif internet:
-        internet_card = (
-            "<div>Public lookups: <strong>on</strong></div>"
-            "<form method='post' action='/internet/disconnect'><button class='btn' type='submit'>Turn off</button></form>"
-        )
-    else:
-        internet_card = (
-            "<div>Public lookups: <strong>off</strong></div>"
-            "<form method='post' action='/internet/connect'><button class='btn' type='submit'>Turn on</button></form>"
-        )
+    """Settings: six groups of lines, in the order the apps use. Each line is a name, its value and one control; nothing is typed."""
+    alert = f"<div class='toast' role='status'>{_e(notice)}</div>" if notice else ""
     if chat_internet is None:  # read the Core's value here: the same owner switch the apps and the chat use
         link = getattr(site, "core_link", None)
         state = link.fetch(RESEARCH_PATH) if link is not None else None
         chat_internet = state.get("chat_internet") if isinstance(state, dict) and isinstance(state.get("chat_internet"), bool) else None
-    # Six plain sections, in the order the apps use: Assistant, Your data, Insights, Appearance, Notifications, More. No boxes; each has one label.
-    assistant = f"<section><h2>Assistant</h2>{internet_card}{_chat_internet_card(chat_internet)}<div><a class='btn ghost' href='/memory'>Memory</a></div></section>"
-    data = (
-        "<section><h2>Your data</h2>"
-        "<div>Files stay on this computer</div>"
-        f"{_folder_card(site)}"
-        "<div><a class='btn ghost' href='/connections'>Connections</a> <a class='btn ghost' href='/consent'>Privacy and sources</a></div>"
-        "</section>"
+    off = "<span class='muted'>Unavailable</span>"
+    lookups = off if internet is None else _switch("Public lookups", "/internet/disconnect" if internet else "/internet/connect", internet, {})
+    answers = off if chat_internet is None else _switch("Internet for answers", "/setup/save", chat_internet, {"chat_internet": "off" if chat_internet else "on"})
+    host = re.search(r"role='status'><strong>(.*?)</strong>", host_panel(getattr(site, "core_link", None)))
+    photos = "" if site.photos == site.docs else _folder_row("Photos", "photos", site.photos)
+    groups = (
+        ("Assistant", _row("Internet for answers", answers, "Your data never leaves") + _row("Public lookups", lookups) + _row("Memory", href="/memory") + _row("Practice a conversation", href="/home?practice=1")),
+        (
+            "Your data",
+            _folder_row("Documents", "docs", site.docs)
+            + (photos or _folder_row("Photos", "photos", site.photos))
+            + _row("Connections", href="/connections")
+            + _row("Privacy and sources", href="/consent"),
+        ),
+        (
+            "More",
+            _row("Core", f"<span class='state'>{host.group(1) if host else 'Unavailable'}</span>")
+            + _row("Backup and recovery", detail=_backup_line(backup), href="/recovery")
+            + _row("Emergency packet", href="/emergency")
+            + _row("Private host", href="/host")
+            + _row("Change many at once", href="/actions?view=bulk"),
+        ),
+        ("Storage", _storage_rows(storage, index) + (f"<details class='more-sizes'><summary>Index and sources</summary>{sources}</details>" if sources else "")),
+        ("Appearance", _row("Theme", "<span class='themes' role='group' aria-label='Theme'><button type='button' data-theme-pick='light'>Light</button><button type='button' data-theme-pick='dark'>Dark</button><button type='button' data-theme-pick=''>Auto</button></span>")),
+        ("Notifications", f"<div class='places-box'>{_places_card(places)}</div>"),
     )
-    insights = f"<section><h2>Insights</h2><h3>Storage</h3>{_storage_card(storage, index)}</section>"
-    appearance = "<section><h2>Appearance</h2><div><button class='btn ghost' type='button' data-click-target='theme'>Light or dark</button></div></section>"
-    notifications = f"<section><h2>Notifications</h2>{_places_card(places)}</section>"
-    more = (
-        f"<section><h2>More</h2>{_host_line(host_panel(getattr(site, 'core_link', None)))}"
-        f"{_backup_card(backup)}"
-        "<div><a class='btn ghost' href='/recovery'>Backup and recovery</a> <a class='btn ghost' href='/emergency'>Emergency packet</a> "
-        "<a class='btn ghost' href='/host'>Private host</a> <a class='btn ghost' href='/memory'>Memory</a></div></section>"
-    )
-    body = (
-        "<div class='content-head'><h1>Settings</h1></div>"
-        f"{alert}{assistant}{data}{insights}{appearance}{notifications}{more}"
-    )
+    body = "".join(f"<section><h2>{title}</h2><div class='lines'>{rows}</div></section>" for title, rows in groups)
     page = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
-        "<title>Atlas settings</title><style>" + _CSS + "</style></head><body>" + open_shell("settings") + body + close_shell()
-        + SETTINGS_SCRIPT + "</body></html>"
+        "<title>Atlas settings</title><style>" + _CSS + SETTINGS_CSS + "</style></head><body>" + open_shell("settings")
+        + f"<h1>Settings</h1>{alert}<div class='settings'>{body}</div>" + close_shell() + SETTINGS_SCRIPT + "</body></html>"
     )
     return page.encode()
+
+
+SETTINGS_CSS = """
+@layer pages{
+#main>h1{font-size:clamp(2.2rem,5vw,3.2rem);letter-spacing:-.045em;line-height:1;margin:0 0 26px}
+.settings{columns:2;column-gap:20px}.settings section{break-inside:avoid;padding:0 0 26px}
+.settings h2{margin:0 0 10px;padding:0 6px;font-size:1rem;color:var(--muted);font-weight:600}
+.lines{border-radius:26px;background:var(--surface);box-shadow:var(--lift);padding:6px 22px}
+.line-row{display:flex;align-items:center;justify-content:space-between;gap:18px;min-height:64px;padding:10px 0;color:var(--ink);font-weight:500}.line-row+.line-row,.line-row+details{border-top:1px solid var(--line)}
+a.line-row:hover{text-decoration:none}a.line-row:hover .go{transform:translateX(4px)}.go{width:20px;height:20px;fill:none;stroke:var(--muted);stroke-width:2;stroke-linecap:round;stroke-linejoin:round;transition:transform .2s;flex:none}
+.what{display:grid;min-width:0}.what strong{font-weight:600}.what small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.line-row form{margin:0;flex:none}
+.switch{position:relative;flex:none!important;width:56px;height:34px;min-height:0;padding:0;border-radius:99px;background:var(--field-line);transition:background .25s}.switch i{position:absolute;left:4px;top:4px;width:26px;height:26px;border-radius:50%;background:#fff;box-shadow:0 2px 6px rgba(0,0,0,.25);transition:transform .3s cubic-bezier(.2,1.3,.4,1)}
+.switch[aria-checked=true]{background:var(--accent)}.switch[aria-checked=true] i,.switch[aria-busy][aria-checked=false] i{transform:translateX(22px)}.switch[aria-busy][aria-checked=true] i{transform:none}
+.soft{min-height:38px;padding:6px 16px;border-radius:99px;background:var(--accent-soft);color:var(--ink);font-size:.9rem}
+.tall{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;align-content:center;justify-content:stretch;min-height:70px}.tall .what{display:flex;justify-content:space-between}.meter{display:block;height:8px;border-radius:99px;background:var(--surface-2);overflow:hidden}.meter i{display:block;height:100%;border-radius:99px;background:var(--accent)}.meter.high i{background:#c4680d}
+.more-sizes{margin:0;padding:12px 0;font-size:.9rem}.themes{display:flex;gap:3px;padding:4px;border-radius:99px;background:var(--surface-2)}.themes button{min-height:34px;padding:4px 14px;border-radius:99px;background:none;color:var(--ink);font-size:.9rem}.themes button.on{background:var(--surface);box-shadow:var(--lift)}
+.state{display:flex;align-items:center;gap:8px;font-weight:600}.state::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--ok)}
+.places-box{padding:12px 0;display:grid;gap:8px}.places-box details{order:9;margin:0;font-size:.9rem}.places-box form{margin:0;justify-content:space-between}.places-box button{min-height:38px;padding:6px 16px;border-radius:99px;background:var(--accent-soft);color:var(--ink);font-size:.9rem}
+.toast{position:fixed;left:50%;bottom:34px;z-index:20;transform:translateX(-50%);padding:13px 22px;border-radius:99px;background:#10201c;color:#fff;font-weight:600;box-shadow:var(--lift-2);animation:toast 4s both}@keyframes toast{0%{opacity:0;translate:0 20px}8%,86%{opacity:1;translate:0 0}100%{opacity:0;visibility:hidden}}
+@container (max-width:760px){.settings{columns:1}.toast{bottom:110px;white-space:nowrap}}
+}
+"""

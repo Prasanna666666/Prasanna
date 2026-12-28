@@ -374,6 +374,10 @@ class AtlasClient:
         """UC-L08 (API 1.1): for a task that failed because the local model was not available, what Atlas found for its question (no answer was written)."""
         return self._json("GET", f"/v1/tasks/{task_id}/found")
 
+    def work(self, task_id: str) -> dict[str, Any]:
+        """What a question has done so far, step by step (API 1.1; owner client only)."""
+        return self._json("GET", f"/v1/tasks/{task_id}/work")
+
     def notifications(self) -> dict[str, Any]:
         """The owner's kept notifications, content-free, and each category's switch (API 1.1; owner client only)."""
         return dict(self._json("GET", "/v1/notifications"))

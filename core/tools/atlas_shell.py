@@ -9,20 +9,20 @@ from html import escape
 # (key, label, path, icon path data). Icons are Lucide-style strokes on a 24x24 grid. TOP leads, MY_LIFE is the named group,
 # QUIET sits at the bottom. OTHERS have no rail entry: quick find and in-page links reach them.
 TOP = (
-    ("home", "Home", "/home", "M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z"),
-    ("today", "Today", "/today", "M12 4v2m0 12v2M4 12h2m12 0h2M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z"),
+    ("home", "Chat", "/home", "M4 5h16v11H9l-5 4zM8 9h8M8 12h5"),
+    ("today", "Today", "/pages/today", "M12 3v2m0 14v2M3 12h2m14 0h2M5.6 5.6 7 7m10 10 1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"),
 )
 MY_LIFE = (
     ("photos", "Photos", "/pages/photos", "M4 5h16v14H4zM4 16l4.5-4.5L12 15l2.5-2.5L20 17M9 9.5a1.2 1.2 0 1 0 0-.01"),
-    ("search", "Documents", "/documents", "M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6"),
+    ("search", "Documents", "/pages/documents", "M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6"),
     ("health", "Health", "/pages/health", "M12 21s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 5.6-7 10-7 10z"),
-    ("travel", "Travel", "/travel", "M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"),
+    ("travel", "Travel", "/pages/travel", "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3.4 3.4 3.4 14.600 0 18M12 3c-3.400 3.400-3.400 14.600 0 18"),
     ("finance", "Finance", "/pages/money", "M4 19V9m6 10V5m6 14v-7m4 7H2"),
-    ("house", "Home & Energy", "/house", "M13 3 5 14h6l-1 7 8-11h-6z"),
+    ("house", "Home & Energy", "/pages/energy", "M13 3 5 14h6l-1 7 8-11h-6z"),
 )
 QUIET = (
     ("actions", "Activity", "/actions", "M4 7h11M11 4l4 3-4 3M20 17H9M13 14l-4 3 4 3"),
-    ("settings", "Settings", "/settings", "M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM12 2v3m0 14v3M2 12h3m14 0h3"),
+    ("settings", "Settings", "/settings", "M4 7h9m5 0h2M4 17h2m5 0h9M15.5 4.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5zM8.500 14.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5z"),
 )
 # SCR-01 (owner direction, 21 Dec 2026): the rail holds only the domain workspaces, Activity and Settings. Radar, Practice, Mail, Dates and
 # Calendar have no rail entry; they are reached from Quick find and in-page links.
@@ -106,73 +106,120 @@ def _links(active: str) -> str:
 
 
 def open_shell(active: str, quick_find: bool = True) -> str:
-    """Everything before the page's own content: the sidebar, the top bar and the opening of <main>. `quick_find=False` leaves out the Quick find button (Home)."""
-    find = "<button type='button' class='ghost' id='palette-open' aria-keyshortcuts='Control+K Meta+K'>Quick find <kbd>Ctrl K</kbd></button>" if quick_find else ""
+    """Everything before the page's own content: the menu and the opening of <main>. `quick_find=False` leaves out the places dialog (Chat)."""
     return (
         f"<div class='app' data-section='{escape(active)}'>"
         "<aside class='side' aria-label='Sections'>"
         f"<a class='brand' href='/home' aria-label='Atlas home'>{MARK}<span>Atlas</span></a>"
-        f"{find}"
         f"<nav class='rail' aria-label='Main'>{_links(active)}</nav>"
         "<div class='side-foot'>"
         f"<nav class='rail quiet' aria-label='Activity and settings'>{''.join(_link(active, *row) for row in QUIET)}</nav>"
-        "<div class='foot-row'>"
-        "<button type='button' class='ghost' id='theme' aria-label='Switch light and dark theme'>Theme</button></div>"
         "</div></aside>"
-        f"<main class='content' id='main' data-eyebrow='{escape({k: name for k, name, _p, _i in SECTIONS}.get(active, 'Atlas'))}'>"
+        f"<main class='content' id='main' tabindex='-1' data-eyebrow='{escape({k: name for k, name, _p, _i in SECTIONS}.get(active, 'Atlas'))}'>"
     )
 
 
 def close_shell(quick_find: bool = True) -> str:
-    """The end of <main>, the phone bottom bar, the quick-find dialog and the script. `quick_find=False` leaves out the dialog and its phone button (Home)."""
-    bar = [f"<a href='{path}' aria-label='{escape(label)}'>{_icon(icon)}<span>{escape(label)}</span></a>" for _key, label, path, icon in (*TOP, *QUIET)]
-    dialog = ""
-    if quick_find:
-        groups = _palette_groups()
-        # Review finding 6: on phones the side panel is hidden, so this button opens the quick-find list: My life first in reach, then every destination.
-        bar.insert(
-            2,
-            f"<button type='button' id='palette-open-small' aria-label='My life and quick find' aria-haspopup='dialog'>{_icon(GRID)}<span>My life</span></button>",
-        )
-        dialog = (
-            "<dialog id='palette' aria-labelledby='palette-title'>"
-            "<form method='dialog' class='pal-head'><h2 id='palette-title'>Quick find</h2>"
-            "<input id='pal-input' type='search' placeholder='Go to a section…' aria-label='Go to a section' autocomplete='off'></form>"
-            f"<div class='pal-list' id='pal-list'>{groups}</div>"
-            "<p class='pal-hint'>Enter to open · Esc to close · / also opens this</p>"
-            "</dialog>"
-        )
-    tabs = "".join(bar)
-    return (
-        "</main></div>"
-        f"<nav class='tabbar' aria-label='Main, small screens'>{tabs}</nav>"
-        f"{dialog}"
-        f"<script>{SCRIPT}</script>"
-    )
+    """The end of <main>, the phone bottom bar, the places dialog and the frame's script. `quick_find=False` leaves out the dialog (Chat has no second place to type)."""
+    bar = [f"<a href='{path}' aria-label='{escape(label)}'>{_icon(icon)}<span>{escape(label)}</span></a>" for _key, label, path, icon in (*TOP, QUIET[1])]
+    bar.insert(2, f"<button type='button' id='palette-open-small' aria-label='My life' aria-haspopup='dialog'>{_icon(GRID)}<span>My life</span></button>")
+    tiles = "".join(f"<a class='life l-{key}' href='{path}'>{_icon(icon)}<span>{escape(label)}</span></a>" for key, label, path, icon in MY_LIFE)
+    more = "" if not quick_find else f"<div class='pal-list' id='pal-list'>{_palette_groups()}</div>"
+    dialog = f"<dialog id='palette' aria-labelledby='palette-title'><h2 id='palette-title'>My life</h2><nav class='lives' aria-label='My life'>{tiles}</nav>{more}</dialog>"
+    return f"</main></div><nav class='tabbar' aria-label='Main, small screens'>{''.join(bar)}</nav>{dialog}<script data-frame>{SCRIPT}</script>"
 
 
-SCRIPT = """
+# The frame's script. A menu or page link, Back, and every form change the page in place: the next page is fetched from this server, its <main>
+# replaces this one and the menu stays where it is. The open page also asks this server again every few seconds and redraws only when the Core's
+# answer changed. Without script every link and form still works as a plain one.
+SCRIPT = r"""
 (function(){
-  var root=document.documentElement,key='atlas-theme';
+  var root=document.documentElement,key='atlas-theme',nonce=(document.currentScript||{}).nonce||'';
   try{var saved=localStorage.getItem(key);if(saved)root.setAttribute('data-theme',saved);}catch(e){}
-  var theme=document.getElementById('theme');
-  if(theme)theme.onclick=function(){
-    var dark=(root.getAttribute('data-theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'))==='dark';
-    var next=dark?'light':'dark';root.setAttribute('data-theme',next);
-    try{localStorage.setItem(key,next);}catch(e){}
-  };
-  var here=document.querySelector('.side .navlink[aria-current]');
-  if(here){var tab=document.querySelector('.tabbar a[href="'+here.getAttribute('href')+'"]');if(tab)tab.setAttribute('aria-current','page');}
-  var dlg=document.getElementById('palette'),input=document.getElementById('pal-input'),list=document.getElementById('pal-list');
-  function openPalette(){if(!dlg)return;if(dlg.showModal)dlg.showModal();else dlg.setAttribute('open','');input.value='';filter();input.focus();}
-  function filter(){var q=input.value.trim().toLowerCase();Array.prototype.forEach.call(list.querySelectorAll('li'),function(li){li.hidden=q!==''&&li.textContent.toLowerCase().indexOf(q)<0;});Array.prototype.forEach.call(list.querySelectorAll('.pal-group'),function(sec){sec.hidden=!sec.querySelector('li:not([hidden])');});}
-  var open=document.getElementById('palette-open');if(open)open.onclick=openPalette;
-  var more=document.getElementById('palette-open-small');if(more)more.onclick=openPalette;
-  if(input){input.oninput=filter;input.onkeydown=function(e){if(e.key==='Enter'){var first=Array.prototype.find.call(list.querySelectorAll('li'),function(li){return !li.hidden;});if(first){location.href=first.firstChild.getAttribute('href');}}};}
-  document.addEventListener('keydown',function(e){
-    var typing=/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
-    if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();openPalette();}
-    else if(e.key==='/'&&!typing&&!(dlg&&dlg.open)){e.preventDefault();openPalette();}
+  var on=document.addEventListener.bind(document),winOn=window.addEventListener.bind(window),every=window.setInterval.bind(window);
+  var calm=matchMedia('(prefers-reduced-motion: reduce)');
+  function smooth(run){if(document.startViewTransition&&!calm.matches)return document.startViewTransition(run).updateCallbackDone;run();return Promise.resolve();}
+  function dialog(){return document.getElementById('palette');}
+  on('click',function(e){
+    if(e.target.closest('#theme')){
+      var dark=(root.getAttribute('data-theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'))==='dark';
+      var next=dark?'light':'dark';smooth(function(){root.setAttribute('data-theme',next);});try{localStorage.setItem(key,next);}catch(x){}
+    }
+    if(e.target.closest('#palette-open-small')&&dialog())dialog().showModal();
+    if(e.target===dialog())dialog().close();
   });
+  on('keydown',function(e){if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'&&dialog()){e.preventDefault();if(!dialog().open)dialog().showModal();}});
+  function mark(){document.querySelectorAll('.tabbar a').forEach(function(a){var here=a.getAttribute('href')===location.pathname;if(here)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');});}
+  mark();
+  /* What a page's own script adds to the document or window ends with that page. */
+  var life=new AbortController(),timers=[];
+  function scoped(add){return function(type,run,opt){opt=typeof opt==='object'&&opt?Object.assign({},opt):{capture:!!opt};if(!opt.signal)opt.signal=life.signal;return add(type,run,opt);};}
+  document.addEventListener=scoped(on);window.addEventListener=scoped(winOn);
+  window.setInterval=function(){var id=every.apply(null,arguments);timers.push(id);return id;};
+  function own(url){return url.origin===location.origin&&!/^\/(thumb|photos\/image|documents\/picture|static)/.test(url.pathname);}
+  var turn=0,ready={};
+  function get(url){var hit=ready[url];delete ready[url];if(hit&&Date.now()-hit.at<8000)return hit.page;return ask(url);}
+  function ask(url,opt){return fetch(url,Object.assign({credentials:'same-origin',cache:'no-store'},opt||{})).then(function(r){
+    if((r.headers.get('content-type')||'').indexOf('text/html')<0)throw new Error('not a page');
+    return r.text().then(function(text){return {url:r.url,doc:new DOMParser().parseFromString(text,'text/html')};});});}
+  function put(page){
+    var next=page.doc.querySelector('.app'),now=document.querySelector('.app');if(!next||!now)throw new Error('no frame');
+    winDispatch();life.abort();life=new AbortController();timers.forEach(clearInterval);timers=[];
+    var style=page.doc.querySelector('head style'),old=document.querySelector('head style');if(style&&old&&style.textContent!==old.textContent)old.textContent=style.textContent;
+    document.title=page.doc.title;
+    now.dataset.section=next.dataset.section;
+    now.querySelector('#main').replaceWith(next.querySelector('#main'));
+    document.querySelectorAll('.side a.navlink').forEach(function(a){var twin=next.querySelector('.side a.navlink[href="'+a.getAttribute('href')+'"]');if(twin&&twin.hasAttribute('aria-current'))a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');});
+    if(dialog()&&dialog().open)dialog().close();
+    var tail=Array.prototype.filter.call(page.doc.querySelectorAll('script'),function(s){return !s.hasAttribute('data-frame')&&!s.closest('#main');});
+    document.querySelectorAll('#main script').forEach(run);tail.forEach(run);
+  }
+  function winDispatch(){window.dispatchEvent(new Event('pagehide'));}
+  function run(old){var s=document.createElement('script');s.nonce=nonce;if(old.src)s.src=old.getAttribute('src');else s.textContent='{'+old.textContent+'\n}';if(old.isConnected&&old.ownerDocument===document)old.replaceWith(s);else{document.body.appendChild(s);s.remove();}}
+  function go(url,opt,keep){
+    var mine=++turn;root.classList.add('going');
+    return (opt?ask(url,opt):get(url)).then(function(page){
+      if(mine!==turn)return;
+      if(!page.doc.querySelector('#main'))throw new Error('no frame');
+      return smooth(function(){
+        if(keep!=='back'){if(page.url===location.href)history.replaceState({},'',page.url);else history.pushState({},'',page.url);}
+        var top=window.scrollY;put(page);mark();if(keep==='stay')window.scrollTo(0,top);else window.scrollTo(0,0);
+        if(keep==='stay'){var p=document.querySelector('.page');if(p)p.classList.add('settled');}
+      });
+    }).then(function(){root.classList.remove('going');});
+  }
+  window.atlasGo=go;
+  on('click',function(e){
+    if(e.defaultPrevented||e.button||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;
+    var a=e.target.closest('a[href]');if(!a||a.target||a.hasAttribute('download')||a.hasAttribute('data-shot'))return;
+    var url=new URL(a.href);if(!own(url)||(url.hash&&url.pathname===location.pathname&&url.search===location.search))return;
+    e.preventDefault();go(url.href).catch(function(){location.href=url.href;});
+  });
+  on('pointerover',function(e){var a=e.target.closest&&e.target.closest('.side a.navlink,.tabbar a');if(!a||ready[a.href]||a.hasAttribute('aria-current'))return;var page=ask(a.href);page.catch(function(){});ready[a.href]={at:Date.now(),page:page};});
+  on('submit',function(e){
+    var f=e.target,act=f.getAttribute('action');if(e.defaultPrevented||act==='/chat'||f.method==='dialog'||f.enctype==='multipart/form-data'||f.querySelector('input[type=file]')||f.target)return;
+    var url=new URL(act||location.href,location.href);if(!own(url))return;
+    e.preventDefault();var data=new FormData(f),by=e.submitter;if(by&&by.name&&!data.has(by.name))data.append(by.name,by.value);
+    if(by)by.setAttribute('aria-busy','true');var body=new URLSearchParams(data);
+    if(f.method==='get'){url.search=body;go(url.href).catch(function(){location.href=url.href;});}
+    else go(url.href,{method:'POST',body:body},'stay').catch(function(){location.reload();});
+  });
+  on('change',function(e){
+    var i=e.target;if(!i.matches||!i.matches('input[type=file][data-send]')||!i.files.length)return;
+    fetch('/upload?name='+encodeURIComponent(i.files[0].name),{method:'POST',body:i.files[0]}).then(function(){return go(location.href,{},'stay');});
+  });
+  winOn('popstate',function(){go(location.href,null,'back').catch(function(){location.reload();});});
+  /* Live: ask again while the page is open and in view; draw only what changed. */
+  var since=Date.now();
+  every(function(){
+    var page=document.querySelector('.page[data-live]');if(!page||document.hidden||document.querySelector('dialog[open]')||Date.now()-since<(page.dataset.fresh?page.dataset.live*1000:4000))return;page.dataset.fresh='1';
+    since=Date.now();var mine=turn;
+    ask(location.href).then(function(got){
+      var next=got.doc.querySelector('.page'),now=document.querySelector('.page');if(mine!==turn||!next||!now)return;
+      if(next.innerHTML===(now.__sent||now.innerHTML))return;
+      smooth(function(){var sent=next.innerHTML;put(got);var fresh=document.querySelector('.page');fresh.__sent=sent;fresh.classList.add('settled');});
+    }).catch(function(){});
+  },1000);
+  var first=document.querySelector('.page');if(first)first.__sent=first.innerHTML;
 })();
 """

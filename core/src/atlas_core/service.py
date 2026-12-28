@@ -11,7 +11,10 @@ import hashlib
 import json
 import logging
 import re
+import threading
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from concurrent.futures import Future
+from concurrent.futures import TimeoutError as FutureTimeout
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
@@ -25,7 +28,9 @@ from .answer import (
     build_envelope,
     denied_envelope,
     find_conflict_groups,
+    plain_reply,
     recheck_saved_answer,
+    says_not_found,
     stopped_envelope,
     withheld_envelope,
 )
@@ -1040,6 +1045,50 @@ def _merged(reads: list[Retrieved]) -> Retrieved:
     )
 
 
+class _StillWriting(Exception):  # noqa: N818 - not an error: the model needs longer than a page may wait
+    """The local model has not finished this wording yet. The page is served without it."""
+
+
+class _Written:
+    """Insight wording by its exact facts, in memory only. A page never waits longer than `patience` for the model: the first request starts the
+    wording, and a later one with the same facts gets it. The caller checks the grants on every call, before and after."""
+
+    def __init__(self, patience: float = 0.35, keep: int = 32) -> None:
+        self._patience, self._keep = patience, keep
+        self._lock = threading.Lock()
+        self._work: dict[Any, Future[str]] = {}
+
+    def get(self, key: Any, write: Callable[[], str]) -> str:
+        """The wording for `key`: finished, or raised as _StillWriting while the model works. A failure is raised once and then tried again."""
+        with self._lock:
+            work = self._work.get(key)
+            if work is None:
+                work = self._work[key] = Future()
+                while len(self._work) > self._keep:
+                    self._work.pop(next(iter(self._work)))
+                threading.Thread(target=self._run, args=(work, write), daemon=True, name="atlas-insight").start()
+        try:
+            return work.result(self._patience)
+        except FutureTimeout:
+            raise _StillWriting from None
+        except Exception:
+            with self._lock:
+                if self._work.get(key) is work:
+                    del self._work[key]
+            raise
+
+    @staticmethod
+    def _run(work: Future[str], write: Callable[[], str]) -> None:
+        try:
+            work.set_result(write())
+        except BaseException as error:  # noqa: BLE001 - handed to the request that reads it
+            work.set_exception(error)
+
+
+WORK_WORDS = 120  # the longest query or title one step of a question's work shows
+WORK_ITEMS = 6  # the items named as being read; the search rows carry the counts
+
+
 def _permitted_reader(d: Any, token: PermitToken) -> Callable[[], frozenset[str]]:
     """Return a function giving the source types the token still permits now."""
 
@@ -1122,6 +1171,7 @@ class TaskService:
     """Runs the owner's tasks: practice, submission, cancellation, expiry, handoffs and receipts."""
 
     def __init__(self, deps: Deps) -> None:
+        self._written = _Written()
         self._d = deps
         labels = self._labels = SourceLabels(deps.sources)
         self._retrieval, self._builder = GatedRetrieval(labels), ContextBuilder(labels)
@@ -1957,7 +2007,7 @@ class TaskService:
         return build_coverage(types, {name: guarded(name) for name in types if name in d.coverage}, d.clock())
 
     def _no_evidence(self, task_id: str) -> None:
-        """Retrieval produced nothing usable (no match, or every item excluded by sensitivity): the model is never called. The 'draft' is a fixed plain statement with no citation
+        """Nothing usable was found and the model has no reply to give (none is installed, items were held back, or its reply stated what it cannot know). The 'draft' is a fixed plain statement with no citation
         and no source content, and the answer is marked partial and unverified, so nothing reads as an answer from sources."""
         payload = {"draft": NO_EVIDENCE_TEXT, "citations": [], "truncated": False, "language": vars(LanguageIn()), "partial": True, "call_metrics": []}
         self._to(task_id, "drafted", step="drafted", data=payload)
@@ -2050,10 +2100,12 @@ class TaskService:
         self._boundary(task_id)
         d.faults.hit("before:drafted")
         facts, turns, chat_record = self._chat_context(task_id, token, question)
-        if not passages and not facts and not any(answer for _, answer in turns):
+        background = d.store.record(task_id)["idempotency_key"].startswith("highlights-")
+        alone = not passages and not facts and not any(answer for _, answer in turns)  # no record to answer from: the model replies in its own words
+        if alone and (background or not self._can_plan(task_id) or d.store.checkpoint(task_id)[1].get("excluded_sensitive")):
             return self._no_evidence(task_id)
         ranked = self._prioritize_personal_sources(task_id, question, passages)
-        context = self._builder.build(token, question, ranked, d.clock(), facts=facts, turns=turns)
+        context = self._builder.build(token, question, ranked, d.clock(), "reply" if alone else "answer", facts=facts, turns=turns)
         d.log.emit("model.requested", "gate", task_id, count=len(context.passages))
         try:
             saved = d.store.checkpoint(task_id)[1]
@@ -2061,7 +2113,7 @@ class TaskService:
                 raise ModelUnavailable("plan_refused")  # an ordinary question the model just refused to plan is not put to it again
             mode = saved.get("model_mode")
             choice = saved.get("model_choice")
-            priority = "background" if d.store.record(task_id)["idempotency_key"].startswith("highlights-") else None
+            priority = "background" if background else None
             context = replace(context, web_tool=chat_web_tool.enabled(d.chat_internet))  # web_lookup is offered only while the owner's switch is on
             answer = self._draft_step(task_id, token, context, mode, priority, choice)
             answer, context, web_measured, web_calls = self._answer_with_web(task_id, token, context, answer, mode, priority, choice, facts)
@@ -2069,10 +2121,19 @@ class TaskService:
             answer, context, added, calls, limits, measured = self._answer_with_skills(task_id, token, rnd, context, answer)
             measured = [*web_measured, *measured]
         except ModelUnavailable:
+            if alone:
+                return self._no_evidence(task_id)
             self._fail(task_id, "model_unavailable")
             raise _Stop(d.store.record(task_id)) from None
+        alone = alone and not added
+        reply = plain_reply(answer.text, [question, *context.web]) if alone else not answer.citations and says_not_found(answer.text, question)
+        if alone and not reply:
+            return self._no_evidence(task_id)
         d.faults.hit("mid:drafted")
         payload = {**self._draft_payload(task_id, token, answer, context, added, calls, limits), **chat_record, "call_metrics": measured}
+        if reply:
+            payload["reply"] = True
+            payload["partial"] = payload.get("partial", False) or alone
         if web_calls:
             payload["web_calls"] = web_calls  # a count only, never the query words or the result text
         self._commit_restricted(
@@ -2087,7 +2148,7 @@ class TaskService:
     ) -> dict[str, Any]:
         """The draft's stored payload: the answer, citations, skill passages, excluded and capped counts, coverage and the model identity."""
         d = self._d
-        payload = {"draft": answer.text, "citations": list(answer.citations), "truncated": context.truncated, "language": vars(answer.language)}
+        payload = {"draft": answer.text, "citations": list(answer.citations), "truncated": context.truncated or answer.trimmed, "language": vars(answer.language)}
         if calls:
             payload["skill_passages"] = added  # passages the model asked for; verification checks citations against them too
             payload["skill_calls"] = calls  # a count only, never the query words
@@ -2172,6 +2233,7 @@ class TaskService:
             saved.get("partial", False),
             LanguageIn(**saved["language"]),
             saved.get("excluded_sensitive", 0),
+            bool(saved.get("reply")),
         )
         envelope = build_envelope(item, d.sources)
         d.log.emit("answer.verified", "answer", task_id, reason_code=envelope["verification"]["status"])
@@ -2294,7 +2356,7 @@ class TaskService:
         if not used <= permitted:
             return restricted(permitted)
         rules = load_rules()
-        current = recheck_saved_answer(envelope, self._d.sources, restricted=any(rules.is_restricted(kind) for kind in scope))
+        current = recheck_saved_answer(envelope, self._d.sources, restricted=any(rules.is_restricted(kind) for kind in scope), reply=bool(saved.get("reply")))
         if not envelope["citations"]:
             return current
         decision, token = self._d.policy.decide(scope, self._d.clock())
@@ -2716,6 +2778,42 @@ class TaskService:
         results = [{k: v for k, v in r.items() if k != "text"} for r in found["results"]]  # excerpts only: no whole passage reads as a written answer
         return {"answer_written": False, "reason": "model_unavailable", **found, "results": results}
 
+    def work(self, task_id: str) -> dict[str, Any]:
+        """CHAT-WORK (API 1.1): what this question has done so far, read from the task's own checkpoint: each source searched and the words searched for,
+        how many passages it gave, and the title of each item being read. Titles come through the same policy, label and version checks as a Library
+        search, so an item no longer allowed is not named. Nothing is guessed: a step that is not recorded is not listed."""
+        d = self._d
+        record = d.store.record(task_id)
+        step, saved = d.store.checkpoint(task_id)
+        ended = record["state"] in TERMINAL
+        steps: list[dict[str, Any]] = []
+        question = d.store.objective(task_id)
+        planned = (saved.get("chat_plan") or {}).get("queries") or {}
+        found = "passages" in saved
+        _, token = d.policy.decide(list(record["source_scope"]), d.clock())
+        permitted = _permitted_reader(d, token) if token is not None else frozenset
+        allowed = permitted()
+        passages = [p for p in saved.get("passages") or [] if p["evidence"]["source_type"] in allowed]
+        for source in saved.get("retrieval_started") or []:
+            if source not in allowed:
+                continue
+            row = {"kind": "search", "source_type": source, "query": _literal(str(planned.get(source) or question), WORK_WORDS), "done": found or ended}
+            if found:
+                row["found"] = len({p["evidence"]["source_id"] for p in passages if p["evidence"]["source_type"] == source})
+            steps.append(row)
+        if token is not None and passages:
+            results, _ = self._library_results(passages, token, permitted)
+            done = ended or step in ("drafted", "verified")
+            steps += [
+                {"kind": "read", "source_type": r["source_type"], "title": " ".join(str(r["file_name"] or r["title"]).split())[:WORK_WORDS], "done": done}
+                for r in results[:WORK_ITEMS]
+            ]
+        if found and (step in ("retrieved", "drafted", "verified")):
+            steps.append({"kind": "write", "done": ended or step != "retrieved"})
+        if step in ("drafted", "verified"):
+            steps.append({"kind": "check", "done": ended or step == "verified"})
+        return {"steps": steps}
+
     def _collect_library(
         self, query: str, scope: list[str], token: PermitToken, permitted: Callable[[], frozenset[str]]
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], Any, list[dict[str, Any]]]:
@@ -3038,6 +3136,8 @@ class TaskService:
             return cards, False
         try:
             return insights.apply_wording(cards, self.insight_wording(insights.facts(cards), sources)), False
+        except _StillWriting:
+            return cards, False  # the page is served now with the computed cards; the wording is there on its next live refresh
         except Exception as error:  # the model is optional for these cards; log the error class only
             log.info("insights model unavailable: %s", type(error).__name__)
             return cards, True
@@ -3097,6 +3197,8 @@ class TaskService:
             return [], False
         try:
             reply = self._insight_plan(insights.TODAY_INSTRUCTION, insights.facts(cards), sources, None)
+        except _StillWriting:
+            return insights.today_mix(cards), False
         except Exception as error:  # the model is optional for Today; log the error class only
             log.info("today model unavailable: %s", type(error).__name__)
             return insights.today_mix(cards), True
@@ -3109,8 +3211,13 @@ class TaskService:
         if token is None or token.permitted != frozenset(sources):
             raise CoreError("source_denied")
         context = self._builder.build(token, instruction, [], d.clock(), purpose="insight", facts=tuple(facts))
-        with task_mode(None, choice=choice):  # no kind is pinned by the source count: the model's own choice of model decides (default chain when none)
-            reply = self._model.plan(token, context, d.clock()).text
+
+        def write() -> str:
+            with task_mode(None, choice=choice):  # no kind is pinned by the source count: the model's own choice of model decides (default chain when none)
+                return str(self._model.plan(token, context, d.clock()).text)
+
+        chosen = d.model_choice() if d.model_choice is not None else None
+        reply = self._written.get((instruction, tuple(facts), tuple(sorted(sources)), choice, chosen), write)
         if set(sources) - set(d.policy.revalidate(token, d.clock())[0]):
             raise CoreError("source_denied")
         return reply

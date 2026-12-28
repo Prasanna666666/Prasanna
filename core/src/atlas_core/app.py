@@ -650,6 +650,7 @@ class Core:
             foreground_waiting=self._foreground_requested,
             warm_background_only=True,
             max_parallel=1,  # the packaged runtime speaks one framed stream to one isolated worker
+            names_kinds=True,  # AUTO-01: under Auto a local model names the kind of question, and the kind picks the model
         )
         self.public_research = ResearchSettings(
             c.data_dir / "public-research.json",

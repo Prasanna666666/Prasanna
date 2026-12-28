@@ -2350,6 +2350,36 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
+  /v1/tasks/{task_id}/work:
+    get:
+      operationId: taskWork
+      summary: What one question has done so far, read from its own checkpoint, step by step - the sources searched with the words searched for and the number of items found, the items being read, then writing and checking. Owner client only.
+      x-atlas-status: served by the Core; API 1.1 additive
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      - name: task_id
+        in: path
+        required: true
+        schema:
+          $ref: ./atlas-contracts.1.1.schema.json#/$defs/Opaque
+      responses:
+        '200':
+          description: The recorded steps, in order
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/TaskWork
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
+        '409':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/tasks/{task_id}/research:
     post:
       operationId: research

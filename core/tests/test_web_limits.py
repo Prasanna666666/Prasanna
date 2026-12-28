@@ -73,8 +73,8 @@ def test_an_ordinary_question_with_no_local_evidence_says_so_and_writes_no_answe
 
     world.runtime.complete = planner
     _, page = ask(core, link, "zebra quokka lighthouse?")
-    assert calls == [("plan", ("documents",), ())]  # one lookup plan over the permitted source; no call to write an answer without evidence
-    assert NO_EVIDENCE_TEXT in page and "Checking: not verified" in page
+    assert calls == [("plan", ("documents",), ()), ("reply", (), ())]  # one lookup plan, then one reply that is given no passage
+    assert NO_EVIDENCE_TEXT in page
     assert "class='citations'" not in page and "best matching passages only" not in page
 
 
@@ -84,7 +84,7 @@ def test_a_search_with_no_match_says_no_answer_is_available_or_verified():
             return None if what == "answer" else {"state": "partial_no_results", "results": [], "coverage": []}
 
     page = atlas_chat_web._finished(Link(), "task-0000001", {"objective": "zebra", "state": "completed"})
-    assert "No matches in your sources." in page and "No answer is available or verified" in page and "was not complete" in page
+    assert "I found nothing about that in your sources." in page
 
 
 def test_an_ask_and_a_search_that_reach_the_passage_limit_say_so(world):

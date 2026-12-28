@@ -71,6 +71,7 @@
     "LibrarySearchRequest",
     "LibraryResult",
     "SearchOnlyResult",
+    "TaskWork",
     "AttentionList",
     "RecordList",
     "FinanceSummary",
@@ -18257,6 +18258,31 @@
           "type": "string",
           "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$",
           "description": "The type name of a handled exception, never its message. Carries no content."
+        }
+      }
+    },
+    "TaskWork": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "What one question has done so far, from its own checkpoint: sources searched, items read, writing and checking. Owner only.",
+      "required": ["steps"],
+      "properties": {
+        "steps": {
+          "type": "array",
+          "maxItems": 48,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind", "done"],
+            "properties": {
+              "kind": {"type": "string", "enum": ["search", "read", "write", "check"]},
+              "done": {"type": "boolean"},
+              "source_type": {"$ref": "#/$defs/SourceType"},
+              "query": {"type": "string", "maxLength": 120},
+              "title": {"type": "string", "maxLength": 120},
+              "found": {"type": "integer", "minimum": 0, "maximum": 100000}
+            }
+          }
         }
       }
     },

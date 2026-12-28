@@ -8,7 +8,7 @@ from dataclasses import replace
 from . import skill_registry, skills
 from .gate import ModelAnswer
 
-MAX_CALLS = 2  # rounds of skill calls per draft; the model is asked again after each
+MAX_CALLS = 4  # rounds of skill calls per draft; the model is asked again after each
 MAX_NEW_PASSAGES = 8  # passages one search may add to the draft's context
 REFUSED_TEXT = "I could not look that up, so no answer was written."
 

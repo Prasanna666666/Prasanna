@@ -101,6 +101,17 @@ def _cities():
     return names, coords
 
 
+@functools.lru_cache(maxsize=256)
+def place_coordinates(name: str) -> tuple[float, float] | None:
+    """Where a named city is, from the same bundled offline list (the largest city of that name); None when the list does not hold it."""
+    from geonamescache import GeonamesCache
+
+    wanted = name.split(",")[0].strip().casefold()
+    found = [c for c in GeonamesCache().get_cities().values() if wanted and (c["name"].casefold() == wanted or wanted in (a.casefold() for a in c["alternatenames"]))]
+    best = max(found, key=lambda c: (c["name"].casefold() == wanted, c["population"]), default=None)
+    return None if best is None else (float(best["latitude"]), float(best["longitude"]))
+
+
 def place_name(lat: float, lon: float) -> str:
     """The nearest city with population of at least 1,000 (offline, from the bundled city list). Approximate, not an address."""
     import numpy as np

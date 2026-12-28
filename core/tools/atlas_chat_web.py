@@ -100,7 +100,8 @@ def grant_defaults(link: Any) -> None:
             if source in held or source in _ASKED:
                 continue
             _ASKED.add(source)
-            link.enable(source, new_nonce())
+            if enable := getattr(link, "enable", None):  # a link that can only read cannot ask for consent
+                enable(source, new_nonce())
 
 
 def no_source_connected(link: Any) -> bool:
@@ -151,6 +152,9 @@ _DRAFTS: dict[str, dict[str, Any]] = {}  # task id -> {"seq": last sequence numb
 _DRAFTS_LOCK = threading.Lock()
 
 
+DRAFT_WAIT = 0.12  # seconds one reading waits for more words: short, so the words flow
+
+
 def draft_text(link: Any, task_id: str) -> str:
     """The answer as the Core is writing it: its partial_answer events in order. Each read starts after the last sequence number kept, so no text is
     shown twice. A source withdrawn during the answer (an error event) blocks the text for this task: nothing is shown until the final answer."""
@@ -162,7 +166,7 @@ def draft_text(link: Any, task_id: str) -> str:
             while len(_DRAFTS) >= TURNS_KEPT:
                 _DRAFTS.pop(next(iter(_DRAFTS)))
         state = _DRAFTS.setdefault(task_id, {"seq": 0, "text": "", "blocked": False})
-        for event in reader(task_id, state["seq"]):
+        for event in reader(task_id, state["seq"], DRAFT_WAIT):
             seq = event.get("seq")
             if type(seq) is not int or seq <= state["seq"]:
                 continue
@@ -327,6 +331,34 @@ EXCERPT_CUT = f"Excerpts are cut at {EXCERPT_LIMIT} characters."
 
 def _found(found: dict[str, Any]) -> str:
     """PRD-Q09 / PRD-Q13: the search without a model shows a ranked shortlist, and says so, and says when an excerpt was cut."""
+    hits = [hit for hit in found.get("results", []) if isinstance(hit, dict)]
+    return f"<ul class='results'>{''.join(_hit(hit) for hit in hits[:FIRST_HITS])}</ul>" + (
+        f"<details class='more-hits'><summary>{len(hits) - FIRST_HITS} more</summary><ul class='results'>{''.join(_hit(hit) for hit in hits[FIRST_HITS:])}</ul></details>" if hits[FIRST_HITS:] else ""
+    )
+
+
+FIRST_HITS = 4
+_FIELD = re.compile(r"(?m)^([a-z_]+): (.*)$")
+
+
+def _hit(hit: dict[str, Any]) -> str:
+    """One match as a card: its kind, its name and what it says. A stored record is read as an amount or a value, never as field names."""
+    fields = dict(_FIELD.findall(str(hit.get("excerpt") or "")))
+    title = re.sub(r"\.(txt|md|pdf|docx?)$", "", str(hit.get("title") or ""))
+    if "amount" in fields:
+        said = f"{fields['amount']} {fields.get('currency', '')}".strip()
+    elif "value" in fields:
+        said = f"{fields['value']} {fields.get('unit', '')}".strip()
+    else:
+        said = "" if fields else re.sub(r"^Subject: ", "", str(hit.get("excerpt") or ""))
+        said = "" if said.strip() == str(hit.get("title") or "").strip() else said
+    kind = str(hit.get("source_type") or "")
+    body = f"<p style='white-space: pre-wrap'>{_e(said)}</p>" if said else ""
+    return f"<li><span class='pill' data-kind='{_e(kind)}'>{_e(SOURCE_WORDS.get(kind, kind))}</span><strong>{_e(title)}</strong>{body}</li>"
+
+
+def _found_notes(found: dict[str, Any]) -> str:
+    """PRD-Q09 / PRD-Q13: how the shortlist was made and where excerpts were cut, for the owner who opens it."""
     results = [hit for hit in found.get("results", []) if isinstance(hit, dict)]
     cut = any(
         hit.get("excerpt_cut") is True or ("excerpt_cut" not in hit and len(str(hit.get("excerpt") or "")) >= EXCERPT_LIMIT) for hit in results
@@ -335,14 +367,9 @@ def _found(found: dict[str, Any]) -> str:
         f"The ranked shortlist shows up to {SHORTLIST_CAP} matching passages; other matches are not listed. "
         "Each item shows its best passage only. Use more specific words to reach others."
     )
-    rows = "".join(
-        f"<li><span class='pill'>{_e(hit.get('source_type'))}</span> <strong>{_e(hit.get('title'))}</strong>"
-        f"<small>{_file(hit)}{_where(hit.get('locator'))}</small><p style='white-space: pre-wrap'>{_e(hit.get('excerpt'))}</p></li>"  # SRC-03: the excerpt keeps its original spacing
-        for hit in found.get("results", [])
-    )
     note = "No model is installed, so no answer was written. These are the matching passages from your sources."
-    notes = f"<p role='status'>{_e(note)}</p><p><small>{_e(shortlist)}{' ' + _e(EXCERPT_CUT) if cut else ''}</small></p>"
-    return f"{notes}<ul class='results'>{rows}</ul>{_coverage(found)}"
+    where = "".join(f"<li>{_e(hit.get('title'))}<small> {_file(hit)}{_where(hit.get('locator'))}</small></li>" for hit in results)
+    return f"<p>{_e(note)}</p><p><small>{_e(shortlist)}{' ' + _e(EXCERPT_CUT) if cut else ''}</small></p><ul>{where}</ul>{_coverage(found)}"
 
 
 def stop(link: Any, task_id: str) -> bool:
@@ -436,43 +463,68 @@ def refresh_link(href: str) -> str:
     return f"<p><a href='{_e(href)}'>Refresh</a></p>"
 
 
-LIVE_SCRIPT = """(function(){
-var box=document.getElementById('answer-live');if(!box)return;var tries=0;
-var gen=window.__liveGen=(window.__liveGen||0)+1;var refresh=box.querySelector("a[href^='/home']");var homeHref=refresh?refresh.getAttribute('href'):location.pathname+location.search;
-function again(){if(window.atlasSwap){window.atlasSwap(homeHref);}else{location.reload();}}  /* the finished answer swaps in place, no reload */
-var calm=!!(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-/* The draft is revealed one word at a time: data-full holds the text the Core has so far, data-shown how much is on screen. */
-function typeOut(){
-  var el=document.querySelector('#answer-live .stream');if(!el)return;
-  var full=el.getAttribute('data-full')||'',n=+(el.getAttribute('data-shown')||0);
-  if(calm){n=full.length;}
-  else if(n<full.length){var rest=full.slice(n);var m=/^\\s*\\S+\\s*/.exec(rest);n+=m?m[0].length:rest.length;}
-  if(n>full.length)n=full.length;
-  el.setAttribute('data-shown',String(n));
-  var part=full.slice(0,n);if(el.textContent!==part)el.textContent=part;
+LIVE_SCRIPT = r"""(function(){
+var box=document.getElementById('answer-live');if(!box)return;
+var gen=window.__liveGen=(window.__liveGen||0)+1,task=box.getAttribute('data-task'),since=Date.now();
+var calm=matchMedia('(prefers-reduced-motion: reduce)').matches,full='',shown=0,done=false;
+function near(){return document.documentElement.scrollHeight-innerHeight-scrollY<160;}
+function mine(){return window.__liveGen===gen&&document.getElementById('answer-live')===box;}
+/* The words the Core has so far are let out at a steady pace: faster when more are waiting, so the text flows and never jumps. */
+function flow(){
+  if(!mine())return;
+  if(shown<full.length){
+    var follow=near(),step=calm?full.length:Math.max(2,Math.ceil((full.length-shown)/22));shown=Math.min(full.length,shown+step);
+    var el=box.querySelector('.stream');if(!el){el=document.createElement('p');el.className='reply stream';box.querySelector('.answer').append(el);}
+    el.textContent=full.slice(0,shown);if(follow)scrollTo(0,document.documentElement.scrollHeight);
+  }else if(done){return window.atlasSwap?window.atlasSwap('/home?task='+task,true):location.reload();}
+  requestAnimationFrame(function(){setTimeout(flow,26);});
 }
-typeOut();if(window.__typeTimer)clearInterval(window.__typeTimer);window.__typeTimer=setInterval(typeOut,40);
 function tick(){
-  if(window.__liveGen!==gen)return;
-  if(document.hidden){return setTimeout(tick,2000);}
-  if(++tries>300)return;
-  fetch(location.href,{credentials:'same-origin',cache:'no-store'}).then(function(r){return r.text();}).then(function(html){
-    var doc=new DOMParser().parseFromString(html,'text/html');
-    var fresh=doc.getElementById('answer-live');var now=document.getElementById('answer-live');
-    if(!now)return;
-    if(!fresh){again();return;}
-    if(fresh.getAttribute('data-state')==='running'){
-      var old=now.querySelector('.stream');var kept=old?old.getAttribute('data-shown'):null;
-      now.innerHTML=fresh.innerHTML;
-      var next=now.querySelector('.stream');
-      if(next&&kept!==null){next.setAttribute('data-shown',kept);next.textContent=(next.getAttribute('data-full')||'').slice(0,+kept);}
-      setTimeout(tick,2000);
-    }
-    else { again(); }
-  }).catch(function(){setTimeout(tick,4000);});
+  if(!mine())return;
+  fetch('/chat/live?task='+task,{credentials:'same-origin',cache:'no-store'}).then(function(r){if(!r.ok)throw 0;return r.json();}).then(function(j){
+    if(!mine())return;
+    if(j.text.length>=full.length)full=j.text;
+    var now=box.querySelector('.now');if(now&&j.now&&now.textContent!==j.now)now.textContent=j.now;
+    var trail=box.querySelector('.trail');if(trail&&j.trail&&trail.dataset.was!==j.trail){trail.dataset.was=j.trail;trail.innerHTML=j.trail;}
+    if(j.done){done=true;return;}
+    setTimeout(tick,Date.now()-since<60000?180:900);
+  }).catch(function(){setTimeout(tick,2500);});
 }
-setTimeout(tick,2000);
+tick();flow();
 })();"""
+
+
+SOURCE_WORDS = {"documents": "documents", "finance": "finance", "health": "health", "travel": "trips", "photos": "photos", "mail": "mail", "calendar": "calendar", "notes": "notes", "energy": "energy"}
+
+
+def _sources_said(kinds: list[str]) -> str:
+    """Up to three sources in plain words: "documents, finance and trips"."""
+    names = list(dict.fromkeys(SOURCE_WORDS.get(kind, kind.replace("_", " ")) for kind in kinds if kind))
+    if len(names) > 3:  # noqa: PLR2004 - three names are read at a glance
+        names = [*names[:2], f"{len(names) - 2} more"]
+    return " and ".join(([", ".join(names[:-1])] if names[1:] else []) + names[-1:])
+
+
+def now_line(steps: list[dict[str, Any]]) -> str:
+    """What Atlas is doing at this moment: the latest recorded step that is not finished."""
+    doing = [step for step in steps if not step.get("done")]
+    searches = [step for step in doing if step.get("kind") == "search"]
+    if len(searches) > 1:  # several sources are searched together with the same words
+        return f"Searching {_sources_said([str(step.get('source_type')) for step in searches])} for “{searches[0].get('query')}”"
+    return step_words(doing[0]) if doing else "Thinking"
+
+
+def live(link: Any, task_id: str) -> dict[str, Any] | None:
+    """One small reading of a running task for the open chat: the line of what is happening, the answer text so far, and whether it is finished."""
+    record = link.task(task_id, "") if link is not None and TASK_ID.fullmatch(task_id) else None
+    if record is None:
+        return None
+    waiting = record.get("state") == "waiting_for_owner"
+    if record.get("state") in TERMINAL or waiting:
+        answer = {} if waiting else link.task(task_id, "answer") or {}
+        return {"done": True, "now": "", "text": str(answer.get("answer") or "")}
+    steps = _work(link, task_id)
+    return {"done": False, "now": now_line(steps), "trail": _trail(steps), "text": draft_text(link, task_id)}
 
 
 def block(link: Any, task_id: str, *, page: str, playback: Any = None) -> str:
@@ -491,33 +543,16 @@ def block(link: Any, task_id: str, *, page: str, playback: Any = None) -> str:
     if record.get("state") == "waiting_for_owner":
         return earlier + asked + _waiting(link, task_id, record)
     if record.get("state") not in TERMINAL:
-        draft = draft_text(link, task_id)  # the answer text growing in the answer position; the final answer replaces it
-        shown = (
-            f"<div class='answer draft'>{ANSWER_MARK}<p class='reply stream' data-full='{_e(draft)}' style='white-space: pre-wrap'>{_e(draft)}</p>"
-            "<span class='typing' role='status'><span class='sr'>Writing</span><i></i><i></i><i></i></span></div>"
-            if draft
-            else f"<div class='answer draft'>{ANSWER_MARK}<span class='typing' role='status'><span class='sr'>Thinking</span><i></i><i></i><i></i></span></div>"
-        )
+        steps = steps_block(link, task_id, record)  # only an agent run has planned steps
         return (
-            f"{earlier}{asked}"
-            "<div id='answer-live' data-state='running'>"
-            + shown
-            + refresh_link(quote(page, safe="/?=&"))
-            + steps_block(link, task_id, record)
-            + _progress(record)
-            + f"<form method='post' action='/chat/stop'><input type='hidden' name='task' value='{_e(task_id)}'>"
-            "<button type='submit'>Stop after the current step</button></form>"
-            "</div>" + f"<script>{LIVE_SCRIPT}</script>"
+            f"{earlier}{asked}<div id='answer-live' data-state='running' data-task='{_e(task_id)}'>"
+            f"<div class='answer draft'>{ANSWER_MARK}<details class='searched'><summary class='now' role='status'>Thinking</summary><ol class='trail'></ol></details></div>{steps}"
+            f"<form method='post' action='/chat/stop' hidden><input type='hidden' name='task' value='{_e(task_id)}'>"
+            f"<button type='submit'>Stop</button></form></div><script>{LIVE_SCRIPT}</script>"
         )
     forget_draft(task_id)
-    how = _progress(record) + steps_block(link, task_id, record)
-    if record.get("state") == "completed":  # the reply comes first; how the task went is one click away
-        how += _outcome(record)
-        reply = _finished(link, task_id, record, how, playback)
-        if not reply.startswith("<div class='answer'>"):
-            reply += f"<details class='reply-details'><summary>Details</summary>{how}</details>"
-        return earlier + asked + reply
-    return earlier + asked + _finished(link, task_id, record, playback=playback) + _outcome(record) + how
+    how = _outcome(record) + _progress(record)  # how the task went is inside the closed line above the reply, whatever state it ended in
+    return earlier + asked + _finished(link, task_id, record, how, playback) + steps_block(link, task_id, record)
 
 
 def asked_words(task_id: str, record: dict[str, Any]) -> str:
@@ -551,7 +586,7 @@ def _earlier(link: Any, task_id: str, playback: Any = None) -> str:
             break
         answer = link.task(previous, "answer") or {}
         said = f"<p class='reply'>{_e(answer['answer'])}</p>" if answer.get("answer") else "<p class='reply'>No answer was given.</p>"
-        link_to = f"<small><a href='/home?task={_e(previous)}'>Sources and details</a></small>"
+        link_to = f"<small><a href='/home?task={_e(previous)}'>Sources</a></small>"
         hear = playback_web.answer_control(playback, previous, answer)  # UC-060: an earlier verified answer can be heard too
         turns.append(f"{_asked(previous, record)}<div class='answer'>{ANSWER_MARK}{said}{link_to}{hear}</div>")
         previous = _TURNS.get(previous, ("", ""))[1]
@@ -744,29 +779,87 @@ def _found_details(found: dict[str, Any], record: Mapping[str, Any]) -> str:
     )
 
 
+def step_words(step: dict[str, Any]) -> str:
+    """One recorded step in plain words, with what it really searched, found or read."""
+    kind, done = step.get("kind"), bool(step.get("done"))
+    source = SOURCE_WORDS.get(str(step.get("source_type")), str(step.get("source_type") or "").replace("_", " "))
+    if kind == "search":
+        found = step.get("found")
+        result = "" if not isinstance(found, int) else (f" · {found} found" if found else " · nothing")
+        return f"{'Searched' if done else 'Searching'} {source} for “{step.get('query')}”{result}"
+    if kind == "read":
+        return f"{'Read' if done else 'Reading'} {re.sub(r'[.](txt|md|pdf|docx?)$', '', str(step.get('title')))}"
+    if kind == "write":
+        return "Wrote the answer" if done else "Writing the answer"
+    return "Checked it against your sources" if done else "Checking it against your sources"
+
+
+def _work(link: Any, task_id: str) -> list[dict[str, Any]]:
+    """The steps the Core recorded for this question; none when it cannot say."""
+    reply = link.task(task_id, "work") if link is not None else None
+    steps = (reply or {}).get("steps")
+    return [step for step in steps if isinstance(step, dict)] if isinstance(steps, list) else []
+
+
+def _trail(steps: list[dict[str, Any]]) -> str:
+    rows = ((_e(step.get("source_type") or step.get("kind")), "" if step.get("done") else " class='doing'", _e(step_words(step))) for step in steps)
+    return "".join(f"<li data-kind='{kind}'{doing}>{words}</li>" for kind, doing, words in rows)
+
+
+def _made(link: Any, task_id: str, kinds: list[str], inside: str) -> str:
+    """The one closed line above an answer. Opened, it shows each step Atlas really took, and below them the full record."""
+    steps = _work(link, task_id)
+    read = sum(1 for step in steps if step.get("kind") == "read")
+    said = _sources_said([str(s.get("source_type")) for s in steps if s.get("kind") == "search" and s.get("found")] or kinds)
+    line = f"Read {read} item{'' if read == 1 else 's'} in {said}" if read and said else f"Looked in {said}" if said else "How I looked"
+    trail = f"<ol class='trail'>{_trail(steps)}</ol>" if steps else ""
+    return f"<details class='searched'><summary>{_e(line)}</summary><div class='made'>{trail}<details class='record'><summary>Full record</summary>{inside}</details></div></details>"
+
+
+def _source_chips(answer: dict[str, Any], task_id: str, link: Any) -> str:
+    """The cited sources as small chips; a tap shows the exact words that were used."""
+    named: dict[tuple[str, str], str] = {}  # one chip per source, with every passage used from it inside
+    for index, item in enumerate(answer.get("citations") or []):
+        if not isinstance(item, dict):
+            continue
+        evidence = item.get("evidence") or {}
+        kind = str(evidence.get("source_type") or "source")
+        name = _file(item).removesuffix(" · ") or _e(_document_name(link, task_id, index, item)) or _e(SOURCE_WORDS.get(kind, kind).capitalize())
+        key = (kind, re.sub(r"\.(txt|md|pdf|docx?)$", "", name))
+        named[key] = named.get(key, "") + (
+            f"<blockquote><span class='quote' style='white-space: pre-wrap'>{_e(item.get('quote') or '')}</span>"
+            f"<small>{_where(evidence.get('locator'))}{_review_link(item)}{_sender(link, task_id, index, item)}</small></blockquote>"
+        )
+    chips = "".join(f"<li><details name='source'><summary data-kind='{_e(kind)}'>{name}</summary>{quotes}</details></li>" for (kind, name), quotes in named.items())
+    return f"<ol class='chips citations' aria-label='Sources'>{chips}</ol>" if chips else ""
+
+
 def _finished(link: Any, task_id: str, record: dict[str, Any], how: str = "", playback: Any = None) -> str:
     """The answer, the found passages, or the reason a finished task ended without either."""
     answer = link.task(task_id, "answer")
     if answer and answer.get("answer"):
         uncited = "" if answer.get("citations") else _unconfirmed_link(record)  # R23: no usable source may still be recognised text awaiting review
-        # Answer first; disagreements and failed checks stay in the open, sources and the rest are one click away
-        sources = _citations(answer, task_id, link)
-        if sources:
-            sources = f"<details class='sources'><summary>Sources ({len(answer['citations'])})</summary>{sources}</details>"
         after = "" if record.get("temporary") else atlas_memory_web.feedback_form(task_id)  # UC-059: a temporary chat offers nothing that saves
-        if sources and after:
-            sources += f"<p><small><a href='/goals?task={_e(task_id)}'>Use a source as evidence for a goal</a></small></p>"
+        goal = f"<p><small><a href='/goals?task={_e(task_id)}'>Use a source as evidence for a goal</a></small></p>" if answer.get("citations") and after else ""
         about = f"{_model_line(answer)}{_why_used(link, answer)}{_answer_coverage(answer)}{_passage_limit(answer)}{_quiet_notes(answer)}{how}"  # UC-L26: coverage from the answer's own record
-        hear = playback_web.answer_control(playback, task_id, answer)  # UC-060
-        return f"<div class='answer'>{ANSWER_MARK}<p class='reply'>{_e(answer['answer'])}</p>{hear}{_conflicts(answer)}{_missing(answer)}{uncited}{sources}{_details(answer, record, about)}{_answer_facts(link, task_id, answer)}{after}</div>"
+        hear = playback_web.answer_control(playback, task_id, answer) if playback is not None and playback.available else ""  # UC-060
+        kinds = [str((item.get("evidence") or {}).get("source_type") or "") for item in answer.get("citations") or [] if isinstance(item, dict)]
+        searched = [str(row.get("source_type")) for row in (answer.get("coverage") or {}).get("sources") or [] if isinstance(row, dict) and row.get("searched")]
+        # The answer reads as an answer. How it was made is one closed line above it; the sources are small chips below it.
+        made = _made(link, task_id, searched or kinds, f"{_missing(answer)}{uncited}{_details(answer, record, about)}{_answer_facts(link, task_id, answer)}{goal}{after}")
+        return f"<div class='answer'>{ANSWER_MARK}{made}<p class='reply'>{_e(answer['answer'])}</p>{_conflicts(answer)}{_source_chips(answer, task_id, link)}{hear}</div>"
     found = link.task(task_id, "found")
     if found and found.get("state") in ("results", "partial"):
-        return _found(found) + atlas_memory_web.saved_facts(link, task_id) + _found_details(found, record)
+        kinds = [str(hit.get("source_type")) for hit in found.get("results", []) if isinstance(hit, dict)]
+        made = _made(link, task_id, kinds, f"{_found_notes(found)}{atlas_memory_web.saved_facts(link, task_id)}{_found_details(found, record)}{how}")
+        return f"<div class='answer'>{ANSWER_MARK}{made}<p class='reply' role='status'>Here is what I found. Add a model in Settings and I can answer in words.</p>{_found(found)}</div>"
     if found and found.get("state") in ("no_results", "partial_no_results"):
-        partly = " The search was not complete, so more may exist." if found.get("state") == "partial_no_results" else ""
-        unavailable = f"No matches in your sources.</p><p>No answer is available or verified, so none is given.{partly}"
-        return f"<p role='status'>{unavailable}</p>{_coverage(found)}{_unconfirmed_link(record)}{_found_details(found, record)}"
-    return f"<p role='alert'>The question ended as {_e(record.get('state'))}: {_e(record.get('terminal_reason') or 'no answer')}.</p>"
+        partly = "<p>The search was not complete, so more may exist.</p>" if found.get("state") == "partial_no_results" else ""
+        made = _made(link, task_id, [], f"{partly}{_coverage(found)}{_unconfirmed_link(record)}{_found_details(found, record)}{how}")
+        return f"<div class='answer'>{ANSWER_MARK}{made}<p class='reply' role='status'>I found nothing about that in your sources.</p></div>"
+    why = "I stopped there." if record.get("state") == "cancelled" else "I could not finish that one. Try again."
+    ended = f"<p>The question ended as {_e(record.get('state'))}: {_e(record.get('terminal_reason') or 'no answer')}.</p>"
+    return f"<div class='answer'>{ANSWER_MARK}{_made(link, task_id, [], ended + how)}<p class='reply' role='alert'>{why}</p></div>"
 
 
 # ---- PRD-P09: one supported recommendation from a finished answer: an invoice due date -------------------------------------------------------

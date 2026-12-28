@@ -46,7 +46,7 @@ def test_unreadable_documents_and_ungranted_mail_do_not_produce_an_answer(tmp_pa
         assert result["coverage"]["state"] != "complete"
         assert {item["source_type"] for item in result["not_searched"]} == {"mail", "mail_attachment"}
         assert "Unsupported-content-sentinel" not in json.dumps(result)
-        assert calls == [("plan", ("documents",), ())]  # the only model call plans over the granted source, sees no content and writes no answer
+        assert calls == [("plan", ("documents",), ()), ("reply", (), ())]  # the model plans, then replies seeing no content; a reply that is not one is not shown
         plan = core.service._d.store.checkpoint(task_id)[1]["chat_plan"]
         assert plan["reason"] == "source_not_permitted" and set(plan["queries"]) == {"documents"}  # the plan cannot widen the grant
     finally:
