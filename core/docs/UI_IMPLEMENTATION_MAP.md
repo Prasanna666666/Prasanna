@@ -64,3 +64,17 @@ Document retrieval should use the existing persistent index, not a model-driven 
 - Adding or changing one file indexes/re-extracts only that file (plus any explicitly required metadata work), not the whole folder.
 - Search latency is measured separately for a warm index and a first-time index; report candidate count, passages examined, changed files re-read and elapsed time without logging document content or paths.
 - A changed file is never answered from stale text; if its fresh extraction is not ready, the answer must say the source is not yet searchable rather than silently using the old version.
+
+
+## Agent-first chat retrieval (2026-12-28)
+
+The active local owner's ordinary chat path is model-first. Before any personal source is read, the local model receives the question and the set of permitted source names, with no source passages, and decides which sources (if any) are relevant. An empty `lookups` array is a valid decision to answer without personal-data retrieval. Only explicitly selected, permitted sources are queried through the existing persistent indexes.
+
+Invalid or unavailable plans must not expand into a search across every permitted source. An invalid plan selects no sources; a model runtime failure is surfaced as a model failure rather than silently triggering broad retrieval. Paired/non-owner clients retain their separate conservative path and do not receive the owner's planning authority. Permission checks and source-grant revalidation remain enforced at each read.
+
+Acceptance cases:
+- "Hi" / small talk / general knowledge: planner selects no personal source; zero retrieval calls.
+- Personal question: planner selects only relevant source types; unrelated indexes are untouched.
+- Multi-source comparison: planner selects the required sources and the existing index is reused.
+- Invalid plan: no broad fallback search.
+- Model unavailable: no silent all-source fallback.
