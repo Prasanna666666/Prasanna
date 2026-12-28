@@ -163,7 +163,10 @@ def test_explicit_multi_source_plan_runs_source_scoped_specialists_before_synthe
             for passage in context.passages
             if passage["text"]
         )
-        return ModelAnswer(text="The invoice records 420 EUR; your note records a 390 EUR quote. They are different figures.", citations=citations)
+        return ModelAnswer(
+            text="The invoice records 420 EUR; your note records a 390 EUR quote. They are different figures.",
+            citations=citations,
+        )
 
     core.service._model.generate = generate
     task_id, record, shown = ask_on_home(world, core, *site, "Compare my boiler invoice with my repair note.")
