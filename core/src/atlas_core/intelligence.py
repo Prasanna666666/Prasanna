@@ -422,8 +422,7 @@ class Gateway:
             return None
         # Keep only a digest of the question: route reuse must not retain another copy of
         # private chat text, and a bounded LRU handles interleaved conversations safely.
-        route_context_words = tuple(question for question, _ in context.turns[-4:]) + (context.question,)
-        asked = (context.permit_id, hashlib.sha256(repr(route_context_words).encode("utf-8")).hexdigest())
+        asked = (context.permit_id, hashlib.sha256(context.question.encode("utf-8")).hexdigest())
         with self._named_lock:
             if asked in self._named:
                 self._named.move_to_end(asked)
