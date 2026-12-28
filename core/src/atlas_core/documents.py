@@ -799,8 +799,9 @@ class IndexStore:
             held = {
                 r["term"]: r["n"]
                 for r in self._conn.execute(
-                    f"SELECT term, count(*) AS n FROM postings WHERE term IN ({marks}) GROUP BY term", list(words)
-                )  # nosec B608 - fixed SQL identifiers; values are bound parameters
+                    f"SELECT term, count(*) AS n FROM postings WHERE term IN ({marks}) GROUP BY term",  # nosec B608 - fixed SQL identifiers; values are bound parameters
+                    list(words),
+                )
             }
             total = self._conn.execute("SELECT count(DISTINCT key) FROM postings").fetchone()[0]
             for word in words:
