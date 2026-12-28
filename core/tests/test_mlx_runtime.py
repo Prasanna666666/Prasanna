@@ -302,10 +302,12 @@ def test_a_cancelled_request_stops_while_the_model_still_reads_a_long_prompt():
     assert list(engine.stream("long", 5)) == [] and read == [0, 1, 2]
 
 
-def test_planning_has_a_small_limit_and_an_answer_has_none(tmp_path):
+def test_planning_and_routing_have_small_limits_and_an_answer_has_none(tmp_path):
     fake = FakeMlx()
     rt = runtime(fake)
     rt.load(verified(tmp_path))
+    rt.complete("m1", replace(ctx(), purpose="route"), 32768)
+    assert fake.runs[-1][3] == 4
     rt.complete("m1", replace(ctx(), purpose="plan"), 32768)
     assert fake.runs[-1][3] == 600
     rt.complete("m1", ctx(), 32768)
