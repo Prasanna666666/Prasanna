@@ -1753,30 +1753,34 @@ class TaskService:
         return passages
 
     def _ordinary_retrieve(self, task_id: str, token: PermitToken, question: str) -> Retrieved:
-        """An ordinary question from the owner: the question's own words are searched first, then the local model plans one read-only lookup per
-        permitted source (never an action) and what those lookups find comes first. No literal hit is not proof of no evidence, so such a
-        question is planned too, but only while a permitted source and an eligible local model exist; otherwise no model is called. Without a
-        model, or with a rejected plan, only the fixed search stands. A paired device's question is never planned."""
+        """The model decides whether personal sources are needed before any source is read.
+
+        For the active local owner, the planner runs first and selects only relevant permitted sources.
+        An empty or rejected plan means no retrieval, not a broad fallback search. Non-owner/paired
+        clients retain the conservative direct-retrieval path and are never given the owner's planner.
+        """
         d = self._d
 
         def read(query: str, only: str | None = None) -> Retrieved:
             # grants re-checked immediately before each source is read
             return self._step(task_id, lambda: self._retrieval.fetch(token, d.retriever, query, d.clock(), d.policy, d.clock, only=only))
 
-        direct = self._step(
-            task_id,
-            lambda: self._with_previous_question(task_id, token, self._retrieval.fetch(token, d.retriever, question, d.clock(), d.policy, d.clock)),
-        )
         creator = d.store.creator(task_id)
-        if not creator or d.owner_client_active is None or not d.owner_client_active(creator):
-            return direct
-        if not direct.passages and not (token.permitted and self._can_plan(task_id)):
-            return direct
+        owner_planner = bool(creator and d.owner_client_active is not None and d.owner_client_active(creator))
+        if not owner_planner or not token.permitted or not self._can_plan(task_id):
+            return self._step(
+                task_id,
+                lambda: self._with_previous_question(task_id, token, self._retrieval.fetch(token, d.retriever, question, d.clock(), d.policy, d.clock)),
+            )
+
+        # Intent and source selection precede retrieval. The planner receives no document passages.
         queries = self._plan(task_id, token, question)
         if self._becomes_errand(task_id, token):
             return self._agent_retrieve(task_id, token, question)
-        planned = [read(query, source) for source, query in sorted(queries.items()) if query != question]
-        return _merged([*planned, direct]) if planned else direct
+        if not queries:
+            return Retrieved([])
+        planned = [read(query, source) for source, query in sorted(queries.items())]
+        return _merged(planned) if planned else Retrieved([])
 
     @staticmethod
     def _model_selection(d: Any) -> dict[str, str]:
