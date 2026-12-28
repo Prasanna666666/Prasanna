@@ -42,7 +42,7 @@ def test_chat_case(case, tmp_path):
         if expected == "planned":
             assert any(query != case["question"].lower() for _, query in searched)  # an accepted plan changed at least one query
         else:
-            assert sorted(searched) == sorted((s, case["question"].lower()) for s in ("documents", "notes"))  # _run asks it in lower case
+            assert searched == []  # a rejected or missing plan never fans out across all permitted sources
     finally:
         world.close()
 
