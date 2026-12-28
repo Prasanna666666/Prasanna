@@ -20,16 +20,51 @@ The iPhone app talks to Atlas on your Mac. The Mac must be on.
 
 With a free Apple ID the app stops after 7 days; press **▶** again to renew it. With a paid Apple developer account it lasts a year.
 
-## B. Pair it (once)
+## B. Tailscale: use Atlas anywhere in the world (once)
 
-1. Put the iPhone and the Mac on the **same Wi-Fi**. Sign in to the same Apple Account on both, so copy and paste works between them.
-2. Open Atlas on the Mac.
-3. In `~/atlas/scripts` double-click **connect_iphone.command**. It copies a pairing code that works for 5 minutes.
-4. On the iPhone open Atlas and tap **Paste pairing code**. If it asks about the local network, tap **Allow**.
+Tailscale is a free app that makes a private, encrypted link between your own devices. Nobody else can reach Atlas, and nothing is opened to the internet. Tailscale sees your device names and that they are connected, not what Atlas sends.
 
-## C. Use it away from home (optional)
+**On the Mac**
 
-1. Install **Tailscale** (free) on the Mac and the iPhone, and sign in to the same account on both.
-2. Double-click **connect_iphone.command** again and pair again.
+1. Open **https://tailscale.com/download**, click **Download for macOS** and install it. It must be in the **Applications** folder.
+2. Open **Tailscale**. When the Mac asks to allow an extension or a VPN, click **Allow**. If it sends you to System Settings, switch **Tailscale** on there.
+3. Click **Log in**. Choose Google or Apple. No other account is needed.
+4. Click the Tailscale icon at the top of the screen → **Settings** → switch on the option to start when you log in.
 
-If the iPhone stops finding the Mac, your Wi-Fi gave the Mac a new address: run **connect_iphone.command** and pair again. Tailscale avoids this.
+**On the iPhone**
+
+5. Install **Tailscale** from the App Store and open it.
+6. Tap **Log in** and use the **same account** as on the Mac. When it asks to add a VPN, tap **Allow**.
+7. Check: both the Mac and the iPhone are in the list, and the switch at the top is **on**.
+
+**So it keeps working**
+
+8. Open **https://login.tailscale.com/admin/machines**. Next to the Mac click **⋯** → **Disable key expiry**. Do the same for the iPhone. Otherwise you must log in again after some months.
+9. Keep the Mac awake: **System Settings**, search for **sleep**, and switch on **Prevent automatic sleeping when the display is off**. A MacBook must be plugged in with the lid open.
+
+## C. Pair Atlas (once)
+
+1. Open Atlas on the Mac. Check that Tailscale is on, on both devices.
+2. In Finder press **Command + Shift + G**, type `~/atlas/scripts`, press **Return**.
+3. Double-click **connect_iphone.command**. The first time, if the Mac refuses: right-click it → **Open**.
+4. The window shows **Address: 100.…** — that is the Tailscale address. It copies a pairing code that works for **5 minutes**.
+5. On the iPhone open Atlas and tap **Paste pairing code**. The iPhone must be near the Mac and use the same Apple Account, so copy and paste works between them. If it asks about the local network, tap **Allow**.
+
+## D. Test it away from home
+
+1. On the iPhone switch **Wi-Fi off**, so it uses mobile data.
+2. Open Atlas and ask something. If it answers, it works anywhere.
+
+## If it does not connect
+
+| Check | Do |
+|---|---|
+| Tailscale on the iPhone | Open it, switch it **on** |
+| Tailscale on the Mac | Its icon at the top must say **Connected** |
+| The Mac | It must be on, awake and logged in, with Atlas open |
+| The address did not start with **100.** | Tailscale was off. Switch it on, run **connect_iphone.command** and pair again |
+| You restarted the Mac | Log in once; then Tailscale and Atlas can start |
+
+**Without Tailscale** it works only on the same Wi-Fi as the Mac: skip B and do C. If your Wi-Fi later gives the Mac a new address, pair again.
+
+**Lost your iPhone?** On the Mac website: **Settings → Connections → Revoke**. Also remove it at https://login.tailscale.com/admin/machines.

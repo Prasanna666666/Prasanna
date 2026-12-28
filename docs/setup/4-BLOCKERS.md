@@ -11,7 +11,7 @@ Do these in order. Each one is separate: skip what you do not want.
 | 5 | City not set | Weather | Mac |
 | 6 | Internet switched off | Web search in chat | Any |
 | 7 | Home not connected | Live energy | Website |
-| 8 | iPhone not signed or paired | The iPhone app | iPhone |
+| 8 | iPhone not signed, linked with Tailscale or paired | The iPhone app, anywhere | Mac and iPhone |
 | 9 | Your decisions | The last open choices | You |
 
 ## 1. AI model
@@ -64,7 +64,7 @@ Tell me which meter or home system you have and I can build it. Then: website â†
 
 ## 8. iPhone
 
-Follow [the iPhone guide](3-IPHONE.md).
+Follow [the iPhone guide](3-IPHONE.md). Part B sets up Tailscale from scratch, so the app works anywhere in the world.
 
 ## 9. Your decisions
 
