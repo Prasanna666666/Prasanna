@@ -128,6 +128,7 @@ def test_only_a_deep_model_plans_in_research_mode_only(world):
 
 
 def test_explicit_multi_source_plan_runs_source_scoped_specialists_before_synthesis(world, site):  # noqa: F811
+    world.extra["search_own_records"] = True
     core = world.open()
     world.enable(core, "notes")
     invoice = "The boiler repair invoice total is 420 EUR."
