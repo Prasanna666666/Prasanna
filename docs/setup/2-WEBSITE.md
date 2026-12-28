@@ -1,17 +1,19 @@
 # 2. Website
 
-The website runs on your own Mac. Nobody else can open it.
+The website runs privately on your Mac at **http://127.0.0.1:8765**. It uses the same local Atlas data and Core as the native Mac app.
 
-**First:** finish [the Mac guide](1-MAC.md). The website uses the same data; there is nothing to set up twice.
+**First:** finish [the Mac guide](1-MAC.md). The installer creates both **Atlas.app** and **Atlas Website.app** in your Applications folder.
 
 ## Open it
 
-1. In Finder press **Command + Shift + G**, type `~/atlas/scripts`, press **Return**.
-2. Double-click **start_atlas.command**. The first time: if the Mac refuses, right-click it and choose **Open**.
-3. Your browser opens **http://127.0.0.1:8765**. Bookmark it.
-4. Leave the small Terminal window open while you use the website. Close it to stop.
+1. Open **Applications** in Finder.
+2. Double-click **Atlas Website**.
+3. The app starts the local website in the background and opens it in your browser. **No Terminal window is opened.**
+4. Keep Atlas Website running while using the website. Use its **Stop** button, or quit the app, to stop its launcher.
 
-The website can be open together with the Mac app.
+The website can be open together with the native Atlas app. Both use the same local Core and data.
+
+If macOS blocks the app the first time, Control-click **Atlas Website**, choose **Open**, then confirm.
 
 ## Only on the website
 
@@ -33,4 +35,4 @@ You type only in **Chat**. Say it in a sentence, for example "Add the dentist on
 
 ## If the page does not open
 
-Close the Terminal window and double-click **start_atlas.command** again.
+Open **Atlas Website**, check its status, and press **Start**. The launcher log is at `~/Library/Logs/Atlas/website-launcher.log`.
