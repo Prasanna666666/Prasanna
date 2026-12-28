@@ -1,4 +1,4 @@
-"""MAIL-09: the owner's Gmail copied into the mail index each morning, over a fake Google. No network, no real account."""
+"""MAIL-09: the Gmail connector: the mail stays at Gmail and only what the model understood is kept. Over a fake Google. No network, no real account."""
 
 from __future__ import annotations
 
@@ -97,7 +97,9 @@ def test_every_message_is_listed_in_pages_and_read_as_plain_fields(google, sign_
     assert [item.message_id for item in [*first.items, *second.items]] == [THIRD, SECOND, FIRST] and second.next_cursor is None
     assert first.items[0].date.startswith("2026-12")  # only an order hint: the newest is copied first
     assert parse(box.read(FIRST)).subject == "Boiler service"
-    assert box.read(SECOND)["body"] == "Order 4711 costs EUR 25.00"  # words only: no styles, scripts or tags
+    assert box.read(SECOND)["body"] == ""  # the index is never given a body
+    said = box.words(SECOND, lambda: None)
+    assert said.endswith("Subject: Your order\nOrder 4711 costs EUR 25.00")  # words only: no styles, scripts or tags
     assert parse(box.read(THIRD)).date.startswith("2026-12")  # no Date header: the time Gmail received it
     assert set(box.read(FIRST)) == {"message_id", "sender", "date", "subject", "body"}
     assert google.tokens == 1 and box.read("f" * 16) is None and box.read("../profile") is None
@@ -162,14 +164,23 @@ def test_a_keychain_that_refuses_leaves_gmail_connected_for_now_and_says_when_it
     assert not kept.kept() and kept.forget() is False
 
 
-def test_the_index_copies_new_mail_once_and_drops_what_was_deleted_at_gmail(tmp_path, google, sign_in):
+def test_no_mail_body_is_stored_and_what_the_model_understood_is_kept_until_the_mail_is_gone(tmp_path, google, sign_in):
     index = MailIndex(tmp_path / "mail.db", "ab" * 32, GmailMailbox(sign_in, transport=google), "mail", access=AllowAll())
     index.scan()
     assert index.run(10)["indexed_now"] == 3
+    unread = {text.splitlines()[1]: (source, version, text) for source, version, text in index.not_understood(10)}
+    source, version, text = unread["Subject: Boiler service"]
+    assert "12 January 2027" in text  # fetched now, for the model
+    index.keep_understood(source, version, ("appointment_travel", "Boiler service", "2027-01-12", None))
+    stored = " ".join(str(value) for row in index._conn.execute("SELECT * FROM msgs") for value in tuple(row))  # noqa: SLF001
+    assert "Boiler service" in stored and "12 January" not in stored and "4711" not in stored
+    assert index.understood()[source][2] == "2027-01-12" and len(index.not_understood(10)) == 2
     google.asked.clear()
     del google.messages[SECOND]
     index.scan()
     assert index.run(10)["indexed_now"] == 0  # nothing new: no message is fetched again
     assert all(path.endswith("/messages") for _method, path in google.asked)
-    found = [hit["text"] for hit in index.search("mail", "boiler service")]
-    assert found and "12 January 2027" in " ".join(found) and not index.search("mail", "order 4711")
+    assert index.search("mail", "boiler service") and not index.search("mail", "order")
+    del google.messages[FIRST]
+    index.scan()
+    assert index.understood() == {}  # the mail is gone at Gmail, and so is what was learned from it

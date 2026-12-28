@@ -457,7 +457,7 @@ def _legacy_view(folder: Path, saved: dict, result: PhotoResult, stopped: Callab
         state = _legacy_state(folder)
         result.legacy_more = (bool(state) and type(state.get("next_id")) is int) or (not state and bool(saved))
         result.catalogue_notice = result.catalogue_notice or state.get("notice", "")
-    if budget is not None or result.legacy_more:
+    if not cache_box.locked() and (budget is not None or result.legacy_more):  # without the key nothing can be taken over: the bounded view shows the photos themselves
         budget = 0  # an old index is present; do not begin recomputing on opening its view
         if not result.catalogue_notice:
             result.catalogue_notice = "Historical catalogue present. Saved rows are used first; explicit scan is required for new or changed files."

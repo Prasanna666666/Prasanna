@@ -2242,7 +2242,7 @@ class Core:
                         break
                     source_id, version, text = item
                     index.keep_understood(source_id, version, astuple(self.service.understand(source_type, text)))
-                except (CoreError, ModelUnavailable, RuntimeFailure, PermissionRevoked, PolicyViolation) as error:
+                except (CoreError, MailError, ModelUnavailable, RuntimeFailure, PermissionRevoked, PolicyViolation) as error:
                     self._read_again_at = time.monotonic() + READ_AGAIN_SECONDS
                     self.config.log.emit("reading.waits", "service", "reading-agent", error_code="internal_error", exception=type(error).__name__)
                     return

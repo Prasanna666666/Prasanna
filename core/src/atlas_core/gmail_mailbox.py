@@ -1,4 +1,7 @@
-"""The owner's Gmail as a mailbox the mail index can copy each morning (MAIL-09): read-only requests, and one sign-in kept in the Mac's Keychain.
+"""The Gmail connector behind the mailbox contract (MAIL-09): read-only requests, and one sign-in kept in the Mac's Keychain.
+
+The mail itself stays at Gmail. The index is given the sender, date and subject of recent messages; the words of a message are fetched only for the moment the
+local model reads it (`words`) and are written nowhere. What the model understood is what Atlas keeps.
 
 The sign-in is Google's renewal token, stored as one Keychain item of this installation and nowhere else: no file, log or reply holds it. Each run trades it
 for a short access token kept in memory. Only the fields of the `Mailbox` contract leave this module; attachments are never decoded.
@@ -37,6 +40,7 @@ _LOOK_AGAIN_SECONDS = 15  # how long one look in the Keychain is good for
 _ID_TIME_SHIFT = 20
 _FIRST_YEAR = 2004  # Gmail's first
 _BREAKS = frozenset({"br", "p", "div", "li", "tr", "h1", "h2", "h3", "h4", "table"})
+RECENT = "newer_than:60d -in:chats -in:drafts"  # what the morning run looks at; anything older is searched at Gmail when the owner asks
 _UNSPOKEN = frozenset({"script", "style", "head", "title"})
 
 
@@ -180,8 +184,8 @@ def _sorting_date(identity: str) -> str | None:
 
 
 class GmailMailbox:
-    """The `Mailbox` over the owner's Gmail. A Gmail message never changes, so its identity is also its version: a copied message is not fetched again, and
-    one deleted at Gmail is gone from the next listing and so from the copy."""
+    """The `Mailbox` over the owner's Gmail. A Gmail message never changes, so its identity is also its version: a known message is not fetched again, and
+    one deleted at Gmail is gone from the next listing, with what the model understood of it."""
 
     def __init__(self, sign_in: GmailSignIn, *, transport: Callable[..., tuple[int, bytes]] = request) -> None:
         self._sign_in, self._transport = sign_in, transport
@@ -218,10 +222,10 @@ class GmailMailbox:
         return self.list_page_guarded(cursor, limit, lambda: None)
 
     def list_page_guarded(self, cursor: str | None, limit: int, checkpoint: Callable[[], None]) -> ListPage:
-        """Return one page of message identities; spam and deleted mail are not part of Gmail's listing."""
+        """Return one page of recent message identities; spam and deleted mail are not part of Gmail's listing."""
         if cursor is not None and not _PAGE.fullmatch(cursor):
             raise MailError("source_unavailable")
-        query = {"maxResults": str(limit), "q": "-in:chats -in:drafts", **({"pageToken": cursor} if cursor else {})}
+        query = {"maxResults": str(limit), "q": RECENT, **({"pageToken": cursor} if cursor else {})}
         value = self._get(f"{_LIST}?{urlencode(query)}", checkpoint)
         rows, following = (value or {}).get("messages", []), (value or {}).get("nextPageToken")
         if value is None or not isinstance(rows, list) or not (following is None or (isinstance(following, str) and _PAGE.fullmatch(following))):
@@ -229,14 +233,23 @@ class GmailMailbox:
         names = [str(row.get("id")) if isinstance(row, dict) else "" for row in rows]
         if not all(_ID.fullmatch(name) for name in names):
             raise MailError("source_unavailable")
-        return ListPage([Listed(name, name, _sorting_date(name)) for name in names], following)
+        return ListPage([Listed(name, name, _sorting_date(name)) for name in names], following, coverage_limited=True)
 
     def read(self, message_id: str) -> dict[str, Any] | None:
         """Return the stored fields of one message, or None when it is gone."""
         return self.read_guarded(message_id, lambda: None)
 
     def read_guarded(self, message_id: str, checkpoint: Callable[[], None]) -> dict[str, Any] | None:
-        """Return the stored fields of one message, or None when it is gone or cannot be read as a message."""
+        """Return who sent one message, when and about what, never its body; None when it is gone or cannot be read as a message."""
+        found = self._message(message_id, checkpoint)
+        return None if found is None else {**found, "body": ""}
+
+    def words(self, message_id: str, checkpoint: Callable[[], None]) -> str | None:
+        """The words of one message for the local model, fetched now and kept nowhere; None when it is gone."""
+        found = self._message(message_id, checkpoint)
+        return None if found is None else f"From: {found['sender']}\nSubject: {found['subject']}\n{found['body']}"
+
+    def _message(self, message_id: str, checkpoint: Callable[[], None]) -> dict[str, Any] | None:
         if not _ID.fullmatch(message_id):
             return None
         value = self._get(f"{_LIST}/{message_id}?format=raw", checkpoint)

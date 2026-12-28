@@ -1,6 +1,6 @@
 """Connect Gmail from the local website: the owner types their Google client ID into the form, the site starts the sign-in, and the sign-in result goes to the Core's mail session.
 
-The client ID and secret are used for that sign-in. With a Core on this Mac the finished sign-in is kept in the Mac's Keychain, so the mail is copied each
+The client ID and secret are used for that sign-in. With a Core on this Mac the finished sign-in is kept in the Mac's Keychain, so new mail is read each
 morning and Gmail stays connected after a restart; Disconnect removes it. Nothing is written to a file, logged or shown again.
 """
 

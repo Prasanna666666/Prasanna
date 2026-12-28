@@ -328,6 +328,18 @@ class _Guarded:
     def __init__(self, mailbox: Mailbox, guard: Callable[[], None]) -> None:
         self._mailbox, self._guard = mailbox, guard
 
+    @property
+    def keeps_words_elsewhere(self) -> bool:
+        """Whether the message bodies stay with the provider and are fetched only to be read."""
+        return callable(getattr(self._mailbox, "words", None))
+
+    def words(self, message_id: str) -> str | None:
+        """The words of one message, fetched now under the owner's grant and not stored."""
+        self._guard()
+        found: str | None = self._mailbox.words(message_id, self._guard)  # type: ignore[attr-defined]  # only asked where keeps_words_elsewhere
+        self._guard()
+        return found
+
     def list_page(self, cursor: str | None, limit: int, yield_to: Callable[[], bool] | None = None) -> ListPage:
         """Return one page of listings, with checkpoints that stop early when the caller asks to yield."""
 
@@ -451,6 +463,15 @@ class MailIndex(IndexStore):
         except BaseException:
             self._conn.close()
             raise
+
+    def not_understood(self, limit: int) -> list[tuple[str, str, str]]:
+        """The newest messages the model has not read. A connector that leaves the mail where it is gives the words now, for this one reading."""
+        found = super().not_understood(limit)
+        if not self._mailbox.keeps_words_elsewhere:
+            return found
+        with self._lock:
+            names = {str(r[0]): str(r[1]) for r in self._conn.execute("SELECT source_id, message_id FROM msgs WHERE status='indexed'")}
+        return [(source_id, version, self._mailbox.words(names[source_id]) or text) for source_id, version, text in found if source_id in names]
 
     def _newest_items(self) -> str:
         words = "'From: ' || coalesce(sender, '') || char(10) || 'Subject: ' || coalesce(subject, '') || char(10) || coalesce(body, '')"
