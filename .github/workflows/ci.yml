@@ -48,8 +48,6 @@ jobs:
       - run: mypy src
       - name: Install the browser the engine drives (Playwright Chromium)
         run: python -m playwright install --with-deps chromium
-      - name: Focused multi-source chat regression
-        run: timeout 120s pytest -q tests/test_home_plan_without_literal_hits.py::test_explicit_multi_source_plan_runs_source_scoped_specialists_before_synthesis -vv
       - name: Tests, artefact scan, gated publication and final failure (the shared steps core-failure-paths also runs)
         uses: ./.github/actions/core-tests
         with:
