@@ -31,6 +31,8 @@ Free disk space: about 65 GB while it installs on a Mac with 32 GB memory or mor
 
 If it stops, read the last line, fix that one thing, and paste the same line again. It continues where it stopped.
 
+**If you see `bad interpreter` mentioning `.atlas-venv.new-.../python3.11`:** this is a stale `pip` launcher path, not an internet failure. Do not delete `.atlas-venv` or any `.atlas-venv.new-*` folder. The installer now runs pip through the environment's Python (`python3 -m pip`), which avoids that stale launcher. Run the install line again to update the installer and resume. If it still stops, copy the complete Terminal output and ask for help.
+
 ## First use
 
 1. If the Mac asks to allow access to files, a drive, Calendar, Reminders or Notes, click **Allow**.
