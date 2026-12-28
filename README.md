@@ -15,13 +15,17 @@ and indexing are separate choices.
 
 Start with the [single live acceptance register](docs/genesis/CLOSURE_REGISTER.md) for all current requirement and feature approvals, and the [canonical product and design documentation](docs/genesis/README.md) for scope. The repository includes development code and tests, not a verified native installer. Historical review notes are not current status.
 
+## Set up Atlas on a Mac
+
+Start with [the Mac guide](docs/setup/1-MAC.md): one line to paste. Then [the website](docs/setup/2-WEBSITE.md), [the iPhone](docs/setup/3-IPHONE.md) and [clearing the blockers](docs/setup/4-BLOCKERS.md).
+
 ## Run the website
 
 **Mac, simplest:** double-click `scripts/start_atlas.command` in Finder. The first time it sets itself up (a few minutes, needs internet once) and asks for your documents folder; after that it starts the site directly. Close its Terminal window to stop.
 
 **Updates:** each start takes only a newer release signed with a key listed in `~/.atlas_release_signers` (one `name ssh-ed25519 AAAA...` line; not writable by others). Without that file nothing is updated and the copy on the computer is started. A release that cannot read the stored data is refused; one that changes a data format is backed up beside the Core data folder first; one that fails its check is undone. To undo the last update, close Atlas and double-click `scripts/rollback_atlas.command`.
 
-**Limit on a Mac (22 Dec 2026):** the on-Mac model and document-reading workers are refused until a least-privilege sandbox profile is verified on a Mac. Until then, chat answers that use the local model and document extraction are unavailable on a Mac; the site, search of already-indexed material and the settings still work. This is a fail-closed safety step, not a finished feature.
+**On a Mac:** the local model runs only in the strict, deny-by-default worker, and documents open only after that Mac proved the closed document profile (DECISIONS 28 Dec 2026, 39 and 40). If the proof fails, documents stay closed. This is not an accepted sandbox guarantee (SEC-04).
 
 **Terminal, same app:** from the repository root:
 
