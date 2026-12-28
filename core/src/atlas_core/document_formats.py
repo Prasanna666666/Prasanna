@@ -274,6 +274,7 @@ def _words(identifier: str | None) -> str | None:
 
 def _health_line(element: Element) -> str:
     """One Record or Workout element as '<date> <type> <value> <unit>', leaving out any empty field."""
+    fields: tuple[str | None, ...]
     if element.tag == "Record":
         fields = (element.get("startDate"), _words(element.get("type")), element.get("value"), element.get("unit"))
     else:

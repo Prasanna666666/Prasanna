@@ -160,7 +160,7 @@ def _item(node: Element, now: datetime, *, windowed: bool = True) -> dict[str, s
     published = _published(_text(fields.get(date_field)))
     link = fields.get("link")
     url = _article_url((link.get("href") or _text(link)) if link is not None else "")
-    if _out_of_scope(title, url, published, now, windowed):
+    if title is None or url is None or published is None or _out_of_scope(title, url, published, now, windowed):
         return None
     result = {
         "id": hashlib.sha256(url.encode()).hexdigest()[:24],

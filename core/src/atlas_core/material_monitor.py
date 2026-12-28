@@ -14,6 +14,7 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
+from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 MAX_SOURCES = 8
@@ -275,7 +276,7 @@ class State:
             raise MonitorError("invalid_state")
 
     @classmethod
-    def restore(cls, raw: Mapping[str, object]) -> State:
+    def restore(cls, raw: Mapping[str, Any]) -> State:
         """Rebuild a monitor state from a stored dictionary, rejecting unexpected or missing keys."""
         keys = ("plan_id", "last_poll", "day", "runs", "signals_today", "seen", "resolved")
         if set(raw) != set(keys):

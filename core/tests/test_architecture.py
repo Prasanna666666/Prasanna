@@ -29,6 +29,7 @@ LAYER = {
     "home_energy": 1,
     "energy_analysis": 1,
     "energy_rooms": 5,
+    "asked_photo": 5,  # CHAT-03: what the phone or the Mac saw in the picture sent with a question
     "live_home": 5,  # UC-052: the connected home asked live by a question, nothing copied
     "decision_workspace": 1,
     "life_rewind": 1,

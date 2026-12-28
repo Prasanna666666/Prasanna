@@ -27,7 +27,7 @@ PRIVATE = 0o600
 class _PrivateRotatingHandler(logging.handlers.RotatingFileHandler):
     """A rotating file whose every incarnation (new, rotated, or left by an older run with wider permissions) is owner-only."""
 
-    def _open(self):  # type: ignore[no-untyped-def]  (the stdlib signature; returns a text stream)
+    def _open(self):  # the stdlib signature; returns a text stream
         fd = os.open(self.baseFilename, os.O_WRONLY | os.O_APPEND | os.O_CREAT, PRIVATE)
         os.chmod(self.baseFilename, PRIVATE)  # a file made before this run keeps its old mode otherwise
         return os.fdopen(fd, self.mode, encoding=self.encoding)

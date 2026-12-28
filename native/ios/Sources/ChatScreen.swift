@@ -230,6 +230,11 @@ struct MobileTurnView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
+            if let picture = turn.picture {
+                Image(uiImage: picture).resizable().scaledToFill().frame(width: 180, height: 180)
+                    .clipShape(RoundedRectangle(cornerRadius: 18)).frame(maxWidth: .infinity, alignment: .trailing)
+                    .accessibilityLabel("Your photo")
+            }
             AskBubble(turn.question)
             if state.isAuthorized {
                 ReplyView(text: words, work: turn.work, working: turn.pending && turn.answer == nil, sources: turn.answer.map { ReplySource.of($0) } ?? [],

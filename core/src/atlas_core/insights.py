@@ -209,7 +209,7 @@ def apply_wording(cards: Sequence[dict[str, str]], reply: str) -> list[dict[str,
 def bill_card(summary: Mapping[str, Any] | None) -> list[dict[str, str]]:
     """The planned bills due by the month end, from the Finance month-end projection (computed by code)."""
     projection = (summary or {}).get("month_end") if summary and summary.get("state") == "ready" else None
-    if not projection or not int(projection.get("bill_count", 0)):
+    if summary is None or not projection or not int(projection.get("bill_count", 0)):
         return []
     currency = str(summary.get("currency", "EUR"))
     owed = Decimal(str(projection["bills_due"]))

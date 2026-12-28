@@ -1,6 +1,7 @@
 import AppKit
 import AtlasMacClient
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Home is the chat. Empty, it is a greeting with the field in the middle; the first question moves the field to the bottom, where it stays.
 @MainActor
@@ -42,11 +43,10 @@ struct HomeScreen: View {
 }
 
 /// The one Ask field. Enter sends, Shift+Enter starts a new line.
-/// NA-34: Attach is an icon only. The chosen file shows as a chip; the Core upload route is not wired on native yet, so the file is not sent with the question.
+/// NA-34: Attach is an icon only. The chosen picture shows as a chip; what this Mac recognises in it goes with the question, never the picture.
 @MainActor
 struct AskField: View {
     @ObservedObject var model: WorkspaceModel
-    @State private var attachedFile: URL?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -56,7 +56,7 @@ struct AskField: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(AtlasStyle.muted)
-                .accessibilityLabel("Attach file")
+                .accessibilityLabel("Attach a picture")
                 if let internet = model.internetForAnswers {  // the Core's owner switch, the same one as in Settings; off means no outside request
                     Button { Task { await model.setInternetForAnswers(!internet) } } label: {
                         Image(systemName: "globe").font(.system(size: 19))
@@ -92,11 +92,12 @@ struct AskField: View {
                 }
             }
             .modifier(ComposerSurface())
-            if let file = attachedFile {
+            if let file = model.attachedPicture {
                 HStack(spacing: 8) {
-                    Image(systemName: "doc").foregroundStyle(AtlasStyle.muted)
+                    Image(systemName: "photo").foregroundStyle(AtlasStyle.muted)
                     Text(file.lastPathComponent).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.text).lineLimit(1)
-                    Button { attachedFile = nil } label: {
+                    if model.photoSeen == nil { ProgressView().controlSize(.small) }
+                    Button { Task { await model.attach(nil) } } label: {
                         Image(systemName: "xmark.circle.fill")
                     }
                     .buttonStyle(.plain).foregroundStyle(AtlasStyle.muted)
@@ -119,6 +120,7 @@ extension AskField {
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
-        if panel.runModal() == .OK, let url = panel.url { attachedFile = url }
+        panel.allowedContentTypes = [.image]
+        if panel.runModal() == .OK, let url = panel.url { Task { await model.attach(url) } }
     }
 }

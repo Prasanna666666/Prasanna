@@ -790,6 +790,8 @@ class Handler(BaseHTTPRequestHandler):
                     block = f"<p role='alert'>{html.escape(str(error))}</p>"
         if item is None:
             return self._home(query, block or None, question)
+        if item.picture and not item.from_folder and (about := attach_web.seen(item, form.get("attached_text"))):
+            return self._ask_picture(token, item, question, about, {"follow": follow, "temporary": bool(form.get("temporary"))}, query)
         block, answered = attach_web.answer(self.site.core_link, item, question, form.get("attached_text"), follow)
         if answered:
             self.site.staged.drop(token)
@@ -799,6 +801,17 @@ class Handler(BaseHTTPRequestHandler):
         else:
             item.draft = question
         self._home(query, block, "" if answered else question)
+
+    def _ask_picture(self, token: str, item: attach_web.Attached, question: str, about: str, chat: dict[str, Any], query: dict[str, list[str]]) -> None:
+        """CHAT-03: a question with a picture is an ordinary chat question; the picture is let go once the Core has the question."""
+        item.draft = question
+        if chat_web.no_source_connected(self.site.core_link):
+            return self._home(query, "<p role='status'>No source is connected yet.</p>", question)
+        task_id = chat_web.start(self.site.core_link, question.strip() or "What is in this photo?", photo=about, **chat)
+        if task_id is None:
+            return self._home(query, "<p role='alert'>The Core did not take the question. The picture is still attached.</p>", question)
+        self.site.staged.drop(token)
+        self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"task": task_id})})
 
     def _today_document(self, path: str, content_sha256: str) -> attach_web.Reading:
         """The exact original the Core named for a Today line, read only while documents are allowed and the chosen folder is unchanged."""

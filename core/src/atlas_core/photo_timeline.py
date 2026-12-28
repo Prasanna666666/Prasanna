@@ -8,7 +8,7 @@ import logging
 import math
 import re
 from collections import Counter
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import UTC, date, datetime
 from typing import Any
 
@@ -24,6 +24,10 @@ EARTH_RADIUS_KM = 6371.0
 MAX_NAMED = 12  # the place groups the local model may name (the groups shown first); the rest are labelled by their dates
 NAME_WORDS = 4  # a place name is a few words; a longer reply is not used
 MAX_NAME = 60
+EVENT_PHOTOS = 8  # a day with fewer photos is never an event
+EVENT_TIMES = 2  # and it has at least this many times the photos of the owner's usual photo day
+EVENT_DAYS_KNOWN = 5  # below this many photo days there is no usual day yet
+MAX_EVENTS = 24
 MAX_LAT, MAX_LON = 90.0, 180.0
 PARTS_NEEDED = 2  # an `N|name` line has at least a number and a name
 log = logging.getLogger(__name__)
@@ -58,6 +62,7 @@ def timeline(
     grouped by place (`places`); `namer` is the local model's optional naming of the groups that carry no index place name."""
     months: dict[str, Counter[str]] = {}
     seen, assets, located = set(), [], []
+    moments: list[tuple[str, str]] = []
     for record in records:
         if record.domain != source_type or record.record_id in seen:
             continue
@@ -70,6 +75,8 @@ def timeline(
             continue
         months.setdefault(month, Counter())[asset["kind"]] += 1
         assets.append(asset)
+        if asset["taken_at"]:
+            moments.append((asset["taken_at"][:10], record.fields.get("place") or ""))
         geo = _geo(record.fields)
         if geo is not None:
             located.append((*geo, asset["taken_at"], record.fields.get("place") or None))
@@ -83,11 +90,12 @@ def timeline(
         "input_capped": input_capped,  # PRD-Q09: true when the owner has more photos than the snapshot reads; never a silent cut
         "latest": assets[offset : offset + MAX_RECENT],
         "places": place_groups(located, namer),
+        "events": event_groups(moments),
         "months": [{"month": month, "photos": counts["photo"], "videos": counts["video"]} for month, counts in _month_order(months)],
     }
 
 
-def _geo(fields: dict[str, str]) -> tuple[float, float] | None:
+def _geo(fields: Mapping[str, str]) -> tuple[float, float] | None:
     """A photo's stored latitude and longitude, or None when it has no usable GPS."""
     try:
         lat, lon = float(fields["latitude"]), float(fields["longitude"])
@@ -109,7 +117,7 @@ def place_groups(located: Sequence[tuple[float, float, str | None, str | None]],
         else:
             groups.append({"lat": lat, "lon": lon, "members": [(taken, place)]})
     groups.sort(key=lambda group: -len(group["members"]))  # stable: equal counts keep the group order of the sorted photos
-    rows = []
+    rows: list[dict[str, Any]] = []
     for group in groups:
         members = group["members"]
         names = Counter(place for _, place in members if place)
@@ -128,6 +136,30 @@ def place_groups(located: Sequence[tuple[float, float, str | None, str | None]],
         for number, name in _parse_names(_ask(namer, facts), len(unnamed)):
             rows[unnamed[number - 1]].update(label=name, named_by="model")
     return [{"label": row["label"] or _date_label(row["dates"]), "photos": row["photos"], "named_by": row["named_by"] or "dates"} for row in rows]
+
+
+def event_groups(moments: Sequence[tuple[str, str]]) -> list[dict[str, Any]]:
+    """PAGE-02: the outings and occasions in the photos, newest first: days in a row with clearly more photos than the owner's usual photo day. Each has its
+    dates, its photo count and, where the index has it, the place most of its photos were taken at. Worked out from dates and names only; nothing is guessed."""
+    per_day = Counter(day for day, _ in moments)
+    if not per_day:
+        return []
+    usual = sorted(per_day.values())[len(per_day) // 2]
+    busy = sorted(day for day, count in per_day.items() if count >= max(EVENT_PHOTOS, EVENT_TIMES * usual if len(per_day) >= EVENT_DAYS_KNOWN else 0))
+    runs: list[list[str]] = []
+    for day in busy:
+        if runs and (date.fromisoformat(day) - date.fromisoformat(runs[-1][-1])).days <= 1:
+            runs[-1].append(day)
+        else:
+            runs.append([day])
+    events = []
+    for run in runs:
+        days = set(run)
+        names = Counter(place for day, place in moments if day in days and place)
+        events.append(
+            {"first": run[0], "last": run[-1], "photos": sum(per_day[day] for day in run), "place": names.most_common(1)[0][0][:MAX_NAME] if names else ""}
+        )
+    return events[::-1][:MAX_EVENTS]
 
 
 def _ask(namer: Callable[[list[str]], str], facts: list[str]) -> str:

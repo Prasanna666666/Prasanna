@@ -798,8 +798,7 @@ class MailIndex(IndexStore):
                 if kind in ACTIONS:
                     out.append({"source_id": r["source_id"], "kind": kind, "sender": r["sender"], "date": iso_utc(r["sort_ts"]), "amount": money, "due": day})
                 continue
-            kind = useful_kind(r["subject"] or "", r["body"] or "")
-            if kind is None:
+            if (kind := useful_kind(r["subject"] or "", r["body"] or "") or "") == "":
                 continue
             body = r["body"] or ""
             amount = _AMOUNT.search(body) if kind == "bill" else None
@@ -839,7 +838,7 @@ class MailIndex(IndexStore):
             if len(out) >= cap:
                 break
             entries = self._attachment_store.stored(str(r["source_id"]), str(r["content_sha"]))
-            for fact in attachment_facts(entries or [], sender=str(r["sender"] or ""), sent=iso_utc(r["sort_ts"])):
+            for fact in attachment_facts(entries or [], sender=str(r["sender"] or ""), sent=iso_utc(r["sort_ts"]) or ""):
                 if len(out) >= cap:
                     break
                 out.append(fact)

@@ -811,7 +811,7 @@ def _withhold_unverified_restricted(envelope: dict[str, Any], *, faithful: bool 
     }
 
 
-def _attribution_supported(item: AnswerInput, cited: list[str], checked_citations: tuple, store: SourceStore, status_mismatch: bool) -> bool:
+def _attribution_supported(item: AnswerInput, cited: list[str], checked_citations: Sequence[dict[str, Any]], store: SourceStore, status_mismatch: bool) -> bool:
     """True when every reference, every qualitative claim is supported by the cited sources, and no status claim is contradicted."""
     return (
         _reference_attributions_supported(item.draft, cited)

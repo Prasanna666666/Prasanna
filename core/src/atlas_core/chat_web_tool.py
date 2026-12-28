@@ -60,7 +60,7 @@ def looks_like_call(text: str) -> bool:
 
 def _result_text(result: dict[str, Any]) -> str:
     """The text of the fetched public page (its domain and text), one line, cut to MAX_RESULT_CHARS. No other field is passed on."""
-    text = result.get("text") if isinstance(result.get("text"), str) else ""
+    text = str(result.get("text") or "") if isinstance(result.get("text"), str) else ""
     domain = result.get("domain") if isinstance(result.get("domain"), str) else ""
     return f"{domain}: {' '.join(text.split())}"[:MAX_RESULT_CHARS] if text.strip() else ""
 

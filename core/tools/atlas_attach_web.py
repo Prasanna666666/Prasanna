@@ -2,8 +2,8 @@
 
 The bytes the owner picks stay in this process's memory for that one question: nothing is written, indexed or sent anywhere but the Core's
 own local model. "Save to Documents" is a separate button that writes a new file and never replaces one. A document's words are read by the
-Core's bounded readers. In a picture only the words are read, on this computer; the owner sees them, may correct them, and they are what is
-asked about. Text from a file is data: it is shown escaped and cannot carry a permission, an approval or an action.
+Core's bounded readers. A picture is looked at on this computer (what it shows and the words in it); that text, with the
+owner's corrections of the words, goes with an ordinary chat question, never the picture. Text from a file is data: it is shown escaped and cannot carry a permission, an approval or an action.
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ import os
 import re
 import secrets
 import stat
+import tempfile
 import threading
 import time
 from collections.abc import Callable
@@ -31,6 +32,7 @@ import atlas_photos
 from atlas_search import _docx_units, _pdf_units
 from PIL import Image, ImageOps, UnidentifiedImageError
 
+from atlas_core import photo_look
 from atlas_core.document_formats import EXTRACTORS, MAX_BYTES, ExtractionError
 from atlas_core.document_worker import BINARY_FORMATS, extract_binary
 from atlas_core.documents import terms
@@ -75,6 +77,7 @@ class Reading:
     note: str = ""
     places: tuple[tuple[int, str], ...] = ()  # (offset, "page 2" or "paragraph 5"), in order
     words: tuple[tuple[str, float], ...] = ()
+    shows: str = ""  # what this computer's own recognition saw in a picture, apart from its words
 
     @property
     def lowest(self) -> float | None:
@@ -217,17 +220,39 @@ def jpeg(picture: Image.Image, side: int = PREVIEW_SIDE) -> bytes:
     return out.getvalue()
 
 
+MAX_SEEN = 3900  # the Core takes 4,000 characters about one picture
+
+
+def look_at(picture: Image.Image) -> str:
+    """What this computer's own recognition sees in a picture; empty where it has none. The copy it reads is private and removed at once."""
+    look = photo_look.apple_look()
+    if look is None:
+        return ""
+    with tempfile.TemporaryDirectory(prefix="atlas-look-") as folder:
+        path = Path(folder) / "picture.png"
+        picture.save(path)
+        found = look(path, frozenset(photo_look.KINDS))
+    return "" if found is None else photo_look.seen_text({**found, "text_in_photo": ""}).strip()
+
+
+def seen(item: Attached, corrected: str | None) -> str:
+    """The text about a picture that goes with a chat question: what it shows, then the words in it as the owner left them."""
+    words = (item.text if corrected is None else corrected).replace("\r\n", "\n").replace("\x00", "").strip()
+    return "\n".join(part for part in (item.reading.shows, f"Written in it:\n{words}" if words else "") if part)[:MAX_SEEN]
+
+
 def read_picture(picture: Image.Image) -> Reading:
     """The words written in a picture, line by line with the reader's confidence. Nothing is stored and no model describes the picture."""
     out = io.BytesIO()
     picture.save(out, "PNG")
+    shows = look_at(picture)
     try:
         words = tuple(atlas_photos.ocr_words(out.getvalue()))
     except Exception:  # noqa: BLE001 - a missing or failing recogniser means no words are claimed
-        return Reading(note=NO_READER)
+        return Reading(note="" if shows else NO_READER, shows=shows)
     if not words:
-        return Reading(note=NO_WORDS)
-    return Reading("\n".join(text for text, _ in words), words=words)
+        return Reading(note="" if shows else NO_WORDS, shows=shows)
+    return Reading("\n".join(text for text, _ in words), words=words, shows=shows)
 
 
 def attach(name: str, data: bytes) -> Attached:

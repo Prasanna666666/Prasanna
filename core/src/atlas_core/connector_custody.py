@@ -12,6 +12,7 @@ import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlsplit
 
 from cryptography.exceptions import InvalidTag
@@ -52,7 +53,7 @@ def _phrase(phrase: str) -> None:
         raise CoreError("invalid_request")
 
 
-def _scopes(value: dict[str, object], name: str) -> tuple[str, ...] | None:
+def _scopes(value: Any, name: str) -> tuple[str, ...] | None:
     found = value.get(name)
     if found is None:
         return None

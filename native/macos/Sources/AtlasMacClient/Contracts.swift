@@ -23,11 +23,13 @@ public struct TaskRequest: Encodable, Sendable {
     public let budget: Budget
     public let followUpOf: String?
     public let temporary: Bool
-    public init(objective: String, sourceScope: [String], idempotencyKey: String = UUID().uuidString, followUpOf: String? = nil, temporary: Bool = false, agent: Bool = false) {
+    /// What this device saw in the picture sent with the question (PhotoLook). Never the picture.
+    public let photo: String?
+    public init(objective: String, sourceScope: [String], idempotencyKey: String = UUID().uuidString, followUpOf: String? = nil, temporary: Bool = false, agent: Bool = false, photo: String? = nil) {
         self.objective = objective; self.sourceScope = sourceScope
         self.idempotencyKey = agent ? "agent-\(UUID().uuidString)" : idempotencyKey
         self.budget = agent ? .agent : .ask
-        self.followUpOf = followUpOf; self.temporary = temporary
+        self.followUpOf = followUpOf; self.temporary = temporary; self.photo = photo
     }
 }
 

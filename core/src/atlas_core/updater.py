@@ -485,7 +485,7 @@ class Installer:
             if installed is None and (pointer.exists() or pointer.is_symlink()):
                 raise UpdateError("unsafe_artefact")
 
-    def _intended_previous(self, current: str | None, target: str, running: str | None, earlier: str | None) -> str | None:
+    def _intended_previous(self, current: str | None, target: str | None, running: str | None, earlier: str | None) -> str | None:
         intended_previous = running if current == target and running is not None else earlier
         if intended_previous is not None:
             folder = self.root / "versions" / intended_previous

@@ -37,6 +37,7 @@ TITLE_CATEGORY_PREFIX, TREND_PREFIX = "Spending by category", "30-day trend"  # 
 TRIPS_PATH = "/v1/records/travel"
 HISTORY_PATH = "/v1/health/history"
 MAX_MEASURES, MAX_POINTS = 6, 90  # reading lines on the Health page, and the newest readings drawn on one line
+EVENTS_SHOWN = 8
 THINGS_SHOWN = 10  # what the photos show most, as small chips
 WALL = 60  # photos on the wall; the rest is one tap away
 PLACES_SHOWN = 6
@@ -420,6 +421,14 @@ def _shot(photo: Any, *, large: bool = False, cls: str = "") -> str:
     )
 
 
+def _asks(name: str, asked: str, rows: list[tuple[str, str]]) -> str:
+    """Small buttons that ask the chat about one group of photos."""
+    things = "".join(
+        f"<button type='submit' class='thing' name='q' value='{_e(asked + label)}'>{_e(label)} <em>{_e(count)}</em></button>" for label, count in rows
+    )
+    return f"<form class='things' method='post' action='/chat' aria-label='{_e(name)}'>{things}</form>"
+
+
 def _photos(answer: Mapping[str, Any], ctx: SimpleNamespace) -> str:
     photos = sorted(ctx.photos, key=lambda p: p.taken, reverse=True)
     if not photos:
@@ -437,13 +446,10 @@ def _photos(answer: Mapping[str, Any], ctx: SimpleNamespace) -> str:
             for name, rows in groups[:PLACES_SHOWN]
         )
         out += f"<div class='places' role='group' aria-label='Places'>{chips}</div>"
+    if (events := _find(answer, "Events")) is not None:  # each opens the chat on those days
+        out += _asks("Events", "Show my photos from ", [(item["label"], item["value"].split()[0]) for item in events["items"][:EVENTS_SHOWN]])
     if (shown := _find(answer, "What is in them")) is not None:  # each opens the chat on it: the photo agent's finds are searchable there
-        asked = "Show my photos with "
-        things = "".join(
-            f"<button type='submit' class='thing' name='q' value='{_e(asked + item['label'])}'>{_e(item['label'])} <em>{_e(item['value'].split()[0])}</em></button>"
-            for item in shown["items"][:THINGS_SHOWN]
-        )
-        out += f"<form class='things' method='post' action='/chat' aria-label='What is in them'>{things}</form>"
+        out += _asks("What is in them", "Show my photos with ", [(item["label"], item["value"].split()[0]) for item in shown["items"][:THINGS_SHOWN]])
     for month, rows in groupby(photos[:WALL], key=lambda p: p.taken[:7]):
         shots = "".join(
             f"<div class='cell' data-place='{_e(_place(p))}' style='--r:{(p.width / p.height) if p.width and p.height else 1.4:.3f}'>{_shot(p)}</div>"

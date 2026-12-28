@@ -49,4 +49,4 @@ If it stops, read the last line, fix that one thing, and paste the same line aga
 
 Quit Atlas and paste the same line again. Your data stays.
 
-**Next:** [Website](2-WEBSITE.md) · [iPhone](3-IPHONE.md) · [Remove the blockers](4-BLOCKERS.md)
+**Next:** [Your checklist](0-CHECKLIST.md) · [Website](2-WEBSITE.md) · [iPhone](3-IPHONE.md) · [Remove the blockers](4-BLOCKERS.md)

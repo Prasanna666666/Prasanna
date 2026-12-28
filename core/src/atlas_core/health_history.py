@@ -309,7 +309,7 @@ def _endpoint(row: _Row) -> dict[str, Any]:
     }
 
 
-def _trend(rows: list[_Row], marks: dict[str, str]) -> dict[str, Any]:
+def _trend(rows: list[_Row], marks: Mapping[str, str]) -> dict[str, Any]:
     if len(rows) == 1:
         return {"state": "one_reading"}
     ends = (rows[0], rows[-1])

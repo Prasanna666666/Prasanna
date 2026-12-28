@@ -192,6 +192,15 @@ class ConsentPort(Protocol):
     def recent_access_changes(self) -> dict[str, Any]:
         """Return the recent changes to access grants."""
 
+    def list_documents(self) -> dict[str, Any]:
+        """Return the names and dates of the indexed documents."""
+
+    def list_useful_mail(self) -> dict[str, Any]:
+        """Return the mail items that ask something of the owner."""
+
+    def list_mail_attachments(self) -> dict[str, Any]:
+        """Return the facts read from mail attachments."""
+
     def enable(self, sources: list[str], request_id: str) -> dict[str, Any]:
         """Enable access to the given sources under a request identifier."""
 
@@ -983,9 +992,11 @@ class Deps:
     # CHAT-01: whether a local model the given mode may use is imported and verifies now, before a question whose own words found nothing is planned
     model_eligible: Callable[[str | None], bool] | None = None
     personal_source_priority: Callable[[str, frozenset[str]], tuple[str, ...]] | None = None
+    asked_photo: Callable[[str, frozenset[str]], dict[str, Any] | None] | None = None  # CHAT-03: what was seen in a question's picture, as evidence
     chat_internet: Any = None  # the owner's "Internet for answers" switch (an object with get()); absent means off
     web_search: Callable[[str], dict[str, Any]] | None = None  # the public-only search a web_lookup runs through (TaskService.public_only_search)
     owner_client_active: Callable[[str], bool] | None = None
+    paired_owner_active: Callable[[str], bool] | None = None  # PAIR-OWNER: a phone the owner paired and has not revoked
     memory_facts: Callable[[str], list[dict[str, Any]]] | None = None  # PRD-P05: current saved facts that bear on a chat question
     memory_version: Callable[[str], int | None] | None = None  # the current version of one saved fact; None once it may no longer be used
     watch_current: Callable[[str, str, str], bool] | None = None
@@ -1032,6 +1043,9 @@ def _fact_line(fact: dict[str, Any]) -> str:
     about = f"About {topic.partition('|')[2]}: " if topic.startswith("person|") else ""
     unsure = "" if fact["confidence"] == "confirmed" else f" (the owner marked this {fact['confidence']})"
     return f"{about}{fact['text'][:MAX_FACT_CHARS]}{unsure}"
+
+
+MAX_CHAT_PHOTOS = 4  # pictures of one conversation the model is told about, the newest first
 
 
 def _merged(reads: list[Retrieved]) -> Retrieved:
@@ -1221,6 +1235,8 @@ class TaskService:
                 initial["background_refs"] = changed
         if marks := self._conversation_start(request, client):
             initial = {**(initial or {}), "conversation": marks}
+        if photo := self._photo_of(request, marks):
+            initial = {**(initial or {}), "photos": photo}
         record, created = d.store.create(request, decision, now, client, initial=initial)
         task_id = record["task_id"]
         if not created:
@@ -1262,6 +1278,19 @@ class TaskService:
         marks = {"id": earlier.get("id", previous), "previous": previous, "temporary": temporary}
         return marks | ({"shared": shared} if shared else {})
 
+    def _photo_of(self, request: dict[str, Any], marks: dict[str, Any] | None) -> list[str]:
+        """CHAT-03: what was seen in the picture sent with this question, then in the last pictures of the conversation it continues."""
+        previous = None if (marks or {}).get("shared") else (marks or {}).get("previous")  # a device is handed one shared turn, not its pictures
+        earlier = [] if previous is None else self._d.store.checkpoint(previous)[1].get("photos") or []
+        photo = request.pop("photo", None)
+        return list(dict.fromkeys([*([str(photo)] if photo else []), *earlier]))[:MAX_CHAT_PHOTOS]
+
+    def _with_photos(self, token: PermitToken, photos: list[str], result: Retrieved) -> Retrieved:
+        """The conversation's own pictures come before anything that was searched."""
+        ask = self._d.asked_photo
+        seen = [] if ask is None else [passage for photo in photos if (passage := ask(photo, token.permitted)) is not None]
+        return _merged([Retrieved(seen, 0, (), ()), result]) if seen else result
+
     def _conversation_of(self, task_id: str) -> dict[str, Any]:
         return dict(self._d.store.checkpoint(task_id)[1].get("conversation") or {})
 
@@ -1278,10 +1307,11 @@ class TaskService:
         return bool(self._conversation_of(task_id).get("temporary"))
 
     def _uses_memory(self, task_id: str) -> bool:
-        """Saved facts are for the active owner's own ordinary questions only: never a paired device, a watched review or a temporary conversation."""
+        """Saved facts are for the owner's own ordinary questions only, asked on the Mac or on a phone the owner paired and has not revoked: never a
+        watched review or a temporary conversation."""
         d = self._d
         creator = d.store.creator(task_id)
-        if not creator or d.owner_client_active is None or not d.owner_client_active(creator):
+        if not creator or not any(active is not None and active(creator) for active in (d.owner_client_active, d.paired_owner_active)):
             return False
         return not self.is_temporary(task_id) and "watched_review" not in d.store.checkpoint(task_id)[1]
 
@@ -1606,6 +1636,7 @@ class TaskService:
             result = self._workforce_retrieve(task_id, token, question, self._plan(task_id, token, question))
         else:
             result = self._ordinary_retrieve(task_id, token, question)
+        result = self._with_photos(token, prior.get("photos") or [], result)
         d.log.emit("retrieval.finished", "gate", task_id, count=len(result.passages))
         d.faults.hit("mid:retrieved")
         binding = {
@@ -2853,7 +2884,7 @@ class TaskService:
         return {"answer_written": False, "reason": "model_unavailable", **found, "results": results}
 
     def work(self, task_id: str) -> dict[str, Any]:
-        """CHAT-WORK (API 1.1): what this question has done so far, read from the task's own checkpoint: each source searched and the words searched for,
+        """the work card (API 1.1): what this question has done so far, read from the task's own checkpoint: each source searched and the words searched for,
         how many passages it gave, and the title of each item being read. Titles come through the same policy, label and version checks as a Library
         search, so an item no longer allowed is not named. Nothing is guessed: a step that is not recorded is not listed."""
         d = self._d

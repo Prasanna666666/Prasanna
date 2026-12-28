@@ -47,7 +47,7 @@ def _change(existed: bool, exists: bool) -> str | None:
     return "added" if exists else ("removed" if existed else None)
 
 
-def _source_changes(old: dict[str, Any], snapshot: dict[str, Any], dates: dict[str, Any], unchecked: dict[str, list[str]]) -> list[dict[str, Any]]:
+def _source_changes(old: dict[str, Any], snapshot: dict[str, Any], dates: dict[str, Any], unchecked: list[str]) -> list[dict[str, Any]]:
     """Source items added, edited or removed since the baseline, skipping source types that were not checked."""
     sources = []
     for source_id in sorted(set(old) | set(snapshot)):

@@ -96,7 +96,7 @@ def bind_statement_memberships(db: sqlite3.Connection, records: list[Record]) ->
     return bind_statement_memberships_counted(db, records)[0]
 
 
-def _statement_proof(wire: Mapping[str, Any], members: list[Any], by_id: Mapping[str, Record]) -> dict[str, dict[str, str]] | None:
+def _statement_proof(wire: Mapping[str, Any] | sqlite3.Row, members: list[Any], by_id: Mapping[str, Record]) -> dict[str, dict[str, str]] | None:
     """The field additions that bind one archived statement and its member rows, or None when any part of the proof does not match."""
     identity = "legacy-stmt-" + wire["sha256"]
     statement = by_id.get(identity)

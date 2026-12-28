@@ -1059,7 +1059,7 @@ def _travel_labels(text: str) -> dict[str, list[tuple[str, int, str]]]:
     return found
 
 
-def _travel_terms(found: dict[str, list[tuple[str, int, str]]]) -> tuple[dict[str, str], tuple[Decimal, str], Any, str] | None:
+def _travel_terms(found: dict[str, list[tuple[str, int, str]]]) -> tuple[dict[str, str], Any, Any, Any] | None:
     """The one price and its terms (fee, refund date), or None when the price, fee, date or cancellation terms are not clear."""
     if not _single_price_found(found):
         return None

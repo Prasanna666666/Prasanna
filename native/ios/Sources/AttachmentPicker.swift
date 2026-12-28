@@ -18,9 +18,8 @@ enum MobileAttachmentError: LocalizedError {
     }
 }
 
-/// One explicit owner selection, held in memory only. There is no attachment
-/// upload route qualified for a paired iOS device; the composer does not
-/// silently send a text-only request while this attachment is staged.
+/// One explicit owner selection, held in memory only. A picture is looked at on this iPhone (PhotoLook) and only the words found go with
+/// the question; the picture itself is never sent. Another kind of file is not sent, and Send stays off while it is staged.
 struct MobileAttachment: Sendable {
     static let maximum = 20 * 1024 * 1024
     let name: String
@@ -137,8 +136,7 @@ struct MobileAttachmentControls: View {
 
     private func replace(_ picked: MobileAttachment) {
         selectionEpoch = UUID()
-        state.attachment = picked
-        state.attachmentNotice = nil
+        state.attach(picked)
     }
 }
 
@@ -171,9 +169,7 @@ struct MobileAttachmentPreview: View {
                 }
             }
             .padding(.vertical, 6)
-            // No Core route sends an image yet, so the photo is held here and Send stays off.
-            Text("Answers about photos need a vision model. This photo is not sent yet.")
-                .font(.caption).foregroundStyle(.secondary)
+            if state.isLooking { ProgressView().controlSize(.small).accessibilityLabel("Looking at the photo") }
         }
         if let notice = state.attachmentNotice {
             Text(notice).font(.caption).foregroundStyle(.secondary)

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import http.client
 import http.server
+import importlib.util
 import re
 import threading
 
@@ -16,7 +17,9 @@ import atlas_page_web
 import atlas_travel_web
 import atlas_web
 import pytest
+from test_site_sessions import CHROMIUM
 
+HAVE_PLAYWRIGHT = importlib.util.find_spec("playwright") is not None
 NON_HOME = ("/photos/index", "/pages/health", "/pages/money", "/pages/travel", "/pages/today", "/pages/energy", "/pages/documents", "/settings")
 SHELL_SEARCH = "id='pal-input'"  # the Quick find dialog that every page carries in the shared frame; it is not a search box on the page
 
@@ -243,3 +246,30 @@ def test_photos_nav_opens_the_photos_page_and_its_one_button_scans(served):
     status, html = _get(port, site, "/pages/photos")
     assert status == 200 and "action='/photos/scan'" in html and "Scan photos" in html
     assert html.count("action='/photos/scan'") == 1 and "/photos/index" not in html.split("<main", 1)[1]
+
+
+FRAME = """() => {
+  const main = document.querySelector('main'), box = main.getBoundingClientRect(), title = main.querySelector('h1');
+  const at = title && title.getBoundingClientRect();
+  return [Math.round(box.left), Math.round(box.width), at ? Math.round(at.top + at.height / 2) : null, at ? Math.round(at.left) : null,
+          document.documentElement.scrollWidth <= window.innerWidth];
+}"""
+
+
+@pytest.mark.skipif(not (HAVE_PLAYWRIGHT and CHROMIUM), reason="playwright or chromium is not installed")
+@pytest.mark.parametrize("width", [1440, 390])
+def test_every_page_stands_in_the_same_frame(served, width):
+    """UI-01, measured in a real browser: the same left edge and width, the title at the same place, and nothing wider than the window."""
+    from playwright.sync_api import sync_playwright
+
+    port, site = served
+    with sync_playwright() as play:
+        browser = play.chromium.launch(executable_path=CHROMIUM)
+        context = browser.new_context(viewport={"width": width, "height": 900})
+        context.add_cookies([{"name": atlas_web.COOKIE, "value": site.token, "url": f"http://127.0.0.1:{port}"}])
+        page, seen = context.new_page(), {}
+        for path in NON_HOME:
+            page.goto(f"http://127.0.0.1:{port}{path}")
+            seen[path] = page.evaluate(FRAME)
+        browser.close()
+    assert len({tuple(found) for found in seen.values()}) == 1 and seen["/settings"][4] is True, seen

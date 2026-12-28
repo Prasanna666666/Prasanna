@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Mapping, Sequence
+from datetime import date
 from decimal import Decimal
 from pathlib import PurePosixPath
 from typing import Any
@@ -36,7 +37,7 @@ MISSING_NEEDS: Mapping[str, str] = {
     "spending_by_category": "Categorised transactions: give each Finance transaction a category; uncategorised ones are not counted here.",
     "month_end_projection": "A stated bank statement balance and at least one planned bill in the same currency, in the Finance records.",
     "health_trend_30_days": "At least 7 readings of one health measure in the last 30 days.",
-    "places_and_events": "Place names and event labels for the photos; the Core stores only rounded coordinates and file details today.",
+    "places_and_events": "Photos with a place name or location, or enough dated photos to find an event.",
 }
 # The insight areas whose INS-01 cards a page carries; the names are the insight areas (insights.KINDS), not source type names.
 DAY_KEY = "day"  # the weather, the schedule, what is due and what is coming up (day_glance.py); Today only
@@ -45,6 +46,7 @@ ATTACHMENT_PAGES: tuple[str, ...] = tuple(_RULES.get("page_attachment_pages", ()
 TRIPS_KEY = "trips"  # the input key of the weather facts at upcoming trips (grant-checked by the api); it is not a page area
 TRIP_RECORDS_KEY = "trip_records"  # the input key of the Travel records as trip rows (id, title, starts, destination, journey_status), read under the Travel grant; not a page area
 PHOTO_PLACE_TITLE = "Photos by place"  # the place groups of the photos with GPS (photo_timeline.place_groups); hidden when no photo has GPS
+PHOTO_EVENT_TITLE = "Events"  # days in a row with clearly more photos than usual (photo_timeline.event_groups)
 PHOTO_SHOWN_TITLE = "What is in them"  # the things most photos show (PHO-04)
 PHOTO_DATE_TITLE = "Recent photos by date"
 DOCUMENTS_TYPE_TITLE = "Documents by type"
@@ -208,6 +210,13 @@ def travel_page(evidence: Mapping[str, Any] | None) -> tuple[dict[str, Any], lis
     return out, _keep(_visual("list", "Travel quotes", str(len(quotes)), rows))
 
 
+def _event_days(event: Mapping[str, Any]) -> str:
+    """ "14 March 2026", or "14 March 2026 to 16 March 2026"."""
+    first, last = (date.fromisoformat(str(event[name])) for name in ("first", "last"))
+    spoken = [f"{day.day} {day.strftime('%B %Y')}" for day in (first, last)]
+    return spoken[0] if first == last else " to ".join(spoken)
+
+
 def photos_page(timeline: Mapping[str, Any] | None) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """Photos and videos per month from the metadata snapshot, as a carousel of months; the indexed photos grouped by place (only where the index
     holds a place name or the local model's name) and by their recent dates. An empty index gives no visual."""
@@ -225,11 +234,18 @@ def photos_page(timeline: Mapping[str, Any] | None) -> tuple[dict[str, Any], lis
         str(sum(int(group["photos"]) for group in places)),
         [{"label": group["label"], "value": f"{group['photos']} photos"} for group in places],
     )
+    events = [dict(event) for event in timeline.get("events", [])]
+    by_event = _visual(
+        "list",
+        PHOTO_EVENT_TITLE,
+        str(len(events)),
+        [{"label": " · ".join(part for part in (event["place"], _event_days(event)) if part), "value": f"{event['photos']} photos"} for event in events],
+    )
     days = Counter(str(asset["taken_at"])[:10] if asset.get("taken_at") else "Date unknown" for asset in latest)
     by_date = _visual("list", PHOTO_DATE_TITLE, str(len(latest)), [{"label": day, "value": f"{count} photos"} for day, count in days.items()])
     shown = [(str(thing), int(count)) for thing, count in timeline.get("shown", [])]
     in_them = _visual("list", PHOTO_SHOWN_TITLE, str(len(shown)), [{"label": thing, "value": f"{count} photos"} for thing, count in shown])
-    return out, _keep(_visual("carousel", "Photos by month", str(total), rows), by_place, in_them, by_date)
+    return out, _keep(_visual("carousel", "Photos by month", str(total), rows), by_place, by_event, in_them, by_date)
 
 
 def energy_page(report: Mapping[str, Any] | None) -> tuple[dict[str, Any], list[dict[str, Any]]]:
@@ -296,7 +312,7 @@ def today_page(cards: Sequence[Mapping[str, str]]) -> tuple[dict[str, Any], list
     return {"cards": len(cards)}, _keep(_visual("list", "Today", str(len(cards)), rows))
 
 
-BUILDERS = {
+BUILDERS: dict[str, Any] = {
     "money": money_page,
     "wellbeing": wellbeing_page,
     "papers": papers_page,  # the Documents page (PAGE_AREAS["documents"]) reads this area
@@ -322,7 +338,7 @@ def missing_visuals(page: str, inputs: Mapping[str, Any], visuals: Sequence[Mapp
     if "wellbeing" in inputs and "wellbeing" in shown:
         lack("health_trend_30_days", not any(title.startswith(TITLE_TREND) for title in titles))
     if "photos" in inputs and "photos" in shown:
-        lack("places_and_events", PHOTO_PLACE_TITLE not in titles)
+        lack("places_and_events", PHOTO_PLACE_TITLE not in titles and PHOTO_EVENT_TITLE not in titles)
     return out
 
 

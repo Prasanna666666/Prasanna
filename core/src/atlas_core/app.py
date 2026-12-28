@@ -45,6 +45,7 @@ from .actions import (
 )
 from .api import CoreApi
 from .apple_actions import AppleDriver, register_apple_actions
+from .asked_photo import AskedPhotos
 from .attachment_answer import (
     answer_attachment_question,
     answer_offline_sample,
@@ -243,7 +244,7 @@ def _valid_retention(days: object) -> bool:
     return isinstance(days, int) and not isinstance(days, bool) and 1 <= days <= MAX_RETENTION_DAYS
 
 
-def _record_age_days(day: str, today: date, zone: tzinfo) -> int:
+def _record_age_days(day: str, today: date, zone: tzinfo | None) -> int:
     """Whole days from a record's date to today. A calendar date is that day; a dated time counts in the owner's zone. A date that cannot be read is kept."""
     try:
         parsed = datetime.fromisoformat(day)
@@ -421,7 +422,7 @@ class _Retriever:
 class _Sources:
     """The evidence store: a source id belongs to exactly one index, and an index resolves only its own."""
 
-    def __init__(self, indexes: dict[str, Any], live: LiveHome | None = None) -> None:
+    def __init__(self, indexes: dict[str, Any], *live: LiveHome | AskedPhotos) -> None:
         self._indexes, self._live = indexes, live
 
     def get(self, source_id: str) -> StoredSource | None:
@@ -432,7 +433,7 @@ class _Sources:
             )  # a photo's citable text is its stored_source (PHO-02)
             if found is not None:
                 return found
-        return None if self._live is None else self._live.get(source_id)
+        return next((found for one in self._live if (found := one.get(source_id)) is not None), None)
 
 
 class _Mode:
@@ -553,7 +554,7 @@ class Core:
         """The mail index when its connector can read attached files, with what was not opened; the connector asks the owner's switch each time."""
         name = load_rules().mail_index_source
         mailbox, index = (self.config.mailbox or (None, None))[1], self.indexes.get(name)
-        if not isinstance(index, MailIndex) or not hasattr(mailbox, "attachments_allowed"):
+        if mailbox is None or not isinstance(index, MailIndex) or not hasattr(mailbox, "attachments_allowed"):
             return {}
         mailbox.attachments_allowed = lambda: self.source_watch.reads_attachments(name)
         return {name: index.unopened}
@@ -587,8 +588,8 @@ class Core:
             for name, (source, key) in c.records.items():
                 readable = WithMonthFigures(source) if name == MONEY_DOMAIN and inspect.getattr_static(source, "records", None) is not None else source
                 indexes[name] = MailIndex(c.data_dir / f"{name}.db", key, readable, name, access=self.access)
-            for name in OWN_RECORD_SOURCES if c.search_own_records and c.edits_key is not None else ():
-                if name not in indexes:
+            for name in OWN_RECORD_SOURCES if c.search_own_records else ():
+                if name not in indexes and c.edits_key is not None:
                     key = hmac.new(c.edits_key.encode(), f"atlas own {name} index v1".encode(), hashlib.sha256).hexdigest()  # its own derived key
                     indexes[name] = MailIndex(
                         c.data_dir / f"own-{name}.db", key, OwnRecords(lambda: getattr(self, "edits", None), name), name, access=self.access
@@ -701,14 +702,15 @@ class Core:
             budget=None if c.web_public_pages is None else c.web_public_pages.request_budget,
         )
         self.chat_internet = ChatInternetSwitch(c.data_dir / SWITCH_FILE)
-        live_home = LiveHome(lambda: {} if getattr(self, "connectors", None) is None else self.connectors.home_energy(), self.access)
+        live_home = LiveHome(lambda: {} if (hub := getattr(self, "connectors", None)) is None else hub.home_energy(), self.access)
+        asked_photos = AskedPhotos(self.access)
         self.service = TaskService(
             Deps(
                 self.tasks,
                 PolicyEngine(self.access),
                 _Retriever(self.indexes, yield_to=self._queued_foreground_question, live=live_home),
                 self.gateway,
-                _Sources(self.indexes, live_home),
+                _Sources(self.indexes, live_home, asked_photos),
                 c.log,
                 clock=c.clock,
                 coverage={t: index.coverage for t, index in self.indexes.items()},
@@ -722,9 +724,11 @@ class Core:
                 model_choice=self.model_choice.get,
                 model_eligible=self._model_eligible,
                 personal_source_priority=self._personal_source_priority,
+                asked_photo=asked_photos.passage,
                 chat_internet=self.chat_internet,  # the owner's "Internet for answers" switch: web_lookup is offered only while it is on
                 web_search=lambda query: self.service.public_only_search(query),  # noqa: PLW0108 - the service is made after this; the same public-only search and gates as the Search page
                 owner_client_active=self._active_owner_client,
+                paired_owner_active=lambda client: (port := getattr(self, "device_operations", None)) is not None and port.is_paired_owner_device(client),
                 memory_facts=self._memory_facts,
                 memory_version=self._memory_version,
                 watch_current=self.source_watch.preparation_current,

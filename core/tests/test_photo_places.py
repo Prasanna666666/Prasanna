@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 import pytest
 
 from atlas_core import photo_index, photo_timeline
+from atlas_core.pages import photos_page
 from atlas_core.records import Record
 
 NOW = datetime(2026, 12, 28, 12, 0, tzinfo=UTC)
@@ -126,3 +127,25 @@ def test_the_index_keeps_the_rounded_place_and_the_name_it_holds_on_the_record()
     assert rec.fields["place"] == "Lisbon"
     bare = photo_index.snapshot_record("ph2", "photos", "photo", "2026-03-01T10:00:00+00:00", None, {"file_name": "b.jpg"})
     assert bare is not None and "latitude" not in bare.fields and "place" not in bare.fields
+
+
+# -- PAGE-02: events ---------------------------------------------------------------------------------------------------------------------------------------
+def _day(day: str, count: int, **extras):
+    return [photo(f"{day}-{n}", f"{day}T10:{n:02d}:00+00:00", **extras) for n in range(count)]
+
+
+def test_busy_days_in_a_row_are_one_event_with_its_place_and_dates():
+    records = [r for day in ("2026-01-03", "2026-02-09", "2026-03-20", "2026-04-02", "2026-05-05") for r in _day(day, 2)]
+    records += _day("2026-07-10", 9, place="Porto, PT") + _day("2026-07-11", 12, place="Porto, PT") + _day("2026-07-12", 8) + _day("2026-09-01", 10)
+    events = photo_timeline.timeline(records, "photos", NOW, {})["events"]
+    assert events == [
+        {"first": "2026-09-01", "last": "2026-09-01", "photos": 10, "place": ""},
+        {"first": "2026-07-10", "last": "2026-07-12", "photos": 29, "place": "Porto, PT"},
+    ]
+    _, visuals = photos_page({"state": "metadata_snapshot", "months": [], "events": events})
+    assert visuals[0]["title"] == "Events" and [row["label"] for row in visuals[0]["items"]] == ["1 September 2026", "Porto, PT · 10 July 2026 to 12 July 2026"]
+
+
+def test_an_ordinary_day_is_no_event_for_someone_who_takes_many_photos():
+    records = [r for n in range(1, 8) for r in _day(f"2026-0{n}-15", 10)] + _day("2026-08-20", 25)
+    assert [event["first"] for event in photo_timeline.timeline(records, "photos", NOW, {})["events"]] == ["2026-08-20"]

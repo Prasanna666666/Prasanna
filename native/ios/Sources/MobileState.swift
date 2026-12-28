@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import UIKit
 import AtlasMacClient
 import AtlasRemoteKit
 
@@ -97,6 +98,8 @@ struct MobileTurn: Identifiable {
     var streamed = StreamedAnswer()
     /// What the Core has done for this question so far, for the one closed line above the reply.
     var work: TaskWork?
+    /// A small copy of the picture sent with this question, kept in memory for this chat only.
+    var picture: UIImage?
     var question: String { request.objective }
     var pending: Bool { !abandoned && (task.map { !$0.state.terminal } ?? true) }
     var taskID: String? { task?.taskId }
@@ -116,7 +119,10 @@ final class MobileState: ObservableObject {
     @Published var selectedSources: Set<String> = []
     @Published var temporary = false
     @Published private(set) var internetForAnswers: Bool?  // the Core's owner switch; nil when the paired Core cannot be asked
-    @Published var attachment: MobileAttachment?
+    @Published var attachment: MobileAttachment? { didSet { photoSeen = nil; isLooking = false } }
+    /// CHAT-03: what this iPhone recognised in the attached picture. Only these words go with the question; the picture stays here.
+    @Published private(set) var photoSeen: String?
+    @Published private(set) var isLooking = false
     @Published var attachmentNotice: String?
     @Published private(set) var linkState: MobileLinkState = .unavailable
     @Published private(set) var turns: [MobileTurn] = []
@@ -161,8 +167,8 @@ final class MobileState: ObservableObject {
     var unresolvedTurn: MobileTurn? { turns.last(where: { $0.pending }) }
     /// NA-21, NA-73: Ask is always available; with no source it replies without calling the Core, so only a Core call needs the link.
     var canSend: Bool {
-        !isSubmitting && attachment == nil && unresolvedTurn == nil
-            && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !isSubmitting && !isLooking && unresolvedTurn == nil && (attachment == nil || photoSeen != nil)
+            && (photoSeen != nil || !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             && draft.unicodeScalars.count <= 4000
             && (selectedSources.isEmpty || (isAuthorized && selectedSources.isSubset(of: Set(allowedSources))))
     }
@@ -209,6 +215,24 @@ final class MobileState: ObservableObject {
             firstRunNotice = nil
         } catch {
             firstRunNotice = errorMessage(error)
+        }
+    }
+
+    /// Stages a picture or file. A picture is looked at at once, on this iPhone.
+    func attach(_ picked: MobileAttachment) {
+        attachment = picked
+        attachmentNotice = nil
+        guard picked.isImage else {
+            attachmentNotice = "Only a photo can be asked about here."
+            return
+        }
+        isLooking = true
+        Task {
+            let seen = await PhotoLook.describe(picked.data)
+            guard attachment?.data == picked.data else { return }
+            isLooking = false
+            photoSeen = seen
+            if seen == nil { attachmentNotice = "Nothing could be recognised in this photo. Try a closer or sharper one." }
         }
     }
 
@@ -304,7 +328,8 @@ final class MobileState: ObservableObject {
     /// duplicate an uncertain request using a new idempotency key.
     func send() async {
         guard canSend else { return }
-        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let written = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = written.isEmpty ? "What is in this photo?" : written
         if selectedSources.isEmpty {
             // NA-73: no source is connected, so the reply is local and the Core is not called.
             let request = TaskRequest(objective: text, sourceScope: [], followUpOf: nil, temporary: temporary)
@@ -317,11 +342,13 @@ final class MobileState: ObservableObject {
         let prior: String?
         if let latest = currentTurns.last?.task, latest.state.hasAnswer { prior = latest.taskId }
         else { prior = nil }
-        let request = TaskRequest(objective: text, sourceScope: selectedSources.sorted(), followUpOf: sharedFollowUp ?? prior, temporary: temporary)
+        let request = TaskRequest(objective: text, sourceScope: selectedSources.sorted(), followUpOf: sharedFollowUp ?? prior, temporary: temporary, photo: photoSeen)
+        let picture = attachment?.thumbnail
         sharedFollowUp = nil
         let id = UUID()
-        turns.append(MobileTurn(id: id, request: request, task: nil, answer: nil, issue: nil))
+        turns.append(MobileTurn(id: id, request: request, task: nil, answer: nil, issue: nil, picture: picture))
         draft = ""
+        attachment = nil
         await submit(id)
     }
 

@@ -110,6 +110,17 @@ final class MobileStateTests: XCTestCase {
         XCTAssertEqual(paths, ["/v1/handoffs"])
         state.attachment = nil
         XCTAssertTrue(state.canSend)
+        // CHAT-03: a photo is looked at on the phone; until something is recognised there is nothing to send.
+        let blank = UIGraphicsImageRenderer(size: CGSize(width: 900, height: 400)).image { context in
+            UIColor.white.setFill(); context.fill(CGRect(x: 0, y: 0, width: 900, height: 400))
+            ("Oat drink" as NSString).draw(at: CGPoint(x: 60, y: 140), withAttributes: [.font: UIFont.systemFont(ofSize: 90), .foregroundColor: UIColor.black])
+        }
+        state.draft = ""
+        state.attach(try MobileAttachment(name: "photo.png", data: try XCTUnwrap(blank.pngData()), isImage: true))
+        XCTAssertTrue(state.isLooking); XCTAssertFalse(state.canSend)
+        for _ in 0..<600 where state.isLooking { try await Task.sleep(nanoseconds: 100_000_000) }
+        XCTAssertTrue(state.photoSeen?.contains("Oat drink") == true, state.photoSeen ?? "nothing seen")
+        XCTAssertTrue(state.canSend, "a photo alone is a question")
         XCTAssertThrowsError(try MobileAttachment(name: "empty.txt", data: Data(), isImage: false))
     }
 }

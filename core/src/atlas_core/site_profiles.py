@@ -114,6 +114,7 @@ def profile_from(data: dict[str, Any]) -> SiteProfile:
     if not isinstance(name, str) or not NAME.match(name):
         raise ProfileError("bad_name")
     _check_host(host)
+    host = str(host)
     if not isinstance(login_url, str) or urlsplit(login_url).hostname != host:
         raise ProfileError("login_url_not_on_host")
     _check_scheme(host, schemes, login_url)

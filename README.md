@@ -17,7 +17,7 @@ Start with the [single live acceptance register](docs/genesis/CLOSURE_REGISTER.m
 
 ## Set up Atlas on a Mac
 
-Start with [the Mac guide](docs/setup/1-MAC.md): one line to paste. Then [the website](docs/setup/2-WEBSITE.md), [the iPhone](docs/setup/3-IPHONE.md) and [clearing the blockers](docs/setup/4-BLOCKERS.md).
+Start with [your checklist](docs/setup/0-CHECKLIST.md). First comes [the Mac guide](docs/setup/1-MAC.md): one line to paste. Then [the website](docs/setup/2-WEBSITE.md), [the iPhone](docs/setup/3-IPHONE.md) and [clearing the blockers](docs/setup/4-BLOCKERS.md).
 
 ## Run the website
 

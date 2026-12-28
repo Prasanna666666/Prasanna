@@ -111,9 +111,11 @@ final class WorkspaceModel: ObservableObject {
         Destination.allCases.filter { $0 != .investments || investmentsReported }
     }
     var running: Bool { activeTaskID != nil }
+    @Published private(set) var attachedPicture: URL?
+    @Published private(set) var photoSeen: String?
     var canAsk: Bool {
         connected && !running && !submitting && !waitingForRetry && !modelChanging && !refreshing &&
-        modelChoice != nil && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+        (attachedPicture == nil || photoSeen != nil) && modelChoice != nil && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
         draft.unicodeScalars.count <= 4000
     }
 
@@ -323,6 +325,17 @@ final class WorkspaceModel: ObservableObject {
         await setModel(target)
     }
 
+    /// CHAT-03: a picture is looked at on this Mac; only the words found go with the question.
+    func attach(_ file: URL?) async {
+        attachedPicture = file; photoSeen = nil
+        guard let file else { return }
+        let seen = (try? Data(contentsOf: file)).map { data in Task { await PhotoLook.describe(data) } }
+        let words = await seen?.value
+        guard attachedPicture == file else { return }
+        photoSeen = words
+        if words == nil { attachedPicture = nil; message = "Nothing could be recognised in this picture." }
+    }
+
     func ask(agent: Bool = false) async {
         // NA-73: with no granted source the reply is the plain line, checked before any Core call or model state.
         // The line is only for a Mac where the owner has revoked every source, not when a source is granted.
@@ -334,7 +347,8 @@ final class WorkspaceModel: ObservableObject {
         agentRun = agent; agentPaused = false
         await applyRouting()
         request = TaskRequest(objective: draft, sourceScope: selectedSources.sorted(),
-                              followUpOf: lastConversationTask, temporary: temporary, agent: agent)
+                              followUpOf: lastConversationTask, temporary: temporary, agent: agent, photo: photoSeen)
+        photoSeen = nil; attachedPicture = nil
         await sendPending()
     }
 

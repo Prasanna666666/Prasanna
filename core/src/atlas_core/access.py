@@ -49,6 +49,10 @@ class AccessCheck(Protocol):
         """Return True when the operating system currently allows reading the given source type."""
         ...
 
+    def retain_granted(self, observed: Mapping[str, str]) -> set[str]:
+        """The sources that still hold the grant they were read under."""
+        ...
+
 
 class FakeOSPermissions:
     """Deterministic stand-in for the platform provider in Linux CI. It starts with nothing decided (unknown), like a fresh install. NOT evidence of any macOS behaviour."""
@@ -79,6 +83,10 @@ class AllowAll:
     def permitted(self, source_type: str) -> bool:
         """Always report the source type as permitted, for tests that do not exercise denial."""
         return True
+
+    def retain_granted(self, observed: Mapping[str, str]) -> set[str]:
+        """Every source keeps its grant, for the same tests."""
+        return set(observed)
 
 
 class SourceAccess:

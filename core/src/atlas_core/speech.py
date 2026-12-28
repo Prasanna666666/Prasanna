@@ -103,8 +103,8 @@ class SpeechInput:
         """Recognise audio into a draft for review, or say to type instead."""
         recogniser = self._recogniser
         refusal = _listen_refusal(recogniser, audio)
-        if refusal is not None:
-            return refusal
+        if refusal is not None or recogniser is None:
+            return refusal or {"status": "type_instead", "code": "recogniser_unavailable"}
         try:
             raw = recogniser.transcribe(audio)
             segments: list[dict[str, Any]] = [{"text": " ".join(str(s["text"]).split()), "confidence": float(s["confidence"])} for s in raw]

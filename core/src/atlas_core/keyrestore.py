@@ -204,10 +204,10 @@ def _journal(items: KeyItems) -> dict[str, Any] | None:
     return record
 
 
-def _journal_core_ok(tx: object, state: object, target: object, services: object, promoted: object) -> bool:
+def _journal_core_ok(tx: object, state: object, target: object, services: Any, promoted: object) -> bool:
     return (
         isinstance(tx, str)
-        and _TX_FORMAT.fullmatch(tx)
+        and _TX_FORMAT.fullmatch(tx) is not None
         and state in ("staging", "committing")
         and _valid_target(target)
         and _valid_services(services)
@@ -217,7 +217,7 @@ def _journal_core_ok(tx: object, state: object, target: object, services: object
     )
 
 
-def _journal_optional_ok(record: dict[str, Any], services: object) -> bool:
+def _journal_optional_ok(record: dict[str, Any], services: Any) -> bool:
     return ("key_proof" not in record or _valid_proof(record["key_proof"], services)) and (
         "target_identity" not in record or _valid_identity(record["target_identity"])
     )

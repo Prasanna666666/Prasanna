@@ -799,8 +799,8 @@ class ActionGateway:
         with self._lock:
             now = self._clock()
             refusal = self._pre_dispatch_refusal(name, spec, origin, idempotency_key, digest, _workflow_step)
-            if refusal is not None:
-                return refusal
+            if refusal is not None or spec is None:  # an unknown action always has a refusal
+                return refusal or self._refuse(name, "unknown_action", digest)
             seen = self._idem.get((name, idempotency_key))
             if seen is not None:
                 return seen[1] if seen[0] == digest else self._refuse(name, "idempotency_conflict", digest)

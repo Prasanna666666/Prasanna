@@ -394,7 +394,7 @@ class _Run:
         self.executors, self.options = executors, options
         self.deadline = options.clock() + timedelta(seconds=options.total_seconds)
 
-    def _after_attempt(self, contract: TaskContract, result: Any, outcome: Any, deadline: float, retries: int) -> bool:
+    def _after_attempt(self, contract: TaskContract, result: Any, outcome: Any, deadline: datetime, retries: int) -> bool:
         """Record the outcome of one attempt. True when the task is settled; False when a transient failure may be retried."""
         if outcome.kind in ("expired", "cancelled"):
             result.state, result.code = outcome.kind, ("deadline" if outcome.kind == "expired" else "")

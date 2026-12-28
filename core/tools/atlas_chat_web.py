@@ -122,7 +122,7 @@ AGENT_SECONDS = 600  # an agent run keeps its time across a restart of the Core
 AGENT_PREFIX = "agent-"  # mirrors atlas_core.goal_workflow.AGENT_PREFIX
 
 
-def start(link: Any, question: str, *, follow: str = "", temporary: bool = False, agent: bool = False) -> str | None:
+def start(link: Any, question: str, *, follow: str = "", temporary: bool = False, agent: bool = False, photo: str = "") -> str | None:
     """Submit the question as a task, continuing the conversation of `follow` when given (PRD-P04). Returns the task id, or None when the question is empty or too long, or the Core refused or did not answer."""
     text = question.strip()
     if not text:  # no length refusal in the chat: the Core decides what it accepts
@@ -137,6 +137,8 @@ def start(link: Any, question: str, *, follow: str = "", temporary: bool = False
         body["follow_up_of"] = follow
     if temporary:  # PRD-P05 temporary chat: reads and saves no saved facts
         body["temporary"] = True
+    if photo:  # CHAT-03: what this computer saw in the picture sent with the question, never the picture
+        body["photo"] = photo
     if agent:
         body["budget"] = {"max_seconds": AGENT_SECONDS, "max_retries": 2}
         body["idempotency_key"] = f"{AGENT_PREFIX}{body['idempotency_key']}"

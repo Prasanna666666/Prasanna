@@ -119,7 +119,7 @@ def validate_wire(raw: str, trip_start: str, trip_end: str) -> list[dict[str, An
     if not isinstance(rows, list) or len(rows) > MAX_ENTRIES:
         raise ValueError("invalid itinerary")
     lower, upper = instant(trip_start), instant(trip_end) if trip_end else None
-    keys = set()
+    keys: set[Any] = set()
     for row in rows:
         _check_identity(row, keys)
         keys.add(row["id"])

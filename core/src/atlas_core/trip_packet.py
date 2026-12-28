@@ -45,7 +45,8 @@ def files(raw: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Owner-selected file bytes only: never opens a path. Filenames are data, not destinations."""
     if not isinstance(raw, list) or len(raw) > MAX_FILES:
         raise ValueError("bad files")
-    seen, size = set(), 0
+    seen: set[Any] = set()
+    size = 0
     out = []
     for row in raw:
         if not isinstance(row, dict) or set(row) != {"name", "base64"}:

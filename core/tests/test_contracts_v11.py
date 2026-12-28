@@ -511,6 +511,7 @@ ALLOWED_FREE_TEXT = {
     "PageView/properties/visuals/items/anyOf/0/properties/items/items/properties/value",
     # PAGE-01: a photo place group's label: the index's place name, or the local model's name of at most a few words with no digit (photo_timeline.place_groups), or a month label; no coordinates. Owner or paired device, never logged.
     "PhotoTimeline/oneOf/1/properties/places/items/properties/label",
+    "PhotoTimeline/oneOf/1/properties/events/items/properties/place",  # the same place name, or empty
     # PAGE-01: the owner's own transaction category name, shown on the money page donut only; owner or paired device, never logged.
     "FinanceSummary/properties/categories/properties/rows/items/properties/category",
     # PAGE-01: the input a visual needs, a fixed sentence per visual name (pages.MISSING_NEEDS); never an owner's record text.
@@ -797,6 +798,7 @@ def test_no_new_field_of_the_1_1_contract_can_carry_free_text():
         old, new = BASE["$defs"][name], DELTA["$defs"][name]
         added_paths = set(new_string_fields(new, name)) - set(new_string_fields(old, name))
         added_paths = {p for p in added_paths if "/answer" not in p}  # AnswerEnvelope.answer is a 1.0 field, free text by design
+        added_paths -= {"TaskRequest/properties/photo"}  # CHAT-03: content like the objective, from the asking client, stored encrypted and never logged
         assert not added_paths, (name, added_paths)
 
 

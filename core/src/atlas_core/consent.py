@@ -103,7 +103,7 @@ class ConsentService:
         access: SourceAccess,
         indexes: Mapping[str, Any],
         requester: Callable[[str], None] | None = None,
-        look_now: Callable[[str], None] | None = None,
+        look_now: Callable[[str], object] | None = None,
         indexing: IndexingChoice | None = None,
     ) -> None:
         self._indexing = indexing  # None: no opt-in gate (a caller that drives its own indexes)

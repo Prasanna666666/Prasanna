@@ -181,7 +181,9 @@ class Operations:
         titles: dict[str, str] = {}
         own: dict[str, list[tuple[str, str, dict[str, Any]]]] = {}
         for domain in ("calendar", "contacts"):
-            own[domain] = [(s.record.record_id, s.record.title, dict(s.record.fields)) for s in self._store.in_domain(domain)]
+            own[domain] = [
+                (s.record.record_id, s.record.title, dict(s.record.fields)) for s in (self._store.in_domain(domain) if self._store is not None else [])
+            ]
             titles.update({rid: title for rid, title, _ in own[domain]})
         return titles, own
 

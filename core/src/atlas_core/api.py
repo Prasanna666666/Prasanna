@@ -1084,8 +1084,8 @@ class CoreApi:
                 mail = mail | {"attachments": attachments}
             else:
                 mail = None
-        if owner and self._travel_evidence_port is not None:
-            travel = self._insight_read(lambda: self._travel_evidence_port({"travellers": 1, "cancel_on": None})[0])
+        if owner and (travel_port := self._travel_evidence_port) is not None:
+            travel = self._insight_read(lambda: travel_port({"travellers": 1, "cancel_on": None})[0])
             if travel is not None and travel.get("state") in ("ready", "partial"):
                 if names["papers"] not in granted:
                     granted.append(names["papers"])
@@ -1131,7 +1131,7 @@ class CoreApi:
             sources.append("travel")  # the trip weather facts are the Travel records' facts: the model sees them under that grant
         if "inbox" in inputs and inputs["inbox"].get("attachments"):
             sources.append(service.attachment_source())  # the model may only see attachment facts under that grant
-        card_inputs = dict(  # noqa: C408 - the names of the keyword arguments they become
+        card_inputs: dict[str, Any] = dict(  # noqa: C408 - the names of the keyword arguments they become
             money=inputs.get("money"),
             documents=inputs.get("papers"),
             mail=inputs.get("inbox"),
@@ -1174,8 +1174,8 @@ class CoreApi:
         areas = service.page_areas(page)
         if "money" in areas and may("money"):
             inputs |= self._money_inputs(page)
-        if page == "today" and self._day_port is not None and (owner or service.device_may_ask(["calendar"])):
-            day = self._insight_read(lambda: self._day_port((inputs.get("money") or {}).get("planned_bills") or []))
+        if page == "today" and (day_port := self._day_port) is not None and (owner or service.device_may_ask(["calendar"])):
+            day = self._insight_read(lambda: day_port((inputs.get("money") or {}).get("planned_bills") or []))
             if day is not None:
                 inputs["day"] = day
         if "wellbeing" in areas and may("wellbeing"):
@@ -1199,14 +1199,14 @@ class CoreApi:
             attachments = self._mail_attachment_facts()
             if attachments:
                 inputs[service.page_attachments_key()] = attachments
-        if "travel" in areas and owner and self._travel_evidence_port is not None:
-            travel = self._insight_read(lambda: self._travel_evidence_port({"travellers": 1, "cancel_on": None})[0])
+        if "travel" in areas and owner and (travel_port := self._travel_evidence_port) is not None:
+            travel = self._insight_read(lambda: travel_port({"travellers": 1, "cancel_on": None})[0])
             if travel is not None and travel.get("state") in ("ready", "partial"):
                 inputs["travel"] = travel
         if "travel" in areas and (owner or service.device_may_ask(["travel"])):
             inputs |= self._trip_inputs()
-        if "photos" in areas and owner and self._photo_timeline_port is not None:
-            photos = self._insight_read(lambda: self._photo_timeline_port({}))
+        if "photos" in areas and owner and (photo_port := self._photo_timeline_port) is not None:
+            photos = self._insight_read(lambda: photo_port({}))
             if photos is not None and photos.get("state") == "metadata_snapshot":
                 shown = self._insight_read(self._photo_shown) if self._photo_shown is not None else None  # PHO-04
                 inputs["photos"] = {**photos, "shown": shown or []}
@@ -1218,9 +1218,10 @@ class CoreApi:
 
     def _trip_map_pins(self, facts: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Map pins for the Travel page from the Core's port; [] when the port is absent or refused. The caller checks who may see them."""
-        if self._trip_map_port is None:
+        port = self._trip_map_port
+        if port is None:
             return []
-        return list(self._insight_read(lambda: self._trip_map_port(facts)) or [])
+        return list(self._insight_read(lambda: port(facts)) or [])
 
     def _trip_record_rows(self) -> list[dict[str, Any]]:
         """The Travel records as trip rows, from the Core's port; [] when the port is absent or refused. The caller checks who may see them."""
@@ -3565,7 +3566,7 @@ class CoreApi:
             raise CoreError("forbidden")
         if request.method == "GET" and self._research_settings_port is not None:
             return self._reply(200, self._research_settings_port(), "PublicResearchSettings", "1.1")
-        if request.method == "POST" and self._set_research_settings_port is not None:
+        if request.method == "POST" and self._set_research_settings_port is not None and self._research_settings_port is not None:
             body = self._json_body(request)
             validate("SetPublicResearchSettings", body, "1.1")
             if "chat_internet" in body:  # the chat switch only: the public-search template is left as it is
