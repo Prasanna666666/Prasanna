@@ -7,7 +7,7 @@ Someone else helping you, or another AI? Give them [this page](5-FOR-A-HELPER.md
 
 - [ ] 1. Mac: paste one line, answer the windows → [Mac](1-MAC.md)
 - [ ] 2. Mac: allow files, calendar, reminders and notes → [Blockers, 2](4-BLOCKERS.md#2-mac-permissions)
-- [ ] 3. Mac: press **Update now** for Documents, Photos and Notes → [Mac, First use](1-MAC.md#first-use)
+- [ ] 3. Mac: confirm the authorised Documents and Photos locations → [Mac, First use](1-MAC.md#first-use)
 - [ ] 4. Website: click **Atlas Website** once → [Website](2-WEBSITE.md)
 - [ ] 5. Website: check the backup says **Restore verified**, then allow Finance and Health → [Blockers, 3](4-BLOCKERS.md#3-finance-and-health)
 - [ ] 6. Website: connect Gmail → [Blockers, 4](4-BLOCKERS.md#4-gmail)
@@ -30,8 +30,8 @@ Someone else helping you, or another AI? Give them [this page](5-FOR-A-HELPER.md
 
 **From time to time**
 
-- [ ] **Update now** for Documents or Photos when you added some. Mail and notes do it by themselves at 05:00.
-- [ ] To update Atlas, quit it and paste the Mac line again.
+- [ ] Photos may need **Update now** after adding or changing photos. Documents are searched through Spotlight on demand; Gmail is searched through its connector when the question needs mail. No routine document or mailbox indexing pass is required.
+- [ ] To update Atlas, use the app's built-in update control when available; the installer is for deliberate installation/recovery, not everyday startup.
 
 ## Tell Atlas about you
 
