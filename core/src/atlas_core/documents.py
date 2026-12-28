@@ -797,8 +797,8 @@ class IndexStore:
         marks = ",".join("?" for _ in words)
         with self._lock:
             held = {
-                r["term"]: r["n"] for r in self._conn.execute(f"SELECT term, count(*) AS n FROM postings WHERE term IN ({marks}) GROUP BY term", list(words))
-            }  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
+                r["term"]: r["n"] for r in self._conn.execute(f"SELECT term, count(*) AS n FROM postings WHERE term IN ({marks}) GROUP BY term", list(words))  # nosec B608 - fixed SQL identifiers; values are bound parameters
+            }
             total = self._conn.execute("SELECT count(DISTINCT key) FROM postings").fetchone()[0]
             for word in words:
                 if word not in held and not any(form in held for form in _forms(word)) and (near := self._nearest(word)) is not None:
