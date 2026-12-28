@@ -488,6 +488,7 @@ class _ApiPorts(TypedDict, total=False):
     travel_evidence: Callable[[dict[str, Any]], tuple[dict[str, Any], Callable[[], bool]]] | None
     trip_weather: Callable[[], list[dict[str, Any]]] | None  # weather facts at upcoming trips' destinations; the Travel grant is checked by the caller
     trip_map: Callable[[list[dict[str, Any]]], list[dict[str, Any]]] | None  # map pins for the Travel page, given the trip weather facts; the Travel grant is checked by the caller
+    trip_records: Callable[[], list[dict[str, Any]]] | None  # the Travel records as trip rows for the Travel page's trip cards; [] without the Travel grant
     bank_statement_import: Callable[[dict[str, Any], str, Callable[[], bool]], dict[str, Any]] | None
     saved_portfolio: Callable[[int | None, str | None, bytes | None, str, Callable[[], bool]], dict[str, Any]] | None
     connected_portfolio: Callable[[Callable[[], bool]], tuple[dict[str, Any], Callable[[], bool]]] | None
@@ -587,6 +588,7 @@ class CoreApi:
         self._travel_evidence_port = ports.get("travel_evidence")
         self._trip_weather_port = ports.get("trip_weather")
         self._trip_map_port = ports.get("trip_map")
+        self._trip_records_port = ports.get("trip_records")
         self._bank_statement = ports.get("bank_statement_import")
         self._index_rebuild = ports.get("index_rebuild")
         self._photo_timeline_port = ports.get("photo_timeline")
@@ -1166,6 +1168,9 @@ class CoreApi:
             pins = self._trip_map_pins(trips)
             if pins:
                 inputs["trip_map"] = pins  # the Travel map pins (pages.MAP_KEY)
+            records = self._trip_record_rows()
+            if records:
+                inputs["trip_records"] = records  # the Travel records as trip cards (pages.TRIP_RECORDS_KEY)
         if "photos" in areas and owner and self._photo_timeline_port is not None:
             photos = self._insight_read(lambda: self._photo_timeline_port({}))
             if photos is not None and photos.get("state") == "metadata_snapshot":
@@ -1181,6 +1186,12 @@ class CoreApi:
         if self._trip_map_port is None:
             return []
         return list(self._insight_read(lambda: self._trip_map_port(facts)) or [])
+
+    def _trip_record_rows(self) -> list[dict[str, Any]]:
+        """The Travel records as trip rows, from the Core's port; [] when the port is absent or refused. The caller checks who may see them."""
+        if self._trip_records_port is None:
+            return []
+        return list(self._insight_read(self._trip_records_port) or [])
 
     def _trip_weather_facts(self) -> list[dict[str, Any]]:
         """Weather at upcoming trips' destinations, from the Core's port; [] when the port is absent or refused. The caller checks who may see them."""

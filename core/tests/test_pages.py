@@ -107,7 +107,7 @@ def test_documents_grant_reaches_only_the_documents_page(tmp_path):
     _, money = _page(h, "money")
     assert money["status"] == "no_source" and money["visuals"] == [] and money["insights"] == []  # money is not granted here: nothing is read
     _, docs = _page(h, "documents")
-    assert docs["status"] == "ok" and [v["kind"] for v in docs["visuals"]] == ["list"]
+    assert docs["status"] == "ok" and [v["kind"] for v in docs["visuals"]] == ["list", "list"]
     assert {card["kind"] for card in docs["insights"]} == {"papers"}
 
 

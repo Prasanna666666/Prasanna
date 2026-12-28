@@ -1041,6 +1041,7 @@ class Core:
             travel_evidence=self._travel_evidence,
             trip_weather=self._trip_weather,
             trip_map=self._trip_map,
+            trip_records=self._trip_record_rows,
             bank_statement_import=self._import_bank_statement,
             saved_portfolio=self._saved_portfolio,
             connected_portfolio=self._connected_portfolio,
@@ -1440,6 +1441,10 @@ class Core:
         provider = self._weather_provider or OpenMeteoProvider(_open_meteo_fetch, self.config.data_dir / LOCATION_CACHE)
         today = self.clock().astimezone(self.config.timezone).date()
         return trip_weather.weather_facts(rows, provider, self.config.data_dir / CONFIG_FILE, today)
+
+    def _trip_record_rows(self) -> list[dict[str, Any]]:
+        """The Travel records as trip rows for the Travel page's trip cards. Needs the Travel grant (checked by _travel_trip_rows); otherwise []."""
+        return _travel_trip_rows(self.edits, self.access)
 
     def _trip_map(self, facts: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Map pins for the Travel page: one per planned trip with a destination that geocodes. Needs the Travel grant (checked by _travel_trip_rows).

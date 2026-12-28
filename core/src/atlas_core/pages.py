@@ -11,8 +11,10 @@ Which areas each page reads is policy data (the `pages` section of policy-rules.
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from decimal import Decimal
+from pathlib import PurePosixPath
 from typing import Any
 
 from . import insights, trip_weather
@@ -40,6 +42,10 @@ MISSING_NEEDS: Mapping[str, str] = {
 CARD_AREAS = ("money", "wellbeing", "papers", "inbox", "travel")
 ATTACHMENT_PAGES: tuple[str, ...] = tuple(_RULES.get("page_attachment_pages", ()))  # pages that show mail attachment facts (policy data)
 TRIPS_KEY = "trips"  # the input key of the weather facts at upcoming trips (grant-checked by the api); it is not a page area
+TRIP_RECORDS_KEY = "trip_records"  # the input key of the Travel records as trip rows (id, title, starts, destination, journey_status), read under the Travel grant; not a page area
+PHOTO_PLACE_TITLE = "Photos by place"  # shown only when the photo index holds place names (a photo's `place`)
+PHOTO_DATE_TITLE = "Recent photos by date"
+DOCUMENTS_TYPE_TITLE = "Documents by type"
 TRIP_PAGES = ("travel", "today")
 MAP_KEY = "trip_map"  # the input key of the Travel map pins (trip_weather.map_pins, one per planned trip with a destination); it is not a page area
 MAP_PAGE = "travel"  # the map shows on the Travel page only
@@ -166,14 +172,26 @@ def wellbeing_page(summary: Mapping[str, Any] | None) -> tuple[dict[str, Any], l
     return {"reading_count": readings, "measures": len(measures)}, _keep(grid, track)
 
 
+def _document_type(title: Any) -> str:
+    """The document's type from its file extension (the index holds names and dates only)."""
+    suffix = PurePosixPath(str(title)).suffix.lower().lstrip(".")
+    return suffix.upper() if suffix else "No extension"
+
+
 def papers_page(documents: Sequence[Mapping[str, Any]] | None) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """The indexed document names and dates, newest first, as a list. Names and dates only: no text and no folder path."""
+    """The indexed documents of the Documents grant: the newest names and dates, and the count by type. Names and dates only: no text and no folder path.
+    Nothing indexed gives no visual at all (an empty visual is hidden)."""
     if documents is None:
         return {}, []
     listed = list(documents)
-    rows = [{"label": d["title"], "value": str(d["modified"])[:10] if d.get("modified") else "undated"} for d in listed]
+    newest = [{"label": d["title"], "value": str(d["modified"])[:10] if d.get("modified") else "undated"} for d in listed]
+    kinds = Counter(_document_type(d["title"]) for d in listed)
+    by_type = [{"label": kind, "value": f"{count} document{'' if count == 1 else 's'}"} for kind, count in sorted(kinds.items(), key=lambda kv: (-kv[1], kv[0]))]
     out = {"document_count": len(listed), "dated": sum(1 for d in listed if d.get("modified"))}
-    return out, _keep(_visual("list", "Documents", str(len(listed)), rows))
+    return out, _keep(
+        _visual("list", "Documents", str(len(listed)), newest),
+        _visual("list", DOCUMENTS_TYPE_TITLE, str(len(listed)), by_type),
+    )
 
 
 def travel_page(evidence: Mapping[str, Any] | None) -> tuple[dict[str, Any], list[dict[str, Any]]]:
@@ -187,14 +205,25 @@ def travel_page(evidence: Mapping[str, Any] | None) -> tuple[dict[str, Any], lis
 
 
 def photos_page(timeline: Mapping[str, Any] | None) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """Photos and videos per month from the metadata snapshot, newest first, as a carousel of months."""
+    """Photos and videos per month from the metadata snapshot, as a carousel of months; the indexed photos grouped by place (only where the index
+    holds a place name) and by their recent dates. An empty index gives no visual."""
     if not timeline or timeline.get("state") != "metadata_snapshot":
         return {}, []
     months = list(timeline.get("months", []))
     total = int(timeline.get("total_in_snapshot", 0))
     out = {"total_in_snapshot": total, "input_capped": bool(timeline.get("input_capped", False))}
     rows = [{"label": m["month"], "value": f"{m['photos']} photos, {m['videos']} videos"} for m in months]
-    return out, _keep(_visual("carousel", "Photos by month", str(total), rows))
+    latest = [dict(asset) for asset in timeline.get("latest", [])]  # newest first, as the snapshot sorts them
+    places = Counter(str(asset["place"]) for asset in latest if asset.get("place"))
+    by_place = _visual(
+        "list",
+        PHOTO_PLACE_TITLE,
+        str(sum(places.values())),
+        [{"label": place, "value": f"{count} photos"} for place, count in sorted(places.items(), key=lambda kv: (-kv[1], kv[0]))],
+    )
+    days = Counter(str(asset["taken_at"])[:10] if asset.get("taken_at") else "Date unknown" for asset in latest)
+    by_date = _visual("list", PHOTO_DATE_TITLE, str(len(latest)), [{"label": day, "value": f"{count} photos"} for day, count in days.items()])
+    return out, _keep(_visual("carousel", "Photos by month", str(total), rows), by_place, by_date)
 
 
 def energy_page(report: Mapping[str, Any] | None) -> tuple[dict[str, Any], list[dict[str, Any]]]:
@@ -229,9 +258,19 @@ def attachments_visual(page: str, attachments: Sequence[Mapping[str, Any]], curr
     return _keep(_visual("list", "Mail attachments", str(len(attachments)), rows))
 
 
-def trips_visual(trips: Sequence[Mapping[str, Any]]) -> dict[str, Any] | None:
-    """The upcoming trips with their weather at the destination, one item per trip; numbers are trip_weather's."""
-    rows = [{"label": trip["title"] or trip["destination"], "value": trip_weather.item_text(trip)} for trip in trips]
+def trips_visual(records: Sequence[Mapping[str, Any]], facts: Sequence[Mapping[str, Any]] = ()) -> dict[str, Any] | None:
+    """The planned trip records as trip cards: destination, start date, and the weather at the destination where the weather fact exists.
+    Only planned records with a destination are listed; dated trips first, nearest first. Numbers are trip_weather's."""
+    by_trip = {str(fact["trip"]): fact for fact in facts}
+    planned = [r for r in records if r.get("destination") and r.get("journey_status", "planned") == "planned"]
+    planned.sort(key=lambda r: (not r.get("starts"), str(r.get("starts") or "")[:10], str(r.get("id"))))
+    rows = []
+    for record in planned:
+        parts = [str(record["destination"]), str(record["starts"])[:10] if record.get("starts") else "no date"]
+        fact = by_trip.get(str(record.get("id")))
+        if fact is not None:
+            parts.append(f"{trip_weather.temperature_text(fact)}, {fact['condition']}")
+        rows.append({"label": record.get("title") or record["destination"], "value": " · ".join(parts)})
     return _visual("list", "Trips", str(len(rows)), rows)
 
 
@@ -252,7 +291,7 @@ def today_page(cards: Sequence[Mapping[str, str]]) -> tuple[dict[str, Any], list
 BUILDERS = {
     "money": money_page,
     "wellbeing": wellbeing_page,
-    "papers": papers_page,
+    "papers": papers_page,  # the Documents page (PAGE_AREAS["documents"]) reads this area
     "travel": travel_page,
     "photos": photos_page,
     "energy": energy_page,
@@ -275,7 +314,7 @@ def missing_visuals(page: str, inputs: Mapping[str, Any], visuals: Sequence[Mapp
     if "wellbeing" in inputs and "wellbeing" in shown:
         lack("health_trend_30_days", not any(title.startswith(TITLE_TREND) for title in titles))
     if "photos" in inputs and "photos" in shown:
-        lack("places_and_events", True)
+        lack("places_and_events", PHOTO_PLACE_TITLE not in titles)
     return out
 
 
@@ -299,9 +338,11 @@ def build(page: str, inputs: Mapping[str, Any], cards: Sequence[Mapping[str, str
         for area in PAGE_AREAS[page]:
             if area in inputs:
                 summary, visuals = BUILDERS[area](inputs[area])
-    trips = inputs.get(TRIPS_KEY)
-    if trips and page in TRIP_PAGES:
-        visuals.extend(_keep(trips_visual(list(trips))))
+    facts = list(inputs.get(TRIPS_KEY) or [])
+    if page in TRIP_PAGES:
+        # the Travel records under the Travel grant; without them, the weather facts stand for the trips they describe
+        records = list(inputs.get(TRIP_RECORDS_KEY) or [{"id": f["trip"], "title": f["title"], "destination": f["destination"]} for f in facts])
+        visuals.extend(_keep(trips_visual(records, facts)))
     pins = inputs.get(MAP_KEY)
     if pins and page == MAP_PAGE:
         visuals.extend(_keep(trip_map_visual(list(pins))))
@@ -313,7 +354,7 @@ def build(page: str, inputs: Mapping[str, Any], cards: Sequence[Mapping[str, str
         "status": "ok",
         "page": page,
         "summary": summary,
-        "visuals": visuals,
+        "visuals": visuals[:MAX_VISUALS],  # the contract bounds a page at MAX_VISUALS; the Today page's own list comes first
         "insights": [dict(card) for card in cards],
         "missing": missing_visuals(page, inputs, visuals),
     }
