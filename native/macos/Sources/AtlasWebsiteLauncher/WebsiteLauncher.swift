@@ -9,6 +9,7 @@ final class WebsiteLauncher: ObservableObject {
 
     @Published private(set) var status = "Ready"
     @Published private(set) var isRunning = false
+    @Published private(set) var websiteReady = false
     private var process: Process?
 
     func start() {
@@ -40,6 +41,7 @@ final class WebsiteLauncher: ObservableObject {
                 DispatchQueue.main.async {
                     guard let self else { return }
                     self.isRunning = false
+                    self.websiteReady = false
                     self.process = nil
                     self.status = finished.terminationStatus == 0
                         ? "Website stopped"
@@ -49,7 +51,9 @@ final class WebsiteLauncher: ObservableObject {
             try child.run()
             process = child
             isRunning = true
+            websiteReady = false
             status = "Starting Atlas Website…"
+            Task { await waitUntilReady() }
         } catch {
             status = "Could not start Atlas Website: \(error.localizedDescription)"
         }
@@ -58,12 +62,34 @@ final class WebsiteLauncher: ObservableObject {
     func stop() {
         guard let child = process, child.isRunning else { return }
         status = "Stopping Atlas Website…"
+        websiteReady = false
         // The shell launcher owns the website and may have started a Core child.
         // Stop the complete descendant tree so no web server is orphaned when this app quits.
         for pid in Self.descendants(of: child.processIdentifier).reversed() {
             _ = kill(pid, SIGTERM)
         }
         child.terminate()
+    }
+
+    private func waitUntilReady() async {
+        let url = URL(string: "http://127.0.0.1:8765/")!
+        for _ in 0..<180 {
+            guard isRunning else { return }
+            do {
+                let (_, response) = try await URLSession.shared.data(from: url)
+                if let http = response as? HTTPURLResponse, (200..<500).contains(http.statusCode) {
+                    websiteReady = true
+                    status = "Website running"
+                    return
+                }
+            } catch {
+                // First-run setup can take several minutes; keep waiting while its launcher is alive.
+            }
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+        }
+        if isRunning && !websiteReady {
+            status = "Still starting; check website-launcher.log"
+        }
     }
 
     private static func descendants(of root: pid_t) -> [pid_t] {
@@ -135,7 +161,7 @@ struct AtlasWebsiteLauncherApp: App {
                     Button("Open Website") {
                         NSWorkspace.shared.open(URL(string: "http://127.0.0.1:8765")!)
                     }
-                    .disabled(!launcher.isRunning)
+                    .disabled(!launcher.websiteReady)
                 }
                 Text("No Terminal window is needed. The website runs locally; closing this app stops its launcher.")
                     .font(.footnote).foregroundStyle(.secondary)
