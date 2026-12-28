@@ -33,6 +33,8 @@ Free disk space: about 65 GB while it installs on a Mac with 32 GB memory or mor
 
 **You do not need Terminal for everyday startup.**
 
+When Atlas opens, it automatically checks and starts its local Core, repairs/loads its per-user background service, and reconnects using the Mac's existing owner identity. It does not repeat first-time enrolment, reinstall Python packages, download the model, or rebuild your data. A normal launch should go straight to Home; setup and recovery are not things you should have to repeat.
+
 1. Open **Finder**.
 2. Select **Applications**.
 3. Double-click **Atlas**.
@@ -42,7 +44,7 @@ That's it. The app starts its local Core automatically. Leave Atlas open while u
 
 If Atlas is already open, just switch back to it. If it stops responding, quit with **Command + Q** and open it again from Applications.
 
-**The Terminal repair commands used during troubleshooting are one-time fixes, not daily startup steps.** Do not rerun setup, reinstall the model, or change keys just to start Atlas.
+**The installer is for first installation and deliberate app updates only. It is not the app launcher.** Opening Atlas handles normal Core startup automatically. Re-running the installer is idempotent: it preserves an existing owner identity and installed model, and does not enrol a second owner. Never delete the data folder, model, keys, or virtual environment to fix a launch problem.
 
 ## First use
 
@@ -56,7 +58,7 @@ If Atlas is already open, just switch back to it. If it stops responding, quit w
 ## Every day
 
 - Mail and notes update by themselves at **05:00**. The Mac must be on; if it slept, they update when it wakes.
-- Documents and photos update only when you press **Update now**.
+- Documents and photos update only when you press **Update now**. Document search uses the persistent local index; Atlas does not need to ask the model to read every document in the background.
 
 ## If setup fails
 
