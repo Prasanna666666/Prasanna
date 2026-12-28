@@ -78,11 +78,25 @@ if [ ! -e "$DATA/search-service" ]; then (umask 077; printf '%s\n' 'https://en.w
 echo "Saved."
 
 step "6 of 9: this Mac's owner key"
-launchctl bootout "gui/$(id -u)/com.atlas.core" 2>/dev/null  # an Atlas that is already running is closed for the next steps and started again below
-sleep 2
-if core_up; then stop "Atlas is still open. Quit it, then run this again."; fi
-echo "If the Mac asks about the keychain, type your Mac password and click Always Allow."
-"$ENV/bin/python3" core/tools/atlas_core_setup.py --core-data "$DATA" --enrol-only || stop "Atlas could not start."
+# Re-running setup must never replace or re-enrol an existing owner. The Core registry contains PUBLIC keys only.
+if [ -s "$DATA/clients.json" ] && "$ENV/bin/python3" - "$DATA/clients.json" <<'PY'
+import json, sys
+from pathlib import Path
+try:
+    clients = json.loads(Path(sys.argv[1]).read_text())
+    raise SystemExit(0 if any(row.get("owner") and not row.get("revoked") for row in clients.values()) else 1)
+except (OSError, ValueError, AttributeError):
+    raise SystemExit(1)
+PY
+then
+  echo "An active owner is already enrolled. Preserving its identity; no key rotation or re-enrolment."
+else
+  launchctl bootout "gui/$(id -u)/com.atlas.core" 2>/dev/null || true
+  sleep 2
+  if core_up; then stop "Atlas is still open. Quit it, then run this again."; fi
+  echo "If the Mac asks about the keychain, type your Mac password and click Always Allow."
+  "$ENV/bin/python3" core/tools/atlas_core_setup.py --core-data "$DATA" --enrol-only || stop "Atlas could not start."
+fi
 echo "Ready."
 
 step "7 of 9: the AI model"
