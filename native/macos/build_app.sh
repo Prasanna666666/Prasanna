@@ -6,7 +6,9 @@ here=$(cd "$(dirname "$0")" && pwd)
 cd "$here"
 config=${ATLAS_CONFIGURATION:-Debug}
 out=${ATLAS_OUT:-$HOME/Desktop}
-xcodebuild -scheme AtlasMacApp -configuration "$config" -destination 'platform=macOS' -derivedDataPath "$HOME/atlas-build" build
+set --
+[ -z "${ATLAS_ARCHS:-}" ] || set -- "ARCHS=$ATLAS_ARCHS" ONLY_ACTIVE_ARCH=NO
+xcodebuild -scheme AtlasMacApp -configuration "$config" -destination 'generic/platform=macOS' -derivedDataPath "$HOME/atlas-build" "$@" build
 
 product="$HOME/atlas-build/Build/Products/$config/AtlasMacApp"
 [ -x "$product" ] || { echo "Build failed: no AtlasMacApp executable at $product" >&2; exit 1; }
