@@ -1,6 +1,6 @@
 # 3. iPhone
 
-The iPhone app talks to Atlas on your Mac. The Mac must be on.
+The iPhone app talks to the Atlas Core on your Mac. The Mac must be on, awake and logged in. **Install and pair once; after that, opening Atlas on iPhone reconnects automatically.** You do not reinstall, re-pair, or repeat setup each time. If the Mac is asleep or unreachable, the app tells you it cannot connect; it does not pretend an old answer is current.
 
 **First:** finish [the Mac guide](1-MAC.md).
 
@@ -54,6 +54,12 @@ Tailscale is a free app that makes a private, encrypted link between your own de
 
 1. On the iPhone switch **Wi-Fi off**, so it uses mobile data.
 2. Open Atlas and ask something. If it answers, it works anywhere.
+
+## Normal use after pairing
+
+1. Keep Tailscale enabled on both devices when away from home.
+2. Keep the Mac awake, logged in and running Atlas (or its Core background service).
+3. Open Atlas on iPhone. It reconnects using the saved pairing; no pairing code is needed again.
 
 ## If it does not connect
 
