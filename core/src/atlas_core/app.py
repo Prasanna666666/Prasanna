@@ -54,12 +54,11 @@ from .attachment_answer import (
     compare_provider_and_picked_text,
     plan_lookups,
 )
-from .attachment_review import MailAttachmentAuthority, SelectedMailReviewPort
 from .backup import drill_passed
 from .backup_schedule import BackupEngine, BackupSchedule
 from .bank_statement import import_statement
 from .briefing import BriefingService, BriefingSources, upcoming_sections
-from .briefing_inputs import Obligations, PriorityBriefingMail, connected_travel, connected_weather
+from .briefing_inputs import Obligations, connected_travel, connected_weather
 from .briefing_inputs import unavailable as briefing_unavailable
 from .calendar_plan import Window as CalendarWindow
 from .calendar_plan import selection as calendar_selection
@@ -124,10 +123,8 @@ from .intelligence import Gateway, ModelRuntime, ModelUnavailable, Router, Runti
 from .invoice_monitor_control import InvoiceMonitorControl
 from .live_home import LiveHome
 from .location_triggers import LocationTriggers
-from .mail import SCHEMA_VERSION as mail_schema
 from .mail import Mailbox, MailError, MailIndex
 from .mail_compose import DraftStore
-from .mail_search import AttachmentIndex
 from .mcp_connector import McpOwnerPort, McpServers
 from .memory import SCHEMA_VERSION as memory_schema
 from .memory import MemoryStore
@@ -217,16 +214,6 @@ def _open_meteo_fetch(url: str) -> bytes:
     return body
 
 
-def _mail_attachment_index(root: Path, mail_key: str, qualified: bool) -> AttachmentIndex | None:
-    """INS-01 / PAGE-01: the encrypted attachment index behind the mail attachment facts. Its key is derived from the mail key (no new Keychain item,
-    no restore change), as the photos key is derived from the documents key. Only the independently qualified G-O18 review package connects it;
-    otherwise None, and the facts report not_built."""
-    if not qualified:
-        return None
-    key = hmac.new(mail_key.encode(), b"atlas mail attachment index v1", hashlib.sha256).digest()
-    return AttachmentIndex(root, key)
-
-
 def retry_delay(failures: int) -> float:
     """The wait after a round: the normal pause when the last round worked (failures == 0), otherwise exponential in the failures in a row, capped."""
     if failures <= 0:
@@ -309,10 +296,8 @@ class CoreConfig:
     photo_look: Look | None = None  # PHO-04: says what a photo shows, on this Mac; None where the computer has no image recognition
     photos_key: str | None = None  # the photos index key, derived from the documents key by the host
     drafts_key: bytes | None = None  # the occasion drafts key (32 bytes), derived from the memory key by the host
-    mailbox: tuple[str, Mailbox] | None = None  # (source type name, adapter)
     gmail: GmailSignIn | None = None  # MAIL-09: the kept Gmail sign-in (Keychain); the morning copy and the Core's own sign-in share it
     automatic_document_ocr: OCRWorker | None = None  # optional qualified native adapter
-    qualified_mail_attachment_review: bool = False  # independently qualified G-O18 package only
     records: Mapping[str, tuple[Mailbox, str]] = field(
         default_factory=dict
     )  # Stage 5 domains: source type -> (read-only record source, that store's own key); one encrypted index per type
@@ -364,7 +349,6 @@ def current_schemas() -> dict[str, int]:
         "designation": designation_schema,
         "records": records_schema,
         "document_index": documents_schema,
-        "mail_index": mail_schema,
         "memory": memory_schema,
         "approval_journal": APPROVAL_SCHEMA_VERSION,
     }
@@ -519,31 +503,6 @@ class Core:
             except Exception:  # noqa: BLE001,S112  # nosec B112 - best effort close after a failed start
                 continue
 
-    def _mail_attachment_authority(self, c: CoreConfig) -> MailAttachmentAuthority | None:
-        rules = load_rules()
-        if not c.qualified_mail_attachment_review or c.mailbox is None or c.mailbox[0] != rules.mail_index_source:
-            return None
-        return MailAttachmentAuthority(rules.mail_index_source, rules.attachment_type, lambda: self.access.grant_id(rules.mail_index_source))
-
-    def _mail_attachment_permitted(self) -> bool:
-        authority = self.mail_attachment_authority
-        return authority is not None and authority.grant_id(load_rules().attachment_type) is not None
-
-    def _mail_attachment_port(self) -> SelectedMailReviewPort | None:
-        rules = load_rules()
-        index = self.indexes.get(rules.mail_index_source)
-        authority = self.mail_attachment_authority
-        if not isinstance(index, MailIndex) or authority is None:
-            return None
-        return SelectedMailReviewPort(
-            index,
-            rules.mail_index_source,
-            rules.attachment_type,
-            authority.grant_id,
-            authority.retain,
-            answer=lambda item, question, current: answer_attachment_question(item, question, current, self.gateway, self.clock),
-        )
-
     def apple_sync(self) -> dict[str, object]:
         """Copy the owner's Apple Calendar, Reminders and Notes into the documents folder, only while the Core's documents grant is current."""
         if self.config.documents is None:
@@ -557,15 +516,6 @@ class Core:
             permitted=lambda: self.access.permitted(source),
             calendar=apple_sources.EventKitCalendar(),
         )
-
-    def _unopened_attachments(self) -> dict[str, Callable[[], list[dict[str, str]]]]:
-        """The mail index when its connector can read attached files, with what was not opened; the connector asks the owner's switch each time."""
-        name = load_rules().mail_index_source
-        mailbox, index = (self.config.mailbox or (None, None))[1], self.indexes.get(name)
-        if mailbox is None or not isinstance(index, MailIndex) or not hasattr(mailbox, "attachments_allowed"):
-            return {}
-        mailbox.attachments_allowed = lambda: self.source_watch.reads_attachments(name)
-        return {name: index.unopened}
 
     def _build_indexes(self, c: CoreConfig) -> dict[str, Any]:
         """One encrypted, guarded index per configured source type: documents, Mail, and the Stage 5 domains (the same exact, purgeable index as Mail, one store and one key per type)."""
@@ -585,14 +535,6 @@ class Core:
             if c.photos is not None and c.photos_key is not None:
                 name, folder = c.photos
                 indexes[name] = PhotoIndex(c.data_dir / "photos.db", c.photos_key, folder, name, access=self.access)
-            if c.mailbox is not None:
-                name, adapter = c.mailbox
-                authority = self.mail_attachment_authority
-                allowed = None if authority is None else self._mail_attachment_permitted
-                attachments = _mail_attachment_index(c.data_dir / "mail-attachments", c.mail_key, c.qualified_mail_attachment_review)
-                indexes[name] = MailIndex(
-                    c.data_dir / "mail.db", c.mail_key, adapter, name, access=self.access, attachment_permitted=allowed, attachment_store=attachments
-                )
             for name, (source, key) in c.records.items():
                 readable = WithMonthFigures(source) if name == MONEY_DOMAIN and inspect.getattr_static(source, "records", None) is not None else source
                 indexes[name] = MailIndex(c.data_dir / f"{name}.db", key, readable, name, access=self.access)
@@ -622,12 +564,11 @@ class Core:
         self.designation = DesignationStore(c.data_dir / "designation.db", c.designation_key, c.clock, anchor=c.anchor)
         self.designation.verify()
         self.access = SourceAccess(self.designation, c.os_permissions, c.clock)
-        self.mail_attachment_authority = self._mail_attachment_authority(c)
         self.indexes = self._build_indexes(c)
         self.designation.allow_configured_sources(self.indexes)
         # PRD-Q05: files and mail wait for the owner's "Index now", unless the host was set to index each source once it is allowed (DECISIONS, 28 Dec 2026).
-        files_and_mail = [source[0] for source in (c.documents, c.photos, c.mailbox) if source is not None and not c.index_on_grant]
-        self.indexing = IndexingChoice(c.data_dir / "indexing.json", files_and_mail, self.access.grant_id)
+        files_and_photos = [source[0] for source in (c.documents, c.photos) if source is not None and not c.index_on_grant]
+        self.indexing = IndexingChoice(c.data_dir / "indexing.json", files_and_photos, self.access.grant_id)
         self._refresh_adapter_types()
         self.tasks = TaskStore(c.data_dir / "tasks.db", c.task_key)
         self._host_pressure = "normal"
@@ -657,12 +598,11 @@ class Core:
             self.notifications.offer,
             c.timezone,
             current_binding=self._watcher_binding,
-            prepare_sources=frozenset({load_rules().document_index_source, load_rules().mail_index_source} & self.indexes.keys()),
+            prepare_sources=frozenset({load_rules().document_index_source} & self.indexes.keys()),
             prepare_review=self._prepare_watch_review,
             on_change=self._background_event,
             resumed=self.indexing.choose,
             pace=c.watch_pace,
-            unopened=self._unopened_attachments(),
             kinds={} if c.photos is None or c.photo_look is None else {c.photos[0]: PHOTO_KINDS},
         )  # UC-038: one watcher per local source, its cadence and budget; a source that is not permitted is not looked at
         self.obligations = Obligations(
@@ -885,12 +825,7 @@ class Core:
 
     def _build_owner_services(self, c: CoreConfig) -> None:
         self.changes = None if self.edits is None else ChangeLog(self.edits, self.indexes, c.clock, self.access)
-        mail = next((index for index in self.indexes.values() if isinstance(index, MailIndex)), None)
-        self.priority_briefing_mail = (
-            PriorityBriefingMail(self.edits, lambda: self.access.grant_id(mail.source_type), mail.priority_metadata, c.clock)
-            if self.edits is not None and isinstance(mail, MailIndex)
-            else None
-        )
+        self.priority_briefing_mail = None  # Mail is read through the live provider connector, never a local index.
         self.briefing = BriefingService(c.data_dir, self._briefing_sources(c), c.clock, self.notifications.offer, c.timezone)
         self.backups = None if c.backups is None else BackupSchedule(c.data_dir, c.backups, c.clock, tz=c.timezone, storage_allows=self._backup_storage_allows)
         self.memory = None if c.memory_key is None else MemoryStore(c.data_dir / "memory.db", c.memory_key, c.clock, source_binding=self._memory_source_binding)
