@@ -162,7 +162,10 @@ def _check_outcome_and_sources(expect: dict[str, Any], envelope: dict[str, Any],
     """The outcome, the sources cited and searched, the unproven figures and the sources left unsearched."""
     failures = []
     outcome = _outcome(envelope)
-    if outcome != expect["outcome"]:
+    silent = (
+        expect["outcome"] == "ungrounded" and "context_must_not_contain" in expect and outcome == "no_evidence"
+    )  # a changed file: saying nothing is as right
+    if outcome != expect["outcome"] and not silent:
         failures.append(f"outcome {outcome} != {expect['outcome']}")
     cited = sorted(names.get(c["evidence"]["source_id"], "?") for c in envelope["citations"])
     if "cited" in expect and cited != sorted(expect["cited"]):

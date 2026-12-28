@@ -15,7 +15,7 @@ from test_documents import make as make_docs
 
 from atlas_core import documents as documents_module
 from atlas_core.access import AllowAll
-from atlas_core.documents import RESULT_LIMIT, DocumentIndex, _tokens, terms
+from atlas_core.documents import RESULT_LIMIT, DocumentIndex, _tokens, question_terms
 from atlas_core.mail import InMemoryMailbox, MailIndex
 
 VOCAB = [f"w{i}" for i in range(12)] + ["the", "is", "total", "due", "invoice", "δοκιμή", "сумма", "राशि"]
@@ -27,7 +27,7 @@ def sentence(rng: random.Random, n: int) -> str:
 
 def brute_force_docs(index: DocumentIndex, query: str) -> list[dict]:
     """The old algorithm: every indexed passage of every document, ranked, then verified in order."""
-    words = terms(query)
+    words = question_terms(query)
     scored = []
     for row in index._indexed():
         for number, (start, end) in enumerate(json.loads(row["blocks"])):
@@ -46,7 +46,7 @@ def brute_force_docs(index: DocumentIndex, query: str) -> list[dict]:
 
 
 def brute_force_mail(index: MailIndex, query: str) -> list[dict]:
-    words = terms(query)
+    words = question_terms(query)
     scored = []
     for row in index._conn.execute("SELECT * FROM msgs WHERE status='indexed'").fetchall():
         for ordinal, passage in enumerate(index._passages(row)):

@@ -635,6 +635,18 @@ _PERIOD_OF = {"daily": "day", "weekly": "week", "monthly": "month", "yearly": "y
 
 
 _MONTH_FIRST = re.compile(r"\b([^\W\d_]{3,9})\.? (\d{1,2})(?:st|nd|rd|th)?, (\d{4})\b")  # "January 14, 2027": its comma ends no clause
+_MONTHS = ("january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december")
+_MONTH_NAME = "|".join(f"{name[:3].capitalize()}(?:{name[3:]})?" for name in _MONTHS)
+_DAY_MONTH = re.compile(rf"\b(\d{{1,2}})(?:st|nd|rd|th)? (?:of )?({_MONTH_NAME})\b\.?(?: (\d{{4}})\b)?")
+_MONTH_DAY = re.compile(rf"\b({_MONTH_NAME})\.? (\d{{1,2}})(?:st|nd|rd|th)?\b(?!\d)")
+# fmt: off
+_ONLY_WHEN = frozenset((  # words that say when something is, not what it is
+    "begin", "begins", "beginning", "start", "starts", "starting", "end", "ends", "ending", "last", "lasts", "lasting", "until", "till",
+    "conclude", "concludes", "concluding", "finish", "finishes", "finishing", "run", "runs", "running", "schedule", "scheduled", "date", "dates", "day",
+    "days", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "then", "finally", "which", "that", "it", "this",
+    "there", "on", "in", "at", "to", "from", "by", "the", "is", "are", "will", "and",
+))
+# fmt: on
 _ONLY_A_PRICE = frozenset(
     [
         "cost",
@@ -662,7 +674,14 @@ _ONLY_A_PRICE = frozenset(
 
 
 def _one_date(text: str) -> str:
-    return _MONTH_FIRST.sub(r"\2 \1 \3", text)
+    """The text with each written date in the one form the records use, so "May 2nd, 2027" and "2 May 2027" are proven by 2027-05-02 and by no other month."""
+
+    def dated(day: str, month: str, year: str | None) -> str:
+        number = next(at for at, name in enumerate(_MONTHS, 1) if name.startswith(month.casefold()))
+        return f"{year + '-' if year else ''}{number:02d}-{int(day):02d}"
+
+    text = _DAY_MONTH.sub(lambda found: dated(found[1], found[2], found[3]), _MONTH_FIRST.sub(r"\2 \1 \3", text))
+    return _MONTH_DAY.sub(lambda found: dated(found[2], found[1], None), text)
 
 
 def _periods(text: str) -> set[str]:
@@ -676,12 +695,15 @@ def _faithful(draft: str, cited: Sequence[str], citations: Sequence[dict[str, An
     statement, or the reverse."""
     if not cited or not _reference_attributions_supported(draft, list(cited)) or _status_contradicts(draft, list(cited)):
         return False
+    if any(_PLANNED_TRIP.search(passage) for passage in cited):  # the owner planned this trip: here "planned" is a fact and not a doubt
+        draft, cited = _PLANNED.sub("", draft), [_PLANNED.sub("", passage) for passage in cited]
+    cited = [_one_date(passage) for passage in cited]
     pieces = [part for passage in cited for clause in _claim_clauses(passage) for part in _CLAIM_LINK.split(clause)]
-    pieces.extend(_current_typed_records(citations, store))
+    pieces.extend(_PLANNED_TRIP.sub("", record) for record in _current_typed_records(citations, store))
     filler = _NUMERIC_SYNTAX | _CURRENCY_UNITS.keys()
 
     def subject(text: str) -> set[str]:
-        return set(_qualitative_tokens(_NUMBER_TOKEN.sub("", text))) - filler
+        return set(_qualitative_tokens(_NUMBER_TOKEN.sub("", text.casefold()))) - filler
 
     def figures(text: str) -> set[Decimal | str]:
         found = ((written, exact_figure_value(written)) for written in _NUMBER_TOKEN.findall(text))
@@ -693,8 +715,10 @@ def _faithful(draft: str, cited: Sequence[str], citations: Sequence[dict[str, An
         words, stated, qualified = subject(part), figures(part), bool(_CLAIM_QUALIFIERS.search(part))
         if stated:
             # "…and costs EUR 342 a year" names no subject of its own: it speaks of what came before, so the passage holding the figure must be about that
-            told = not words - _ONLY_A_PRICE and any(
-                spoken_of & subject(passage) and any(stated <= figures(clause) for clause in _claim_clauses(passage)) for passage in cited
+            told = not words - _ONLY_A_PRICE - _ONLY_WHEN and any(
+                spoken_of & subject(passage)
+                and any(stated <= figures(clause) for clause in ([passage] if _STORED_RECORD.match(passage) else _claim_clauses(passage)))
+                for passage in cited
             )
             named = words - _ONLY_A_PRICE or words  # "payment" alone does not say whose: a flight is not proven by a rent payment
             if not told and not any(named & about and stated <= held and qualified == limited for about, held, limited in sources):
@@ -716,7 +740,9 @@ def _faithful(draft: str, cited: Sequence[str], citations: Sequence[dict[str, An
     return True
 
 
-_STORED_RECORD = re.compile(r"[a-z_]+: .*\n[a-z_]+: ")
+_PLANNED = re.compile(r"\bplanned\b", re.IGNORECASE)
+_PLANNED_TRIP = re.compile(r"^journey_status: planned$", re.MULTILINE)
+_STORED_RECORD = re.compile(r"(?:[A-Z][^\n:]{0,60}\n)?[a-z_]+: .*\n[a-z_]+: ")  # "Trip" or another name for its kind may stand above the fields
 
 
 def with_missing_citations(draft: str, citations: Sequence[dict[str, Any]], passages: Sequence[dict[str, Any]]) -> tuple[dict[str, Any], ...]:
@@ -725,6 +751,7 @@ def with_missing_citations(draft: str, citations: Sequence[dict[str, Any]], pass
     filler = _NUMERIC_SYNTAX | _CURRENCY_UNITS.keys()
 
     def facts(text: str) -> tuple[set[str], set[Decimal | str]]:
+        text = _one_date(text).casefold()
         found = ((written, exact_figure_value(written)) for written in _NUMBER_TOKEN.findall(text))
         return set(_qualitative_tokens(_NUMBER_TOKEN.sub("", text))) - filler, {written if value is None else value for written, value in found}
 
@@ -737,8 +764,12 @@ def with_missing_citations(draft: str, citations: Sequence[dict[str, Any]], pass
         if line.strip()
     ]
     added: list[dict[str, Any]] = []
+    spoken_of: set[str] = set()
     for part in _draft_parts(_one_date(draft)):
         words, stated = facts(part)
+        if stated and not words - _ONLY_A_PRICE - _ONLY_WHEN:
+            words = words | spoken_of  # "…which begins on May 2nd" names no subject of its own: it speaks of what came before
+        spoken_of |= words
         if not stated or any(stated <= figures for _about, figures in held):
             continue
         near = [(len(words & about), passage, line, about, figures) for passage, line, about, figures in lines if stated <= figures and words & about]

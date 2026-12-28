@@ -52,3 +52,12 @@ def test_a_question_about_spending_finds_the_months_total_and_a_change_is_never_
     index.scan()
     index.run(100)
     assert any("EUR 1,400.25" in hit["text"] for hit in index.search(MONEY_DOMAIN, "How much did I spend this month?"))
+
+
+def test_a_monthly_total_does_not_join_a_question_a_record_answers_better(tmp_path):
+    bill = Record("bill", MONEY_DOMAIN, "2026-12-31", "Home insurance", {"amount": "28.50", "currency": "EUR", "kind": "planned_bill", "category": "home"})
+    index = _index(tmp_path, InMemoryRecords(MONEY_DOMAIN, [_payment(1, "2026-12-02", "1195.00", "home"), bill]))
+    index.run()
+    found = list(index.search(MONEY_DOMAIN, "When does my home insurance renew?"))
+    assert "Home insurance" in found[0]["text"] and not any("Total spending" in hit["text"] or hit.get("derived") for hit in found)
+    assert any(hit.get("derived") for hit in index.search(MONEY_DOMAIN, "How much did I spend on home this month?"))

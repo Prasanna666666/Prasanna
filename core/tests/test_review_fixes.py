@@ -187,10 +187,11 @@ def _uncited_world(tmp_path) -> World:
 @pytest.mark.criterion(16)
 def test_an_uncited_answer_is_served_while_every_source_it_came_from_is_permitted(tmp_path):
     w = _uncited_world(tmp_path)
+    w.model.answer_text = said = "The note was in the file."  # no figure: a stated one gets its source added
     record = w.run_new(request(["documents", "mail"]))
     answer = w.service.answer(record["task_id"])
     assert (record["state"], answer["verification"]["status"], answer["citations"]) == ("partially_completed", "unverified", [])
-    assert answer["answer"] == UNCITED and any(e["type"] == "final" and e["answer"]["answer"] == UNCITED for e in w.service.events_after(record["task_id"], 0))
+    assert answer["answer"] == said and any(e["type"] == "final" and e["answer"]["answer"] == said for e in w.service.events_after(record["task_id"], 0))
 
 
 @pytest.mark.criterion(1)

@@ -364,7 +364,7 @@ def _used(answer: str, listed: str, passages: Sequence[Any]) -> tuple[dict[str, 
 
 
 _WORD = re.compile(r"\w+")
-_RECORD = re.compile(r"[a-z_]+: ")  # a stored record's text: "amount: 86.40"
+_RECORD = re.compile(r"(?:[A-Z][^\n:]{0,60}\n)?[a-z_]+: ")  # a stored record's text: "amount: 86.40"
 _NEAR = 3  # words a line and a sentence share before the line is what the sentence speaks of
 
 

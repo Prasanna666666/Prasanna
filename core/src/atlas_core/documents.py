@@ -311,6 +311,116 @@ def terms(query: str) -> list[str]:
     return sorted(set(_query_words(query)))
 
 
+_FILLER = frozenset(  # words that make a sentence but say nothing about its subject
+    [
+        "a",
+        "about",
+        "all",
+        "am",
+        "an",
+        "and",
+        "any",
+        "are",
+        "as",
+        "at",
+        "be",
+        "been",
+        "by",
+        "can",
+        "come",
+        "coming",
+        "could",
+        "did",
+        "do",
+        "does",
+        "for",
+        "from",
+        "get",
+        "give",
+        "had",
+        "has",
+        "have",
+        "how",
+        "i",
+        "if",
+        "in",
+        "into",
+        "is",
+        "it",
+        "its",
+        "just",
+        "know",
+        "let",
+        "like",
+        "many",
+        "me",
+        "much",
+        "my",
+        "of",
+        "on",
+        "or",
+        "our",
+        "please",
+        "say",
+        "show",
+        "tell",
+        "that",
+        "the",
+        "their",
+        "them",
+        "there",
+        "these",
+        "they",
+        "this",
+        "those",
+        "to",
+        "up",
+        "us",
+        "was",
+        "we",
+        "were",
+        "what",
+        "when",
+        "where",
+        "which",
+        "who",
+        "whom",
+        "whose",
+        "why",
+        "will",
+        "with",
+        "would",
+        "you",
+        "your",
+    ]
+)
+_SHORTEST_PLURAL = 4
+
+
+def question_terms(query: str) -> list[str]:
+    """The words of a question worth searching for: without the filler words (unless there is nothing else), and each in its singular and plural
+    form, so "which trips do I have" finds what is stored as "Trip" and not everything that contains "have"."""
+    words = terms(query)
+    said = [word for word in words if word not in _FILLER]
+    if not said:
+        return words
+    forms = {form for word in said if word.isascii() and word.isalpha() and len(word) >= _SHORTEST_PLURAL - 1 for form in _forms(word)}
+    return sorted({*said, *forms})
+
+
+def matched(words: Sequence[str], text: str) -> int:
+    """How many of these words stand in the text."""
+    return len(set(words).intersection(_tokens(text)))
+
+
+def _forms(word: str) -> tuple[str, ...]:
+    if len(word) >= _SHORTEST_PLURAL and word.endswith("ies"):
+        return (f"{word[:-3]}y",)
+    if len(word) >= _SHORTEST_PLURAL and word.endswith("s") and not word.endswith("ss"):
+        return (word[:-1],)
+    return (f"{word}s",)
+
+
 # -- the folder-arrival watcher (UC-039): what changed in the folder since Atlas last looked ------------------------------------------------------------------
 ARRIVAL_BATCH = 50  # journal entries applied per step: a burst is taken in a bounded batch at a time, never in one long hold
 
@@ -1885,7 +1995,7 @@ class DocumentIndex(IndexStore):
     def search(self, source_type: str, query: str) -> Iterable[dict[str, Any]]:
         """Passages (one block each, exact span and locator) from the indexed documents, best match first, newest first among equals. Only for this index's own source type.
         Documents that changed on disk since they were indexed are skipped, never answered from their old text."""
-        words = terms(query)
+        words = question_terms(query)
         if source_type != self.source_type or not words:
             return []
         self._require()

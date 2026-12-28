@@ -42,7 +42,7 @@ from .attachment_review import (
     search_mailbox_snapshot,
 )
 from .document_formats import paragraph_blocks
-from .documents import FETCH_CHUNK, TRIAGE_LIMIT, IndexStore, iso_utc, terms
+from .documents import FETCH_CHUNK, TRIAGE_LIMIT, IndexStore, iso_utc, matched, question_terms
 from .evidence import StoredSource, sha256_text
 from .evidence import dated as _dated
 from .mail_attachment_facts import MAX_FACTS, AttachmentStore, attachment_facts
@@ -1034,7 +1034,7 @@ class MailIndex(IndexStore):
     def search(self, source_type: str, query: str) -> Iterable[dict[str, Any]]:
         """Passages (a stored header line, or one paragraph of a body) with exact spans and `message_part` locators, best match first, newest first among equals. Messages that
         changed since they were indexed are skipped, never answered from their old text."""
-        words = terms(query)
+        words = question_terms(query)
         if source_type != self.source_type or not words:
             return []
         self._require()
@@ -1042,7 +1042,9 @@ class MailIndex(IndexStore):
         if not derived:
             return self._best(words)
         # worked-out pages have places of their own, so they never push the owner's own records out of the result
-        return self._best(words, derived, True)[:DERIVED_LIMIT] + self._best(words, derived, False)
+        pages, own = self._best(words, derived, True)[:DERIVED_LIMIT], self._best(words, derived, False)
+        # and they only speak when they answer the question as well as a record does: a monthly total has "home" in it, but is not the home insurance
+        return [page for page in pages if not own or matched(words, page["text"]) >= matched(words, own[0]["text"])] + own
 
     def _best(self, words: list[str], derived: str = "", worked_out: bool = False) -> list[dict[str, Any]]:
         def wanted(key: str) -> bool:
