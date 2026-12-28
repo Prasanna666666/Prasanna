@@ -45,3 +45,13 @@ This entry records the separate `ui4-website-app` branch; it does not change or 
 - Hosted CI run `52364965089` (head `bbcbdbd0`) confirms lint, formatting, mypy, security, and core-failure-path checks passed. The Kit documentation gate still fails: 300 tracked source/test/script hashes are absent from the dated audit record, plus two Vulture findings for `quick_find` parameters in `core/tools/atlas_shell.py`. The shell functions now use the option: the root element records its state and the places dialog is omitted when disabled (commit `b2aecd9a`). The hash register remains an open repository-wide audit task; the test suite is skipped when this gate fails.
 - The latest website launcher source (head `815959ff`) adds an explicit Foundation import and bounds each readiness request to two seconds; only HTTP responses below 400 count as ready.
 - Latest hosted runs for `815959ff`: CI `52365292633` and Native apps `52365292818`; both queued when recorded. The M6 runtime check remains owner-device-only.
+
+
+## Follow-up closure pass — 28 Dec 2026
+
+- Fixed `CoreSupervisor.ensureRunning()`: it now attempts to install or refresh the per-user LaunchAgent before returning success for an already-answering Core socket. This closes the first-launch/login-start edge case where a manually started Core could be adopted without installing the login agent. Commit: `8ca331b1a9e3d2679e084988440de1e7fa171302`. Hosted macOS compilation is pending; no runtime claim is made.
+- Rechecked CI run `52365292633`: security and core-failure-paths passed; Kit failed only at the audit hash check (300 tracked in-scope files have no current SHA-256 entry). Ruff, format, and mypy passed. Both Core Python matrix jobs were still running at the check time.
+- CI run `52365215994` has the same 300-hash gate failure; security and core-failure-paths passed, Core matrix jobs still running at the check time.
+- Native Apps run `52365292818` remains queued across its six macOS jobs. The CoreSupervisor fix should trigger a new Native Apps run.
+- Hash remediation remains open. Do not copy stale hashes forward, mark unreviewed files as line-by-line reviewed, or weaken the gate. The correct closure is a reproducible current-hash snapshot plus a separate statement of review coverage.
+- The M6 Mac runtime test remains owner-device-only and has not been performed. PR #8 remains untouched; this work stays on `ui4-website-app`.
