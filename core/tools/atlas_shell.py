@@ -83,8 +83,9 @@ def _links(active: str) -> str:
 
 def open_shell(active: str, quick_find: bool = True) -> str:
     """Everything before the page's own content: the menu and the opening of <main>. `quick_find=False` leaves out the places dialog (Chat)."""
+    quick_find_attr = "true" if quick_find else "false"
     return (
-        f"<div class='app' data-section='{escape(active)}'>"
+        f"<div class='app' data-section='{escape(active)}' data-quick-find='{quick_find_attr}'>"
         "<aside class='side' aria-label='Sections'>"
         f"<a class='brand' href='/home' aria-label='Atlas home'>{MARK}<span>Atlas</span></a>"
         f"<nav class='rail' aria-label='Main'>{_links(active)}</nav>"
@@ -100,7 +101,11 @@ def close_shell(quick_find: bool = True) -> str:
     bar = [f"<a href='{path}' aria-label='{escape(label)}'>{_icon(icon)}<span>{escape(label)}</span></a>" for _key, label, path, icon in (*TOP, QUIET[1])]
     bar.insert(2, f"<button type='button' id='palette-open-small' aria-label='My life' aria-haspopup='dialog'>{_icon(GRID)}<span>My life</span></button>")
     tiles = "".join(f"<a class='life l-{key}' href='{path}'>{_icon(icon)}<span>{escape(label)}</span></a>" for key, label, path, icon in MY_LIFE)
-    dialog = f"<dialog id='palette' aria-labelledby='palette-title'><h2 id='palette-title'>My life</h2><nav class='lives' aria-label='My life'>{tiles}</nav></dialog>"
+    dialog = (
+        f"<dialog id='palette' aria-labelledby='palette-title'><h2 id='palette-title'>My life</h2><nav class='lives' aria-label='My life'>{tiles}</nav></dialog>"
+        if quick_find
+        else ""
+    )
     return f"</main></div><nav class='tabbar' aria-label='Main, small screens'>{''.join(bar)}</nav>{dialog}<script data-frame>{SCRIPT}</script>"
 
 
