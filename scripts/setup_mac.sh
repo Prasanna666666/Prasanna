@@ -1,11 +1,11 @@
 #!/bin/bash
 # Sets up Atlas on a Mac from nothing. Paste this one line in Terminal (it is also the way to update Atlas later):
-#   /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Prasanna666666/Prasanna/ui4-native-scratch/scripts/setup_mac.sh)"
+#   /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Prasanna666666/Prasanna/ui4-website-app/scripts/setup_mac.sh)"
 # It can be run again at any time: a finished step is skipped, and no answer or file of yours is removed.
 # ATLAS_SETUP_QUIET=1 asks nothing (the hosted test uses it).
 set -u
 REPO="https://github.com/Prasanna666666/Prasanna.git"
-BRANCH="${ATLAS_BRANCH:-ui4-native-scratch}"
+BRANCH="${ATLAS_BRANCH:-ui4-website-app}"
 HOME_DIR="$HOME/atlas"
 DATA="$HOME/Library/Application Support/Atlas/Core"
 PYTHON_PKG="https://www.python.org/ftp/python/3.13.9/python-3.13.9-macos11.pkg"
@@ -121,4 +121,12 @@ else
 fi
 
 echo
-echo "Atlas is set up. For the website, double-click start_atlas.command in $HOME_DIR/scripts."
+step "10: the separate website app"
+if ATLAS_OUT="$HOME/Applications" /bin/sh native/macos/build_website_app.sh; then
+  echo "Atlas Website.app is in your Applications folder. It starts without Terminal."
+else
+  echo "The website app could not be built. You can still open the website with scripts/start_atlas.command."
+fi
+
+echo
+echo "Atlas is set up. Open Atlas for the native app, or Atlas Website for the browser experience."
