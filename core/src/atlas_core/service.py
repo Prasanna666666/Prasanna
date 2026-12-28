@@ -2252,8 +2252,9 @@ class TaskService:
         d.log.emit("model.requested", "gate", task_id, count=len(context.passages))
         try:
             saved = d.store.checkpoint(task_id)[1]
-            if saved.get("plan_refused") and "specialist_grants" not in saved:
-                raise ModelUnavailable("plan_refused")  # an ordinary question the model just refused to plan is not put to it again
+            # A failed intent pass must not trigger personal-data retrieval, but it must not
+            # disable ordinary conversation either. The direct reply path is deliberately
+            # evidence-free: plain_reply rejects unsupported claims about the owner.
             mode, choice = saved.get("model_mode"), saved.get("model_choice")
             priority = "background" if background else None
             notes = () if alone or background else self._specialist_notes(task_id, token, question, ranked)
