@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import stat
 from collections.abc import Callable
 from pathlib import Path
 
@@ -85,10 +86,10 @@ class SpotlightSearch:
                 # callers still perform a descriptor-relative no-follow read.
                 resolved = candidate.resolve(strict=True)
                 relative = resolved.relative_to(root)
-                info = resolved.lstat()
+                info = resolved.stat()
             except (OSError, ValueError):
                 continue
-            if not relative.parts or not resolved.is_file() or resolved.is_symlink():
+            if not relative.parts or not stat.S_ISREG(info.st_mode):
                 continue
             key = str(resolved)
             if key not in seen:
