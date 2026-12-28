@@ -1186,11 +1186,10 @@ def _finance_unusual_rows(unusual_rows: list[Any]) -> list[dict[str, Any]]:
         for u in unusual_rows[-FINANCE_UNUSUAL_LIMIT:]
     ]
 
-
-
 def _empty_draft_metadata() -> tuple[list[dict[str, Any]], int, dict[str, Any], list[dict[str, Any]], int]:
     """Typed empty metadata for the planner-completed reply fast path."""
     return [], 0, {}, [], 0
+
 
 class TaskService:
     """Runs the owner's tasks: practice, submission, cancellation, expiry, handoffs and receipts."""
@@ -1796,6 +1795,8 @@ class TaskService:
 
         # Intent and source selection precede retrieval. The planner receives no document passages.
         queries = self._plan(task_id, token, question)
+        if self._becomes_errand(task_id, token):
+            return self._agent_retrieve(task_id, token, question)
         _, saved = d.store.checkpoint(task_id)
         plan = saved.get("chat_plan", {})
         if plan.get("team") is True and len(queries) > 1:
@@ -1813,8 +1814,6 @@ class TaskService:
             # Durable marker immediately before the selected reads, never for sources the model did not choose.
             d.store.note(task_id, {"retrieval_started": sorted(queries)}, d.clock())
             d.faults.hit("after:attempt")
-        if self._becomes_errand(task_id, token):
-            return self._agent_retrieve(task_id, token, question)
         if not queries:
             # A rejected or unavailable plan is not permission to fan the owner's question
             # out across every permitted source. Fail closed: the answer path can still
