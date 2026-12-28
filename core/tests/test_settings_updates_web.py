@@ -19,25 +19,32 @@ def test_documents_and_photos_have_a_button_and_mail_has_its_switch(tmp_path):
     page = web.settings_page(_site(tmp_path, _row("mail", "morning"), _row("documents", "asked"), _row("photos", "asked", updating=True))).decode()
     assert page.count("Update now</button>") == 3
     assert "Not updated yet" in page and "Updating now" in page
-    assert "role='switch' class='switch' aria-checked='true' aria-label='Update mail and notes every morning'" in page
+    assert "role='switch' class='switch' aria-checked='true' aria-label='Update mail automatically'" in page
 
 
 def test_a_stopped_morning_update_shows_the_switch_off(tmp_path):
     page = web.settings_page(_site(tmp_path, _row("mail", "morning", state="paused"))).decode()
-    assert "aria-checked='false' aria-label='Update mail and notes every morning'" in page and "name='auto' value='on'" in page
+    assert "aria-checked='false' aria-label='Update mail automatically'" in page and "name='auto' value='on'" in page
+
+
+def test_mail_and_notes_are_switched_one_by_one(tmp_path):
+    page = web.settings_page(_site(tmp_path, _row("mail", "morning", state="paused"), _row("notes", "morning"))).decode()
+    assert "aria-checked='false' aria-label='Update mail automatically'" in page
+    assert "aria-checked='true' aria-label='Update notes, reminders and calendar automatically'" in page
+    assert "aria-label='Update mail now'" in page  # a stopped source still updates when asked
 
 
 def test_nothing_is_offered_without_the_core_or_a_mailbox(tmp_path):
     assert "Update now" not in web.settings_page(SimpleNamespace(docs=tmp_path, photos=tmp_path, core_link=None)).decode()
-    assert "Update mail and notes every morning" not in web.settings_page(_site(tmp_path, _row("documents", "asked"))).decode()
+    assert "automatically" not in web.settings_page(_site(tmp_path, _row("documents", "asked"))).decode()
 
 
 @pytest.mark.parametrize(
     ("form", "body"),
     [
         ({"source": "photos", "now": "yes"}, [{"watcher_id": "photos", "update_now": True}]),
-        ({"source": "morning", "auto": "off"}, [{"watcher_id": "mail", "paused": True}, {"watcher_id": "notes", "paused": True}]),
-        ({"source": "morning", "auto": "on"}, [{"watcher_id": "mail", "paused": False}, {"watcher_id": "notes", "paused": False}]),
+        ({"source": "mail", "auto": "off"}, [{"watcher_id": "mail", "paused": True}]),
+        ({"source": "notes", "auto": "on"}, [{"watcher_id": "notes", "paused": False}]),
         ({"source": "documents", "auto": "off"}, []),
         ({"source": "connector_home", "now": "yes"}, []),
         ({}, []),

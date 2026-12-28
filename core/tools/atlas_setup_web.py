@@ -444,18 +444,19 @@ def _update_button(source: str, label: str) -> str:
     )
 
 
-MORNING = {"mail": "Mail", "notes": "Notes"}  # these update by themselves every morning; documents and photos only from their button
+MORNING = {"mail": "Mail", "notes": "Notes, reminders and calendar"}  # these update by themselves every morning; documents and photos only from their button
 
 
 def _morning_rows(rows: dict[str, dict[str, Any]]) -> str:
-    """Mail and notes update by themselves every morning; the one switch stops that, and a button updates either at any time (UC-038)."""
-    morning = [row for source in MORNING if (row := rows.get(source)) is not None]
-    if not morning:
-        return ""
-    on = any(row.get("state") != "paused" for row in morning)
-    switch = _switch("Update mail and notes every morning", "/setup/update", on, {"source": "morning", "auto": "off" if on else "on"})
-    each = "".join(_row(name, _update_button(source, name), _when(rows[source])) for source, name in MORNING.items() if source in rows)
-    return each + _row("Update mail and notes every morning", switch)
+    """Mail and notes each have a button that updates them now and a switch for the update every morning (UC-038)."""
+    out = ""
+    for source, name in MORNING.items():
+        if (row := rows.get(source)) is None:
+            continue
+        on, label = row.get("state") != "paused", f"Update {name.lower()} automatically"
+        switch = _switch(label, "/setup/update", on, {"source": source, "auto": "off" if on else "on"})
+        out += _row(name, _update_button(source, name), _when(row)) + _row(label, switch, "Every morning at 05:00" if on else "Off")
+    return out
 
 
 def update_requests(form: dict[str, str]) -> list[dict[str, Any]]:
@@ -463,8 +464,8 @@ def update_requests(form: dict[str, str]) -> list[dict[str, Any]]:
     source = form.get("source", "")
     if source in (*MORNING, "documents", "photos") and form.get("now") == "yes":
         return [{"watcher_id": source, "update_now": True}]
-    if source == "morning" and form.get("auto") in ("on", "off"):
-        return [{"watcher_id": each, "paused": form["auto"] == "off"} for each in MORNING]
+    if source in MORNING and form.get("auto") in ("on", "off"):
+        return [{"watcher_id": source, "paused": form["auto"] == "off"}]
     return []
 
 

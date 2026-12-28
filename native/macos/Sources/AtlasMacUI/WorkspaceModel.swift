@@ -202,11 +202,9 @@ final class WorkspaceModel: ObservableObject {
     }
 
     /// UC-038: the one switch for the morning update of mail and notes.
-    func setMorningUpdates(_ on: Bool) async {
+    func setMorningUpdate(_ source: String, _ on: Bool) async {
         guard let core else { return }
-        for source in sourceUpdates where source.pace == "morning" {
-            do { try await core.pauseUpdates(source.watcherId, !on) } catch { describe(error) }
-        }
+        do { try await core.pauseUpdates(source, !on) } catch { describe(error) }
         await loadSourceUpdates()
     }
 

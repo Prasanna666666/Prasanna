@@ -204,9 +204,11 @@ struct SettingsScreen: View {
             }
             if !shownUpdates.isEmpty {
                 group("Updates") {
-                    ForEach(shownUpdates) { update in updateRow(update) }
-                    if shownUpdates.contains(where: { $0.pace == "morning" }) {
-                        toggleRow("Update mail and notes every morning", morningUpdates)
+                    ForEach(shownUpdates) { update in
+                        updateRow(update)
+                        if update.pace == "morning" {
+                            toggleRow("Update \(Self.updateName(update.watcherId).lowercased()) every morning", morningUpdate(update.watcherId))
+                        }
                     }
                 }
             }
@@ -247,10 +249,15 @@ struct SettingsScreen: View {
         ["mail", "notes", "documents", "photos"].compactMap { id in model.sourceUpdates.first { $0.watcherId == id && $0.state != "stopped" } }
     }
 
-    private var morningUpdates: Binding<Bool> {
+    /// Notes are read together with Apple Reminders and Calendar.
+    private static func updateName(_ source: String) -> String {
+        source == "notes" ? "Notes, reminders and calendar" : source.prefix(1).uppercased() + source.dropFirst()
+    }
+
+    private func morningUpdate(_ source: String) -> Binding<Bool> {
         Binding(
-            get: { model.sourceUpdates.contains { $0.pace == "morning" && $0.state != "paused" } },
-            set: { on in Task { await model.setMorningUpdates(on) } }
+            get: { model.sourceUpdates.contains { $0.watcherId == source && $0.state != "paused" } },
+            set: { on in Task { await model.setMorningUpdate(source, on) } }
         )
     }
 
@@ -258,7 +265,7 @@ struct SettingsScreen: View {
         VStack(alignment: .leading, spacing: 0) {
             HairlineRule()
             HStack(spacing: 16) {
-                Text(display(update.watcherId)).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.text)
+                Text(Self.updateName(update.watcherId)).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.text)
                 Spacer()
                 if update.updating == true {
                     Text("Updating").font(AtlasStyle.body).foregroundStyle(AtlasStyle.muted)

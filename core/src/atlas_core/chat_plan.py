@@ -67,11 +67,11 @@ def _entries(lookups: list, permitted: Collection[str]) -> tuple[dict[str, str] 
         source, query = item["source"], item["query"]
         if not isinstance(source, str) or source not in permitted:
             return None, "source_not_permitted" if isinstance(source, str) else "bad_entry"
+        if source in queries:
+            return None, "duplicate_source"
         if not isinstance(query, str) or not query.strip() or len(query) > MAX_QUERY_CHARS or _CONTROL.search(query):
             return None, "bad_query"
-        queries[source] = (
-            f"{queries[source]} {query.strip()}"[:MAX_QUERY_CHARS] if source in queries else query.strip()
-        )  # two ideas for one source are one search
+        queries[source] = query.strip()
     return queries, "accepted"
 
 
