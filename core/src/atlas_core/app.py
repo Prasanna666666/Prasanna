@@ -2581,7 +2581,6 @@ class Core:
     def _refresh_adapter_types(self) -> None:
         """The record domains the owner may designate: all of them, except that Finance and Health wait for a passed restore drill when the Core was told to require one."""
         c = self.config
-        rules = load_rules()
         adapters = [
             *c.records,
             *(OWN_RECORD_SOURCES if c.search_own_records and c.edits_key is not None else ()),
