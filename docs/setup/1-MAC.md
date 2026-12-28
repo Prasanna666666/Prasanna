@@ -27,13 +27,22 @@ Free disk space: about 65 GB while it installs on a Mac with 32 GB memory or mor
    | Recovery phrase | Make up at least 12 characters, type it twice, **write it on paper** |
    | Choose where backups go | Pick another drive if you have one |
 
-4. Wait for **Atlas is set up**. Atlas opens by itself. Later it is in your **Applications** folder.
+4. Wait for **Atlas is set up**. Atlas opens by itself and is added to **Applications**.
 
-If it stops, read the last line, fix that one thing, and paste the same line again. It continues where it stopped.
+## Start Atlas (normal use)
 
-**If you see `bad interpreter` mentioning `.atlas-venv.new-.../python3.11`:** this is a stale `pip` launcher path, not an internet failure. Do not delete `.atlas-venv` or any `.atlas-venv.new-*` folder. The installer now runs pip through the environment's Python (`python3 -m pip`), which avoids that stale launcher. Run the install line again to update the installer and resume. If it still stops, copy the complete Terminal output and ask for help.
+**You do not need Terminal for everyday startup.**
 
-If the installer reaches **7 of 9: the AI model** and starts downloading a model you already installed, stop it with **Control + C**. The installer previously checked only for `model-signing.pub`, which could miss an installed model. The corrected installer checks the installed model manifest at `~/Library/Application Support/Atlas/Core/models/manifest.json` as well. Re-run the install line above to get the corrected version; it will preserve an existing model manifest and skip the download.
+1. Open **Finder**.
+2. Select **Applications**.
+3. Double-click **Atlas**.
+4. Wait for the Atlas chat screen.
+
+That's it. The app starts its local Core automatically. Leave Atlas open while using it.
+
+If Atlas is already open, just switch back to it. If it stops responding, quit with **Command + Q** and open it again from Applications.
+
+**The Terminal repair commands used during troubleshooting are one-time fixes, not daily startup steps.** Do not rerun setup, reinstall the model, or change keys just to start Atlas.
 
 ## First use
 
@@ -49,8 +58,12 @@ If the installer reaches **7 of 9: the AI model** and starts downloading a model
 - Mail and notes update by themselves at **05:00**. The Mac must be on; if it slept, they update when it wakes.
 - Documents and photos update only when you press **Update now**.
 
+## If setup fails
+
+Do not delete the Atlas data folder, model files, signing keys, or virtual environment. Do not repeat repair commands unless the specific error calls for them. Copy the complete error message and get help with that error.
+
 ## Update Atlas
 
-Quit Atlas and paste the same line again. Your data stays.
+Quit Atlas and paste the install line from the Install section again. Your data and installed model should be preserved.
 
 **Next:** [Your checklist](0-CHECKLIST.md) · [Website](2-WEBSITE.md) · [iPhone](3-IPHONE.md) · [Remove the blockers](4-BLOCKERS.md)
