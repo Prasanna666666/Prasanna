@@ -24,6 +24,8 @@ def speaks(core, plan: dict, words: str, seen: list) -> None:
 def test_a_greeting_is_answered_in_the_one_step_that_decides_and_reads_nothing(world, site, monkeypatch):  # noqa: F811
     core, seen, searched = world.open(), [], []
     monkeypatch.setattr(core.service._d.retriever, "search", lambda *asked: searched.append(asked) or [])
+    monkeypatch.setattr(core.service, "_answer_with_web", lambda *args: pytest.fail("small talk must not invoke web tools"))
+    monkeypatch.setattr(core.service, "_answer_with_skills", lambda *args: pytest.fail("small talk must not invoke specialist agents"))
     speaks(core, {"lookups": [], "reply": "Hi! What shall we do today?"}, "", seen)
     _, record, shown = ask_on_home(world, core, *site, "Hi")
     assert record["state"] == "completed" and searched == [] and [one.purpose for one in seen] == ["plan"]
