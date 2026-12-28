@@ -415,10 +415,10 @@ STEP_STATES = {
 
 def steps_block(link: Any, task_id: str, record: dict[str, Any]) -> str:
     """UC-030: the planned steps of an agent run and where each stands. Empty for an ordinary question."""
-    if not str(record.get("idempotency_key") or "").startswith(AGENT_PREFIX):
-        return ""
     report = link.task(task_id, "specialists")
     steps = (report or {}).get("steps")
+    if not steps and not str(record.get("idempotency_key") or "").startswith(AGENT_PREFIX):
+        return ""  # an ordinary question; one that asked for something to be done has steps
     if not steps and ((report or {}).get("recommendation") or {}).get("next") == "refine_goal":
         return (
             "<form method='post' action='/chat'><p role='status'><strong>One question first: what result do you want?</strong> Nothing was read or changed.</p>"

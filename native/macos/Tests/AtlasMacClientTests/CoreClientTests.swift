@@ -20,7 +20,7 @@ private func reply(_ text: String, version: String? = "1.1", status: Int = 200) 
     SignedCoreReply(status: status, apiVersion: version, body: Data(text.utf8))
 }
 private let consentJSON = """
-{"grants":[{"source_type":"documents","revoked":false,"expires_at":null}],
+{"grants":[{"grant_id":"grant-documents-1","source_type":"documents","revoked":false,"expires_at":null}],
 "sources":[{"source_type":"documents","os_access":"granted"}]}
 """
 private let taskJSON = """

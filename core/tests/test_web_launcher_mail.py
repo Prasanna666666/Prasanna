@@ -157,7 +157,7 @@ def test_con_01_the_card_shows_the_address_a_check_was_made_for_also_after_a_res
         assert "owner@example.invalid" not in card(call, "gmail")
 
 
-def test_mail_03_and_04_with_attachment_text_qualified_it_is_searched_kept_encrypted_read_again_and_deleted(fakes):
+def test_mail_03_and_04_attachment_text_of_connected_gmail_is_searched_read_again_and_never_copied_to_this_computer(fakes):
     tmp_path, security, setup = fakes
     kept = tmp_path / "docs" / ".atlas-attachment-text"
     with launched(tmp_path, security, setup + QUALIFIED) as (call, _docs):
@@ -167,22 +167,16 @@ def test_mail_03_and_04_with_attachment_text_qualified_it_is_searched_kept_encry
         assert "<li>sheet.bin: format not supported</li>" in found  # the other file is reported with its reason
         home = call("POST", "/chat", {"q": "emails about zanzibar", "also_gmail": "1"})[1]
         assert "The zanzibar boiler costs EUR 40." in home  # the same through the Home question box
-        (stored,) = kept.glob("*.idx")
-        assert b"zanzibar" not in stored.read_bytes() and stored.stat().st_mode & 0o077 == 0
+        assert not list(kept.glob("*"))  # Gmail is a connector: what a search read is not kept
         preview = re.search(r"/mail/attachment\?ticket=[0-9a-f]+&amp;n=1&amp;name=note.txt", found).group(0).replace("&amp;", "&")
         assert "<li>The zanzibar boiler costs EUR 40.</li>" in call("GET", preview)[1]
         assert "Not searched: format not supported." in call("GET", preview.replace("note.txt", "sheet.bin"))[1]
 
         (tmp_path / "note.txt").write_text("The zanzibar boiler now costs EUR 55.\n", encoding="utf-8")  # the message changed at the provider
         assert "now costs EUR 55." in call("GET", preview)[1]
-        (again,) = kept.glob("*.idx")
-        assert again == stored
-
-        assert "Attachment text removed: 1 file(s)." in call("POST", "/mail/purge", {})[1] and list(kept.glob("*.idx")) == []
-        call("GET", "/mail?q=zanzibar")
-        assert len(list(kept.glob("*.idx"))) == 1
-        call("POST", "/mail/disconnect", {})  # disconnecting takes the text it brought in with it
-        assert list(kept.glob("*.idx")) == []
+        call("POST", "/mail/purge", {})
+        assert not list(kept.glob("*"))
+        call("POST", "/mail/disconnect", {})
         assert "EUR 55" not in call("GET", preview)[1]
 
 

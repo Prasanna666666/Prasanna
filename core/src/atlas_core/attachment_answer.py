@@ -214,12 +214,14 @@ def answer_picked_text(  # noqa: PLR0913 - explicit short-lived text, authority,
     *,
     choice: str | None = None,
     turns: tuple[tuple[str, str], ...] = (),
+    extracts: bool = False,
 ) -> dict[str, Any]:
     """The owner-selected text is the sole evidence, not a path or a durable document designation. `choice` is the owner's model choice ("auto" or a model id)
-    the question is asked under (PRD-4-06); the reply names the model that wrote the answer and what was measured, never text."""
+    the question is asked under (PRD-4-06); the reply names the model that wrote the answer and what was measured, never text.
+    `extracts`: the caller shows only the exact extracts and rests no choice on the answer, so an unproven sentence around a proven extract is allowed."""
     _check_reviewed_text(text, original_sha256)
     with task_mode(None, choice=choice):
-        return _snapshot_quotes(text, original_sha256, question, authority, model, clock, provider=False, turns=turns)
+        return _snapshot_quotes(text, original_sha256, question, authority, model, clock, provider=False, turns=turns, extracts=extracts)
 
 
 _ROUTE_REASONS = ("primary_model", "deep_model", "fallback_model", "memory_fallback")  # the closed gateway reasons the Details may name
@@ -295,6 +297,7 @@ def _snapshot_quotes(  # noqa: PLR0913 - one bounded snapshot and its explicit p
     *,
     provider: bool,
     turns: tuple[tuple[str, str], ...] = (),
+    extracts: bool = False,
 ) -> dict[str, Any]:
     query = question.strip()
     if not 1 <= len(query) <= MAX_QUESTION or not query.isprintable():
@@ -346,7 +349,10 @@ def _snapshot_quotes(  # noqa: PLR0913 - one bounded snapshot and its explicit p
     # The source was searched whether or not the answer verified, so its passage count is reported on both paths.
     sources = [_searched_source(source, context, len(envelope["citations"]))]
     quotes = list(dict.fromkeys(cite["quote"] for cite in envelope["citations"] if cite.get("quote", "").strip()))
-    if envelope["verification"]["status"] != "verified" or not quotes:
+    checked = envelope["verification"]
+    unproven = any(checked[part] for part in ("unproven_figures", "unproven_dates", "citation_failures"))
+    accepted = ("verified", "partially_verified") if extracts else ("verified",)  # a figure or date without proof still refuses either way
+    if checked["status"] not in accepted or unproven or not quotes:
         return {"status": "not_verified", "original_sha256": original_sha256, "quotes": [], **({} if provider else _model_details(draft, sources, total_ms))}
     # Return only source-exact extracts. A generated paraphrase is not evidence that the underlying message says it.
     details = {} if provider else _model_details(draft, sources, total_ms)  # the owner's own file question only; the provider reply keeps its contract

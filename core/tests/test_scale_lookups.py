@@ -47,7 +47,7 @@ def corpus(tmp_path_factory):
             "body": f"Synthetic message {n} about the {WORDS[(n * 7) % 10]} and reference Q{n}.",
         }
         if n < WITH_ATTACHMENT:
-            message["raw"] = _raw(n)
+            message |= {"raw": _raw(n), "content_sha": f"version-{n}"}  # kept only for a message whose version is known
         messages.append(message)
     docs = root / "docs"
     docs.mkdir()

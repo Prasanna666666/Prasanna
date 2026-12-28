@@ -83,7 +83,10 @@ jobs:
       - name: The Mac app's own tests
         if: always()
         working-directory: native/macos
-        run: swift test 2>&1 | tail -60; exit "${PIPESTATUS[0]}"
+        run: |
+          swift test > test.log 2>&1 && ok=0 || ok=1
+          grep -E "error:|Executed|failed|passed" test.log | sort -u | tail -80
+          exit $ok
   iphone:
     strategy:
       fail-fast: false

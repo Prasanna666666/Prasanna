@@ -97,9 +97,9 @@ def test_public_read_permission_and_revocation_while_model_works(tmp_path, monke
         owner("POST", "/v1/web/hosts", {"host": "press.example.org"})
         original = core.api._picked_text_answer
 
-        def changed(*args):
+        def changed(*args, **choices):
             owner("POST", "/v1/web/hosts/remove", {"host": "press.example.org"})
-            return original(*args)
+            return original(*args, **choices)
 
         monkeypatch.setattr(core.api, "_picked_text_answer", changed)
         denied = owner("POST", ROUTE, (_body(urls=[FEED]) | {"interest": "official release"}), status=403)

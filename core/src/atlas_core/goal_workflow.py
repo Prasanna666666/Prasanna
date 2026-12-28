@@ -551,6 +551,18 @@ def agent_incomplete(agent: Mapping[str, Any]) -> bool:
     return not agent["accepted"] or any(step["state"] != "done" for step in agent["steps"])
 
 
+_TOLD = {
+    "done": "Atlas has already done this because the owner asked; say so, never tell the owner to do it",
+    "held": "Prepared, and it waits for the owner's approval; say so",
+}
+
+
+def told(agent: Mapping[str, Any] | None) -> tuple[str, ...]:
+    """What the writer of the answer must know of the errand's actions: which are done and which wait. Without it the answer tells the owner to do what was done."""
+    rows = [step for step in (agent or {}).get("steps", []) if step["tool"] != "search" and step["state"] in _TOLD]
+    return tuple(f"{_TOLD[step['state']]}: {step['tool'].replace('.', ' ')} {str(step.get('payload', {}).get('title', ''))[:120]}".rstrip() for step in rows)
+
+
 def agent_scrubbed(agent: Mapping[str, Any]) -> dict[str, Any]:
     """What a finished task keeps of its plan: tools, states and ids, never a query or a payload."""
     return {"accepted": agent["accepted"], "steps": [{key: step[key] for key in _AGENT_KEPT if key in step} for step in agent["steps"]]}

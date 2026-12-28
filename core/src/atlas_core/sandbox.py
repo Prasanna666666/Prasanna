@@ -161,6 +161,16 @@ def mac_cpu_candidate_profile(
         raise SandboxUnavailable("unbounded_cpu_worker_scope") from None
 
 
+# What Python and the system loader need to start under "deny everything", measured on Mac runners: public system facts only, nothing of the owner's.
+STARTUP_SYSCTLS = (
+    '(allow sysctl-read (sysctl-name "hw.ncpu")(sysctl-name "hw.logicalcpu")(sysctl-name "hw.memsize")'
+    '(sysctl-name "hw.pagesize")(sysctl-name "kern.osrelease")'
+    # Hosted startup isolated these read-only OS/architecture identifiers.
+    '(sysctl-name "hw.machine")(sysctl-name "kern.osproductversion")(sysctl-name "kern.osvariant_status")(sysctl-name "kern.bootargs")(sysctl-name "kern.iossupportversion")(sysctl-name "kern.ostype")(sysctl-name "kern.hostname")(sysctl-name "kern.version")(sysctl-name "hw.cpufamily")(sysctl-name "hw.cpusubfamily")(sysctl-name "hw.nperflevels")(sysctl-name "hw.perflevel0.name")(sysctl-name "hw.perflevel1.name"))'
+)
+CRYPTEXES = ("/System/Cryptexes/OS", "/System/Volumes/Preboot/Cryptexes/OS")  # where newer systems keep the shared system libraries
+
+
 # Read-only shader support, without user caches, extensions, preferences daemons,
 # networking, or the broad hardware rules used by a browser GPU process.
 # Initial candidate, not native evidence:
@@ -189,7 +199,7 @@ def mac_mlx_candidate_profile(
         owner_scope=owner_scope,
         python=python,
         gpu_rules=METAL_CANDIDATE_RULES,
-        system_roots=("/System/Cryptexes/OS", "/System/Volumes/Preboot/Cryptexes/OS"),
+        system_roots=CRYPTEXES,
     )
 
 
@@ -227,10 +237,7 @@ def _mac_strict_profile(
             '(allow file-read-data (literal "/dev/null")(literal "/dev/random")(literal "/dev/urandom"))',
             '(allow file-write-data (literal "/dev/null"))',
             "(allow process-exec* " + executables + ")",
-            '(allow sysctl-read (sysctl-name "hw.ncpu")(sysctl-name "hw.logicalcpu")(sysctl-name "hw.memsize")'
-            '(sysctl-name "hw.pagesize")(sysctl-name "kern.osrelease")'
-            # Hosted startup isolated these read-only OS/architecture identifiers.
-            '(sysctl-name "hw.machine")(sysctl-name "kern.osproductversion")(sysctl-name "kern.osvariant_status")(sysctl-name "kern.bootargs")(sysctl-name "kern.iossupportversion")(sysctl-name "kern.ostype")(sysctl-name "kern.hostname")(sysctl-name "kern.version")(sysctl-name "hw.cpufamily")(sysctl-name "hw.cpusubfamily")(sysctl-name "hw.nperflevels")(sysctl-name "hw.perflevel0.name")(sysctl-name "hw.perflevel1.name"))',
+            STARTUP_SYSCTLS,
             '(allow mach-lookup (global-name "com.apple.system.logger")(global-name "com.apple.logd")(global-name "com.apple.system.notification_center")(global-name "com.apple.system.opendirectoryd.libinfo"))',
             ("(allow file-read-data " + _paths_literal(sorted(set(map(_real, read_files)))) + ")") if read_files else "",
             gpu_rules,
@@ -627,7 +634,7 @@ def mac_worker_candidate_profile(
     """macOS deny-by-default candidate for the internet-facing (`remote_https`) and untrusted-input workers. No private path is readable, nothing is
     writable but /dev/null (and the worker's own `writable` folder), and only a worker with `remote_https` may connect out, to port 443. `executables` adds
     the worker's own helper program (the browser). NOT qualified and not launched by default: a Mac must run it first."""
-    runtime = tuple(sorted({*map(_real, (sys.prefix, sys.base_prefix, *read_roots)), "/System/Library", "/usr/lib", "/private/var/db/dyld"}))
+    runtime = tuple(sorted({*map(_real, (sys.prefix, sys.base_prefix, *read_roots)), "/System/Library", "/usr/lib", "/private/var/db/dyld", *CRYPTEXES}))
     if "/" in runtime:
         raise SandboxUnavailable("unbounded_strict_worker_scope")
     write_roots = tuple(sorted({_real(p) for p in writable}))
@@ -640,14 +647,16 @@ def mac_worker_candidate_profile(
     return "".join(
         (
             "(version 1)(deny default)",
-            "(allow file-read-metadata)",
+            "(allow file-read-metadata)(allow system-info)",
+            '(allow file-read-data (literal "/")(literal "/private/etc/passwd")(literal "/dev/dtracehelper")(subpath "/private/var/db/timezone")(subpath "/usr/share/locale"))',
+            "(allow file-read-data " + _paths_literal(_ancestors(runtime)) + ")",
             "(allow file-read-data " + _paths(runtime) + ")",
             "(allow file-map-executable " + _paths(runtime) + ")",
             '(allow file-read-data (literal "/dev/null")(literal "/dev/random")(literal "/dev/urandom"))',
             '(allow file-write-data (literal "/dev/null"))',
             ("(allow file-write* " + _paths(write_roots) + ")") if write_roots else "",
             "(allow process-exec* " + "".join(f"(literal {json.dumps(p)})" for p in sorted({*_python_executables(python), *helpers})) + ")",
-            '(allow sysctl-read (sysctl-name "hw.ncpu")(sysctl-name "hw.pagesize")(sysctl-name "kern.osrelease")(sysctl-name "hw.machine")(sysctl-name "kern.osproductversion"))',
+            STARTUP_SYSCTLS,
             network,
         )
     )

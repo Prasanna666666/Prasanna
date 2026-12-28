@@ -22,6 +22,7 @@ private actor FixtureConnection: SignedAtlasCoreConnection {
                 "expires_at": ISO8601DateFormatter().string(from: Date().addingTimeInterval(600)),
                 "question": "Synthetic shared question", "state": "completed"
             ]], "more": false])
+        case ("POST", "/v1/sync"): return try reply(["results": [Any]()])  // UC-L16: no ruling on what the phone keeps
         case ("POST", "/v1/tasks"):
             acceptedBody = try JSONSerialization.jsonObject(with: body ?? Data()) as? [String: Any] ?? [:]
             return try reply(task(), status: 201)
@@ -58,7 +59,9 @@ final class MobileStateTests: XCTestCase {
         state.draft = "Synthetic question"
         await state.refreshConnection()
         XCTAssertEqual(state.linkState, .unavailable)
-        XCTAssertFalse(state.canSend)
+        await state.send()  // NA-73: nothing is connected, so one plain line is the reply and nothing is sent
+        XCTAssertEqual(state.currentTurns.last?.issue, "No source is connected yet.")
+        XCTAssertNil(state.currentTurns.last?.task)
         XCTAssertNil(state.handoffs)
     }
 
@@ -75,7 +78,7 @@ final class MobileStateTests: XCTestCase {
         await state.send()
         XCTAssertEqual(state.currentTurns.last?.answer?.answer, "Synthetic confirmed answer")
         let requests = await fixture.paths
-        XCTAssertEqual(requests, ["/v1/handoffs", "/v1/tasks", "/v1/tasks/device-task-1", "/v1/tasks/device-task-1/answer"])
+        XCTAssertEqual(requests, ["/v1/handoffs", "/v1/sync", "/v1/tasks", "/v1/tasks/device-task-1", "/v1/tasks/device-task-1/answer"])
         XCTAssertFalse(requests.contains("/v1/consent"))
         state.pauseForeground()
         XCTAssertNil(state.currentTurns.last?.answer)
@@ -88,7 +91,7 @@ final class MobileStateTests: XCTestCase {
         await state.openHandoff("shared-task-1")
         XCTAssertEqual(state.handoffAnswer?.answer?.answer, "Synthetic confirmed answer")
         let paths = await fixture.paths
-        XCTAssertEqual(paths, ["/v1/handoffs", "/v1/handoffs/read"])
+        XCTAssertEqual(paths, ["/v1/handoffs", "/v1/sync", "/v1/handoffs/read"])
         XCTAssertTrue(state.turns.isEmpty)
         await fixture.disconnect()
         await state.refreshConnection()
@@ -107,7 +110,7 @@ final class MobileStateTests: XCTestCase {
         XCTAssertFalse(state.canSend)
         await state.send()
         let paths = await fixture.paths
-        XCTAssertEqual(paths, ["/v1/handoffs"])
+        XCTAssertEqual(paths, ["/v1/handoffs", "/v1/sync"])
         state.attachment = nil
         XCTAssertTrue(state.canSend)
         // CHAT-03: a photo is looked at on the phone; until something is recognised there is nothing to send.

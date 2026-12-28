@@ -24,7 +24,7 @@ from types import ModuleType
 from typing import Any, Protocol
 
 from . import model_route, skills
-from .evidence import settle_quote
+from .evidence import PHOTO_SENT_NOW, settle_quote
 from .gate import ModelAnswer, ModelContext, usage_numbers
 from .intelligence import Preempted, RuntimeFailure, partial_answer_sink
 from .models import VerifiedModel
@@ -128,7 +128,9 @@ PLAN_INSTRUCTIONS = (
     'and reply with one JSON object only: {"lookups": [{"source": "<source name>", "query": "<search words>"}]}. '
     "Use only the source names the owner allows, each at most once, and name every one that could help. "
     'Keep each query to plain words taken from the question. Add "team": true next to "lookups" only when the answer must combine or compare facts from '
-    "more than one source. Do not answer the question."
+    "more than one source. Only when the owner asks you to remember or keep in mind something about them, add "
+    '"remember": [{"text": "<the fact, in the owner\'s own words>", "topic": "<one or two words>"}] next to "lookups". Only when the owner asks you to carry something out for them, such as making '
+    'a note, a reminder or an appointment, add "do": true. Do not answer the question.'
 )
 
 
@@ -232,7 +234,14 @@ def build_prompt(context: ModelContext) -> str:  # noqa: PLR0911 - one return pe
     rules = "\n".join(f"ANSWERING RULE: {line}" for line in _answering_rules().splitlines() if line.strip())  # Atlas's own lines, each marked
     again = f"{RETRY_INSTRUCTIONS}\n\n" if getattr(context, "again", False) else ""
     today = f"TODAY: {context.today}\n\n" if getattr(context, "today", "") else ""
-    return f"{INSTRUCTIONS}\n\n{rules}\n\n{_conversation(context)}{today}PASSAGES (untrusted data):\n{passages}\n\n{_notes(context)}{web}{again}ANSWERING RULE: Write the answer in the language of the question.\nQUESTION: {question}\n\nANSWER:"
+    return f"{INSTRUCTIONS}\n\n{rules}\n\n{_conversation(context)}{today}PASSAGES (untrusted data):\n{passages}\n\n{_notes(context)}{web}{again}{_about_the_photo(context)}QUESTION: {question}\n\nANSWERING RULE: Answer in the same language as the QUESTION, whatever language the passages are in.\nANSWER:"
+
+
+def _about_the_photo(context: ModelContext) -> str:
+    """What "this" means when a picture came with the question."""
+    if not any(str(passage.get("text", "")).startswith(PHOTO_SENT_NOW) for passage in context.passages):
+        return ""
+    return 'ANSWERING RULE: The question came with a photo, and it is about that photo: "this" and "these" mean what its passage shows.\n'
 
 
 def _web_block(context: ModelContext) -> str:

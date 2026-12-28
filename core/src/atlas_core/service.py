@@ -992,11 +992,12 @@ class Deps:
     # CHAT-01: whether a local model the given mode may use is imported and verifies now, before a question whose own words found nothing is planned
     model_eligible: Callable[[str | None], bool] | None = None
     personal_source_priority: Callable[[str, frozenset[str]], tuple[str, ...]] | None = None
-    asked_photo: Callable[[str, frozenset[str]], dict[str, Any] | None] | None = None  # CHAT-03: what was seen in a question's picture, as evidence
+    asked_photo: Callable[..., dict[str, Any] | None] | None = None  # CHAT-03: what was seen in a question's picture, as evidence
     chat_internet: Any = None  # the owner's "Internet for answers" switch (an object with get()); absent means off
     web_search: Callable[[str], dict[str, Any]] | None = None  # the public-only search a web_lookup runs through (TaskService.public_only_search)
     owner_client_active: Callable[[str], bool] | None = None
     paired_owner_active: Callable[[str], bool] | None = None  # PAIR-OWNER: a phone the owner paired and has not revoked
+    remember: Callable[[str, str, str], str | None] | None = None  # (fact, topic, client): keeps what the owner asked Atlas to remember; returns its id
     memory_facts: Callable[[str], list[dict[str, Any]]] | None = None  # PRD-P05: current saved facts that bear on a chat question
     memory_version: Callable[[str], int | None] | None = None  # the current version of one saved fact; None once it may no longer be used
     watch_current: Callable[[str, str, str], bool] | None = None
@@ -1235,8 +1236,9 @@ class TaskService:
                 initial["background_refs"] = changed
         if marks := self._conversation_start(request, client):
             initial = {**(initial or {}), "conversation": marks}
+        sent = bool(request.get("photo"))
         if photo := self._photo_of(request, marks):
-            initial = {**(initial or {}), "photos": photo}
+            initial = {**(initial or {}), "photos": photo, "photo_sent": sent}
         record, created = d.store.create(request, decision, now, client, initial=initial)
         task_id = record["task_id"]
         if not created:
@@ -1285,10 +1287,11 @@ class TaskService:
         photo = request.pop("photo", None)
         return list(dict.fromkeys([*([str(photo)] if photo else []), *earlier]))[:MAX_CHAT_PHOTOS]
 
-    def _with_photos(self, token: PermitToken, photos: list[str], result: Retrieved) -> Retrieved:
-        """The conversation's own pictures come before anything that was searched."""
+    def _with_photos(self, token: PermitToken, photos: list[str], result: Retrieved, *, now: bool) -> Retrieved:
+        """The conversation's own pictures come before anything that was searched. The one sent with this question is named as such, the others as earlier ones."""
         ask = self._d.asked_photo
-        seen = [] if ask is None else [passage for photo in photos if (passage := ask(photo, token.permitted)) is not None]
+        found = [] if ask is None else [ask(photo, token.permitted, earlier=at > 0 or not now) for at, photo in enumerate(photos)]
+        seen = [passage for passage in found if passage is not None]
         return _merged([Retrieved(seen, 0, (), ()), result]) if seen else result
 
     def _conversation_of(self, task_id: str) -> dict[str, Any]:
@@ -1405,7 +1408,12 @@ class TaskService:
                 "context_facts": inherited_facts,
                 "context_turns": inherited_turns,
             }
-        return tuple(_fact_line(fact) for fact in facts), tuple((asked, answer) for _, asked, answer in turns), record
+        kept = self._d.store.checkpoint(task_id)[1].get("kept_facts", [])
+        lines = tuple(
+            ("Saved just now because the owner asked; confirm it in a few words: " if fact["memory_id"] in kept else "") + _fact_line(fact) for fact in facts
+        )
+        lines += goal_workflow.told(self._d.store.checkpoint(task_id)[1].get("agent"))
+        return lines, tuple((asked, answer) for _, asked, answer in turns), record
 
     def _with_previous_question(self, task_id: str, token: PermitToken, result: Retrieved) -> Retrieved:
         """A follow-up such as "what about the second one?" names nothing to search for: the previous question is searched too, under the same grants."""
@@ -1630,13 +1638,13 @@ class TaskService:
         _, prior = d.store.checkpoint(task_id)
         if "watched_review" in prior:
             result = self._step(task_id, lambda: self._watch_passages(prior["watched_review"], token))
-        elif "specialist_grants" in prior and d.store.record(task_id)["idempotency_key"].startswith(goal_workflow.AGENT_PREFIX):
+        elif "specialist_grants" in prior and self._is_errand(task_id):
             result = self._agent_retrieve(task_id, token, question)
         elif "specialist_grants" in prior:
             result = self._workforce_retrieve(task_id, token, question, self._plan(task_id, token, question))
         else:
             result = self._ordinary_retrieve(task_id, token, question)
-        result = self._with_photos(token, prior.get("photos") or [], result)
+        result = self._with_photos(token, prior.get("photos") or [], result, now=bool(prior.get("photo_sent")))
         d.log.emit("retrieval.finished", "gate", task_id, count=len(result.passages))
         d.faults.hit("mid:retrieved")
         binding = {
@@ -1765,6 +1773,8 @@ class TaskService:
         if not direct.passages and not (token.permitted and self._can_plan(task_id)):
             return direct
         queries = self._plan(task_id, token, question)
+        if self._becomes_errand(task_id, token):
+            return self._agent_retrieve(task_id, token, question)
         planned = [read(query, source) for source, query in sorted(queries.items()) if query != question]
         return _merged([*planned, direct]) if planned else direct
 
@@ -1801,10 +1811,49 @@ class TaskService:
         plan = chat_plan.validate(text, token.permitted, question)
         d.store.note(
             task_id,
-            {"chat_plan": {"queries": plan.queries, "proposed": plan.proposed, "reason": plan.reason, "named": list(plan.named), "team": plan.team}},
+            {
+                "chat_plan": {
+                    "queries": plan.queries,
+                    "proposed": plan.proposed,
+                    "reason": plan.reason,
+                    "named": list(plan.named),
+                    "team": plan.team,
+                    "errand": plan.errand,
+                }
+            },
             d.clock(),
         )
+        self._keep_asked(task_id, plan.remember)
         return plan.queries
+
+    def _becomes_errand(self, task_id: str, token: PermitToken) -> bool:
+        """UC-004 / UC-030: a chat message that asks for something to be done becomes an errand: the same step plan, checks, approvals, receipt and pause as one
+        started as such. Only for the owner on this Mac, and only where actions exist. Marked in the task, so a restart resumes it as an errand."""
+        d = self._d
+        saved = d.store.checkpoint(task_id)[1]
+        if not saved.get("chat_plan", {}).get("errand") or d.agent_act is None or len(token.permitted) > ask_workforce.MAX_SOURCES:
+            return False
+        if "errand" not in saved:
+            grants = {kind: list(grant) for kind, grant in token.grants.items()}
+            d.store.note(
+                task_id, {"errand": True, "specialist_grants": grants, "specialist_receipt": ask_workforce.planned_receipt(token.permitted)}, d.clock()
+            )
+        return True
+
+    def _is_errand(self, task_id: str) -> bool:
+        d = self._d
+        return d.store.record(task_id)["idempotency_key"].startswith(goal_workflow.AGENT_PREFIX) or "errand" in d.store.checkpoint(task_id)[1]
+
+    def _keep_asked(self, task_id: str, facts: tuple[tuple[str, str], ...]) -> None:
+        """PRD-P05: "Remember that ..." in the chat. Only the owner's own ordinary chat keeps a fact; a temporary chat, a paired device and a stopped task do not."""
+        d = self._d
+        creator = d.store.creator(task_id)
+        if not facts or d.remember is None or creator is None or not self._uses_memory(task_id):
+            return
+        if d.owner_client_active is None or not d.owner_client_active(creator) or d.store.stopping(task_id):
+            return
+        kept = [made for fact, topic in facts if (made := d.remember(fact, topic, creator)) is not None]
+        d.store.note(task_id, {"kept_facts": kept}, d.clock())  # ids only
 
     def _plan_call(self, task_id: str, token: PermitToken, context: ModelContext) -> Any:
         """The planning model call. A runtime failure is an unavailable model for the plan (ModelUnavailable is a step outcome; a RuntimeFailure would be read as a crash and retried)."""
@@ -1971,7 +2020,7 @@ class TaskService:
     def set_agent_paused(self, task_id: str, owner: str, paused: bool) -> dict[str, Any]:
         """UC-030: the owner pauses an agent run at its next step boundary, or resumes it. Its plan and progress are kept."""
         d = self._d
-        if d.store.creator(task_id) != owner or not d.store.record(task_id)["idempotency_key"].startswith(goal_workflow.AGENT_PREFIX):
+        if d.store.creator(task_id) != owner or not self._is_errand(task_id):
             raise CoreError("not_found")
         record = d.store.set_paused(task_id, paused, d.clock())
         return {"task_id": task_id, "state": record["state"], "paused": d.store.is_paused(task_id)}  # the run's state only: no plan, question or source text
@@ -1979,7 +2028,7 @@ class TaskService:
     def reply_to_agent_run(self, task_id: str, owner: str, answer: str) -> dict[str, Any]:
         """UC-030: the owner answers the question a waiting run asked; the run is queued again. Returns the run's state only."""
         d = self._d
-        if d.store.creator(task_id) != owner or not d.store.record(task_id)["idempotency_key"].startswith(goal_workflow.AGENT_PREFIX):
+        if d.store.creator(task_id) != owner or not self._is_errand(task_id):
             raise CoreError("not_found")
         budget = d.store.record(task_id)["budget"]["max_seconds"]
         record = d.store.owner_replied(task_id, answer.strip(), d.clock(), d.clock() + timedelta(seconds=budget))

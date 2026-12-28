@@ -730,6 +730,7 @@ class Core:
                 web_search=lambda query: self.service.public_only_search(query),  # noqa: PLW0108 - the service is made after this; the same public-only search and gates as the Search page
                 owner_client_active=self._active_owner_client,
                 paired_owner_active=lambda client: (port := getattr(self, "device_operations", None)) is not None and port.is_paired_owner_device(client),
+                remember=self._remember_asked,
                 memory_facts=self._memory_facts,
                 memory_version=self._memory_version,
                 watch_current=self.source_watch.preparation_current,
@@ -970,6 +971,20 @@ class Core:
     def _personal_source_priority(self, question: str, eligible: frozenset[str]) -> tuple[str, ...]:
         return self.memory.context_source_priority(question, eligible) if self.memory is not None else ()
 
+    def _remember_asked(self, fact: str, topic: str, client: str) -> str | None:
+        """A fact the owner asked for in the chat, kept as the owner's own statement (a preference, so every later question is answered with it). Asked twice,
+        it is kept once. Settings, Memory shows it and can change or delete it."""
+        if self.memory is None:
+            return None
+        same = next((item for item in self.memory.search(fact)["items"] if item["text"] == fact), None)
+        if same is not None:
+            return str(same["memory_id"])
+        try:
+            made = self.memory.remember(fact, topic=topic or None, category="preference", owner_active=lambda: self.clients.is_owner(client))
+        except CoreError:
+            return None  # the answer then says nothing was saved
+        return str(made["memory_id"])
+
     def _memory_facts(self, text: str) -> list[dict[str, Any]]:
         return self.memory.relevant_facts(text) if self.memory is not None else []
 
@@ -1080,8 +1095,8 @@ class Core:
             adapters=self.mcp_adapters,
             direct_mail=self.direct_mail,
             task_plan=lambda body: plan_owner_task(self.gateway, body, self.model_choice.get()),
-            picked_text_answer=lambda text, snap, question, current, turns=(): answer_picked_text(
-                text, snap, question, current, self.gateway, self.clock, choice=self.model_choice.get(), turns=turns
+            picked_text_answer=lambda text, snap, question, current, turns=(), extracts=False: answer_picked_text(
+                text, snap, question, current, self.gateway, self.clock, choice=self.model_choice.get(), turns=turns, extracts=extracts
             ),  # PRD-4-06: the owner's choice is named in the reply
             offline_sample=lambda current: answer_offline_sample(current, self.gateway, self.clock),
             chat_plan=lambda question, sources, current: plan_lookups(question, sources, current, self.gateway, self.clock, choice=self.model_choice.get()),

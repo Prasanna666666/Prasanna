@@ -12,6 +12,7 @@ from typing import Any, Protocol
 from .rules import load_rules
 
 CONTEXT_SIDE = 800
+PHOTO_SENT_NOW = "The photo sent with this question."  # how the passage of a picture sent with the question begins (CHAT-03)
 
 
 class CitationError(Exception):

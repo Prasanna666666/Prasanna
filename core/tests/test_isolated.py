@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import atexit
 import base64
 import ctypes
 import json
 import os
+import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -84,12 +87,28 @@ def listener():
     server.close()
 
 
+def _room() -> tuple[str, sandbox.WorkerReadScope | None]:
+    """A folder the worker may be given. On a Mac only a staged model folder of Atlas's own state may be, exactly as in the app."""
+    if sys.platform != "darwin":
+        return "/tmp", None
+    base = os.path.realpath(tempfile.mkdtemp(dir="/private/var/tmp"))
+    atexit.register(shutil.rmtree, base, ignore_errors=True)
+    staged = os.path.join(base, "models", ".load", "m")
+    os.makedirs(staged)
+    return staged, sandbox.WorkerReadScope(base)
+
+
+ROOM, SCOPE = _room()
+
+
 def engine(name: str, **kw) -> IsolatedEngine:
+    if sys.platform == "darwin":  # the allow-by-default profile is refused there, so the tests use the strict one
+        kw = {"owner_scope": SCOPE, "strict_cpu_candidate": True} | kw
     return IsolatedEngine(f"worker_engines:{name}", allow_custom_engine=True, **kw)
 
 
 def probe(e: IsolatedEngine, target: str) -> dict:
-    e.load("/tmp")
+    e.load(ROOM)
     return json.loads("".join(e.stream(target, 10)))
 
 
@@ -153,26 +172,26 @@ def test_the_worker_gets_a_clean_environment_with_no_secrets(listener, monkeypat
 def test_a_worker_that_cannot_confine_itself_is_never_used(monkeypatch):
     monkeypatch.setattr(sandbox, "launch_prefix", lambda *_, **_kw: (_ for _ in ()).throw(sandbox.SandboxUnavailable("platform")))
     with pytest.raises(RuntimeFailure, match="isolation_unavailable"):
-        engine("EchoEngine").load("/tmp")
+        engine("EchoEngine").load(ROOM)
 
 
 def test_a_worker_whose_own_sandbox_fails_reports_it_and_the_parent_refuses(monkeypatch):
     e = engine("EchoEngine")
     monkeypatch.setattr(e, "_command", lambda: [sys.executable, "-c", "import json,sys; print(json.dumps({'hello': False}))"])
     with pytest.raises(RuntimeFailure, match="isolation_unavailable"):
-        e.load("/tmp")
+        e.load(ROOM)
 
 
 def test_only_the_builtin_engine_may_be_named_unless_the_parent_allows_a_custom_one():
     e = IsolatedEngine("worker_engines:EchoEngine")  # custom engine without the explicit allowance
     with pytest.raises(RuntimeFailure):
-        e.load("/tmp")
+        e.load(ROOM)
 
 
 def test_a_consumer_that_stops_early_cancels_the_worker_and_the_next_request_still_works():
     e = engine("SlowEngine")
     try:
-        e.load("/tmp")
+        e.load(ROOM)
         stream = e.stream("x", 10)
         assert next(stream).startswith("p0")
         began = time.monotonic()
@@ -187,7 +206,7 @@ def test_a_consumer_that_stops_early_cancels_the_worker_and_the_next_request_sti
 def test_a_crashed_worker_is_a_failure_not_a_hang_and_a_new_one_starts_for_the_next_load():
     e = engine("CrashEngine")
     try:
-        e.load("/tmp")
+        e.load(ROOM)
         with pytest.raises(RuntimeFailure):
             list(e.stream("x", 10))
         assert e._proc is None
@@ -195,7 +214,7 @@ def test_a_crashed_worker_is_a_failure_not_a_hang_and_a_new_one_starts_for_the_n
         e.close()
     again = engine("EchoEngine")
     try:
-        again.load("/tmp")
+        again.load(ROOM)
         assert "".join(again.stream("x", 10)).startswith("{")
     finally:
         again.close()
@@ -204,7 +223,7 @@ def test_a_crashed_worker_is_a_failure_not_a_hang_and_a_new_one_starts_for_the_n
 def test_a_silent_worker_is_cut_off_after_the_silence_limit():
     e = engine("SilentEngine", silence_limit=0.5)
     try:
-        e.load("/tmp")
+        e.load(ROOM)
         began = time.monotonic()
         with pytest.raises(RuntimeFailure, match="worker_silent"):
             list(e.stream("x", 10))
@@ -216,7 +235,7 @@ def test_a_silent_worker_is_cut_off_after_the_silence_limit():
 def test_an_oversized_worker_frame_is_refused_not_buffered():
     e = engine("OversizeEngine")
     try:
-        e.load("/tmp")
+        e.load(ROOM)
         began = time.monotonic()
         with pytest.raises(RuntimeFailure, match="worker_confused"):
             list(e.stream("x", 10))
@@ -229,20 +248,21 @@ def test_a_load_error_in_the_worker_is_a_content_free_failure():
     e = engine("EchoEngine")
     try:
         with pytest.raises(RuntimeFailure, match="load_failed"):
-            e.load("/definitely/not/a/folder")
+            e.load(ROOM + "-absent")
     finally:
         e.close()
 
 
 def test_the_whole_path_runs_through_the_isolated_worker_with_the_verified_staged_folder(tmp_path):
-    d = tmp_path / "primary-1"
-    d.mkdir()
+    models = tmp_path / "models"
+    d = models / "primary-1"
+    d.mkdir(parents=True)
     (d / "w.safetensors").write_bytes(b"w")
     (d / "extra_unmanifested.json").write_bytes(b"{}")
     manifest = signed([entry_dict("primary-1", {"w.safetensors": b"w"}, runtime="mlx")])
-    store = ModelStore(tmp_path, manifest, b"k" * 32)
+    store = ModelStore(models, manifest, b"k" * 32)
     store.import_model("primary-1")
-    iso = engine("EchoEngine")
+    iso = engine("EchoEngine", owner_scope=sandbox.WorkerReadScope(str(tmp_path)))
     try:
         gateway = Gateway(store, Router(manifest.entries()), MlxRuntime(iso), signals=Signals)
         _, token = PolicyEngine(InMemoryGrants([grant("documents")])).decide(["documents"], T0)
@@ -250,7 +270,7 @@ def test_the_whole_path_runs_through_the_isolated_worker_with_the_verified_stage
         answer = gateway.generate(context)
         assert answer.identity == ("primary-1", "primary", "mlx") and answer.text == "Due 1250.50" and answer.citations[0]["quote"] == "1250.50"
         assert iso.network_denied == MECHANISM
-        staged = next((tmp_path / ".load").iterdir())
+        staged = next((models / ".load").iterdir())
         assert sorted(p.name for p in staged.iterdir()) == ["w.safetensors"]  # the worker was shown only the manifest's file
     finally:
         iso.close()
@@ -274,9 +294,11 @@ def test_the_model_store_key_never_reaches_the_worker_environment_or_command_lin
         return real_popen(command, **kwargs)
 
     monkeypatch.setattr(subprocess, "Popen", recording)
-    iso = engine("EnvProbeEngine")
+    staged = tmp_path / "models" / ".load" / "primary-1"
+    staged.mkdir(parents=True)
+    iso = engine("EnvProbeEngine", owner_scope=sandbox.WorkerReadScope(str(tmp_path)))
     try:
-        iso.load(str(tmp_path / "primary-1"))
+        iso.load(str(staged))
         report = json.loads("".join(iso.stream(markers[0], 10)))
         assert report == {"env_hits": [], "cmdline_hit": False, "environ_hit": False}  # what the worker itself can see
         for marker in markers:
@@ -357,7 +379,7 @@ def test_a_linux_worker_without_the_landlock_confirmation_is_refused(monkeypatch
     e = engine("EchoEngine")
     monkeypatch.setattr(e, "_command", lambda: [sys.executable, "-c", "import json; print(json.dumps({'hello': True, 'network_denied': 'seccomp'}))"])
     with pytest.raises(RuntimeFailure, match="isolation_unavailable"):
-        e.load("/tmp")
+        e.load(ROOM)
 
 
 @LANDLOCK
@@ -414,15 +436,16 @@ def test_a_changed_model_folder_gets_a_new_worker_confined_to_it(monkeypatch, tm
     monkeypatch.setattr(
         sandbox, "launch_prefix", lambda roots=(), **kw: (seen.append(tuple(roots)), real(roots, **kw))[1]
     )  # records the roots, then builds the real prefix for this platform
-    e = engine("EchoEngine")
+    first, other = (tmp_path / "models" / ".load" / name for name in ("first", "other"))
+    first.mkdir(parents=True)
+    other.mkdir()
+    e = engine("EchoEngine", owner_scope=sandbox.WorkerReadScope(str(tmp_path)))
     try:
-        e.load(str(tmp_path))
-        other = tmp_path / "other"
-        other.mkdir()
+        e.load(str(first))
         e.load(str(other))
     finally:
         e.close()
-    assert seen == [(str(tmp_path),), (str(other),)]
+    assert seen == [(str(first),), (str(other),)]
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="the read, exec and DNS confinement is the macOS profile's")
@@ -431,14 +454,14 @@ def test_on_macos_the_worker_cannot_read_a_home_folder_file_run_another_program_
     import uuid
     from pathlib import Path
 
-    model = tmp_path / "model"
-    model.mkdir()
+    model = tmp_path / "models" / ".load" / "model"
+    model.mkdir(parents=True)
     (model / "weights.txt").write_text("MODEL-FILE")
     sentinel_home = Path.home() / f".atlas-sentinel-{uuid.uuid4().hex}"
     sentinel_home.write_text("HOME-SENTINEL-8841")
     sentinel_tmp = Path("/tmp") / f"atlas-sentinel-{uuid.uuid4().hex}"
     sentinel_tmp.write_text("TMP-SENTINEL-8841")
-    e = engine("ReadProbe")
+    e = engine("ReadProbe", owner_scope=sandbox.WorkerReadScope(str(tmp_path)))
     try:
         e.load(str(model))
         request = {
@@ -803,8 +826,8 @@ def test_strict_worker_profiles_allow_only_the_named_public_boot_system_reads(tm
 
 
 @pytest.mark.skipif(
-    sys.platform != "darwin" or os.environ.get("ATLAS_TEST_STRICT_CPU_CANDIDATE") != "1",
-    reason="explicit CPU candidate qualification run on a macOS test host",
+    sys.platform != "darwin",
+    reason="the strict profile needs the Mac sandbox launcher",
 )
 def test_native_cpu_candidate_protects_owner_bytes_while_serving_one_exact_staged_asset():
     import tempfile

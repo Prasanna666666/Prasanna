@@ -33,20 +33,17 @@ Everything you have to do, in order. Tick as you go; the links have the exact cl
 
 ## Tell Atlas about you
 
-Things that are always true for you: what you eat, sizes, allergies, how you like to travel.
+Tell the chat, in whole sentences:
 
-1. Website → **Settings → Memory**.
-2. Under **Remember a fact** fill in:
+> Remember that I do not eat … and that … is fine.
 
-   | Field | Type |
-   |---|---|
-   | Topic | One or two words, for example `diet` |
-   | Fact | Whole sentences: what you do **not** want, and what is fine |
-   | Category | **Preference**, so every question uses it |
+Atlas answers that it is saved. It then uses it for every later question, also about photos.
 
-3. Save. It counts at once on the Mac, the website and the paired iPhone. Change or delete it in the same place.
+- Put things that belong together in one sentence. At most five facts are used per question.
+- See, change or delete a fact: **Settings**, **Memory**.
+- A temporary chat saves nothing.
 
-Atlas uses at most five such facts per question. Put things that belong together in one fact.
+You can also ask the chat to do something, for example "make a note to pay the rent" or "add the dentist on Tuesday at 9". An invitation to someone else always waits for your approval.
 
 ## Ask about a photo
 

@@ -171,7 +171,11 @@ _OPENING = "Simulate an imaginary"
 
 
 def _prompt(setup: PracticeSetup, *, first: bool, final: bool) -> str:
-    action = "Begin a new role-play. Do not review a reply yet." if first else "Coach the owner's latest reply and honor their latest practice adjustment."
+    action = (
+        "Begin a new role-play. Do not review a reply yet."
+        if first
+        else "Coach the owner's latest reply, honor their latest practice adjustment, and ask something you have not asked before."
+    )
     if final:
         action += " This is the final reply; provide wrap-up feedback and preparation suggestions only. Do not ask another question."
     format_text = (

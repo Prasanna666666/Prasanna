@@ -11,12 +11,13 @@ from collections import OrderedDict
 from collections.abc import Collection
 from typing import Any, Protocol
 
-from .evidence import StoredSource, sha256_text
+from .evidence import PHOTO_SENT_NOW, StoredSource, sha256_text
 
 PREFERRED = "photos"  # the kind of evidence it is shown as when the question may use it; else the first kind it may use
 IDENTITY = "asked-photo"
 TITLE = "Your photo"
 MAX_KEPT = 64
+SENT_BEFORE = "A photo sent earlier in this conversation."
 
 
 class Access(Protocol):
@@ -34,13 +35,13 @@ class AskedPhotos:
         self._access, self._lock = access, threading.Lock()
         self._kept: OrderedDict[str, tuple[str, str]] = OrderedDict()
 
-    def passage(self, seen: str, usable: Collection[str]) -> dict[str, Any] | None:
+    def passage(self, seen: str, usable: Collection[str], *, earlier: bool = False) -> dict[str, Any] | None:
         """What was seen in the picture as one passage, or None when the question may use no source. The owner handed this one picture over, so it does not
         open the photo library: a phone that may not ask about the library can still ask about the picture it sends."""
         source = next((kind for kind in (PREFERRED, *sorted(usable)) if kind in usable and self._access.permitted(kind)), None)
         if source is None:
             return None
-        text = f"The photo sent with this question.\n{seen.strip()}"
+        text = f"{SENT_BEFORE if earlier else PHOTO_SENT_NOW}\n{seen.strip()}"
         version = sha256_text(text)
         identity = f"{IDENTITY}-{source}-{version[:16]}"
         with self._lock:

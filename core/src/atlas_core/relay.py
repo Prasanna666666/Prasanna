@@ -280,7 +280,11 @@ class _Handler(socketserver.BaseRequestHandler):
     def _forward(self, channel: socket.socket, request: bytes, socket_path: Path, deadline: float) -> None:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as upstream:
             upstream.settimeout(30.0)
-            if upstream.connect_ex(str(socket_path)) != 0:
+            try:
+                reached = upstream.connect_ex(str(socket_path)) == 0
+            except OSError:  # a socket path longer than the system allows
+                reached = False
+            if not reached:
                 channel.sendall(_refusal(502, "Bad Gateway"))
                 return
             upstream.sendall(request)

@@ -3,6 +3,7 @@ model switch (the redirect) and are the only text the chosen model is given. SYN
 
 from __future__ import annotations
 
+import time
 from urllib.parse import urlencode
 
 import atlas_photos
@@ -23,7 +24,8 @@ def test_an_empty_ocr_picture_shows_an_empty_words_box_and_nothing_is_sent_until
 
 
 def test_typed_words_for_an_empty_ocr_picture_survive_a_model_switch_and_only_they_reach_the_chosen_model(home, monkeypatch):  # noqa: F811
-    world, _core, web = home
+    world, core, web = home
+    world.enable(core, "documents")
     monkeypatch.setattr(atlas_photos, "ocr_words", lambda data: [])
     token, page = attached(web, "blank.png", drawn(" "))
     assert "name='attached_text'" in page  # the owner sees the empty box and types into it
@@ -38,9 +40,11 @@ def test_typed_words_for_an_empty_ocr_picture_survive_a_model_switch_and_only_th
     assert status == 303 and f"attached={token}" in where
     page = web.call("GET", where)
     assert f">{TOTAL}</textarea>" in page and f"name='attached' value='{token}'" in page  # the typed words stay on the question
-    answer = web.call("POST", "/chat", {"q": DEPENDENT, "attached": token, "attached_text": TOTAL})
-    model_id, context = calls[-1]
-    assert model_id == "primary-1", "the chosen model answers the question about the picture"
-    assert any(TOTAL in p["text"] for p in context.passages), "the typed words are the evidence the model is given"
-    assert f">{TOTAL}</span>" in answer and "as you corrected them" in answer
-    assert all(not model.startswith("deep") for model, _ in calls), "no other model answers this question"
+    status, where, _ = raw(web, "POST", "/chat", urlencode({"q": DEPENDENT, "attached": token, "attached_text": TOTAL}))
+    assert status == 303 and "task=" in where  # CHAT-03: a question with a picture is an ordinary chat question
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline and not any(TOTAL in p["text"] for _, context in calls for p in context.passages):
+        time.sleep(0.05)
+    given = [(model, context) for model, context in calls if any(TOTAL in p["text"] for p in context.passages)]
+    assert given, "the typed words are the evidence the model is given"
+    assert {model for model, _ in calls} == {"primary-1"}, "the chosen model answers, and no other"

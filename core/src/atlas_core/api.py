@@ -17,6 +17,7 @@ import time
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
+from functools import partial
 from pathlib import Path
 from typing import Any, Protocol, TypedDict, Unpack, runtime_checkable
 from urllib.parse import SplitResult, parse_qs, urlsplit
@@ -1573,7 +1574,8 @@ class CoreApi:
                 raise CoreError("not_found")
             return web.read(url, as_feed=True, request_active=current)
 
-        result = self._service.news_model_briefing(body, self._clock(), public, self._picked_text_answer, current)
+        quotes = None if self._picked_text_answer is None else partial(self._picked_text_answer, extracts=True)  # a briefing shows only exact extracts
+        result = self._service.news_model_briefing(body, self._clock(), public, quotes, current)
         reply = self._owner_reply(client, result, "NewsDeskBriefing")
         reply.delivery_guard = lambda: self._check_current_read(current)
         reply.delivery_guard()
