@@ -1,5 +1,6 @@
 """The Folders page (owner decision, 22 Dec 2026): paths typed into fields are checked, remembered and used. Synthetic folders only."""
 
+import re
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -22,7 +23,7 @@ def test_a_typed_folder_is_saved_and_used_for_documents_and_photos(tmp_path):
     photos = tmp_path / "photos"
     photos.mkdir()
     ok, notice = setup_web.save_folders(site, {"docs": str(site.docs), "photos": f'"{photos}"'}, tmp_path)
-    assert ok and "chat now use" in notice
+    assert ok and notice == "Saved."
     assert (tmp_path / setup_web.DOCS_FILE).read_text() == str(site.docs)
     assert (tmp_path / setup_web.PHOTOS_FILE).read_text() == str(photos)
     assert site.docs == site.docs and site.photos == photos
@@ -70,7 +71,7 @@ def test_choosing_a_folder_in_the_picker_saves_it_as_the_documents_folder(tmp_pa
     picked = tmp_path / "picked"
     picked.mkdir()
     ok, notice = setup_web.choose_folder(site, "docs", tmp_path, picker=lambda prompt: str(picked))
-    assert ok and "chat now use" in notice
+    assert ok and notice == "Saved."
     assert (tmp_path / setup_web.DOCS_FILE).read_text() == str(picked)
     assert site.docs == picked and site.photos == picked
 
@@ -94,10 +95,18 @@ def test_an_unknown_folder_kind_is_refused(tmp_path):
     assert not ok
 
 
-def test_the_privacy_sentence_is_on_settings_your_data_and_not_on_every_page(tmp_path):
-    """Item 2 of the end-to-end run: the sentence is removed from the shared frame and kept on Settings > Your data only."""
+def test_the_privacy_label_is_on_settings_your_data_and_not_on_every_page(tmp_path):
+    """Item 2 of the end-to-end run: the short label is removed from the shared frame and kept on Settings > Your data only."""
     import atlas_shell
 
-    sentence = "Your files stay on this computer."
-    assert sentence in setup_web.settings_page(_site(tmp_path)).decode()
-    assert sentence not in atlas_shell.open_shell("home") + atlas_shell.close_shell()
+    label = "Files stay on this computer"
+    assert label in setup_web.settings_page(_site(tmp_path)).decode()
+    assert label not in atlas_shell.open_shell("home") + atlas_shell.close_shell()
+
+
+def test_the_settings_page_has_no_paragraph_element(tmp_path):
+    """Settings is label and control only: no explanatory paragraph, sub-caption or footnote. The shared navigation frame is not Settings text, so only the body is read."""
+    page = setup_web.settings_page(_site(tmp_path)).decode()
+    body = page[page.index("<h1>Settings</h1>"): page.index("</main>")]
+    assert re.search(r"<p[\s>]", body) is None
+    assert "Atlas never looks things up" not in body and "Atlas does not count" not in body

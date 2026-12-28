@@ -8,6 +8,7 @@ switches the website to it. The chat's document index is set when the Core start
 from __future__ import annotations
 
 import html
+import re
 import subprocess
 import sys
 from collections.abc import Callable
@@ -93,8 +94,8 @@ def save_chat_internet(site: Any, value: str) -> tuple[bool, str]:
     if reply is None or not isinstance(reply.get("chat_internet"), bool):
         return False, "Internet for answers was not changed. Check that Atlas is connected, then try again."
     if reply["chat_internet"]:
-        return True, "Internet for answers is on. The chat may look up a public fact once when it needs one."
-    return True, "Internet for answers is off. The chat makes no outside request."
+        return True, "Internet for answers is on."
+    return True, "Internet for answers is off."
 
 
 def save_folders(site: Any, form: dict[str, str], home: Path) -> tuple[bool, str]:
@@ -112,17 +113,17 @@ def save_folders(site: Any, form: dict[str, str], home: Path) -> tuple[bool, str
     (home / PHOTOS_FILE).write_text(photos, encoding="utf-8")  # an empty file means: use the documents folder for photos
     site.docs = Path(docs)
     site.photos = Path(photos) if photos else Path(docs)
-    return True, "Saved. The website and the chat now use these folders."
+    return True, "Saved."
 
 
 def _folder_card(site: Any) -> str:
     """Your folders: the current folder as text, and one button per folder that opens the Mac's picker. No path is typed."""
     photos = "the same folder as documents" if site.photos == site.docs else f"<strong>{_e(site.photos)}</strong>"
     return (
-        f"<p>Documents: <strong>{_e(site.docs)}</strong></p>"
+        f"<div>Documents: <strong>{_e(site.docs)}</strong></div>"
         "<form method='post' action='/setup/choose'><input type='hidden' name='kind' value='docs'>"
         "<button class='btn ghost' type='submit'>Choose documents folder</button></form>"
-        f"<p>Photos: {photos}</p>"
+        f"<div>Photos: {photos}</div>"
         "<form method='post' action='/setup/choose'><input type='hidden' name='kind' value='photos'>"
         "<button class='btn ghost' type='submit'>Choose photos folder</button></form>"
     )
@@ -131,31 +132,25 @@ def _folder_card(site: Any) -> str:
 def _chat_internet_card(on: bool | None) -> str:
     """The owner's "Internet for answers" switch: plain words, one button that flips it, nothing typed."""
     if on is None:
-        return "<p class='muted'>Internet for answers: not reported, because the Core is not connected.</p>"
+        return "<div class='muted'>Internet for answers: not reported.</div>"
     word, label, change = ("on", "Turn off", "off") if on else ("off", "Turn on", "on")
     checked = "true" if on else "false"
     return (
         f"<form method='post' action='/setup/save'><input type='hidden' name='chat_internet' value='{change}'>"
-        f"<p>Internet for answers is <strong>{word}</strong>. "
-        + ("The chat may look up a public fact once when it needs one." if on else "The chat makes no outside request.")
-        + f"</p><button class='btn' type='submit' role='switch' aria-checked='{checked}'>{label}</button></form>"
+        f"<div>Internet for answers: <strong>{word}</strong></div><button class='btn' type='submit' role='switch' aria-checked='{checked}'>{label}</button></form>"
     )
 
 
 def _backup_card(backup: dict[str, Any] | None) -> str:
     """UC-L15: an integrity check is not a restore test, so the two are never shown as the same thing."""
     if backup is None or backup.get("recovery") not in ("none", "integrity_only", "restore_verified"):
-        return "<p class='muted'>Backup status is unavailable: the Core is not connected or keeps no backups.</p>"
+        return "<div class='muted'>Backup status unavailable.</div>"
     made = _e(str(backup.get("latest_verified_at") or ""))
     if backup["recovery"] == "restore_verified":
-        return f"<p>Latest backup ({made}): <strong>restore verified</strong> on {_e(str(backup.get('restore_verified_at') or ''))}.</p>"
+        return f"<div>Latest backup ({made}): <strong>restore verified</strong> on {_e(str(backup.get('restore_verified_at') or ''))}.</div>"
     if backup["recovery"] == "integrity_only":
-        return (
-            f"<p>Latest backup ({made}): <strong>checked for damage only</strong>. It has not been proven restorable.</p>"
-            "<p class='muted'>To prove it, run the restore drill with your recovery phrase: "
-            "<code>python3 -m atlas_core.maintenance drill &lt;backup folder&gt; &lt;data folder&gt;</code></p>"
-        )
-    return "<p>There is <strong>no verified backup</strong> yet.</p>"
+        return f"<div>Latest backup ({made}): <strong>checked for damage only</strong>.</div>"
+    return "<div>There is <strong>no verified backup</strong>.</div>"
 
 
 _PRESSURE = {"ok": "There is enough free space", "low": "The disk is low on space", "critical": "The disk is critically low on space"}
@@ -189,8 +184,8 @@ def _code(value: object) -> str:
 
 _REBUILD_STATES = {
     "idle": "no rebuild asked for",
-    "queued": "rebuild queued; it starts when there is enough free disk space and memory",
-    "rebuilding": "rebuilding now; search results from it are incomplete",
+    "queued": "rebuild queued",
+    "rebuilding": "rebuilding now",
     "finished": "rebuild finished",
 }
 
@@ -199,7 +194,7 @@ def _items(row: dict[str, Any] | None) -> str:
     """The counts the index already holds for one source; nothing is read or scanned to show them."""
     if row is None or not isinstance(row.get("indexed"), int) or not isinstance(row.get("total"), int):
         return "Items indexed: not measured."
-    partial = " (the listing is not complete)" if row.get("coverage_limited") or row.get("state") == "building" else ""
+    partial = " (partial)" if row.get("coverage_limited") or row.get("state") == "building" else ""
     return f"Items indexed: {row['indexed']} of {row['total']} listed{partial}."
 
 
@@ -208,12 +203,9 @@ def _rebuild_form(source: str, state: str, row: dict[str, Any] | None) -> str:
     PRD-Q05: nor before the owner has asked for that source to be indexed, because the Core would queue it and never start it.
     `row` is the source's index status; without one, that choice is unknown and no button is offered."""
     if row is None:
-        return " Rebuild is not offered: the index status is unavailable."
+        return " Rebuild unavailable."
     if row.get("indexing_off"):
-        return (
-            " Rebuild is not offered: a rebuild cannot start until this source is chosen for indexing. "
-            "Press Index now on Home, or save a running watcher for it."
-        )
+        return " Rebuild unavailable."
     if state not in ("idle", "finished"):
         return ""
     return (
@@ -232,33 +224,28 @@ def _caches(storage: dict[str, Any], index: dict[str, Any] | None) -> str:
         known = counts.pop(source, None)
         rows += (
             f"<li>{_e(source.capitalize())} search index: {_size(row.get('bytes'))}, {_e(_REBUILD_STATES.get(state, 'state unknown'))}. "
-            f"{_items(known)} Size of the originals: not measured.{_rebuild_form(source, state, known)}</li>"
+            f"{_items(known)}{_rebuild_form(source, state, known)}</li>"
         )
-    rows += "".join(f"<li>{_e(source.capitalize())}: {_items(row)} Cache size and size of the originals: not measured.</li>" for source, row in counts.items())
+    rows += "".join(f"<li>{_e(source.capitalize())}: {_items(row)}</li>" for source, row in counts.items())
     if not rows:
-        return "<p class='muted'>Usage by source: not measured.</p>"
-    return (
-        "<p>Usage and rebuildable caches, by source (caches are also counted under Search indexes above):</p>"
-        f"<ul>{rows}</ul><p class='muted'>Your source files and messages stay where they are. Atlas does not count their size here. "
-        "A rebuild replaces only Atlas's search cache; results are incomplete until it finishes.</p>"
-    )
+        return "<div class='muted'>Usage by source: not measured.</div>"
+    return f"<ul>{rows}</ul>"
 
 
 def _storage_card(storage: dict[str, Any] | None, index: dict[str, Any] | None = None) -> str:
     """UC-L24, UC-L25: the Core's storage view as it is now. The one control asks for a search cache to be rebuilt."""
     if storage is None or storage.get("pressure") not in _PRESSURE:
-        return "<p class='muted'>Storage status is unavailable: the Core is not connected or does not report it.</p>"
+        return "<div class='muted'>Storage status unavailable.</div>"
     held = "".join(f"<li>{_code(row.get('category'))}: {_size(row.get('bytes'))}</li>" for row in storage.get("categories", []))
     doing = ", ".join(_code(code) for code in storage.get("doing", []))
     return (
-        f"<p><strong>{_PRESSURE[storage['pressure']]}.</strong> {_size(storage.get('free_bytes'))} free of {_size(storage.get('total_bytes'))}.</p>"
-        + (f"<p>Atlas is: {doing}.</p>" if doing else "")
-        + f"<p>What Atlas holds:</p><ul>{held}</ul>{_caches(storage, index)}"
-        + "<p class='muted'>Atlas never deletes your originals, tasks, permissions or backups to make room.</p>"
+        f"<div><strong>{_PRESSURE[storage['pressure']]}.</strong> {_size(storage.get('free_bytes'))} free of {_size(storage.get('total_bytes'))}.</div>"
+        + (f"<div>Atlas is: {doing}.</div>" if doing else "")
+        + f"<ul>{held}</ul>{_caches(storage, index)}"
     )
 
 
-PLACE_SCRIPT = """<p id='place-source-state' role='status'>Checking your browser permission and the current reminder status…</p>
+PLACE_SCRIPT = """<div id='place-source-state' role='status'>Checking…</div>
 <script>(() => {
   const state = document.getElementById('place-source-state');
   let watch = null, generation = 0, halted = false, checking = false, sending = false;
@@ -278,7 +265,7 @@ PLACE_SCRIPT = """<p id='place-source-state' role='status'>Checking your browser
     } catch (_) { return false; }
   }
   function denied() {
-    stop('Browser permission is off. No position is being read. Turn reminders on again after allowing your browser.', true);
+    stop('Browser permission is off.', true);
     if (channel) channel.postMessage('off');
     // A browser permission revocation also turns the Core reminders off; never silently restart.
     fetch('/places', {method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded'},
@@ -290,16 +277,16 @@ PLACE_SCRIPT = """<p id='place-source-state' role='status'>Checking your browser
     const token = generation;
     try {
       if (!await current()) {
-        stop('Reminders are off or Atlas is unavailable. No position is being read.', true);
+        stop('Reminders are off or Atlas is unavailable.', true);
         return;
       }
       if (token !== generation || halted || document.hidden) return;
       const c = p.coords;
       const reply = await fetch('/places/fix', {method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded'},
         body: new URLSearchParams({lat: c.latitude, lon: c.longitude, accuracy_m: c.accuracy})});
-      if (!reply.ok) stop('Atlas did not accept the position. No position is being read.', true);
-      else if (token === generation) state.textContent = 'Browser permission granted. Watching only while this Settings page is visible.';
-    } catch (_) { stop('Atlas is unavailable. No position is being read.', true); }
+      if (!reply.ok) stop('Atlas did not accept the position.', true);
+      else if (token === generation) state.textContent = 'Browser permission granted.';
+    } catch (_) { stop('Atlas is unavailable.', true); }
     finally { sending = false; }
   }
   async function check() {
@@ -308,12 +295,12 @@ PLACE_SCRIPT = """<p id='place-source-state' role='status'>Checking your browser
     const token = generation;
     try {
       if (!await current()) {
-        stop('Reminders are off or Atlas is unavailable. No position is being read.', true);
+        stop('Reminders are off or Atlas is unavailable.', true);
         return;
       }
       if (token !== generation || halted || document.hidden || watch !== null) return;
       if (!source) {
-        stop('This browser does not support location. No position is being read.', true);
+        stop('This browser does not support location.', true);
         return;
       }
       if (navigator.permissions) {
@@ -329,13 +316,13 @@ PLACE_SCRIPT = """<p id='place-source-state' role='status'>Checking your browser
       try {
         watch = source.watchPosition(position, error => {
           if (error.code === 1) denied();
-          else stop('Browser location is unavailable. Reopen Settings to retry. No position is being read.', true);
+          else stop('Browser location is unavailable.', true);
         }, {enableHighAccuracy: false});
-      } catch (_) { stop('Browser location is unavailable. No position is being read.', true); }
+      } catch (_) { stop('Browser location is unavailable.', true); }
     } finally { checking = false; }
   }
   if (channel) channel.onmessage = event => {
-    if (event.data === 'off') stop('Reminders changed in another tab. Refresh Settings to check.', true);
+    if (event.data === 'off') stop('Reminders changed in another tab.', true);
   };
   document.addEventListener('submit', event => {
     const form = event.target;
@@ -347,7 +334,7 @@ PLACE_SCRIPT = """<p id='place-source-state' role='status'>Checking your browser
     }
   });
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) stop('Location paused while Settings is hidden.');
+    if (document.hidden) stop('Location paused.');
     else void check();
   });
   window.addEventListener('pagehide', () => {
@@ -384,9 +371,9 @@ def fix_body(form: dict[str, str]) -> dict[str, float] | None:
 
 
 def _places_card(places: dict[str, Any] | None) -> str:
-    """UC-037: the disclosure, then add, enable, disable and turn off. The browser is asked for a position only while a reminder is on."""
+    """UC-037: the disclosure (folded away until opened), then add, enable, disable and turn off. The browser is asked for a position only while a reminder is on."""
     if places is None:
-        return "<p class='muted'>Place reminders are unavailable: the Core is not connected. No location is being read.</p>"
+        return "<div class='muted'>Place reminders unavailable.</div>"
     version = _e(places.get("disclosure_version"))
     rows = ""
     for t in places.get("triggers", []):
@@ -399,18 +386,23 @@ def _places_card(places: dict[str, Any] | None) -> str:
                 f"value='{version}' required> I have read the permission and battery notes</label> <button type='submit'>Turn on</button>"
             )
         state = "on" if t["enabled"] else "off"
-        rows += f"<form method='post' action='/places'><p>{_e(t['id'])}: {_e(t['on'])}, {_e(t['radius_m'])} m, {state}</p>{control}</form>"
-    notes = "".join(f"<p>{_e(DISCLOSURE[key])}</p>" for key in ("permission", "battery", "kept"))
+        rows += f"<form method='post' action='/places'><div>{_e(t['id'])}: {_e(t['on'])}, {_e(t['radius_m'])} m, {state}</div>{control}</form>"
+    notes = "".join(f"<div>{_e(DISCLOSURE[key])}</div>" for key in ("permission", "battery", "kept"))
     return (
-        f"{notes}{rows}"
+        f"<details><summary>Permission and battery notes</summary>{notes}</details>{rows}"
         "<form method='post' action='/places'><input type='hidden' name='action' value='turn_off'><button type='submit'>Turn all off</button></form>"
-        f"{PLACE_SCRIPT if places.get('wants_location') else '<p role=status>Reminders are off. No location is being read.</p>'}"
+        f"{PLACE_SCRIPT if places.get('wants_location') else '<div role=status>Reminders are off.</div>'}"
     )
 
 
-def _plain(panel: str) -> str:
-    """The host panel is a card elsewhere; in Settings it is a plain section (no boxes)."""
-    return panel.replace("<section class='card'", "<section")
+def _host_line(panel: str) -> str:
+    """The host panel is a card elsewhere; in Settings it is one status line, and its explanation is left out."""
+    title = re.search(r"role='status'><strong>(.*?)</strong>", panel)
+    link = re.search(r"<a href='/actions'>.*?</a>", panel)
+    return (
+        f"<div>Home host: <strong>{title.group(1) if title else 'unavailable'}</strong></div>"
+        + (f"<div>{link.group(0)}</div>" if link else "")
+    )
 
 
 # A button with data-click-target="<id>" presses that element (the theme switch). A script block, not an onclick attribute: the server gives
@@ -431,18 +423,18 @@ def settings_page(
     places: dict[str, Any] | None = None,
     chat_internet: bool | None = None,
 ) -> bytes:
-    """Settings: your folders, the Internet switch and the privacy and sources page, in the same frame as every other page."""
-    alert = f"<p class='card' role='status'><strong>{_e(notice)}</strong></p>" if notice else ""
+    """Settings: your folders, the Internet switch and the privacy and sources page, in the same frame as every other page. No paragraphs: each row is a label and its control."""
+    alert = f"<div class='card' role='status'><strong>{_e(notice)}</strong></div>" if notice else ""
     if internet is None:
-        internet_card = "<p class='muted'>Public lookups are unavailable: the Core is not connected.</p>"
+        internet_card = "<div class='muted'>Public lookups: unavailable.</div>"
     elif internet:
         internet_card = (
-            "<p>Public lookups are <strong>on</strong>.</p>"
+            "<div>Public lookups: <strong>on</strong></div>"
             "<form method='post' action='/internet/disconnect'><button class='btn' type='submit'>Turn off</button></form>"
         )
     else:
         internet_card = (
-            "<p>Public lookups are <strong>off</strong>. Atlas never looks things up on the internet unless you turn this on.</p>"
+            "<div>Public lookups: <strong>off</strong></div>"
             "<form method='post' action='/internet/connect'><button class='btn' type='submit'>Turn on</button></form>"
         )
     if chat_internet is None:  # read the Core's value here: the same owner switch the apps and the chat use
@@ -450,22 +442,22 @@ def settings_page(
         state = link.fetch(RESEARCH_PATH) if link is not None else None
         chat_internet = state.get("chat_internet") if isinstance(state, dict) and isinstance(state.get("chat_internet"), bool) else None
     # Six plain sections, in the order the apps use: Assistant, Your data, Insights, Appearance, Notifications, More. No boxes; each has one label.
-    assistant = f"<section><h2>Assistant</h2>{internet_card}{_chat_internet_card(chat_internet)}<p><a class='btn ghost' href='/memory'>Memory</a></p></section>"
+    assistant = f"<section><h2>Assistant</h2>{internet_card}{_chat_internet_card(chat_internet)}<div><a class='btn ghost' href='/memory'>Memory</a></div></section>"
     data = (
         "<section><h2>Your data</h2>"
-        "<p>Your files stay on this computer. Provider searches, such as Gmail, are sent to that provider.</p>"
+        "<div>Files stay on this computer</div>"
         f"{_folder_card(site)}"
-        "<p><a class='btn ghost' href='/connections'>Connections</a> <a class='btn ghost' href='/consent'>Privacy and sources</a></p>"
+        "<div><a class='btn ghost' href='/connections'>Connections</a> <a class='btn ghost' href='/consent'>Privacy and sources</a></div>"
         "</section>"
     )
     insights = f"<section><h2>Insights</h2><h3>Storage</h3>{_storage_card(storage, index)}</section>"
-    appearance = "<section><h2>Appearance</h2><p><button class='btn ghost' type='button' data-click-target='theme'>Light or dark</button></p></section>"
+    appearance = "<section><h2>Appearance</h2><div><button class='btn ghost' type='button' data-click-target='theme'>Light or dark</button></div></section>"
     notifications = f"<section><h2>Notifications</h2>{_places_card(places)}</section>"
     more = (
-        f"<section><h2>More</h2>{_plain(host_panel(getattr(site, 'core_link', None)))}"
+        f"<section><h2>More</h2>{_host_line(host_panel(getattr(site, 'core_link', None)))}"
         f"{_backup_card(backup)}"
-        "<p><a class='btn ghost' href='/recovery'>Backup and recovery</a> <a class='btn ghost' href='/emergency'>Emergency packet</a> "
-        "<a class='btn ghost' href='/host'>Private host</a> <a class='btn ghost' href='/memory'>Memory</a></p></section>"
+        "<div><a class='btn ghost' href='/recovery'>Backup and recovery</a> <a class='btn ghost' href='/emergency'>Emergency packet</a> "
+        "<a class='btn ghost' href='/host'>Private host</a> <a class='btn ghost' href='/memory'>Memory</a></div></section>"
     )
     body = (
         "<div class='content-head'><h1>Settings</h1></div>"

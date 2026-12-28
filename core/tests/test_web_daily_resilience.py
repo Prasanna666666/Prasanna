@@ -180,14 +180,14 @@ def test_settings_shows_cache_size_and_a_queued_rebuild_that_recovers_after_a_re
     try:
         card = web.call("GET", "/settings")
         assert re.search(r"Documents search index: [0-9.]+ (KiB|MiB), no rebuild asked for\.", card)
-        assert "Search indexes:" in card and "Atlas does not count their size here" in card
+        assert "Search indexes:" in card
 
         disk.free = 1 * GIB
         queued = world.client().post_json("/v1/storage/rebuild-index", {"source_type": "documents"})
         assert queued == {"source_type": "documents", "state": "queued"}
         core.tick()
         card = web.call("GET", "/settings")
-        assert "critically low on space" in card and "rebuild queued; it starts when there is enough free disk space" in card
+        assert "critically low on space" in card and "rebuild queued" in card
         assert "action='/storage" not in card and list(core.indexes["documents"].search("documents", "boiler"))
 
         web.close()
@@ -233,7 +233,7 @@ def test_the_owner_asks_for_a_cache_rebuild_on_settings_and_it_finishes_after_lo
         card = web.call("GET", "/settings")
         assert "action='/settings/rebuild-cache'" in card and "Rebuild documents search cache" in card
         listed = core.indexes["documents"].coverage()["total"]
-        assert f"Items indexed: {listed} of {listed} listed. Size of the originals: not measured." in card
+        assert f"Items indexed: {listed} of {listed} listed." in card
 
         disk.free = 1 * GIB
         for source in ("finance", "../documents", "unknown"):  # not a rebuildable source: the Core refuses
@@ -279,7 +279,7 @@ def test_settings_offers_no_cache_rebuild_until_the_source_is_chosen_for_indexin
         card = web.call("GET", "/settings")
         core.tick()
         assert "Documents search index:" in card and "action='/settings/rebuild-cache'" not in card
-        assert "Rebuild is not offered: a rebuild cannot start until this source is chosen for indexing." in card
+        assert " Rebuild unavailable." in card
         assert core.indexes["documents"].coverage()["total"] == 0 and not core.indexing.chosen("documents")  # opening Settings scanned nothing
 
         core.consent.request_index_run()  # the owner's Index now

@@ -330,7 +330,7 @@ def test_settings_backup_card_never_presents_an_integrity_check_as_a_restore_tes
 
     made = "2026-11-23T02:00:00+00:00"
     only = atlas_setup_web._backup_card({"recovery": "integrity_only", "latest_verified_at": made})
-    assert "checked for damage only" in only and "not been proven restorable" in only and "restore verified" not in only
+    assert "checked for damage only" in only and "restore verified" not in only
     proven = atlas_setup_web._backup_card({"recovery": "restore_verified", "latest_verified_at": made, "restore_verified_at": "2026-11-24T02:00:00+00:00"})
     assert "restore verified" in proven and "2026-11-24" in proven and "damage only" not in proven
     assert "no verified backup" in atlas_setup_web._backup_card({"recovery": "none"})
