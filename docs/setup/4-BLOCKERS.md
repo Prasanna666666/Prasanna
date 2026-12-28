@@ -60,7 +60,7 @@ The Mac set-up asks for your city. If you skipped it, quit Atlas and paste the s
 ## 7. Home energy
 
 This one is not plug-and-play. Atlas needs a small bridge that turns your meter or home system into Atlas's own format (`core/docs/CONNECTOR_PROFILE.md`), at an `https://` address with a token. **No ready-made bridge exists yet**, also not for Home Assistant.
-Tell me which meter or home system you have and I can build it. Then: website → **Settings → Connections → Available to connect** → home → paste the address and token.
+Say which meter or home system you have, so that it can be built. Then: website → **Settings → Connections → Available to connect** → home → paste the address and token.
 
 ## 8. iPhone
 
@@ -69,8 +69,7 @@ Follow [the iPhone guide](3-IPHONE.md). Part B sets up Tailscale from scratch, s
 ## 9. Your decisions
 
 1. Look at every screen once and say **the look is approved**, or what to change.
-2. Is the chat box the **only** text box in Atlas: yes or no?
-3. Name the first real website Atlas may do a task on, or say **none**.
+2. Name the first real website Atlas may do a task on, or say **none**.
 
 ## What stays open after this
 

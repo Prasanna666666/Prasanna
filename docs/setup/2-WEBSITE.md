@@ -27,6 +27,10 @@ Some set-up is done here, for all your devices:
 
 The steps are in [Remove the blockers](4-BLOCKERS.md).
 
+## Add or change something
+
+Every page has one chat line at the bottom. Say it in a sentence, for example "Dentist on Tuesday at 9 for an hour". Atlas shows what it understood; press the button to save. Nothing is saved before that.
+
 ## If the page does not open
 
 Close the Terminal window and double-click **start_atlas.command** again.

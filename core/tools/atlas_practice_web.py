@@ -144,18 +144,15 @@ def page(state: Practice, link: Any, notice: str = "") -> bytes:
     body += chat_web.block(link, current.task_id, page=ROUTE) + "</section>"
     if not running and len(session.rounds) < MAX_ROUNDS:
         body += (
-            "<form method='post' action='/practice/next' class='card'>"
+            "<form method='post' action='/practice/next' class='card' data-talk>"
             f"<p><label>Your reply <input name='reply' size='60' maxlength='{REPLY_LIMIT}'></label></p>"
-            f"<p><label>What to change next round <input name='change' size='60' maxlength='{CHANGE_LIMIT}'></label></p>"
             "<p><button class='btn' type='submit'>Next round</button></p></form>"
         )
     if not running:
         notes = session.notes if session.notes is not None else draft_notes(session)
         body += (
-            "<form method='post' action='/practice/notes' class='card'><h2>Preparation notes</h2>"
-            f"<p><label>Edit freely<br><textarea name='notes' rows='14' cols='70' maxlength='{NOTES_LIMIT}'>{_e(notes)}</textarea></label></p>"
-            "<p><button type='submit'>Keep my notes</button> <button type='submit' name='rebuild' value='yes'>Rebuild from the rounds</button></p>"
-            "<p><small>Kept only while Atlas is running. Copy them to keep them.</small></p></form>"
+            f"<section class='card'><h2>Preparation notes</h2><p style='white-space:pre-wrap'>{_e(notes)}</p>"
+            "<p><small>Kept only while Atlas is running. Copy them to keep them.</small></p></section>"
         )
     body += "<form method='post' action='/practice/end'><button type='submit'>End and discard this practice</button></form>"
     return _document(body, notice)

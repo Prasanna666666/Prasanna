@@ -7,6 +7,7 @@ saved or run here."""
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 from .browser_task import check_plan
@@ -57,6 +58,44 @@ def _desktop(text: str) -> dict[str, Any]:
     return {**_empty("planned"), "steps": rows}
 
 
+_FORMATS = {
+    "date": re.compile(r"\d{4}-\d{2}-\d{2}"),
+    "time": re.compile(r"\d{2}:\d{2}"),
+    "datetime": re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}"),
+    "number": re.compile(r"-?\d+(?:\.\d+)?"),
+}
+_UNSAFE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+MAX_VALUE = 16_384
+
+
+def _field_value(field: dict[str, Any], value: Any) -> str | None:
+    """The value as the page's own field takes it, or None when it does not fit: a choice is one of the listed ones, a date is a date."""
+    text = str(value).strip() if isinstance(value, (str, int, float)) and not isinstance(value, bool) else ""
+    if not text or len(text) > MAX_VALUE or _UNSAFE.search(text.replace("\r\n", "\n")):
+        return None
+    if field["kind"] == "choice":
+        return next((option for option in field.get("options", []) if option.casefold() == text.casefold()), None)
+    if field["kind"] == "datetime":
+        text = text.replace(" ", "T")[:16]
+    shape = _FORMATS.get(field["kind"])
+    return text if shape is None or shape.fullmatch(text) else None
+
+
+def _page(body: dict[str, Any], text: str) -> dict[str, Any]:
+    """CMP-01: the one form of the page the owner's sentence is about, with the values it gives. It is a proposal: the page shows it and saves nothing itself."""
+    try:
+        raw = json.loads(text)
+    except (ValueError, RecursionError):
+        return _empty("not_planned")
+    values = raw.get("values") if isinstance(raw, dict) else None
+    form = next((form for form in body["forms"] if isinstance(raw, dict) and form["name"] == raw.get("form")), None)
+    if form is None or not isinstance(values, dict):
+        return _empty("not_planned")
+    fields = {field["name"]: field for field in form["fields"]}
+    found = [{"name": name, "value": value} for name, given in values.items() if name in fields and (value := _field_value(fields[name], given)) is not None]
+    return {**_empty("planned"), "fill": {"form": form["name"], "values": found}} if found else _empty("not_planned")
+
+
 def plan_owner_task(model: ModelGateway, body: dict[str, Any], choice: str | None = None) -> dict[str, Any]:
     """`body` is a validated OwnerTaskPlanRequest; the reply is an OwnerTaskPlan."""
     kind = body["kind"]
@@ -66,4 +105,6 @@ def plan_owner_task(model: ModelGateway, body: dict[str, Any], choice: str | Non
             text = plan_for_task(model, f"{kind}_task", request)
     except (ModelUnavailable, RuntimeFailure):
         return _empty("model_unavailable")
+    if kind == "page":
+        return _page(body, _json_part(text))
     return _browser(body, _json_part(text)) if kind == "browser" else _desktop(_json_part(text))

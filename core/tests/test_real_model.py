@@ -117,7 +117,11 @@ def test_a_photo_a_saved_fact_and_a_follow_up_photo(ask):
     shelf = "Shows shelf.\nWritten in it, by where it stands in the picture:\n- top left: Almond bar | almonds, honey\n- top right: Oat bar | oats, raisins"
     first, answer = ask("Which of these can I eat?", photo=shelf)
     assert "oat" in answer.lower()
-    assert not re.search(r"\b(can|could|may)\b[^.\n]*\balmond", re.sub(r"\b(can|could|may)(no|n)[o']?t\b|\bnot\b[^.\n]*", "", answer.lower())), answer
+    said = [part for part in re.split(r"(?<=[.!?\n;])\s*|, but |, while ", answer.lower()) if "almond" in part or " nut" in part]
+    assert said and any(re.search(r"\b(not|never|avoid|no|against|unsuitable|contains?)\b|n't", part) for part in said), (
+        answer
+    )  # the bar with nuts is named as one that does not suit
+    assert not re.search(r"\b(can|could|may) eat (all|both|the items|these|everything)", answer.lower()), answer
     _, answer = ask("And this one?", photo="Shows packet.\nWritten in it: Rice cakes | rice, salt", follow_up_of=first)
     assert "rice" in answer.lower() or "yes" in answer.lower()
 

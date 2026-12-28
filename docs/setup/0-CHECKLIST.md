@@ -1,6 +1,7 @@
 # Your checklist
 
 Everything you have to do, in order. Tick as you go; the links have the exact clicks.
+Someone else helping you, or another AI? Give them [this page](5-FOR-A-HELPER.md).
 
 **Set up (once)**
 
@@ -17,14 +18,13 @@ Everything you have to do, in order. Tick as you go; the links have the exact cl
 **Decide (once)**
 
 - [ ] 10. Say whether the look is approved
-- [ ] 11. Chat box the only text box: yes or no
-- [ ] 12. First real website Atlas may do a task on, or none
-- [ ] 13. Which energy meter or home system you have, if you want live energy
+- [ ] 11. First real website Atlas may do a task on, or none
+- [ ] 12. Which energy meter or home system you have, if you want live energy
 
 **Check (once)**
 
-- [ ] 14. Restart the Mac, log in, open Atlas and ask something
-- [ ] 15. Remove the iPhone on the website, see that it no longer answers, then pair it again
+- [ ] 13. Restart the Mac, log in, open Atlas and ask something
+- [ ] 14. Remove the iPhone on the website, see that it no longer answers, then pair it again
 
 **From time to time**
 
