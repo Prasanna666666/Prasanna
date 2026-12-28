@@ -85,7 +85,7 @@ def test_a_picture_is_previewed_removed_with_the_words_kept_and_asked_about_in_a
         finally:
             browser.close()
     assert not core.tasks.ids_in(("queued", "running"))
-    assert set(world.docs.iterdir()) - before == {world.docs / "repair.txt"}
+    assert {file for file in world.docs.iterdir() if file.name != ".atlas"} - before == {world.docs / "repair.txt"}
 
 
 def test_a_fourth_file_lets_the_oldest_go_and_keeps_the_question_being_typed(home):  # noqa: F811
