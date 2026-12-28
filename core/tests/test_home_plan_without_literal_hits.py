@@ -22,6 +22,7 @@ from test_home_paraphrase_plan import body_text
 
 from atlas_core.answer import NO_EVIDENCE_TEXT
 from atlas_core.gate import ModelAnswer
+from atlas_core.records import Record
 
 FIGURE_DOC = "insurance.txt"
 FIGURE_TEXT = "The annual buildings insurance premium is 1,286.50 EUR, payable on 2027-03-01."
@@ -124,3 +125,55 @@ def test_only_a_deep_model_plans_in_research_mode_only(world):
     assert core._mode_ready("research") is False
     core.config = replace(core.config, manifest=SimpleNamespace(entries=lambda: (primary,)))
     assert core._model_eligible("research") is True and core._mode_ready("research") is True  # research starts on the verified primary
+
+
+def test_explicit_multi_source_plan_runs_source_scoped_specialists_before_synthesis(world, site):
+    core = world.open()
+    world.enable(core, "notes")
+    invoice = "The boiler repair invoice total is 420 EUR."
+    note = "My note says the engineer quoted 390 EUR before parts."
+    (world.docs / "boiler-invoice.txt").write_text(invoice)
+    core.indexes["documents"].scan()
+    core.indexes["documents"].run(10)
+    core.edits.create(Record("note-boiler", "notes", "2026-12-28", "Boiler repair", {"text": note}), origin="owner")
+    core.indexes["notes"].scan()
+    core.indexes["notes"].run(10)
+    seen = []
+
+    def generate(token, context, now):
+        sources = tuple(sorted({p["evidence"]["source_type"] for p in context.passages}))
+        seen.append((context.purpose, sources, tuple(role for role, _ in context.notes)))
+        if context.purpose == "plan":
+            return ModelAnswer(
+                text=json.dumps(
+                    {
+                        "lookups": [
+                            {"source": "documents", "query": "boiler repair invoice"},
+                            {"source": "notes", "query": "boiler repair quote"},
+                        ],
+                        "team": True,
+                    }
+                )
+            )
+        if context.purpose == "specialist":
+            assert len(sources) == 1, "each specialist must receive only its own source"
+            return ModelAnswer(text=f"Reviewed {sources[0]} evidence.")
+        citations = tuple(
+            {"evidence": passage["evidence"], "quote": passage["text"][:35]}
+            for passage in context.passages
+            if passage["text"]
+        )
+        return ModelAnswer(text="The invoice records 420 EUR; your note records a 390 EUR quote. They are different figures.", citations=citations)
+
+    core.service._model.generate = generate
+    task_id, record, shown = ask_on_home(world, core, *site, "Compare my boiler invoice with my repair note.")
+    assert record["state"] == "completed"
+    checkpoint = core.service._d.store.checkpoint(task_id)[1]
+    assert checkpoint["chat_plan"]["team"] is True
+    assert checkpoint["chat_team"] is True and "specialist_grants" in checkpoint
+    specialist_calls = [row for row in seen if row[0] == "specialist"]
+    assert {row[1] for row in specialist_calls} == {("documents",), ("notes",)}
+    answer_calls = [row for row in seen if row[0] == "answer"]
+    assert answer_calls and set(answer_calls[-1][1]) == {"documents", "notes"}
+    assert len(answer_calls[-1][2]) == 2
+    assert "420 EUR" in body_text(shown) and "390 EUR" in body_text(shown)
