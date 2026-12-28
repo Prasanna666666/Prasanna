@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import Foundation
 import Darwin
 import SwiftUI
 
@@ -76,8 +77,10 @@ final class WebsiteLauncher: ObservableObject {
         for _ in 0..<180 {
             guard isRunning else { return }
             do {
-                let (_, response) = try await URLSession.shared.data(from: url)
-                if let http = response as? HTTPURLResponse, (200..<500).contains(http.statusCode) {
+                var request = URLRequest(url: url)
+                request.timeoutInterval = 2
+                let (_, response) = try await URLSession.shared.data(for: request)
+                if let http = response as? HTTPURLResponse, (200..<400).contains(http.statusCode) {
                     websiteReady = true
                     status = "Website running"
                     return
