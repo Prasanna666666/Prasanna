@@ -111,8 +111,8 @@ def test_actual_projects_page_creates_local_reviewed_record(tmp_path, local):
 
 def test_actual_voice_json_review_adds_no_chat_and_never_redirects_transcript(local):
     local.site.speech = SpeechInput(FakeOnDevice([{"text": "synthetic request", "confidence": 0.95}]))
-    status, body, _ = local.call("GET", "/home")
-    assert status == 200 and b"Start recording" in body
+    status, body, _ = local.call("GET", "/voice")
+    assert status == 200 and b"Read the recording" in body
     # The recognizer test fixture handles a synthetic WAV locally, no real microphone.
     status, body, _ = local.call("POST", "/voice/listen", b"RIFF synthetic", kind="audio/wav")
     data = json.loads(body)

@@ -18275,7 +18275,7 @@
             "additionalProperties": false,
             "required": ["kind", "done"],
             "properties": {
-              "kind": {"type": "string", "enum": ["search", "read", "write", "check"]},
+              "kind": {"type": "string", "enum": ["search", "read", "think", "write", "check"]},
               "done": {"type": "boolean"},
               "source_type": {"$ref": "#/$defs/SourceType"},
               "query": {"type": "string", "maxLength": 120},

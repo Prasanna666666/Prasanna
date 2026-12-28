@@ -572,6 +572,10 @@ class CoreApi:
         self._chat_plan = ports.get("chat_plan")
         self._reviewed_domain_ask = ports.get("reviewed_domain_ask")
         self._restricted_domain_answer = ports.get("restricted_domain_answer")
+        self._connect_page_ports(ports)
+
+    def _connect_page_ports(self, ports: _ApiPorts) -> None:
+        """The ports the pages and the owner's own review screens read."""
         self._connected_portfolio_port = ports.get("connected_portfolio")
         self._heating_schedule = ports.get("heating_schedule")
         self._household_port = ports.get("household")
@@ -1036,6 +1040,14 @@ class CoreApi:
         source = port.document_scan_source()
         return self._reply_under_sources([source], client, lambda: self._reply(200, port.list_documents(), "DocumentList", "1.1"))
 
+    def _allowed(self, read: Callable[[], dict[str, Any]], source: str, granted: list[str]) -> dict[str, Any] | None:
+        """One area's summary when its own grant allows the read, with the source noted; None when it is refused."""
+        found = self._insight_read(read)
+        if found is None or found.get("state") == "denied":
+            return None
+        granted.append(source)
+        return found
+
     def _insights(self, request: Request, client: str) -> Response:
         """INS-01: insight cards. Each input is read only under its own grant; numbers come from code, the model only words them."""
         if request.method != "GET":
@@ -1047,16 +1059,8 @@ class CoreApi:
         owner = self._active_local_owner(client)
         names = self._service.insight_sources()
         granted: list[str] = []
-        money = self._insight_read(self._service.finance_summary)
-        if money is not None and money.get("state") != "denied":
-            granted.append(names["money"])
-        else:
-            money = None
-        health = self._insight_read(lambda: self._service.health_summary(None))
-        if health is not None and health.get("state") != "denied":
-            granted.append(names["wellbeing"])
-        else:
-            health = None
+        money = self._allowed(self._service.finance_summary, names["money"], granted)
+        health = self._allowed(lambda: self._service.health_summary(None), names["wellbeing"], granted)
         docs: list[dict[str, Any]] | None = None
         if self._consent is not None and (owner or self._service.device_may_list_documents()):
             listed = self._insight_read(self._consent.list_documents)
@@ -1143,22 +1147,30 @@ class CoreApi:
         reply.delivery_guard = lambda: self._check_current_read(lambda: self._owner_or_paired(client))
         return reply
 
+    def _money_inputs(self, page: str) -> dict[str, Any]:
+        """The Finance summary; Today adds the spending so far today against the usual day, under the same Finance grant."""
+        money = self._insight_read(self._service.finance_summary)
+        if money is None or money.get("state") == "denied":
+            return {}
+        spending = self._insight_read(self._service.today_spending) if page == "today" else None
+        return {"money": money} | ({"spending": spending} if spending is not None and spending.get("state") == "ready" else {})
+
+    def _trip_inputs(self) -> dict[str, Any]:
+        """The trips of a page: their weather, their map pins (pages.MAP_KEY) and their records as cards (pages.TRIP_RECORDS_KEY); an empty part is left out."""
+        trips = self._trip_weather_facts()
+        found = {"trips": trips, "trip_map": self._trip_map_pins(trips), "trip_records": self._trip_record_rows()}
+        return {name: value for name, value in found.items() if value}
+
     def _page_inputs(self, page: str, owner: bool, may: Callable[[str], bool]) -> dict[str, Any]:  # noqa: PLR0912 - one read per source area
         """PAGE-01: the granted inputs of one page, each read under its own grant; an absent, denied or refused area is simply not in the result."""
         service = self._service
         inputs: dict[str, Any] = {}
         areas = service.page_areas(page)
         if "money" in areas and may("money"):
-            money = self._insight_read(service.finance_summary)
-            if money is not None and money.get("state") != "denied":
-                inputs["money"] = money
-                if page == "today":  # Today: the spending so far today against the usual day, under the same Finance grant
-                    spending = self._insight_read(service.today_spending)
-                    if spending is not None and spending.get("state") == "ready":
-                        inputs["spending"] = spending
+            inputs |= self._money_inputs(page)
         if page == "today" and self._day_port is not None and (owner or service.device_may_ask(["calendar"])):
             day = self._insight_read(lambda: self._day_port((inputs.get("money") or {}).get("planned_bills") or []))
-            if day and any(day.get(part) for part in ("schedule", "due", "soon")) or (day or {}).get("weather", {}).get("status") == "ok":
+            if day is not None:
                 inputs["day"] = day
         if "wellbeing" in areas and may("wellbeing"):
             health = self._insight_read(lambda: service.health_summary(None))
@@ -1186,15 +1198,7 @@ class CoreApi:
             if travel is not None and travel.get("state") in ("ready", "partial"):
                 inputs["travel"] = travel
         if "travel" in areas and (owner or service.device_may_ask(["travel"])):
-            trips = self._trip_weather_facts()
-            if trips:
-                inputs["trips"] = trips
-            pins = self._trip_map_pins(trips)
-            if pins:
-                inputs["trip_map"] = pins  # the Travel map pins (pages.MAP_KEY)
-            records = self._trip_record_rows()
-            if records:
-                inputs["trip_records"] = records  # the Travel records as trip cards (pages.TRIP_RECORDS_KEY)
+            inputs |= self._trip_inputs()
         if "photos" in areas and owner and self._photo_timeline_port is not None:
             photos = self._insight_read(lambda: self._photo_timeline_port({}))
             if photos is not None and photos.get("state") == "metadata_snapshot":

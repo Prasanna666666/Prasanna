@@ -22,7 +22,6 @@ from .access import SourceAccess
 from .designation import DesignationError, DesignationStore, OnboardingDecision, PurgePending, StoreCorrupt
 from .documents import TRIAGE_LIMIT, DocumentIndex, iso_utc
 from .errors import CoreError
-from .mail import MailIndex
 from .policy import PermissionRevoked
 from .rules import load_rules
 from .state_file import save_json_state
@@ -352,7 +351,7 @@ class ConsentService:
 
     def list_useful_mail(self, limit: int = 30) -> dict[str, Any]:
         """Owner-actionable Mail items (bill, appointment or travel, delivery, reply owed, deadline). `not_connected` while no mailbox is configured; no query."""
-        index = self._indexes.get("mail")  # the mailbox only: other records are kept in the same kind of index
+        index = self._indexes.get(load_rules().raw["mail_index_source"])  # the mailbox only: other records are kept in the same kind of index
         if index is None:
             return {"state": "not_connected", "items": []}
         try:
@@ -362,7 +361,7 @@ class ConsentService:
 
     def list_mail_attachments(self) -> dict[str, Any]:
         """INS-01 / PAGE-01: read-only attachment facts (name, type, date, sender, amount, due date). Empty while no mailbox or no attachment store is connected."""
-        index = self._indexes.get("mail")  # the mailbox only: other records are kept in the same kind of index
+        index = self._indexes.get(load_rules().raw["mail_index_source"])  # the mailbox only: other records are kept in the same kind of index
         if index is None:
             return {"state": "not_connected", "items": []}
         if not index.attachment_store_connected:

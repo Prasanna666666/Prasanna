@@ -8,6 +8,6 @@ struct HealthScreen: View {
 
     var body: some View {
         AtlasPageView(name: .health, page: model.pages[.health]) { model.openNextStep(.settings) }
-        .task { await model.loadPage(.health) }
+        .task { await model.keepPage(.health) }
     }
 }

@@ -8,6 +8,11 @@ struct TodayScreen: View {
 
     var body: some View {
         AtlasPageView(name: .today, page: model.pages[.today]) { model.openNextStep(.settings) }
-        .task { await model.loadTodayIfDue() }
+        .task {
+            while !Task.isCancelled {  // the owner's own refresh interval decides when it is asked again
+                await model.loadTodayIfDue()
+                try? await Task.sleep(for: .seconds(30))
+            }
+        }
     }
 }

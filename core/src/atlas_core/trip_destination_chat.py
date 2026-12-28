@@ -19,6 +19,7 @@ from datetime import date
 from typing import Any, Protocol
 
 from .recordstore import StoreError
+from .trip_weather import _day
 
 MIN_DESTINATION, MAX_DESTINATION = 2, 80  # the same bounds trip_weather reads a destination with
 GRANT_OFF = "The Travel grant is off, so no trip was read or changed."
@@ -74,15 +75,6 @@ class _Store(Protocol):
 def _destination(value: str) -> str | None:
     text = " ".join(value.split())
     return text if MIN_DESTINATION <= len(text) <= MAX_DESTINATION and text.isprintable() else None
-
-
-def _day(value: object) -> date | None:
-    if not isinstance(value, str):
-        return None
-    try:
-        return date.fromisoformat(value[:10])
-    except ValueError:
-        return None
 
 
 def _when(text: str, today: date) -> date | None:

@@ -41,6 +41,8 @@ class Plan:
     queries: dict[str, str]  # every permitted source -> the query to read it with
     proposed: bool  # True when the model's plan was accepted; False when every source uses the owner's question
     reason: str  # "accepted", or the code of the first check that failed
+    named: tuple[str, ...] = ()  # the sources the model chose, in its order
+    team: bool = False  # the model says the answer must combine several sources: each specialist then works out its own part first
 
 
 def _json_object(text: str) -> dict | None:
@@ -82,7 +84,7 @@ def validate(text: str, permitted: Collection[str], question: str) -> Plan:
     queries, reason = _entries(raw["lookups"], permitted)
     if queries is None:
         return Plan(fallback, False, reason)
-    return Plan({source: queries.get(source, question) for source in permitted}, True, "accepted")
+    return Plan({source: queries.get(source, question) for source in permitted}, True, "accepted", tuple(queries), raw.get("team") is True and len(queries) > 1)
 
 
 def search_words(query: str) -> tuple[str, ...]:

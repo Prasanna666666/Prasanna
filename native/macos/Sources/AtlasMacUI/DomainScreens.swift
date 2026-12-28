@@ -8,7 +8,7 @@ struct DocumentsScreen: View {
 
     var body: some View {
         AtlasPageView(name: .documents, page: model.pages[.documents]) { model.openNextStep(.settings) }
-            .task { await model.loadPage(.documents) }
+            .task { await model.keepPage(.documents) }
     }
 }
 
@@ -19,7 +19,7 @@ struct EnergyScreen: View {
 
     var body: some View {
         AtlasPageView(name: .energy, page: model.pages[.energy]) { model.openNextStep(.settings) }
-        .task { await model.loadPage(.energy) }
+        .task { await model.keepPage(.energy) }
     }
 }
 

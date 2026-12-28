@@ -26,7 +26,8 @@ from urllib.parse import urlencode, urlsplit
 SET = Path(__file__).with_name("q14_heldout_v1.json")
 DOCUMENTS = 1_400
 OK = 200
-_QUOTE = re.compile(r"<span class='quote'[^>]*>(.*?)</span> <small>(.*?)</small>", re.S)
+_CHIP = re.compile(r"<summary data-kind='documents'>(.*?)</summary><blockquote><span class='quote'[^>]*>(.*?)</span>", re.S)  # a Core answer: the source's name, then its words
+_QUOTE = re.compile(r"<span class='quote'[^>]*>(.*?)</span>\s*<small>(.*?)</small>", re.S)
 
 Call = Callable[[str, "dict[str, str] | None"], "tuple[int, str]"]
 
@@ -62,7 +63,8 @@ def drop_cache(folder: Path) -> bool:
 
 def cited(page: str) -> list[tuple[str, str]]:
     """(quoted text, the source shown beside it) for every verified quote on the page."""
-    return [(html.unescape(quote), html.unescape(where)) for quote, where in _QUOTE.findall(page)]
+    found = _QUOTE.findall(page) + [(quote, name) for name, quote in _CHIP.findall(page)]
+    return [(html.unescape(quote), html.unescape(where)) for quote, where in found]
 
 
 def run(call: Call, chosen: list[dict[str, str]], before_cold: Callable[[], bool] = lambda: False) -> list[dict[str, Any]]:
@@ -74,7 +76,7 @@ def run(call: Call, chosen: list[dict[str, str]], before_cold: Callable[[], bool
             started = time.perf_counter()
             status, page = call("/chat", form)
             seconds = time.perf_counter() - started
-            found = status == OK and any(quote in case["expect"] and case["file"] in where for quote, where in cited(page))
+            found = status == OK and any(quote in case["expect"] and (case["file"] in where or Path(case["file"]).stem == where) for quote, where in cited(page))
             rows.append({"id": case["id"], "run": state, "cache_dropped": dropped, "status": status, "cited": found, "seconds": seconds})
     return rows
 
@@ -85,17 +87,29 @@ def live(url: str, token: str) -> Call:
     if host not in ("127.0.0.1", "localhost"):
         raise SystemExit("Only the local website is measured.")
 
-    def request(method: str, path: str, body: str | None, headers: dict[str, str]) -> tuple[int, str, str]:
+    def request(method: str, path: str, body: str | None, headers: dict[str, str]) -> tuple[int, str, str, str]:
         connection = HTTPConnection(host, port, timeout=600)
         connection.request(method, path, body, headers)
         reply = connection.getresponse()
-        text, cookie = reply.read().decode(), reply.getheader("Set-Cookie", "")
+        text, cookie, where = reply.read().decode(), reply.getheader("Set-Cookie", ""), reply.getheader("Location", "")
         connection.close()
-        return reply.status, text, cookie
+        return reply.status, text, cookie, where
 
     cookie = request("GET", "/?" + urlencode({"token": token}), None, {})[2].split(";")[0]
     headers = {"Cookie": cookie, "Content-Type": "application/x-www-form-urlencoded", "Origin": f"http://{host}:{port}"}
-    return lambda path, form: request("POST", path, urlencode(form or {}), headers)[:2]
+
+    def call(path: str, form: dict[str, str] | None) -> tuple[int, str]:
+        """Post, then read the conversation page the website answers with until its answer is complete."""
+        status, text, _, where = request("POST", path, urlencode(form or {}), headers)
+        limit = time.monotonic() + 600
+        while where and time.monotonic() < limit:
+            status, text, _, _ = request("GET", where, None, headers)
+            if "id='answer-live'" not in text:
+                break
+            time.sleep(0.02)
+        return status, text
+
+    return call
 
 
 def main() -> None:

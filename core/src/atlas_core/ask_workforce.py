@@ -18,6 +18,17 @@ def _role(source: str) -> str:
     return str(load_rules().raw.get("specialist_roles", {}).get(source, "knowledge"))
 
 
+def thinkers(plan: Any, passages: list[dict[str, Any]]) -> list[tuple[str, str]]:
+    """The (source, role) of each specialist that works out its own part before the answer is written: the sources the planner chose for this question
+    that gave something to read. None when the planner did not ask for a team, or fewer than two sources gave anything: the writer alone is quicker and as good."""
+    if not isinstance(plan, dict) or not plan.get("team"):
+        return []
+    chosen = plan.get("named") or []
+    held = {item["evidence"]["source_type"] for item in passages}
+    sources = [source for source in chosen if source in held][:_MAX_WORKERS]
+    return [(source, _role(source)) for source in sources] if len(sources) > 1 else []
+
+
 def _contracts(owner: str, scope: frozenset[str], deadline: datetime, seconds: float) -> tuple[Registry, list[TaskContract]]:
     """One access check and one read per source, then the coordinator. Each read waits only for its own source's access check."""
     registry = Registry()

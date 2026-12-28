@@ -87,6 +87,7 @@ public struct TaskWork: Decodable, Sendable {
                 if done { return "Searched \(source)\(asked)" + (found.map { " · \($0) found" } ?? "") }
                 return "Searching \(source)\(asked)"
             case "read": return (done ? "Read " : "Reading ") + (title ?? source)
+            case "think": return (done ? "Worked out what " : "Working out what ") + source + " says"
             case "write": return done ? "Wrote the answer" : "Writing"
             case "check": return done ? "Checked it against what was read" : "Checking"
             default: return ""

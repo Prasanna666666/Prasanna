@@ -463,12 +463,20 @@ final class WorkspaceModel: ObservableObject {
     /// One page is one Core call. A failure leaves the page empty (the screen shows its next step).
     func loadPage(_ page: CorePage) async {
         guard let core else { return }
-        pages[page] = nil
+        let first = pages[page] == nil
         do {
             let surface = try await core.page(page)
-            pages[page] = surface
-            if page == .today { await LocalNotifier.announceToday(surface.insights) }
-        } catch { describe(error) }
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.25)) { pages[page] = surface }
+            if first, page == .today { await LocalNotifier.announceToday(surface.insights) }
+        } catch { if !Task.isCancelled { pages[page] = nil; describe(error) } }
+    }
+    /// Live: an open page asks the Core again while it is on the screen; leaving the screen ends it.
+    func keepPage(_ page: CorePage) async {
+        while !Task.isCancelled {
+            await loadPage(page)
+            try? await Task.sleep(for: .seconds(30))
+        }
     }
     /// Home weather line. Skipped entirely when the Settings toggle is off; any error leaves no line.
     func refreshWeather() async {

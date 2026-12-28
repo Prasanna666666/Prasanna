@@ -26,6 +26,7 @@ from .models import ManifestEntry, ModelRejected, ModelStore, VerifiedModel, aut
 
 ROUTE_POLICY_VERSION = "2"  # 2: Research mode starts on the primary; the deep tier joins the automatic chain only when approved (DECISIONS 8.3)
 MODES = ("default", "research")
+ROUTED = ("plan", "agent_plan", "specialist", "answer", "reply")  # the kind of question picks one model for the planner, the specialists and the writer
 MAX_CONCURRENCY = 2  # one interactive plus one background
 DEFAULT_CONTEXT = 32768
 
@@ -391,7 +392,7 @@ class Gateway:
     def _named_kind(self, context: ModelContext, signals: Signals) -> str | None:
         """The kind a local model gives this question, or None. Asked only when the kind can change the model, on the owner's words alone (no passage,
         fact or earlier turn), and of a model that is already loaded when there is one. A model that cannot say leaves the default chain."""
-        if not self._names_kinds or context.purpose not in ("answer", "reply") or signals.mode != "default" or (pinned_priority() or signals.priority) != "interactive":
+        if not self._names_kinds or context.purpose not in ROUTED or signals.mode != "default" or (pinned_priority() or signals.priority) != "interactive":
             return None
         asked = (context.permit_id, context.question)
         if self._named is not None and self._named[0] == asked:

@@ -8,6 +8,6 @@ struct FinanceScreen: View {
 
     var body: some View {
         AtlasPageView(name: .money, page: model.pages[.money]) { model.openNextStep(.settings) }
-        .task { await model.loadPage(.money) }
+        .task { await model.keepPage(.money) }
     }
 }

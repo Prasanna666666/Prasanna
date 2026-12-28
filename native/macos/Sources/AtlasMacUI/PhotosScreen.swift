@@ -8,6 +8,6 @@ struct PhotosScreen: View {
 
     var body: some View {
         AtlasPageView(name: .photos, page: model.pages[.photos]) { model.openNextStep(.settings) }
-        .task { await model.loadPage(.photos) }
+        .task { await model.keepPage(.photos) }
     }
 }

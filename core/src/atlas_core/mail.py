@@ -313,7 +313,7 @@ def _valid_entry(item: Any) -> Listed | None:
     return item if ok and (item.date is None or isinstance(item.date, str)) else None
 
 
-UNDATED_SOURCES = frozenset({"notes", "contacts", "finance", "health"})  # these hold plans and lists the owner keeps without a date
+UNDATED_SOURCES = frozenset(load_rules().raw["undated_sources"])  # these hold plans and lists the owner keeps without a date
 
 
 def source_id_for(message_id: str) -> str:

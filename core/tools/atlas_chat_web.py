@@ -827,6 +827,8 @@ def step_words(step: dict[str, Any]) -> str:
         return f"{'Searched' if done else 'Searching'} {source} for “{step.get('query')}”{result}"
     if kind == "read":
         return f"{'Read' if done else 'Reading'} {re.sub(r'[.](txt|md|pdf|docx?)$', '', str(step.get('title')))}"
+    if kind == "think":
+        return f"{'Worked' if done else 'Working'} out what {source} says"
     if kind == "write":
         return "Wrote the answer" if done else "Writing the answer"
     return "Checked it against your sources" if done else "Checking it against your sources"

@@ -110,3 +110,14 @@ def test_what_to_wear_follows_how_cold_it_feels_rain_snow_wind_and_sun(day, want
 
 def test_nothing_is_suggested_without_todays_forecast():
     assert day_glance.wear({"status": "ok", "temperature_c": 3.0, "condition": "clear"}) == [] and day_glance.wear({"status": "provider_error"}) == []
+
+
+def test_the_weather_request_gives_only_an_approximate_area_and_never_an_address(tmp_path):
+    asked: list[str] = []
+    service = _provider(tmp_path, asked)
+    service.day()
+    assert "latitude=52.4&longitude=4.6&" in asked[-1]  # the stored 52.38 and 4.64 are never sent
+    assert all("records" not in url and len(url) < 400 for url in asked)
+    asked.clear()
+    (tmp_path / weather.CONFIG_FILE).write_text(json.dumps({"location": "Example Street 12, Haarlem", "provider_key": "synthetic"}))
+    assert service.day() == {"status": "provider_error"} and asked == []  # nothing left the machine

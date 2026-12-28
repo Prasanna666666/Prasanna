@@ -181,7 +181,7 @@ def geocode(place: str, fetch: Fetch) -> tuple[float, float]:
     """Open-Meteo geocoding of one place name: the first match's latitude and longitude. Only the name before the first comma is sent.
     Any failure, including no match, is a WeatherError with no text from the provider or the place; no coordinates are ever invented."""
     name = place.split(",", maxsplit=1)[0].strip()
-    if not name:
+    if not name or any(ch.isdigit() for ch in name):  # a number means a street address or a post code: that is personal and is never sent
         raise WeatherError("provider_error")
     try:
         body = json.loads(fetch(GEOCODE_URL + "?" + urlencode({"name": name, "count": 1})))
@@ -263,12 +263,12 @@ class OpenMeteoProvider:
             raise WeatherError("provider_error") from None
 
     def _coordinates(self, location: str) -> tuple[float, float]:
-        cached = self._read_cache(location)
-        if cached is not None:
-            return cached
-        latitude, longitude = geocode(location, self._get)
-        self._write_cache(location, latitude, longitude)
-        return latitude, longitude
+        """The area of the saved town, to a tenth of a degree (about 10 km): the forecast needs no more, so nothing finer is ever sent."""
+        found = self._read_cache(location)
+        if found is None:
+            found = geocode(location, self._get)
+            self._write_cache(location, *found)
+        return round(found[0], 1), round(found[1], 1)
 
     def _read_cache(self, location: str) -> tuple[float, float] | None:
         try:

@@ -32,15 +32,21 @@ struct MobileDomainView: View {
         AtlasPageView(name: page, page: surface, notice: notice) { state.openNextStep(.settings, draft: nil) }
             .background(AtlasStyle.canvas.ignoresSafeArea())
             .refreshable { await reload() }
-            .task { await reload() }
+            .task {
+                while !Task.isCancelled {  // live while it is on the screen
+                    await reload()
+                    try? await Task.sleep(for: .seconds(30))
+                }
+            }
     }
 
     private func reload() async {
         let page = self.page
         let result = await DomainCall.run(state) { try await $0.page(page) }
         if let fresh = result.0 {
+            let first = surface == nil
             withAnimation(.easeOut(duration: 0.25)) { surface = fresh }
-            if page == .today { await LocalNotifier.announceToday(fresh.insights) }
+            if first, page == .today { await LocalNotifier.announceToday(fresh.insights) }
         }
         notice = surface == nil ? result.1 : nil
     }

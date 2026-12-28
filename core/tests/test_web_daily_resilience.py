@@ -147,13 +147,14 @@ def test_under_host_pressure_a_question_goes_first_pending_work_is_shown_and_it_
         page = web.call("GET", "/home?task=" + task_id)
         assert CITED in page and "class='chips citations'" in page
         assert core.tasks.record(background)["state"] == "queued"  # held, though it was asked for first
+        page = web.call("GET", "/settings")
         assert "Taking in new items is paused: the computer is low on memory." in page and "disk is nearly full" not in page
         assert "Waiting: 3." in page and link.fetch("/v1/index/status")["paused"] == "memory_pressure"
 
         pressure("normal")
         disk.free = 1 * GIB
         core.tick()
-        full = web.call("GET", "/home")
+        full = web.call("GET", "/settings")
         assert "Taking in new items is paused: the disk is nearly full." in full and "low on memory" not in full
 
         disk.free = 900 * GIB
@@ -161,7 +162,7 @@ def test_under_host_pressure_a_question_goes_first_pending_work_is_shown_and_it_
             core.tick()
             if index.coverage()["pending"] == 0 and core.tasks.record(background)["state"] != "queued":
                 break
-        recovered = web.call("GET", "/home")
+        recovered = web.call("GET", "/settings")
         assert "Waiting: 0." in recovered and "is paused" not in recovered
         assert core.tasks.record(background)["state"] in atlas_chat_web.TERMINAL
     finally:

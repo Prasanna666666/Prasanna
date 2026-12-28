@@ -8,6 +8,6 @@ struct TravelScreen: View {
 
     var body: some View {
         AtlasPageView(name: .travel, page: model.pages[.travel]) { model.openNextStep(.settings) }
-        .task { await model.loadPage(.travel) }
+        .task { await model.keepPage(.travel) }
     }
 }

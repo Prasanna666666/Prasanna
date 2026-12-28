@@ -1768,7 +1768,7 @@ class TaskService:
             # an unclassified planning error: the plan is optional, so it degrades to no plan and the direct search answer stands (not a crash of the task)
             text = ""
         plan = chat_plan.validate(text, token.permitted, question)
-        d.store.note(task_id, {"chat_plan": {"queries": plan.queries, "proposed": plan.proposed, "reason": plan.reason}}, d.clock())
+        d.store.note(task_id, {"chat_plan": {"queries": plan.queries, "proposed": plan.proposed, "reason": plan.reason, "named": list(plan.named), "team": plan.team}}, d.clock())
         return plan.queries
 
     def _plan_call(self, task_id: str, token: PermitToken, context: ModelContext) -> Any:
@@ -1780,6 +1780,32 @@ class TaskService:
                 return self._model.plan(token, context, self._d.clock())
         except RuntimeFailure:
             raise ModelUnavailable("plan_runtime_failure") from None
+
+    def _specialist_notes(self, task_id: str, token: PermitToken, question: str, passages: list[dict[str, Any]]) -> tuple[tuple[str, str], ...]:
+        """A question the planner says must combine sources: each specialist works out its own part with the local model, in its own context that holds only its own source's
+        passages. They take turns, because one Mac holds one model. A specialist that fails is left out; the writer still has every passage. The notes
+        are drafts for the writer only: they are not stored, not shown and never evidence."""
+        d = self._d
+        saved = d.store.checkpoint(task_id)[1]
+        if "specialist_grants" not in saved:
+            return ()
+        notes: list[tuple[str, str]] = []
+        working: list[dict[str, Any]] = []
+        for source, role in ask_workforce.thinkers(saved.get("chat_plan"), passages):
+            self._boundary(task_id)
+            working.append({"source_type": source, "role": role, "done": False})
+            d.store.note(task_id, {"specialist_work": working}, d.clock())  # who is at work, never what was found
+            own = [item for item in passages if item["evidence"]["source_type"] == source]
+            context = self._builder.build(token, question, own, d.clock(), "specialist")
+            try:
+                text = self._draft_step(task_id, token, context, saved.get("model_mode"), None, saved.get("model_choice"), live=False).text.strip()
+            except (ModelUnavailable, RuntimeFailure, _StepCrashed):
+                text = ""
+            working[-1]["done"] = True
+            d.store.note(task_id, {"specialist_work": working}, d.clock())
+            if text and not skill_calls.looks_like_call(text):
+                notes.append((f"{role.capitalize()} ({source})", text))
+        return tuple(notes)
 
     def _workforce_retrieve(self, task_id: str, token: PermitToken, question: str, queries: Mapping[str, str] | None = None) -> Retrieved:
         d = self._d
@@ -2117,7 +2143,8 @@ class TaskService:
             mode = saved.get("model_mode")
             choice = saved.get("model_choice")
             priority = "background" if background else None
-            context = replace(context, web_tool=chat_web_tool.enabled(d.chat_internet))  # web_lookup is offered only while the owner's switch is on
+            notes = () if alone or background else self._specialist_notes(task_id, token, question, ranked)
+            context = replace(context, notes=notes, web_tool=chat_web_tool.enabled(d.chat_internet))  # web_lookup: only while the owner's switch is on
             answer = self._draft_step(task_id, token, context, mode, priority, choice)
             answer, context, web_measured, web_calls = self._answer_with_web(task_id, token, context, answer, mode, priority, choice, facts)
             rnd = _DraftRound(question, ranked, facts, turns, mode, priority, choice)
@@ -2206,13 +2233,13 @@ class TaskService:
                 payload["model"]["version"] = answer.version  # PRD-4-06: the manifest revision that ran, closed form only
         return payload
 
-    def _draft_step(self, task_id: str, token: PermitToken, context: ModelContext, mode: str | None, priority: str | None, choice: str | None = None) -> Any:
-        """One model call for the draft, supervised as an agent step. UC-L09: the task's own mode and model choice are set inside the step's thread."""
+    def _draft_step(self, task_id: str, token: PermitToken, context: ModelContext, mode: str | None, priority: str | None, choice: str | None = None, *, live: bool = True) -> Any:
+        """One model call for the draft or for one specialist's notes (`live` false: never shown as it is written), supervised as an agent step. UC-L09: the task's own mode and model choice are set inside the step's thread."""
         d = self._d
 
         def draft() -> Any:
             # live preview: only the first attempt streams, so a retry never appends a second answer after a discarded one; the checks decide the final
-            sink = None if d.store.streamed(task_id) else (lambda text: d.store.append_partial(task_id, text))
+            sink = None if not live or d.store.streamed(task_id) else (lambda text: d.store.append_partial(task_id, text))
             with task_mode(mode, priority=priority, choice=choice), partial_answers(sink):
                 return self._model.generate(token, context, d.clock())
 
@@ -2844,6 +2871,7 @@ class TaskService:
                 {"kind": "read", "source_type": r["source_type"], "title": " ".join(str(r["file_name"] or r["title"]).split())[:WORK_WORDS], "done": done}
                 for r in results[:WORK_ITEMS]
             ]
+        steps += [{"kind": "think", "source_type": w["source_type"], "done": w["done"] or ended} for w in saved.get("specialist_work") or [] if w["source_type"] in allowed]
         if found and (step in ("retrieved", "drafted", "verified")):
             steps.append({"kind": "write", "done": ended or step != "retrieved"})
         if step in ("drafted", "verified"):

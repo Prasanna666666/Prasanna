@@ -215,6 +215,7 @@ class ModelContext:
     windows: tuple[tuple[str, str], ...] = ()  # agent_plan only (DSK-02): the app windows of the owner's desktop session while it is on
     web_tool: bool = False  # the owner's "Internet for answers" is on: the answer may ask for web_lookup (offered only then)
     again: bool = False  # the first draft failed the Core's check: the model writes the answer once more
+    notes: tuple[tuple[str, str], ...] = ()  # (role, what that specialist worked out from its own source): drafts for the writer, never evidence
     web: tuple[str, ...] = ()  # the web_lookup results so far, one line each, quoted by the model only as data
 
     def __post_init__(self) -> None:

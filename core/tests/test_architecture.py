@@ -122,6 +122,7 @@ LAYER = {
     "records": 4,
     "finance_calc": 4,
     "trip_weather": 2,  # weather at upcoming trips' destinations: pure, imports only the weather provider interface
+    "day_glance": 2,  # the day at a glance for Today: pure date and weather wording, imports nothing of the Core
     "insights": 4,  # INS-01: pure card builder over granted inputs; numbers from code
     "pages": 5,  # PAGE-01: pure page builder over granted inputs (insights, health_calc, rules); numbers from code, the page map is policy data
     "health_calc": 4,

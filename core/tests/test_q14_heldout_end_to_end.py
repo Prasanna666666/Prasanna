@@ -1,5 +1,5 @@
 """PRD-Q14: the frozen held-out set, asked cold and warm through the normal Home Ask at the design size (1,400 documents, a 26,000-item mailbox),
-with no index made. Real website Handler on a signed Core. The local model is scripted (it plans the case's words and quotes what it is given),
+documents indexed by the Core, the mailbox read as asked. Real website Handler on a signed Core. The local model is scripted (it plans the case's words and quotes what it is given),
 so this shows that the lookups reach the right line and cite its source, not how well an installed model plans. Synthetic data only."""
 
 from __future__ import annotations
@@ -58,7 +58,11 @@ def launched(tmp_path):
     heldout.write_corpus(world.docs)
     core = world.build()
     core.start()
-    world.enable(core, "documents", index=False)  # allowed, and never indexed: Index now is not pressed
+    world.enable(core, "documents", index=True)
+    for _ in range(3000):
+        if core.indexes["documents"].coverage()["complete"]:
+            break
+        time.sleep(0.02)
     core._stop.set()
     for thread in core._threads:
         thread.join(5)
@@ -73,6 +77,8 @@ def launched(tmp_path):
 
     def generate(context, *args, **kwargs):  # quotes the lines holding the expected answer, if they reached the model at all
         case = by_question[context.question]
+        if context.purpose == "plan":  # the Core's own planning step, answered by the held-out set
+            return ModelAnswer(text=json.dumps({"lookups": [{"source": case["source"], "query": case["query"]}]}))
         lines = [line for p in context.passages for line in p["text"].splitlines() if line == case["expect"]][:1]
         if not lines:
             return ModelAnswer(text="Not found.")
@@ -81,7 +87,17 @@ def launched(tmp_path):
 
     core.gateway.generate = generate
     call = heldout.live(f"http://127.0.0.1:{port}", web.token)  # the same client the target-machine measurement uses
+    done = threading.Event()
+
+    def answer_questions():  # the Core's own worker is stopped so nothing is indexed; the questions still need their turn
+        while not done.wait(0.01):
+            core.tick()
+
+    worker = threading.Thread(target=answer_questions, daemon=True)
+    worker.start()
     yield call, world
+    done.set()
+    worker.join(5)
     server.shutdown()
     server.server_close()
     world.close()

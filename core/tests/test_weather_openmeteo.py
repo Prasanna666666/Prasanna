@@ -87,7 +87,7 @@ def test_a_reading_is_built_from_the_geocoded_coordinates_and_the_current_foreca
     forecast = parse_qs(urlsplit(fake.urls[1]).query)
     assert fake.urls[1].startswith(FORECAST_URL)
     assert forecast["current"] == ["temperature_2m,weather_code"]
-    assert forecast["latitude"] == ["51.5"] and forecast["longitude"] == ["5.25"]
+    assert forecast["latitude"] == ["51.5"] and forecast["longitude"] == ["5.2"]  # an area of about 10 km, never the exact point
 
 
 def test_the_geocoding_result_is_cached_once_and_reused_for_the_same_location(tmp_path):
