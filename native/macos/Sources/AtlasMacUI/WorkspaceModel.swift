@@ -248,7 +248,7 @@ final class WorkspaceModel: ObservableObject {
     /// UC-004 / DSK-02: `agent` asks the local model to work through the request in approved steps.
     /// Owner direction: the chat has all the owner's permitted sources by default. Granted through the Core's consent route with the owner's signed request.
     /// Only the Core's valid, non-account source types; the Core refuses the whole request if any name is unknown or account-bound.
-    static let defaultSources = ["documents", "finance", "health", "calendar", "notes"]
+    static let defaultSources = ["documents", "photos", "calendar", "notes", "mail", "finance", "health"]
     /// Set once the automatic default grant has succeeded, so later launches do not grant again (a withdrawal stays withdrawn).
     /// The app clears it when a new owner is enrolled.
     static let defaultSourcesGrantedKey = "atlas.native.defaultSourcesGranted"

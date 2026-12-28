@@ -21,7 +21,9 @@ class SourceFacts:
     granted: frozenset[str] = frozenset()  # policy source types with a current, unrevoked grant
     offered: frozenset[str] = frozenset()  # policy source types this Core lets the owner turn on
     deferred: frozenset[str] = frozenset()  # policy source types whose decision is deferred
+    waiting_for_backup: frozenset[str] = frozenset()  # policy source types that open after one backup was made and restored as a test (G-O05)
     gmail: str = "not_configured"  # not_configured, connected, not_connected, waiting or unavailable (the Gmail link state)
+    trips_open: bool = False  # the Travel records may be read (they stand under the calendar or travel grant)
     weather_configured: bool = False  # the owner's weather settings are saved
 
 
@@ -48,8 +50,10 @@ def _weather(source: Mapping[str, Any], facts: SourceFacts) -> dict[str, Any]:
     return _row(source, "needs_setup", "No city saved for weather yet.", "setup", "Save your city in Settings.")
 
 
-def _travel(source: Mapping[str, Any]) -> dict[str, Any]:
-    return _row(source, "needs_setup", "Travel shows once you add a trip.", "setup", "Add a trip on the Travel page.")
+def _travel(source: Mapping[str, Any], facts: SourceFacts) -> dict[str, Any]:
+    if facts.trips_open:
+        return _row(source, "connected", "Trips from your calendar and chat.", None, "Tell Atlas about a trip in Chat.")
+    return _row(source, "needs_setup", "Travel reads your calendar.", "setup", "Allow Calendar, then tell Atlas about a trip in Chat.")
 
 
 def _policy(source: Mapping[str, Any], facts: SourceFacts) -> dict[str, Any]:
@@ -58,6 +62,8 @@ def _policy(source: Mapping[str, Any], facts: SourceFacts) -> dict[str, Any]:
         return _row(source, "blocked", "Waiting on a later release decision.", None, "Nothing to do yet.")
     if kind in facts.granted:
         return _row(source, "connected", "Atlas can read these.", None, "Ask Atlas a question about them.")
+    if kind in facts.waiting_for_backup:
+        return _row(source, "blocked", "Opens after one tested backup.", "setup", "Make a backup in Settings, Backup. Atlas tests it, then opens this.")
     if kind in facts.offered:
         return _row(source, "not_connected", "Atlas cannot read these yet.", "allow", "Choose Allow to let Atlas read them.")
     return _row(source, "needs_setup", "Not set up on this device yet.", "setup", "Finish its setup in Settings.")
@@ -73,7 +79,7 @@ def build_sources(facts: SourceFacts, table: Sequence[Mapping[str, Any]]) -> Sou
         elif connector == "weather":
             rows.append(_weather(source, facts))
         elif connector == "travel":
-            rows.append(_travel(source))
+            rows.append(_travel(source, facts))
         else:
             rows.append(_policy(source, facts))
     return {"sources": rows}

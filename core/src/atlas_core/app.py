@@ -190,9 +190,12 @@ RETRY_BASE_SECONDS = 0.05  # the pause between rounds of a worker loop, and the 
 RETRY_CAP_SECONDS = 30.0  # a loop that keeps failing waits at most this long between attempts
 
 
+TRIP_SOURCES = ("calendar", "travel")  # the Travel records are read under either grant
+
+
 def _travel_trip_rows(edits: Any, access: Any) -> list[dict[str, Any]]:
     """The Travel records as the trip helpers read them. They are the owner's own records and stand under the calendar source (OWN_RECORD_SOURCES)."""
-    if edits is None or (access.grant_id("calendar") is None and access.grant_id("travel") is None):
+    if edits is None or all(access.grant_id(name) is None for name in TRIP_SOURCES):
         return []
     return [
         {
@@ -1504,6 +1507,8 @@ class Core:
             granted=frozenset(t for t in types if self.access.grant_id(t) is not None),
             offered=frozenset(self.designation.designable()),
             deferred=frozenset(t for t in types if rules.deferred_to(t) is not None),
+            waiting_for_backup=frozenset(t for t in types if self._waits_for_backup(t)),
+            trips_open=any(self.access.grant_id(t) is not None for t in TRIP_SOURCES),
             gmail=gmail,
             weather_configured=(self.config.data_dir / CONFIG_FILE).is_file(),
         )
@@ -2577,14 +2582,18 @@ class Core:
         """The record domains the owner may designate: all of them, except that Finance and Health wait for a passed restore drill when the Core was told to require one."""
         c = self.config
         rules = load_rules()
-        held_back = c.require_restore_drill and not drill_passed(c.data_dir, c.clock)
         adapters = [
             *c.records,
             *(OWN_RECORD_SOURCES if c.search_own_records and c.edits_key is not None else ()),
             *([c.photos[0]] if c.photos is not None else []),
             *(["public_web"] if c.egress is not None else []),
         ]  # public web is offered only when a search service is configured
-        self.designation.allow_adapter_types(name for name in adapters if not (held_back and rules.is_restricted(name)))
+        self.designation.allow_adapter_types(name for name in adapters if not self._waits_for_backup(name))
+
+    def _waits_for_backup(self, source_type: str) -> bool:
+        """G-O05: Finance and Health open only after a backup was made and restored as a test."""
+        c = self.config
+        return c.require_restore_drill and load_rules().is_restricted(source_type) and not drill_passed(c.data_dir, c.clock)
 
     def _disk_pressure(self, path: Path) -> str:
         total, _used, free = self.config.disk_usage(path)

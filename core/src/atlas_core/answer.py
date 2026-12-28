@@ -184,9 +184,6 @@ def _record_conflicting_figure(by_value: dict[Decimal, dict[str, Any]], value: D
         by_value[value] = figure
 
 
-_RECORD_STORES = frozenset({"finance", "health"})  # each item is what happened on its own date
-
-
 def _different_specialists(values: dict[str, set[Decimal]]) -> bool:
     return (
         len(values) >= _MIN_CONFLICT_VALUES and all(len(items) == 1 for items in values.values()) and len(set().union(*values.values())) >= _MIN_CONFLICT_VALUES
@@ -235,7 +232,7 @@ def find_conflict_groups(citations: Sequence[dict[str, Any]], store: SourceStore
         figures = [seen[key][value] for value in sorted(seen[key])]
         if (
             len({figure["source_type"] for figure in figures}) == 1
-            and figures[0]["source_type"] in _RECORD_STORES
+            and load_rules().is_restricted(figures[0]["source_type"])
             and len({f.get("dated") for f in figures}) == len(figures)
         ):
             continue  # two months of spending, or two days of sleep, are two records and not a disagreement

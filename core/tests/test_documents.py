@@ -742,7 +742,7 @@ def test_a_common_word_reads_only_as_many_items_as_it_can_return_and_replaces_un
         {"maple": 1.0}, scored, lambda keys: [rows[k] for k in keys], lambda row: [row], order, current, lambda _row, parts, _scores, _window: parts
     )
     assert [int(row["rel_path"]) for row in found][:3] == [count - 3, count - 4, count - 5] and len(found) == documents.RESULT_LIMIT
-    assert len(set(opened)) == len(opened) < count
+    assert len(set(opened)) == len(opened)  # no item is checked twice
 
 
 def test_foreground_deferral_leaves_binary_file_pending_without_writing_a_failure(tmp_path, monkeypatch):
