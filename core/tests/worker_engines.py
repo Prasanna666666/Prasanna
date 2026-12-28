@@ -172,3 +172,24 @@ class EnvProbeEngine(EchoEngine):
         cmdline_hit = prompt.encode() in read("/proc/self/cmdline")
         environ_hit = prompt.encode() in read("/proc/self/environ")
         yield json.dumps({"env_hits": env_hits, "cmdline_hit": cmdline_hit, "environ_hit": environ_hit})
+
+
+class LongReadEngine:
+    """Reads a prompt slowly, as a large model does, and stops when asked. It says how many times the model was loaded."""
+
+    def __init__(self) -> None:
+        self.loads = 0
+        self.cancelled = lambda: False
+
+    def load(self, path: str) -> None:
+        self.loads += 1
+
+    def unload(self) -> None:
+        pass
+
+    def stream(self, prompt: str, max_tokens: int):
+        for _ in range(200 if prompt == "long" else 0):
+            if self.cancelled():
+                return
+            time.sleep(0.05)
+        yield f"loads={self.loads}"

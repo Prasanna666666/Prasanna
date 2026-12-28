@@ -89,7 +89,7 @@ def test_the_page_says_which_sources_were_searched_and_which_were_not(world, sit
     _, _, shown = ask_on_home(world, core, *site, QUESTION)
 
     answer = body_text(shown)
-    assert "documents: 2 passages retrieved, 1 cited, 2 of 2 items checked" in answer  # what was searched, with counts
+    assert "documents: 1 passages retrieved, 1 cited, 2 of 2 items checked" in answer  # what was searched, with counts
     assert "documents: fully checked (2 of 2 checked)" in answer  # the only searched source is reported complete, as read
     assert "Mail (not part of this question)" in answer  # sources that were not permitted or not part of the answer are named as not searched
     assert "Photos (not part of this question)" in answer and "the public web" in answer
@@ -151,6 +151,5 @@ def test_an_unclassified_planning_error_degrades_to_no_plan_and_the_direct_resul
     assert FIGURE not in body_text(shown)  # the answer carries no figure that no passage or plan produced
     assert any(NEARBY_TEXT in p["text"] for p in seen[-1]["passages"])  # the direct search result is what the answer is drawn from
     plan = core.service._d.store.checkpoint(task_id)[1]["chat_plan"]
-    # no plan: each permitted source is read with the owner's question
-    assert plan["queries"] and all(q == "where are the house keys kept?" for q in plan["queries"].values())
+    assert plan["proposed"] is False and plan["queries"] == {}  # no plan: the permitted sources are looked up with the owner's own words
     assert "The house keys are kept in the blue drawer." in body_text(shown)

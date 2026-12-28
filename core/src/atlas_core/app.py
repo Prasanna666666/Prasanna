@@ -384,6 +384,9 @@ def acquire_data_dir(data_dir: Path) -> int:
     return _lock_data_dir(data_dir)
 
 
+REREAD_SECONDS = 2.0  # how long a question may wait for files that changed on disk (DOC-03)
+
+
 class _Retriever:
     def __init__(self, indexes: dict[str, Any], yield_to: Callable[[], bool] | None = None, live: LiveHome | None = None) -> None:
         self._indexes, self._live = indexes, live
@@ -404,9 +407,10 @@ class _Retriever:
         def preempted() -> bool:
             with self._arrivals_lock:
                 newer_question = self._arrivals != arrival
-            return newer_question or (self._yield_to is not None and self._yield_to())
+            return newer_question or time.monotonic() >= until or (self._yield_to is not None and self._yield_to())
 
         found = index.search(source_type, query)
+        until = time.monotonic() + REREAD_SECONDS  # the answer waits no longer than this; the files still unread stay pending for the background
         if isinstance(index, DocumentIndex) and self._reread_gate.acquire(blocking=False):
             try:
                 if index.reread_withdrawn(yield_to=preempted):

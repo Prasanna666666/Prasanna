@@ -140,8 +140,7 @@ class IsolatedEngine:
         deadline = time.monotonic() + timeout
         while b"\n" not in self._buffer:
             if interrupted is not None and interrupted():
-                self.close()  # a blocked optional stream cannot reserve the worker until its idle timeout
-                raise Preempted
+                raise Preempted  # `_stream` then cancels the request, and closes a worker that does not stop in time
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 self.close()
@@ -270,10 +269,11 @@ class IsolatedEngine:
             if (
                 not finished and self._proc is not None
             ):  # the consumer stopped early: tell the worker, then drain to the end of that stream so the pipe stays in step
-                if interrupted is not None and interrupted():
-                    self.close()
-                else:
-                    self._cancel()
+                self._cancel()  # the model stays loaded; only a worker that does not stop in time is closed
+
+    def resident(self) -> bool:
+        """True while the worker that holds the loaded model is still there."""
+        return self._proc is not None
 
     def _cancel(self) -> None:
         proc = self._proc

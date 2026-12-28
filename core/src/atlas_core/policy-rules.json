@@ -97,7 +97,7 @@
     "token_seconds": 300,
     "clock_skew_seconds": 60,
     "nonce_ttl_seconds": 300,
-    "context_chars": 24000,
+    "context_chars": 48000,
     "max_events_per_task": 1000
   },
   "disclosures": {

@@ -55,7 +55,7 @@ def test_tokens_reach_the_sink_before_the_reply_has_finished(tmp_path):
     timeline: list[str] = []
 
     class Streaming(FakeMlx):
-        def stream_generate(self, model, tokenizer, prompt, max_tokens):
+        def stream_generate(self, model, tokenizer, prompt, max_tokens, **_):
             for index, piece in enumerate(pieces):
                 timeline.append(f"token {index}")
                 yield SimpleNamespace(text=piece)
@@ -76,7 +76,7 @@ def test_a_long_answer_is_delivered_whole_and_not_cut_at_the_old_limit(tmp_path)
     pieces: list[str] = []
 
     class Long(FakeMlx):
-        def stream_generate(self, model, tokenizer, prompt, max_tokens):
+        def stream_generate(self, model, tokenizer, prompt, max_tokens, **_):
             for start in range(0, len(reply), 4):
                 yield SimpleNamespace(text=reply[start : start + 4])
 
@@ -92,7 +92,7 @@ def test_a_failing_sink_does_not_change_or_stop_the_answer(tmp_path):
     reply = json.dumps({"answer": "still complete", "citations": []})
 
     class Plain(FakeMlx):
-        def stream_generate(self, model, tokenizer, prompt, max_tokens):
+        def stream_generate(self, model, tokenizer, prompt, max_tokens, **_):
             for start in range(0, len(reply), 5):
                 yield SimpleNamespace(text=reply[start : start + 5])
 

@@ -131,15 +131,17 @@ fi
 
 step "9 of 9: the Mac app"
 mkdir -p "$HOME/Applications"
+WEBSITE_APP=scripts/website_app.sh  # made after the Mac app, whose icon it shares
 LOG="$(mktemp)"
 if DEVELOPER_DIR="${ATLAS_DEVELOPER_DIR:-$(xcode-select -p)}" ATLAS_SWIFT_BUILD=1 ATLAS_OUT="$HOME/Applications" /bin/sh native/macos/build_app.sh >"$LOG" 2>&1; then
   echo "Atlas is in your Applications folder."
   [ -n "$QUIET" ] || open "$HOME/Applications/Atlas.app"
 else
   grep -E "error" "$LOG" | sort -u | head -20
-  echo "The Mac app was not built. The website works: double-click start_atlas.command in the folder that opens."
-  [ -n "$QUIET" ] || open "$HOME_DIR/scripts"
+  echo "The Mac app was not built. Atlas Website in your Applications folder works."
 fi
+/bin/bash "$WEBSITE_APP" || echo "Atlas Website was not made. Double-click start_atlas.command in $HOME_DIR/scripts instead."
 
 echo
-echo "Atlas is set up. For the website, double-click start_atlas.command in $HOME_DIR/scripts."
+echo "Atlas is set up. From now on click Atlas, or Atlas Website for your browser. Both are in your Applications folder and start everything."
+[ -n "$QUIET" ] || open "$HOME/Applications"

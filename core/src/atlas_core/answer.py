@@ -184,6 +184,9 @@ def _record_conflicting_figure(by_value: dict[Decimal, dict[str, Any]], value: D
         by_value[value] = figure
 
 
+_RECORD_STORES = frozenset({"finance", "health"})  # each item is what happened on its own date
+
+
 def _different_specialists(values: dict[str, set[Decimal]]) -> bool:
     return (
         len(values) >= _MIN_CONFLICT_VALUES and all(len(items) == 1 for items in values.values()) and len(set().union(*values.values())) >= _MIN_CONFLICT_VALUES
@@ -230,6 +233,12 @@ def find_conflict_groups(citations: Sequence[dict[str, Any]], store: SourceStore
         if specialist_mode and not _different_specialists(specialist_values[key]):
             continue  # identical conflicting results within both sources are not a difference between specialists
         figures = [seen[key][value] for value in sorted(seen[key])]
+        if (
+            len({figure["source_type"] for figure in figures}) == 1
+            and figures[0]["source_type"] in _RECORD_STORES
+            and len({f.get("dated") for f in figures}) == len(figures)
+        ):
+            continue  # two months of spending, or two days of sleep, are two records and not a disagreement
         group: dict[str, Any] = {"figures": figures[:_MAX_CONFLICT_VALUES], "authority": "not_established"}
         if key[1] in _CURRENCY_UNITS.values():
             group["currency"] = key[1].upper()
@@ -602,6 +611,9 @@ _RESTRICTED_WITHHELD = "I couldn’t confirm that. Check it here:"
 _ABOUT_OWNER = re.compile(
     r"\byou(?:['’](?:re|ve)| are| have| had| were| owe| paid| spent| earn)\b|\byour\b.*\b(?:is|are|was|were|has|have|costs?|renews?|expires?)\b", re.IGNORECASE
 )
+_SUPPOSES = re.compile(
+    r"\b(?:if|when|whenever|whether|unless|suppose)\b[^.!?]*\byou", re.IGNORECASE
+)  # "if you are baking for eight" states nothing about the owner
 _FIRST_PERSON = re.compile(r"\bI\b")
 _NOT_FOUND = re.compile(r"\b(?:not|no|nothing|never|cannot|\w+n['’]t)\b", re.IGNORECASE)
 
@@ -615,6 +627,15 @@ def plain_reply(draft: str, known: Sequence[str]) -> bool:
     if not set(_NUMBER_TOKEN.findall(draft)) <= held:
         return False
     return not any(_ABOUT_OWNER.search(part) and not _NOT_FOUND.search(part) and not part.rstrip().endswith("?") for part in _spoken(draft))
+
+
+def talk_reply(draft: str, known: Sequence[str]) -> bool:
+    """Whether the model's own answer to a message that needs no record can be shown. What it knows about the world, figures included, is its own to say.
+    A sentence that states something about the owner may only use figures from `known` (their question, saved facts and this chat)."""
+    if not draft.strip() or draft.lstrip()[0] in "{[":
+        return False
+    held = {figure for text in known for figure in _NUMBER_TOKEN.findall(text)}
+    return not any(_ABOUT_OWNER.search(part) and not _SUPPOSES.search(part) and not set(_NUMBER_TOKEN.findall(part)) <= held for part in _spoken(draft))
 
 
 def says_not_found(draft: str, question: str) -> bool:

@@ -1,6 +1,6 @@
 # Your checklist
 
-Everything you have to do, in order. Tick as you go; the links have the exact clicks.
+**New here? Start with [the picture guide](README.md).** This page is the short list: everything you have to do, in order. Tick as you go; the links have the exact clicks.
 Someone else helping you, or another AI? Give them [this page](5-FOR-A-HELPER.md).
 
 **Set up (once)**
@@ -8,7 +8,7 @@ Someone else helping you, or another AI? Give them [this page](5-FOR-A-HELPER.md
 - [ ] 1. Mac: paste one line, answer the windows → [Mac](1-MAC.md)
 - [ ] 2. Mac: allow files, calendar, reminders and notes → [Blockers, 2](4-BLOCKERS.md#2-mac-permissions)
 - [ ] 3. Mac: press **Update now** for Documents, Photos and Notes → [Mac, First use](1-MAC.md#first-use)
-- [ ] 4. Website: open it once and bookmark it → [Website](2-WEBSITE.md)
+- [ ] 4. Website: click **Atlas Website** once → [Website](2-WEBSITE.md)
 - [ ] 5. Website: check the backup says **Restore verified**, then allow Finance and Health → [Blockers, 3](4-BLOCKERS.md#3-finance-and-health)
 - [ ] 6. Website: connect Gmail → [Blockers, 4](4-BLOCKERS.md#4-gmail)
 - [ ] 7. Website: tell Atlas about you → [below](#tell-atlas-about-you)
@@ -25,6 +25,8 @@ Someone else helping you, or another AI? Give them [this page](5-FOR-A-HELPER.md
 
 - [ ] 13. Restart the Mac, log in, open Atlas and ask something (Core starts automatically)
 - [ ] 14. Remove the iPhone on the website, see that it no longer answers, then pair it again
+
+**Every day:** click **Atlas** (or **Atlas Website** for the browser). It starts everything.
 
 **From time to time**
 

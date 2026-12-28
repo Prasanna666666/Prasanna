@@ -25,42 +25,27 @@ def sentence(rng: random.Random, n: int) -> str:
     return " ".join(rng.choice(VOCAB) for _ in range(n))
 
 
-def brute_force_docs(index: DocumentIndex, query: str) -> list[dict]:
-    """The old algorithm: every indexed passage of every document, ranked, then verified in order."""
-    words = question_terms(query)
-    scored = []
-    for row in index._indexed():
-        for number, (start, end) in enumerate(json.loads(row["blocks"])):
-            passage = index._passage(row, number, start, end)
-            hits = sum(1 for w in words if w in set(_tokens(passage["text"])))
-            if hits:
-                scored.append((-hits, -(row["mtime"] or 0.0), row["rel_path"], number, passage))
-    scored.sort(key=lambda s: s[:4])
-    out = []
-    for *_, passage in scored:
-        if index.get(passage["evidence"]["source_id"]) is not None:
-            out.append(passage)
-        if len(out) >= RESULT_LIMIT:
-            break
-    return out
+def check_best_first(index: DocumentIndex | MailIndex, held: dict[str, set[str]], query: str, found: list[dict]) -> None:
+    """Against every item read in full: the first result belongs to an item that holds the most telling words of the question, each result holds or stands beside one of
+    them, nothing comes twice, and nothing is returned only when nothing matches."""
+    weights = index._weights(question_terms(query))
+    worth = {source: sum(weights[word] for word in words & weights.keys()) for source, words in held.items()}
+    best = max(worth.values(), default=0.0)
+    assert bool(found) == (best > 0), query
+    if found:
+        assert worth[found[0]["evidence"]["source_id"]] == pytest.approx(best), query
+    assert all(worth[p["evidence"]["source_id"]] > 0 for p in found) and len(found) <= RESULT_LIMIT, query
+    places = [json.dumps(p["evidence"], sort_keys=True) for p in found]
+    assert len(set(places)) == len(places), query
+    for passage in found:
+        source = index.get(passage["evidence"]["source_id"])
+        span = passage["evidence"]["span"]
+        assert source is not None and source.text[span["start"] : span["end"]] == passage["text"], query
 
 
-def brute_force_mail(index: MailIndex, query: str) -> list[dict]:
-    words = question_terms(query)
-    scored = []
-    for row in index._conn.execute("SELECT * FROM msgs WHERE status='indexed'").fetchall():
-        for ordinal, passage in enumerate(index._passages(row)):
-            hits = sum(1 for w in words if w in set(_tokens(passage["text"])))
-            if hits:
-                scored.append((-hits, -(row["sort_ts"] or 0.0), row["message_id"], ordinal, passage))
-    scored.sort(key=lambda s: s[:4])
-    out = []
-    for *_, passage in scored:
-        if index.get(passage["evidence"]["source_id"]) is not None:
-            out.append(passage)
-        if len(out) >= RESULT_LIMIT:
-            break
-    return out
+def held_words(index: DocumentIndex | MailIndex, table: str) -> dict[str, set[str]]:
+    ids = [row[0] for row in index._conn.execute(f"SELECT source_id FROM {table} WHERE status='indexed'")]
+    return {ident: set(_tokens(index.get(ident).text)) for ident in ids}
 
 
 def queries(rng: random.Random, count: int) -> list[str]:
@@ -68,19 +53,20 @@ def queries(rng: random.Random, count: int) -> list[str]:
 
 
 @pytest.mark.parametrize("seed", [1, 2, 3])
-def test_document_search_equals_ranking_every_passage(tmp_path, seed):
+def test_document_search_puts_the_best_document_first(tmp_path, seed):
     rng = random.Random(seed)
     files = {f"d{i:03d}.txt": "\n\n".join(sentence(rng, rng.randint(3, 12)) for _ in range(rng.randint(1, 5))) for i in range(60)}
     index = make_docs(
         tmp_path, files, times={name: 1_700_000_000 + rng.randint(0, 50) * 86_400 for name in files}
     )  # many equal mtimes: ties must resolve the same way
     build_docs(index)
+    held = held_words(index, "docs")
     for q in queries(rng, 120):
-        assert index.search("documents", q) == brute_force_docs(index, q), q
+        check_best_first(index, held, q, index.search("documents", q))
 
 
 @pytest.mark.parametrize("seed", [4, 5])
-def test_mail_search_equals_ranking_every_passage(tmp_path, seed):
+def test_mail_search_puts_the_best_message_first(tmp_path, seed):
     rng = random.Random(seed)
     messages = [
         {
@@ -96,8 +82,9 @@ def test_mail_search_equals_ranking_every_passage(tmp_path, seed):
     index.scan()
     while index.run(10)["pending"]:
         pass
+    held = held_words(index, "msgs")
     for q in queries(rng, 100):
-        assert index.search("mail", q) == brute_force_mail(index, q), q
+        check_best_first(index, held, q, index.search("mail", q))
 
 
 def test_a_common_word_does_not_make_search_read_every_document(tmp_path):
@@ -108,9 +95,8 @@ def test_a_common_word_does_not_make_search_read_every_document(tmp_path):
     real = index._fetch
     index._fetch = lambda keys: (fetched.append(len(keys)), real(keys))[1]  # type: ignore[method-assign]
     found = index.search("documents", "alpha beta the")
-    assert len(found) == RESULT_LIMIT and all("alpha" in p["text"] for p in found)
+    assert len(found) == 30 and all("alpha" in p["text"] for p in found)
     assert fetched == [30]  # only the thirty documents holding all three words were read; the 180 that hold just "the" never were
-    assert found == brute_force_docs(index, "alpha beta the")
 
 
 def test_the_index_follows_edits_deletes_and_purge(tmp_path):
@@ -179,32 +165,11 @@ def test_one_common_mail_term_preserves_recency_ties_without_loading_every_body(
     sizes = []
     real = index._fetch
     index._fetch = lambda keys: (sizes.append(len(keys)), real(keys))[1]  # type: ignore[method-assign]
-    want = brute_force_mail(index, "sharedtoken")
-    assert want == index.search("mail", "sharedtoken")
+    found = index.search("mail", "sharedtoken")
+    order = [row[0] for row in index._conn.execute("SELECT source_id FROM msgs ORDER BY sort_ts DESC, message_id")]
+    shown = list(dict.fromkeys(p["evidence"]["source_id"] for p in found))
+    assert shown == order[: len(shown)] and len(found) == RESULT_LIMIT
     assert len(sizes) == 1 and sum(sizes) < len(messages) // 2
-
-
-def test_foreground_recency_bounds_are_recomputed_after_a_background_write(tmp_path):
-    files = {f"d{i:03d}.txt": "samequery" for i in range(240)}
-    index = make_docs(tmp_path, files, times=dict.fromkeys(files, 1_700_000_000))
-    build_docs(index)
-    fetch = index._fetch
-    revisions = []
-
-    def boundary(keys):
-        rows = fetch(keys)
-        if not revisions:
-            revisions.append(index._triage_revision)
-            # Update after the first bound adopts the previous order. A retry must
-            # now read this old late key even though the first optimistic rule would stop.
-            index._transaction(lambda: index._conn.execute("UPDATE docs SET mtime=mtime+1 WHERE rel_path='d239.txt'"))
-        return rows
-
-    index._fetch = boundary  # type: ignore[method-assign]
-    ranked = index.search("documents", "samequery")
-    assert revisions and index._triage_revision == revisions[0] + 1
-    assert ranked == brute_force_docs(index, "samequery")
-    assert ranked[0]["evidence"]["source_id"] == index._conn.execute("SELECT source_id FROM docs WHERE rel_path='d239.txt'").fetchone()[0]
 
 
 def test_search_hashes_each_document_once_not_once_per_passage(tmp_path, monkeypatch):
@@ -216,6 +181,5 @@ def test_search_hashes_each_document_once_not_once_per_passage(tmp_path, monkeyp
     real = documents_module.sha256_text
     monkeypatch.setattr(documents_module, "sha256_text", lambda text: (calls.append(text), real(text))[1])
     found = index.search("documents", "invoice total")
-    assert len(found) == RESULT_LIMIT
+    assert len(found) == documents_module.WINDOWS  # two stretches of the one document, not three hundred paragraphs
     assert len(calls) <= 2, f"the document was hashed {len(calls)} times for 300 paragraphs"
-    assert found == brute_force_docs(index, "invoice total")

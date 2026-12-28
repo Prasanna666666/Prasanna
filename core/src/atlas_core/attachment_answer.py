@@ -612,4 +612,4 @@ def plan_lookups(
     plan = chat_plan.validate(reply.text, sources, query)
     if not plan.proposed:
         return {"status": "not_planned", "reason": plan.reason, "lookups": []}
-    return {"status": "planned", "reason": plan.reason, "lookups": [{"source": name, "query": plan.queries[name]} for name in sources]}
+    return {"status": "planned", "reason": plan.reason, "lookups": [{"source": name, "query": plan.queries[name]} for name in sources if name in plan.queries]}

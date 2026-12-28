@@ -130,7 +130,7 @@ class _Engine:
     def unload(self):
         pass
 
-    def stream(self, prompt, max_tokens):
+    def stream(self, prompt, max_tokens, **_):
         yield '{"answer": "ok", "citations": []}'
 
 
@@ -156,7 +156,7 @@ def test_the_mlx_engine_keeps_what_the_library_reported(tmp_path):
             return ("model", "tokenizer")
 
         @staticmethod
-        def stream_generate(model, tokenizer, prompt, max_tokens):
+        def stream_generate(model, tokenizer, prompt, max_tokens, **_):
             yield _Response()
 
     engine = MlxEngine(lambda name: Library)

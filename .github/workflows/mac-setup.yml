@@ -3,7 +3,7 @@ name: Mac set-up
 on:
   push:
     branches: [ui4-native-scratch]
-    paths: ["scripts/setup_mac.sh", "scripts/get_model.py", "scripts/mac_smoke.py", "apps/host/**", "core/src/atlas_core/sandbox.py", "core/src/atlas_core/serve.py", "core/tools/atlas_core_setup.py", ".github/workflows/mac-setup.yml"]
+    paths: ["scripts/setup_mac.sh", "scripts/website_app.sh", "scripts/start_atlas.command", "scripts/get_model.py", "scripts/mac_smoke.py", "apps/host/**", "core/src/atlas_core/sandbox.py", "core/src/atlas_core/serve.py", "core/tools/atlas_core_setup.py", ".github/workflows/mac-setup.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -34,6 +34,14 @@ jobs:
         if: always()
         working-directory: /Users/runner/atlas
         run: .atlas-venv/bin/python3 scripts/mac_smoke.py
+      - name: One click on Atlas, one click on Atlas Website
+        if: always()
+        run: |
+          open "$HOME/Applications/Atlas.app"
+          for _ in $(seq 60); do [ -S "$HOME/Library/Application Support/Atlas/Core/core.sock" ] && break; sleep 1; done
+          launchctl print "gui/$(id -u)/com.atlas.core" | grep -m1 state
+          "$HOME/Applications/Atlas Website.app/Contents/MacOS/AtlasWebsite" || { tail -40 "$HOME/Library/Application Support/Atlas/website/website.log"; exit 1; }
+          curl -s -o /dev/null -w "website %{http_code}\n" http://127.0.0.1:8765/healthz
       - name: The closed document and model workers
         if: always()
         working-directory: /Users/runner/atlas/core

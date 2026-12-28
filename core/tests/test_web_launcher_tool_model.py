@@ -130,7 +130,7 @@ def planner(tmp_path):
         world.close()
 
 
-def test_the_core_planning_route_returns_one_checked_query_per_permitted_source(planner):
+def test_the_core_planning_route_returns_only_the_sources_the_model_chose(planner):
     world, link = planner
     world.runtime.plan = '{"lookups": [{"source": "mail", "query": "rent increase"}]}'
     body = {"question": "Did the landlord write about the rent?", "sources": ["mail", "documents"]}
@@ -138,7 +138,7 @@ def test_the_core_planning_route_returns_one_checked_query_per_permitted_source(
     assert reply == {
         "status": "planned",
         "reason": "accepted",
-        "lookups": [{"source": "mail", "query": "rent increase"}, {"source": "documents", "query": body["question"]}],
+        "lookups": [{"source": "mail", "query": "rent increase"}],
     }
     assert world.runtime.planned[0][1] == ()  # no passage reaches the planner
 

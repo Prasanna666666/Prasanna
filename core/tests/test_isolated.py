@@ -943,3 +943,20 @@ def test_on_macos_documents_open_only_after_the_strict_profile_refused_everythin
     first = sandbox.document_launch_prefix([], [], sys.executable)
     assert first == sandbox.document_launch_prefix([], [], sys.executable) and len(asked) == 1  # proved once
     assert first[2].startswith("(version 1)(deny default)(deny network*)") and "allow default" not in first[2] and asked[0][2] == first[2]
+
+
+def test_a_question_that_interrupts_background_reading_finds_the_model_still_loaded():
+    """Reloading a large model takes far longer than a reply, so stopping background work must never drop it."""
+    from atlas_core.intelligence import Preempted
+
+    e = engine("LongReadEngine")
+    try:
+        e.load(ROOM)
+        worker = e._proc.pid
+        asked = time.monotonic() + 0.3
+        with pytest.raises(Preempted):
+            list(e.stream_interruptible("long", 10, lambda: time.monotonic() > asked))
+        assert time.monotonic() - asked < 2 and e.resident()
+        assert "".join(e.stream("Hi", 10)) == "loads=1" and e._proc.pid == worker
+    finally:
+        e.close()

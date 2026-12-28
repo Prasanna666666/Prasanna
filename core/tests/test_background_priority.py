@@ -66,6 +66,6 @@ def test_background_model_poll_checks_interactive_demand_even_before_the_first_t
         try:
             with pytest.raises(Preempted):
                 engine._read(10, interactive.is_set)
-            assert killed == [True]
+            assert killed == []  # the model stays loaded; `_stream` cancels the request and closes only a worker that does not stop
         finally:
             os.close(write_end)

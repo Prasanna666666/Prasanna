@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -28,7 +29,7 @@ class FakeMlx:
         self.loads.append((path, tokenizer_config))
         return "M", "T"
 
-    def stream_generate(self, model, tokenizer, prompt, max_tokens):
+    def stream_generate(self, model, tokenizer, prompt, max_tokens, prompt_progress_callback=None):
         if self.fail == "run":
             raise RuntimeError("secret content in message")
         self.runs.append((model, tokenizer, prompt, max_tokens))
@@ -204,7 +205,7 @@ def test_local_runtime_hints_at_languages_but_cannot_claim_support(tag, confiden
 
 def test_a_reply_longer_than_the_old_cap_is_not_cut_or_refused(tmp_path):
     class Long(FakeMlx):
-        def stream_generate(self, model, tokenizer, prompt, max_tokens):
+        def stream_generate(self, model, tokenizer, prompt, max_tokens, prompt_progress_callback=None):
             self.runs.append((model, tokenizer, prompt, max_tokens))
             for _ in range(1500):  # longer than the former 1024-token cap; the reply ends on its own
                 yield SimpleNamespace(text="a")
@@ -220,7 +221,7 @@ def test_a_reply_longer_than_the_old_cap_is_not_cut_or_refused(tmp_path):
 
 def test_a_reply_that_fills_the_context_budget_is_still_not_refused_as_output_too_long(tmp_path):
     class Endless(FakeMlx):
-        def stream_generate(self, model, tokenizer, prompt, max_tokens):
+        def stream_generate(self, model, tokenizer, prompt, max_tokens, prompt_progress_callback=None):
             self.runs.append((model, tokenizer, prompt, max_tokens))
             for _ in range(max_tokens):
                 yield SimpleNamespace(text="a")
@@ -233,7 +234,7 @@ def test_a_reply_that_fills_the_context_budget_is_still_not_refused_as_output_to
 
 def test_a_route_cap_is_passed_to_the_engine_unchanged(tmp_path):
     class Long(FakeMlx):
-        def stream_generate(self, model, tokenizer, prompt, max_tokens):
+        def stream_generate(self, model, tokenizer, prompt, max_tokens, prompt_progress_callback=None):
             self.runs.append((model, tokenizer, prompt, max_tokens))
             for _ in range(300):
                 yield SimpleNamespace(text="a")
@@ -254,7 +255,7 @@ def test_the_model_chat_template_wraps_the_prompt_before_generation():
             assert tokenize is False and add_generation_prompt is True
             return f"<turn>{messages[0]['content']}</turn>"
 
-    def stream_generate(model, tokenizer, prompt, max_tokens):
+    def stream_generate(model, tokenizer, prompt, max_tokens, prompt_progress_callback=None):
         seen["prompt"] = prompt
         yield SimpleNamespace(text="ok")
 
@@ -285,3 +286,27 @@ def test_a_reply_that_names_no_source_is_quoted_only_where_it_repeats_a_passage_
     said = parse_answer("The news is this:\n\nNew chip halves the power\n\nThat should help.", seen)
     assert said.citations == ({"evidence": evidence, "quote": "New chip halves the power"},)
     assert parse_answer("There is a new chip that needs half the power.", seen).citations == ()
+
+
+def test_a_cancelled_request_stops_while_the_model_still_reads_a_long_prompt():
+    def stream_generate(model, tokenizer, prompt, max_tokens, prompt_progress_callback):
+        for done in range(10):
+            read.append(done)
+            prompt_progress_callback(done, 10)
+        yield SimpleNamespace(text="never")
+
+    read: list[int] = []
+    engine = MlxEngine()
+    engine._mod, engine._pair = SimpleNamespace(stream_generate=stream_generate), ("M", object())
+    engine.cancelled = lambda: len(read) == 3
+    assert list(engine.stream("long", 5)) == [] and read == [0, 1, 2]
+
+
+def test_planning_has_a_small_limit_and_an_answer_has_none(tmp_path):
+    fake = FakeMlx()
+    rt = runtime(fake)
+    rt.load(verified(tmp_path))
+    rt.complete("m1", replace(ctx(), purpose="plan"), 32768)
+    assert fake.runs[-1][3] == 600
+    rt.complete("m1", ctx(), 32768)
+    assert fake.runs[-1][3] > 20000

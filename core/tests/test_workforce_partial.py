@@ -129,4 +129,4 @@ def test_a_source_given_as_a_list_is_rejected_not_a_crash():
     from atlas_core import chat_plan
 
     plan = chat_plan.validate('{"lookups": [{"source": [], "query": "a"}]}', frozenset({"documents"}), "question")
-    assert not plan.proposed and plan.reason == "bad_entry" and plan.queries == {"documents": "question"}
+    assert not plan.proposed and plan.reason == "bad_entry" and plan.queries == {}

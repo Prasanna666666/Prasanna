@@ -34,6 +34,7 @@ from .answer import (
     says_not_found,
     standing,
     stopped_envelope,
+    talk_reply,
     with_missing_citations,
     withheld_envelope,
 )
@@ -79,6 +80,7 @@ from .gate import (
     ContextBuilder,
     GatedModel,
     GatedRetrieval,
+    ModelAnswer,
     ModelContext,
     ModelGateway,
     ModelUnavailable,
@@ -1759,7 +1761,8 @@ class TaskService:
         """The model decides whether personal sources are needed before any source is read.
 
         For the active local owner, the planner runs first and selects only relevant permitted sources.
-        An empty or rejected plan means no retrieval, not a broad fallback search. Non-owner/paired
+        A plan with no lookup means no retrieval. A plan that could not be read decides nothing, so the owner's own words are looked up
+        in the saved indexes of the permitted sources (milliseconds): an answer never goes missing because of one garbled reply. Non-owner/paired
         clients retain the conservative direct-retrieval path and are never given the owner's planner.
         """
         d = self._d
@@ -1770,13 +1773,17 @@ class TaskService:
 
         creator = d.store.creator(task_id)
         owner_planner = bool(creator and d.owner_client_active is not None and d.owner_client_active(creator))
-        if not owner_planner or not token.permitted or not self._can_plan(task_id):
+
+        def own_words() -> Retrieved:
             d.store.note(task_id, {"retrieval_started": sorted(token.permitted)}, d.clock())
             d.faults.hit("after:attempt")
             return self._step(
                 task_id,
                 lambda: self._with_previous_question(task_id, token, self._retrieval.fetch(token, d.retriever, question, d.clock(), d.policy, d.clock)),
             )
+
+        if not owner_planner or not token.permitted or not self._can_plan(task_id):
+            return own_words()
 
         # Intent and source selection precede retrieval. The planner receives no document passages.
         queries = self._plan(task_id, token, question)
@@ -1787,9 +1794,11 @@ class TaskService:
         if self._becomes_errand(task_id, token):
             return self._agent_retrieve(task_id, token, question)
         if not queries:
-            return Retrieved([])
-        planned = [read(query, source) for source, query in sorted(queries.items())]
-        return _merged(planned) if planned else Retrieved([])
+            return Retrieved([]) if d.store.checkpoint(task_id)[1]["chat_plan"]["proposed"] else own_words()
+        found = _merged([read(query, source) for source, asked in sorted(queries.items()) for query in asked.split(chat_plan.BETWEEN)])
+        return (
+            found if found.passages else _merged([found, *(read(question, source) for source in sorted(queries))])
+        )  # the owner's own words, when the model's find nothing
 
     @staticmethod
     def _model_selection(d: Any) -> dict[str, str]:
@@ -1813,7 +1822,8 @@ class TaskService:
             return dict(prior["chat_plan"]["queries"])
         text = ""
         try:
-            context = self._builder.build(token, question, [], d.clock(), purpose="plan")
+            asked = tuple((before, "") for _, before, _ in self._earlier_turns(task_id, token))
+            context = self._builder.build(token, question, [], d.clock(), purpose="plan", turns=asked)
             text = self._step(task_id, lambda: self._plan_call(task_id, token, context)).text
         except (ModelUnavailable, RuntimeFailure):
             text = ""  # no model, or the model failed: the plan is optional, so the reads still run with the owner's question
@@ -1832,6 +1842,7 @@ class TaskService:
                     "named": list(plan.named),
                     "team": plan.team,
                     "errand": plan.errand,
+                    "reply": plan.reply,
                 }
             },
             d.clock(),
@@ -2227,11 +2238,13 @@ class TaskService:
         d.faults.hit("before:drafted")
         facts, turns, chat_record = self._chat_context(task_id, token, question)
         background = d.store.record(task_id)["idempotency_key"].startswith("highlights-")
-        alone = not passages and not facts and not any(answer for _, answer in turns)  # no record to answer from: the model replies in its own words
+        planned = d.store.checkpoint(task_id)[1].get("chat_plan", {})
+        talk = not passages and not background and bool(planned.get("proposed")) and not planned.get("queries")  # the model chose to look nothing up
+        alone = talk or (not passages and not facts and not any(answer for _, answer in turns))  # no record to answer from: the model replies in its own words
         if alone and (background or not self._can_plan(task_id) or d.store.checkpoint(task_id)[1].get("excluded_sensitive")):
             return self._no_evidence(task_id)
         ranked = self._prioritize_personal_sources(task_id, question, passages)
-        context = self._builder.build(token, question, ranked, d.clock(), "reply" if alone else "answer", facts=facts, turns=turns)
+        context = self._builder.build(token, question, ranked, d.clock(), "talk" if talk else "reply" if alone else "answer", facts=facts, turns=turns)
         d.log.emit("model.requested", "gate", task_id, count=len(context.passages))
         try:
             saved = d.store.checkpoint(task_id)[1]
@@ -2241,7 +2254,8 @@ class TaskService:
             priority = "background" if background else None
             notes = () if alone or background else self._specialist_notes(task_id, token, question, ranked)
             context = replace(context, notes=notes, web_tool=chat_web_tool.enabled(d.chat_internet))  # web_lookup: only while the owner's switch is on
-            answer = self._draft_step(task_id, token, context, mode, priority, choice)
+            ready = str(planned.get("reply") or "") if talk else ""  # a greeting the model answered while it decided: not asked a second time
+            answer = ModelAnswer(ready) if ready else self._draft_step(task_id, token, context, mode, priority, choice)
             answer, context, web_measured, web_calls = self._answer_with_web(task_id, token, context, answer, mode, priority, choice, facts)
             rnd = _DraftRound(question, ranked, facts, turns, mode, priority, choice)
             answer, context, added, calls, limits, measured = self._answer_with_skills(task_id, token, rnd, context, answer)
@@ -2259,14 +2273,14 @@ class TaskService:
             self._fail(task_id, "model_unavailable")
             raise _Stop(d.store.record(task_id)) from None
         alone = alone and not added
-        reply = plain_reply(answer.text, [question, *context.web]) if alone else not answer.citations and says_not_found(answer.text, question)
+        reply = self._is_reply(answer, context, facts, turns, talk=talk, alone=alone)
         if alone and not reply:
             return self._no_evidence(task_id)
         d.faults.hit("mid:drafted")
         payload = {**self._draft_payload(task_id, token, answer, context, added, calls, limits), **chat_record, "call_metrics": measured}
         if reply:
-            payload["reply"] = True
-            payload["partial"] = payload.get("partial", False) or alone
+            # talk: the message needed no record, so nothing about it is unfinished
+            payload |= {"reply": True, "talk": talk and alone, "partial": payload.get("partial", False) or (alone and not talk)}
         if web_calls:
             payload["web_calls"] = web_calls  # a count only, never the query words or the result text
         self._commit_restricted(
@@ -2275,6 +2289,16 @@ class TaskService:
             lambda: self._to(task_id, "drafted", step="drafted", data=payload),
         )
         d.faults.hit("after:drafted")
+
+    @staticmethod
+    def _is_reply(answer: Any, context: ModelContext, facts: tuple[str, ...], turns: tuple[tuple[str, str], ...], *, talk: bool, alone: bool) -> bool:
+        """Whether the draft is shown as the model's own words, with no record behind it."""
+        question = context.question
+        if talk and alone:
+            return bool(talk_reply(answer.text, [question, *context.web, *facts, *(text for turn in turns for text in turn)]))
+        if alone:
+            return bool(plain_reply(answer.text, [question, *context.web]))
+        return not answer.citations and says_not_found(answer.text, question)
 
     @staticmethod
     def _fully_cited(answer: Any, context: ModelContext, added: list[dict[str, Any]]) -> Any:
@@ -2443,11 +2467,12 @@ class TaskService:
             status = "unverified"
         if status == "verified" and "agent" in saved and goal_workflow.agent_incomplete(saved["agent"]):
             status = "partially_verified"  # the citations are checked, but the request was not finished: the task says so
+        done = status == "verified" or bool(saved.get("talk"))
         self._commit_restricted(
             saved.get("grant_binding", {}),
             {p["evidence"]["source_type"] for p in saved.get("passages", [])} | set(_cited_types(envelope)) | set(saved.get("coverage_types", [])),
             lambda: self._to(
-                task_id, FINAL_STATE[status], reason="completed" if status == "verified" else "partial", events=[{"type": "final", "answer": envelope}]
+                task_id, "completed" if done else FINAL_STATE[status], reason="completed" if done else "partial", events=[{"type": "final", "answer": envelope}]
             ),
         )
         return d.store.record(task_id)

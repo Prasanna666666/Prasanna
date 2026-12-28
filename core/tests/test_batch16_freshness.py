@@ -263,3 +263,28 @@ def test_a_queued_foreground_question_through_the_yield_hook_stops_the_reread_an
         assert index.coverage()["pending"] == count - 1
     finally:
         index.close()
+
+
+def test_a_question_waits_two_seconds_at_most_for_changed_files_and_the_rest_is_read_later(tmp_path, monkeypatch):
+    """CHAT-01: many slow changed files (scans) never hold up an answer. The unread ones stay pending for index maintenance."""
+    import time
+
+    from atlas_core import app
+
+    monkeypatch.setattr(app, "REREAD_SECONDS", 0.2)
+    count = 12
+    index = _changed_with_stable(tmp_path, count)
+    try:
+        real_read = index.scanner.read
+
+        def slow_read(rel_path: str) -> bytes:
+            time.sleep(0.1)
+            return real_read(rel_path)
+
+        monkeypatch.setattr(index.scanner, "read", slow_read)
+        started = time.monotonic()
+        list(app._Retriever({"documents": index}).search("documents", "ledger"))
+        assert time.monotonic() - started < 0.8  # reading all twelve would take 1.2 seconds
+        assert 0 < index.coverage()["pending"] < count
+    finally:
+        index.close()

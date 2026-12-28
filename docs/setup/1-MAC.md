@@ -57,6 +57,11 @@ If Atlas is already open, just switch back to it. If it stops responding, quit w
 
 ## Every day
 
+**Click Atlas. That is all.** It starts everything it needs by itself. Drag it from **Applications** to the Dock to keep it at hand.
+
+- After a restart Atlas is ready as soon as you log in. If you close its window, it keeps working for your iPhone.
+- In a browser instead: click **Atlas Website**, also in **Applications**.
+
 - Mail and notes update by themselves at **05:00**. The Mac must be on; if it slept, they update when it wakes.
 - Documents and photos update only when you press **Update now**. Documents are searched from a persistent, encrypted local index. The first Update now extracts and indexes the selected folder; later searches reuse that index and do not make the model open every document. When the source is updated, Atlas processes only new or changed files in bounded batches. A changed file may be re-extracted to ensure an answer never cites stale text.
 

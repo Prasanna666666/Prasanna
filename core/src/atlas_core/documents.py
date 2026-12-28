@@ -14,7 +14,9 @@ from __future__ import annotations
 import bisect
 import functools
 import hashlib
+import itertools
 import json
+import math
 import os
 import re
 import secrets
@@ -23,7 +25,7 @@ import stat
 import threading
 import unicodedata
 from collections import deque
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
@@ -45,9 +47,21 @@ MIN_SCAN_FILES = 100
 MAX_DIRECTORY_ENTRIES = 50_000  # bound temporary filename sorting before classifying a directory
 MIN_FREE_BYTES = 64 * 1024 * 1024  # below this much free disk, indexing pauses (and says so) instead of failing halfway
 MAX_REVEAL_PATH = 4096
-RESULT_LIMIT = 8
+RESULT_LIMIT = 100  # a question may need many records; RELEVANT keeps out the ones that are not about it
+READING = 20_000  # characters one search gives the model: the more items answer, the shorter the stretch of each
 FETCH_CHUNK = 500  # keys per query (well under SQLite's limit on bound parameters)
-RANK_CHUNK = 32  # materialization bound only; all competitive candidates are still examined
+RELEVANT = 0.5  # an item that holds less than this share of the best item's weight is not about the question
+SPECIFIC = 0.6  # a word at least this telling, next to the most telling one, must have an item of its own
+OVERLAP = 0.3  # what a word already covered still counts when the next item is chosen
+NEARLY = 0.6  # another passage of the same item is added when it matches at least this well
+WINDOW, SHORTEST, WINDOWS = (
+    1600,
+    320,
+    2,
+)  # characters around the best passage that go with it (at most, at least), and how many such stretches one item may give
+SAME_TIME = 1e-6  # seconds: a stored time is a float of the file system's nanoseconds
+MIN_FUZZY = 5  # a shorter word is searched as it is written
+_RECORDS = frozenset({".csv", ".tsv"})  # every block is a record of its own
 HASH_CACHE_LIMIT = 4096  # content hashes kept per process (path, size, times -> SHA-256); the cache is cleared when full
 MIN_WORD = 2  # words shorter than this are neither indexed nor searched (except one character of an unspaced script: see _indexable)
 SCHEMA_VERSION = (
@@ -421,6 +435,40 @@ def _forms(word: str) -> tuple[str, ...]:
     return (f"{word}s",)
 
 
+def _spread(
+    items: Sequence[tuple[str, frozenset[str]]], weights: Mapping[str, float], limit: int, *, covered: frozenset[str] = frozenset()
+) -> list[tuple[str, frozenset[str]]]:
+    """At most `limit` of the items, which come best first: each next one is the item that adds most words no chosen item has yet, then the best of the rest that are about the question."""
+    if not items:
+        return []
+    best = sum(weights[word] for word in items[0][1])
+    heavy = SPECIFIC * max(weights[word] for _, held in items for word in held)
+    chosen: list[tuple[str, frozenset[str]]] = []
+    combinations = list(dict.fromkeys(held for _, held in items))
+    while len(chosen) < limit:
+        new = {held: held - covered for held in combinations}
+        held = max(combinations, key=lambda one: sum(weights[word] for word in new[one]) + OVERLAP * sum(weights[word] for word in one))
+        if not new[held] or max(weights[word] for word in new[held]) < heavy:
+            break
+        chosen.append(next(item for item in items if item[1] == held))
+        covered |= held
+    taken = {key for key, _ in chosen}
+    rest = (item for item in items if item[0] not in taken and sum(weights[word] for word in item[1]) >= RELEVANT * best)
+    return [*chosen, *itertools.islice(rest, limit - len(chosen))]
+
+
+def _one_slip(word: str, other: str) -> bool:
+    """One letter wrong, missing, extra, or two neighbours swapped."""
+    short, long = sorted((word, other), key=len)
+    if len(long) - len(short) > 1:
+        return False
+    at = next((n for n, (a, b) in enumerate(zip(short, long, strict=False)) if a != b), len(short))
+    if len(short) < len(long):
+        return short[at:] == long[at + 1 :]
+    swapped = short[at + 1 : at + 2] == long[at : at + 1] and short[at : at + 1] == long[at + 1 : at + 2] and short[at + 2 :] == long[at + 2 :]
+    return swapped or short[at + 1 :] == long[at + 1 :]
+
+
 # -- the folder-arrival watcher (UC-039): what changed in the folder since Atlas last looked ------------------------------------------------------------------
 ARRIVAL_BATCH = 50  # journal entries applied per step: a burst is taken in a bounded batch at a time, never in one long hold
 
@@ -743,111 +791,84 @@ class IndexStore:
                     self._conn.execute("ROLLBACK")
                     raise
 
-    def _bounds(self, words: Sequence[str]) -> list[tuple[str, int]]:
-        """(key, number of the query words the document contains) for every document that contains at least one, most first. The count is an upper bound on any one passage's hits."""
+    def _weights(self, words: Sequence[str]) -> dict[str, float]:
+        """How much each word of the question says about where the answer is: a word that stands in few of the owner's items (a name, a number) says far more than one
+        that stands in many. A word that stands nowhere is replaced by the nearest one that does, so a slip of the finger still finds its item."""
         marks = ",".join("?" for _ in words)
         with self._lock:
-            rows = self._conn.execute(
-                f"SELECT key, count(*) AS n FROM postings WHERE term IN ({marks}) GROUP BY key ORDER BY n DESC, key",  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
-                list(words),
-            ).fetchall()
-        return [(r["key"], r["n"]) for r in rows]
+            held = {
+                r["term"]: r["n"] for r in self._conn.execute(f"SELECT term, count(*) AS n FROM postings WHERE term IN ({marks}) GROUP BY term", list(words))
+            }  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
+            total = self._conn.execute("SELECT count(DISTINCT key) FROM postings").fetchone()[0]
+            for word in words:
+                if word not in held and not any(form in held for form in _forms(word)) and (near := self._nearest(word)) is not None:
+                    held[near[0]] = near[1]
+        return {word: math.log(1 + (total - n + 0.5) / (n + 0.5)) for word, n in held.items()}
 
-    def _ordered_bounds(
-        self,
-        words: Sequence[str],
-        trusted_join: str,
-        trusted_date: str,
-    ) -> list[tuple[str, int, float]]:
-        """Best possible hit/recency/key for each searchable row, using internal SQL fragments only."""
-        marks = ",".join("?" for _ in words)
+    def _nearest(self, word: str) -> tuple[str, int] | None:
+        """The indexed word that is one slip away from a longer word: one letter wrong, missing, extra or swapped with its neighbour. Its first letter must be right."""
+        if len(word) < MIN_FUZZY or not word.isascii() or not word.isalpha():
+            return None
+        rows = self._conn.execute(
+            "SELECT term, count(*) AS n FROM postings WHERE term>=? AND term<? AND length(term) BETWEEN ? AND ? GROUP BY term ORDER BY n DESC, term",
+            (word[0], chr(ord(word[0]) + 1), len(word) - 1, len(word) + 1),
+        )
+        return next(((str(row["term"]), int(row["n"])) for row in rows if _one_slip(word, str(row["term"]))), None)
+
+    def _scored(self, weights: Mapping[str, float], trusted_join: str, trusted_date: str) -> list[tuple[str, frozenset[str]]]:
+        """(key, the question's words it holds) of every searchable item that holds any, best first and newest first among equals. Internal SQL fragments only."""
+        if not weights:
+            return []
+        words = list(weights)
         with self._lock:
             rows = self._conn.execute(
-                f"SELECT p.key, count(*) AS n, COALESCE({trusted_date},0.0) AS stamp "  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
-                f"FROM postings p {trusted_join} WHERE p.term IN ({marks}) "
-                "GROUP BY p.key ORDER BY n DESC, stamp DESC, p.key",
-                list(words),
+                f"SELECT p.key, group_concat(p.term,' ') AS held, COALESCE({trusted_date},0.0) AS stamp "  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
+                f"FROM postings p {trusted_join} WHERE p.term IN ({','.join('?' for _ in words)}) GROUP BY p.key",
+                words,
             ).fetchall()
-        return [(row["key"], row["n"], row["stamp"]) for row in rows]
+        worth: dict[str, tuple[float, frozenset[str]]] = {}  # the same few combinations of words come back for thousands of items
+        for row in rows:
+            if row["held"] not in worth:
+                held = frozenset(row["held"].split(" "))
+                worth[row["held"]] = (sum(weights[word] for word in held), held)
+        ranked = sorted(rows, key=lambda row: (-worth[row["held"]][0], -row["stamp"], row["key"]))
+        return [(row["key"], worth[row["held"]][1]) for row in ranked]
 
     def _rank(
         self,
-        words: Sequence[str],
+        weights: Mapping[str, float],
+        scored: Sequence[tuple[str, frozenset[str]]],
         fetch: Callable[[list[str]], list[Any]],
         passages_of: Callable[[Any], Iterable[dict[str, Any]]],
         order: Callable[[Any], tuple[Any, ...]],
-        verify: Callable[[str], bool],
-        *,
-        ordered: Callable[[Sequence[str]], list[tuple[str, int, float]]] | None = None,
+        verify: Callable[[Any], bool],
+        around: Callable[[Any, list[dict[str, Any]], list[float], int], list[dict[str, Any]]],
     ) -> list[dict[str, Any]]:
-        """Exact top passages with bounded row batches, including when thousands share the top hit count."""
-        if ordered is None:
-            bounds = [(key, hits, 0.0) for key, hits in self._bounds(words)]
-            return self._rank_bounds(words, bounds, fetch, passages_of, order, verify, False)
-        for _ in range(2):
-            with self._lock:
-                revision = self._triage_revision
-                bounds = ordered(words)
-            best = self._rank_bounds(words, bounds, fetch, passages_of, order, verify, True)
-            with self._lock:
-                if revision == self._triage_revision:
-                    return best
-        # A concurrent write may change a candidate's recency. Retry once on the new
-        # snapshot, and fall back to score-only bounds if writers continue to overlap.
-        return self._rank(words, fetch, passages_of, order, verify)
-
-    def _rank_bounds(
-        self,
-        words: Sequence[str],
-        bounds: list[tuple[str, int, float]],
-        fetch: Callable[[list[str]], list[Any]],
-        passages_of: Callable[[Any], Iterable[dict[str, Any]]],
-        order: Callable[[Any], tuple[Any, ...]],
-        verify: Callable[[str], bool],
-        has_recency: bool,
-    ) -> list[dict[str, Any]]:
-        best: list[tuple[Any, ...]] = []
-        verified: dict[str, bool] = {}
-        start = 0
-        while start < len(bounds):
-            cap = min(start + RANK_CHUNK, len(bounds))
-            end = start + 1
-            while end < cap and bounds[end][1] == bounds[start][1]:
-                end += 1
-            pending = fetch([key for key, _, _ in bounds[start:end]])
-            candidates = self._rank_batch(words, pending, passages_of, order)
-            for item in candidates:
-                ranking = item[:-1]
-                if len(best) == RESULT_LIMIT and ranking >= best[-1][:-1]:
-                    break  # lower candidates in this batch cannot displace an already verified result
-                sid = item[-1]["evidence"]["source_id"]
-                if sid not in verified:
-                    verified[sid] = verify(sid)
-                if verified[sid]:
-                    best.append(item)
-                    best.sort(key=lambda hit: hit[:-1])
-                    if len(best) > RESULT_LIMIT:
-                        best.pop()
-            start = end
-            if len(best) == RESULT_LIMIT and start < len(bounds):
-                key, upper_hits, latest = bounds[start]
-                if -best[-1][0] > upper_hits or (has_recency and (-upper_hits, -latest, key, 0) >= best[-1][:-1]):
-                    break  # even the best possible next passage cannot displace a verified result
-        return [item[-1] for item in best]
+        """The best items as a whole first, then the part of each that answers. The words an item holds decide, and after each choice the words still without an item count
+        most, so a question about two things gets an item for each. An item that adds little to the best one is left out: the model reads what matters. Between items
+        that hold the same words, the one where they stand together in one passage goes first."""
+        found: list[tuple[frozenset[str], tuple[Any, ...], tuple[Any, list[dict[str, Any]], list[float]]]] = []
+        left = list(scored)
+        while left and len(found) < RESULT_LIMIT:
+            batch = _spread(left, weights, RESULT_LIMIT, covered=frozenset().union(*(held for held, _, _ in found)))
+            if not batch:
+                break
+            held_by = dict(batch)
+            left = [row for row in left if row[0] not in held_by]
+            for row in fetch(list(held_by)):
+                passages = list(passages_of(row))
+                scores = [sum(weights.get(word, 0.0) for word in set(_tokens(passage["text"]))) for passage in passages]
+                if passages and max(scores) > 0 and verify(row):
+                    held = held_by[self._key_of(row)]
+                    found.append((held, (-round(max(scores), 6), *order(row)), (row, passages, scores)))
+        found.sort(key=lambda hit: (-round(sum(weights[word] for word in hit[0]), 6), hit[1]))
+        chosen = _spread([(str(n), held) for n, (held, _, _) in enumerate(found)], weights, RESULT_LIMIT)
+        window = max(SHORTEST, min(WINDOW, READING // max(1, len(chosen))))
+        return [passage for n, _ in chosen for passage in around(*found[int(n)][2], window)][:RESULT_LIMIT]
 
     @staticmethod
-    def _rank_batch(
-        words: Sequence[str], rows: list[Any], passages_of: Callable[[Any], Iterable[dict[str, Any]]], order: Callable[[Any], tuple[Any, ...]]
-    ) -> list[tuple[Any, ...]]:
-        scored = []
-        for row in rows:
-            rank = order(row)
-            for number, passage in enumerate(passages_of(row)):
-                found = set(_tokens(passage["text"]))
-                hits = sum(1 for word in words if word in found)
-                if hits:
-                    scored.append((-hits, *rank, number, passage))
-        return sorted(scored, key=lambda hit: hit[:-1])
+    def _key_of(row: Any) -> str:
+        return str(row["rel_path"])
 
     def _transaction(self, body: Callable[[], None], *, guarded: bool = True) -> None:
         """One atomic write. Unless `guarded=False` (only the purge that a revocation triggers), access is checked again while the index lock is held and immediately before the
@@ -1919,6 +1940,19 @@ class DocumentIndex(IndexStore):
             self._hash_cache[key] = digest
         return digest
 
+    def _seen_unchanged(self, row: Any) -> bool:
+        """Whether a file still has the size and time it was indexed with: enough to search it without reading it again. Reading every large scan in full made the first question
+        after a start wait for the whole disk. A file that differs is read; and what an answer cites is always compared byte for byte (`get`) before it is delivered."""
+        try:
+            now = self.scanner.stat_file(row["rel_path"])
+        except PermissionRevoked:
+            return False
+        except ExtractionError:
+            return self._current(row)
+        if now.st_size == row["size"] and row["mtime"] is not None and abs(now.st_mtime - row["mtime"]) < SAME_TIME:
+            return self._access.permitted(self.source_type)
+        return self._current(row)
+
     def _current(self, row: Any) -> bool:
         try:
             if self._content_sha(row["rel_path"]) == row["content_sha"]:
@@ -2000,13 +2034,15 @@ class DocumentIndex(IndexStore):
             return []
         self._require()
         self._follow_folder_file()
+        weights = self._weights(words)
         ordinary = self._rank(
-            words,
+            weights,
+            self._scored(weights, "JOIN docs d ON d.rel_path=p.key", "d.mtime"),
             self._fetch,
             self._block_passages,
             lambda row: (-(row["mtime"] or 0.0), row["rel_path"]),
-            lambda sid: self.get(sid) is not None,
-            ordered=lambda value: self._ordered_bounds(value, "JOIN docs d ON d.rel_path=p.key", "d.mtime"),
+            self._seen_unchanged,
+            self._around,
         )
         reviewed = self._reviewed_matches(words)
         if not reviewed:
@@ -2027,6 +2063,43 @@ class DocumentIndex(IndexStore):
         version = sha256_text(row["text"])  # one hash per document, shared by all its passages
         for number, (start, end) in enumerate(json.loads(row["blocks"])):
             yield self._passage(row, number, start, end, bisect.bisect_right(pages, start) if pages else None, version=version)
+
+    def _around(self, row: Any, passages: list[dict[str, Any]], scores: list[float], window: int) -> list[dict[str, Any]]:
+        """The best passage with the text around it, up to `window` characters: a heading matches the question, and the price or date stands in the lines below it. A record of a
+        table stands alone, and a window never leaves its page. Other passages of the item that match nearly as well follow."""
+        if PurePosixPath(row["rel_path"]).suffix.lower() in _RECORDS:
+            return [
+                passage for _, _, passage in sorted((-score, n, passage) for n, (score, passage) in enumerate(zip(scores, passages, strict=True)) if score > 0)
+            ]
+        out: list[dict[str, Any]] = []
+        taken: set[int] = set()
+        for number in sorted(range(len(passages)), key=lambda n: (-scores[n], n)):
+            if number in taken or scores[number] <= 0 or scores[number] < NEARLY * max(scores) or len(out) == WINDOWS:
+                continue
+            first = last = number
+            page = passages[number]["evidence"]["locator"].get("page")
+
+            def fits(at: int, low: int, high: int, page: int | None = page) -> bool:
+                inside = 0 <= at < len(passages) and at not in taken and passages[at]["evidence"]["locator"].get("page") == page
+                return inside and passages[high]["evidence"]["span"]["end"] - passages[low]["evidence"]["span"]["start"] <= window
+
+            grown = True
+            while grown:
+                grown = False
+                if fits(last + 1, first, last + 1 if last + 1 < len(passages) else last):
+                    last, grown = last + 1, True
+                if fits(first - 1, max(0, first - 1), last):
+                    first, grown = first - 1, True
+            taken.update(range(first, last + 1))
+            out.append(passages[number] if first == last else self._joined(row, passages[first], passages[last]))
+        return out
+
+    @staticmethod
+    def _joined(row: Any, first: dict[str, Any], last: dict[str, Any]) -> dict[str, Any]:
+        """One exact stretch of the text from the start of one passage to the end of a later one."""
+        start, end = first["evidence"]["span"]["start"], last["evidence"]["span"]["end"]
+        place = first["evidence"]["locator"] if first["evidence"]["locator"]["kind"] == "page" else {"kind": "span_only"}
+        return {"evidence": {**first["evidence"], "locator": place, "span": {"start": start, "end": end}}, "text": row["text"][start:end]}
 
     def _indexed(self) -> Iterator[Any]:
         with self._lock:

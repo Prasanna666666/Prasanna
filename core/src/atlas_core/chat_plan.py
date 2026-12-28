@@ -1,8 +1,9 @@
 """The chat's lookup plan: the model proposes one query per permitted source, and this module checks it before any source is read.
 
 The plan is a JSON object {"lookups": [{"source": "documents", "query": "boiler repair cost"}, ...]}. It is accepted only if every source is
-one the owner permits, each source appears once, the count is within the specialists' limit, and each query is short plain text. A plan
-that fails any check is rejected whole and every permitted source is read with the owner's own question instead. Nothing here reads a
+one the owner permits, the count is within MAX_LOOKUPS, and each query is short plain text. A question about several things has one lookup for
+each: the lookups of one source are kept together, parted by BETWEEN. A plan
+that fails any check is rejected whole and nothing is read. A plan with no lookup means that the message needs no record. Nothing here reads a
 source or calls a model; the caller decides what to do with the accepted queries.
 
 The Core's zero-literal planner (service._plan) and the Home route's live mail and on-demand documents (PRD-Q05, CHAT-01) both use this one
@@ -15,10 +16,12 @@ import re
 from collections.abc import Collection
 from dataclasses import dataclass
 
-MAX_LOOKUPS = 4  # one per source at most; the same limit the specialists use
+MAX_LOOKUPS = 12  # a question about several things takes several lookups; each is a few milliseconds in the saved index
+BETWEEN = " | "  # stands between the lookups of one source
 MAX_QUERY_CHARS = 300
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 MAX_WORDS = 6
+MAX_REPLY_CHARS = 600
 MAX_KEPT, MAX_TOPIC_CHARS = 5, 60
 OWN_WORDS = 0.7  # the share of a kept fact that must be the owner's own words; the rest is grammar ("my" for "I")
 _WORD = re.compile(r"[^\W_]+")  # plain word tokens only: no operator, quote or colon can survive search_words
@@ -40,13 +43,14 @@ class ToolRequest:
 class Plan:
     """The plan for a chat turn: the query for each permitted source and whether the model plan was accepted."""
 
-    queries: dict[str, str]  # every permitted source -> the query to read it with
-    proposed: bool  # True when the model's plan was accepted; False when every source uses the owner's question
+    queries: dict[str, str]  # each source the model chose -> the query to read it with
+    proposed: bool  # True when the model's plan was accepted
     reason: str  # "accepted", or the code of the first check that failed
     named: tuple[str, ...] = ()  # the sources the model chose, in its order
     remember: tuple[tuple[str, str], ...] = ()  # (fact, topic) the owner asked Atlas to keep, in the owner's own words
     errand: bool = False  # the owner asks Atlas to carry something out, not only to answer: the steps are then planned and checked as an errand
     team: bool = False  # the model says the answer must combine several sources: each specialist then works out its own part first
+    reply: str = ""  # the model's own short answer to a message that needs no record, such as a greeting
 
 
 def _json_object(text: str) -> dict | None:
@@ -71,11 +75,10 @@ def _entries(lookups: list, permitted: Collection[str]) -> tuple[dict[str, str] 
         source, query = item["source"], item["query"]
         if not isinstance(source, str) or source not in permitted:
             return None, "source_not_permitted" if isinstance(source, str) else "bad_entry"
-        if source in queries:
-            return None, "duplicate_source"
         if not isinstance(query, str) or not query.strip() or len(query) > MAX_QUERY_CHARS or _CONTROL.search(query):
             return None, "bad_query"
-        queries[source] = query.strip()
+        words = " ".join(query.replace("|", " ").split())
+        queries[source] = words if source not in queries else BETWEEN.join(dict.fromkeys((*queries[source].split(BETWEEN), words)))
     return queries, "accepted"
 
 
@@ -97,12 +100,19 @@ def _asked_to_keep(raw: dict, question: str) -> tuple[tuple[str, str], ...]:
     return tuple(kept)
 
 
+def _short_reply(raw: dict) -> str:
+    said = raw.get("reply")
+    return said.strip() if isinstance(said, str) and len(said) <= MAX_REPLY_CHARS and not _CONTROL.search(said) else ""
+
+
 def validate(text: str, permitted: Collection[str], question: str) -> Plan:
     """Validate the model's source selection. Empty lookups means no personal-data retrieval.
 
     Invalid plans fail closed; they never expand into a search of every permitted source.
     """
     raw = _json_object(text)
+    if raw is not None and "lookups" not in raw and _short_reply(raw):
+        raw = {**raw, "lookups": []}  # the model answered a greeting and left the empty list out: it chose no source
     if raw is None or not isinstance(raw.get("lookups"), list):
         return Plan({}, False, "not_a_plan")
     kept = _asked_to_keep(raw, question)
@@ -117,6 +127,7 @@ def validate(text: str, permitted: Collection[str], question: str) -> Plan:
         kept,
         raw.get("do") is True,
         raw.get("team") is True and len(queries) > 1,
+        _short_reply(raw) if not queries and raw.get("do") is not True and not kept else "",
     )
 
 

@@ -196,9 +196,8 @@ def test_a_cross_domain_answer_says_which_domains_it_searched_and_which_it_did_n
         assert core.service.run(task["task_id"])["state"] == "completed"
         answer = call("GET", f"{target}/answer")
         searched = {row["source_type"]: row for row in answer["coverage"]["sources"]}
-        # PRD-Q09: both searches returned the 8-passage limit, so neither source may read as complete
-        assert set(searched) == {"finance", "documents"} and all(row["state"] == "partial" and row["total"] is None for row in searched.values())
-        assert answer["coverage"]["state"] == "partial" and "partial_work" in answer["limitations"]
+        # neither search reached its limit, so nothing was left out of the two sources that were read
+        assert set(searched) == {"finance", "documents"} and all(row["state"] == "complete" for row in searched.values())
         assert answer["not_searched"] == [{"source_type": "health", "reason_code": "restricted_domain"}]
         assert "source_type_not_searched" in answer["limitations"]
         assert world.sources["health"].reads == 0
@@ -387,13 +386,13 @@ def test_signed_sensitive_ask_withdrawal_stops_next_read_or_final_delivery(tmp_p
                 return found
 
             def count_model(*args, **kwargs):
-                model_calls.append(True)
+                model_calls.append(args[1].purpose)
                 return complete(*args, **kwargs)
 
             monkeypatch.setattr(retriever, "search", search_with_withdrawal)
             monkeypatch.setattr(world.runtime, "complete", count_model)
             assert core.service.run(task_id)["terminal_reason"] == "denied"
-            assert reads == ["documents"] and not model_calls
+            assert reads == ["documents"] and "answer" not in model_calls  # deciding what to read sees no record
         elif boundary != "final-delivery":
             point = {
                 "retrieval-write": "mid:retrieved",

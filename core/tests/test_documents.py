@@ -75,10 +75,10 @@ def test_blocks_are_exact_paragraph_spans_and_every_passage_resolves_to_its_text
     index = make(tmp_path, {"a.md": "First paragraph one.\n\nSecond paragraph two.\n\n\nThird."})
     build(index)
     passages = list(index.search("documents", "paragraph"))
-    assert [p["text"] for p in passages] == ["First paragraph one.", "Second paragraph two."]
+    assert [p["text"] for p in passages] == ["First paragraph one.\n\nSecond paragraph two.\n\n\nThird."]  # the text around a match goes with it
     for p in passages:
         assert resolve(p["evidence"], index) == p["text"]  # the citation resolves to exactly the text it carries
-        assert p["evidence"]["locator"]["kind"] == "block"
+        assert p["evidence"]["locator"]["kind"] == "span_only"
         validate("EvidenceRef", p["evidence"])  # the frozen 1.0 contract, unchanged
 
 
@@ -723,28 +723,26 @@ def test_folder_preemption_during_change_journal_rolls_back_even_after_a_write(t
         index.close()
 
 
-def test_common_query_terms_use_bounded_reads_without_changing_exact_rank_or_source_checks(monkeypatch):
+def test_a_common_word_reads_only_as_many_items_as_it_can_return_and_replaces_unreadable_ones():
     from atlas_core import documents
 
-    monkeypatch.setattr(documents, "RANK_CHUNK", 3)
     index = documents.IndexStore()
-    rows = {str(n): {"number": n, "evidence": {"source_id": str(n)}, "text": "maple"} for n in range(60)}
-    monkeypatch.setattr(index, "_bounds", lambda _: [(key, 1) for key in rows])
-    batch_sizes = []
+    count = documents.RESULT_LIMIT + 60
+    rows = {str(n): {"rel_path": str(n), "evidence": {"source_id": str(n)}, "text": "maple"} for n in range(count)}
+    gone = {str(count - 1), str(count - 2)}
     opened = []
 
-    def fetch(keys):
-        batch_sizes.append(len(keys))
-        return [rows[k] for k in keys]
-
     def current(source):
-        opened.append(source)
-        return int(source) not in {58, 59}
+        opened.append(source["rel_path"])
+        return source["rel_path"] not in gone
 
-    found = index._rank(["maple"], fetch, lambda row: [row], lambda row: (-row["number"],), current)
-    assert [row["number"] for row in found] == list(range(57, 57 - documents.RESULT_LIMIT, -1))
-    assert max(batch_sizes) == 3 and sum(batch_sizes) == 60
-    assert len(set(opened)) == len(opened) and {58, 59} <= set(map(int, opened))
+    scored = [(str(n), frozenset({"maple"})) for n in reversed(range(count))]
+    order = lambda row: (-int(row["rel_path"]),)  # noqa: E731
+    found = index._rank(
+        {"maple": 1.0}, scored, lambda keys: [rows[k] for k in keys], lambda row: [row], order, current, lambda _row, parts, _scores, _window: parts
+    )
+    assert [int(row["rel_path"]) for row in found][:3] == [count - 3, count - 4, count - 5] and len(found) == documents.RESULT_LIMIT
+    assert len(set(opened)) == len(opened) < count
 
 
 def test_foreground_deferral_leaves_binary_file_pending_without_writing_a_failure(tmp_path, monkeypatch):

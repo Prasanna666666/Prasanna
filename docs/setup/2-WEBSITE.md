@@ -6,12 +6,12 @@ The website runs on your own Mac. Nobody else can open it.
 
 ## Open it (normal use)
 
-1. Open Atlas on the Mac first if it is not already running. This starts the shared local Core automatically.
-2. In Finder, open the saved Atlas website bookmark at **http://127.0.0.1:8765**. If the website server is not running, open Finder → `~/atlas/scripts` → double-click **start_atlas.command** (first time only: right-click → **Open** if macOS asks).
-3. The launcher checks its private Python environment and installs missing website dependencies only when needed, then starts the website and connects it to the existing Core. It does not re-enrol the owner or download the local model on every launch.
-4. Keep the launcher window open while using the website; closing it stops the website server. It does not erase your data or model.
+Click **Atlas Website** in your **Applications** folder. It starts everything and opens your browser. No Terminal.
 
-**You do not repeat first-time setup.** Folder selection, Gmail connection, backup setup and iPhone pairing are one-time choices unless you intentionally change or revoke them.
+- Open it with this icon each time, not with a bookmark: the icon also signs you in.
+- Drag it to the Dock to keep it at hand.
+- The first time, click **Allow** if the Mac asks for a folder.
+- First-time setup is never repeated: folders, Gmail, backup and iPhone stay as you set them.
 
 The website can be open together with the Mac app.
 
@@ -35,4 +35,4 @@ You type only in **Chat**. Say it in a sentence, for example "Add the dentist on
 
 ## If the page does not open
 
-If the page does not open, close the launcher window and double-click **start_atlas.command** again. If Atlas on the Mac is not running, open it first so its Core starts.
+Click **Atlas Website** once more. If it still does not open, quit Atlas and paste the install line of [the Mac guide](1-MAC.md) again; your data stays.

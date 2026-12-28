@@ -27,7 +27,7 @@ from .models import ManifestEntry, ModelRejected, ModelStore, VerifiedModel, aut
 ROUTE_POLICY_VERSION = "2"  # 2: Research mode starts on the primary; the deep tier joins the automatic chain only when approved (DECISIONS 8.3)
 MODES = ("default", "research")
 IDLE_SECONDS = 1800.0  # a model nobody has used for half an hour is taken out of memory
-ROUTED = ("plan", "agent_plan", "specialist", "answer", "reply")  # the kind of question picks one model for the planner, the specialists and the writer
+ROUTED = ("plan", "agent_plan", "specialist", "answer", "reply", "talk")  # the kind of question picks one model for the planner, the specialists and the writer
 MAX_CONCURRENCY = 2  # one interactive plus one background
 DEFAULT_CONTEXT = 32768
 

@@ -51,6 +51,7 @@ from .rules import Rules, load_rules
 from .understanding import ACTIONS
 
 DERIVED_LIMIT = 3  # worked-out pages in one result
+MESSAGE_PARTS = 8  # matching parts one message may give, so that one long thread does not fill the result
 MAX_BODY_CHARS = 1_000_000  # a larger body is 'oversized': reported, never truncated
 MAX_FIELD_CHARS = 500
 MAX_UNOPENED = 50  # attached files that were not opened, kept by name so the owner can be told
@@ -1046,18 +1047,33 @@ class MailIndex(IndexStore):
         return [page for page in pages if not own or matched(words, page["text"]) >= matched(words, own[0]["text"])] + own
 
     def _best(self, words: list[str], derived: str = "", worked_out: bool = False) -> list[dict[str, Any]]:
-        def wanted(key: str) -> bool:
-            return not derived or key.startswith(derived) == worked_out
-
+        weights = self._weights(words)
+        scored = [
+            row for row in self._scored(weights, "JOIN msgs m ON m.message_id=p.key", "m.sort_ts") if not derived or row[0].startswith(derived) == worked_out
+        ]
         found = self._rank(
-            words,
+            weights,
+            scored,
             self._fetch,
             self._passages,
             lambda row: (-(row["sort_ts"] or 0.0), row["message_id"]),
-            lambda sid: self.get(sid) is not None,
-            ordered=lambda value: [row for row in self._ordered_bounds(value, "JOIN msgs m ON m.message_id=p.key", "m.sort_ts") if wanted(row[0])],
+            lambda row: self.get(row["source_id"]) is not None,
+            self._around,
         )
         return [passage for passage in found if bool(passage.get("derived")) == worked_out]
+
+    @staticmethod
+    def _key_of(row: Any) -> str:
+        return str(row["message_id"])
+
+    @staticmethod
+    def _around(_row: Any, passages: list[dict[str, Any]], scores: list[float], _window: int) -> list[dict[str, Any]]:
+        """The parts of a message that match, best first, and its own words with them: a subject matches the question, and the answer stands in the message."""
+        ranked = sorted(range(len(passages)), key=lambda n: (-scores[n], n))
+        chosen = [n for n in ranked if scores[n] > 0][:MESSAGE_PARTS]
+        if not any(passages[n]["evidence"]["locator"]["message_part"] == "body" for n in chosen):
+            chosen += [n for n, p in enumerate(passages) if p["evidence"]["locator"]["message_part"] == "body" and "attribution" not in p][:1]
+        return [passages[n] for n in chosen]
 
     def _fetch(self, keys: list[str]) -> list[Any]:
         rows: list[Any] = []

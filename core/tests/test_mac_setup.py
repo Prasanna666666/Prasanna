@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import subprocess
 import sys
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -105,3 +106,35 @@ def test_the_backup_step_ends_only_when_a_restore_was_proven(capsys):
 def test_weather_needs_only_the_city(tmp_path):
     (tmp_path / "weather.json").write_text('{"location": "Utrecht"}')
     assert load_settings(tmp_path / "weather.json").location == "Utrecht"
+
+
+def test_one_click_starts_the_website_again_and_leaves_no_window(tmp_path):
+    """Owner: "Start app means start everything and ready to use". A stand-in start script takes the place of the real one."""
+    home = tmp_path / "home"
+    (home / "atlas/scripts").mkdir(parents=True)
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    (tools / "curl").write_text('#!/bin/bash\n[ -f "$HOME/up" ]\n')
+    (tools / "osascript").write_text('#!/bin/bash\necho "$2" >> "$HOME/said"\n')
+    for tool in tools.iterdir():
+        tool.chmod(0o755)
+    start = home / "atlas/scripts/start_atlas.command"
+    start.write_text('echo $$ >> "$HOME/runs"; touch "$HOME/up"; sleep 60\n')
+    env = {"HOME": str(home), "PATH": f"{tools}:/usr/bin:/bin", "ATLAS_WEBSITE_WAIT": "5"}
+    subprocess.run(["/bin/bash", str(ROOT / "scripts/website_app.sh")], env=env, check=True, capture_output=True)
+    click = home / "Applications/Atlas Website.app/Contents/MacOS/AtlasWebsite"
+    try:
+        for _ in range(2):
+            assert subprocess.run([str(click)], env=env, check=False, timeout=30).returncode == 0
+        first, second = (home / "runs").read_text().split()
+        assert first != second and not _alive(first) and _alive(second) and not (home / "said").exists()
+    finally:
+        subprocess.run(["/bin/kill", "-TERM", "--", "-" + (home / "Library/Application Support/Atlas/website/pid").read_text().strip()], check=False)
+    (home / "up").unlink()
+    start.write_text("exit 1\n")
+    assert subprocess.run([str(click)], env=env, check=False, timeout=30).returncode == 1
+    assert "your data stays" in (home / "said").read_text()
+
+
+def _alive(pid: str) -> bool:
+    return subprocess.run(["/bin/ps", "-p", pid, "-o", "stat="], check=False, capture_output=True, text=True).stdout.strip()[:1] not in ("", "Z")

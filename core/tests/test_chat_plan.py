@@ -37,7 +37,6 @@ def test_a_plan_wrapped_in_chatter_is_still_read():
         ('{"lookups": [{"source": "documents"}]}', "bad_entry"),
         ('{"lookups": [{"source": "documents", "query": "a", "filter": 1}]}', "bad_entry"),
         (_plan(("bank", "x")), "source_not_permitted"),
-        (_plan(("documents", "a"), ("documents", "b")), "duplicate_source"),
         (_plan(("documents", "   ")), "bad_query"),
         (_plan(("documents", "x" * (chat_plan.MAX_QUERY_CHARS + 1))), "bad_query"),
         (_plan(("documents", "boiler\nrm -rf")), "bad_query"),
@@ -72,3 +71,13 @@ def test_the_retired_request_shape_is_no_longer_a_plan():
     text = json.dumps({"requests": [{"tool": "mail_search", "words": ["boiler"]}]})
     plan = chat_plan.validate(text, PERMITTED, QUESTION)
     assert not plan.proposed and plan.reason == "not_a_plan"
+
+
+def test_a_question_about_several_things_keeps_every_lookup_of_a_source():
+    plan = chat_plan.validate(_plan(("documents", "boiler | cost"), ("documents", "lease"), ("documents", "lease")), PERMITTED, QUESTION)
+    assert plan.proposed and plan.queries == {"documents": chat_plan.BETWEEN.join(("boiler cost", "lease"))}
+
+
+def test_a_greeting_reply_without_the_empty_list_is_accepted_and_reads_nothing():
+    plan = chat_plan.validate('```json\n{"reply": "Hello there!"}\n```', PERMITTED, "Hi")
+    assert plan.proposed and plan.queries == {} and plan.reply == "Hello there!"

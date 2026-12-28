@@ -43,7 +43,7 @@ def test_a_plan_naming_a_source_the_owner_does_not_permit_is_rejected_whole(sour
     text = json.dumps({"lookups": [{"source": source, "query": "boiler repair"}]})
     plan = chat_plan.validate(text, PERMITTED, "boiler repair cost")
     assert plan.proposed is False and plan.reason == "source_not_permitted"
-    assert plan.queries == {"documents": "boiler repair cost", "mail": "boiler repair cost"}
+    assert plan.queries == {}  # a plan that is not allowed reads nothing
 
 
 def test_a_plan_with_extra_fields_is_rejected_whole():
