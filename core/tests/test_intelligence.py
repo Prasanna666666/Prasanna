@@ -716,7 +716,7 @@ def test_named_route_cache_survives_interleaved_questions_without_retaining_text
 
     gw, *_ = world(tmp_path, names_kinds=True, kind_picker=picker)
     first, _ = context()
-    second = replace(first, question="A synthetic follow-up")
+    second = replace(first, question="A synthetic follow-up", permit_id="another-task")
     assert gw._named_kind(first, Signals()) == "quick"
     assert gw._named_kind(second, Signals()) == "quick"
     assert gw._named_kind(first, Signals()) == "quick"
