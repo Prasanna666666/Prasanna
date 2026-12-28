@@ -73,7 +73,7 @@ final class WebsiteLauncher: ObservableObject {
         command.arguments = ["-axo", "pid=,ppid="]
         command.standardOutput = pipe
         command.standardError = FileHandle.nullDevice
-        guard (try? command.run()) != nil else { return [] }
+        do { try command.run() } catch { return [] }
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
         command.waitUntilExit()
 
