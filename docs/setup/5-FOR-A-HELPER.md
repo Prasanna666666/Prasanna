@@ -70,7 +70,7 @@ Wanted: macOS 14 or newer and `arm64`; a line with the version; `state = running
 | Documents never finish reading | Look at `cat ~/.atlas_docs_folder`. It must not be the `atlas` program folder. Paste the set-up line again; it corrects this |
 | Documents or notes stay empty | [Mac permissions](4-BLOCKERS.md#2-mac-permissions), then **Update now** |
 | Photos stay empty | Plug in the drive, check the folder, **Update now** |
-| Money and Health are closed | [Backup not proven](4-BLOCKERS.md#3-money-and-health) |
+| Finance and Health are closed | [Backup not proven](4-BLOCKERS.md#3-finance-and-health) |
 | Gmail stopped after a week | [Gmail, last lines](4-BLOCKERS.md#4-gmail) |
 | iPhone does not connect | [The iPhone table](3-IPHONE.md#if-it-does-not-connect) |
 

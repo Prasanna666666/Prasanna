@@ -92,11 +92,12 @@ def test_served_stylesheet_uses_the_atlas_green(served):
         assert token in html, token
 
 
-def test_settings_has_six_plain_sections_in_order(served):
+def test_settings_has_four_tabs_in_order_and_each_opens_its_part(served):
     port, site = served
     _, html = _get(port, site, "/settings")
-    labels = re.findall(r"<section><h2>([^<]+)</h2>", html)
-    assert labels == ["Assistant", "Your data", "More", "Storage", "Appearance", "Notifications"], labels
+    tabs = ["General", "Your data", "Notifications", "Backup"]
+    assert re.findall(r"<label for='tab-\d'>([^<]+)</label>", html) == tabs
+    assert re.findall(r"<section aria-label='([^']+)'>", html) == tabs
     assert "class='card'" not in html.split("<main", 1)[1]
 
 
@@ -232,7 +233,7 @@ def test_settings_and_photos_render_no_text_field_and_no_form_except_buttons(ser
     status, html = _get(port, site, path)
     assert status == 200
     content = _body(html)
-    field = _TEXT_FIELD.search(content)
+    field = _TEXT_FIELD.search(re.sub(r"<input type='radio'[^>]*>", "", content))  # a tab is a choice, not a place to type
     assert field is None, field.group(0)
     for form in re.findall(r"<form\b.*?</form>", content, re.DOTALL):
         assert "<button" in form, form[:200]

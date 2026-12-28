@@ -6,7 +6,7 @@ Do these in order. Each one is separate: skip what you do not want.
 |---|---|---|---|
 | 1 | AI model not installed | Chat answers, page insights | Mac |
 | 2 | Mac permissions | Files, photos drive, calendar, reminders, notes | Mac |
-| 3 | Backup not proven | Money and Health | Mac |
+| 3 | Backup not proven | Finance and Health | Mac |
 | 4 | Gmail not connected | Mail and its attachments | Website |
 | 5 | City not set | Weather | Mac |
 | 6 | Internet switched off | Web search in chat | Any |
@@ -23,14 +23,14 @@ It picks the largest one that fits: 32 GB memory or more gets the 26B model, 16 
 
 **System Settings → Privacy & Security.** Open **Files & Folders**, **Calendars**, **Reminders** and **Automation** (for Notes), and switch on **Atlas** and **Python** where they are listed. Quit and open Atlas.
 
-## 3. Money and Health
+## 3. Finance and Health
 
 They open only after one backup was made and restored as a test.
 
 1. The Mac set-up does this when you type a recovery phrase and pick a backup folder. If you skipped it, quit Atlas and paste the set-up line again.
-2. Website → **Settings → Backup and recovery** must say **Restore verified**.
-3. Website → **Settings → Your data** → allow **Finance** and **Health**.
-4. **Money**: import a bank statement (CSV, OFX or QFX, up to 36 KB; split a larger one). **Health**: import a CSV file. Atlas cannot read Apple Health directly yet.
+2. Website → **Settings → Backup → Backup and recovery** must say **Restore verified**.
+3. Website → **Settings → Your data → What Atlas may read** → allow **Finance** and **Health**.
+4. **Finance**: import a bank statement (CSV, OFX or QFX, up to 36 KB; split a larger one). **Health**: import a CSV file. Atlas cannot read Apple Health directly yet.
 
 ## 4. Gmail
 
@@ -44,7 +44,7 @@ Google asks you to make your own key. It is free.
 6. **Clients → Create client** → type **Desktop app** → **Create**. Keep the window with the **Client ID** and **Client secret** open.
 7. Website: open **http://127.0.0.1:8765/mail/connect**. Paste both. Click **Connect Gmail**.
 8. On Google's page choose your account. If it warns the app is not verified: **Advanced → Go to Atlas**. Allow.
-9. **Settings → Mail → Update now**.
+9. **Settings → Your data → Mail → Update now**.
 
 Google ends a test sign-in after **7 days**. To stop that: **Google Auth Platform → Audience → Publish app**. Then connect once more. It stays private to you.
 Never send the client secret to anyone.
@@ -55,12 +55,12 @@ The Mac set-up asks for your city. If you skipped it, quit Atlas and paste the s
 
 ## 6. Web search
 
-**Settings → Internet → On** (website: **Internet for answers**, and **Public lookups**). It searches Wikipedia. Nothing about you is sent, only the search words. You do not need this for your own data.
+**Settings → Internet → On** (website: **General**, then **Internet for answers**, and **Public lookups**). It searches Wikipedia. Nothing about you is sent, only the search words. You do not need this for your own data.
 
 ## 7. Home energy
 
 This one is not plug-and-play. Atlas needs a small bridge that turns your meter or home system into Atlas's own format (`core/docs/CONNECTOR_PROFILE.md`), at an `https://` address with a token. **No ready-made bridge exists yet**, also not for Home Assistant.
-Say which meter or home system you have, so that it can be built. Then: website → **Settings → Connections → Available to connect** → home → paste the address and token.
+Say which meter or home system you have, so that it can be built. Then: website → **Settings → Your data → Connections → Available to connect** → home → paste the address and token.
 
 ## 8. iPhone
 

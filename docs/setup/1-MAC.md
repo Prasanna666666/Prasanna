@@ -34,7 +34,7 @@ If it stops, read the last line, fix that one thing, and paste the same line aga
 ## First use
 
 1. If the Mac asks to allow access to files, a drive, Calendar, Reminders or Notes, click **Allow**.
-2. Open **Settings**.
+2. Open **Settings** → **Your data**.
 3. **Documents** → **Update now**.
 4. **Photos** → **Update now**. The first time takes long; leave the Mac on.
 5. **Notes, reminders and calendar** → **Update now**.

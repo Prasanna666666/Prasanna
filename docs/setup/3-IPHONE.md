@@ -67,4 +67,4 @@ Tailscale is a free app that makes a private, encrypted link between your own de
 
 **Without Tailscale** it works only on the same Wi-Fi as the Mac: skip B and do C. If your Wi-Fi later gives the Mac a new address, pair again.
 
-**Lost your iPhone?** On the Mac website: **Settings → Connections → Revoke**. Also remove it at https://login.tailscale.com/admin/machines.
+**Lost your iPhone?** On the Mac website: **Settings → Your data → Connections → Revoke**. Also remove it at https://login.tailscale.com/admin/machines.

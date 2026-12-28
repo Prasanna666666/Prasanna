@@ -17,7 +17,6 @@ from pathlib import Path
 from typing import Any
 
 from atlas_briefing_web import CATEGORY_NAMES
-from atlas_host_recovery_web import panel as host_panel
 from atlas_shell import close_shell, open_shell
 from atlas_style import CSS as _CSS  # one stylesheet for every page
 
@@ -405,13 +404,33 @@ def _host_line(panel: str) -> str:
 
 
 SETTINGS_SCRIPT = """<script>(function(){var root=document.documentElement;function show(){var now=root.getAttribute('data-theme')||'';document.querySelectorAll('[data-theme-pick]').forEach(function(b){var on=b.getAttribute('data-theme-pick')===now;b.classList.toggle('on',on);b.setAttribute('aria-pressed',String(on));});}
-document.querySelectorAll('[data-theme-pick]').forEach(function(b){b.addEventListener('click',function(){var want=b.getAttribute('data-theme-pick');if(want)root.setAttribute('data-theme',want);else root.removeAttribute('data-theme');try{if(want)localStorage.setItem('atlas-theme',want);else localStorage.removeItem('atlas-theme');}catch(e){}show();});});show();})();</script>"""
+document.querySelectorAll('[data-theme-pick]').forEach(function(b){b.addEventListener('click',function(){var want=b.getAttribute('data-theme-pick');if(want)root.setAttribute('data-theme',want);else root.removeAttribute('data-theme');try{if(want)localStorage.setItem('atlas-theme',want);else localStorage.removeItem('atlas-theme');}catch(e){}show();});});show();var tabs=document.querySelectorAll("input[name=tab]");try{var kept=document.getElementById(sessionStorage.getItem("atlas-settings-tab")||"");if(kept)kept.checked=true;}catch(e){}tabs.forEach(function(b){b.addEventListener("change",function(){try{sessionStorage.setItem("atlas-settings-tab",b.id);}catch(e){}});});})();</script>"""
+
+
+ICONS = {  # one drawn sign for each line, on a 24 grid
+    "globe": "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18",
+    "search": "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5",
+    "theme": "M12 3a9 9 0 1 0 0 18zM12 3a9 9 0 0 1 0 18",
+    "memory": "M6 4h12v17l-6-4-6 4z",
+    "talk": "M4 5h16v11H10l-5 4v-4H4zM8 9h8M8 12h5",
+    "mail": "M4 6h16v12H4zM4 7l8 6 8-6",
+    "file": "M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6",
+    "notes": "M5 4h14v16H5zM9 9h6M9 13h6M9 17h3",
+    "photo": "M4 5h16v14H4zM4 16l5-5 4 4 2-2 5 4M15.500 8.500h.01",
+    "link": "M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1",
+    "shield": "M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6zM9 12l2 2 4-4",
+    "bell": "M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4",
+    "backup": "M4 12a8 8 0 1 1 3 6M4 19v-5h5M12 8v4l3 2",
+    "packet": "M4 8h16v12H4zM9 8V5h6v3M12 11v6M9 14h6",
+}
 
 
 def _row(label: str, control: str = "", detail: str = "", href: str = "", icon: str = "") -> str:
     """One line of Settings: what it is, its value, and its control at the end of the line. With `href` the whole line opens that page."""
     small = f"<small>{detail}</small>" if detail else ""
     inside = f"<span class='what'><strong>{_e(label)}</strong>{small}</span>"
+    if icon:
+        inside = f"<svg class='sign' viewBox='0 0 24 24' aria-hidden='true'><path d='{ICONS[icon]}'/></svg>{inside}"
     if href:
         return f"<a class='line-row' href='{_e(href)}'>{inside}<svg class='go' viewBox='0 0 24 24' aria-hidden='true'><path d='m9 5 7 7-7 7'/></svg></a>"
     return f"<div class='line-row'>{inside}{control}</div>"
@@ -456,7 +475,8 @@ def _morning_rows(rows: dict[str, dict[str, Any]]) -> str:
             continue
         on, label = row.get("state") != "paused", f"Update {name.lower()} automatically"
         switch = _switch(label, "/setup/update", on, {"source": source, "auto": "off" if on else "on"})
-        out += _row(name, _update_button(source, name), _when(row)) + _row(label, switch, "Every morning at 05:00" if on else "Off")
+        out += _row(name, _update_button(source, name), _when(row), icon=source)
+        out += f"<div class='sub-row'><span>{'Every morning at 05:00' if on else 'Every morning: off'}</span>{switch}</div>"
         if "attachments" in row:
             out += _attachments_row(source, row)
     return out
@@ -480,7 +500,7 @@ def _attachments_row(source: str, row: dict[str, Any]) -> str:
     """The switch for reading attached files, and on a tap the files that were not opened, each with its reason."""
     on, files = row.get("attachments") is True, row.get("unopened") or []
     switch = _switch("Read mail attachments", "/setup/update", on, {"source": source, "files": "off" if on else "on"})
-    out = _row("Read mail attachments", switch, "Each file is checked before it is opened" if on else "Off")
+    out = f"<div class='sub-row'><span>{'Attachments too. Each file is checked before it is opened' if on else 'Attachments: off'}</span>{switch}</div>"
     if files:
         said = "".join(f"<li>{_e(f['name'])} {_e(NOT_OPENED.get(f['reason'], 'could not be read'))}</li>" for f in files)
         out += f"<details class='more-sizes'><summary>{len(files)} not opened</summary><ul>{said}</ul></details>"
@@ -563,26 +583,37 @@ def _notice_rows(reply: dict[str, Any] | None) -> str:
 
 def _folder_row(label: str, kind: str, folder: Any, updated: dict[str, Any] | None = None) -> str:
     button = _update_button(label.lower(), label) if updated is not None else ""
-    button += f"<form method='post' action='/setup/choose'><input type='hidden' name='kind' value='{kind}'><button class='soft' type='submit' aria-label='Choose {label.lower()} folder'>Choose</button></form>"
+    button += f"<form method='post' action='/setup/choose'><input type='hidden' name='kind' value='{kind}'><button class='soft' type='submit' aria-label='Choose {label.lower()} folder'>Folder</button></form>"
     said = "" if updated is None else f" · {_e(_when(updated))}"
-    return _row(label, f"<span class='controls'>{button}</span>", f"<span title='{_e(folder)}'>{_e(Path(str(folder)).name or folder)}</span>{said}")
+    where = f"<span title='{_e(folder)}'>{_e(Path(str(folder)).name or folder)}</span>{said}"
+    return _row(label, f"<span class='controls'>{button}</span>", where, icon="photo" if kind == "photos" else "file")
 
 
-def _storage_rows(storage: dict[str, Any] | None, index: dict[str, Any] | None) -> str:
-    """The disk as one bar, and what Atlas has read from each source as one bar each. The full list of sizes opens on a tap."""
+def _disk_card(storage: dict[str, Any] | None, core: str) -> str:
+    """The top of Settings: whether Atlas runs, and how full the disk is."""
+    ready = "Atlas is running" if core else "Atlas is not running"
+    line = f"<span class='run{'' if core else ' off'}'>{ready}</span>"
     if storage is None or storage.get("pressure") not in _PRESSURE:
-        return _row("Storage", "<span class='muted'>Unavailable</span>")
+        return f"<div class='mac'>{line}</div>"
     free, total = storage.get("free_bytes"), storage.get("total_bytes")
     used = (1 - free / total) * 100 if isinstance(free, int) and isinstance(total, int) and total else 0
     level = "" if storage["pressure"] == "ok" else " high"
-    out = f"<div class='line-row tall'><span class='what'><strong>Disk</strong><small>{_size(free)} free</small></span><span class='meter{level}' role='img' aria-label='{_PRESSURE[storage['pressure']]}'><i style='width:{used:.0f}%'></i></span></div>"
+    return (
+        f"<div class='mac'>{line}<strong>{_size(free)} free</strong>"
+        f"<span class='meter{level}' role='img' aria-label='{_PRESSURE[storage['pressure']]}'><i style='width:{used:.0f}%'></i></span></div>"
+    )
+
+
+def _read_tiles(index: dict[str, Any] | None) -> str:
+    """How much of each source Atlas has read: one number each, with a line only where something is still missing."""
+    out = ""
     for row in (index or {}).get("sources", []):
         have, whole = row.get("indexed"), row.get("total")
         if not isinstance(have, int) or not isinstance(whole, int) or not whole:
             continue
-        name = _e(str(row.get("source_type")).capitalize())
-        out += f"<div class='line-row tall'><span class='what'><strong>{name}</strong><small>{have} of {whole}</small></span><span class='meter'><i style='width:{have / whole * 100:.0f}%'></i></span></div>"
-    return out + f"<details class='more-sizes'><summary>All sizes</summary>{_storage_card(storage, index)}</details>"
+        rest = f"<small>{whole - have} not read</small>" if have < whole else ""
+        out += f"<li><strong>{have}</strong><span>{_e(str(row.get('source_type')).capitalize())}</span>{rest}</li>"
+    return f"<ul class='read'>{out}</ul>" if out else ""
 
 
 def _backup_line(backup: dict[str, Any] | None) -> str:
@@ -604,7 +635,7 @@ def settings_page(  # noqa: PLR0913 - one named input per group
     chat_internet: bool | None = None,
     sources: str = "",
 ) -> bytes:
-    """Settings: six groups of lines, in the order the apps use. Each line is a name, its value and one control; nothing is typed."""
+    """Settings: how Atlas is doing, then four short tabs. A saved change comes back to the same tab. Each line is a name, its value and one control; nothing is typed."""
     alert = f"<div class='toast' role='status'>{_e(notice)}</div>" if notice else ""
     link = getattr(site, "core_link", None)
     if chat_internet is None:  # read the Core's value here: the same owner switch the apps and the chat use
@@ -615,53 +646,57 @@ def settings_page(  # noqa: PLR0913 - one named input per group
     answers = (
         off if chat_internet is None else _switch("Internet for answers", "/setup/save", chat_internet, {"chat_internet": "off" if chat_internet else "on"})
     )
-    host = re.search(r"role='status'><strong>(.*?)</strong>", host_panel(getattr(site, "core_link", None)))
     watched = link.fetch("/v1/watchers") if link is not None else None
     rows = {str(row["watcher_id"]): row for row in (watched or {}).get("watchers", []) if row.get("pace") and row.get("state") != "stopped"}
     listed = _source_rows(link.fetch("/v1/sources")) if link is not None else ""
-    groups = (
+    themes = "<span class='themes' role='group' aria-label='Theme'><button type='button' data-theme-pick='light'>Light</button><button type='button' data-theme-pick='dark'>Dark</button><button type='button' data-theme-pick=''>Auto</button></span>"
+    notices = _notice_rows(link.fetch("/v1/notifications") if link is not None else None)
+    near = f"<div class='lines'><div class='places-box'>{_places_card(places)}</div></div>" if (places or {}).get("triggers") else ""
+    sizes = f"<details class='lines more-sizes'><summary>Details</summary>{_storage_card(storage, index)}{sources}</details>"
+    tabs = (
         (
-            "Assistant",
-            _row("Internet for answers", answers, "Your data never leaves")
-            + _row("Public lookups", lookups)
-            + _row("Memory", href="/memory")
-            + _row("Practice a conversation", href="/home?practice=1"),
+            "General",
+            "<div class='lines'>"
+            + _row("Internet for answers", answers, "Your data never leaves", icon="globe")
+            + _row("Public lookups", lookups, icon="search")
+            + _row("Theme", themes, icon="theme")
+            + "</div><div class='lines'>"
+            + _row("Memory", href="/memory", icon="memory")
+            + _row("Practice a conversation", href="/home?practice=1", icon="talk")
+            + "</div>",
         ),
         (
             "Your data",
-            _morning_rows(rows)
+            _read_tiles(index)
+            + "<div class='lines'>"
+            + _morning_rows(rows)
             + _folder_row("Documents", "docs", site.docs, rows.get("documents"))
             + _folder_row("Photos", "photos", site.photos, rows.get("photos"))
             + _detect_rows(rows.get("photos"))
+            + "</div><div class='lines'>"
+            + _row("Connections", href="/connections", icon="link")
+            + _row("What Atlas may read", href="/consent", icon="shield")
             + (f"<details class='more-sizes'><summary>All sources</summary>{listed}</details>" if listed else "")
-            + _row("Connections", href="/connections")
-            + _row("Your data", href="/consent"),
-        ),
-        (
-            "More",
-            _row("Core", f"<span class='state'>{host.group(1) if host else 'Unavailable'}</span>")
-            + _row("Backup and recovery", detail=_backup_line(backup), href="/recovery")
-            + _row("Emergency packet", href="/emergency")
-            + _row("Private host", href="/host")
-            + _row("Change many at once", href="/actions?view=bulk"),
-        ),
-        (
-            "Storage",
-            _storage_rows(storage, index) + (f"<details class='more-sizes'><summary>Index and sources</summary>{sources}</details>" if sources else ""),
-        ),
-        (
-            "Appearance",
-            _row(
-                "Theme",
-                "<span class='themes' role='group' aria-label='Theme'><button type='button' data-theme-pick='light'>Light</button><button type='button' data-theme-pick='dark'>Dark</button><button type='button' data-theme-pick=''>Auto</button></span>",
-            ),
+            + "</div>",
         ),
         (
             "Notifications",
-            _notice_rows(link.fetch("/v1/notifications") if link is not None else None) + f"<div class='places-box'>{_places_card(places)}</div>",
+            (f"<div class='lines pairs'>{notices}</div>" if notices else f"<div class='lines'>{_row('Notifications', off, icon='bell')}</div>") + near,
+        ),
+        (
+            "Backup",
+            "<div class='lines'>"
+            + _row("Backup and recovery", detail=_backup_line(backup), href="/recovery", icon="backup")
+            + _row("Emergency packet", href="/emergency", icon="packet")
+            + f"</div>{sizes}",
         ),
     )
-    body = "".join(f"<section><h2>{title}</h2><div class='lines'>{rows}</div></section>" for title, rows in groups)
+    picks = "".join(
+        f"<input type='radio' name='tab' id='tab-{n}'{' checked' if n == 0 else ''}><label for='tab-{n}'>{title}</label>"
+        for n, (title, _rows) in enumerate(tabs)
+    )
+    panels = "".join(f"<section aria-label='{title}'>{shown}</section>" for title, shown in tabs)
+    body = f"{_disk_card(storage, 'on' if watched is not None else '')}<div class='tabs' role='radiogroup' aria-label='Settings'>{picks}</div>{panels}"
     page = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
         "<title>Atlas settings</title><style>"
@@ -679,8 +714,16 @@ def settings_page(  # noqa: PLR0913 - one named input per group
 
 SETTINGS_CSS = """
 @layer pages{
-.settings{columns:2;column-gap:20px}.settings section{break-inside:avoid;padding:0 0 26px}
-.settings h2{margin:0 0 10px;padding:0 6px;font-size:1rem;color:var(--muted);font-weight:600}
+.settings section{display:none;grid-template-columns:minmax(0,1fr)}
+.settings:has(#tab-0:checked) section:nth-of-type(1),.settings:has(#tab-1:checked) section:nth-of-type(2),.settings:has(#tab-2:checked) section:nth-of-type(3),.settings:has(#tab-3:checked) section:nth-of-type(4){display:grid;gap:16px;animation:rise .3s both}@keyframes rise{from{opacity:0;translate:0 8px}}
+.tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin:18px 0;padding:5px;border-radius:99px;background:var(--surface-2)}.tabs input{position:absolute;opacity:0;width:1px;height:1px}.tabs label{display:grid;place-items:center;min-height:44px;margin:0;border-radius:99px;font-weight:600;color:var(--muted);cursor:pointer;text-align:center}
+.tabs input:checked+label{background:var(--surface);color:var(--ink);box-shadow:var(--lift)}.tabs input:focus-visible+label{outline:3px solid var(--accent);outline-offset:2px}
+.mac{display:grid;grid-template-columns:1fr auto;gap:14px;padding:26px 28px;border-radius:30px;background:linear-gradient(135deg,#0c2f29,#14695c);color:#fff}.mac strong{font-weight:600}.mac .meter{grid-column:1/-1;background:rgba(255,255,255,.22)}.mac .meter i{background:#fff}.mac .meter.high i{background:#ffb35c}
+.run{display:flex;align-items:center;gap:12px;font-size:1.25rem;font-weight:700}.run::before{content:"";width:11px;height:11px;border-radius:50%;background:#6fe3b4;box-shadow:0 0 0 5px rgba(111,227,180,.22)}.run.off::before{background:#ffb35c;box-shadow:0 0 0 5px rgba(255,179,92,.22)}
+.sign{width:40px;height:40px;padding:9px;flex:none;border-radius:13px;background:var(--accent-soft);fill:none;stroke:var(--accent);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.sign~.what{flex:1}
+.sub-row{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:0 0 14px 58px;color:var(--muted);font-size:.9rem}.sub-row form{margin:0;flex:none}.sub-row+.line-row{border-top:1px solid var(--line)}details.lines{padding:14px 22px}
+.read{display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:10px;margin:0;padding:0;list-style:none}.read li{display:grid;margin:0;padding:16px;border-radius:22px;background:var(--surface);box-shadow:var(--lift)}.read strong{font-size:1.6rem;letter-spacing:-.03em}.read span{color:var(--muted);font-size:.9rem}.read small{color:#a85408}
+.pairs{display:grid;grid-template-columns:1fr 1fr;column-gap:36px}.pairs .line-row:nth-child(2){border-top:0}
 .lines{border-radius:26px;background:var(--surface);box-shadow:var(--lift);padding:6px 22px}
 .line-row{display:flex;align-items:center;justify-content:space-between;gap:18px;min-height:64px;padding:10px 0;color:var(--ink);font-weight:500}.line-row+.line-row,.line-row+details{border-top:1px solid var(--line)}
 a.line-row:hover{text-decoration:none}a.line-row:hover .go{transform:translateX(4px)}.go{width:20px;height:20px;fill:none;stroke:var(--muted);stroke-width:2;stroke-linecap:round;stroke-linejoin:round;transition:transform .2s;flex:none}
@@ -693,6 +736,6 @@ a.line-row:hover{text-decoration:none}a.line-row:hover .go{transform:translateX(
 .state{display:flex;align-items:center;gap:8px;font-weight:600}.state::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--ok)}
 .places-box{padding:12px 0;display:grid;gap:8px}.places-box details{order:9;margin:0;font-size:.9rem}.places-box form{margin:0;justify-content:space-between}.places-box button{min-height:38px;padding:6px 16px;border-radius:99px;background:var(--accent-soft);color:var(--ink);font-size:.9rem}
 .toast{position:fixed;left:50%;bottom:34px;z-index:20;transform:translateX(-50%);padding:13px 22px;border-radius:99px;background:#10201c;color:#fff;font-weight:600;box-shadow:var(--lift-2);animation:toast 4s both}@keyframes toast{0%{opacity:0;translate:0 20px}8%,86%{opacity:1;translate:0 0}100%{opacity:0;visibility:hidden}}
-@container (max-width:760px){.settings{columns:1}.toast{bottom:110px;white-space:nowrap}}
+@container (max-width:760px){.pairs{grid-template-columns:1fr}.pairs .line-row:nth-child(2){border-top:1px solid var(--line)}.tabs{border-radius:22px}.tabs label{font-size:.82rem;border-radius:18px}.line-row:has(.controls),.line-row:has(.themes){flex-wrap:wrap}.line-row .themes{margin-left:58px}.line-row .controls{padding-left:58px}.lines{padding:6px 16px}.toast{bottom:110px;white-space:nowrap}}
 }
 """

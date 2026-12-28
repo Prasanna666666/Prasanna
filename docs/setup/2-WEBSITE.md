@@ -20,10 +20,10 @@ Some set-up is done here, for all your devices:
 | To do | Where |
 |---|---|
 | Connect Gmail | http://127.0.0.1:8765/mail/connect |
-| Pair or remove an iPhone, connect home energy | **Settings → Connections** |
-| Import a bank statement | **Money** |
+| Pair or remove an iPhone, connect home energy | **Settings → Your data → Connections** |
+| Import a bank statement | **Finance** |
 | Import a health file (CSV) | **Health** |
-| See whether the backup works | **Settings → Backup and recovery** |
+| See whether the backup works | **Settings → Backup → Backup and recovery** |
 
 The steps are in [Remove the blockers](4-BLOCKERS.md).
 

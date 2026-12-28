@@ -9,7 +9,7 @@ Someone else helping you, or another AI? Give them [this page](5-FOR-A-HELPER.md
 - [ ] 2. Mac: allow files, calendar, reminders and notes → [Blockers, 2](4-BLOCKERS.md#2-mac-permissions)
 - [ ] 3. Mac: press **Update now** for Documents, Photos and Notes → [Mac, First use](1-MAC.md#first-use)
 - [ ] 4. Website: open it once and bookmark it → [Website](2-WEBSITE.md)
-- [ ] 5. Website: check the backup says **Restore verified**, then allow Finance and Health → [Blockers, 3](4-BLOCKERS.md#3-money-and-health)
+- [ ] 5. Website: check the backup says **Restore verified**, then allow Finance and Health → [Blockers, 3](4-BLOCKERS.md#3-finance-and-health)
 - [ ] 6. Website: connect Gmail → [Blockers, 4](4-BLOCKERS.md#4-gmail)
 - [ ] 7. Website: tell Atlas about you → [below](#tell-atlas-about-you)
 - [ ] 8. iPhone: install, Tailscale, pair → [iPhone](3-IPHONE.md)
@@ -40,7 +40,7 @@ Tell the chat, in whole sentences:
 Atlas answers that it is saved. It then uses it for every later question, also about photos.
 
 - Put things that belong together in one sentence. At most five facts are used per question.
-- See, change or delete a fact: **Settings**, **Memory**.
+- See, change or delete a fact: **Settings → General → Memory**.
 - A temporary chat saves nothing.
 
 You can also ask the chat to do something, for example "make a note to pay the rent" or "add the dentist on Tuesday at 9". An invitation to someone else always waits for your approval.
