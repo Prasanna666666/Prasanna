@@ -32,7 +32,8 @@ ROUTE_POLICY_VERSION = "2"  # 2: Research mode starts on the primary; the deep t
 MODES = ("default", "research")
 IDLE_SECONDS = 1800.0  # a model nobody has used for half an hour is taken out of memory
 ROUTED = ("plan", "agent_plan", "specialist", "answer", "reply", "talk")  # the kind of question picks one model for the planner, the specialists and the writer
-MAX_CONCURRENCY = 2  # one interactive plus one background
+MAX_CONCURRENCY = 2
+MAX_NAMED_ROUTE_CACHE = 128  # one interactive plus one background
 DEFAULT_CONTEXT = 32768
 
 
@@ -457,7 +458,7 @@ class Gateway:
             with self._named_lock:
                 self._named[asked] = kind
                 self._named.move_to_end(asked)
-                while len(self._named) > 128:
+                while len(self._named) > MAX_NAMED_ROUTE_CACHE:
                     self._named.popitem(last=False)
         return kind
 
