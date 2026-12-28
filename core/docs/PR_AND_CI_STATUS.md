@@ -55,3 +55,9 @@ This entry records the separate `ui4-website-app` branch; it does not change or 
 - Native Apps run `52365292818` remains queued across its six macOS jobs. The CoreSupervisor fix should trigger a new Native Apps run.
 - Hash remediation remains open. Do not copy stale hashes forward, mark unreviewed files as line-by-line reviewed, or weaken the gate. The correct closure is a reproducible current-hash snapshot plus a separate statement of review coverage.
 - The M6 Mac runtime test remains owner-device-only and has not been performed. PR #8 remains untouched; this work stays on `ui4-website-app`.
+
+
+### Correction to the 28 Dec follow-up review
+
+- The proposed CoreSupervisor change in commit `8ca331b1a9e3d2679e084988440de1e7fa171302` was reverted in `ec2924668bccc6ab444d1f14471ab6acf39ac032` after inspecting `AtlasMacApp.swift` and the supervisor call path. The early socket return is intentional: the app connects to an already-running Core and only starts/loads the LaunchAgent when the socket is unavailable. Loading a KeepAlive LaunchAgent while a manually/website-started Core already owns the socket risks a duplicate Core and restart churn. No CoreSupervisor defect is claimed from this review.
+- The 28 Dec hash-gate findings and the pending CI/M6 validations remain unchanged. The earlier note claiming the CoreSupervisor issue was fixed is superseded by this correction.
