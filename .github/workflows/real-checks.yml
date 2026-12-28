@@ -24,6 +24,10 @@ jobs:
           pip install -q pytest
           cd core && ATLAS_MCP_SERVER="$RUNNER_TEMP/mcp/node_modules/@modelcontextprotocol/server-everything/dist/index.js" python -m pytest -q -p no:cacheprovider --tb=short tests/test_mcp_real_server.py
   model:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [test_real_model.py, test_real_model_work.py]  # slow without a Mac's graphics chip, so in two parts side by side
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -39,7 +43,7 @@ jobs:
         run: MLX_DISABLE_COMPILE=1 python -c "import mlx_lm; m,t=mlx_lm.load('model'); print(repr(mlx_lm.generate(m,t,prompt='The capital of France is',max_tokens=8)))"
       - name: The Core with a real model in its closed worker
         working-directory: core
-        run: ATLAS_REAL_MODEL_DIR="$GITHUB_WORKSPACE/model" python -m pytest -q -s -p no:cacheprovider --tb=short tests/test_real_model.py
+        run: ATLAS_REAL_MODEL_DIR="$GITHUB_WORKSPACE/model" python -m pytest -q -s -p no:cacheprovider --tb=short tests/${{ matrix.part }}
   mac:
     strategy:
       fail-fast: false
