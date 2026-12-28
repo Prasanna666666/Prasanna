@@ -54,14 +54,13 @@ final class CoreSupervisor {
         }
     }
 
-    /// Installs or refreshes the login LaunchAgent even when the Core is already answering. If the agent cannot be loaded,
-    /// starts the Core as a child process only when no Core is already answering. Then waits (bounded) for the socket.
+    /// Connects straight to the Core if its socket already answers. Otherwise loads the LaunchAgent, and starts the Core as a child
+    /// process only if the LaunchAgent cannot be loaded. Then waits (bounded) until the socket answers.
     func ensureRunning() async -> Bool {
+        if Self.socketAnswers() { return true }
         try? FileManager.default.createDirectory(
             atPath: Self.dataDir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let agentLoaded = await installAgent()
-        // Do not skip LaunchAgent installation just because a manually started Core is already alive.
-        if Self.socketAnswers() { return true }
         if !agentLoaded, core?.isRunning != true {
             guard FileManager.default.isExecutableFile(atPath: python) else { return false }
             let process = Process()
