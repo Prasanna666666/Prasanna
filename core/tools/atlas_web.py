@@ -136,7 +136,19 @@ STATEMENT_UPLOAD_LIMIT = finance_web.MAX_STATEMENT_BYTES + 4096  # the raw state
 HTTP_OK = 200
 INTERNET_PATH = "/v1/settings/public-research"  # the Core's public-search setting (API 1.1)
 # The public search service is not in the code. The owner sets it with ATLAS_SEARCH_TEMPLATE (one https URL with {query} once).
-INTERNET_SEARCH_TEMPLATE = os.environ.get("ATLAS_SEARCH_TEMPLATE", "")
+SEARCH_FILE = Path.home() / ".atlas_search_service"  # the same address, saved by the set-up (scripts/setup_mac.sh)
+
+
+def _search_service() -> str:
+    if chosen := os.environ.get("ATLAS_SEARCH_TEMPLATE", "").strip():
+        return chosen
+    try:
+        return SEARCH_FILE.read_text(encoding="utf-8").strip()
+    except (OSError, ValueError):
+        return ""
+
+
+INTERNET_SEARCH_TEMPLATE = _search_service()
 PROPOSAL_PREVIEW = 8
 CSV_UPLOAD_LIMIT = 1024 * 1024  # a readings CSV from the Health page
 # HLT-02 / UC-018: the website's Health forms and the Core route each one is sent to (the Core applies the owner's grant and validates)

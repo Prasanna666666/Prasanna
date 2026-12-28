@@ -13,6 +13,7 @@ dependencies = ["cryptography>=42", "defusedxml>=0.7.1", "jsonschema>=4.20", "pi
 [project.optional-dependencies]
 secure = ["sqlcipher3>=0.7"]
 heic = ["pillow-heif>=0.18"]  # optional: HEIC/HEIF photos. Its wheels bundle a GPLv2 library (libx265), so it stays out of the required dependencies (DECISIONS 27 Dec 2026)
+mlx = ["mlx-lm>=0.31"]  # the local model runtime on a Mac with Apple silicon
 gguf = ["llama-cpp-python>=0.3.8,<0.4"]  # optional CPU runtime for approved standalone GGUF
 pdf = ["pypdf>=4"]  # PDF text with page locators in the document index (without it a PDF is reported as unsupported)
 browser = ["playwright>=1.45"]  # the isolated browser for reading pages the owner allowed

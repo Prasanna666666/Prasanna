@@ -1,0 +1,39 @@
+name: Mac set-up
+# Runs the owner's own set-up on a clean hosted Mac, with a small real model: install, sign, check, start, read a made-up PDF, answer one question. Only synthetic data.
+on:
+  push:
+    branches: [ui4-native-scratch]
+    paths: ["scripts/setup_mac.sh", "scripts/get_model.py", "scripts/mac_smoke.py", "apps/host/**", "core/src/atlas_core/sandbox.py", "core/src/atlas_core/serve.py", "core/tools/atlas_core_setup.py", ".github/workflows/mac-setup.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  setup:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-26]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - name: Set up Atlas as the owner would
+        env:
+          ATLAS_SETUP_QUIET: "1"
+          ATLAS_BRANCH: ${{ github.ref_name }}
+          ATLAS_MODEL_REPO: mlx-community/gemma-4-e2b-it-4bit
+        run: /bin/bash scripts/setup_mac.sh
+      - name: The recommended models exist
+        if: always()
+        run: |
+          for m in gemma-4-26b-a4b-it-4bit gemma-4-e4b-it-4bit; do
+            "$HOME/atlas/.atlas-venv/bin/python3" -c "from huggingface_hub import HfApi; i=HfApi().model_info('mlx-community/$m', files_metadata=True); print('$m', i.sha, round(sum(s.size or 0 for s in i.siblings)/1e9,1), 'GB', (i.config or {}).get('model_type'))"
+          done
+      - name: Read a document and answer a question
+        if: always()
+        working-directory: /Users/runner/atlas
+        run: .atlas-venv/bin/python3 scripts/mac_smoke.py
+      - name: The closed document and model workers
+        if: always()
+        working-directory: /Users/runner/atlas/core
+        run: ../.atlas-venv/bin/python3 -m pytest -q -p no:cacheprovider tests/test_document_worker.py tests/test_worker_boundaries.py tests/test_mac_setup.py

@@ -888,4 +888,35 @@ def test_on_macos_the_default_worker_and_document_launch_fail_closed(monkeypatch
     with pytest.raises(sandbox.SandboxUnavailable, match="macos_profile_not_verified"):
         sandbox.launch_prefix()
     with pytest.raises(sandbox.SandboxUnavailable, match="macos_document_profile_not_verified"):
-        sandbox.document_launch_prefix([], [], sys.executable)
+        sandbox.document_launch_prefix([], [], "/bin/sh")  # a helper that is not this Python has no strict profile
+
+
+@pytest.mark.parametrize("answer", ["allowed", "crash", "nonsense", "refused"])
+def test_on_macos_documents_open_only_after_the_strict_profile_refused_everything_on_this_machine(monkeypatch, answer):
+    import json
+    import subprocess
+
+    from atlas_core import sandbox
+
+    sandbox._document_profile_proved.cache_clear()
+    monkeypatch.setattr(sandbox.sys, "platform", "darwin")
+    monkeypatch.setattr(sandbox.os, "access", lambda path, mode: True)
+    asked = []
+
+    def run(command, **_):
+        asked.append(command)
+        if answer == "crash":
+            raise subprocess.CalledProcessError(134, command)
+        found = dict(sandbox._DOCUMENT_REFUSALS, read=answer)
+        return subprocess.CompletedProcess(command, 0, b"?" if answer == "nonsense" else json.dumps(found).encode(), b"")
+
+    monkeypatch.setattr(sandbox.subprocess, "run", run)
+    if answer != "refused":
+        for _ in range(2):  # a failure is never remembered as a pass
+            with pytest.raises(sandbox.SandboxUnavailable, match="macos_document_profile_not_verified"):
+                sandbox.document_launch_prefix([], [], sys.executable)
+        assert len(asked) == 2
+        return
+    first = sandbox.document_launch_prefix([], [], sys.executable)
+    assert first == sandbox.document_launch_prefix([], [], sys.executable) and len(asked) == 1  # proved once
+    assert first[2].startswith("(version 1)(deny default)(deny network*)") and "allow default" not in first[2] and asked[0][2] == first[2]

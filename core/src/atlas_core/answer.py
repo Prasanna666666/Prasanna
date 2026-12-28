@@ -689,17 +689,27 @@ def _periods(text: str) -> set[str]:
     return {_PERIOD_OF.get(name.casefold(), name.casefold()) for name in named}
 
 
+def _settled(cited: Sequence[str]) -> Callable[[str], str]:
+    """Leaves out the words that a cited saved record holds as the whole value of a field: there they are the record's own fact and never a doubt."""
+    values = {value.casefold() for passage in cited if _STORED_RECORD.match(passage) for value in _ONE_WORD_FIELD.findall(passage)}
+    doubts = sorted(value for value in values if _CLAIM_QUALIFIERS.fullmatch(value))
+    if not doubts:
+        return lambda text: text
+    pattern = re.compile(r"\b(?:" + "|".join(map(re.escape, doubts)) + r")\b", re.IGNORECASE)
+    return lambda text: pattern.sub("", text)
+
+
 def _faithful(draft: str, cited: Sequence[str], citations: Sequence[dict[str, Any]], store: SourceStore) -> bool:
     """Whether a draft in the model's own words keeps the facts of its cited text. The wording is the model's; the facts are not:
     each figure and date stands in a cited clause about the same subject, and a sentence never turns a cited "not" or "may" into a plain
     statement, or the reverse."""
     if not cited or not _reference_attributions_supported(draft, list(cited)) or _status_contradicts(draft, list(cited)):
         return False
-    if any(_PLANNED_TRIP.search(passage) for passage in cited):  # the owner planned this trip: here "planned" is a fact and not a doubt
-        draft, cited = _PLANNED.sub("", draft), [_PLANNED.sub("", passage) for passage in cited]
+    settled = _settled(cited)  # what a saved record states as its own field is a fact, whichever word it is
+    draft, cited = settled(draft), [settled(passage) for passage in cited]
     cited = [_one_date(passage) for passage in cited]
     pieces = [part for passage in cited for clause in _claim_clauses(passage) for part in _CLAIM_LINK.split(clause)]
-    pieces.extend(_PLANNED_TRIP.sub("", record) for record in _current_typed_records(citations, store))
+    pieces.extend(settled(record) for record in _current_typed_records(citations, store))
     filler = _NUMERIC_SYNTAX | _CURRENCY_UNITS.keys()
 
     def subject(text: str) -> set[str]:
@@ -740,8 +750,7 @@ def _faithful(draft: str, cited: Sequence[str], citations: Sequence[dict[str, An
     return True
 
 
-_PLANNED = re.compile(r"\bplanned\b", re.IGNORECASE)
-_PLANNED_TRIP = re.compile(r"^journey_status: planned$", re.MULTILINE)
+_ONE_WORD_FIELD = re.compile(r"^[a-z_]+: ([^\W\d_]+)$", re.MULTILINE)
 _STORED_RECORD = re.compile(r"(?:[A-Z][^\n:]{0,60}\n)?[a-z_]+: .*\n[a-z_]+: ")  # "Trip" or another name for its kind may stand above the fields
 
 

@@ -67,7 +67,7 @@ def load_settings(path: Path) -> WeatherSettings | None:
         return None
     if not isinstance(value, dict):
         return None
-    location, key = value.get("location"), value.get("provider_key")
+    location, key = value.get("location"), value.get("provider_key", "none")  # the wired provider, Open-Meteo, needs no key
     if not isinstance(location, str) or not MIN_LOCATION <= len(location.strip()) <= MAX_LOCATION:
         return None
     if not isinstance(key, str) or not key.strip() or len(key) > MAX_KEY:

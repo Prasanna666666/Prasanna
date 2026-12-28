@@ -17,7 +17,11 @@ final class CoreSupervisor {
     static let agentLabel = "com.atlas.core"
     static let agentPlistURL = URL(fileURLWithPath: NSHomeDirectory() + "/Library/LaunchAgents/com.atlas.core.plist")
 
-    private var python: String { CoreSupervisor.repoPath + "/.venv/bin/python3" }
+    /// The environment the set-up made (`.atlas-venv`), or the developer one (`.venv`).
+    private var python: String {
+        let made = CoreSupervisor.repoPath + "/.atlas-venv/bin/python3"
+        return FileManager.default.isExecutableFile(atPath: made) ? made : CoreSupervisor.repoPath + "/.venv/bin/python3"
+    }
     private var core: Process?
     private var agentDomain: String { "gui/\(getuid())" }
     private var agentService: String { agentDomain + "/" + CoreSupervisor.agentLabel }

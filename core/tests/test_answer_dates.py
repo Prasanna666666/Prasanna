@@ -54,3 +54,11 @@ def test_a_wrong_date_or_length_is_not(draft):
 def test_dates_are_read_in_one_form():
     assert _one_date("on May 2nd, 2027, 14 January 2027 and 3 Feb") == "on 2027-05-02, 2027-01-14 and 02-03"
     assert _one_date("you may 2 times; march 4 miles") == "you may 2 times; march 4 miles"
+
+
+def test_a_status_in_any_saved_record_is_a_fact_whichever_word_it_is():
+    from atlas_core.answer import _settled
+
+    record = "Purchase\nrecord: Garden bench\nstatus: expected\namount: 120"
+    assert _settled([record])("The bench is expected.") == "The bench is ."
+    assert _settled(["The bench is expected."])("The bench is expected.") == "The bench is expected."  # plain text may still be a doubt

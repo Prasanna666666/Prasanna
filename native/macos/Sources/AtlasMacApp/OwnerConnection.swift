@@ -61,6 +61,19 @@ enum OwnerEnrolment {
     static let enrolled = OwnerKeyFile(name: "native-owner-enrolment.json")
     static let candidate = OwnerKeyFile(name: "native-owner-candidate.json")
 
+    /// The owner that the set-up already enrolled on this Mac (core/tools/atlas_core_setup.py): the Core has one owner, so the app and the website use
+    /// the same key. Only a private file of this user counts, and only after the set-up recorded that the Core accepted it.
+    static func fromSetup() -> Enrolment? {
+        let folder = OwnerKeyFile.folder.appendingPathComponent("Core")
+        let key = folder.appendingPathComponent("website.key")
+        guard FileManager.default.fileExists(atPath: folder.appendingPathComponent("website.enrolled").path),
+              let facts = try? FileManager.default.attributesOfItem(atPath: key.path),
+              facts[.type] as? FileAttributeType == .typeRegular,
+              let mode = (facts[.posixPermissions] as? NSNumber)?.intValue, mode & 0o077 == 0,
+              let seed = try? Data(contentsOf: key), seed.count == 32 else { return nil }
+        return Enrolment(clientID: "atlas-website", keyBytes: seed, role: .owner)
+    }
+
     /// The key is kept in the Atlas folder before it is shown, so quitting between enrolment and Connect does not lose it.
     static func candidateKey() -> Enrolment? {
         if let kept = candidate.load() { return kept }

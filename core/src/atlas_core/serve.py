@@ -62,12 +62,27 @@ def read_code(stream: object) -> str | None:
     return line if CODE_SHAPE.match(line) else None
 
 
+MODEL_KEY_FILE = "model-signing.pub"  # in the data folder: the public half of the key that signed the installed models (scripts/get_model.py saves it)
+
+
+def _model_key(args: argparse.Namespace) -> tuple[Path | None, bool]:
+    """The key that must have signed a model, and whether a model may only run in the strict, deny-by-default worker. A key named on the command line is used
+    as given. The key that the owner's own model set-up saved in the data folder always comes with the strict worker."""
+    if args.manifest_pubkey:
+        return Path(args.manifest_pubkey), args.require_strict_local_model
+    saved = Path(args.data_dir) / MODEL_KEY_FILE
+    if saved.is_symlink() or not saved.is_file():
+        return None, args.require_strict_local_model
+    return saved, not args.allow_signed_gguf
+
+
 def _options(args: argparse.Namespace) -> HostOptions:
     """What the host is told about its sources and its own install, from the command line."""
+    model_key, strict = _model_key(args)
     return HostOptions(
         _source(args.documents_source),
         _source(args.mail_source),
-        Path(args.manifest_pubkey) if args.manifest_pubkey else None,
+        model_key,
         update_root=Path(args.update_root) if args.update_root else None,
         update_pubkey=Path(args.update_pubkey) if args.update_pubkey else None,
         public_search_url=args.public_search_url,
@@ -75,7 +90,7 @@ def _options(args: argparse.Namespace) -> HostOptions:
         allow_signed_gguf=args.allow_signed_gguf,
         document_ocr_helper=Path(args.document_ocr_helper) if args.document_ocr_helper else None,
         request_qualified_mail_review=args.qualified_mail_attachment_review,
-        require_strict_local_model=args.require_strict_local_model,
+        require_strict_local_model=strict,
         allow_metered_x_reads=args.allow_metered_x_reads,
         gmail_desktop_client=args.gmail_desktop_client,
         outlook_desktop_client=args.outlook_desktop_client,

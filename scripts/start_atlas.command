@@ -37,8 +37,15 @@ if [ -z "$ATLAS_NO_SETUP" ]; then
     echo "Setting up Atlas for the first time. This takes a few minutes..."
     STAGE="$ENV.new-$$"
     if [ -e "$STAGE" ]; then echo "Could not set up: $STAGE already exists."; read -r -p "Press Return to close."; exit 1; fi
-    if ! python3 -m venv "$STAGE"; then echo "Python 3 is needed. Install it from python.org, then double-click this file again."; read -r -p "Press Return to close."; exit 1; fi
-    if ! "$STAGE/bin/pip" install --quiet -e ./kit[secure] -e "./core[dev]"; then
+    # Apple's own python3 is too old for Atlas: the newest installed Python from 3.11 is used.
+    PY=""
+    for P in python3.13 python3.12 python3.11 python3.14 python3; do
+      if command -v "$P" >/dev/null 2>&1 && "$P" -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/dev/null; then PY="$P"; break; fi
+    done
+    PARTS="dev"  # on a Mac also: PDF, Calendar, Reminders and photo recognition, iPhone photos, and the local model runtime
+    if [ "$(uname -s)" = "Darwin" ]; then PARTS="dev,pdf,macos,heic"; if [ "$(uname -m)" = "arm64" ]; then PARTS="$PARTS,mlx"; fi; fi
+    if [ -z "$PY" ] || ! "$PY" -m venv "$STAGE"; then echo "Python 3.11 or newer is needed. Install it from python.org, then double-click this file again."; read -r -p "Press Return to close."; exit 1; fi
+    if ! "$STAGE/bin/pip" install --quiet -e "./kit[secure]" -e "./core[$PARTS]"; then
       echo "Set-up did not finish (check your internet connection). Nothing was switched over."; read -r -p "Press Return to close."; exit 1
     fi
     touch "$STAGE/.atlas-owned" && mv "$STAGE" "$ENV"

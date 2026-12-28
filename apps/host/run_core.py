@@ -47,6 +47,44 @@ def wait_for(
     return True
 
 
+DOCUMENTS_FILE, PHOTOS_FILE = (
+    ".atlas_docs_folder",
+    ".atlas_photos_folder",
+)  # in the home folder: what the owner chose in Settings or in the set-up
+PHONE_FILE = "phone-address"  # in the data folder: HOST:PORT for the paired iPhone (scripts/connect_iphone.command)
+
+
+def _line(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8").strip()
+    except (OSError, ValueError):
+        return ""
+
+
+def chosen_folders(home: Path, options: list[str]) -> list[str]:
+    """The folders the owner already chose, for a Core started without naming any (the Mac app, and the start at sign-in)."""
+    if any(
+        item.startswith(("--documents-source", "--photos-source")) for item in options
+    ):
+        return []
+    documents, photos = _line(home / DOCUMENTS_FILE), _line(home / PHOTOS_FILE)
+    if not documents:
+        return []
+    return [
+        "--documents-source",
+        f"documents={documents}",
+        "--photos-source",
+        f"photos={photos or documents}",
+    ]
+
+
+def phone_address(data_dir: Path) -> str | None:
+    """The private address the owner set for the iPhone, or None. A public or malformed address is ignored."""
+    saved = _line(data_dir / PHONE_FILE)
+    host, _, port = saved.rpartition(":")
+    return saved if port.isdigit() and permitted_bind(host) else None
+
+
 def serve_command(
     python: str, data_dir: Path, relay_bind: str | None, extra: list[str]
 ) -> list[str]:
@@ -82,6 +120,8 @@ def parse(argv: list[str] | None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> None:
     args = parse(argv)
+    args.relay_bind = args.relay_bind or phone_address(args.data_dir)
+    args.serve_options += chosen_folders(Path.home(), args.serve_options)
     if args.relay_bind:
         wait_for(args.relay_bind.rpartition(":")[0], args.wait_seconds)
     command = serve_command(

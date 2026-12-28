@@ -1,0 +1,96 @@
+"""The set-up of a new Mac: the saved model key, the chosen folders, the iPhone's address and code, the model choice, the first backup (SCR-07, PRD-4-20)."""
+
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import sys
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+import pytest
+
+from atlas_core import serve
+from atlas_core.weather import load_settings
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def script(name: str):
+    spec = importlib.util.spec_from_file_location(Path(name).stem, ROOT / name)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def args(data: Path, **more):
+    return argparse.Namespace(**{"manifest_pubkey": None, "require_strict_local_model": False, "allow_signed_gguf": False, "data_dir": str(data)} | more)
+
+
+def test_the_saved_model_key_is_used_and_always_with_the_strict_worker(tmp_path):
+    assert serve._model_key(args(tmp_path)) == (None, False)
+    saved = tmp_path / serve.MODEL_KEY_FILE
+    saved.write_bytes(b"k" * 32)
+    assert serve._model_key(args(tmp_path)) == (saved, True)
+    assert serve._model_key(args(tmp_path, manifest_pubkey="/other")) == (Path("/other"), False)
+    saved.rename(tmp_path / "elsewhere")
+    saved.symlink_to(tmp_path / "elsewhere")
+    assert serve._model_key(args(tmp_path)) == (None, False)  # a link is never followed
+
+
+def test_a_core_started_without_folders_uses_the_ones_the_owner_chose(tmp_path):
+    run_core = script("apps/host/run_core.py")
+    assert run_core.chosen_folders(tmp_path, []) == []
+    (tmp_path / ".atlas_docs_folder").write_text("/Users/o/Docs\n")
+    assert run_core.chosen_folders(tmp_path, []) == ["--documents-source", "documents=/Users/o/Docs", "--photos-source", "photos=/Users/o/Docs"]
+    (tmp_path / ".atlas_photos_folder").write_text("/Volumes/Drive")
+    assert run_core.chosen_folders(tmp_path, [])[-1] == "photos=/Volumes/Drive"
+    assert run_core.chosen_folders(tmp_path, ["--documents-source", "documents=/x"]) == []
+
+
+@pytest.mark.parametrize(
+    ("text", "kept"), [("192.168.1.20:8766", True), ("100.64.0.9:8766", True), ("8.8.8.8:8766", False), ("0.0.0.0:8766", False), ("x", False)]
+)
+def test_only_a_private_phone_address_is_used(tmp_path, text, kept):
+    (tmp_path / "phone-address").write_text(text)
+    assert script("apps/host/run_core.py").phone_address(tmp_path) == (text if kept else None)
+
+
+def test_the_model_fits_the_macs_memory():
+    choose = script("scripts/get_model.py").choose
+    assert [choose(n * 2**30).split("/")[1] for n in (64, 32, 24, 16, 8)] == [
+        "gemma-4-26b-a4b-it-4bit", "gemma-4-26b-a4b-it-4bit", "gemma-4-e4b-it-4bit", "gemma-4-e4b-it-4bit", "gemma-4-e2b-it-4bit",
+    ]  # fmt: skip
+
+
+def test_the_iphone_code_carries_the_address_and_the_pinned_certificate():
+    text = script("scripts/owner_setup.py").invite({"code": "abcdefgh", "core_fingerprint": "a" * 64, "tls_certificate_sha256": "b" * 64}, "192.168.1.20:8766")
+    fields = parse_qs(urlsplit(text).query)
+    assert text.startswith("atlas://pair?") and fields == {"code": ["abcdefgh"], "fp": ["a" * 64], "addr": ["https://192.168.1.20:8766"], "tls": ["b" * 64]}
+
+
+def test_the_backup_step_ends_only_when_a_restore_was_proven(capsys):
+    backup = script("scripts/owner_setup.py").backup
+
+    class Core:
+        def __init__(self, states, refused=None):
+            self.states, self.refused, self.sent = iter(states), refused, []
+
+        def post_json(self, path, body):
+            self.sent.append((path, body))
+            return {"refused": self.refused} if self.refused else {}
+
+        def get(self, path):
+            return {"recovery": next(self.states)}
+
+    core = Core(["none", "integrity_only", "restore_verified"])
+    assert backup(core, "/Volumes/B", wait=5, pause=0) and core.sent == [("/v1/backup/settings", {"destination": "/Volumes/B", "daily_hour": 0})]
+    assert not backup(Core([], "destination_missing"), "/nowhere")
+    assert not backup(Core(["none"]), "/Volumes/B", wait=-1)
+    assert "not proven" in capsys.readouterr().out
+
+
+def test_weather_needs_only_the_city(tmp_path):
+    (tmp_path / "weather.json").write_text('{"location": "Utrecht"}')
+    assert load_settings(tmp_path / "weather.json").location == "Utrecht"

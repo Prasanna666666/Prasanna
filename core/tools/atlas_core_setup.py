@@ -193,12 +193,31 @@ def run(python: str, core_data: Path, website: list[str]) -> int:
             _stop(core)
 
 
+def enrol_only(python: str, core_data: Path) -> int:
+    """The set-up's first step: make the owner's key, start the Core once, have it accept the key, and stop. Nothing is read or indexed."""
+    core_data.mkdir(parents=True, exist_ok=True, mode=0o700)
+    socket_path, key_path = core_data / "core.sock", core_data / "website.key"
+    if (core_data / ENROLLED_MARKER).exists() and key_path.exists():
+        return 0
+    from atlas_client import ClientError
+
+    try:
+        _stop(setup(core_command(python, core_data, socket_path), socket_path, key_path))
+    except (LinkError, OSError, ClientError) as refused:
+        print(refused, flush=True)
+        return 1
+    return 0
+
+
 if __name__ == "__main__":  # pragma: no cover - run by the launcher on the owner's Mac
     import argparse
 
     parser = argparse.ArgumentParser(description="Start the Core (hidden setup) and the website together.")
     parser.add_argument("--core-data", required=True, type=Path)
+    parser.add_argument("--enrol-only", action="store_true", help="make this Mac's owner once and stop; no website")
     parser.add_argument("website", nargs=argparse.REMAINDER)
     options = parser.parse_args()
+    if options.enrol_only:
+        raise SystemExit(enrol_only(sys.executable, options.core_data))
     website = options.website[1:] if options.website[:1] == ["--"] else options.website
     raise SystemExit(run(sys.executable, options.core_data, website))

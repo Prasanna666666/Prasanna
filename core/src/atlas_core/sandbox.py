@@ -13,10 +13,14 @@ import json
 import os
 import platform
 import resource
+import socket
 import struct
+import subprocess  # nosec B404
 import sys
+import tempfile
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from functools import lru_cache
 
 from . import confinement
 
@@ -194,10 +198,11 @@ def _mac_strict_profile(
     read_roots: Sequence[str],
     *,
     module_roots: Sequence[str],
-    owner_scope: WorkerReadScope,
+    owner_scope: WorkerReadScope | None,
     python: str,
     gpu_rules: str = "",
     system_roots: tuple[str, ...] = (),
+    read_files: Sequence[str] = (),
 ) -> str:
     runtime = tuple(sorted({*map(_real, (sys.prefix, sys.base_prefix, *module_roots)), "/System/Library", "/usr/lib", "/private/var/db/dyld", *system_roots}))
     data_roots = (*runtime, *map(_real, read_roots), "/usr/share/zoneinfo.default")
@@ -228,8 +233,9 @@ def _mac_strict_profile(
             # Hosted startup isolated these read-only OS/architecture identifiers.
             '(sysctl-name "hw.machine")(sysctl-name "kern.osproductversion")(sysctl-name "kern.osvariant_status")(sysctl-name "kern.bootargs")(sysctl-name "kern.iossupportversion")(sysctl-name "kern.ostype")(sysctl-name "kern.hostname")(sysctl-name "kern.version")(sysctl-name "hw.cpufamily")(sysctl-name "hw.cpusubfamily")(sysctl-name "hw.nperflevels")(sysctl-name "hw.perflevel0.name")(sysctl-name "hw.perflevel1.name"))',
             '(allow mach-lookup (global-name "com.apple.system.logger")(global-name "com.apple.logd")(global-name "com.apple.system.notification_center")(global-name "com.apple.system.opendirectoryd.libinfo"))',
+            ("(allow file-read-data " + _paths_literal(sorted(set(map(_real, read_files)))) + ")") if read_files else "",
             gpu_rules,
-            _private_data_rules(owner_scope, read_roots),
+            _private_data_rules(owner_scope, read_roots) if owner_scope is not None else "",
         )
     )
 
@@ -305,14 +311,74 @@ def mac_document_profile(read_roots: Sequence[str], read_files: Sequence[str], e
     )
 
 
+def mac_document_strict_profile(read_roots: Sequence[str], read_files: Sequence[str], python: str) -> str:
+    """Deny-by-default profile of the document reader: its own Python code only. The document arrives on standard input, so none of the owner's folders
+    is readable, nothing but /dev/null is writable, and there is no network."""
+    return _mac_strict_profile((), module_roots=read_roots, owner_scope=None, python=python, read_files=read_files)
+
+
+# Run inside the profile, on this very Mac, before any document is opened: each thing the profile must refuse is really tried.
+_DOCUMENT_PROOF = """
+import json, os, socket, sys
+found = {}
+def tried(name, action):
+    try:
+        action()
+        found[name] = "allowed"
+    except OSError:
+        found[name] = "refused"
+def run():
+    child = os.fork()
+    if child == 0:
+        try:
+            os.execv("/bin/echo", ["echo"])
+        except OSError:
+            os._exit(7)
+    if os.waitstatus_to_exitcode(os.waitpid(child, 0)[1]) == 7:
+        raise OSError
+tried("read", lambda: open(sys.argv[1], "rb").read())
+tried("list", lambda: os.listdir(os.path.dirname(sys.argv[1])))
+tried("write", lambda: open(sys.argv[1] + ".new", "wb"))
+tried("connect", lambda: socket.create_connection(("127.0.0.1", int(sys.argv[2])), 2))
+tried("run", run)
+print(json.dumps(found))
+"""
+_DOCUMENT_REFUSALS = dict.fromkeys(("connect", "list", "read", "run", "write"), "refused")
+_PROOF_SECONDS = 30
+
+
+@lru_cache(maxsize=4)
+def _document_profile_proved(profile: str, python: str) -> None:
+    """Prove the profile on this Mac: a stand-in private file, its folder, a local connection and another program must all be refused. Anything else, a
+    profile that does not start included, raises and no document is opened. A failure is not remembered, so the next document tries again."""
+    with tempfile.TemporaryDirectory(prefix="atlas-document-proof-") as place, socket.create_server(("127.0.0.1", 0)) as listener:
+        private = os.path.join(_real(place), "private.txt")
+        with open(private, "wb") as handle:
+            handle.write(b"synthetic")
+        command = ["/usr/bin/sandbox-exec", "-p", profile, python, "-I", "-S", "-B", "-c", _DOCUMENT_PROOF, private, str(listener.getsockname()[1])]
+        try:
+            done = subprocess.run(  # noqa: S603 - fixed program and arguments, no shell  # nosec B603
+                command, stdin=subprocess.DEVNULL, capture_output=True, timeout=_PROOF_SECONDS, check=True, cwd="/", env={"LANG": "C"}
+            )
+            seen = json.loads(done.stdout)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            raise SandboxUnavailable("macos_document_profile_not_verified") from None
+    if seen != _DOCUMENT_REFUSALS:
+        raise SandboxUnavailable("macos_document_profile_not_verified")
+
+
 def document_launch_prefix(read_roots: Sequence[str], read_files: Sequence[str], python: str) -> list[str]:
-    """Return the command prefix that launches a document worker, confining its reads to the given roots and files."""
+    """The command prefix that launches the document reader. On a Mac it is the deny-by-default profile, and only after that profile has refused every
+    forbidden act on this same Mac (`_document_profile_proved`). A helper program other than Python has no such profile and stays refused."""
     if sys.platform == "darwin":
         exe = "/usr/bin/sandbox-exec"
         if not os.access(exe, os.X_OK):
             raise SandboxUnavailable("sandbox-exec")
-        # Fail closed (owner decision, 22 Dec 2026): the document worker also uses an allow-by-default profile; refused until verified on a Mac.
-        raise SandboxUnavailable("macos_document_profile_not_verified")
+        if _real(python) != _real(sys.executable):
+            raise SandboxUnavailable("macos_document_profile_not_verified")
+        profile = mac_document_strict_profile(read_roots, read_files, python)
+        _document_profile_proved(profile, python)
+        return [exe, "-p", profile]
     return launch_prefix()
 
 

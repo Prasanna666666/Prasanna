@@ -361,8 +361,8 @@ struct Split: View {
             GeometryReader { box in
                 HStack(spacing: 4) {
                     ForEach(Array(sized.enumerated()), id: \.offset) { index, item in
-                        Capsule().fill(Color.white.opacity(index == 0 ? 1 : max(0.25, 0.7 - Double(index) * 0.15)))
-                            .frame(width: total > 0 ? max(8, (box.size.width - 4 * CGFloat(sized.count - 1)) * CGFloat(item.amount / total)) : 8)
+                        Capsule().fill(Color.white.opacity(Self.strength(index)))
+                            .frame(width: Self.width(item.amount, of: total, parts: sized.count, in: box.size.width))
                     }
                 }
             }
@@ -377,6 +377,18 @@ struct Split: View {
                 }
             }
         }
+    }
+}
+
+extension Split {
+    static func strength(_ index: Int) -> Double {
+        index == 0 ? 1 : max(0.25, 0.7 - Double(index) * 0.15)
+    }
+
+    static func width(_ amount: Double, of total: Double, parts: Int, in space: CGFloat) -> CGFloat {
+        guard total > 0 else { return 8 }
+        let room: CGFloat = space - 4 * CGFloat(parts - 1)
+        return max(8, room * CGFloat(amount / total))
     }
 }
 
