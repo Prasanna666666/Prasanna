@@ -59,7 +59,7 @@ ENV=".atlas-venv"
 if [ -e "$ENV" ] && [ ! -f "$ENV/.atlas-owned" ]; then stop "$HOME_DIR/$ENV is not Atlas's. Rename it and run this again."; fi
 if [ ! -x "$ENV/bin/python3" ]; then "$(good_python)" -m venv "$ENV" && touch "$ENV/.atlas-owned" || stop "the Python set-up did not finish."; fi
 echo "Installing its parts. This takes some minutes."
-"$ENV/bin/pip" install --quiet --disable-pip-version-check -e "./kit[secure]" -e "./core[dev,pdf,macos,heic,mlx]" || stop "the parts could not be installed. Check the internet and try again."
+"$ENV/bin/python3" -m pip install --quiet --disable-pip-version-check -e "./kit[secure]" -e "./core[dev,pdf,macos,heic,mlx]" || stop "the parts could not be installed. Check the internet and try again."
 echo "Atlas is in $HOME_DIR."
 
 step "5 of 9: your folders and your city"
