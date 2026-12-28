@@ -207,15 +207,14 @@ def test_index_now_notice_reports_pending_counts(served):
     assert "pending" in urllib.parse.unquote(headers["Location"])
 
 
-def test_long_question_is_refused_not_truncated_at_the_route(served):
+def test_long_question_is_sent_whole_at_the_route(served):
     """R10 (UC-013): a question over the limit is refused with a notice; it is not silently cut and sent."""
     site, port = served
-    link = FakeLink()
+    link = FakeLink(grants=("documents",))
     site.core_link = link
     form = "q=" + "x" * 600
     status, headers, _ = request(port, "POST", "/chat", site, body=form.encode(), headers={"Content-Type": "application/x-www-form-urlencoded"})
-    assert status == 303 and [p for p, _ in link.posts if p == "/v1/tasks"] == []
-    assert "500" in urllib.parse.unquote(headers["Location"])
+    assert status in (200, 303) and [body["objective"] for p, body in link.posts if p == "/v1/tasks"] == ["x" * 600]  # whole, never cut
 
 
 # ---- atlas_chat_web.py ----------------------------------------------------------------------------------------------
@@ -224,8 +223,8 @@ def test_long_question_is_refused_not_truncated_at_the_route(served):
 def test_long_question_is_not_sent_truncated():
     """R10 (UC-013), unit level: start() must not post a silently truncated question."""
     link = FakeLink()
-    assert atlas_chat_web.start(link, "y" * 600) is None
-    assert link.posts == []
+    assert atlas_chat_web.start(link, "y" * 600) is not None
+    assert [body["objective"] for path, body in link.posts if path == "/v1/tasks"] == ["y" * 600]
 
 
 def test_answer_block_shows_verification_limits_and_unsearched_sources():
@@ -241,7 +240,7 @@ def test_answer_block_shows_verification_limits_and_unsearched_sources():
     }
     html = atlas_chat_web.block(FakeLink(answer=answer), TASK_ID, page="/home")
     assert "Synthetic answer." in html
-    assert "partially verified" in html
+    assert "partially verified" not in html  # the owner asked for no checking words in the chat (28 Dec 2026); the Core keeps the status in the answer record
     assert "low confidence" in html.lower()
     assert "mail" in html and "not searched" in html
 

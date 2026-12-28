@@ -132,7 +132,7 @@ final class MobileState: ObservableObject {
     @Published private(set) var citationNotice: String?
     @Published private var currentConversationStart = 0
     /// NA-47: the Mac's default sources and first-run key. Shown once; a later withdrawal does not bring the step back.
-    static let defaultSources = ["documents", "finance", "health"]
+    static let defaultSources = ["documents", "finance", "health", "calendar", "notes"]
     static let defaultSourcesGrantedKey = "atlas.native.defaultSourcesGranted"
     @Published private(set) var isFirstRun = !UserDefaults.standard.bool(forKey: MobileState.defaultSourcesGrantedKey)
     @Published private(set) var firstRunNotice: String?
@@ -150,8 +150,7 @@ final class MobileState: ObservableObject {
     init(session: MobileSession? = nil) {
         self.session = session
         // NA-21: the Ask field works with the default sources (this phone's permitted ceiling) from the start.
-        // Settings: sources the owner switched off on this phone stay off (AtlasPreferences.unusedSources).
-        self.selectedSources = Set(session?.allowedSources ?? []).subtracting(AtlasPreferences.unusedSources)
+        self.selectedSources = Set(session?.allowedSources ?? [])
     }
 
     var allowedSources: [String] { session?.allowedSources.sorted() ?? [] }
@@ -198,7 +197,6 @@ final class MobileState: ObservableObject {
     func changeSource(_ source: String, include: Bool) {
         guard allowedSources.contains(source) else { return }
         if include { selectedSources.insert(source) } else { selectedSources.remove(source) }
-        AtlasPreferences.setSource(source, used: include)
     }
 
     /// NA-47: one consent step through the existing allowSources route; the Core keeps the grant until it is withdrawn.

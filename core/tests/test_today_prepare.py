@@ -43,7 +43,7 @@ def prepare(chat, reply: str) -> tuple[str, str]:
         return ModelAnswer(reply, citations=tuple({"evidence": p["evidence"], "quote": QUOTE} for p in cited[:1]))
 
     chat.world.runtime.complete = complete
-    _, _, page = chat.request("GET", "/today")
+    _, _, page = chat.request("GET", "/today?view=records")
     ref = re.search(r"action='/today/prepare-step'><input type='hidden' name='ref' value='([0-9a-f]{32})'", page)[1]
     status, location, _ = chat.request("POST", "/today/prepare-step", {"ref": ref})
     assert status == 303 and location.startswith("/today?step="), location
@@ -86,7 +86,7 @@ def test_a_running_next_step_offers_a_refresh_link_and_no_automatic_reload(chat)
         return ModelAnswer("Open the record.", citations=())
 
     chat.world.runtime.complete = complete
-    _, _, page = chat.request("GET", "/today")
+    _, _, page = chat.request("GET", "/today?view=records")
     ref = re.search(r"action='/today/prepare-step'><input type='hidden' name='ref' value='([0-9a-f]{32})'", page)[1]
     _, location, _ = chat.request("POST", "/today/prepare-step", {"ref": ref})
     task_id = parse_qs(urlsplit(location).query)["step"][0]
@@ -113,14 +113,14 @@ def test_an_unrelated_task_and_an_unknown_item_prepare_nothing(chat):
 
 def test_the_check_compares_amounts_by_value_and_today_offers_one_plain_language_goal(chat):
     assert atlas_briefing_web.checked("Pay 1,200.00 EUR", "Premium EUR 1200") and not atlas_briefing_web.checked("Pay 12 EUR", "Premium EUR 120")
-    _, _, page = chat.request("GET", "/today")
+    _, _, page = chat.request("GET", "/today?view=records")
     assert "action='/goal/preview'" in page and "What do you want to get done?" in page
     status, _, planned = chat.request("POST", "/goal/preview", {"goal": "Plan a trip to Lisbon next month"})
     assert status == 200 and "Nothing runs until you confirm it" in planned
 
 
 def test_a_hide_choice_is_never_given_to_an_answer(chat):
-    _, _, page = chat.request("GET", "/today")
+    _, _, page = chat.request("GET", "/today?view=records")
     ref = re.search(r"name='ref' value='([0-9a-f]{32})'><button type='submit' name='choice'", page)[1]
     assert chat.request("POST", "/today/choose", {"choice": "dismiss", "ref": ref})[0] == 303
     chat.seen.clear()

@@ -48,7 +48,6 @@ enum AtlasPreferences {
     static let textSizeKey = "atlas.settings.textSize"
     static let startScreenKey = "atlas.settings.startScreen"
     static let weatherLineKey = "atlas.settings.weatherLine"
-    static let unusedSourcesKey = "atlas.settings.unusedSources"
 
     static var appearance: Appearance {
         Appearance(rawValue: UserDefaults.standard.string(forKey: appearanceKey) ?? "") ?? .system
@@ -61,15 +60,6 @@ enum AtlasPreferences {
     }
     /// The weather line on Home is on by default.
     static var weatherLine: Bool { UserDefaults.standard.object(forKey: weatherLineKey) as? Bool ?? true }
-    /// Sources the owner has switched off for Ask. Every other allowed source is used.
-    static var unusedSources: Set<String> { Set(UserDefaults.standard.stringArray(forKey: unusedSourcesKey) ?? []) }
-
-    static func setSource(_ source: String, used: Bool) {
-        var unused = unusedSources
-        if used { unused.remove(source) } else { unused.insert(source) }
-        UserDefaults.standard.set(unused.sorted(), forKey: unusedSourcesKey)
-    }
-
     /// Same keys as the Mac (AtlasMacUI/DesignSystem.swift). Each device keeps its own choices.
     static let defaultModelKey = "atlas.settings.defaultModel"
     static let showModelKey = "atlas.settings.showModel"

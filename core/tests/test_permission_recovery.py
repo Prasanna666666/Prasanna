@@ -40,7 +40,7 @@ def test_normal_owner_system_loss_holds_only_affected_source_and_requires_new_co
         assert not env.access.permitted("documents") and env.access.permitted("mail")
         assert not watcher.due("documents", env.clock()) and watcher.due("mail", env.clock())
         view = page(lost, True)
-        assert "previous approval ended" in view and "Reads are unavailable" in view and "Local Mail: on" in view
+        assert "previous approval ended" in view and "Reads are unavailable" in view and "your mail: on" in view
         assert "your documents: on" not in view and "Allow Documents again" not in view
         assert "Review source access and recovery" in workspace_notice(doc)
 

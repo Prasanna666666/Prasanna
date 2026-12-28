@@ -13,7 +13,7 @@ public enum TaskPhase: String, Codable, Equatable, Sendable {
 public struct TaskRequest: Encodable, Sendable {
     public struct Budget: Encodable, Sendable {
         public let maxSeconds: Int; public let maxRetries: Int
-        public static let ask = Budget(maxSeconds: 120, maxRetries: 1)
+        public static let ask = Budget(maxSeconds: 900, maxRetries: 1)
         /// UC-004: a planned agent run keeps its time across a restart of the Core.
         public static let agent = Budget(maxSeconds: 600, maxRetries: 2)
     }

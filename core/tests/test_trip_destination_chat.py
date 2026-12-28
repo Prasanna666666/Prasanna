@@ -140,7 +140,7 @@ def test_a_set_destination_makes_the_trip_weather_fact_appear_on_the_next_travel
     status, body = h.json("GET", "/v1/pages/travel", version="1.1")
     assert status == 200
     trips = next(visual for visual in body["visuals"] if visual["title"] == "Trips")
-    assert trips["items"][0]["value"].startswith("Weather at destination: 12.5 C")
+    assert "12.5 C" in trips["items"][0]["value"]
     assert any(card["title"] == "Weather at destination" and card["value"] == "12.5 C" for card in body["insights"])
     assert provider.calls and all(call == ("Lisbon", WEATHER_KEY) for call in provider.calls)  # the destination is looked up
     assert HOME not in str(provider.calls)  # the owner's home city is never sent for a trip

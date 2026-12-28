@@ -35,7 +35,7 @@ def test_the_category_ring_is_drawn_as_a_donut_with_one_segment_per_category():
     html = atlas_page_web.core_visuals(_fetch, "money", atlas_page_web.TITLE_CATEGORY_PREFIX)
     assert "data-kind='ring'" in html and "Spending by category" in html
     assert html.count("<circle") == 2 and "stroke-dasharray='" in html  # Food 1/3 and Rent 2/3 of the ring
-    assert "Food" in html and "EUR 100.00" in html
+    assert "Food" in html and "€100.00" in html
 
 
 def test_the_money_screen_shows_the_category_donut_and_the_health_screen_the_thirty_day_trend():

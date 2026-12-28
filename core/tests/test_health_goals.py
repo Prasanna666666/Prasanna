@@ -100,7 +100,7 @@ def site(tmp_path):
 
 
 def add(web, measure="Body weight", unit="kg", kind="latest", direction="at_most", target="70"):
-    revision = re.search(r"name='revision' value='([0-9]+)'", web.call("GET", "/health"))
+    revision = re.search(r"name='revision' value='([0-9]+)'", web.call("GET", "/health?view=records"))
     form = {"metric": json.dumps([measure, unit]), "kind": kind, "direction": direction, "target": target}
     return web.call("POST", health_web.GOAL_ADD, form | {"revision": revision.group(1) if revision else "0"})
 
@@ -108,7 +108,7 @@ def add(web, measure="Body weight", unit="kg", kind="latest", direction="at_most
 def test_the_owner_sets_sees_and_removes_a_goal_and_the_core_keeps_it_encrypted(site, tmp_path):
     world, core, web = site
     world.enable(core, "health")
-    assert "Nutrition and fitness goals" in web.call("GET", "/health")
+    assert "Nutrition and fitness goals" in web.call("GET", "/health?view=records")
     page = add(web, target="70")
     assert "Goal saved." in page and "Body weight: latest reading at most 70 kg" in page
     assert f"Latest 76.0 kg on {days_ago(2)}" in page and "6.0 kg to go" in page
@@ -132,7 +132,7 @@ def test_the_owner_sets_sees_and_removes_a_goal_and_the_core_keeps_it_encrypted(
 
 def test_refusals_save_nothing_and_a_withdrawn_grant_hides_the_goals(site):
     world, core, web = site
-    assert "Nutrition and fitness goals" not in web.call("GET", "/health")
+    assert "Nutrition and fitness goals" not in web.call("GET", "/health?view=records")
     assert "Nothing was saved" not in add(web)
     with pytest.raises(atlas_client.ClientError):
         world.client().get("/v1/health/goals")
@@ -148,7 +148,7 @@ def test_refusals_save_nothing_and_a_withdrawn_grant_hides_the_goals(site):
     assert world.client().get("/v1/health/goals") == {"revision": 0, "goals": []}
     add(web)
     core.designation.withdraw("health", "withdraw-goals")
-    hidden = web.call("GET", "/health")
+    hidden = web.call("GET", "/health?view=records")
     assert "Nutrition and fitness goals" not in hidden and "76.0" not in hidden
 
 
@@ -178,7 +178,7 @@ def test_the_goal_review_page_says_when_no_model_or_nothing_to_suggest_and_keeps
     world.enable(core, "health")
     add(web)
     script = {"mode": "honest_all", "lang": "en", "quote": ""}
-    assert "Review my goals" in web.call("GET", "/health")  # the button that starts the review is on the page
+    assert "Review my goals" in web.call("GET", "/health?view=records")  # the button that starts the review is on the page
     world.runtime.fail = True
     page = web.call("POST", health_web.GOAL_REVIEW, {"revision": "1"})
     assert health_web._REVIEW_WORDS["model_unavailable"] in page and "Suggested next step" not in page

@@ -92,7 +92,8 @@ def test_the_workspace_moves_and_settles_stops_then_refuses_an_outside_move(tmp_
         assert hotel["starts"] == "2026-12-29T10:20:00+01:00" and hotel["ends"] == "2026-12-29T11:15:00+01:00"
         assert current()["version"] == 4
         html = edit(4, "d", operation="shift", minutes="60", entry=_id(current(), "Train"))
-        assert b"1 scheduling conflicts" in html and current()["version"] == 5
+        html = local.call("GET", f"/travel?trip={trip['id']}")[1]
+        assert b"Train and Hotel overlap" in html and current()["version"] == 5
         assert b"Trip stop saved" in edit(5, "e", operation="shift", minutes="-60", entry=_id(current(), "Train"))
         assert current()["version"] == 6
         assert b"Stop not changed" in edit(6, "f", operation="shift", minutes="7", entry=_id(current(), "Train"))

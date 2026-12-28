@@ -107,7 +107,7 @@ def test_purchase_dates_are_reviewed_saved_to_the_inventory_once_and_reach_the_b
         assert "Briefing saved." in send(link, "/briefing/schedule", **schedule_form(areas=("deadlines",)))
         world.clock.advance(1800)
         wait_for(lambda: link.fetch("/v1/briefing")["latest"])
-        assert "Return by 2026-04-09: Washer A, tomorrow" in web.call("GET", "/today")
+        assert "Return by 2026-04-09: Washer A, tomorrow" in web.call("GET", "/today?view=records")
     finally:
         if web is not None:
             web.close()
@@ -146,7 +146,7 @@ def test_the_finance_page_shows_balances_recurring_bills_and_exposure_with_sourc
         core.start()
         world.enable(core, "finance")
         web = Website(world.docs, atlas_core_link.CoreLink(world.client()))
-        page = web.call("GET", "/finance")
+        page = web.call("GET", "/finance?view=records")
         assert "Opening 200.00 + income 100.00 - expenses 40.00 = 260.00. Stated closing 260.00, difference 0.00." in page
         assert "Statement record: st1." in page and "Records used: i1, g3." in page
         assert "Recurring charges" in page and "merchant: Synthetic Gym" in page and "months: 3" in page
@@ -183,7 +183,7 @@ def test_finance_and_health_asks_are_separate_cite_exactly_and_need_their_own_gr
         assert "The Core did not answer: the Finance grant may be off" in refused and "exact quote" not in refused
 
         world.enable(core, "finance")
-        assert "Ask about Finance lines" in web.call("GET", "/finance")
+        assert "Ask about Finance lines" in web.call("GET", "/finance?view=records")
         answered = web.call("POST", "/finance/ask", money)
         assert "<h2>Finance answer</h2>" in answered and "The rent was 900.00 EUR." in answered
         assert "Finance source, exact quote: <span class='quote'>900.00</span>" in answered
@@ -192,7 +192,7 @@ def test_finance_and_health_asks_are_separate_cite_exactly_and_need_their_own_gr
         assert "the Health grant may be off" in web.call("POST", "/health/ask", pulse)  # the Finance grant never opens Health
 
         world.enable(core, "health")
-        assert "Ask about Health lines" in web.call("GET", "/health")
+        assert "Ask about Health lines" in web.call("GET", "/health?view=records")
         answered = web.call("POST", "/health/ask", pulse)
         assert "<h2>Health answer</h2>" in answered and "Health source, exact quote: <span class='quote'>58 bpm</span>" in answered
         assert "Finance source" not in answered
@@ -239,7 +239,7 @@ def test_each_cash_flow_line_opens_its_records_and_bills_show_their_source_recor
         core.start()
         world.enable(core, "finance")
         web = Website(world.docs, atlas_core_link.CoreLink(world.client()))
-        page = web.call("GET", "/finance")
+        page = web.call("GET", "/finance?view=records")
         assert "<td>source record: legacy-plan-1</td>" in page and "<td>source records: g1, g2, g3</td>" in page
         assert page.count("action='/finance/month-evidence'") == 5  # the EUR and USD cash flow lines and the three month lines
         usd = web.call("POST", "/finance/month-evidence", {"month": "2026-12", "currency": "USD"})
@@ -311,7 +311,7 @@ def test_owner_picked_stored_records_are_the_only_ones_read_and_each_is_cited_by
         assert "the Health grant may be off" in web.call("POST", "/health/ask", {"question": "What was my heart rate?", "pick_0": "hr-1"})
 
         world.enable(core, "health")
-        page = web.call("GET", "/health")
+        page = web.call("GET", "/health?view=records")
         assert "Ask about stored Health records" in page and "Ask about Health lines" in page
         answered = web.call("POST", "/health/ask", {"question": "What was my heart rate?", **_pick_form(page, "hr-1")})
         assert "Stored Health record hr-1, line 1. Health source, exact quote: <span class='quote'>58</span>" in answered

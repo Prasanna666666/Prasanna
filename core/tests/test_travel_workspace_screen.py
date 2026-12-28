@@ -209,7 +209,7 @@ def test_in_a_real_browser_a_stop_is_dragged_after_another(bench):
             page = context.new_page()
             page.goto(f"http://127.0.0.1:{bench.web.server.server_port}/travel?trip=trip-1")
             # Stop drag-to-reorder and its itinerary forms were removed from Travel (1039ab7f): no drag targets, no stop forms.
-            assert page.locator(".trip-card").count() >= 1
+            assert page.locator(".one-trip").count() == 1
             assert page.locator("article[data-stop]").count() == 0 and page.locator("form[data-reorder]").count() == 0
             assert page.locator("form[action='/travel/itinerary']").count() == 0
         finally:

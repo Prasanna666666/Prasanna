@@ -17,7 +17,7 @@ from decimal import Decimal
 from pathlib import PurePosixPath
 from typing import Any
 
-from . import insights, trip_weather
+from . import day_glance, insights, trip_weather
 from .health_calc import HEALTH_DOMAIN
 from .mail_attachment_facts import total_amount
 from .rules import load_rules
@@ -39,6 +39,7 @@ MISSING_NEEDS: Mapping[str, str] = {
     "places_and_events": "Place names and event labels for the photos; the Core stores only rounded coordinates and file details today.",
 }
 # The insight areas whose INS-01 cards a page carries; the names are the insight areas (insights.KINDS), not source type names.
+DAY_KEY = "day"  # the weather, the schedule, what is due and what is coming up (day_glance.py); Today only
 CARD_AREAS = ("money", "wellbeing", "papers", "inbox", "travel")
 ATTACHMENT_PAGES: tuple[str, ...] = tuple(_RULES.get("page_attachment_pages", ()))  # pages that show mail attachment facts (policy data)
 TRIPS_KEY = "trips"  # the input key of the weather facts at upcoming trips (grant-checked by the api); it is not a page area
@@ -266,8 +267,9 @@ def trips_visual(records: Sequence[Mapping[str, Any]], facts: Sequence[Mapping[s
     planned.sort(key=lambda r: (not r.get("starts"), str(r.get("starts") or "")[:10], str(r.get("id"))))
     rows = []
     for record in planned:
-        parts = [str(record["destination"]), str(record["starts"])[:10] if record.get("starts") else "no date"]
         fact = by_trip.get(str(record.get("id")))
+        undated = "no date" if fact is None else f"{int(fact['days_until'])} days to go"
+        parts = [str(record["destination"]), str(record["starts"])[:10] if record.get("starts") else undated]
         if fact is not None:
             parts.append(f"{trip_weather.temperature_text(fact)}, {fact['condition']}")
         rows.append({"label": record.get("title") or record["destination"], "value": " · ".join(parts)})
@@ -337,7 +339,7 @@ def build(page: str, inputs: Mapping[str, Any], cards: Sequence[Mapping[str, str
             "status": "ok",
             "page": page,
             "summary": summary,
-            "visuals": visuals[:MAX_VISUALS],
+            "visuals": [*visuals, *day_glance.visuals(inputs.get(DAY_KEY) or {})][:MAX_VISUALS],
             "insights": [dict(card) for card in cards],
             "missing": [],
         }

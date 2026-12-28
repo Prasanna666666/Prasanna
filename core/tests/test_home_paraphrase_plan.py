@@ -79,7 +79,7 @@ def test_a_paraphrased_question_is_planned_read_through_the_gate_and_answered_fr
 
     answer = body_text(shown)
     assert f"It is {FIGURE} EUR." in answer
-    assert "Sources (1)" in answer and "block 0" in answer  # the Sources entry is there, with the passage's location
+    assert shown.count("<details name='source'>") == 1 and "block 0" in answer  # the Sources entry is there, with the passage's location
     assert "Steps</h2>" not in shown  # an ordinary question shows no plan steps
 
 
@@ -113,8 +113,8 @@ def test_the_sources_entry_names_the_document_the_figure_came_from(world, site):
     core = world.open()
     scripted(core, {"lookups": [{"source": "documents", "query": PLAN_QUERY}]}, [])
     task_id, _, shown = ask_on_home(world, core, *site, QUESTION)
-    assert FIGURE_DOC in body_text(shown)
-    assert f"{FIGURE_DOC} · block 0" in body_text(shown)  # the name and the place in that document, together
+    assert FIGURE_DOC.removesuffix(".txt") in body_text(shown)  # named without its file ending
+    assert "block 0" in body_text(shown)  # and the place in that document
     assert FIGURE_DOC not in json.dumps(
         world.client()._json("GET", f"/v1/tasks/{task_id}/answer")
     )  # the answer carries no name; the page asks the owner-only reveal

@@ -45,7 +45,7 @@ from .macos import EmlxMailbox, FolderPermissions, KeychainAnchor, KeychainError
 from .maintenance import BACKUP_PHRASE_ITEM, BUNDLE_ITEMS, KEY_ITEMS
 from .mlx_runtime import MlxRuntime
 from .models import Manifest, ModelRejected
-from .recordstore import RecordStore, StoredRecords
+from .recordstore import OWN_RECORD_SOURCES, RecordStore, StoredRecords
 from .sandbox import SandboxUnavailable, WorkerReadScope
 from .updater import Installer, UpdateError, UpdateOperations
 from .x_timeline import TimelineSession
@@ -469,7 +469,7 @@ def build_config(data_dir: Path, socket_path: Path, bootstrap_code: str | None, 
     data_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     anchor_scope = _replacement_anchor_scope(data_dir, keys["designation-store"])
     records, closers = _restricted_stores(data_dir, keys)
-    permissions = OwnStorePermissions(frozenset({MONEY_DOMAIN, HEALTH_DOMAIN}), FolderPermissions(folders))
+    permissions = OwnStorePermissions(frozenset({MONEY_DOMAIN, HEALTH_DOMAIN, *OWN_RECORD_SOURCES}), FolderPermissions(folders))
     return CoreConfig(
         **_configured_desktop_connectors(options, data_dir),
         data_dir=data_dir,
@@ -486,6 +486,8 @@ def build_config(data_dir: Path, socket_path: Path, bootstrap_code: str | None, 
         os_requester=None,  # no OS permission prompts on this build (the Mac sources were dropped)
         secrets=_connector_secrets(data_dir, items),
         records=records,
+        index_on_grant=True,
+        search_own_records=True,
         closers=closers,
         manifest=manifest,
         model_record_key=record_key,

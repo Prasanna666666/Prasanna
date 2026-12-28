@@ -132,7 +132,7 @@ def test_one_quick_find_and_no_duplicate_library_search_on_any_page(served):
     try:
         for path in PAGES:
             assert page.goto(base + path).status == 200, path
-            assert page.locator("#palette-open").count() == 1, path
+            assert page.locator("dialog#palette").count() == 1, path  # one place that lists everything; on a wide screen the side list is always there
             assert page.evaluate(DUPLICATE_SEARCH) == [], path
             assert page.evaluate(LIBRARY_TEXT) == [], path
     finally:
@@ -144,7 +144,7 @@ def test_the_duplicate_search_check_flags_an_extra_search_box(served):
     context = new_context(viewport={"width": 1280, "height": 800})
     page = context.new_page()
     try:
-        assert page.goto(base + "/today").status == 200
+        assert page.goto(base + "/today?view=records").status == 200
         page.evaluate("() => document.querySelector('main').insertAdjacentHTML('afterbegin', \"<label>Library <input type='search'></label>\")")
         assert len(page.evaluate(DUPLICATE_SEARCH)) == 1
     finally:
@@ -156,20 +156,12 @@ def test_quick_find_opens_takes_focus_and_closes_from_the_keyboard(served):
     context = new_context(viewport={"width": 1280, "height": 800})
     page = context.new_page()
     try:
-        assert page.goto(base + "/today").status == 200
-        page.locator("#palette-open").focus()
-        page.keyboard.press("Enter")
-        assert page.evaluate("() => document.getElementById('palette').open") is True
-        assert page.evaluate("() => document.activeElement.id") == "pal-input"
-        page.keyboard.press("Escape")
-        assert page.evaluate("() => document.getElementById('palette').open") is False
+        assert page.goto(base + "/today?view=records").status == 200
         page.keyboard.press("Control+k")
         assert page.evaluate("() => document.getElementById('palette').open") is True
+        assert page.evaluate("() => document.getElementById('palette').contains(document.activeElement)") is True
         page.keyboard.press("Escape")
-        page.evaluate("() => document.activeElement.blur()")
-        page.locator("body").click(position={"x": 5, "y": 5})
-        page.keyboard.press("/")
-        assert page.evaluate("() => document.getElementById('palette').open") is True
+        assert page.evaluate("() => document.getElementById('palette').open") is False
     finally:
         context.close()
 

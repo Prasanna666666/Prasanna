@@ -54,7 +54,7 @@ def phone(tmp_path):
         page = context.new_page()
         errors: list[str] = []
         page.on("pageerror", lambda error: errors.append(str(error)))
-        page.goto(f"http://127.0.0.1:{server.server_address[1]}/today")
+        show_all(page, f"http://127.0.0.1:{server.server_address[1]}/today?view=records")
         yield page
         assert errors == []
         browser.close()
@@ -62,6 +62,15 @@ def phone(tmp_path):
     server.server_close()
     site.close()
     world.close()
+
+
+def show_all(page, url: str) -> None:
+    """The records view shows only what can be changed; this file checks the rest too, so every part is opened."""
+    page.goto(url)
+    page.evaluate(
+        "document.querySelectorAll('main details:not(.lead-item details)').forEach(d => d.open = true);"
+        "document.querySelectorAll('#main [hidden]:not(.showing)').forEach(e => e.hidden = false)"
+    )
 
 
 def visible_changes(page) -> list[str]:
@@ -93,8 +102,12 @@ def test_not_now_and_restore_work_in_the_browser_at_390_px(phone):
     summary.focus()
     phone.keyboard.press("Enter")
     phone.locator(".lead-item button[value=dismiss]").click()
-    assert phone.url.endswith("/today") and lead.inner_text() != first and fits(phone)
-    phone.locator(".hidden-items > summary").click()
+    phone.locator(".lead-item .value", has_text=first).wait_for(state="detached")
+    phone.wait_for_url("**/pages/today")  # the choice lands on the Today page; what was put away is in the records view
+    show_all(phone, phone.url.replace("/pages/today", "/today?view=records"))
+    assert fits(phone) and lead.inner_text() != first
     assert fits(phone)
     phone.locator(".hidden-items button[value=restore]").click()
+    phone.wait_for_url("**/pages/today")
+    show_all(phone, phone.url.replace("/pages/today", "/today?view=records"))
     assert lead.inner_text() == first and phone.locator(".hidden-items").count() == 0

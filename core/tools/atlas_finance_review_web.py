@@ -297,7 +297,7 @@ def _balance(balance: dict[str, Any], unit: str) -> str:
 
 def _figures(view: dict[str, Any]) -> str:
     if not view["currencies"]:
-        return "<p>No Finance records yet. <a href='/finance'>Import a bank statement or add an entry</a>.</p>"
+        return "<p>No Finance records yet. <a href='/pages/money'>Import a bank statement or add an entry</a>.</p>"
     cards = []
     for c in view["currencies"]:
         unit = c["currency"]
@@ -451,7 +451,7 @@ def page(view: dict[str, Any] | None, kept: dict[str, str], notice: str = "", ty
         body = empty_state(
             "The Finance records do not agree with each other",
             f"No figure is shown until they do ({_text(view.get('code', 'unknown'))}). Check confirmed repeats and budgets on the Finance page.",
-            "/finance",
+            "/pages/money",
             "Open Finance",
         )
     else:

@@ -195,7 +195,7 @@ def test_the_chat_keeps_earlier_turns_on_screen_and_drops_one_the_core_no_longer
     first, page = chat.ask(FIRST)
     second, page = chat.ask(FOLLOW, page)
     shown = [page.index(f"<p class='bubble you'>{words}</p>") for words in (FIRST, FOLLOW)]
-    assert shown == sorted(shown) and f"href='/home?task={first}'>Sources and details</a>" in page
+    assert shown == sorted(shown) and f"href='/home?task={first}'>Sources</a>" in page
     real = chat.link.task
     monkeypatch.setattr(chat.link, "task", lambda task_id, part: None if task_id == first else real(task_id, part))
     page = chat.request("GET", f"/home?task={second}")[2]

@@ -427,7 +427,7 @@ def watch_notice(fetch: Fetch | None) -> str:
     items = reply.get("notifications") if isinstance(reply, dict) else None
     return "".join(
         "<p class='notice' role='status'>Unusual spending: a recent expense is much larger than usual for its category "
-        f"(noticed {_text(item.get('at', ''))}). <a href='/finance'>Review your Finance records</a>.</p>"
+        f"(noticed {_text(item.get('at', ''))}). <a href='/pages/money'>Review your Finance records</a>.</p>"
         for item in (items if isinstance(items, list) else [])
         if isinstance(item, dict) and item.get("kind") == "unusual_transaction"
     )

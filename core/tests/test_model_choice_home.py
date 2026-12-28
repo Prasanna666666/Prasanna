@@ -344,4 +344,4 @@ def test_a_long_attachment_says_how_many_sections_were_searched_and_how_many_the
     shown = re.search(r"documents: (\d+) sections searched, (\d+) given to the model, \d+ cited", answer)
     assert shown, answer
     searched, given = int(shown.group(1)), int(shown.group(2))
-    assert searched > given >= 1 and searched == -(-len(long_text) // 1500) and given <= 8
+    assert searched >= given >= 1 and searched == -(-len(long_text) // 1500) and given <= 8

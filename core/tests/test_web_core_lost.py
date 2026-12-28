@@ -46,7 +46,7 @@ def _exports(folder: Path) -> Path:
 
 
 def _without_figures(web: Website) -> None:
-    for path, name in (("/health", "Health"), ("/finance", "Finance")):
+    for path, name in (("/health?view=records", "Health"), ("/finance?view=records", "Finance")):
         body = _page_body(web.call("GET", path))
         assert f"{name} is not connected" in body and "only through the running Core" in body and "cannot see a withdrawn permission" in body
         assert not re.search(r"<(form|input|select|textarea|table)\b", body), (path, body)
@@ -71,7 +71,7 @@ def test_after_the_core_is_lost_no_exported_figure_or_field_is_shown_and_travel_
         web = Website(world.docs, link)
         world.os.set("finance", "granted")
         assert link.enable("finance", "nonce-core-lost-finance") is not None
-        assert "Finance is not connected" not in web.call("GET", "/finance")
+        assert "Finance is not connected" not in web.call("GET", "/finance?view=records")
         _compared(web)  # through the Core
         core.close()
         _without_figures(web)

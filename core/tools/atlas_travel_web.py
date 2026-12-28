@@ -10,6 +10,7 @@ No live fares, no provider lookups: the figures are only what the owner supplied
 
 from __future__ import annotations
 
+import json
 import re
 import secrets
 from collections.abc import Callable
@@ -25,6 +26,7 @@ from atlas_shell import PLUG, close_shell, empty_state, open_shell
 from atlas_style import CSS as _CSS  # one stylesheet for every page
 
 from atlas_core import trip_destination_chat
+from atlas_core.travel_itinerary import conflicts
 
 Post = Callable[[str, dict[str, Any]], dict[str, Any] | None]
 
@@ -471,6 +473,9 @@ def overview(fetch: Callable[[str], dict[str, Any] | None] | None, selected: str
     if fetch is None:
         return travel_page({}, None, connected=False)
     listing = fetch(TRIPS_PATH)
+    chosen = next((row for row in (listing or {}).get("records") or [] if selected and str(row.get("id")) == selected), None)
+    if chosen is not None:
+        return trip_page(fetch, chosen, notice)
     body = notice + trips_section(listing, selected)
     body += atlas_page_web.block(SimpleNamespace(fetch=fetch), "travel")
     html = (
@@ -480,6 +485,44 @@ def overview(fetch: Callable[[str], dict[str, Any] | None] | None, selected: str
     )
     return html.encode("utf-8")
 
+
+def _overlaps(fields: dict[str, Any]) -> str:
+    """The stops of the trip that run into each other, by name; nothing when there are none or the plan cannot be read."""
+    try:
+        rows = json.loads(fields.get("itinerary_plan") or "[]")
+        titles = {str(row["id"]): str(row["title"]) for row in rows}
+        pairs = [f"{titles[found['first']]} and {titles[found['second']]} {'overlap' if found['kind'] == 'overlap' else 'are very close'}" for found in conflicts(rows)]
+    except (ValueError, KeyError, TypeError):
+        return ""
+    return "".join(f"<p class='clash' role='alert'>{_text(pair)}</p>" for pair in pairs)
+
+
+def trip_page(fetch: Callable[[str], dict[str, Any] | None], trip: dict[str, Any], notice: str = "") -> bytes:
+    """One trip: its days with what the calendar holds for them, and what is ready. A tick is the only control."""
+    fields = trip.get("fields") or {}
+    events = fetch(CALENDAR_PATH)
+    days = _timeline(fields, None if events is None else events.get("records") or [], bool((events or {}).get("next_cursor")))
+    ready = _checklist(fields, str(trip.get("id", "")), str(trip.get("version", "")))
+    first, last = _day(fields.get("starts")), _day(fields.get("ends"))
+    span = f"{first.day} {first.strftime('%B')} – {last.day} {last.strftime('%B %Y')}" if first and last else ""
+    html = (
+        "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
+        f"<title>{_text(trip.get('title'))}</title><style>" + _CSS + ONE_TRIP_CSS + "</style></head>"
+        f"<body>{open_shell('travel')}<a class='back' href='/pages/travel'>‹ Travel</a><h1>{_text(trip.get('title'))}</h1><p class='span'>{span}</p>{_overlaps(fields)}{notice}"
+        f"<div class='page one-trip'><section>{days}</section><section>{ready}</section></div>{close_shell()}</body></html>"
+    )
+    return html.encode("utf-8")
+
+
+ONE_TRIP_CSS = (
+    ".clash{margin:0 0 18px;padding:10px 16px;border-radius:14px;background:var(--accent-soft);font-weight:600;width:fit-content}.span{margin:-6px 0 22px;color:var(--muted);font-size:1.05rem}.one-trip{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:18px;align-items:start}"
+    ".one-trip>section{padding:24px 28px;border-radius:28px;background:var(--surface);box-shadow:var(--lift)}.one-trip h3{margin:0 0 14px;font-size:1rem}"
+    ".one-trip :is(ul,ol){margin:0;padding:0;list-style:none}.itinerary>li{position:relative;padding:0 0 20px 26px;border-left:2px solid var(--line);margin-left:6px}"
+    ".itinerary>li:last-child{padding-bottom:0}.itinerary>li::before{content:'';position:absolute;left:-7px;top:5px;width:12px;height:12px;border-radius:50%;background:var(--accent)}"
+    ".itinerary ul li{color:var(--muted);margin-top:4px}.checks li{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:46px;border-top:1px solid var(--line)}"
+    ".checks form{margin:0}.checks button{min-height:36px;padding:0 14px;border-radius:99px;background:var(--accent-soft);color:var(--accent);box-shadow:none}"
+    "@media (max-width:820px){.one-trip{grid-template-columns:1fr}}"
+)
 
 TRIP_CSS = (
     ".trip-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px;margin:0 0 24px}"

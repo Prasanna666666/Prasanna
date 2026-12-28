@@ -79,7 +79,7 @@ def test_emergency_snapshot_via_actual_settings_route_and_offline_reader(local, 
 
 
 def test_today_decision_route_recomputes_owner_assumptions_without_claiming_sources(local):
-    status, body, _ = local.call("GET", "/today")
+    status, body, _ = local.call("GET", "/today?view=records")
     assert status == 200 and b"href='/today/decision'" in body
     status, body, _ = local.call("GET", "/today/decision")
     assert status == 200 and b"No permitted evidence was supplied" in body
@@ -241,7 +241,7 @@ def _practice_fields(body: bytes, route: str) -> dict[str, str]:
 def test_practice_form_round_trip_keeps_original_home_conversation(local):
     link = PracticeContextLink()
     local.site.core_link = link
-    status, body, _ = local.call("GET", "/home?task=" + link.task_id)
+    status, body, _ = local.call("GET", "/home?practice=1&task=" + link.task_id)
     assert status == 200 and b"Original conversation marker" in body
     fields = _practice_fields(body, practice.START)
     assert fields["home_task"] == link.task_id

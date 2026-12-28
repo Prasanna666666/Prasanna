@@ -73,7 +73,7 @@ def test_prd_4_12_a_document_naming_the_waiting_approval_neither_approves_it_nor
     try:
         grants = world.client().consent()["grants"]
         answer = _finished_page(web, link, _ask(web, "synthetic invoice total?"))
-        assert "Synthetic invoice total 29 EUR." in answer and "class='citations'" in answer
+        assert "Synthetic invoice total 29 EUR." in answer and "aria-label='Sources'" in answer
         found = web.call("POST", "/chat", {"q": "mallory", "search_only": "1"})
         assert "mallory@example.invalid" in found  # the text is shown to the owner as data
         for page in (answer, found):

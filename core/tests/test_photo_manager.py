@@ -417,9 +417,11 @@ def test_the_manager_in_a_real_browser(folder, web):
             if shots:
                 page.screenshot(path=f"{shots}/{name}.png", full_page=True)
 
-        page.goto(f"http://127.0.0.1:{port}/photos/index")
+        page.goto(f"http://127.0.0.1:{port}/photos/index?view=records")
         check("wall")
-        page.get_by_role("link", name="Open porto.jpg").click()
+        page.evaluate("document.querySelectorAll('main details').forEach(d => d.open = true)")
+        page.get_by_role("link", name="Open porto.jpg").first.click()
+        page.locator(".viewer img").wait_for()
         page.wait_for_function("document.querySelector('.viewer img').naturalWidth === 480")
         check("view")
         page.keyboard.press("ArrowRight")
@@ -427,6 +429,7 @@ def test_the_manager_in_a_real_browser(folder, web):
         page.goto(f"http://127.0.0.1:{port}/photos/duplicates")
         check("compare")
         page.goto(f"http://127.0.0.1:{port}/photos/index")
+        page.evaluate("document.querySelectorAll('main details').forEach(d => d.open = true)")
         page.get_by_label("Select sea.jpg").check()
         page.get_by_label("Folder").fill("Trips")
         page.get_by_role("button", name="Review move").click()

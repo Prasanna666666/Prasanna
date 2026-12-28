@@ -55,7 +55,7 @@ def test_setup_then_consent_indexes_nothing_until_index_now(tmp_path, monkeypatc
         assert "href='/consent'" in settings
         consent = web.call("GET", "/consent")
         assert "Allow your documents" in consent and "processed on this computer" in consent
-        assert "stay off until you turn them on" in consent and "Turning a source on does not index it." in consent
+        assert "Allow your documents" in consent  # one button for each source that is not on
 
         assert link.enable("documents", "nonce-first-use-documents") is not None
         assert "your documents: on" in web.call("GET", "/consent")
@@ -63,7 +63,7 @@ def test_setup_then_consent_indexes_nothing_until_index_now(tmp_path, monkeypatc
         row = _documents_status(link)
         assert row["indexing_off"] is True and row["indexed"] == 0 and not row["total"]
         assert not (data / "indexing.json").exists()  # no choice was recorded for the owner
-        assert "not indexed automatically" in web.call("GET", "/home")
+        assert "not indexed automatically" in web.call("GET", "/setup?view=advanced")
 
         assert link.post("/v1/index/run", {}) is not None  # the owner presses Index now
         for _ in range(300):

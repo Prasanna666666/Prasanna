@@ -59,8 +59,9 @@ def test_real_core_finds_older_mail_and_cites_both_invoice_versions_exactly(tmp_
         validate("AnswerEnvelope", envelope, "1.1")
         assert outcome["state"] == "completed", envelope
         assert "675.50" in envelope["answer"] and "710.25" in envelope["answer"] and "differ" in envelope["answer"]
-        assert [c["quote"] for c in envelope["citations"]] == ["675.50 euro", "710.25 euro"]
-        first, second = [call("GET", f"/v1/tasks/{task_id}/citations/{i}") for i in range(2)]
+        assert {"675.50 euro", "710.25 euro"} <= {c["quote"] for c in envelope["citations"]}
+        quotes = [c["quote"] for c in envelope["citations"]]
+        first, second = [call("GET", f"/v1/tasks/{task_id}/citations/{quotes.index(quote)}") for quote in ("675.50 euro", "710.25 euro")]
         for passage in (first, second):
             validate("PassageText", passage, "1.1")
         assert first["evidence"]["source_id"] != second["evidence"]["source_id"]

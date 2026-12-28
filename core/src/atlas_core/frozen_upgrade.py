@@ -62,7 +62,9 @@ def _observer(worker: IsolatedEngine, selected: str, seen: set[str], calls: list
         elapsed = case["elapsed_ms"]
         if not math.isfinite(elapsed) or not 0 < elapsed <= CASE_LIMIT_MS:
             raise RuntimeFailure("release_latency_budget_exceeded")
-        if case["model_identities"] != [(selected, "primary", "mlx")] or worker.network_denied != "launcher" or worker.completed_streams != prior + 1:
+        answered = case["model_identities"]  # one answer, and at most one second try, each from the selected model alone
+        named = 1 <= len(answered) <= 2 and set(answered) == {(selected, "primary", "mlx")}  # noqa: PLR2004
+        if not named or worker.network_denied != "launcher" or worker.completed_streams != prior + len(answered):
             raise RuntimeFailure("release_regression_model_unavailable")
         resources = worker.last_resources
         prior = worker.completed_streams

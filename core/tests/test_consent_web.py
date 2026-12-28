@@ -57,13 +57,12 @@ def test_a_revoked_grant_is_not_counted_as_on():
     assert consent_web.active_sources(None) == set()
 
 
-def test_only_documents_finance_health_and_photos_can_be_turned_on_through_the_link():
+def test_only_the_sources_atlas_knows_can_be_turned_on_through_the_link():
     client = FakeClient()
     link = link_with(client)
-    assert link.enable("mail", "abcdefgh12345678") is None
     assert link.enable("contacts", "abcdefgh12345678") is None
     assert client.calls == []
-    for source in ("finance", "health", "photos"):
+    for source in ("finance", "health", "photos", "calendar", "notes", "mail"):
         assert link.enable(source, "abcdefgh12345678") is not None
 
 

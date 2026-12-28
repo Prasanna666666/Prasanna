@@ -25,7 +25,7 @@ playwright = pytest.importorskip("playwright.sync_api")
 
 PAGES = ["/home", "/today", "/photos", "/documents", "/health", "/travel", "/finance", "/house", "/actions", "/settings", "/radar", "/practice"]
 VIEWPORTS = [(1280, 800), (1024, 768), (768, 1024), (600, 800), (430, 932), (390, 844)]
-WORKSPACES = ["Home", "Today", "Photos", "Documents", "Health", "Travel", "Finance", "Home & Energy", "Activity", "Settings"]
+WORKSPACES = ["Chat", "Today", "Photos", "Documents", "Health", "Travel", "Finance", "Home & Energy", "Activity", "Settings"]
 
 FIT = """
 () => {
@@ -93,17 +93,17 @@ def test_quick_find_reaches_every_destination_and_there_is_no_plans_page(served)
     context, base = served
     page = context.new_page()
     try:
-        assert page.goto(base + "/today").status == 200  # Home has no Quick find (the shell's dialog is left out there); the same shell is on every other page
-        hrefs = page.evaluate("() => Array.from(document.querySelectorAll('#pal-list a')).map(a => a.getAttribute('href'))")
+        assert page.goto(base + "/today?view=records").status == 200  # Home has no Quick find (the shell's dialog is left out there); the same shell is on every other page
+        hrefs = page.evaluate("() => Array.from(document.querySelectorAll('#palette a')).map(a => a.getAttribute('href'))")
         for path in (
             "/home",
-            "/today",
-            "/photos",
-            "/documents",
-            "/health",
-            "/travel",
-            "/finance",
-            "/house",
+            "/pages/today",
+            "/pages/photos",
+            "/pages/documents",
+            "/pages/health",
+            "/pages/travel",
+            "/pages/money",
+            "/pages/energy",
             "/actions",
             "/settings",
             "/radar",

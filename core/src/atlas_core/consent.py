@@ -352,7 +352,7 @@ class ConsentService:
 
     def list_useful_mail(self, limit: int = 30) -> dict[str, Any]:
         """Owner-actionable Mail items (bill, appointment or travel, delivery, reply owed, deadline). `not_connected` while no mailbox is configured; no query."""
-        index = next((index for index in self._indexes.values() if isinstance(index, MailIndex)), None)
+        index = self._indexes.get("mail")  # the mailbox only: other records are kept in the same kind of index
         if index is None:
             return {"state": "not_connected", "items": []}
         try:
@@ -362,7 +362,7 @@ class ConsentService:
 
     def list_mail_attachments(self) -> dict[str, Any]:
         """INS-01 / PAGE-01: read-only attachment facts (name, type, date, sender, amount, due date). Empty while no mailbox or no attachment store is connected."""
-        index = next((index for index in self._indexes.values() if isinstance(index, MailIndex)), None)
+        index = self._indexes.get("mail")  # the mailbox only: other records are kept in the same kind of index
         if index is None:
             return {"state": "not_connected", "items": []}
         if not index.attachment_store_connected:

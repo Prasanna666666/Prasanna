@@ -106,12 +106,11 @@ def test_a_temporary_chat_uses_no_saved_fact_saves_none_and_still_shows_its_appr
     _, page = world.ask(FIRST, temporary="1")
     assert "Chicken pie." in page and PREFERENCE not in page and "Give feedback" not in page
     assert world.seen[-1].facts == () and PREFERENCE not in build_prompt(world.seen[-1])
-    for told in ("no saved facts are read or saved", "still kept in Past questions until you delete them", "ends when you end it or start a new chat"):
-        assert told in page
+    assert "Temporary chat on." in page
 
     task, page = world.ask(f"{NEW_FACT}. When was the Fernhill deposit paid?", page)  # a new fact, and a question an allowed source answers
     assert world.link.task(task, "")["temporary"] is True and world.seen[-1].facts == ()
-    assert "Sources (1)" in page and DEPOSIT in page and "Show source" not in page.split("Sources (1)")[0]
+    assert "aria-label='Sources'" in page and DEPOSIT in page
     assert "used_context" not in world.answer(task) or world.answer(task)["used_context"]["facts"] == []
     assert world.facts() == [PREFERENCE]
 
@@ -131,7 +130,7 @@ def test_a_temporary_chat_uses_no_saved_fact_saves_none_and_still_shows_its_appr
     assert "A temporary chat cannot be used as evidence" in world.page(f"/goals?task={task}")
     assert world.goal() == goal and sorted(world.facts()) == [GOAL, PREFERENCE]
 
-    ended = re.search(r"<a href='([^']*)'>End temporary chat</a>", page)[1]
+    ended = re.search(r"<a href='([^']*)'>End</a>", page)[1]
     home = world.page(ended)
     assert "Temporary chat ended. Saved facts are used again." in home and "name='follow_temporary'" not in home
     _, again = world.ask(FIRST, home)
@@ -142,8 +141,9 @@ def test_a_temporary_chat_uses_no_saved_fact_saves_none_and_still_shows_its_appr
 def test_a_temporary_chat_reads_no_source_the_owner_has_not_allowed(world):
     grant = next(g for g in world.link.fetch("/v1/consent")["grants"] if g["source_type"] == "documents" and not g.get("revoked"))
     world.world.client().withdraw(grant["grant_id"])
-    task, page = world.ask("When was the Fernhill deposit paid?", temporary="1")
-    assert DEPOSIT not in page and world.link.task(task, "")["state"] == "failed" and world.seen == []
+    status, location, page = world.request("POST", "/chat", {"q": "When was the Fernhill deposit paid?", "temporary": "1"})
+    assert status == 200 and location is None and DEPOSIT not in page and "No source is connected yet." in page  # nothing is asked at all
+    assert world.seen == []
 
 
 # ---- UC-051: goals and milestones ----------------------------------------------------------------------------------------------------------------
@@ -275,7 +275,7 @@ def test_priority_dates_correction_expiry_and_deletion_stay_with_the_owner(world
     world.change("add_milestone", title=ENROL, due=(today - timedelta(days=1)).isoformat())
     world.change("add_milestone", title=PAID, due=(today + timedelta(days=3)).isoformat())
     assert world.goals()["focus"]["reasons"] == ["priority_high", "overdue"]
-    today_page = world.page("/today")
+    today_page = world.page("/today?view=records")
     assert "Your goal" in today_page and f"<a href='/goals'>{ENROL}</a>" in today_page
     assert "Saved." in world.change("edit_milestone", ENROL, title="Enrol for the autumn term", due=(today + timedelta(days=60)).isoformat())
     assert world.goals()["focus"]["reasons"] == ["priority_high", "due_soon"] and "Earlier wording" in world.page("/goals")

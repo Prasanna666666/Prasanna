@@ -391,7 +391,7 @@ def page(link: Any, files: list[str], today: date, notice: str = "", opened: str
     own, _ = records(link, "groceries")
     undo = _form("undo", "<button type='submit'>Undo</button>", action_id=receipt) if re.fullmatch(r"[0-9a-f]{16}", receipt) else ""
     said = f"<div role='status'><p><strong>{_e(notice)}</strong></p>{undo}</div>" if notice else ""
-    jump = "<p class='pill-row'><a href='#rooms'>Rooms</a><a href='#shopping'>Shopping</a><a href='#projects'>Projects</a><a href='/house'>Energy and heating</a></p>"
+    jump = "<p class='pill-row'><a href='#rooms'>Rooms</a><a href='#shopping'>Shopping</a><a href='#projects'>Projects</a><a href='/pages/energy'>Energy and heating</a></p>"
     plan = link.household(WEEK_API, None).get("result")
     top = f"<div class='panels'>{_care(rows, today)}{_shopping(plan, own)}</div>"
     assist = (

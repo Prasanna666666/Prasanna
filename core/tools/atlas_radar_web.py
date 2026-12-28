@@ -39,17 +39,17 @@ _ID = re.compile(r"mem-[a-f0-9]{16}")
 _STOPWORDS = frozenset({"a", "an", "and", "are", "at", "for", "from", "in", "is", "near", "of", "on", "or", "the", "to", "with", "my", "me", "i", "any", "new"})
 _DATE = re.compile(r"\b(\d{4}-\d{2}-\d{2}|\d{1,2} (?:January|February|March|April|May|June|July|August|September|October|November|December) \d{4})\b")
 NEXT_STEPS = {
-    "bill_due": ("Check the amount and due date before paying it yourself.", "/finance", "Open Finance"),
-    "unusual_expense": ("Check the payment against the usual amount.", "/finance", "Open Finance"),
-    "unusual_transaction": ("Check the payment against the usual amount.", "/finance", "Open Finance"),
+    "bill_due": ("Check the amount and due date before paying it yourself.", "/pages/money", "Open Finance"),
+    "unusual_expense": ("Check the payment against the usual amount.", "/pages/money", "Open Finance"),
+    "unusual_transaction": ("Check the payment against the usual amount.", "/pages/money", "Open Finance"),
     "deadline": ("Decide when you will do it.", "/goal", "Prepare a calendar hold and note"),
     "event": ("Check the time and what you need.", "/calendar", "Open the calendar"),
-    "trip": ("Check the trip details.", "/travel", "Open Travel"),
+    "trip": ("Check the trip details.", "/pages/travel", "Open Travel"),
     "calendar_conflict": ("Choose which of the two to move.", "/calendar", "Open the calendar"),
     "possible_duplicate": ("Compare the two records.", "/notifications", "Open notifications"),
     "priority_message": ("Read the message and decide on a reply.", "/mail", "Open Mail"),
     "source_changed": ("Look at what changed.", "/changes", "Review changes"),
-    "trip_update": ("Check the trip details.", "/travel", "Open Travel"),
+    "trip_update": ("Check the trip details.", "/pages/travel", "Open Travel"),
 }
 _FROM_NOTIFICATIONS = frozenset({"source_changed", "calendar_conflict", "possible_duplicate", "unusual_transaction", "bill_due"})
 

@@ -206,8 +206,7 @@ def test_a_verified_answer_has_a_hear_control_disabled_until_a_qualified_rendere
         assert "answer_id" not in core.service.answer(task)  # the frozen 1.0 form carries none
 
         page = web.call("GET", f"/home?task={task}")
-        assert "<button type='button' class='play-answer' disabled>Hear answer</button>" in page
-        assert "Local speech playback is unavailable" in page and "data-answer=" not in page
+        assert "class='play-answer'" not in page and "data-answer=" not in page  # a control that cannot work is not shown
         status, kind, _, _ = _post(web, "/voice/playback", form(answer_id, "operation-0100", task))
         assert (status, kind) == (503, "application/json")
 

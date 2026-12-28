@@ -57,7 +57,7 @@ def test_the_unsent_words_are_there_after_going_to_today_and_back_and_new_chat_c
             page.goto(f"{base}/?token={web.site.token}")
             with page.expect_request_finished(lambda r: r.url.endswith("/home/draft")):
                 page.locator("input[name=q]").fill(DRAFT)
-            page.goto(f"{base}/today")
+            page.goto(f"{base}/today?view=records")
             page.locator("aside a[href='/home']").first.click()
             assert page.locator("input[name=q]").input_value() == DRAFT
             page.goto(f"{base}/home?new=1")
@@ -71,6 +71,6 @@ def test_a_file_waiting_on_the_question_is_still_there_on_a_plain_return(home): 
 
     _, _, web = home
     attached(web, "repair.txt", LETTER.encode())
-    web.call("GET", "/today")
+    web.call("GET", "/today?view=records")
     assert "aria-label='Remove repair.txt'" in web.call("GET", "/home")
     assert "aria-label='Remove repair.txt'" not in web.call("GET", "/home?new=1")

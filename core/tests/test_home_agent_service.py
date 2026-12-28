@@ -132,7 +132,7 @@ def test_an_ordinary_home_question_is_planned_searched_and_answered_with_a_citat
     assert record["state"] == "completed"
     assert [(purpose, passages > 0) for purpose, _, passages in seen] == [("plan", False), ("answer", True)]
     assert seen[0][1] == question  # planned from the owner's words alone
-    assert f"It is {quote} EUR." in shown and "Sources</h2>" in shown and "Steps</h2>" not in shown
+    assert f"It is {quote} EUR." in shown and "aria-label='Sources'" in shown and "Steps</h2>" not in shown
 
 
 def test_a_changed_document_is_what_the_next_answer_reads(world, site):

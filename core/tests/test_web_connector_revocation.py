@@ -117,7 +117,7 @@ class Website:
 
     def arm_schedule(self):
         """Arm 21.5 C for Thursday 19:31 (one minute after the reference time) from the Energy page."""
-        form = hidden(self.page("/house"), "/house/arm") | {"weekday": "4", "time": "19:31", "zone": "Europe/Amsterdam", "target": "21.5"}
+        form = hidden(self.page("/house?view=records"), "/house/arm") | {"weekday": "4", "time": "19:31", "zone": "Europe/Amsterdam", "target": "21.5"}
         assert "Heating schedule running." in self.page("/house/arm", form)
 
     def slot_arrives(self):
@@ -168,14 +168,14 @@ def test_uc011_a_revoked_source_leaves_the_briefing_the_energy_page_and_the_watc
     web.page("/briefing/schedule", {"cadence": "daily", "time": "19:31", "area_connected_weather": "1"})
     web.world.clock.now = REFERENCE + timedelta(hours=1, minutes=1)  # 19:31 in the briefing's zone, UTC here
     web.core.briefing.tick()
-    assert "Testville" in web.page("/today") and "Whole home: 710 Wh measured" in web.page("/house")
+    assert "Testville" in web.page("/today?view=records") and "Whole home: 710 Wh measured" in web.page("/house?view=records")
 
     web.connector("weather", "disconnect")
     web.connector("home", "disconnect")
 
-    home = web.page("/today")
+    home = web.page("/today?view=records")
     assert "Testville" not in home and "Weather (optional, connected service): unavailable" in home
-    energy = web.page("/house")
+    energy = web.page("/house?view=records")
     assert "No home bridge is connected." in energy and "710 Wh" not in energy
     assert "Connected service: weather</h2><p>State: stopped, disconnected." in web.page("/watchers")
 
@@ -188,18 +188,18 @@ def test_ucl19_revocation_stops_the_waiting_approval_and_the_armed_schedule_and_
         "/v1/actions",
         {"action": "messaging.send_message", "payload": {"to": "x", "text": "synthetic"}, "idempotency_key": "synthetic-send-0001"},
     )
-    waiting = web.page("/actions")
+    waiting = web.page("/actions") + web.page("/actions?view=decisions")
     approve = hidden(waiting, "/actions/approve")
     assert "messaging.send_message: <strong>Waiting for you</strong>" in waiting
 
     web.connector("messaging", "disconnect")
     web.connector("home", "disconnect")
 
-    after = web.page("/actions")
-    assert "Nothing is waiting for your approval." in after and "action='/actions/approve'" not in after
+    after = web.page("/actions") + web.page("/actions?view=decisions")
+    assert "Waiting for you</h2>" not in after and "action='/actions/approve'" not in after
     assert "messaging.send_message: <strong>Cannot be approved here: its connection was disconnected or changed" in after
     assert "Nothing was decided or run" in web.page("/actions/approve", approve)
-    assert HELD in web.page("/house")
+    assert HELD in web.page("/house?view=records")
     web.slot_arrives()
     assert web.messaging.sent == [] and web.home.applied == 0
 
@@ -217,13 +217,13 @@ def test_uc043_a_changed_account_is_not_bound_and_nothing_made_for_the_old_one_r
     assert "<li>home: <strong>Not connected</strong></li>" in shown
     card = web.card("home")
     assert "<h3>Home and devices</h3>" in card and "The account changed:" in card and "synthetic-account" not in web.page("/connections")
-    assert "No home bridge is connected." in web.page("/house")
+    assert "No home bridge is connected." in web.page("/house?view=records")
     assert "Not changed: connector revoked." in web.page("/house/set", held)
     web.slot_arrives()
     assert web.home.applied == 0
     web.connector("home", "connect")  # the owner's explicit second connect
     assert "The account changed:" not in web.page("/connections")
-    assert HELD in web.page("/house")  # the old account's schedule does not pass to the new one
+    assert HELD in web.page("/house?view=records")  # the old account's schedule does not pass to the new one
     web.slot_arrives()
     assert web.home.applied == 0
 
@@ -299,7 +299,7 @@ def test_con01_the_owner_connects_from_the_card_with_only_the_ticked_scopes(web)
     assert "synthetic" not in done.split("id='home'")[0] and CREDENTIALS["address"] not in done
     card = web.card("home")
     assert "Energy (you did not allow this)" in card and "Set a thermostat target temperature (you did not allow this)" in card
-    assert "710 Wh" not in web.page("/house")  # the energy report was not allowed, so it is not read
+    assert "710 Wh" not in web.page("/house?view=records")  # the energy report was not allowed, so it is not read
     held = web.previewed()
     assert "Not changed" in web.page("/house/set", held) and web.home.applied == 0  # nor may the thermostat be changed
     asked = web.client.act("home.unlock_door", {"id": "front"})

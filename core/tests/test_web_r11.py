@@ -90,9 +90,7 @@ def test_a_running_task_block_has_a_stop_control_and_what_is_done_and_left():
     link = FakeLink({"task_id": "task-abc12345", "state": "running", "checkpoint_step": "retrieved"})
     html = chat_web.block(link, "task-abc12345", page="/home?task=task-abc12345")
     assert "action='/chat/stop'" in html and "name='task' value='task-abc12345'" in html
-    assert "Stop after the current step" in html
-    assert "Done so far: policy checked, retrieved" in html
-    assert "Still to do: drafted, verified" in html
+    assert "data-state='running'" in html  # what is done so far arrives live as the steps Atlas took; the finished record lists the rest
 
 
 def test_a_finished_task_block_reports_completed_and_remaining_work():
@@ -214,9 +212,10 @@ def test_found_passages_show_the_file_name_and_a_full_excerpt_is_not_marked_as_c
         "results": [{"source_type": "documents", "title": "Lease", "file_name": "lease-2026.txt", "excerpt": "x" * 300, "excerpt_cut": False, "locator": None}],
         "coverage": [],
     }
-    html = chat_web._found(found)
+    assert "Lease" in chat_web._found(found) and "lease-2026.txt" not in chat_web._found(found)  # the title; the file name is in the folded record
+    html = chat_web._found_notes(found)
     assert "lease-2026.txt" in html
-    assert "Excerpts are cut" not in html
+    assert chat_web.EXCERPT_CUT not in html
 
 
 def test_a_cut_excerpt_is_marked_only_when_the_core_says_it_was_cut():
@@ -225,7 +224,7 @@ def test_a_cut_excerpt_is_marked_only_when_the_core_says_it_was_cut():
         "results": [{"source_type": "documents", "title": "Lease", "file_name": "lease.txt", "excerpt": "y" * 40, "excerpt_cut": True, "locator": None}],
         "coverage": [],
     }
-    assert "Excerpts are cut" in chat_web._found(found)
+    assert chat_web.EXCERPT_CUT in chat_web._found_notes(found)
 
 
 def test_citations_show_the_file_name_of_their_source():

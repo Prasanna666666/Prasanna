@@ -70,7 +70,7 @@ def test_today_without_the_core_shows_nothing_from_records():
 
 def test_home_is_the_chat_and_its_tools_are_collapsed():
     page = atlas_home_web.home_page(object()).decode()
-    assert "<details class='tools'>" not in page and "href='/today'" in page and "Daily briefing" not in page  # Home is the chat only
+    assert "href='/pages/today'" in page and "Daily briefing" not in page  # Home is the chat only
 
 
 def test_today_filters_are_named_buttons_with_pressed_state_and_no_touch_only_wording(site):
@@ -208,7 +208,7 @@ def test_uc063_the_leading_payment_offers_a_prepared_comparison_with_evidence_th
     ref = re.search(r"/today/decision\?prepare=([0-9a-f]{32})'>Compare options", lead).group(1)
     page = comparison(link, ref)
     assert "value='49.90'" in page and "Synthetic &lt;gym&gt;: due 2026-12-16" in page and "<gym>" not in page
-    assert "<a href='/finance'>Show source</a>" in page and "assumptions you can edit" in page
+    assert "<a href='/pages/money'>Show source</a>" in page and "assumptions you can edit" in page
     draft, _ = atlas_briefing_web.prepared_decision(link, ref, TODAY)
     assert "upfront2" not in draft  # no alternative figure is made up
     edited = {**draft, "months": "6", "time1": "0", "upfront2": "10", "monthly2": "5", "time2": "0"}

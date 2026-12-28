@@ -55,7 +55,7 @@ class Web:
         return self.link._client.post_json("/v1/actions", body)
 
     def notice(self, path: str, data: dict[str, str]) -> str:
-        return " ".join(re.findall(r"<p (?:class='notice' )?role='status'>([^<]*)</p>", self.call(path, data)))
+        return " ".join(re.findall(r"<p (?:class='(?:notice|said)' )?role='status'>([^<]*)</p>", self.call(path, data)))
 
     def forms(self) -> dict[str, dict[str, str]]:
         """approval id -> the hidden fields of its button on the Actions page."""
@@ -90,7 +90,7 @@ def test_con_04_each_consequential_action_is_approved_on_the_page_and_runs_once(
 def test_prd_4_09_a_reversible_change_never_prompts_and_a_send_outside_does(web):
     page = web.call("/calendar/create", {"title": "Synthetic dentist", "day": "2026-10-20", "start": "10:00", "end": "11:00", "zone": "Etc/UTC"})
     assert "Event saved for 2026-10-20T10:00:00" in page
-    assert web.forms() == {} and "Nothing is waiting for your approval." in web.call("/actions")
+    assert web.forms() == {} and "Waiting for you" not in web.call("/actions")
     assert "calendar.create" in web.call("/actions")  # it ran: its receipt is listed
     held = web.propose(INVITE, "prd-4-09-send")
     page = web.call("/actions")

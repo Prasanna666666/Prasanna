@@ -448,7 +448,7 @@ def render(
         values = _values(query, evidence)
         members = _members(query, evidence)
     except EnergyReportError:
-        return "<section class='card'><h2>Energy analysis</h2><p role='alert'>Invalid filter. <a href='/house'>Reset analysis</a></p></section>"
+        return "<section class='card'><h2>Energy analysis</h2><p role='alert'>Invalid filter. <a href='/pages/energy'>Reset analysis</a></p></section>"
     head = f"<section class='card wide energy-work'><style>{CSS}</style><h2>Energy analysis</h2><p>Source: connected home bridge, report window {_e(evidence.starts_at)} — {_e(evidence.ends_at)}.</p>"
     controls = _room_controls(evidence, room_map) + _filters(evidence, values, members, room_map)
     try:

@@ -59,7 +59,7 @@ def form() -> str:
 
 def _page(body: str) -> bytes:
     return (
-        f"<!doctype html><html lang='en'><head><meta charset='utf-8'><title>Travel evidence</title><style>{CSS}</style></head><body>{open_shell('travel')}<h1>Travel evidence</h1>{body}<p><a href='/travel'>Back to trip</a></p>{close_shell()}</body></html>"
+        f"<!doctype html><html lang='en'><head><meta charset='utf-8'><title>Travel evidence</title><style>{CSS}</style></head><body>{open_shell('travel')}<h1>Travel evidence</h1>{body}<p><a href='/pages/travel'>Back to trip</a></p>{close_shell()}</body></html>"
     ).encode()
 
 

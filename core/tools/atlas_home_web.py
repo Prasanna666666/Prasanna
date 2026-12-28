@@ -34,14 +34,15 @@ def _e(value: object) -> str:
 HOME_CSS = """
 /* The chat: one quiet column. The question is a green bubble; the answer is plain words beside the Atlas mark; the composer floats at the bottom. */
 .content:has(.home){padding-top:0;padding-bottom:0;background:radial-gradient(60% 46% at 50% 0,color-mix(in srgb,var(--accent) 12%,transparent),transparent 100%) no-repeat;background-size:100% 100dvh;animation:none}
-.home{position:relative;display:flex;flex-direction:column;width:100%;max-width:780px;min-height:100dvh;margin:0 auto}
-.home p{max-width:none}.home [hidden]{display:none!important}
+.home{position:relative;display:flex;flex-direction:column;width:100%;min-height:100dvh}
+.home p{max-width:76ch}.home [hidden]{display:none!important}
 .home .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .home .page-head{position:fixed;top:24px;right:28px;z-index:4}
 .home .page-head a.new{display:grid;place-items:center;width:46px;height:46px;border-radius:50%;background:var(--surface);color:var(--ink);box-shadow:var(--lift);transition:transform .2s}
 .home .page-head a.new:hover{transform:scale(1.06);text-decoration:none}
 .home .notice{margin:16px 0 0;padding:12px 18px;border-radius:18px;background:var(--accent-soft);color:var(--ink);font-size:.94rem}
 .home .chat-log{flex:1;display:flex;flex-direction:column;gap:26px;padding:54px 0 34px}
+@media (max-width:760px){.home:not(.fresh) .chat-log{padding-top:84px}}
 .home.fresh .chat-log{flex:0 0 auto;margin-top:auto;padding:0 0 28px}
 .home.fresh .composer{position:static;padding:0;background:none}
 .home.fresh .suggestions{margin-bottom:auto;padding-bottom:12vh}
@@ -69,6 +70,7 @@ HOME_CSS = """
 .home .typing i:nth-of-type(2){animation-delay:.15s}.home .typing i:nth-of-type(3){animation-delay:.3s}
 @keyframes typing{0%,60%,100%{opacity:.25;transform:none}30%{opacity:1;transform:translateY(-6px)}}
 /* what is under an answer: quiet pills, opened by a tap */
+.home .reply :is(p,ul,ol){margin:0 0 .7em}.home .reply :is(ul,ol){padding-left:1.3em;white-space:normal}.home .answer .reply li{font-size:inherit;margin:.25em 0}.home .reply.rich{white-space:normal}.home .reply>:last-child{margin-bottom:0}
 .home .answer>details,.home .reply-details{display:inline-block;margin:14px 8px 0 0;vertical-align:top}
 .home .answer>details[open],.home .reply-details[open]{display:block}
 .home .chat-log details>summary{list-style:none;cursor:pointer;color:var(--muted);font-size:.86rem;font-weight:600}
@@ -124,7 +126,7 @@ HOME_CSS = """
 .home .attached .acts button{flex:0 0 auto;min-height:36px;padding:4px 12px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--ink);font-size:.84rem;font-weight:600}
 .home .attached{background:var(--surface-2);border-radius:24px}
 @media (max-width:820px){
-.content:has(.home){padding:0 16px}
+.content:has(.home){padding:0 18px}
 .home .composer{bottom:0;padding-bottom:100px}.home.fresh .composer{padding:0}
 .home .page-head{top:14px;right:14px}
 .home .suggestions{flex-direction:column;align-items:flex-start;padding-left:14px}
@@ -927,10 +929,9 @@ def _bulk_reply(reply: dict[str, Any] | None) -> str:
 
 ACTIVITY_CSS = """
 @layer pages{
-#main>h1{font-size:clamp(2.2rem,5vw,3.2rem);letter-spacing:-.045em;line-height:1;margin:0 0 26px}
-.activity-page{display:grid;gap:22px}.activity-page>section{padding:24px;border-radius:28px;background:var(--surface);box-shadow:var(--lift)}.activity-page>section>h2{margin:0 0 14px;font-size:1.15rem}
+.activity-page{display:grid;grid-template-columns:minmax(0,1fr);gap:22px}.activity-page>section{min-width:0;overflow-wrap:anywhere}.activity-page>section{padding:24px;border-radius:28px;background:var(--surface);box-shadow:var(--lift)}.activity-page>section>h2{margin:0 0 14px;font-size:1.15rem}
 .activity-page .wait{background:linear-gradient(140deg,#14675c,#0f3f38);color:#fff}
-.activity-page .clear{display:grid;place-items:center;align-content:center;gap:20px;min-height:52vh;background:radial-gradient(circle at 50% 42%,color-mix(in srgb,var(--accent) 20%,transparent),transparent 58%),var(--surface)}
+.activity-page .clear{display:grid;place-items:center;align-content:center;gap:20px;min-height:340px;background:radial-gradient(circle at 50% 42%,color-mix(in srgb,var(--accent) 20%,transparent),transparent 58%),var(--surface)}
 .clear svg{width:128px;height:128px;fill:none;stroke:var(--accent);stroke-width:7;stroke-linecap:round;stroke-linejoin:round}.clear circle{opacity:.22}.clear path{stroke-dasharray:80;animation:draw .8s .15s ease-out both}@keyframes draw{from{stroke-dashoffset:80}to{stroke-dashoffset:0}}.activity-page .clear h2{margin:0;font-size:1.7rem;letter-spacing:-.04em}
 .rare{display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px 26px;font-size:.94rem}.rare details{margin:0}.rare details[open]{flex:1 1 100%;order:2}.rare summary,.rare>a{padding:8px 0;color:var(--muted);font-weight:600;cursor:pointer}
 }
@@ -1108,10 +1109,21 @@ def _conversation(item: dict[str, Any], view: str, query: str) -> str:
     pin = _change_form(task_id, "unpin", "Unpin", view) if item.get("pinned") else _change_form(task_id, "pin", "Pin", view)
     archive = _change_form(task_id, "unarchive", "Unarchive", view) if item.get("archived") else _change_form(task_id, "archive", "Archive", view)
     delete = f"<form method='post' action='/history/delete'>{_hidden(task_id=task_id, query=query, view=view)}<button type='submit'>Delete…</button></form>"
+    said = ANSWER_WORDS.get(str(item.get("answer")), "unknown")
+    about = [_day_words(str(item.get("created_at"))), *([] if item.get("answer") == "ready" else [said]), *([marks] if marks else [])]  # an answered chat needs no word for it
     return (
-        f"<li><a href='/home?task={_e(task_id)}'>{_e(item.get('question'))}</a> <small>{_e(item.get('created_at'))} · {_e(item.get('state'))} · "
-        f"{_e(ANSWER_WORDS.get(str(item.get('answer')), 'unknown'))}{' · ' + _e(marks) if marks else ''}</small>{pin}{archive}{delete}</li>"
+        f"<li class='past'><a href='/home?task={_e(task_id)}'>{_e(item.get('question'))}<small>{_e(' · '.join(part for part in about if part))}</small></a>"
+        f"<details><summary aria-label='Options for this chat'>···</summary><div>{pin}{archive}{delete}</div></details></li>"
     )
+
+
+def _day_words(stamp: str) -> str:
+    """ "28 December, 08:27" for a stored time, or the stored words when they are not a time."""
+    try:
+        at = datetime.fromisoformat(stamp)
+    except ValueError:
+        return stamp
+    return f"{at.day} {at.strftime('%B')}, {at.strftime('%H:%M')}"
 
 
 def history_page(link: Any, query: str = "", view: str = "active", notice: str = "") -> bytes:

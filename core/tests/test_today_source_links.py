@@ -63,7 +63,7 @@ def test_an_unpaid_invoice_on_today_opens_to_its_document_and_says_when_the_docu
     world, core, kind = invoice
     web = Website(world.docs, atlas_core_link.CoreLink(world.client()))
     try:
-        page = web.call("GET", "/today")
+        page = web.call("GET", "/today?view=records")
         assert "Synthetic Energy: EUR 412.30 due 2030-01-05" in page
         href = _href(page, "/today/source?kind=documents")
         source = web.call("GET", href)
@@ -79,7 +79,7 @@ def test_an_unpaid_invoice_on_today_opens_to_its_document_and_says_when_the_docu
 
         (world.docs / "bill.txt").unlink()
         _poll(world, core, kind)
-        assert "Synthetic Energy" not in web.call("GET", "/today")
+        assert "Synthetic Energy" not in web.call("GET", "/today?view=records")
         gone = web.call("GET", href)
         assert "This invoice is not on Today now" in gone
         assert "Synthetic Energy" not in gone and "412.30" not in gone and "Amount due" not in gone
@@ -158,7 +158,7 @@ def test_a_calendar_overlap_on_today_opens_to_both_events_and_says_when_one_is_g
     world = calendar
     web = Website(world.docs, atlas_core_link.CoreLink(world.client()))
     try:
-        page = web.call("GET", "/today")
+        page = web.call("GET", "/today?view=records")
         line = "“Synthetic standup” overlaps “Synthetic dentist”"
         assert line in page and "Two events overlap" in page
         href = _href(page, "/today/source?kind=calendar")
@@ -170,7 +170,7 @@ def test_a_calendar_overlap_on_today_opens_to_both_events_and_says_when_one_is_g
 
         reply = world.client().act("calendar.archive", {"id": "ev-b", "expected_version": 1})
         assert reply["status"] == "done", reply
-        assert "Synthetic dentist" not in web.call("GET", "/today")
+        assert "Synthetic dentist" not in web.call("GET", "/today?view=records")
         gone = web.call("GET", href)
         assert "No overlap between these two events is reported now" in gone
         assert "Synthetic standup" not in gone and "Synthetic dentist" not in gone and "Built from this line" not in gone

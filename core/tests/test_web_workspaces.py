@@ -55,7 +55,7 @@ def web(tmp_path, monkeypatch):
 
 def test_travel_shows_trip_cards_the_chosen_itinerary_and_checklist_from_records(web):
     core, get, _post = web
-    assert "No trip records yet." in get("/travel")
+    assert "No trip records yet." in get("/travel?view=records")
     core.edits.create(Record("trip-a", "travel", "2027-01-10", "Synthetic Alpha", {"starts": "2027-01-10T08:00:00+01:00"}))
     core.edits.create(
         Record(
@@ -75,7 +75,7 @@ def test_travel_shows_trip_cards_the_chosen_itinerary_and_checklist_from_records
     core.edits.create(Record("cal-1", "calendar", "2027-02-02", "Synthetic museum", {"starts": "2027-02-02T10:30:00+01:00"}))
     page = get("/travel?trip=trip-b")
     for text in (
-        "href='/travel?trip=trip-b' aria-current='true'",
+        "<a class='back' href='/pages/travel'>",
         "Synthetic &lt;Beta&gt;",
         "Day 2, Tue 2027-02-02",
         "10:30 Synthetic museum (calendar)",
@@ -87,12 +87,12 @@ def test_travel_shows_trip_cards_the_chosen_itinerary_and_checklist_from_records
     ):
         assert text in page, text
     assert "Synthetic <Beta>" not in page
-    assert "Day 1, Sun 2027-01-10" in get("/travel")
+    assert "Day 1, Sun 2027-01-10" in get("/travel?trip=trip-a")
 
 
 def test_house_shows_inventory_dates_in_order_and_says_so_when_there_are_none(web):
     core, get, _post = web
-    page = get("/house")
+    page = get("/house?view=records")
     assert "No inventory records yet." in page and "The Core did not return the energy report." in page
     core.edits.create(Record("inv-1", "inventory", "2026-12-01", "Synthetic boiler", {"repair_due": "2027-03-01", "location": "attic"}))
     core.edits.create(Record("inv-2", "inventory", "2026-12-01", "Synthetic kettle", {"warranty_until": "2027-01-05"}))

@@ -108,5 +108,6 @@ def test_partial_answer_stream_shows_only_the_written_answer_text():
     stream = AnswerTextStream()
     assert "".join(stream.feed(c) for c in ['{"answer": "a\\n', '"']) == "a\n"
     assert "".join(AnswerTextStream().feed(c) for c in ['{"citations": []', "}"]) == ""
-    assert "".join(AnswerTextStream().feed(c) for c in ['{"answer": "a\\', "u00"]) == "a"
-    assert "".join(AnswerTextStream().feed(c) for c in ["plain reply"]) == ""
+    broken = AnswerTextStream()
+    assert "".join(broken.feed(c) for c in ['{"answer": "a\\', "u00"]) == "a"
+    assert AnswerTextStream().feed("plain reply") == "plain reply"

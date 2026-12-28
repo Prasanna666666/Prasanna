@@ -149,7 +149,9 @@ SCRIPT = r"""
     if(e.target===dialog())dialog().close();
   });
   on('keydown',function(e){if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'&&dialog()){e.preventDefault();if(!dialog().open)dialog().showModal();}});
-  function mark(){document.querySelectorAll('.tabbar a').forEach(function(a){var here=a.getAttribute('href')===location.pathname;if(here)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');});}
+  function mark(){document.querySelectorAll('.tabbar a').forEach(function(a){var here=a.getAttribute('href')===location.pathname;if(here)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');});
+    /* My life holds every page that is not in the bar itself. */
+    var life=document.getElementById('palette-open-small'),at=location.pathname;if(life){if(/^\/pages\//.test(at)&&at!=='/pages/today')life.setAttribute('aria-current','page');else life.removeAttribute('aria-current');}}
   mark();
   /* What a page's own script adds to the document or window ends with that page. */
   var life=new AbortController(),timers=[];
@@ -164,14 +166,14 @@ SCRIPT = r"""
     return r.text().then(function(text){return {url:r.url,doc:new DOMParser().parseFromString(text,'text/html')};});});}
   function put(page){
     var next=page.doc.querySelector('.app'),now=document.querySelector('.app');if(!next||!now)throw new Error('no frame');
-    var kept=Array.prototype.map.call(document.querySelectorAll('.fold[open]>summary'),function(s){return s.firstChild.textContent;}),same=page.doc.title===document.title;
+    var kept=Array.prototype.map.call(document.querySelectorAll('.fold[open]>summary'),function(s){return s.firstChild.textContent;}),same=page.doc.title===document.title,changing=same&&document.getElementById('main').classList.contains('changing');
     winDispatch();life.abort();life=new AbortController();timers.forEach(clearInterval);timers=[];
     var style=page.doc.querySelector('head style'),old=document.querySelector('head style');if(style&&old&&style.textContent!==old.textContent)old.textContent=style.textContent;
     document.title=page.doc.title;
     now.dataset.section=next.dataset.section;
     now.querySelector('#main').replaceWith(next.querySelector('#main'));
     document.querySelectorAll('.side a.navlink').forEach(function(a){var twin=next.querySelector('.side a.navlink[href="'+a.getAttribute('href')+'"]');if(twin&&twin.hasAttribute('aria-current'))a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');});
-    tidy(same?kept:[]);
+    tidy(same?kept:[]);only(changing||/[?&]view=records\b/.test(page.url||''));
     if(dialog()&&dialog().open)dialog().close();
     var tail=Array.prototype.filter.call(page.doc.querySelectorAll('script'),function(s){return !s.hasAttribute('data-frame')&&!s.closest('#main');});
     document.querySelectorAll('#main script').forEach(run);tail.forEach(run);
@@ -218,16 +220,16 @@ SCRIPT = r"""
     var forms=Array.prototype.filter.call(main.querySelectorAll('form'),fields);if(forms.length<2)return;
     function fold(name,parts,host,before){
       var d=document.createElement('details'),s=document.createElement('summary');d.className='fold';s.textContent=name;d.appendChild(s);
-      host.insertBefore(d,before);parts.forEach(function(p){d.appendChild(p);});if(kept.indexOf(name)>=0)d.open=true;return d;
+      host.insertBefore(d,before);parts.forEach(function(p){d.appendChild(p);});if(kept.indexOf(name)>=0||d.querySelector('details[open]'))d.open=true;return d;
     }
     /* A long page of the same few controls under each heading: one tile for each heading. */
     var tops=main.querySelectorAll('h2');
     if(main.innerText.split(/\s+/).length>300)Array.prototype.forEach.call(tops,function(h){
       if(h.closest('.card,article,.fold,.folded'))return;var parts=[],n=h.nextSibling,has=false;
-      while(n&&n.nodeName!=='H2'&&n.nodeName!=='H1'){if(n.querySelector){if(n.querySelector('h2,table,svg,figure'))return;if(n.matches('form')||n.querySelector('form'))has=true;}parts.push(n);n=n.nextSibling;}
+      while(n&&n.nodeName!=='H2'&&n.nodeName!=='H1'){if(n.querySelector){if(n.querySelector('h2'))break;if(n.querySelector('table,svg,figure'))return;if(n.matches('form')||n.querySelector('form'))has=true;}parts.push(n);n=n.nextSibling;}
       if(has)fold(h.textContent.trim(),parts,h.parentNode,h),h.remove();
     });
-    Array.prototype.forEach.call(main.querySelectorAll('details[open]:not(.fold)'),function(d){if(d.querySelector('form')&&!d.querySelector('[role=alert]'))d.open=false;});
+    if(!/[?&]open=/.test(location.search))Array.prototype.forEach.call(main.querySelectorAll('details[open]:not(.fold)'),function(d){if(d.querySelector('form')&&!d.querySelector('[role=alert]'))d.open=false;});
     forms.forEach(function(f){
       if(f.closest('.fold'))return;
       var box=f.closest('.card,section,article'),heads=box&&box!==main?box.querySelectorAll('h2,h3'):[];
@@ -246,7 +248,18 @@ SCRIPT = r"""
       fold(name,parts,f.parentNode,parts[0]);if(named)up.remove();
     });
   }
-  tidy([]);
+  /* "Add or change": only what can be done, never the pictures and figures the page itself shows. */
+  function only(on){
+    var main=document.getElementById('main');if(!main||!on)return;main.classList.add('changing');
+    var does='form,details:has(form)';
+    (function trim(host){Array.prototype.slice.call(host.children).forEach(function(n){
+      if(n.matches('h1,script,style,[role=alert],[role=status],.back')||n.matches('form,details:has(form)'))return;
+      if(!n.querySelector(does))n.hidden=true;else if(n.matches('details'))return;else if(!n.matches('.folded'))trim(n);
+    });})(main);
+    var h=main.querySelector('h1');if(h&&!main.querySelector('.back')){var a=document.createElement('a'),to=NEW['/'+main.closest('.app').dataset.section];if(to){a.className='back';a.href=to;a.textContent='‹ '+h.textContent.trim();h.textContent='Add or change';h.before(a);}}
+  }
+  var NEW={'/today':'/pages/today','/finance':'/pages/money','/health':'/pages/health','/travel':'/pages/travel','/house':'/pages/energy'};
+  tidy([]);only(/[?&]view=records\b/.test(location.search));
   winOn('popstate',function(){go(location.href,null,'back').catch(function(){location.reload();});});
   /* Live: ask again while the page is open and in view; draw only what changed. */
   var since=Date.now();

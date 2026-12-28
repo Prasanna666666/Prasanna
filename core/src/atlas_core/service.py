@@ -32,6 +32,7 @@ from .answer import (
     plain_reply,
     recheck_saved_answer,
     says_not_found,
+    standing,
     stopped_envelope,
     with_missing_citations,
     withheld_envelope,
@@ -2123,11 +2124,12 @@ class TaskService:
             answer, context, added, calls, limits, measured = self._answer_with_skills(task_id, token, rnd, context, answer)
             measured = [*web_measured, *measured]
             answer = self._fully_cited(answer, context, added)
+            answer = self._standing(task_id, answer, context, added) or answer  # one sentence that cannot be proven never takes the rest with it
             if not background and not self._would_hold(task_id, answer, context, added):  # a second try, told only that the first one did not match
                 second = self._fully_cited(self._draft_step(task_id, token, replace(context, again=True), mode, priority, choice), context, added)
                 measured.append(dict(second.metrics or {}))
-                if not skill_calls.looks_like_call(second.text) and self._would_hold(task_id, second, context, added):
-                    answer = second
+                second = None if skill_calls.looks_like_call(second.text) else self._standing(task_id, second, context, added)
+                answer = second or answer
         except ModelUnavailable:
             if alone:
                 return self._no_evidence(task_id)
@@ -2157,6 +2159,16 @@ class TaskService:
         if not answer.citations:
             return answer
         return replace(answer, citations=with_missing_citations(answer.text, answer.citations, [*context.passages, *added]))
+
+    def _standing(self, task_id: str, answer: Any, context: ModelContext, added: list[dict[str, Any]]) -> Any:
+        """The answer as it stands, or without the sentences its sources do not prove; None when it does not hold either way."""
+        if self._would_hold(task_id, answer, context, added):
+            return answer
+        text = standing(answer.text, lambda said: self._would_hold(task_id, replace(answer, text=said), context, added))
+        if text is None:
+            return None
+        self._d.log.emit("answer.shortened", "answer", task_id)  # content-free: that sentences without proof were left out, never which
+        return replace(answer, text=text)
 
     def _would_hold(self, task_id: str, answer: Any, context: ModelContext, added: list[dict[str, Any]]) -> bool:
         """Whether this draft would be shown to the owner, by the same check that decides the saved answer."""

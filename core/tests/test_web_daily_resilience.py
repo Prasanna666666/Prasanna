@@ -99,13 +99,13 @@ def test_home_keeps_the_local_citation_while_the_explicit_public_lookup_is_unava
         connection.close()
         task_id = _ask(web)
         local = _finished_page(web, link, task_id)
-        assert CITED in local and "class='citations'" in local and "action='/lookup'" in local
+        assert CITED in local and "class='chips citations'" in local and "action='/lookup'" in local
         assert network.lookups == 0 and network.transport.calls == []  # an ordinary question looks nothing up
 
         network.drop()
         page = web.call("POST", "/lookup", {"task": task_id, "lookup": "museum opening hours"})
         assert "Public lookup: unavailable" in page and "cannot reach the Internet" in page
-        assert "class='citations'" in page and CITED in page and "Public lookup result" not in page
+        assert "class='chips citations'" in page and CITED in page and "Public lookup result" not in page
         assert network.lookups == 1 and network.transport.calls == []
 
         network.up, network.transport.fail = True, False
@@ -141,11 +141,11 @@ def test_under_host_pressure_a_question_goes_first_pending_work_is_shown_and_it_
         pressure("critical")
         task_id = _ask(web)
         waiting = web.call("GET", "/home?task=" + task_id)
-        assert "Thinking" in waiting and "Waiting: 3." in web.call("GET", "/home")
+        assert "Thinking" in waiting and "Waiting: 3." in web.call("GET", "/settings")
 
         core.tick()
         page = web.call("GET", "/home?task=" + task_id)
-        assert CITED in page and "class='citations'" in page
+        assert CITED in page and "class='chips citations'" in page
         assert core.tasks.record(background)["state"] == "queued"  # held, though it was asked for first
         assert "Taking in new items is paused: the computer is low on memory." in page and "disk is nearly full" not in page
         assert "Waiting: 3." in page and link.fetch("/v1/index/status")["paused"] == "memory_pressure"
@@ -327,7 +327,7 @@ def test_a_slow_mail_provider_does_not_hold_up_an_ordinary_local_question(tmp_pa
         search.start()
         assert entered.wait(10)
         page = _finished_page(web, link, _ask(web))
-        assert CITED in page and "class='citations'" in page
+        assert CITED in page and "class='chips citations'" in page
         assert search.is_alive() and not slow  # the provider is still waiting
     finally:
         release.set()

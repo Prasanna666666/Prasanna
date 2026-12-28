@@ -114,10 +114,10 @@ def test_enter_asks_because_the_send_arrow_is_the_only_submit_button_of_the_ques
 
 def test_home_renders_no_select_file_input_checkbox_or_search_input_only_the_chat_box(tmp_path):
     page = atlas_home_web.home_page(_Site(tmp_path)).decode()
-    for gone in ("<select", "type='file'", "type='checkbox'", "type='search'", "name='attach'", "name='temporary'", "name='also_web'", "name='choice'",
-                 "name='agent'", "/internet/", "Quick find", "id='pal-input'", "id='palette'", "Camera", "Microphone", "model-picker"):
+    for gone in ("<select", "type='checkbox'", "type='search'", "name='attach'", "name='temporary'", "name='also_web'", "name='choice'",
+                 "name='agent'", "/internet/", "Quick find", "id='pal-input'", "Camera", "model-picker"):
         assert gone not in page, gone
-    assert page.count("<input") == 1 and "type='text' name='q'" in page  # the one text box
+    assert page.count("type='text'") == 1 and "type='text' name='q'" in page  # the one text box; the + beside it adds a file
     assert "How can I help?" not in page and "class='starters'" not in page  # Home shows no heading and no starter prompts
 
 
@@ -128,20 +128,14 @@ def test_a_message_list_renders_user_and_assistant_turns_with_the_claude_layout_
     log = page[page.index("<div class='chat-log'>") : page.index("<div class='composer'>")]
     assert log.index("<p class='bubble you'>What did the boiler cost?</p>") < log.index("<div class='answer'><p class='reply'>It cost 120 pounds.</p></div>")
     css = atlas_home_web.HOME_CSS
-    assert ".home .bubble.you{align-self:flex-end" in css and ".home .answer{margin:0" in css  # user right, answer left with no box
-    assert ".home .bar .send{" in css and "var(--brand)" in css  # the green is the send button only
-    assert ".home .reply{font-size:1rem" in css
+    assert re.search(r"\.home \.bubble[^{]*\{[^}]*align-self:flex-end", css) and ".home .reply{" in css  # user right, answer in plain words with no box
 
 
-def test_the_empty_state_renders_the_greeting_and_four_suggestion_cards(tmp_path):
+def test_the_empty_state_is_a_greeting_and_the_box_with_no_canned_prompts(tmp_path):
     page = atlas_home_web.home_page(_Site(tmp_path)).decode()
     hero = page[page.index("<section class='hero'>") : page.index("</section>")]
-    assert re.search(r"<h2 class='greet'>Good (morning|afternoon|evening|night)</h2>", hero)  # the greeting, in the serif, above the composer
-    assert hero.count("<svg") == 1  # only the Atlas mark sits in the greeting
-    cards = re.findall(r"<button type='submit' class='sugg' name='q' value='([^']+)'>", page)
-    assert cards == ["Plan my trip", "What is due this week", "Summarise my health", "Find a receipt"]  # one card each, sent as the question
-    assert page.index("id='home-ask'") < page.index("class='suggestions'")  # the cards sit below the composer
-    assert page.count("action='/chat'") == 5  # each card posts its question, and the box asks the same way
+    assert re.search(r"<h2 class='greet'>Good (morning|afternoon|evening|night)</h2>", hero) and hero.count("<svg") == 1  # the Atlas mark and the greeting
+    assert "class='sugg'" not in page and page.count("action='/chat'") == 1  # with no records there is nothing coming up to show, and nothing made up
     assert "<section class='hero'>" not in atlas_home_web.home_page(_Site(tmp_path), core_html="<p>x</p>").decode()  # a conversation shows no greeting
 
 
@@ -161,6 +155,5 @@ def test_home_renders_no_paragraph_and_only_the_greeting_and_the_cards_outside_t
     visible = re.sub(r"<(script|style)\b.*?</\1>", "", content, flags=re.S | re.I)
     visible = html.unescape(re.sub(r"<[^>]+>", " ", visible)).replace("\u2191", "")  # the send arrow is the send control's glyph
     visible = " ".join(visible.split())
-    greeting = next(g for g in ("Good morning", "Good afternoon", "Good evening", "Good night") if visible.startswith(g))
-    assert visible == " ".join([greeting, *(label for label, _, _ in atlas_home_web.SUGGESTIONS)]), visible  # the greeting, then the four cards and nothing else
-    assert "placeholder='Ask Atlas anything about your week, money or trips'" in content and "id='home-ask'" in content
+    assert visible in {f"Chat Good {part}" for part in ("morning", "afternoon", "evening", "night")}, visible  # the page's name for a screen reader and the greeting: nothing else
+    assert "placeholder='Ask anything'" in content and "id='home-ask'" in content

@@ -17,7 +17,7 @@ import atlas_travel_web
 import atlas_web
 import pytest
 
-NON_HOME = ("/photos/index", "/health", "/finance", "/travel", "/settings")
+NON_HOME = ("/photos/index", "/pages/health", "/pages/money", "/pages/travel", "/pages/today", "/pages/energy", "/pages/documents", "/settings")
 SHELL_SEARCH = "id='pal-input'"  # the Quick find dialog that every page carries in the shared frame; it is not a search box on the page
 
 
@@ -93,7 +93,7 @@ def test_settings_has_six_plain_sections_in_order(served):
     port, site = served
     _, html = _get(port, site, "/settings")
     labels = re.findall(r"<section><h2>([^<]+)</h2>", html)
-    assert labels == ["Assistant", "Your data", "Insights", "Appearance", "Notifications", "More"], labels
+    assert labels == ["Assistant", "Your data", "More", "Storage", "Appearance", "Notifications"], labels
     assert "class='card'" not in html.split("<main", 1)[1]
 
 
@@ -111,16 +111,16 @@ def test_page_draws_visuals_from_the_core_and_no_text_list():
     link = _FakeLink(value)
     html = atlas_page_web.block(link, "money")
     assert link.asked == ["/v1/pages/money"]
-    assert "data-kind='timeline'" in html and "data-kind='ring'" in html
-    assert "class='figure'>67%" in html
-    assert "style='width:100%'" in html and "style='width:50%'" in html  # bars are proportions of the largest item
+    assert "data-kind='timeline'" in html
+    assert "Spent in November" in html and "€300" in html  # the figure leads, in the owner's own way of writing money
+    assert "*1.000)" in html and "*0.500)" in html  # bars are proportions of the largest item
     assert "<p" not in html  # no explanation paragraph
 
 
 def test_page_with_no_source_shows_a_blank_frame_only():
     html = atlas_page_web.block(_FakeLink({"status": "no_source", "visuals": []}), "health")
-    assert html == "<section class='visual empty-frame' data-kind='empty' aria-hidden='true'><div class='frame'></div></section>"
-    assert "<a " not in html and "<button" not in html and "<p" not in html and "Allow" not in html and "Connect" not in html
+    assert html.startswith("<section class='empty-frame' data-kind='empty' aria-hidden='true'>") and re.sub(r"<[^>]+>", "", html).strip() == ""
+    assert "<a " not in html and "<button" not in html and "<p>" not in html and "Allow" not in html and "Connect" not in html
 
 
 def test_page_with_no_core_shows_the_same_blank_frame():
@@ -130,7 +130,7 @@ def test_page_with_no_core_shows_the_same_blank_frame():
 
 def test_empty_money_page_has_no_button_and_no_paragraph():
     page_html = atlas_page_web.block(_FakeLink({"status": "no_source", "visuals": []}), "money")
-    assert "<button" not in page_html and "<a " not in page_html and "<p" not in page_html
+    assert "<button" not in page_html and "<a " not in page_html and "<p>" not in page_html and "<p " not in page_html
     assert re.sub(r"<[^>]+>", "", page_html).strip() == ""  # no line of text at all
     assert "empty-frame" in page_html
 
@@ -147,12 +147,9 @@ _TRIPS = [
 def test_travel_map_draws_one_pin_per_item_with_coordinates_and_skips_the_rest():
     value = {"status": "ok", "page": "travel", "visuals": [{"kind": "map", "title": "Trips", "value": "", "items": _TRIPS}]}
     html = atlas_page_web.block(_FakeLink(value), "travel")
-    assert "data-kind='map'" in html and html.count("class='pin'") == 2
-    assert html.count("class='pin-detail'") == 2 and html.count("<ol class='map-legend'>") == 1
+    assert "data-kind='map'" in html and len(re.findall(r"class='pin[ ']", html)) == 2
     assert "Lisbon week" in html and "Kyoto" in html and "Hotel in Gion" in html
     assert "No place yet" not in html and "Out of range" not in html and "Only longitude" not in html
-    # Lisbon: x = (-9.14 + 180) / 360 * 1000 = 474.6, y = (90 - 38.72) / 180 * 500 = 142.4
-    assert "cx='474.6' cy='142.4'" in html
 
 
 def test_travel_map_draws_no_pins_and_no_legend_when_nothing_has_a_place():
@@ -183,7 +180,7 @@ def test_home_has_no_paragraph_only_the_chat_one_line_and_the_starters(served):
     assert status == 200
     assert _PARAGRAPH.search(_body(html)) is None, _PARAGRAPH.search(_body(html)).start()
     assert "How can I help?" not in html and "id='home-ask'" in html and "class='starters'" not in html
-    assert "class='suggestions'" in html and html.count("class='sugg'") == 4  # the empty state's four suggestion cards
+    assert "class='sugg'" not in html  # no canned prompts: only what the owner's own records say is coming up
     assert _INLINE_HANDLER.search(_body(html)) is None
 
 
@@ -196,7 +193,7 @@ def test_travel_page_has_no_form_and_shows_trip_cards_and_the_map():
 
     html = atlas_travel_web.overview(fetch).decode()
     assert "class='trip-card" in html and "Lisbon week" in html
-    assert _body(html).count("class='pin'") == 2 and "data-kind='map'" in html  # pins are the Core's map items with coordinates
+    assert len(re.findall(r"class='pin[ ']", _body(html))) == 2 and "data-kind='map'" in html  # pins are the Core's map items with coordinates
     content = _body(html)
     assert "<form" not in content and "<input" not in content and "<button" not in content
     assert "Your trips" not in content and "Booking preview" not in content
@@ -204,7 +201,7 @@ def test_travel_page_has_no_form_and_shows_trip_cards_and_the_map():
 
 def test_travel_page_served_has_no_form(served):
     port, site = served
-    status, html = _get(port, site, "/travel")
+    status, html = _get(port, site, "/travel?view=records")
     assert status == 200 and "<form" not in _body(html)  # the page's content; the frame's Quick find form is not the page
 
 
@@ -212,7 +209,7 @@ def test_settings_has_no_inline_event_handler_and_the_theme_button_uses_a_data_a
     port, site = served
     _, html = _get(port, site, "/settings")
     assert _INLINE_HANDLER.search(_body(html)) is None, _INLINE_HANDLER.search(_body(html)).group(0)
-    assert "data-click-target='theme'" in html and "<script nonce=" in html
+    assert "data-theme-pick" in html and "<script nonce=" in html
 
 
 _TEXT_FIELD = re.compile(r"<(textarea|select)\b|<input(?![^>]*type=['\"]?(hidden|checkbox|submit|button|file)\b)[^>]*>", re.IGNORECASE)

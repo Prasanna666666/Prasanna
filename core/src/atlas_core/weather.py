@@ -12,9 +12,11 @@ from __future__ import annotations
 import json
 import math
 import os
+import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any, Protocol
 from urllib.parse import urlencode
@@ -88,11 +90,53 @@ def _reading_ok(reading: WeatherReading) -> bool:
     )
 
 
+CACHE_SECONDS = 900  # the weather on Today is asked for at most every fifteen minutes, however often the page is opened
+FORECAST_DAYS = 4
+EXTRAS = {"feels_low_c": "apparent_temperature_min", "wind_kmh": "wind_speed_10m_max", "uv_index": "uv_index_max"}  # what to wear; a missing one is left out
+
+
+def _days_ok(days: Any) -> list[dict[str, Any]]:
+    """The forecast days that hold only finite, plausible figures and closed words; any other is dropped."""
+    out = []
+    for day in days:
+        try:
+            low, high, rain = _finite(day["low_c"]), _finite(day["high_c"]), day["rain_percent"]
+            date.fromisoformat(day["day"])
+        except (KeyError, TypeError, ValueError, WeatherError):
+            continue
+        rain_ok = rain is None or (isinstance(rain, int) and not isinstance(rain, bool) and 0 <= rain <= 100)  # noqa: PLR2004
+        if MIN_TEMPERATURE_C <= low <= high <= MAX_TEMPERATURE_C and rain_ok and day["condition"] in CONDITIONS:
+            extra = {name: day[name] for name in EXTRAS if isinstance(day.get(name), float) and MIN_TEMPERATURE_C <= day[name] <= 400}  # noqa: PLR2004
+            out.append(extra | {"day": day["day"], "low_c": low, "high_c": high, "rain_percent": rain, "condition": day["condition"]})
+    return out
+
+
 class WeatherService:
     """Answers GET /v1/weather. Without a provider, or without saved settings, nothing is read and nothing is invented."""
 
     def __init__(self, settings_path: Path, provider: WeatherProvider | None = None) -> None:
         self._path, self._provider = settings_path, provider
+        self._kept: tuple[float, str, dict[str, Any]] | None = None  # (when, place, the answer)
+        self._lock = threading.Lock()
+
+    def day(self) -> dict[str, Any]:
+        """The reading now and the days ahead, for Today. Kept for a quarter of an hour; the status alone when nothing can be read."""
+        settings = load_settings(self._path)
+        forecast = getattr(self._provider, "forecast", None)
+        if settings is None or forecast is None:
+            return self.status()
+        with self._lock:
+            if self._kept is not None and self._kept[1] == settings.location and time.monotonic() - self._kept[0] < CACHE_SECONDS:
+                return self._kept[2]
+            try:
+                reading, days = forecast(settings.location)
+            except Exception:  # noqa: BLE001 - the same closed answer as status(); the text is dropped
+                return {"status": PROVIDER_ERROR}
+            if not _reading_ok(reading):
+                return {"status": PROVIDER_ERROR}
+            answer = {"status": OK, "temperature_c": reading.temperature_c, "condition": reading.condition, "days": _days_ok(days)}
+            self._kept = (time.monotonic(), settings.location, answer)
+            return answer
 
     def status(self) -> dict[str, Any]:
         settings = load_settings(self._path)
@@ -175,6 +219,39 @@ class OpenMeteoProvider:
         except WeatherError:
             raise WeatherError("provider_error") from None
         except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError):  # network, JSON, or a missing field: never carry the text
+            raise WeatherError("provider_error") from None
+
+    def forecast(self, location: str) -> tuple[WeatherReading, list[dict[str, Any]]]:
+        """The current weather and the next days in one request. The same place, the same service and the same closed failure as `current`."""
+        try:
+            latitude, longitude = self._coordinates(location)
+            asked = {
+                "latitude": latitude,
+                "longitude": longitude,
+                "current": "temperature_2m,weather_code",
+                "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max," + ",".join(EXTRAS.values()),
+                "timezone": "auto",
+                "forecast_days": FORECAST_DAYS,
+            }
+            body = json.loads(self._get(FORECAST_URL + "?" + urlencode(asked)))
+            now, daily = body["current"], body["daily"]
+            observed = self._now().astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+            reading = WeatherReading(_finite(now["temperature_2m"]), condition_for_code(now["weather_code"]), observed)
+            columns = zip(
+                daily["time"],
+                daily["weather_code"],
+                daily["temperature_2m_min"],
+                daily["temperature_2m_max"],
+                daily["precipitation_probability_max"],
+                strict=True,
+            )
+            days = [{"day": day, "condition": condition_for_code(code), "low_c": low, "high_c": high, "rain_percent": rain} for day, code, low, high, rain in columns]
+            for name, column in EXTRAS.items():
+                for day, value in zip(days, daily.get(column) or [], strict=False):
+                    if isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(value):
+                        day[name] = float(value)
+            return reading, days
+        except (WeatherError, OSError, ValueError, KeyError, TypeError, AttributeError, IndexError):
             raise WeatherError("provider_error") from None
 
     def _get(self, url: str) -> bytes:

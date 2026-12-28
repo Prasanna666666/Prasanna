@@ -23,8 +23,8 @@ from atlas_core.records import InMemoryRecords
 FIRST_CODE = "first-run-code-0123456789abcdef"
 LATER_CODE = "later-start-code-0123456789abcd"  # the launcher makes a new one on every start; it is never used again here
 LIVE = {
-    "/health": ("Ready. Readings: 1.", "esting heart rate"),
-    "/finance": ("Ready", "412.30"),
+    "/health?view=records": ("Ready. Readings: 1.", "esting heart rate"),
+    "/finance?view=records": ("Ready", "412.30"),
 }
 
 
@@ -58,7 +58,7 @@ def test_when_the_same_core_returns_a_reload_shows_live_health_and_finance_with_
         grants = link.fetch(atlas_core_link.CONSENT_PATH)["grants"]
 
         core.close()
-        for path, name in (("/health", "Health"), ("/finance", "Finance")):
+        for path, name in (("/health?view=records", "Health"), ("/finance?view=records", "Finance")):
             assert f"{name} is not connected" in web.call("GET", path)
 
         world.bootstrap_code = LATER_CODE
@@ -87,8 +87,7 @@ def test_the_consent_page_is_true_about_indexing_files_stay_unindexed_and_record
         assert core.indexes["finance"].coverage()["total"] > 0
         assert core.indexes["documents"].coverage()["total"] == 0  # not even listed
         page = web.call("GET", "/consent")
-        assert "Files, mail and photos: Turning a source on does not index it." in page
-        assert "Finance and health records are different: once you turn them on, Atlas indexes them on its own" in page
+        assert "processed on this computer" in page
     finally:
         if web is not None:
             web.close()

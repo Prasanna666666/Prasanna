@@ -83,7 +83,6 @@ struct MobileHomeView: View {
 @MainActor
 struct MobileComposer: View {
     @ObservedObject var state: MobileState
-    @State private var showSources = false
     @StateObject private var voice = MobileVoiceInput()
 
     var body: some View {
@@ -96,7 +95,6 @@ struct MobileComposer: View {
                         Toggle("Internet", isOn: Binding(get: { internet }, set: { on in Task { await state.setInternetForAnswers(on) } }))
                     }
                     Toggle("Temporary chat", isOn: $state.temporary)
-                    Button("Sources", systemImage: "square.stack") { showSources = true }
                 } label: {
                     Image(systemName: "slider.horizontal.3").font(.title3).frame(minWidth: 40, minHeight: 44)
                 }
@@ -142,35 +140,6 @@ struct MobileComposer: View {
         .modifier(ComposerSurface())
         .padding(.horizontal, 14).padding(.bottom, 10)
         .task { await state.loadInternetForAnswers() }
-        .sheet(isPresented: $showSources) { sourceSheet }
-    }
-
-    private var sourceSheet: some View {
-        NavigationStack {
-            CanvasPage {
-                VStack(alignment: .leading, spacing: 28) {
-                    ScreenHeader(title: "Sources for this question")
-                    MobileGroup("Sources") {
-                        if state.allowedSources.isEmpty {
-                            PlainRow(text: "No source is allowed for this device yet.")
-                        }
-                        ForEach(state.allowedSources, id: \.self) { source in
-                            VStack(alignment: .leading, spacing: 0) {
-                                HairlineRule()
-                                Toggle(isOn: Binding(
-                                    get: { state.selectedSources.contains(source) },
-                                    set: { state.changeSource(source, include: $0) }
-                                )) {
-                                    Text(DomainLoaders.words(source)).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.text)
-                                }
-                                .padding(.vertical, 10)
-                            }
-                        }
-                    }
-                }
-            }
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showSources = false } } }
-        }
     }
 }
 

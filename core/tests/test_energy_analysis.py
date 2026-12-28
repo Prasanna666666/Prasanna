@@ -175,7 +175,7 @@ def test_real_browser_get_update_recomputes_selected_dates():
             route.fulfill(status=200, content_type="text/html", body=render(report(), query))
 
         page.route("https://atlas.example.invalid/house**", respond)
-        assert page.goto("https://atlas.example.invalid/house").status == 200
+        assert page.goto("https://atlas.example.invalid/house?view=records").status == 200
         page.select_option("[name=energy_meter]", "device:bed-heater")
         page.fill("[name=energy_from]", "2026-12-10")
         page.fill("[name=energy_to]", "2026-12-10")

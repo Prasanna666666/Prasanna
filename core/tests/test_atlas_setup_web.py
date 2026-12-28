@@ -99,7 +99,7 @@ def test_the_privacy_label_is_on_settings_your_data_and_not_on_every_page(tmp_pa
     """Item 2 of the end-to-end run: the short label is removed from the shared frame and kept on Settings > Your data only."""
     import atlas_shell
 
-    label = "Files stay on this computer"
+    label = "Your data never leaves"
     assert label in setup_web.settings_page(_site(tmp_path)).decode()
     assert label not in atlas_shell.open_shell("home") + atlas_shell.close_shell()
 

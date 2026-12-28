@@ -131,8 +131,8 @@ def test_on_a_phone_every_destination_opens_from_the_bottom_bar(served):
     page = context.new_page()
     try:
         page.set_viewport_size({"width": 390, "height": 844})
-        assert page.goto(base + "/today").status == 200  # Home has no Quick find by design
-        assert not page.locator("#palette-open").is_visible()  # the side panel is hidden at this width
+        assert page.goto(base + "/today?view=records").status == 200  # Home has no Quick find by design
+        assert not page.locator("aside.side").is_visible()  # the side panel is hidden at this width
         more = page.locator("#palette-open-small")
         assert more.is_visible()
         page.keyboard.press("Tab")
@@ -143,8 +143,9 @@ def test_on_a_phone_every_destination_opens_from_the_bottom_bar(served):
         assert page.evaluate("() => document.activeElement.id") == "palette-open-small"
         more.click()
         assert page.locator("#palette").evaluate("d => d.open")
-        labels = page.locator("#pal-list a").all_inner_texts()
-        for name in ("Home", "Search", "Photos", "Mail", "Health", "Finance", "Travel"):
+        page.locator("#palette .pal-more>summary").click()
+        labels = page.locator("#palette a").all_inner_texts()
+        for name in ("Chat", "Search", "Photos", "Mail", "Health", "Finance", "Travel"):
             assert any(label.strip() == name for label in labels), (name, labels)
     finally:
         page.close()

@@ -29,7 +29,7 @@ def test_the_file_on_the_question_has_its_own_named_save_and_remove_control(home
     _, page = attached(web, "quote.txt", b"Synthetic quote for the repair.")  # the newest file replaces the one shown
     assert "aria-label='Save quote.txt to Documents'" in page and "aria-label='Remove quote.txt'" in page
     assert "aria-label='Save repair.txt to Documents'" not in page
-    assert page.count("aria-label='Ask a question'") == 1 and "aria-label='Attach a file, screenshot or photo'" in page
+    assert page.count("aria-label='Ask a question'") == 1 and "aria-label='Add a file'" in page
 
 
 def test_a_picture_is_previewed_removed_with_the_words_kept_and_asked_about_in_a_real_browser(home, tmp_path, monkeypatch):  # noqa: F811
@@ -49,26 +49,30 @@ def test_a_picture_is_previewed_removed_with_the_words_kept_and_asked_about_in_a
             box.fill(QUESTION)
 
             # 1. chosen: the picture is previewed in the composer and the question is kept
-            with page.expect_navigation():
-                page.locator("#attach-file").set_input_files(str(tmp_path / "letter.png"))
+            page.locator("#main").evaluate("e => e.firstElementChild.setAttribute(\'data-before\', \'\')")
+            page.locator("#attach-file").set_input_files(str(tmp_path / "letter.png"))
+            page.locator("section.attached").wait_for()
             chip = page.locator("section.attached")
             assert chip.count() == 1 and box.input_value() == QUESTION
             page.wait_for_function("() => { const i = document.querySelector('section.attached img'); return i && i.complete && i.naturalWidth > 0; }")
             assert "Read for this question only, not saved" in chip.inner_text()
 
             # 2. removed: the chip goes, the typed question stays, nothing is saved
-            with page.expect_navigation():
-                page.get_by_role("button", name="Remove letter.png").click()
+            page.locator("#main").evaluate("e => e.firstElementChild.setAttribute(\'data-before\', \'\')")
+            page.get_by_role("button", name="Remove letter.png").click()
+            page.locator("section.attached").wait_for(state="detached")
             assert page.locator("section.attached").count() == 0 and box.input_value() == QUESTION
             assert set(world.docs.iterdir()) == before
 
             # 3. a text file is chosen, saved on its own step, and its chip shows the saved state
-            with page.expect_navigation():
-                page.locator("#attach-file").set_input_files(str(tmp_path / "repair.txt"))
+            page.locator("#main").evaluate("e => e.firstElementChild.setAttribute(\'data-before\', \'\')")
+            page.locator("#attach-file").set_input_files(str(tmp_path / "repair.txt"))
+            page.get_by_role("button", name="Save repair.txt to Documents").wait_for()
             save = page.get_by_role("button", name="Save repair.txt to Documents")
             assert save.count() == 1
-            with page.expect_navigation():
-                save.click()
+            page.locator("#main").evaluate("e => e.firstElementChild.setAttribute(\'data-before\', \'\')")
+            save.click()
+            page.get_by_text("Saved repair.txt to your documents folder.").first.wait_for()
             assert "Saved repair.txt to your documents folder." in page.content()
             assert page.get_by_role("button", name="Save repair.txt to Documents").count() == 0
             assert (world.docs / "repair.txt").read_bytes() == LETTER.encode()

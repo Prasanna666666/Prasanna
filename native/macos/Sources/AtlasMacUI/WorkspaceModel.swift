@@ -142,11 +142,10 @@ final class WorkspaceModel: ObservableObject {
             // NA-47: any source the Core reports as allowed counts as "ever allowed", so Get Started never returns.
             if !allowedSources.isEmpty { UserDefaults.standard.set(true, forKey: Self.defaultSourcesGrantedKey) }
             consentDebug = "grants \(consentNow.grants.count), sources \(consentNow.sources.map { $0.sourceType + ":" + $0.osAccess }.joined(separator: " "))"
-            if allowedSources.isEmpty, !UserDefaults.standard.bool(forKey: Self.defaultSourcesGrantedKey) {
+            if !Set(Self.defaultSources).isSubset(of: allowedSources) {
                 await allowDefaultSources()
             }
-            selectedSources.formIntersection(allowedSources)
-            if selectedSources.isEmpty { selectedSources = Set(allowedSources).subtracting(AtlasPreferences.unusedSources) }
+            selectedSources = Set(allowedSources)
         } catch {
             connected = false; allowedSources = []; selectedSources = []; modelChoice = nil; portfolio = nil
             await continuity?.markOffline()
@@ -207,7 +206,7 @@ final class WorkspaceModel: ObservableObject {
     /// UC-004 / DSK-02: `agent` asks the local model to work through the request in approved steps.
     /// Owner direction: the chat has all the owner's permitted sources by default. Granted through the Core's consent route with the owner's signed request.
     /// Only the Core's valid, non-account source types; the Core refuses the whole request if any name is unknown or account-bound.
-    static let defaultSources = ["documents", "finance", "health"]
+    static let defaultSources = ["documents", "finance", "health", "calendar", "notes"]
     /// Set once the automatic default grant has succeeded, so later launches do not grant again (a withdrawal stays withdrawn).
     /// The app clears it when a new owner is enrolled.
     static let defaultSourcesGrantedKey = "atlas.native.defaultSourcesGranted"
@@ -223,26 +222,20 @@ final class WorkspaceModel: ObservableObject {
 
     var isFirstRun: Bool { !UserDefaults.standard.bool(forKey: Self.defaultSourcesGrantedKey) }
 
-    /// Automatic on launch only while the default grant has never succeeded; the Allow button on Home calls it directly.
+    /// Chat is open on all the owner's data, so every source still missing is asked for on launch; nothing leaves this Mac.
     func allowDefaultSources() async {
-        guard let core, !submitting, allowedSources.isEmpty else { return }
+        guard let core, !submitting else { return }
         // The Core refuses a whole consent request if any one source is not designable yet (Finance and Health wait for a
         // passed restore drill, G-O05). Ask for each default source on its own so documents is granted even while those wait.
         var latest: [String]?
         var failure: Error?
-        for source in Self.defaultSources {
+        for source in Self.defaultSources where !allowedSources.contains(source) {
             do { latest = try await core.allowSources([source]).allowedSources() } catch { failure = error }
         }
         if let latest { allowedSources = latest }
-        selectedSources = Set(allowedSources).subtracting(AtlasPreferences.unusedSources)
+        selectedSources = Set(allowedSources)
         if !allowedSources.isEmpty { UserDefaults.standard.set(true, forKey: Self.defaultSourcesGrantedKey) }
         else if let failure { describe(failure) }
-    }
-
-    /// Settings: switch one allowed source on or off for Ask. The choice is kept locally on this Mac.
-    func setSourceUsed(_ source: String, _ used: Bool) {
-        AtlasPreferences.setSource(source, used: used)
-        if used { selectedSources.insert(source) } else { selectedSources.remove(source) }
     }
 
     /// Settings: grant one more source. The Core keeps the grants already given and adds this one (owner consent route).
@@ -251,20 +244,8 @@ final class WorkspaceModel: ObservableObject {
         do {
             let state = try await core.allowSources(Array(Set(allowedSources + [source])).sorted())
             allowedSources = state.allowedSources()
-            selectedSources = Set(allowedSources).subtracting(AtlasPreferences.unusedSources)
+            selectedSources = Set(allowedSources)
         } catch { describe(error) }
-    }
-
-    /// Settings: withdraw every grant, one Core consent call per grant. The sources stay off until the owner allows them again.
-    func revokeAllSources() async {
-        guard let core else { return }
-        do {
-            let consent = try await core.consent()
-            for grant in consent.grants where !grant.revoked {
-                _ = try await core.revokeGrant(grant.grantId)
-            }
-        } catch { describe(error) }
-        await refreshConnection()
     }
 
     /// Settings: run the first-run welcome again (Home shows Get Started while the default grant has not been recorded).

@@ -489,7 +489,7 @@ def settings_page(
             _folder_row("Documents", "docs", site.docs)
             + (photos or _folder_row("Photos", "photos", site.photos))
             + _row("Connections", href="/connections")
-            + _row("Privacy and sources", href="/consent"),
+            + _row("Your data", href="/consent"),
         ),
         (
             "More",
@@ -514,7 +514,6 @@ def settings_page(
 
 SETTINGS_CSS = """
 @layer pages{
-#main>h1{font-size:clamp(2.2rem,5vw,3.2rem);letter-spacing:-.045em;line-height:1;margin:0 0 26px}
 .settings{columns:2;column-gap:20px}.settings section{break-inside:avoid;padding:0 0 26px}
 .settings h2{margin:0 0 10px;padding:0 6px;font-size:1rem;color:var(--muted);font-weight:600}
 .lines{border-radius:26px;background:var(--surface);box-shadow:var(--lift);padding:6px 22px}

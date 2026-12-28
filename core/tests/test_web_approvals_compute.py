@@ -166,7 +166,7 @@ def test_the_pages_work_over_http_with_the_owner_cookie_only(site, tmp_path):
     try:
         _hold(link, "synthetic-invitation-3")
         status, _, page = request("GET", "/actions")
-        assert status == 200 and "Waiting for your approval" in page and PAYLOAD["to"] in page and "Approval history" in page
+        assert status == 200 and "Waiting for you" in page and PAYLOAD["to"] in page
         form = _forms(page)
         assert request("POST", "/actions/approve", form, cookie=False)[0] == 403 and world.sent == []
         status, location, _ = request("POST", "/actions/approve", form)

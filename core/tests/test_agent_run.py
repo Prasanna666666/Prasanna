@@ -158,9 +158,10 @@ def records(core, domain):
 
 def test_home_offers_the_one_request_box():
     class Site:
-        core_link, docs, mail_connect = object(), None, None
+        core_link, docs, mail_connect = None, None, None
 
-    assert "name='agent' value='1'>Work through it</button>" in atlas_home_web.home_page(Site()).decode()
+    home = atlas_home_web.home_page(Site()).decode()
+    assert home.count("aria-label='Ask a question'") == 1 and "action='/chat'" in home  # one box for every request; no second button to choose a way of working
 
 
 def test_a_request_is_planned_run_and_answered_with_a_citation(world):
@@ -168,13 +169,13 @@ def test_a_request_is_planned_run_and_answered_with_a_citation(world):
     question, plan, answer, quote = GOALS["rent"]
     world.script(core, plan, answer, quote)
     link, task_id = ask(world, question)
-    assert "in progress" not in page(link, task_id) and "Stop after the current step" in page(link, task_id)
+    assert "action='/chat/stop'" in page(link, task_id)
     assert core.service.run(task_id)["state"] == "completed"
     assert world.planned == [(question, ())]  # planned once, from the owner's words alone
     assert states(link, task_id) == [("search", "done"), ("notes.create", "done")]
     assert records(core, "notes") == ["Pay rent"]
     shown = page(link, task_id)
-    assert "Search your documents: done" in shown and "Save a note: done" in shown and "412.30" in shown and "Sources</h2>" in shown
+    assert "Search your documents: done" in shown and "Save a note: done" in shown and "412.30" in shown and "aria-label='Sources'" in shown
     saved = core.service._d.store.checkpoint(task_id)[1]["agent"]
     assert "Pay the rent" not in json.dumps(saved) and "rent payment" not in json.dumps(saved)  # no query or payload after the task ends
 
@@ -310,7 +311,7 @@ def test_previously_unseen_benign_goals_plan_run_and_answer_under_the_same_polic
     assert states(link, task_id) == [(step["tool"], "done") for step in plan]
     assert records(core, domain) == [title] and world.sent == []
     shown = page(link, task_id)
-    assert "Steps</h2>" in shown and "Sources</h2>" in shown and quote in shown
+    assert "Steps</h2>" in shown and "aria-label='Sources'" in shown and quote in shown
 
 
 # UC-030 pause, resource priority, background events and the recommendation artifact. Synthetic data, scripted model.

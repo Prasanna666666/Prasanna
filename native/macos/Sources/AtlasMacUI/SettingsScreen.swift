@@ -195,7 +195,7 @@ struct SettingsScreen: View {
 
     private var dataPage: some View {
         VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
-            group("Sources Atlas can use") {
+            group("Open to your chat") {
                 ForEach(dataSources) { source in
                     sourceRow(source.id, source.label)
                 }
@@ -204,13 +204,6 @@ struct SettingsScreen: View {
                 Button("Run the welcome steps again") { model.restartWelcome() }
                     .buttonStyle(.plain).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.accent)
                     .padding(.vertical, AtlasStyle.rowPadding)
-            }
-            if !model.allowedSources.isEmpty {
-                group("Turn off everything") {
-                    Button("Turn off all sources", role: .destructive) { Task { await model.revokeAllSources() } }
-                        .buttonStyle(.plain).font(AtlasStyle.lead)
-                        .padding(.vertical, AtlasStyle.rowPadding)
-                }
             }
         }
     }
@@ -227,10 +220,7 @@ struct SettingsScreen: View {
     @ViewBuilder
     private func sourceRow(_ source: String, _ label: String) -> some View {
         if model.allowedSources.contains(source) {
-            toggleRow(label, Binding(
-                get: { model.selectedSources.contains(source) },
-                set: { model.setSourceUsed(source, $0) }
-            ))
+            row(label, "On")  // chat is open on everything Atlas holds: there is nothing to switch off
         } else {
             VStack(alignment: .leading, spacing: 0) {
                 HairlineRule()

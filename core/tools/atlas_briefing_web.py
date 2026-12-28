@@ -77,12 +77,12 @@ KINDS = {
     "place_reminder": ("Place reminder", "/settings"),
     "deadline": ("Deadline", ""),
     "event": ("Event", "/calendar"),
-    "trip": ("Trip", "/travel"),
-    "unusual_expense": ("Unusual expense", "/finance"),
-    "bill_due": ("Planned bill", "/finance"),
+    "trip": ("Trip", "/pages/travel"),
+    "unusual_expense": ("Unusual expense", "/pages/money"),
+    "bill_due": ("Planned bill", "/pages/money"),
     "priority_message": ("Priority mail", "/mail"),
     "weather_report": ("Weather", ""),
-    "trip_update": ("Travel update", "/travel"),
+    "trip_update": ("Travel update", "/pages/travel"),
 }
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 CATEGORY_NAMES = {
@@ -97,13 +97,13 @@ CATEGORY_NAMES = {
 }
 # A page to look at, never a run: by the suggested action's area, else by the notification's kind (the watcher round keeps no action name).
 # Storage opens the storage card on Settings; a possible duplicate opens a page of its own that shows the two records.
-_REVIEW_PAGES = {"calendar": "/calendar", "finance": "/finance"}
+_REVIEW_PAGES = {"calendar": "/calendar", "finance": "/pages/money"}
 _REVIEW_KINDS = {
-    "briefing_ready": "/today",
+    "briefing_ready": "/pages/today",
     "source_changed": "/watchers",
     "calendar_conflict": "/calendar",
-    "unusual_transaction": "/finance",
-    "bill_due": "/finance",
+    "unusual_transaction": "/pages/money",
+    "bill_due": "/pages/money",
     "storage_pressure": "/settings",
     "place_reminder": "/settings",
 }
@@ -361,7 +361,7 @@ def duplicate_page(link: Any, item_id: str) -> bytes:
         return _page(title, "", "<p>The pair cannot be read now: the Core did not answer.</p>")
     scope = (
         "<p><small>These notices are about calendar events and contacts. Repeated money entries are not shown here: "
-        "see the <a href='/finance'>Finance page</a>.</small></p><p><a href='/notifications'>Back to notifications</a></p>"
+        "see the <a href='/pages/money'>Finance page</a>.</small></p><p><a href='/notifications'>Back to notifications</a></p>"
     )
     for item in _rows(reply.get("items")):
         key, area = str(item.get("key")), str(item.get("area"))
@@ -670,7 +670,7 @@ def _from_returns(link: Any, today: date, notes: list[str]) -> list[Entry]:
             continue
         title = str(row.get("title") or row.get("id"))
         why = f"Opportunity: it can be returned until {day.isoformat()}."
-        out.append((2, day, title, why, "/house", "Open Home records"))
+        out.append((2, day, title, why, "/pages/energy", "Open Home records"))
     return out
 
 
@@ -889,8 +889,8 @@ def _from_money(link: Any, today: date, notes: list[str], offers: dict[Entry, Of
             continue
         away = (day - today).days
         why = f"Planned bill of {bill.get('amount')} {bill.get('currency')} due {day.isoformat()}; no payment is confirmed."
-        entry = (0 if away < 0 else 2, day, str(bill.get("description")), why, "/finance", "Open Money records")
-        offers[entry] = Offer(str(bill.get("description")), str(bill.get("amount")), str(bill.get("currency")), day.isoformat(), "/finance", "planned bill")
+        entry = (0 if away < 0 else 2, day, str(bill.get("description")), why, "/pages/money", "Open Money records")
+        offers[entry] = Offer(str(bill.get("description")), str(bill.get("amount")), str(bill.get("currency")), day.isoformat(), "/pages/money", "planned bill")
         if away >= 0:
             coming.append(entry)
         if away <= SOON_DAYS:
@@ -1105,7 +1105,7 @@ def prepared_decision(link: Any, ref: str, today: date) -> tuple[dict[str, str],
         draft |= {"upfront1": offer.amount, "monthly1": "0"}
         figure = f"{_e(offer.amount)} {_e(offer.currency)}"
         if offer.basis in ("renewal", "dated record"):
-            figure += " (from the <a href='/finance'>planned bill</a> of the same name)"
+            figure += " (from the <a href='/pages/money'>planned bill</a> of the same name)"
     else:
         figure = "no recorded amount, so none is filled in"
     note = (

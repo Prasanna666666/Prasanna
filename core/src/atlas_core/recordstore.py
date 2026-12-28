@@ -1266,6 +1266,97 @@ def _without_duplicate_mark(record: Record) -> Record:
     return Record(record.record_id, record.domain, record.date, record.title, fields)
 
 
+OWN_RECORD_SOURCES = {  # what the owner wrote into Atlas, under the two sources a question already knows
+    "calendar": {"calendar": "Calendar event", "travel": "Trip", "commitments": "Promise"},
+    "notes": {
+        "notes": "Note",
+        "projects": "Project",
+        "inventory": "Belonging",
+        "admin": "Paperwork",
+        "contacts": "Contact person",
+        "groceries": "Grocery shopping list item",
+    },
+}
+OWN_WORKSPACES = {"week": "Meal plan for the week", "projects": "Household projects and quotes", "energy_rooms": "Home rooms and energy meters"}
+MAX_PAGE_CHARS = 6000  # one written-out workspace; a longer one is continued on the next page of it
+
+
+def _written(value: Any, name: str = "") -> list[str]:
+    """A stored document as plain `name: value` lines, in its own order. Empty values are left out and nothing is worked out."""
+    if isinstance(value, dict):
+        return [line for key, item in value.items() for line in _written(item, f"{name} {key}".replace("_", " ").strip())]
+    if isinstance(value, list):
+        return [line for item in value for line in _written(item, name)]
+    return [] if value in (None, "", False) else [f"{name}: {value}" if name else str(value)]
+
+
+def _pages(identity: str, sender: str, day: str, title: str, value: Any) -> list[dict[str, str]]:
+    """One stored document as readable messages: each page starts with what it is, so a page alone still says what its lines belong to."""
+    pages: list[list[str]] = [[]]
+    for line in _written(value):
+        if pages[-1] and sum(len(kept) + 1 for kept in pages[-1]) + len(line) > MAX_PAGE_CHARS:
+            pages.append([])
+        pages[-1].append(line[:MAX_PAGE_CHARS])
+    return [
+        {"message_id": f"{identity}-{number}", "sender": sender, "date": day, "subject": title, "body": "\n".join([title, *lines])}
+        for number, lines in enumerate(pages, 1)
+        if lines
+    ]
+
+
+def _listing(rows: list[tuple[str, str, str]], cursor: str | None, limit: int) -> Any:
+    """One page of (id, version, date) rows, newest first."""
+    rows = sorted(rows, key=lambda row: (row[2], row[0]), reverse=True)
+    start = int(cursor or 0)
+    page = [Listed(identity, version, day or None) for identity, version, day in rows[start : start + limit]]
+    return ListPage(page, str(start + limit) if start + limit < len(rows) else None)
+
+
+def _version(message: dict[str, str]) -> str:
+    return hashlib.sha256(json.dumps(message, sort_keys=True).encode()).hexdigest()
+
+
+class OwnRecords:
+    """Everything the owner wrote into Atlas outside Finance and Health, as one readable source through the same seam as Mail (`list_page`, `read`),
+    newest first. Read only, straight from the edits store; it never leaves the computer. The store is asked for on each read: until it is open there
+    is nothing. Goals and other saved facts are not here: they
+    reach a question as saved facts, so a temporary chat still reads none of them."""
+
+    def __init__(self, store: Callable[[], RecordStore | None], source_type: str) -> None:
+        self._store, self._source, self._kinds = store, source_type, OWN_RECORD_SOURCES[source_type]
+
+    def _documents(self, store: RecordStore) -> dict[str, dict[str, str]]:
+        if self._source != "notes":
+            return {}
+        found = [page for name, title in OWN_WORKSPACES.items() for page in _pages(f"workspace-{name}", "household", "", title, store.household(name)[1])]
+        heating = store.read_heating_program()
+        found += _pages("workspace-heating", "household", "", "Heating program", heating)
+        return {page["message_id"]: page for page in found}
+
+    def list_page(self, cursor: str | None, limit: int) -> Any:
+        """Return one page of what can be indexed, starting at the cursor."""
+        store = self._store()
+        if store is None:
+            return ListPage([], None)
+        rows = [(s.record.record_id, f"v{s.version}", s.record.date) for domain in self._kinds for s in store.in_domain(domain) if s.record.date or self._source == "notes"]
+        rows += [(identity, _version(page), page["date"]) for identity, page in self._documents(store).items()]
+        return _listing(rows, cursor, limit)
+
+    def read(self, message_id: str) -> dict[str, str] | None:
+        """Return one record as a message that says what it is, or None if it is gone or not one of these kinds."""
+        store = self._store()
+        if store is None:
+            return None
+        try:
+            record = store.get(message_id).record
+        except StoreError:
+            return self._documents(store).get(message_id)
+        if record.domain not in self._kinds:
+            return None
+        message = as_message(record)
+        return {**message, "body": f"{self._kinds[record.domain]}\n{message['body']}"}
+
+
 class StoredRecords:
     """A durable record SOURCE over the store: it presents one domain's records through the same seam as Mail (`list_page`, `read`), newest first, so the guarded index can take them in, and it accepts
     records for a migration (`put`: create or, if the id exists with different content, refuse as a conflict). Deleted records are not listed."""
@@ -1449,13 +1540,31 @@ class StoredRecords:
 
     def list_page(self, cursor: str | None, limit: int) -> Any:
         """Return one page of this domain's records that can be indexed, starting at the cursor."""
-        items = sorted(
-            (s for s in self._store.in_domain(self.domain) if self._can_index(s.record)), key=lambda s: (s.record.date, s.record.record_id), reverse=True
-        )
-        start = int(cursor or 0)
-        page = items[start : start + limit]
-        listed = [Listed(s.record.record_id, f"v{s.version}", s.record.date) for s in page]
-        return ListPage(listed, str(start + limit) if start + limit < len(items) else None)
+        rows = [(s.record.record_id, f"v{s.version}", s.record.date) for s in self._store.in_domain(self.domain) if self._can_index(s.record)]
+        rows += [(identity, _version(page), page["date"]) for identity, page in self._documents().items()]
+        return _listing(rows, cursor, limit)
+
+    def _documents(self) -> dict[str, dict[str, str]]:
+        """What the owner keeps beside the records of this domain: the medication log, health goals and wellness plan, or the saved portfolio."""
+        pages: list[dict[str, str]] = []
+        if self.domain == HEALTH_DOMAIN:
+            before: str | None = None
+            while True:
+                log = self._store.medication_log(before)
+                for entry in log["entries"]:
+                    pages += _pages(f"medication-{entry['id']}", "medication log", entry["recorded_at"], f"Medication taken: {entry['name']}", {"taken at": entry["recorded_at"], "note": entry["note"]})
+                if not log["has_earlier"]:
+                    break
+                before = log["entries"][-1]["id"]
+            goals = self._store.household("health_goals")[1]
+            pages += _pages("health-goals", "health goals", "", "Health goals", (goals or {}).get("goals"))
+            plan = self._store.wellness_plan(None, lambda _commit: False)
+            pages += _pages("wellness-plan", "wellness plan", "", "Meal and fitness plan", {"meals": plan["meals"], "fitness": plan["fitness"]})
+        elif self.domain == MONEY_DOMAIN:
+            document = self._store.saved_portfolio()[1]
+            if document is not None:
+                pages += _pages("portfolio", "saved portfolio", "", "Investment portfolio holdings", document.decode("utf-8", "replace").splitlines())
+        return {page["message_id"]: page for page in pages}
 
     def read(self, message_id: str) -> dict[str, str] | None:
         """Return a stored record in this domain as a message, or None if it is missing or in another domain."""
@@ -1463,7 +1572,7 @@ class StoredRecords:
             record = self._store.get(message_id).record
             return as_message(record) if record.domain == self.domain and self._can_index(record) else None
         except StoreError:
-            return None
+            return self._documents().get(message_id)
 
     @staticmethod
     def _can_index(record: Record) -> bool:

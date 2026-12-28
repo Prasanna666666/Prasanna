@@ -38,7 +38,7 @@ def test_energy_schedule_comparison_uses_only_same_device_measured_dates_and_cur
     }
     web = Website(world.docs, link)
     try:
-        assert "Energy analysis filters" in web.call("GET", "/house")
+        assert "Energy analysis filters" in web.call("GET", "/house?view=records")
         page = web.call("GET", "/house?" + urlencode(query))
         assert "1 kWh<small>Complete measured days only • 2 of 3" in page
         assert "600 Wh estimated" in page and "Synthetic December bill (2026-12-01)" in page
@@ -98,7 +98,7 @@ def test_reviewed_room_assignments_persist_and_hold_when_the_bridge_link_changes
     }
     web = Website(world.docs, link)
     try:
-        shown = web.call("GET", "/house")
+        shown = web.call("GET", "/house?view=records")
         updated = web.call("POST", "/house/room-map", _map_form(shown) | {"device": "living", "room": "Living room", "op": "assign", "reviewed": "yes"})
         assert "Room assignment saved. No device changed." in updated
         updated = web.call("POST", "/house/room-map", _map_form(updated) | {"device": "fan", "room": "living room", "op": "assign", "reviewed": "yes"})
@@ -137,7 +137,7 @@ def test_reviewed_room_assignments_persist_and_hold_when_the_bridge_link_changes
         # The owner reconnects a different bridge. Old labels are no longer treated as current.
         reopened.connectors.unlink("home")
         reopened.connectors.link("home", {"address": "https://new-example.invalid", "token": "fake"})
-        page = web.call("GET", "/house")
+        page = web.call("GET", "/house?view=records")
         assert "Previous assignments are held" in page
         held = new_link.household("/v1/home/energy-rooms", None)["result"]
         assert held["assignments"] == [] and len(held["held_assignments"]) == 2
@@ -163,7 +163,7 @@ def test_energy_analysis_marks_only_an_observed_high_usage_day(house):  # noqa: 
     }
     web = Website(world.docs, link)
     try:
-        page = web.call("GET", "/house")
+        page = web.call("GET", "/house?view=records")
         assert "2026-12-16: 4000 Wh, more than twice the median" in page
         assert "Observed comparison only. Weather, occupancy and causes are unknown." in page
         assert "2026-12-13: 1000 Wh, more than twice the median" not in page
@@ -191,19 +191,19 @@ def test_owner_uses_real_browser_to_save_room_and_edit_schedule_comparison(house
             context = browser.new_context(viewport={"width": 390, "height": 900})
             context.add_cookies([{"name": atlas_web.COOKIE, "value": web.site.token, "url": url}])
             page = context.new_page()
-            assert page.goto(url + "/house").status == 200
+            assert page.goto(url + "/house?view=records").status == 200
             page.get_by_text("Saved rooms · review meter assignments").click()
             page.locator("form[aria-label='Review energy meter room assignment']").locator("[name=device]").select_option("living")
             page.fill("[name=room]", "Living room")
             page.get_by_role("button", name="Save reviewed room assignment").click()
-            assert "Room assignment saved" in page.locator("body").inner_text()
+            page.get_by_text("Room assignment saved").wait_for(timeout=10_000)  # the page changes in place
+            page.locator("details").evaluate_all("all => all.forEach(d => { d.open = true; })")  # each part waits behind its own name
             page.select_option("[name=energy_meter]", "device:living")
-            page.get_by_text("Heating schedule what-if (does not change devices)").click()
             page.fill("[name=energy_watts]", "1000")
             page.fill("[name=energy_usual]", "4")
             page.fill("[name=energy_proposed]", "1")
             page.get_by_role("button", name="Update analysis only").click()
-            assert "actual 1 kWh; scenario 1 kWh" in page.locator("body").inner_text()
+            page.get_by_text("actual 1 kWh; scenario 1 kWh").first.wait_for(state="attached", timeout=10_000)  # the page changes in place
             assert bridge.applied == 0
             browser.close()
     finally:

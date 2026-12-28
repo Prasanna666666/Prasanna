@@ -341,7 +341,7 @@ def browser_page(site: Any, query: dict[str, list[str]]) -> bytes:
     notice = query.get("notice", [""])[0][:200]
     body = f"<p role='status'>{_e(notice)}</p>" if notice else ""
     if not chat_web._documents_allowed(site.core_link):
-        body += "<p role='alert'>Documents are not allowed, so no file was read.</p><p><a href='/consent'>What Atlas may read</a></p>"
+        body += "<p role='alert'>Documents are not allowed, so no file was read.</p><p><a href='/consent'>Your data</a></p>"
     elif not site.folder_unchanged():
         body += "<p role='alert'>The documents folder is no longer the folder you chose. Nothing was read.</p>"
     else:

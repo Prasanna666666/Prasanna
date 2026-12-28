@@ -211,7 +211,7 @@ class ModelContext:
     sources: tuple[str, ...] = ()  # plan only: the source names the owner allows, so the planner can name them
     facts: tuple[str, ...] = ()  # PRD-P05: the owner's current saved facts that bear on the question
     turns: tuple[tuple[str, str], ...] = ()  # PRD-P04: earlier (question, answer) pairs of this conversation, oldest first
-    today: str = ""  # agent_plan only: the date the plan is made on
+    today: str = ""  # the date the question is answered (or the plan made) on, so "next" and "this month" have a meaning
     windows: tuple[tuple[str, str], ...] = ()  # agent_plan only (DSK-02): the app windows of the owner's desktop session while it is on
     web_tool: bool = False  # the owner's "Internet for answers" is on: the answer may ask for web_lookup (offered only then)
     again: bool = False  # the first draft failed the Core's check: the model writes the answer once more
@@ -357,7 +357,7 @@ class ContextBuilder:
             kept.append(passage)
             used += len(passage["text"])
         names = tuple(sorted(token.permitted)) if purpose in PLANNING else ()
-        today = now.date().isoformat() if purpose == "agent_plan" else ""
+        today = now.date().isoformat() if purpose == "agent_plan" else f"{now:%A} {now.day} {now:%B %Y}"
         return ModelContext(
             question,
             tuple(kept),

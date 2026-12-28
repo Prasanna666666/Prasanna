@@ -107,7 +107,7 @@ def bench(tmp_path):
 
 
 def test_the_page_lists_each_exception_with_its_own_sources_and_settles_only_exact_matches(bench):
-    assert "href='/finance/review'" in bench.web.call("GET", "/finance")
+    assert "href='/finance/review'" in bench.web.call("GET", "/finance?view=records")
     page = bench.web.call("GET", "/finance/review")
     assert "Needs your decision (5)" in page
     assert "Possible repeat, 2026-10-12" in page and "Both are still counted." in page
@@ -593,7 +593,7 @@ def test_the_finance_store_is_encrypted_at_rest_and_a_wrong_key_is_refused(tmp_p
 
 
 def test_the_finance_page_shows_the_prepared_exceptions_without_an_entry_form_open(bench):
-    page = bench.web.call("GET", "/finance")
+    page = bench.web.call("GET", "/finance?view=records")
     view = bench.view()
     assert f"Prepared for you to check ({view['exception_count']})" in page
     panel = re.search(r"<section id='exceptions'>.*?</section>", page, re.S).group(0)
@@ -602,7 +602,7 @@ def test_the_finance_page_shows_the_prepared_exceptions_without_an_entry_form_op
     assert "<details open" not in page and "Record an entry" in page.split("<summary>Add, correct or import records</summary>")[1]
     ahead = view["exception_count"]
     bench.press(bench.web.call("GET", "/finance/review"), "Same purchase: count once", "Possible repeat")
-    assert f"Prepared for you to check ({ahead - 1})" in bench.web.call("GET", "/finance")
+    assert f"Prepared for you to check ({ahead - 1})" in bench.web.call("GET", "/finance?view=records")
 
 
 def test_the_core_has_built_the_1_1_contract_before_it_says_it_is_ready(monkeypatch, capsys):

@@ -243,7 +243,7 @@ def test_the_served_routes_need_the_sign_in_cookie(house, tmp_path):
             response = conn.getresponse()
             return response.status, response.read().decode()
 
-        assert request("GET", "/house", cookie=False)[0] == 403
+        assert request("GET", "/house?view=records", cookie=False)[0] == 403
         status, page = request("GET", "/house?tariff=0.30")
         assert status == 200 and "Whole home: 710 Wh measured" in page
         body = urlencode({"device": "living", "target": "21.5"})

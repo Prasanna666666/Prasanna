@@ -41,7 +41,7 @@ def test_a_question_becomes_one_task_with_the_owner_sources_and_a_budget():
     assert task_id == "task-abc12345"
     path, body = client.posts[0]
     assert path == "/v1/tasks" and body["objective"] == "what did the boiler repair cost?"
-    assert body["source_scope"] == atlas_chat_web.SOURCES and body["budget"] == {"max_seconds": 120, "max_retries": 1}
+    assert body["source_scope"] == atlas_chat_web.SOURCES and body["budget"] == {"max_seconds": atlas_chat_web.ASK_SECONDS, "max_retries": 1}
     assert len(body["idempotency_key"]) == 32
 
 

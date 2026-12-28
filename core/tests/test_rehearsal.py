@@ -266,6 +266,7 @@ def test_signed_core_and_normal_home_form_complete_a_practice_without_external_o
     import json
     from urllib.parse import urlencode
 
+    import atlas_client
     import atlas_core_link
     import atlas_web
     from test_operations_api import OpsWorld
@@ -290,7 +291,12 @@ def test_signed_core_and_normal_home_form_complete_a_practice_without_external_o
             return result
 
         def get(self, path):
-            return self.call("GET", path)
+            """As the real client: a route this Core does not serve is a refusal the website handles, not a crash."""
+            headers = sign_request(world.key, "client-mac-0001", "GET", path, b"", world.clock(), version="1.1")
+            response = core.api.handle(Request("GET", path, headers, b""))
+            if response.status != 200:
+                raise atlas_client.ClientError("not_found", "That does not exist.")
+            return json.loads(response.body)
 
         def post_json(self, path, body):
             return self.call("POST", path, body)
@@ -311,7 +317,7 @@ def test_signed_core_and_normal_home_form_complete_a_practice_without_external_o
         if method == "POST":
             handler._post()
         else:
-            handler._home({})
+            handler._home({"practice": ["1"]})
         assert output and output[-1][0] == 200
         return output[-1][1]
 

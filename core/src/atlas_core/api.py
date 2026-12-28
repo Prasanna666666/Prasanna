@@ -489,6 +489,7 @@ class _ApiPorts(TypedDict, total=False):
     travel_evidence: Callable[[dict[str, Any]], tuple[dict[str, Any], Callable[[], bool]]] | None
     trip_weather: Callable[[], list[dict[str, Any]]] | None  # weather facts at upcoming trips' destinations; the Travel grant is checked by the caller
     trip_map: Callable[[list[dict[str, Any]]], list[dict[str, Any]]] | None  # map pins for the Travel page, given the trip weather facts; the Travel grant is checked by the caller
+    day: Callable[[list[dict[str, Any]]], dict[str, Any]] | None  # Today: weather, schedule, due and coming up, given the planned bills; the calendar grant is checked by the caller
     trip_records: Callable[[], list[dict[str, Any]]] | None  # the Travel records as trip rows for the Travel page's trip cards; [] without the Travel grant
     bank_statement_import: Callable[[dict[str, Any], str, Callable[[], bool]], dict[str, Any]] | None
     saved_portfolio: Callable[[int | None, str | None, bytes | None, str, Callable[[], bool]], dict[str, Any]] | None
@@ -590,6 +591,7 @@ class CoreApi:
         self._trip_weather_port = ports.get("trip_weather")
         self._trip_map_port = ports.get("trip_map")
         self._trip_records_port = ports.get("trip_records")
+        self._day_port = ports.get("day")
         self._bank_statement = ports.get("bank_statement_import")
         self._index_rebuild = ports.get("index_rebuild")
         self._photo_timeline_port = ports.get("photo_timeline")
@@ -1154,6 +1156,10 @@ class CoreApi:
                     spending = self._insight_read(service.today_spending)
                     if spending is not None and spending.get("state") == "ready":
                         inputs["spending"] = spending
+        if page == "today" and self._day_port is not None and (owner or service.device_may_ask(["calendar"])):
+            day = self._insight_read(lambda: self._day_port((inputs.get("money") or {}).get("planned_bills") or []))
+            if day and any(day.get(part) for part in ("schedule", "due", "soon")) or (day or {}).get("weather", {}).get("status") == "ok":
+                inputs["day"] = day
         if "wellbeing" in areas and may("wellbeing"):
             health = self._insight_read(lambda: service.health_summary(None))
             if health is not None and health.get("state") != "denied":

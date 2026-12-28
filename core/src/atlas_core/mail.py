@@ -313,6 +313,9 @@ def _valid_entry(item: Any) -> Listed | None:
     return item if ok and (item.date is None or isinstance(item.date, str)) else None
 
 
+UNDATED_SOURCES = frozenset({"notes", "contacts", "finance", "health"})  # these hold plans and lists the owner keeps without a date
+
+
 def source_id_for(message_id: str) -> str:
     """An opaque identifier that carries none of the message (the contract's Opaque pattern)."""
     return "m" + hashlib.sha256(message_id.encode("utf-8")).hexdigest()[:24]
@@ -601,7 +604,7 @@ class MailIndex(IndexStore):
         parsed: Parsed | None = None
         status, reason = "indexed", None
         try:
-            parsed = parse(self._mailbox.read(message_id), allow_unknown_date=self.source_type in {"notes", "contacts"})
+            parsed = parse(self._mailbox.read(message_id), allow_unknown_date=self.source_type in UNDATED_SOURCES)
             if parsed.message_id != message_id:
                 raise MailError("malformed_message")  # a record that is not the one asked for
         except MailError as error:
@@ -930,7 +933,7 @@ class MailIndex(IndexStore):
 
     def _current(self, row: Any) -> Parsed | None:
         try:
-            parsed = parse(self._mailbox.read(row["message_id"]), allow_unknown_date=self.source_type in {"notes", "contacts"})
+            parsed = parse(self._mailbox.read(row["message_id"]), allow_unknown_date=self.source_type in UNDATED_SOURCES)
         except (MailError, PermissionRevoked):
             return None
         if parsed.message_id == row["message_id"] and sha256_text(parsed.text()) != row["content_sha"]:

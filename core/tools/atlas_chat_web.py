@@ -41,8 +41,8 @@ from atlas_core.tasks import progress
 
 TASK_ID = re.compile(r"[A-Za-z0-9_-]{8,64}")
 SOURCES = ["documents", "mail", "photos"]  # the Core grants only what the owner allowed; anything else is refused by the Core
-DEFAULT_SOURCES = ("documents", "finance", "health")  # granted on first use, each asked on its own (the Mac does the same)
-ALL_SOURCES = (*SOURCES, "finance", "health")  # every source a chat question may be scoped to
+ALL_SOURCES = (*SOURCES, "finance", "health", "calendar", "notes")  # every source a chat question may be scoped to
+DEFAULT_SOURCES = ALL_SOURCES  # chat is open on all the owner's data: each one that is not on is asked for on its own; nothing leaves this computer
 TERMINAL = frozenset({"completed", "partially_completed", "failed", "cancelled", "expired"})
 QUESTION_LIMIT = 500
 LIMITATION_TEXT = {
@@ -87,17 +87,17 @@ _GRANT_LOCK = threading.Lock()
 
 
 def grant_defaults(link: Any) -> None:
-    """First use: each default source the owner has never granted or withdrawn is asked for on its own, through the Core's consent route, so one the
-    Core refuses (Finance and Health wait for a passed restore drill) does not block the others. A source with a grant row, on or withdrawn, is left as it is."""
+    """Chat is open on all the owner's data (owner, 28 Dec 2026): every source that is not on is asked for, each on its own through the Core's consent
+    route, so one the Core cannot offer yet (no mailbox, a restore drill not passed) does not block the others. At most once per source and run."""
     if link is None:
         return
     with _GRANT_LOCK:
         state = link.fetch(CONSENT_PATH)
         if not isinstance(state, dict):
             return
-        held = {row.get("source_type") for row in state.get("grants") or [] if isinstance(row, dict)}
+        on = active_sources(state)
         for source in DEFAULT_SOURCES:
-            if source in held or source in _ASKED:
+            if source in on or source in _ASKED:
                 continue
             _ASKED.add(source)
             if enable := getattr(link, "enable", None):  # a link that can only read cannot ask for consent
@@ -115,6 +115,7 @@ def no_source_connected(link: Any) -> bool:
     return not (granted & set(ALL_SOURCES))
 
 
+ASK_SECONDS = 900  # a full answer from a large local model takes its time; Stop is always there, and a silent model is ended by the Core much sooner
 AGENT_SECONDS = 600  # an agent run keeps its time across a restart of the Core
 AGENT_PREFIX = "agent-"  # mirrors atlas_core.goal_workflow.AGENT_PREFIX
 
@@ -127,7 +128,7 @@ def start(link: Any, question: str, *, follow: str = "", temporary: bool = False
     body: dict[str, Any] = {
         "objective": text,
         "source_scope": _connected(link),
-        "budget": {"max_seconds": 120, "max_retries": 1},
+        "budget": {"max_seconds": ASK_SECONDS, "max_retries": 1},
         "idempotency_key": uuid.uuid4().hex,
     }
     if TASK_ID.fullmatch(follow):
@@ -332,8 +333,8 @@ EXCERPT_CUT = f"Excerpts are cut at {EXCERPT_LIMIT} characters."
 def _found(found: dict[str, Any]) -> str:
     """PRD-Q09 / PRD-Q13: the search without a model shows a ranked shortlist, and says so, and says when an excerpt was cut."""
     hits = [hit for hit in found.get("results", []) if isinstance(hit, dict)]
-    return f"<ul class='results'>{''.join(_hit(hit) for hit in hits[:FIRST_HITS])}</ul>" + (
-        f"<details class='more-hits'><summary>{len(hits) - FIRST_HITS} more</summary><ul class='results'>{''.join(_hit(hit) for hit in hits[FIRST_HITS:])}</ul></details>" if hits[FIRST_HITS:] else ""
+    return f"<ul class='results'>{''.join(_match(hit) for hit in hits[:FIRST_HITS])}</ul>" + (
+        f"<details class='more-hits'><summary>{len(hits) - FIRST_HITS} more</summary><ul class='results'>{''.join(_match(hit) for hit in hits[FIRST_HITS:])}</ul></details>" if hits[FIRST_HITS:] else ""
     )
 
 
@@ -341,7 +342,7 @@ FIRST_HITS = 4
 _FIELD = re.compile(r"(?m)^([a-z_]+): (.*)$")
 
 
-def _hit(hit: dict[str, Any]) -> str:
+def _match(hit: dict[str, Any]) -> str:
     """One match as a card: its kind, its name and what it says. A stored record is read as an amount or a value, never as field names."""
     fields = dict(_FIELD.findall(str(hit.get("excerpt") or "")))
     title = re.sub(r"\.(txt|md|pdf|docx?)$", "", str(hit.get("title") or ""))
@@ -467,6 +468,16 @@ LIVE_SCRIPT = r"""(function(){
 var box=document.getElementById('answer-live');if(!box)return;
 var gen=window.__liveGen=(window.__liveGen||0)+1,task=box.getAttribute('data-task'),since=Date.now();
 var calm=matchMedia('(prefers-reduced-motion: reduce)').matches,full='',shown=0,done=false;
+/* The same paragraphs, lists and bold words while they arrive as when they are done. Escaped first. */
+function words(t){
+  var esc=t.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\*\*(?=\S)(.+?)\*\*/g,'<strong>$1</strong>').replace(/\*\*/g,'');
+  if((t.match(/^\s*(?:[-*•] |\d{1,2}[.)] )/gm)||[]).length<2&&!/^#/m.test(t))return esc;
+  var kind='',out='';esc.split('\n').forEach(function(l){
+    var b=/^\s*[-*•] +(.+)/.exec(l),n=b?null:/^\s*\d{1,2}[.)] +(.+)/.exec(l),now=b?'ul':n?'ol':'';
+    if(now!==kind){out+=(kind?'</'+kind+'>':'')+(now?'<'+now+'>':'');kind=now;}
+    var s=(b||n||[0,l.replace(/^#+ */,'')])[1];if(s.trim())out+=now?'<li>'+s+'</li>':'<p>'+s+'</p>';});
+  return out+(kind?'</'+kind+'>':'');
+}
 function near(){return document.documentElement.scrollHeight-innerHeight-scrollY<160;}
 function mine(){return window.__liveGen===gen&&document.getElementById('answer-live')===box;}
 /* The words the Core has so far are let out at a steady pace: faster when more are waiting, so the text flows and never jumps. */
@@ -474,9 +485,9 @@ function flow(){
   if(!mine())return;
   if(shown<full.length){
     var follow=near(),step=calm?full.length:Math.max(2,Math.ceil((full.length-shown)/22));shown=Math.min(full.length,shown+step);
-    var el=box.querySelector('.stream');if(!el){el=document.createElement('p');el.className='reply stream';box.querySelector('.answer').append(el);}
-    el.textContent=full.slice(0,shown);if(follow)scrollTo(0,document.documentElement.scrollHeight);
-  }else if(done){return window.atlasSwap?window.atlasSwap('/home?task='+task,true):location.reload();}
+    var el=box.querySelector('.stream');if(!el){el=document.createElement('div');el.className='reply stream';box.querySelector('.answer').append(el);}
+    el.innerHTML=words(full.slice(0,shown));if(follow)scrollTo(0,document.documentElement.scrollHeight);
+  }else if(done){return window.atlasSwap?window.atlasSwap('/home?task='+task,true):void(location.href='/home?task='+task);}
   requestAnimationFrame(function(){setTimeout(flow,26);});
 }
 function tick(){
@@ -575,6 +586,33 @@ _TURNS_LOCK = threading.Lock()
 THREAD_TURNS = 20
 TURNS_KEPT = 200
 
+_BULLET, _NUMBERED = re.compile(r"\s*[-*•] +(.+)"), re.compile(r"\s*\d{1,2}[.)] +(.+)")
+_BOLD = re.compile(r"\*\*(?=\S)(.+?)(?<=\S)\*\*")
+
+
+def worded(text: Any) -> str:
+    """The model's words as they were meant to read: its paragraphs, lists and bold words. Everything is escaped first, so nothing in an answer is ever markup of its own."""
+    text = str(text)
+    lines = [line.rstrip() for line in text.strip().splitlines()]
+    listed = sum(bool(_BULLET.fullmatch(line) or _NUMBERED.fullmatch(line)) for line in lines) > 1  # one line alone is not a list
+    if not _BOLD.search(text) and not listed and not any(line.startswith("#") for line in lines):
+        return f"<p class='reply'>{_e(text)}</p>"
+    out: list[str] = []
+    kind = ""
+    for line in lines:
+        bullet, numbered = (_BULLET.fullmatch(line), _NUMBERED.fullmatch(line)) if listed else (None, None)
+        now = "ul" if bullet else "ol" if numbered else ""
+        if now != kind:
+            out.append((f"</{kind}>" if kind else "") + (f"<{now}>" if now else ""))
+            kind = now
+        found = bullet or numbered
+        said = _BOLD.sub(r"<strong>\1</strong>", _e(found.group(1) if found else line.lstrip("# ")))
+        if said:
+            out.append(f"<li>{said}</li>" if now else f"<p><strong>{said}</strong></p>" if line.startswith("#") else f"<p>{said}</p>")
+    if kind:
+        out.append(f"</{kind}>")
+    return f"<div class='reply rich'>{''.join(out)}</div>"
+
 
 def _earlier(link: Any, task_id: str, playback: Any = None) -> str:
     """The turns before this one, oldest first. Each is read from the Core again, so a deleted question is not shown."""
@@ -585,7 +623,7 @@ def _earlier(link: Any, task_id: str, playback: Any = None) -> str:
         if record is None:
             break
         answer = link.task(previous, "answer") or {}
-        said = f"<p class='reply'>{_e(answer['answer'])}</p>" if answer.get("answer") else "<p class='reply'>No answer was given.</p>"
+        said = worded(answer['answer']) if answer.get("answer") else "<p class='reply'>No answer was given.</p>"
         link_to = f"<small><a href='/home?task={_e(previous)}'>Sources</a></small>"
         hear = playback_web.answer_control(playback, previous, answer)  # UC-060: an earlier verified answer can be heard too
         turns.append(f"{_asked(previous, record)}<div class='answer'>{ANSWER_MARK}{said}{link_to}{hear}</div>")
@@ -828,7 +866,7 @@ def _source_chips(answer: dict[str, Any], task_id: str, link: Any) -> str:
         key = (kind, re.sub(r"\.(txt|md|pdf|docx?)$", "", name))
         named[key] = named.get(key, "") + (
             f"<blockquote><span class='quote' style='white-space: pre-wrap'>{_e(item.get('quote') or '')}</span>"
-            f"<small>{_where(evidence.get('locator'))}{_review_link(item)}{_sender(link, task_id, index, item)}</small></blockquote>"
+            f"<small>{_where(evidence.get('locator'))} · <a href='/source?task={_e(task_id)}&amp;n={index}'>Open</a>{_review_link(item)}{_sender(link, task_id, index, item)}</small></blockquote>"
         )
     chips = "".join(f"<li><details name='source'><summary data-kind='{_e(kind)}'>{name}</summary>{quotes}</details></li>" for (kind, name), quotes in named.items())
     return f"<ol class='chips citations' aria-label='Sources'>{chips}</ol>" if chips else ""
@@ -838,6 +876,7 @@ def _finished(link: Any, task_id: str, record: dict[str, Any], how: str = "", pl
     """The answer, the found passages, or the reason a finished task ended without either."""
     answer = link.task(task_id, "answer")
     if answer and answer.get("answer"):
+        words = worded(answer["answer"])
         uncited = "" if answer.get("citations") else _unconfirmed_link(record)  # R23: no usable source may still be recognised text awaiting review
         after = "" if record.get("temporary") else atlas_memory_web.feedback_form(task_id)  # UC-059: a temporary chat offers nothing that saves
         goal = f"<p><small><a href='/goals?task={_e(task_id)}'>Use a source as evidence for a goal</a></small></p>" if answer.get("citations") and after else ""
@@ -847,12 +886,15 @@ def _finished(link: Any, task_id: str, record: dict[str, Any], how: str = "", pl
         searched = [str(row.get("source_type")) for row in (answer.get("coverage") or {}).get("sources") or [] if isinstance(row, dict) and row.get("searched")]
         # The answer reads as an answer. How it was made is one closed line above it; the sources are small chips below it.
         made = _made(link, task_id, searched or kinds, f"{_missing(answer)}{uncited}{_details(answer, record, about)}{_answer_facts(link, task_id, answer)}{goal}{after}")
-        return f"<div class='answer'>{ANSWER_MARK}{made}<p class='reply'>{_e(answer['answer'])}</p>{_conflicts(answer)}{_source_chips(answer, task_id, link)}{hear}</div>"
+        return f"<div class='answer'>{ANSWER_MARK}{made}{words}{_conflicts(answer)}{_source_chips(answer, task_id, link)}{hear}</div>"
     found = link.task(task_id, "found")
     if found and found.get("state") in ("results", "partial"):
         kinds = [str(hit.get("source_type")) for hit in found.get("results", []) if isinstance(hit, dict)]
         made = _made(link, task_id, kinds, f"{_found_notes(found)}{atlas_memory_web.saved_facts(link, task_id)}{_found_details(found, record)}{how}")
-        return f"<div class='answer'>{ANSWER_MARK}{made}<p class='reply' role='status'>Here is what I found. Add a model in Settings and I can answer in words.</p>{_found(found)}</div>"
+        models = link.fetch("/v1/model-choice") if callable(getattr(link, "fetch", None)) else None
+        ready = bool(isinstance(models, dict) and models.get("eligible"))
+        why = "I was busy and could not write an answer just now. This is what I found; ask again for more." if ready else "Here is what I found. Add a model in Settings and I can answer in words."
+        return f"<div class='answer'>{ANSWER_MARK}{made}<p class='reply' role='status'>{why}</p>{_found(found)}</div>"
     if found and found.get("state") in ("no_results", "partial_no_results"):
         partly = "<p>The search was not complete, so more may exist.</p>" if found.get("state") == "partial_no_results" else ""
         made = _made(link, task_id, [], f"{partly}{_coverage(found)}{_unconfirmed_link(record)}{_found_details(found, record)}{how}")
@@ -1566,7 +1608,7 @@ def file_ask(link: Any, folder: Path, name: str, question: str) -> str:
     question = question.strip()
     if link is None or not 1 <= len(question) <= COMPARE_QUESTION or not question.isprintable():
         return _alert(f"Connect the Core and give a question of at most {COMPARE_QUESTION} characters on one line.")
-    off = _alert("Documents are not allowed, so no file was read.") + "<p><a href='/consent'>What Atlas may read</a></p>"
+    off = _alert("Documents are not allowed, so no file was read.") + "<p><a href='/consent'>Your data</a></p>"
     if not _documents_allowed(link):
         return off
     try:
@@ -1627,7 +1669,7 @@ def compare_review(link: Any, folder: Path, name: str, question: str) -> str:
     question = question.strip()
     refusal = _ready(link, question)
     if refusal:
-        return _alert(refusal) + "<p><a href='/consent'>What Atlas may read</a></p>"
+        return _alert(refusal) + "<p><a href='/consent'>Your data</a></p>"
     try:
         text, digest = document_text(folder, name)
     except (ValueError, OSError) as error:

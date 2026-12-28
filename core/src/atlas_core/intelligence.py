@@ -249,6 +249,7 @@ class Gateway:
     """
 
     MIN_CONTEXT = 4096
+    ASK_WAIT_SECONDS = 180.0  # the owner's own question waits for work that is stopping for it; the task's deadline and Stop still end the wait
     SWITCH_WAIT_SECONDS = 30.0  # how long a request waits for another model's inference to finish before it is refused as busy
 
     def __init__(  # noqa: PLR0913  (each part is a separate injected seam)
@@ -380,7 +381,7 @@ class Gateway:
         background = signals.priority == "background"
         if background and (self.background_held or self._host_background_hold or self._foreground_waiting()):
             raise ModelUnavailable("held")
-        if not self._sched.acquire(signals.priority, timeout=30):
+        if not self._sched.acquire(signals.priority, timeout=30 if background else self.ASK_WAIT_SECONDS):
             raise ModelUnavailable("busy")
         try:
             return self._run(route, context, background)

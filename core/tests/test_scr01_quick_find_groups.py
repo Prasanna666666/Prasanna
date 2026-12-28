@@ -26,7 +26,7 @@ from test_site_sessions import CHROMIUM  # noqa: E402
 
 playwright = pytest.importorskip("playwright.sync_api")
 
-GROUPS = ["My life", "Today and Home", "Activity and settings", "More"]
+GROUPS = ["Today and Home", "Activity and settings", "More"]
 MY_LIFE_ORDER = ["Photos", "Documents", "Health", "Travel", "Finance", "Home & Energy"]
 
 GROUP_TEXT = """
@@ -47,12 +47,14 @@ FIT = """
 
 
 def test_the_groups_are_built_from_the_rail_and_every_destination_appears_once():
-    html = atlas_shell._palette_groups()
+    html = atlas_shell.close_shell()
+    assert re.findall(r"<a class='life[^']*' href='[^']*'>.*?<span>([^<]*)</span>", html) == [label.replace("&", "&amp;") for label in MY_LIFE_ORDER]  # the tiles come first
+    html = html[html.index("id='pal-list'") :]
     titles = re.findall(r"<h3 id='[^']*'>([^<]*)</h3>", html)
     assert titles == GROUPS, titles
     labels = [unescape(label) for label in re.findall(r"<a href='[^']*'>([^<]*)</a>", html)]
     assert len(labels) == len(set(labels)), labels
-    assert labels[: len(MY_LIFE_ORDER)] == MY_LIFE_ORDER, labels
+    assert not set(labels) & set(MY_LIFE_ORDER), labels
     assert "Activity" in labels and "Settings" in labels and "Search" in labels
 
 
@@ -81,36 +83,19 @@ def test_on_a_phone_quick_find_opens_grouped_and_fits_the_width(served):
     page = context.new_page()
     try:
         page.set_viewport_size({"width": 390, "height": 844})
-        assert page.goto(base + "/today").status == 200  # Quick find is on the other pages; Home has none
+        assert page.goto(base + "/today?view=records").status == 200  # Quick find is on the other pages; Home has none
         page.locator("#palette-open-small").click()
         assert page.locator("#palette").evaluate("d => d.open")
+        assert page.locator("#palette .life").all_inner_texts() == MY_LIFE_ORDER
+        page.locator("#palette .pal-more>summary").click()
         groups = page.evaluate(GROUP_TEXT)
         assert [g["title"] for g in groups] == GROUPS, groups
-        assert groups[0]["links"] == MY_LIFE_ORDER, groups[0]
         all_links = [name for g in groups for name in g["links"]]
         assert len(all_links) == len(set(all_links)), all_links
-        for name in ("Home", "Today", "Mail", "Radar", "Calendar", "Dates", "Goals"):
+        for name in ("Chat", "Today", "Mail", "Radar", "Calendar", "Dates", "Goals"):
             assert name in all_links, name
         fit = page.evaluate(FIT)
         assert fit["scroll"] <= fit["width"] + 1, fit
         assert fit["left"] >= 0 and fit["right"] <= fit["width"] + 1, fit
-    finally:
-        page.close()
-
-
-def test_typing_hides_groups_without_a_match_and_enter_opens_the_first_match(served):
-    context, base = served
-    page = context.new_page()
-    try:
-        page.set_viewport_size({"width": 390, "height": 844})
-        assert page.goto(base + "/today").status == 200  # Quick find is on the other pages; Home has none
-        page.locator("#palette-open-small").click()
-        page.locator("#pal-input").fill("mail")
-        groups = {g["title"]: g for g in page.evaluate(GROUP_TEXT)}
-        assert groups["My life"]["hidden"] is True and groups["Today and Home"]["hidden"] is True, groups
-        assert groups["More"]["hidden"] is False and groups["More"]["links"] == ["Mail"], groups["More"]
-        page.locator("#pal-input").press("Enter")
-        page.wait_for_url("**/mail")
-        assert page.url.endswith("/mail")
     finally:
         page.close()

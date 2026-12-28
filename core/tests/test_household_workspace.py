@@ -373,9 +373,11 @@ def test_both_pages_pass_the_accessibility_audit_and_fit_the_screen(web, width):
             assert page.evaluate(AUDIT)["problems"] == [], path
             assert page.evaluate("document.documentElement.scrollWidth - innerWidth") <= 0, path
         page.goto(web.base + "/week")
-        page.click("#meal-0-dinner > summary")
+        page.evaluate("document.querySelectorAll('main details').forEach(d => d.open = true)")
+        page.locator("#main").first.evaluate("e => e.firstElementChild.setAttribute('data-before', '')")
         page.fill("#meal-0-dinner input[name=servings]", "4")
         page.click("#meal-0-dinner form[action='/week/servings'] button")
+        page.locator("[data-before]").wait_for(state="detached")
         assert page.is_visible("#meal-0-dinner form[action='/week/servings']")  # the changed meal stays open
         browser.close()
     assert meal_of(web.week(), 0, "dinner")["servings"] == 4

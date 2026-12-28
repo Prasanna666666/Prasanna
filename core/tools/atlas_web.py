@@ -769,7 +769,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.site.core_link is None:
                 block = "<p role='alert'>Connect the Core to ask a question about this document. Nothing was read.</p>"
             elif not chat_web._documents_allowed(self.site.core_link):
-                block = "<p role='alert'>Documents are not allowed, so no file was read.</p><p><a href='/consent'>What Atlas may read</a></p>"
+                block = "<p role='alert'>Documents are not allowed, so no file was read.</p><p><a href='/consent'>Your data</a></p>"
             else:
                 try:
                     item = attach_web.from_folder(self.site, name) if name in self.site.files() else None
@@ -1321,7 +1321,7 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             return self._home({}, block="<p role='alert'>That practice input was not understood; nothing changed.</p>")
         task_id = str(form.get("home_task", ""))
-        query = {"task": [task_id]} if chat_web.TASK_ID.fullmatch(task_id) else {}
+        query = {"practice": ["1"], **({"task": [task_id]} if chat_web.TASK_ID.fullmatch(task_id) else {})}
         try:
             body = atlas_rehearsal_web.wire_post(path, form)
         except (ValueError, KeyError, TypeError):
@@ -1468,6 +1468,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, atlas_attachment_web.selected_page(self._attachment_call(), query))
         if parts.path in ("/settings", "/setup"):
             return self._settings(query)
+        if parts.path in atlas_page_web.REPLACED and not parts.query:  # one screen for each part of life: the earlier address opens it
+            return self._send(303, b"", "text/plain", {"Location": atlas_page_web.REPLACED[parts.path]})
         if parts.path == "/photos":
             return self._send(303, b"", "text/plain", {"Location": "/pages/photos"})  # the Photos nav opens the Photos page (scan is one button there)
         if parts.path.startswith("/pages/") and parts.path[len("/pages/") :] in atlas_page_web.PAGE_NAMES:  # PAGE-01: visuals read from the Core
@@ -2189,7 +2191,7 @@ class Handler(BaseHTTPRequestHandler):
         body = home_web.bulk_body(op, form) if op in home_web.BULK_OPS else None
         reply = link.bulk(home_web.BULK_OPS[op], body) if link is not None and body is not None else None
         receipts = link.receipts_page() if link is not None else None
-        self._actions_send(receipts, "", reply)
+        self._actions_send(receipts, "" if reply is not None else "The Core did not run that. Nothing was changed.", reply, view="bulk")
 
     def _workspace_get(self, path: str, query: dict) -> None:
         if path == atlas_library_web.ROUTE:

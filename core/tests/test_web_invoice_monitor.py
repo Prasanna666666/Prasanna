@@ -100,12 +100,12 @@ def test_owner_approves_watched_invoice_plan_then_maintenance_and_today_receipt(
         validate("InvoiceMonitorView", status, "1.1")
         assert status["enabled"] and status["receipts"][0]["title"].endswith("Synthetic flower shop")
         assert "No payment status checked" in status["receipts"][0]["reason"]
-        today = call("GET", "/today")
+        today = call("GET", "/today?view=records")
         assert "Watched invoice deadlines" in today and "Synthetic flower shop" in today and "Most recent receipt (not a new alert)" in today
         assert "Stop invoice monitoring" in call("GET", "/watchers")
         assert "Approve this invoice deadline monitor" in call("POST", "/watchers/invoices", {"enabled": "no"})
         assert not client.get("/v1/invoice-monitor")["enabled"] and core.source_watch.preparing("documents", core.access.grant_id("documents"))
-        assert "Watched invoice deadlines" not in call("GET", "/today")
+        assert "Watched invoice deadlines" not in call("GET", "/today?view=records")
     finally:
         server.shutdown()
         server.server_close()

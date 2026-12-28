@@ -124,7 +124,19 @@ public struct AtlasPageView: View {
     // MARK: Today
 
     private func today(_ page: PageSurface) -> some View {
-        VStack(spacing: 14) {
+        let day = page.visuals.filter { ["Weather", "What to wear", "Your day", "To do", "Coming up"].contains($0.title ?? "") && !$0.rows.isEmpty }
+        return VStack(spacing: 14) {
+            if !day.isEmpty {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 240), spacing: 14, alignment: .top)], spacing: 14) {
+                    ForEach(Array(day.enumerated()), id: \.offset) { _, part in
+                        if part.title == "Weather" {
+                            WeatherCard(now: part.value ?? "", days: Array(part.rows.dropFirst()))
+                        } else {
+                            DayCard(title: part.title ?? "", rows: part.rows) { open = PageDetail.of($0) }
+                        }
+                    }
+                }
+            }
             if let first = page.insights.first {
                 HeroCard(theme: PageTheme.forKind(first.kind) ?? theme, label: words(first.title), value: words(first.value), note: words(first.detail)) { EmptyView() }
             }
@@ -224,7 +236,7 @@ public struct AtlasPageView: View {
                         Marker(pin.title, coordinate: CLLocationCoordinate2D(latitude: pin.latitude, longitude: pin.longitude)).tint(theme.tint)
                     }
                 }
-                .frame(height: 340)
+                .frame(height: pageStage)
                 .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
             }
             LazyVGrid(columns: columns, spacing: 14) {
@@ -253,6 +265,9 @@ extension PageTheme {
 
 // MARK: The pieces
 
+/// How tall the picture at the top of every page is, so no page starts longer or shorter than another.
+let pageStage: CGFloat = 340
+
 /// The large picture at the top of a page: the figure on the page's own colours, with its chart beside or under it.
 struct HeroCard<Chart: View>: View {
     let theme: PageTheme
@@ -276,6 +291,7 @@ struct HeroCard<Chart: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(26)
+        .frame(maxWidth: .infinity, minHeight: pageStage, alignment: .bottomLeading)
         .background(LinearGradient(colors: theme.colors, startPoint: .topLeading, endPoint: .bottomTrailing))
         .clipShape(RoundedRectangle(cornerRadius: 32, style: .continuous))
         .scaleEffect(shown || still ? 1 : 0.985).opacity(shown || still ? 1 : 0)
@@ -365,6 +381,81 @@ struct Split: View {
 }
 
 /// Where a total went: each part with its own colour, figure and share of the largest.
+struct WeatherCard: View {
+    let now: String
+    let days: [PageRow]
+
+    private static func symbol(_ text: String) -> String {
+        let kinds = [("clear", "sun.max.fill"), ("rain", "cloud.rain.fill"), ("snow", "cloud.snow.fill"), ("fog", "cloud.fog.fill"), ("storm", "cloud.bolt.rain.fill")]
+        return kinds.first { text.contains($0.0) }?.1 ?? "cloud.fill"
+    }
+
+    private var colors: [Color] {
+        if now.contains("clear") { return [Color(red: 0.85, green: 0.51, blue: 0.17), Color(red: 0.94, green: 0.69, blue: 0.29)] }
+        if now.contains("rain") || now.contains("storm") { return [Color(red: 0.13, green: 0.22, blue: 0.31), Color(red: 0.25, green: 0.42, blue: 0.53)] }
+        return [Color(red: 0.17, green: 0.42, blue: 0.56), Color(red: 0.30, green: 0.60, blue: 0.65)]
+    }
+
+    var body: some View {
+        let parts = now.split(separator: " ", maxSplits: 1).map(String.init)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(parts.first ?? "").font(.system(size: 54, weight: .semibold))
+                    Text((parts.count > 1 ? parts[1] : "").capitalized).font(.headline)
+                }
+                Spacer()
+                Image(systemName: Self.symbol(now)).font(.system(size: 54)).accessibilityHidden(true)
+            }
+            Spacer(minLength: 0)
+            ForEach(days) { day in
+                let part = day.value.components(separatedBy: ", ")
+                HStack(spacing: 10) {
+                    Text(PageFigures.plainDates(day.label)).lineLimit(1)
+                    Image(systemName: Self.symbol(day.value)).accessibilityHidden(true)
+                    Spacer()
+                    Text(part.first ?? "").fontWeight(.semibold).monospacedDigit()
+                }
+                .font(.subheadline)
+            }
+        }
+        .foregroundStyle(.white)
+        .padding(20)
+        .frame(maxWidth: .infinity, minHeight: 280, alignment: .leading)
+        .background(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// One part of the day: what it is and when, one line each.
+struct DayCard: View {
+    let title: String
+    let rows: [PageRow]
+    let onTap: (PageRow) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(title).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+            ForEach(rows) { row in
+                Button { onTap(row) } label: {
+                    HStack(spacing: 10) {
+                        Capsule().fill(Color.accentColor).frame(width: 4, height: 20)
+                        Text(row.label).fontWeight(.medium).lineLimit(1)
+                        Spacer(minLength: 8)
+                        Text(row.value).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    .font(.subheadline)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(minHeight: 240, alignment: .top)
+        .atlasCard()
+    }
+}
+
 struct SharesCard: View {
     let title: String
     let rows: [PageRow]
@@ -511,7 +602,7 @@ struct EmptyPage: View {
                 Image(systemName: theme.symbol).font(.system(size: 64, weight: .light))
                 Text(line ?? "Connect \(theme.title)").font(.headline).multilineTextAlignment(.center)
             }
-            .foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 330).padding(24)
+            .foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: pageStage - 48).padding(24)
             .background(LinearGradient(colors: theme.colors, startPoint: .topLeading, endPoint: .bottomTrailing))
             .clipShape(RoundedRectangle(cornerRadius: 32, style: .continuous))
         }
@@ -528,7 +619,7 @@ struct LoadingHero: View {
     var body: some View {
         RoundedRectangle(cornerRadius: 32, style: .continuous)
             .fill(LinearGradient(colors: theme.colors, startPoint: .topLeading, endPoint: .bottomTrailing))
-            .frame(height: 260).opacity(bright ? 0.9 : 0.55)
+            .frame(height: pageStage).opacity(bright ? 0.9 : 0.55)
             .onAppear { if !still { withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { bright = true } } }
             .accessibilityLabel("Loading \(theme.title)")
     }
@@ -677,7 +768,7 @@ public struct AllClear: View {
             Image(systemName: "checkmark.circle").font(.system(size: 92, weight: .ultraLight)).foregroundStyle(PageTheme.series[0])
             Text("All clear").font(.title2.weight(.bold))
         }
-        .frame(maxWidth: .infinity, minHeight: 300).atlasCard()
+        .frame(maxWidth: .infinity, minHeight: pageStage).atlasCard()
     }
 }
 #endif

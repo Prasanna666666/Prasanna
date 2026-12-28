@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Collection, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -637,7 +637,7 @@ _PERIOD_OF = {"daily": "day", "weekly": "week", "monthly": "month", "yearly": "y
 
 
 _MONTH_FIRST = re.compile(r"\b([^\W\d_]{3,9})\.? (\d{1,2})(?:st|nd|rd|th)?, (\d{4})\b")  # "January 14, 2027": its comma ends no clause
-_ONLY_A_PRICE = frozenset("cost costs costing price priced pay paid paying pays amount amounts comes total totals charge charged fee premium".split())
+_ONLY_A_PRICE = frozenset("cost costs costing price priced pay payment payments paid paying pays amount amounts comes total totals charge charged fee premium".split())
 
 
 def _one_date(text: str) -> str:
@@ -675,7 +675,8 @@ def _faithful(draft: str, cited: Sequence[str], citations: Sequence[dict[str, An
             told = not words - _ONLY_A_PRICE and any(
                 spoken_of & subject(passage) and any(stated <= figures(clause) for clause in _claim_clauses(passage)) for passage in cited
             )
-            if not told and not any(words & about and stated <= held and qualified == limited for about, held, limited in sources):
+            named = words - _ONLY_A_PRICE or words  # "payment" alone does not say whose: a flight is not proven by a rent payment
+            if not told and not any(named & about and stated <= held and qualified == limited for about, held, limited in sources):
                 return False
             if told:
                 words = words | spoken_of
@@ -692,6 +693,9 @@ def _faithful(draft: str, cited: Sequence[str], citations: Sequence[dict[str, An
     return True
 
 
+_STORED_RECORD = re.compile(r"[a-z_]+: .*\n[a-z_]+: ")
+
+
 def with_missing_citations(draft: str, citations: Sequence[dict[str, Any]], passages: Sequence[dict[str, Any]]) -> tuple[dict[str, Any], ...]:
     """The model's citations, and the exact line behind each stated figure it did not cite, when a passage it was given holds one about the same
     subject. Nothing is added for a figure no passage holds; the checks still decide what is shown."""
@@ -702,7 +706,13 @@ def with_missing_citations(draft: str, citations: Sequence[dict[str, Any]], pass
         return set(_qualitative_tokens(_NUMBER_TOKEN.sub("", text))) - filler, {written if value is None else value for written, value in found}
 
     held = [facts(str(citation.get("quote") or "")) for citation in citations]
-    lines = [(passage, line.strip(), *facts(line)) for passage in passages for line in str(passage.get("text") or "").splitlines() if line.strip()]
+    lines = [
+        (passage, line.strip(), *facts(line))
+        for passage in passages
+        for text in (str(passage.get("text") or ""),)
+        for line in ([text] if _STORED_RECORD.match(text) else text.splitlines())  # a stored record is one fact: its amount means nothing without its name
+        if line.strip()
+    ]
     added: list[dict[str, Any]] = []
     for part in _draft_parts(_one_date(draft)):
         words, stated = facts(part)
@@ -811,6 +821,23 @@ def build_envelope(item: AnswerInput, store: SourceStore, rules: Rules | None = 
 def holds(envelope: dict[str, Any]) -> bool:
     """Whether the owner would be shown the model's answer, and not the sentence that takes its place."""
     return envelope["answer"] not in {SAFE_TEXT, _RESTRICTED_WITHHELD}
+
+
+_SENTENCE_END = re.compile(r"((?<=[.!?])[ \t]+(?=[^\W\d_]|[\"“‘*])|\n+)")
+MIN_KEPT = 0.5  # with less than half of its sentences standing, an answer is written again and not cut down
+
+
+def standing(draft: str, stands: Callable[[str], bool]) -> str | None:
+    """The draft without the sentences that do not stand on their own evidence, or None when too little is left to be the answer."""
+    pieces = _SENTENCE_END.split(draft)
+    said = [(sentence, gap) for sentence, gap in zip(pieces[::2], [*pieces[1::2], ""], strict=True) if sentence.strip()]
+    kept = [(sentence, gap) for sentence, gap in said if stands(sentence)]
+    while kept and kept[-1][0].rstrip().endswith(":"):  # a heading with nothing left under it
+        kept.pop()
+    if not kept or len(kept) < MIN_KEPT * len(said):
+        return None
+    text = "".join(sentence + gap for sentence, gap in kept).strip()
+    return text if stands(text) else None
 
 
 def recheck_saved_answer(envelope: dict[str, Any], sources: SourceStore, *, restricted: bool = False, reply: bool = False) -> dict[str, Any]:

@@ -93,7 +93,7 @@ def test_home_shows_index_progress_and_the_reason_for_each_unreadable_file(serve
             },
         }
     )
-    status, body = get(port, "/home", site)
+    status, body = get(port, "/settings", site)
     assert status == 200
     assert "3 of 10" in body and "building" in body
     assert "Unsupported format" in body and "unsupported_format" in body

@@ -45,10 +45,10 @@ def test_escapes_split_across_chunks_are_decoded_once_complete():
     assert "".join(pieces) == 'line one\nline \u00e9 "quoted" back\\slash'
 
 
-def test_a_reply_without_an_answer_field_streams_nothing_and_stops_looking():
+def test_a_plain_reply_is_shown_as_it_arrives_and_a_data_object_without_an_answer_is_not():
     stream = AnswerTextStream()
-    assert stream.feed("plain text reply") == ""
-    assert stream.feed(" with no JSON at all") == ""
+    assert stream.feed("plain text reply") + stream.feed(" with no JSON at all") == "plain text reply with no JSON at all"
+    assert AnswerTextStream().feed('{"skill": "search-sources"}') == ""
 
 
 def test_tokens_reach_the_sink_before_the_reply_has_finished(tmp_path):

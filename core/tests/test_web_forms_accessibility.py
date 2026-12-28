@@ -105,6 +105,7 @@ def _submit_button(page, form, form_action: str):
 
 def send(page, form_action: str, values: dict[str, str]) -> None:
     """Fill one form's fields and send it from the keyboard: focus its submit button and press Enter."""
+    page.evaluate("document.querySelectorAll('main details').forEach(d => d.open = true)")  # what can be filled in waits behind its own name
     form = page.locator(f"form[action='{form_action}']").first
     for name, value in values.items():
         field = form.locator(f"[name='{name}']")
@@ -114,8 +115,10 @@ def send(page, form_action: str, values: dict[str, str]) -> None:
             field.fill(value)
     button = _submit_button(page, form, form_action)
     button.focus()
-    with page.expect_navigation():
-        page.keyboard.press("Enter")
+    page.evaluate("document.querySelector('#main').firstElementChild.setAttribute('data-before', '')")
+    page.keyboard.press("Enter")
+    if form_action != "/chat":  # a chat grows in place
+        page.locator("[data-before]").wait_for(state="detached")  # the page changes in place, without a reload
 
 
 @pytest.fixture(scope="module")
@@ -222,17 +225,17 @@ def test_the_calendar_forms_with_an_event_and_the_receipts_on_actions(page):
     assert LONG in page.content()
     found = audit(page, "calendar")
     go(page, "/actions")
-    assert "Undo" in page.content() and "Bulk changes" in page.content()
+    assert "Undo" in page.content()
     found += audit(page, "actions")
     assert found == [], "\n".join(found)
 
 
 def test_the_settings_and_consent_forms_and_the_source_behind_an_answer(page):
     go(page, "/settings")
-    assert "Your folders" in page.content()
+    assert "Internet" in page.content()
     found = audit(page, "settings")
     go(page, "/consent")
-    assert "Turning a source on does not index it." in page.content()
+    assert "processed on this computer" in page.content()
     found += audit(page, "consent")
     go(page, "/home")
     send(page, "/chat", {"q": "synthetic boiler service cost?"})
@@ -242,10 +245,11 @@ def test_the_settings_and_consent_forms_and_the_source_behind_an_answer(page):
             break
         page.wait_for_timeout(200)
         page.reload()
-    page.locator("details.sources > summary").click()  # sources are collapsed under the reply until asked for
+    page.locator("ol.citations summary").first.click()  # a source opens from its chip under the reply
     link.first.focus()
-    with page.expect_navigation():
-        page.keyboard.press("Enter")
+    page.evaluate("document.querySelector('#main').firstElementChild.setAttribute('data-before', '')")
+    page.keyboard.press("Enter")
+    page.locator("[data-before]").wait_for(state="detached")  # the page changes in place, without a reload
     assert "Why Atlas says this" in page.content() and "Exact passage" in page.content()
     found += audit(page, "source")
     assert found == [], "\n".join(found)

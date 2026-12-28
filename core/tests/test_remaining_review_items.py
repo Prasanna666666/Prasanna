@@ -232,8 +232,7 @@ def test_shell_privacy_line_does_not_claim_provider_searches_stay_local():
     import atlas_shell
 
     html = atlas_shell.open_shell("mail")
-    assert "Everything here stays on this computer" not in html
-    assert "Provider searches, such as Gmail, are sent to that provider." in html
+    assert "stays on this computer" not in html  # the frame makes no claim at all; Settings says what leaves and what never does
 
 
 def test_voice_recording_input_has_an_accessible_name():

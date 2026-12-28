@@ -119,7 +119,7 @@ def test_the_insight_card_and_the_trip_item_carry_the_computed_fact(tmp_path):
     assert card["detail"] == "Cloudy in Lisbon · 14 days to go"
     body = pages.build("travel", {"trips": facts}, cards)
     trips = next(visual for visual in body["visuals"] if visual["title"] == "Trips")
-    assert trips["items"] == [{"label": "Lisbon city break", "value": "Weather at destination: 12.5 C, cloudy · 14 days to go"}]
+    assert trips["items"] == [{"label": "Lisbon city break", "value": "Lisbon · 14 days to go · 12.5 C, cloudy"}]
 
 
 def test_a_fact_is_today_on_the_day_and_singular_for_one_day():
@@ -139,7 +139,7 @@ def test_owner_sees_the_trip_fact_on_the_travel_page_and_in_the_insight_cards(tm
     h = _harness(tmp_path, _facts(tmp_path, FakeProvider(), ROWS[:1]))
     status, body = h.json("GET", "/v1/pages/travel", version="1.1")
     assert status == 200
-    assert any(visual["title"] == "Trips" and visual["items"][0]["value"].startswith("Weather at destination: 12.5 C") for visual in body["visuals"])
+    assert any(visual["title"] == "Trips" and "12.5 C" in visual["items"][0]["value"] for visual in body["visuals"])
     assert any(card["title"] == "Weather at destination" and card["value"] == "12.5 C" for card in body["insights"])
     status, cards = h.json("GET", "/v1/insights", version="1.1")
     assert status == 200 and any(card["title"] == "Weather at destination" for card in cards["cards"])

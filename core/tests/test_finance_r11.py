@@ -43,8 +43,8 @@ class Core:
         return self.answers.get(path, {"id": body.get("id", ""), "status": status})
 
     def fetch(self, path):
-        assert path == "/v1/finance/summary"
-        return self.summary
+        assert path in ("/v1/finance/summary", "/v1/pages/money")
+        return self.summary if path == "/v1/finance/summary" else None
 
 
 def form(**fields):

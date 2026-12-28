@@ -206,19 +206,13 @@ struct MobileSettingsView: View {
 
     private var dataPage: some View {
         VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
-            MobileGroup("Sources Atlas can use on this phone") {
+            MobileGroup("Open to your chat") {
                 if state.allowedSources.isEmpty {
-                    ValueRow(label: "No source allowed", value: "Allow on your Mac")
+                    ValueRow(label: "Nothing yet", value: "Open Atlas on your Mac")
                 }
                 ForEach(state.allowedSources, id: \.self) { source in
-                    toggleRow(DomainLoaders.words(source), Binding(
-                        get: { state.selectedSources.contains(source) },
-                        set: { state.changeSource(source, include: $0) }
-                    ))
+                    ValueRow(label: DomainLoaders.words(source), value: "On")
                 }
-            }
-            MobileGroup("Allowing and turning off") {
-                ValueRow(label: "Allow or turn off sources", value: "On your Mac, in Settings")
             }
         }
     }

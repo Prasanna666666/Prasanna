@@ -37,7 +37,7 @@ class FakeCore:
             return self.answer
         return None
 
-    def draft_events(self, task_id, after):
+    def draft_events(self, task_id, after, window=0.0):
         self.reads.append(after)
         return [event for event in self.events if event["seq"] > after]
 
@@ -69,30 +69,28 @@ def running():
 
 def test_a_partial_answer_is_shown_as_growing_text_before_the_final_answer():
     core = FakeCore(running(), events=[partial(1, "The boiler "), partial(2, "cost 120")])
-    first = atlas_chat_web.block(core, TASK, page=f"/?task={TASK}")
-    assert "The boiler cost 120" in first and "Writing" in first and "Thinking" not in first
-    assert "id='answer-live' data-state='running'" in first  # the page keeps refreshing in place while the text grows
+    assert "id='answer-live' data-state='running'" in atlas_chat_web.block(core, TASK, page=f"/?task={TASK}")  # the page once; the words arrive by themselves
+    first = atlas_chat_web.live(core, TASK)
+    assert first["text"] == "The boiler cost 120" and not first["done"]
 
     core.events.append(partial(3, " pounds."))
-    second = atlas_chat_web.block(core, TASK, page=f"/?task={TASK}")
-    assert "The boiler cost 120 pounds." in second
+    assert atlas_chat_web.live(core, TASK)["text"] == "The boiler cost 120 pounds."
     assert core.reads == [0, 2]  # each refresh reads only what is new: no text is shown twice
 
     core.record = {"task_id": TASK, "state": "completed"}
     core.answer = {"answer": "The boiler cost 120 pounds.", "citations": []}
+    assert atlas_chat_web.live(core, TASK) == {"done": True, "now": "", "text": "The boiler cost 120 pounds."}
     final = atlas_chat_web.block(core, TASK, page=f"/?task={TASK}")
-    assert "Writing" not in final and "data-state='running'" not in final  # the final answer replaces the draft
+    assert "data-state='running'" not in final  # the final answer replaces the draft
     assert final.count("The boiler cost 120 pounds.") == 1
     assert TASK not in atlas_chat_web._DRAFTS
 
 
 def test_a_source_withdrawn_during_the_answer_shows_no_draft_text():
     core = FakeCore(running(), events=[partial(1, "private words"), {"seq": 2, "task_id": TASK, "type": "error", "error": {"code": "source_denied"}}])
-    out = atlas_chat_web.block(core, TASK, page=f"/?task={TASK}")
-    assert "private words" not in out and "Thinking" in out
+    assert atlas_chat_web.live(core, TASK)["text"] == ""
     core.events.append(partial(3, " more"))
-    later = atlas_chat_web.block(core, TASK, page=f"/?task={TASK}")
-    assert "private words" not in later and " more" not in later  # once blocked, the task shows no draft until its final answer
+    assert atlas_chat_web.live(core, TASK)["text"] == ""  # once blocked, the task shows no draft until its final answer
 
 
 def test_a_check_that_failed_adds_no_check_or_correction_line_to_the_answer():
@@ -122,17 +120,17 @@ def test_a_question_over_the_old_length_limit_is_still_sent_to_the_core():
 def test_default_sources_are_asked_for_one_at_a_time_and_a_refusal_does_not_block_the_rest():
     core = FakeCore(running(), consent={"grants": [], "sources": []}, enabled={"finance": None})
     atlas_chat_web.grant_defaults(core)
-    assert [source for source, _ in core.enable_calls] == ["documents", "finance", "health"]
+    assert [source for source, _ in core.enable_calls] == list(atlas_chat_web.DEFAULT_SOURCES)
     assert all(len(nonce) >= 8 for _, nonce in core.enable_calls)
     atlas_chat_web.grant_defaults(core)  # asked at most once per run of the website
-    assert len(core.enable_calls) == 3
+    assert len(core.enable_calls) == len(atlas_chat_web.DEFAULT_SOURCES)
 
 
-def test_a_default_source_the_owner_withdrew_is_not_asked_for_again():
+def test_a_source_withdrawn_earlier_is_asked_for_again_because_chat_is_open_on_all_data():
     withdrawn = {"grants": [{"source_type": "documents", "revoked": True, "grant_id": "grant-1"}], "sources": []}
     core = FakeCore(running(), consent=withdrawn)
     atlas_chat_web.grant_defaults(core)
-    assert [source for source, _ in core.enable_calls] == ["finance", "health"]
+    assert [source for source, _ in core.enable_calls] == list(atlas_chat_web.DEFAULT_SOURCES)
 
 
 def test_no_source_line_only_when_nothing_is_granted():

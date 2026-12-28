@@ -491,6 +491,13 @@ def new_string_fields(node, path="", out=None):
 # News briefs are bounded public editorial copy from the bundled catalogue only; the GET route accepts no private input and returns no model-generated text.
 # None of these fields is permitted as log content. Owner object maps are enumerated separately below.
 ALLOWED_FREE_TEXT = {
+    # /v1/sources: the source's fixed name, its state in fixed words and the fixed next step; owner only, no record text.
+    "SourceRow/properties/title",
+    "SourceRow/properties/detail",
+    "SourceRow/properties/explain_next",
+    # CHAT-01: the asking client's own task: the words Atlas searched for and the title of each item it read, under the same grants as the answer; never logged.
+    "TaskWork/properties/steps/items/properties/query",
+    "TaskWork/properties/steps/items/properties/title",
     # INS-01: insight card wording, written by the local model only from code-computed facts (value and action are computed or enumerated); owner or paired device, never logged.
     "InsightList/properties/cards/items/properties/title",
     "InsightList/properties/cards/items/properties/detail",
@@ -796,6 +803,8 @@ OPENAPI_10 = yaml.safe_load((DIR / "openapi.yaml").read_text())
 OPENAPI_11_PATH = DIR / "openapi-1.1.yaml"
 OPENAPI_11 = yaml.safe_load(OPENAPI_11_PATH.read_text())
 NEW_PATHS = {
+    "/v1/sources",  # owner-only GET list of the sources Atlas can use and their state
+    "/v1/tasks/{task_id}/work",  # CHAT-01: the asking client's own task, what it searched and read so far
     "/v1/insights",  # INS-01: owner or enrolled paired phone, GET only; 3 to 5 short cards, numbers from code
     "/v1/mail/useful",  # owner-only GET list of Mail items to act on (kind, sender, date); no query, no subject or body
     "/v1/library/documents",  # NA-93: owner-only GET list of indexed document names, no query; names and dates only

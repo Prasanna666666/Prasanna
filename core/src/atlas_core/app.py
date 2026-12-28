@@ -29,7 +29,7 @@ from typing import Any
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from . import apple_sources
+from . import apple_sources, day_glance, occasions
 from .access import OSPermissionProvider, SourceAccess
 from .actions import (
     APPROVAL_SCHEMA_VERSION,
@@ -146,7 +146,7 @@ from .provider_mail_session import ProviderMailSession, SealedFileHistory
 from .read_audit import ReadAuditFile
 from .record_actions import register_conversation_erase, register_record_actions
 from .records import DOCUMENT_REF, LOCAL_EDIT_DOMAINS, Record
-from .recordstore import RESTRICTED_ERASE_DOMAINS, RecordStore, StoredRecords, StoreError
+from .recordstore import OWN_RECORD_SOURCES, RESTRICTED_ERASE_DOMAINS, OwnRecords, RecordStore, StoredRecords, StoreError
 from .recordstore import SCHEMA_VERSION as records_schema
 from .research_settings import ResearchSettings
 from .reviewed_domain_ask import ReviewedDocument, ReviewedDomainAsk, ReviewedDomainRequest
@@ -175,13 +175,14 @@ MAX_FINANCE_SOURCE_PATH = 1024
 LOW_DISK_INDEX_SLICE = 4
 CLOSE_DRAIN_SECONDS = 10.0  # how long close() waits for requests in flight before it closes the stores
 WATCH_SECONDS = 60  # how often the watchers look for what needs the owner's attention
+DAY_DOMAINS = ("calendar", "travel", "admin", "projects", "commitments", "inventory")  # the records Today reads its schedule and deadlines from
 RETRY_BASE_SECONDS = 0.05  # the pause between rounds of a worker loop, and the first retry wait after a failure
 RETRY_CAP_SECONDS = 30.0  # a loop that keeps failing waits at most this long between attempts
 
 
 def _travel_trip_rows(edits: Any, access: Any) -> list[dict[str, Any]]:
-    """The Travel records as the trip helpers read them. Empty without the Travel grant: no trip data is read for a source not granted."""
-    if edits is None or access.grant_id("travel") is None:
+    """The Travel records as the trip helpers read them. They are the owner's own records and stand under the calendar source (OWN_RECORD_SOURCES)."""
+    if edits is None or (access.grant_id("calendar") is None and access.grant_id("travel") is None):
         return []
     return [
         {
@@ -300,6 +301,8 @@ class CoreConfig:
     records: Mapping[str, tuple[Mailbox, str]] = field(
         default_factory=dict
     )  # Stage 5 domains: source type -> (read-only record source, that store's own key); one encrypted index per type
+    index_on_grant: bool = False  # chat is open on all the owner's data: a source is indexed as soon as it is allowed, without a second "Index now"
+    search_own_records: bool = False  # a question may also be asked of the owner's own trips, events, promises, notes and projects (the edits store)
     clock: Callable[[], datetime] = lambda: datetime.now(UTC)
     allowed_uids: Iterable[int] | None = None
     egress: EgressGateway | None = None  # public-web task research is off without an explicitly configured search service
@@ -554,6 +557,10 @@ class Core:
                 )
             for name, (source, key) in c.records.items():
                 indexes[name] = MailIndex(c.data_dir / f"{name}.db", key, source, name, access=self.access)
+            for name in OWN_RECORD_SOURCES if c.search_own_records and c.edits_key is not None else ():
+                if name not in indexes:
+                    key = hmac.new(c.edits_key.encode(), f"atlas own {name} index v1".encode(), hashlib.sha256).hexdigest()  # its own derived key
+                    indexes[name] = MailIndex(c.data_dir / f"own-{name}.db", key, OwnRecords(lambda: getattr(self, "edits", None), name), name, access=self.access)
         except BaseException:
             self.indexes = indexes  # the ones already open are closed by the constructor's failure path
             raise
@@ -577,8 +584,8 @@ class Core:
         self.mail_attachment_authority = self._mail_attachment_authority(c)
         self.indexes = self._build_indexes(c)
         self.designation.allow_configured_sources(self.indexes)
-        # PRD-Q05: the owner's files and mail are not indexed until the owner asks; other record sources are unchanged.
-        files_and_mail = [source[0] for source in (c.documents, c.photos, c.mailbox) if source is not None]
+        # PRD-Q05: files and mail wait for the owner's "Index now", unless the host was set to index each source once it is allowed (DECISIONS, 28 Dec 2026).
+        files_and_mail = [source[0] for source in (c.documents, c.photos, c.mailbox) if source is not None and not c.index_on_grant]
         self.indexing = IndexingChoice(c.data_dir / "indexing.json", files_and_mail, self.access.grant_id)
         self._refresh_adapter_types()
         self.tasks = TaskStore(c.data_dir / "tasks.db", c.task_key)
@@ -597,6 +604,7 @@ class Core:
             self._notification_grant_current,
             key=notification_key,
         )
+        self._home_weather = WeatherService(c.data_dir / CONFIG_FILE, OpenMeteoProvider(_open_meteo_fetch, c.data_dir / LOCATION_CACHE))
         self.places = LocationTriggers()  # UC-037: in memory only, so every start has all place reminders off
         self._external_watch_ids = tuple(sorted(catalogue())) if c.secrets is not None and c.edits_key is not None else ()
         watch_sources = [*self.indexes, *(EXTERNAL_PREFIX + name for name in self._external_watch_ids)]
@@ -1044,6 +1052,7 @@ class Core:
             trip_weather=self._trip_weather,
             trip_map=self._trip_map,
             trip_records=self._trip_record_rows,
+            day=self._day,
             bank_statement_import=self._import_bank_statement,
             saved_portfolio=self._saved_portfolio,
             connected_portfolio=self._connected_portfolio,
@@ -1062,7 +1071,7 @@ class Core:
             restricted_grant=self.access.grant_id,
             read_audit=self.read_audit.record,
             sources_status=lambda: build_sources(self._sources_facts(), load_rules().connectable_sources),
-            weather=WeatherService(c.data_dir / CONFIG_FILE, OpenMeteoProvider(_open_meteo_fetch, c.data_dir / LOCATION_CACHE)).status,
+            weather=self._home_weather.status,
             subject_export=self._export_subject_records,
             x_timeline=c.x_timeline,
             calendar_plan=self._calendar_windows if self.edits is not None else None,
@@ -1434,8 +1443,24 @@ class Core:
             weather_configured=(self.config.data_dir / CONFIG_FILE).is_file(),
         )
 
+    def _day(self, bills: list[dict[str, Any]]) -> dict[str, Any]:
+        """Today at a glance: the weather at the saved place, and the owner's schedule, deadlines and coming dates from the records kept in this app.
+        The records need the calendar grant; the weather needs only the place the owner saved. Nothing of the records is sent anywhere."""
+        out: dict[str, Any] = {"weather": self._home_weather.day()}
+        if self.edits is None or self.access.grant_id("calendar") is None:
+            return out
+        today = self.clock().astimezone(self.config.timezone).date()
+        records = [(domain, row.record.title, row.record.fields) for domain in DAY_DOMAINS for row in self.edits.in_domain(domain)]
+        people = [] if self.memory is None else occasions.commitments(self.memory, today)
+        meals = (self.edits.household("week")[1] or {}).get("meals") or {}
+        return out | {
+            "schedule": day_glance.schedule(records, meals, today, self.config.timezone),
+            "due": day_glance.due(records, bills, today),
+            "soon": day_glance.soon(records, people, today),
+        }
+
     def _trip_weather(self) -> list[dict[str, Any]]:
-        """Weather at each upcoming trip's destination (Travel records with a destination and a date). Needs the Travel grant, a provider and the
+        """Weather at each upcoming trip's destination (Travel records with a destination and a date). Needs the calendar grant, a provider and the
         owner's provider key; otherwise []. The destination name is what the provider receives; the home city is never used here."""
         rows = _travel_trip_rows(self.edits, self.access)
         if not rows:
@@ -1445,11 +1470,11 @@ class Core:
         return trip_weather.weather_facts(rows, provider, self.config.data_dir / CONFIG_FILE, today)
 
     def _trip_record_rows(self) -> list[dict[str, Any]]:
-        """The Travel records as trip rows for the Travel page's trip cards. Needs the Travel grant (checked by _travel_trip_rows); otherwise []."""
+        """The Travel records as trip rows for the Travel page's trip cards. Needs the calendar grant (checked by _travel_trip_rows); otherwise []."""
         return _travel_trip_rows(self.edits, self.access)
 
     def _trip_map(self, facts: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        """Map pins for the Travel page: one per planned trip with a destination that geocodes. Needs the Travel grant (checked by _travel_trip_rows).
+        """Map pins for the Travel page: one per planned trip with a destination that geocodes. Needs the calendar grant (checked by _travel_trip_rows).
         Only the destination name is sent to the geocoding service; the coordinates are cached under the data folder by name. `facts` are the
         trip weather facts, used only for the pin detail."""
         rows = _travel_trip_rows(self.edits, self.access)
@@ -2351,6 +2376,7 @@ class Core:
         held_back = c.require_restore_drill and not drill_passed(c.data_dir, c.clock)
         adapters = [
             *c.records,
+            *(OWN_RECORD_SOURCES if c.search_own_records and c.edits_key is not None else ()),
             *([c.photos[0]] if c.photos is not None else []),
             *(["public_web"] if c.egress is not None else []),
         ]  # public web is offered only when a search service is configured

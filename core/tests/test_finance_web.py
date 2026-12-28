@@ -311,7 +311,7 @@ def test_through_the_real_core_each_chart_bar_opens_the_records_it_sums_and_they
         core.start()
         world.enable(core, "finance")
         web = Website(world.docs, atlas_core_link.CoreLink(world.client()))
-        page = web.call("GET", "/finance")
+        page = web.call("GET", "/finance?view=records")
         forms = [
             dict(re.findall(r"name='(\w+)' value='([^']*)'", form))
             for form in re.findall(r"<form method='post' action='/finance/bar-evidence'>(.*?)</form>", page)

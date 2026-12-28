@@ -142,7 +142,7 @@ def mail_site(tmp_path):
 
 def test_health_page_shows_medication_entries_and_the_signed_forms(served):
     site, core, port = served
-    status, _, body = request(port, "GET", "/health", site)
+    status, _, body = request(port, "GET", "/health?view=records", site)
     assert status == 200 and MED_HINT in body
     assert "action='/health/readings'" in body and "action='/health/medication-log/remove'" in body
     assert ("fetch", "/v1/health/medication-log") in core.calls
@@ -151,7 +151,7 @@ def test_health_page_shows_medication_entries_and_the_signed_forms(served):
 def test_health_forms_are_hidden_without_a_core_link(served):
     site, _, port = served
     site.core_link = None
-    _, _, body = request(port, "GET", "/health", site)
+    _, _, body = request(port, "GET", "/health?view=records", site)
     assert "action='/health/readings'" not in body and "Import and entry are not available" in body
 
 
@@ -205,7 +205,7 @@ def test_health_post_without_the_cookie_reaches_no_core_route(served):
 
 def test_finance_page_offers_forms_when_the_core_post_is_wired(served):
     site, _, port = served
-    _, _, body = request(port, "GET", "/finance", site)
+    _, _, body = request(port, "GET", "/finance?view=records", site)
     assert "/finance/entry" in body
 
 

@@ -140,8 +140,9 @@ def test_news_file_picker_and_coverage_filters_in_chromium():
             page.route("**/*", respond)
             page.goto(base + news.ROUTE)
             page.get_by_role("link", name="AI models").click()
-            assert "topic=models" in page.url
+            page.wait_for_url("**topic=models**", wait_until="commit")
             assert page.get_by_text("1 of 2 returned stories shown").is_visible()
+            page.evaluate("document.querySelectorAll('main details').forEach(d => d.open = true)")
             page.locator("#news-file").set_input_files({"name": "selected.xml", "mimeType": "text/xml", "buffer": NEWS_TEXT.encode()})
             assert not posted  # selecting a file alone sends nothing
             with page.expect_navigation():
@@ -165,7 +166,7 @@ def test_news_file_picker_and_coverage_filters_in_chromium():
             page.locator("#news-interest").fill("")
             assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1")
             page.get_by_role("link", name="Clear preview").click()
-            assert not page.get_by_text("Fixture rumour").count()
+            page.get_by_text("Fixture rumour").first.wait_for(state="detached")
             assert not other_requests
         finally:
             browser.close()
