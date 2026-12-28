@@ -437,6 +437,18 @@ def refresh_link(href: str) -> str:
 
 LIVE_SCRIPT = """(function(){
 var box=document.getElementById('answer-live');if(!box)return;var tries=0;
+var calm=!!(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+/* The draft is revealed one word at a time: data-full holds the text the Core has so far, data-shown how much is on screen. */
+function typeOut(){
+  var el=document.querySelector('#answer-live .stream');if(!el)return;
+  var full=el.getAttribute('data-full')||'',n=+(el.getAttribute('data-shown')||0);
+  if(calm){n=full.length;}
+  else if(n<full.length){var rest=full.slice(n);var m=/^\\s*\\S+\\s*/.exec(rest);n+=m?m[0].length:rest.length;}
+  if(n>full.length)n=full.length;
+  el.setAttribute('data-shown',String(n));
+  var part=full.slice(0,n);if(el.textContent!==part)el.textContent=part;
+}
+typeOut();setInterval(typeOut,40);
 function tick(){
   if(document.hidden){return setTimeout(tick,2000);}
   if(++tries>300)return;
@@ -445,7 +457,13 @@ function tick(){
     var fresh=doc.getElementById('answer-live');var now=document.getElementById('answer-live');
     if(!now)return;
     if(!fresh){location.reload();return;}
-    if(fresh.getAttribute('data-state')==='running'){ if(fresh.innerHTML!==now.innerHTML){now.innerHTML=fresh.innerHTML;} setTimeout(tick,2000); }
+    if(fresh.getAttribute('data-state')==='running'){
+      var old=now.querySelector('.stream');var kept=old?old.getAttribute('data-shown'):null;
+      now.innerHTML=fresh.innerHTML;
+      var next=now.querySelector('.stream');
+      if(next&&kept!==null){next.setAttribute('data-shown',kept);next.textContent=(next.getAttribute('data-full')||'').slice(0,+kept);}
+      setTimeout(tick,2000);
+    }
     else { location.reload(); }
   }).catch(function(){setTimeout(tick,4000);});
 }
@@ -471,7 +489,7 @@ def block(link: Any, task_id: str, *, page: str, playback: Any = None) -> str:
     if record.get("state") not in TERMINAL:
         draft = draft_text(link, task_id)  # the answer text growing in the answer position; the final answer replaces it
         shown = (
-            f"<div class='answer draft'><p class='reply' style='white-space: pre-wrap'>{_e(draft)}</p><p role='status'><small>Writing</small></p></div>"
+            f"<div class='answer draft'><p class='reply stream' data-full='{_e(draft)}' style='white-space: pre-wrap'>{_e(draft)}</p><p role='status'><small>Writing</small></p></div>"
             if draft
             else "<p role='status'>Thinking. The answer appears here when it is ready.</p>"
         )

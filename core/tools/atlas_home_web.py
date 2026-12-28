@@ -36,27 +36,27 @@ HOME_CSS = """
 .content:has(.home){max-width:none;padding-top:0;padding-bottom:16px;display:flex;flex-direction:column}
 .home{flex:1;display:flex;flex-direction:column;gap:14px;width:100%;max-width:760px;margin:0 auto}
 .home p{max-width:none}
-/* An empty Home: contour lines spread from the question box, faded behind the words. Decoration only. */
-.content:has(.home.fresh){background:linear-gradient(var(--bg) 48px,transparent 110px),radial-gradient(ellipse 500px 260px at 50% 46%,var(--bg) 84%,transparent),radial-gradient(ellipse 62% 66% at 50% 45%,transparent 45%,var(--bg)),
-  repeating-radial-gradient(ellipse 600px 330px at 50% 45%,transparent 0 27px,color-mix(in srgb,var(--accent) 42%,transparent) 28px,transparent 29.5px)}
-.content:has(.home:not(.fresh)){background:none}
+/* Claude-style chat: one quiet column, no decoration. The Atlas green is only the send button's accent. */
+.content:has(.home){background:none}
+.home .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.app[data-section='home'] .rail-head,.app[data-section='home'] .quiet .navlink>span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .home.fresh .page-head{background:transparent}
 .home.fresh .hello,.home.fresh .composer,.home.fresh .starters{animation:home-in .5s cubic-bezier(.2,.8,.2,1) both}
 .home.fresh .composer{animation-delay:.06s}
 .home.fresh .starters{animation-delay:.12s}
 @keyframes home-in{from{opacity:0;transform:translateY(10px)}}
-.home .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .home .page-head{position:sticky;top:0;z-index:3;margin:0;padding:12px 0;gap:4px;background:var(--bg)}
 .home .page-head h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-.home .page-head nav{display:flex;flex-wrap:wrap;gap:2px;margin-left:-10px;flex:1}
+.home .page-head nav{display:flex;flex-wrap:wrap;gap:2px;margin-left:0;flex:1;justify-content:flex-end}
 .home .page-head nav a{padding:5px 10px;border-radius:999px;font-size:.86rem;color:var(--muted)}
 .home .page-head nav a:hover{background:var(--surface-2);color:var(--ink);text-decoration:none}
-.home .page-head nav a.new{color:var(--accent)}
+.home .page-head nav a.new{display:grid;place-items:center;width:36px;height:36px;padding:0;border-radius:999px;color:var(--muted)}
+.home .page-head nav a.new:hover{color:var(--ink)}
 .home .page-head form{margin:0}
 .home .page-head button,.home .page-head .lede{font-size:.8rem;font-weight:600;min-height:32px;padding:4px 12px;margin:0;background:transparent;color:var(--muted);border:1px solid var(--line);border-radius:999px}
 .home .page-head button:hover{border-color:var(--muted);color:var(--ink)}
 .home .notice{margin:0;padding:10px 16px;border-radius:var(--radius-s);background:var(--accent-soft);color:var(--ink);font-size:.92rem}
-.home .chat-log{flex:1;display:flex;flex-direction:column;gap:18px;padding:12px 0 20px}
+.home .chat-log{flex:1;display:flex;flex-direction:column;gap:28px;padding:16px 0 24px}
 .home.fresh .chat-log{flex:0;margin-top:auto;padding:0 0 8px}
 .home.fresh .composer{position:static;background:none}
 .home.fresh>:last-child{margin-bottom:auto;padding-bottom:9vh}
@@ -65,20 +65,23 @@ HOME_CSS = """
 .home .hello .mark svg{width:34px;height:34px}
 .home .hello p{margin:0;color:var(--muted);line-height:1.45}
 .home .hello p.ask{font-family:var(--serif);font-size:clamp(1.9rem,5vw,2.7rem);font-weight:700;letter-spacing:-.04em;line-height:1.15;color:var(--ink)}
-.home .bubble.you{align-self:flex-end;max-width:80%;margin:0;padding:10px 16px;border-radius:18px 18px 4px 18px;background:var(--accent-soft);color:var(--ink);white-space:pre-wrap}
-.home .answer{margin:0}
-.home .reply{font-size:1.05rem;line-height:1.7;white-space:pre-wrap;margin:0}
+.home .bubble.you{align-self:flex-end;max-width:80%;margin:0;padding:10px 18px;border-radius:20px 20px 6px 20px;background:var(--surface-2);color:var(--ink);font-size:1rem;line-height:1.55;white-space:pre-wrap}
+.home .answer{margin:0;max-width:100%}
+.home .reply{font-size:1rem;line-height:1.75;white-space:pre-wrap;margin:0;color:var(--ink)}
 .home .answer>details{display:inline-block;vertical-align:top;margin:8px 8px 0 0}
 .home .answer>details[open]{display:block}
 .home .chat-log summary{font-size:.82rem;color:var(--muted);font-weight:600;cursor:pointer}
 .home .answer>details>summary{display:inline-block;padding:4px 12px;border:1px solid var(--line);border-radius:999px;background:var(--surface)}
 .home .answer>details>summary:hover{color:var(--ink);border-color:var(--muted)}
 .home .composer{position:sticky;bottom:0;z-index:2;padding-bottom:4px;background:var(--bg)}
-.home .ask-card{border:1px solid var(--line);border-radius:22px;background:var(--surface);box-shadow:0 6px 28px rgba(23,35,34,.08);padding:8px 10px 10px}
-.home .ask-card:focus-within{border-color:var(--muted)}
+.home .ask-card{border:1px solid var(--line);border-radius:28px;background:var(--surface);box-shadow:0 4px 24px rgba(23,35,34,.07);padding:10px 10px 8px 18px}
+.home .ask-card:focus-within{border-color:var(--field-line)}
 .home .ask-card:has(.bar input:focus-visible){border-color:var(--focus);box-shadow:0 0 0 2px var(--focus)}
 .home .bar{margin:0}
-.home .bar input{flex:1 1 100%;min-width:0;min-height:56px;padding:12px 10px;border:0;background:transparent;font-size:1.12rem}
+.home .bar{display:flex;align-items:flex-end;gap:8px}
+.home .bar input{flex:1 1 auto;min-width:0;min-height:44px;padding:10px 0;border:0;background:transparent;font:inherit;font-size:1rem;color:var(--ink)}
+.home .bar .send{flex:0 0 auto;display:grid;place-items:center;width:38px;height:38px;min-height:38px;padding:0;margin:0;border:0;border-radius:999px;background:var(--brand);color:var(--accent-ink);font-size:1.15rem;font-weight:700;line-height:1;cursor:pointer}
+.home .bar .send:hover{filter:brightness(1.08)}
 .home .bar input::placeholder{color:var(--muted);opacity:1}
 .home .bar input:focus-visible{outline:none}
 .home .chat-log form>label{flex:1 1 260px}

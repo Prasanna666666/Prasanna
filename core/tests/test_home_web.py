@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
+import atlas_chat_web
 import atlas_home_web
 import atlas_web
 import pytest
@@ -118,6 +119,18 @@ def test_home_renders_no_select_file_input_checkbox_or_search_input_only_the_cha
         assert gone not in page, gone
     assert page.count("<input") == 1 and "type='text' name='q'" in page  # the one text box
     assert "How can I help?" not in page and "class='starters'" not in page  # Home shows no heading and no starter prompts
+
+
+def test_a_message_list_renders_user_and_assistant_turns_with_the_claude_layout_classes(tmp_path):
+    user = atlas_chat_web._asked("task-1", {"objective": "What did the boiler cost?"})  # the owner's bubble, on the right
+    assistant = "<div class='answer'><p class='reply'>It cost 120 pounds.</p></div>"  # the answer, unboxed, on the left
+    page = atlas_home_web.home_page(_Site(tmp_path), core_html=user + assistant).decode()
+    log = page[page.index("<div class='chat-log'>") : page.index("<div class='composer'>")]
+    assert log.index("<p class='bubble you'>What did the boiler cost?</p>") < log.index("<div class='answer'><p class='reply'>It cost 120 pounds.</p></div>")
+    css = atlas_home_web.HOME_CSS
+    assert ".home .bubble.you{align-self:flex-end" in css and ".home .answer{margin:0" in css  # user right, answer left with no box
+    assert ".home .bar .send{" in css and "var(--brand)" in css  # the green is the send button only
+    assert ".home .reply{font-size:1rem" in css
 
 
 def test_home_has_no_starter_prompts_and_no_example_questions_in_any_state(tmp_path):
