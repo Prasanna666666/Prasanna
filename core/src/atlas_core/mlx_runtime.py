@@ -289,6 +289,7 @@ def _without_thinking(text: str) -> str:
     return _THINKING.sub("", text).replace("<channel|>", "").strip()
 
 
+_PASSAGE_MARK = re.compile(r"[ \t]*⟦[^⟧\n]*⟧")  # Atlas's own mark around a passage, copied into the reply: it is no part of the answer
 _ANSWER_OPEN = re.compile(r'"answer"\s*:\s*"')
 _HEAD_LIMIT = 4096  # text before the answer field; a reply with no such field is plain text and is not streamed as JSON
 
@@ -410,6 +411,7 @@ def _repeated(answer: str, passages: Sequence[Any]) -> tuple[dict[str, Any], ...
 
 def _plain_answer(raw: str, context: ModelContext) -> ModelAnswer:
     """A reply in plain words: its text, and what it says it used on its last line. Data blocks after the words are no part of the answer."""
+    raw = _PASSAGE_MARK.sub("", raw)
     listed = _USED.search(raw)
     text = raw[: listed.start()] if listed else raw
     if (block := re.search(r"\n\s*(?:```|\{\s*\")", text)) and text[: block.start()].strip():

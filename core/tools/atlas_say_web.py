@@ -28,6 +28,7 @@ KEPT = 32
 EXEMPT = ("/", "/home", "/chat", "/say", "/connections", "/mail/connect", "/sites", "/setup", "/settings")
 _FORM = re.compile(r"<form\b[^>]*>.*?</form>", re.DOTALL | re.IGNORECASE)
 _HEADING = re.compile(r"<h[1-3]\b[^>]*>(.*?)</h[1-3]>", re.DOTALL | re.IGNORECASE)
+_TABLE = re.compile(r"<table\b.*?</table>", re.DOTALL | re.IGNORECASE)
 _TAG = re.compile(r"<[^>]+>")
 _KINDS = {"date": "date", "time": "time", "datetime-local": "datetime", "number": "number", "range": "number"}
 _TYPED = ("text", "search", "email", "tel", "url")
@@ -122,7 +123,7 @@ class _Reader(HTMLParser):
         if tag == "form":
             self.form.action = str(given.get("action") or "")
             self.form.reads = str(given.get("method") or "get").lower() != "post"
-            self.form.other = given.get("id") == "home-ask"
+            self.form.other = given.get("id") == "home-ask" or "data-asks" in given  # a question about the rows ticked beside it is itself a chat line
             self.form.talk = "data-talk" in given
         elif tag == "label":
             self._label, self._labelled, self._label_for = [], [], str(given.get("for") or "")
@@ -199,6 +200,7 @@ SAY_CSS = (
     ".say input[type=text]{flex:1 1 auto;width:auto;max-width:none;min-width:0;min-height:48px;margin:0;padding:0 14px;border:0;background:none;font-size:1.05rem}.say input:focus-visible{outline:none}"
     ".say .send{flex:0 0 auto;display:grid;place-items:center;width:48px;height:48px;min-height:0;padding:0;margin:0;border-radius:50%}"
     ".said .row{display:flex;justify-content:space-between;gap:18px;padding:10px 0;border-bottom:1px solid var(--line)}.said .row strong{text-align:right;white-space:pre-wrap}"
+    "[data-asks] input:is([type=text],:not([type])){width:100%;max-width:none;min-height:52px;padding:0 20px;border:0;border-radius:33px;background:var(--surface);box-shadow:0 0 0 1px var(--line);font-size:1.05rem}"
     "@media(max-width:760px){.say{bottom:0;padding-bottom:100px}}"
 )
 
@@ -254,11 +256,11 @@ def rewrite(page: str, body: str, said: Said) -> str:
         before = list(_HEADING.finditer(body, 0, found.start()))
         form.about = _plain(inner.group(1) if inner else before[-1].group(1) if before else "")
         taken.append(form)
-        return ""
+        return "".join(table for table in _TABLE.findall(found.group(0)) if not re.search(r"<(input|textarea|select)\b", table))
 
     changed = _FORM.sub(swap, body)
     if not taken:
-        return body
+        return _placed(body, f"<style>{SAY_CSS}</style>") if "data-asks" in body else body
     talk = next((form for form in taken if form.talk), None)
     if talk is not None:
         line = _bar(talk.action, talk.hidden, talk.fields[0].name, talk.fields[0].label, "")

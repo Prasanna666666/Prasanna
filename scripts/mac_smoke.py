@@ -90,7 +90,7 @@ def answer(core: Any) -> bool:
             state = core.get(f"/v1/tasks/{task}")
             return (
                 state
-                if state["state"] in ("completed", "failed", "cancelled", "partial")
+                if state["state"] in ("completed", "failed", "cancelled", "partially_completed")
                 else None
             )
 
@@ -154,6 +154,8 @@ def main() -> int:
     finally:
         core_process.terminate()
         core_process.wait(30)
+    if not ok:
+        print((DATA / "smoke.log").read_text(errors="replace")[-6000:])
     print("RESULT:", "works" if ok else "does not work yet")
     return 0 if ok else 1
 

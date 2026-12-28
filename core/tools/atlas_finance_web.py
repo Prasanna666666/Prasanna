@@ -165,7 +165,7 @@ def _month_evidence(evidence: dict[str, Any] | None) -> str:
         f"<section><h2>Records for {_text(month)}, {_text(currency)}</h2>"
         f"<p>{_text(evidence.get('count'))} records. Income {_text(evidence.get('income'))}, expense {_text(evidence.get('expense'))}, "
         f"net {_text(evidence.get('net'))}. Computed by code from these records.</p>"
-        f"<form method='post' action='/finance/ask'><table><thead><tr>{heads}</tr></thead><tbody>{rows}</tbody></table>"
+        f"<form method='post' action='/finance/ask' data-asks><table><thead><tr>{heads}</tr></thead><tbody>{rows}</tbody></table>"
         f"<label>Finance question about the picked records (1 to {MAX_PICKED}) <input name='question' required maxlength='{MAX_ASK_QUESTION}'></label>"
         f"<button type='submit'>Ask about picked Finance records</button></form>{pages}</section>"
     )
@@ -182,7 +182,7 @@ def stored_picker(domain: str, choices: list[tuple[str, str]]) -> str:
     )
     return (
         f"<section><h2>Ask about stored {label} records</h2><p>Only the records you pick are read, under your {label} grant. Nothing is saved.</p>"
-        f"<form method='post' action='/{domain}/ask'>{boxes}"
+        f"<form method='post' action='/{domain}/ask' data-asks>{boxes}"
         f"<label>{label} question about the picked records (1 to {MAX_PICKED}) <input name='question' required maxlength='{MAX_ASK_QUESTION}'></label>"
         f"<button type='submit'>Ask about picked {label} records</button></form></section>"
     )

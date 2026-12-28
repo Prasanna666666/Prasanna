@@ -340,12 +340,12 @@ class RehearsalSession:
             for turn in turns[-_RECENT_ROUNDS:]
         )
 
-    def _next(self, turns: tuple[PracticeTurn, ...]) -> PracticeTurn:
-        scope, coach = self._scope(), self._coach
+    def _draft(self, scope: _ScopedContext, turns: tuple[PracticeTurn, ...], again: str) -> ModelAnswer:
+        coach = self._coach
         try:
             context = ContextBuilder(scope.labels, coach.rules).build(
                 scope.token,
-                _prompt(self._setup, first=not turns, final=len(turns) >= MAX_ROUNDS),
+                _prompt(self._setup, first=not turns, final=len(turns) >= MAX_ROUNDS) + again,
                 scope.passages,
                 coach.clock(),
                 turns=self._conversation(turns),
@@ -358,8 +358,15 @@ class RehearsalSession:
         except ModelUnavailable:
             raise CoreError("model_unavailable") from None
         self._require_owner()
-        final = len(turns) >= MAX_ROUNDS
+        return draft
+
+    def _next(self, turns: tuple[PracticeTurn, ...]) -> PracticeTurn:
+        scope, final = self._scope(), len(turns) >= MAX_ROUNDS
+        draft = self._draft(scope, turns, "")
         question, feedback, suggestions = _coach_sections(draft, final=final)
+        if question and any(question.casefold() == turn.question.casefold() for turn in turns):  # said once more, with the question it may not repeat
+            draft = self._draft(scope, turns, f' The owner has already answered "{question}". ASK must go one step further into what the owner replied.')
+            question, feedback, suggestions = _coach_sections(draft, final=final)
         cites = _cited(draft, scope.evidence)
         visible_cites = cites if self._refs else ()
         return PracticeTurn(

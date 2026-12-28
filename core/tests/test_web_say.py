@@ -95,6 +95,12 @@ def test_a_search_opens_its_result_and_a_conversation_goes_straight_to_its_page(
     assert "action='/practice/next'" in talk and "name='reply'" in talk and "/say" not in talk
 
 
+def test_a_list_with_a_question_box_keeps_its_rows_beside_the_question():
+    form = "<form method='post' action='/ask' data-asks><table><tr><td><input type='checkbox' name='pick_0' value='u1'></td></tr></table><input name='question'></form>"
+    page = say.rewrite("/money", f"<main>{form}</main>", say.Said())
+    assert "name='pick_0' value='u1'" in page and "name='question'" in page and "/say" not in page
+
+
 def test_forms_without_a_text_box_files_and_unknown_tokens_are_left_alone():
     for form in (
         "<form method='post' action='/x'><button>Go</button></form>",

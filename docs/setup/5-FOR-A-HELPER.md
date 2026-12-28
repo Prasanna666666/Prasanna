@@ -50,6 +50,12 @@ tail -n 15 ~/Library/Application\ Support/Atlas/Core/core.log
 
 Wanted: macOS 14 or newer and `arm64`; a line with the version; `state = running`; three names (socket, model, backup).
 
+## How the screens work
+
+- The chat is the only place to type. Website pages have one chat line at the bottom: say what to add, check the card, press its button.
+- Accounts, keys and website addresses are the exception: they are typed once on their own connection page.
+- Mail and notes update at 05:00. Documents and photos only with **Update now**.
+
 ## If this, then that
 
 | The owner sees | Do |

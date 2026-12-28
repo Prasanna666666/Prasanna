@@ -72,7 +72,7 @@ def test_a_change_the_owner_asks_for_shapes_the_next_round_and_the_notes_quote_t
         assert goal in asked[-1] and "My reply: I have the experience." in asked[-1]
         assert "Facts quoted from your sources:" in page and f"- documents: {quote}" in page and "- be tougher" in page and "not facts):" in page
         page = practice.handle("/practice/notes", {"notes": "My own plan"}, state, link).decode()
-        assert "Notes kept." in page and ">My own plan</textarea>" in page
+        assert "Notes kept." in page and ">My own plan</p>" in page
         page = practice.handle("/practice/end", {}, state, link).decode()
         assert state.session is None and "My own plan" not in page
         assert not world.sent  # no contact with anyone

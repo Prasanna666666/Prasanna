@@ -221,7 +221,7 @@ def test_rounds_are_bounded_and_final_reply_gets_coaching():
         assert not view.finished
         view = session.reply(view.revision, "One short reply", "Please challenge my results.")
     assert view.finished and view.turns[-1].feedback and view.turns[-1].question == ""
-    assert len(view.turns) == MAX_MODEL_CALLS and len(owner.model.calls) == MAX_MODEL_CALLS
+    assert len(view.turns) == MAX_MODEL_CALLS <= len(owner.model.calls) < 2 * MAX_MODEL_CALLS  # one more call for a question it had already asked
     assert sum(bool(turn.question) for turn in view.turns) == MAX_ROUNDS
     assert "Do not ask another question" in owner.model.calls[-1].question
     import atlas_rehearsal_web as web
