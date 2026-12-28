@@ -111,7 +111,7 @@ def launched(tmp_path, monkeypatch, request):
     client_id = getattr(request, "param", CLIENT_ID)
     gmail, world = Gmail(), World(tmp_path)
     monkeypatch.setattr(app, "ProviderMailSearch", lambda: ProviderMailSearch(gmail.search))
-    monkeypatch.setattr(app, "ProviderMailConnect", lambda s: ProviderMailConnect(s, new_oauth=lambda: DesktopMailOAuth(transport=gmail.token)))
+    monkeypatch.setattr(app, "ProviderMailConnect", lambda s, **_kept: ProviderMailConnect(s, new_oauth=lambda: DesktopMailOAuth(transport=gmail.token)))
     if client_id:
         monkeypatch.setenv("ATLAS_GMAIL_DESKTOP_CLIENT", client_id)
     else:

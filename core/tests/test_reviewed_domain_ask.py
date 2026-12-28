@@ -248,7 +248,7 @@ def test_provider_comparison_fetches_only_selected_message_and_keeps_finance_and
         result = {"id": "messageA", "raw": base64.urlsafe_b64encode(raw[0]).decode()} if "format=raw" in url else {"messages": [{"id": "messageA"}]}
         return 200, json.dumps(result).encode()
 
-    def connect(sessions):
+    def connect(sessions, **_kept):
         sessions.install("desktop-owner", MailCredentials("gmail", scope, monotonic() + 300, "syntheticToken", None), owner_current=lambda: True)
         return ProviderMailConnect(sessions)
 
