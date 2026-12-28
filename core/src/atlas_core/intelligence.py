@@ -414,13 +414,14 @@ class Gateway:
             self._sched.release(signals.priority)
 
     def _named_kind(self, context: ModelContext, signals: Signals) -> str | None:
-        """The kind a local model gives this question, or None. Asked only when the kind can change the model, on the owner's words alone (no passage,
-        fact or earlier turn), and of a model that is already loaded when there is one. A model that cannot say leaves the default chain."""
+        """The kind a local model gives this question, or None. It may see the current request and earlier user questions, never passages, facts or prior answers.
+        A model that cannot say leaves the default chain."""
         if not self._names_kinds or context.purpose not in ROUTED or signals.mode != "default" or (pinned_priority() or signals.priority) != "interactive":
             return None
         # Keep only a digest of the question: route reuse must not retain another copy of
         # private chat text, and a bounded LRU handles interleaved conversations safely.
-        asked = (context.permit_id, hashlib.sha256(context.question.encode("utf-8")).hexdigest())
+        route_context_words = tuple(question for question, _ in context.turns[-4:]) + (context.question,)
+        asked = (context.permit_id, hashlib.sha256(repr(route_context_words).encode("utf-8")).hexdigest())
         with self._named_lock:
             if asked in self._named:
                 self._named.move_to_end(asked)
