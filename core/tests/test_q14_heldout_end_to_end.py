@@ -118,5 +118,6 @@ def test_every_held_out_question_is_answered_with_its_cited_line_cold_and_warm(l
     assert [(row["id"], row["run"]) for row in rows if not row["cited"]] == []
     assert len(rows) == 2 * len(heldout.cases()) and all(row["seconds"] < CEILING_SECONDS for row in rows)
     status = world.client()._json("GET", "/v1/index/status")
-    assert not any(row.get("indexed") for row in status["sources"] if row["source_type"] in ("documents", "mail"))
+    indexed = {row["source_type"]: row.get("indexed") for row in status["sources"]}
+    assert indexed["documents"] == heldout.DOCUMENTS and not indexed.get("mail")  # the documents once each; the mailbox is read as asked
     assert sorted(path.name for path in world.docs.iterdir()) == before  # nothing was indexed beside the documents

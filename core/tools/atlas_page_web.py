@@ -36,6 +36,7 @@ TITLE_CATEGORY_PREFIX, TREND_PREFIX = "Spending by category", "30-day trend"  # 
 TRIPS_PATH = "/v1/records/travel"
 HISTORY_PATH = "/v1/health/history"
 MAX_MEASURES, MAX_POINTS = 6, 90  # reading lines on the Health page, and the newest readings drawn on one line
+THINGS_SHOWN = 10  # what the photos show most, as small chips
 WALL = 60  # photos on the wall; the rest is one tap away
 PLACES_SHOWN = 6
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
@@ -426,6 +427,13 @@ def _photos(answer: Mapping[str, Any], ctx: SimpleNamespace) -> str:
             f"<button type='button' class='place' data-place='{_e(name)}'><img src='{_src(rows[0])}' alt=''><span>{_e(name)}</span></button>" for name, rows in groups[:PLACES_SHOWN]
         )
         out += f"<div class='places' role='group' aria-label='Places'>{chips}</div>"
+    if (shown := _find(answer, "What is in them")) is not None:  # each opens the chat on it: the photo agent's finds are searchable there
+        asked = "Show my photos with "
+        things = "".join(
+            f"<button type='submit' class='thing' name='q' value='{_e(asked + item['label'])}'>{_e(item['label'])} <em>{_e(item['value'].split()[0])}</em></button>"
+            for item in shown["items"][:THINGS_SHOWN]
+        )
+        out += f"<form class='things' method='post' action='/chat' aria-label='What is in them'>{things}</form>"
     for month, rows in groupby(photos[:WALL], key=lambda p: p.taken[:7]):
         shots = "".join(f"<div class='cell' data-place='{_e(_place(p))}' style='--r:{(p.width / p.height) if p.width and p.height else 1.4:.3f}'>{_shot(p)}</div>" for p in rows)
         year = "" if month[:4] == str(date.today().year) else f" {month[:4]}"
@@ -826,6 +834,7 @@ a.tilecard{transition:transform .3s cubic-bezier(.2,.8,.2,1),box-shadow .3s}a.ti
 /* Photos: a gallery */
 .shot{display:block;position:relative;overflow:hidden;border-radius:14px;background:var(--surface-2)}.shot img{width:100%;height:100%;aspect-ratio:auto;object-fit:cover;transition:transform .7s cubic-bezier(.2,.8,.2,1)}.shot:hover img{transform:scale(1.05)}
 .collage{display:grid;grid-template-columns:2fr 1fr 1fr;grid-template-rows:repeat(2,calc(var(--stage)/2 - 5px));gap:10px;border-radius:34px;overflow:hidden}.collage .shot{border-radius:0}.collage .big{grid-row:span 2}
+.things{display:flex;gap:8px;margin:4px 0 6px;overflow-x:auto;padding:4px;scrollbar-width:none}.thing{flex:0 0 auto;min-height:36px;padding:6px 14px;border:0;border-radius:99px;background:var(--accent-soft);color:var(--ink);font:inherit;font-size:.88rem;cursor:pointer}.thing em{font-style:normal;color:var(--muted)}
 .places{display:flex;gap:14px;margin:26px 0 6px;overflow-x:auto;padding:6px 4px 10px;scrollbar-width:none}
 .place{flex:0 0 auto!important;display:flex;align-items:center;gap:10px;min-height:52px;padding:6px 20px 6px 6px;border-radius:99px;background:var(--surface);color:var(--ink);box-shadow:var(--lift);font-size:.95rem}.place:first-child{padding-left:20px}.place img{width:40px;height:40px;border-radius:50%}.place.on{background:var(--accent);color:var(--accent-ink)}
 .month h2{margin:28px 0 12px;font-size:1.25rem}.wall{display:flex;flex-wrap:wrap;gap:8px}.wall::after{content:"";flex:1000 1 0}

@@ -45,6 +45,7 @@ ATTACHMENT_PAGES: tuple[str, ...] = tuple(_RULES.get("page_attachment_pages", ()
 TRIPS_KEY = "trips"  # the input key of the weather facts at upcoming trips (grant-checked by the api); it is not a page area
 TRIP_RECORDS_KEY = "trip_records"  # the input key of the Travel records as trip rows (id, title, starts, destination, journey_status), read under the Travel grant; not a page area
 PHOTO_PLACE_TITLE = "Photos by place"  # the place groups of the photos with GPS (photo_timeline.place_groups); hidden when no photo has GPS
+PHOTO_SHOWN_TITLE = "What is in them"  # the things most photos show (PHO-04)
 PHOTO_DATE_TITLE = "Recent photos by date"
 DOCUMENTS_TYPE_TITLE = "Documents by type"
 TRIP_PAGES = ("travel",)  # the Travel page lists its trips; Today shows the next trip through its cards
@@ -224,7 +225,9 @@ def photos_page(timeline: Mapping[str, Any] | None) -> tuple[dict[str, Any], lis
     )
     days = Counter(str(asset["taken_at"])[:10] if asset.get("taken_at") else "Date unknown" for asset in latest)
     by_date = _visual("list", PHOTO_DATE_TITLE, str(len(latest)), [{"label": day, "value": f"{count} photos"} for day, count in days.items()])
-    return out, _keep(_visual("carousel", "Photos by month", str(total), rows), by_place, by_date)
+    shown = [(str(thing), int(count)) for thing, count in timeline.get("shown", [])]
+    in_them = _visual("list", PHOTO_SHOWN_TITLE, str(len(shown)), [{"label": thing, "value": f"{count} photos"} for thing, count in shown])
+    return out, _keep(_visual("carousel", "Photos by month", str(total), rows), by_place, in_them, by_date)
 
 
 def energy_page(report: Mapping[str, Any] | None) -> tuple[dict[str, Any], list[dict[str, Any]]]:

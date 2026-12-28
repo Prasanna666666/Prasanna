@@ -7,6 +7,7 @@ Videos get the file's own facts only: no video metadata parser is built here.
 """
 
 import hashlib
+import os
 import re
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
@@ -105,14 +106,22 @@ def _capture_time(path: Path) -> str | None:
     return taken.replace(microsecond=0).isoformat() if taken <= datetime.now(UTC) else None
 
 
+def _passed_over(name: str, top: bool) -> bool:
+    """A folder that is not part of the library: hidden ones (Atlas's photo trash too), a disk image such as a Mac backup, and, at the top,
+    what an earlier Atlas photo index keeps beside the photos (its previews and face crops are not photos)."""
+    return name.startswith(".") or name.endswith(".sparsebundle") or (top and name == "Aperture")
+
+
 def _candidates(folder: Path) -> Iterator[tuple[Path, str, str]]:
     """Each photo or video file under `folder` in sorted order, as (path, relative path, kind). Only names are looked at here: no file is opened or stat-ed."""
-    for path in sorted(folder.rglob("*")):
-        if path.is_symlink() or not path.is_file() or any(part.startswith(".") for part in path.relative_to(folder).parts):
-            continue  # hidden entries, including Atlas's photo trash, are not part of the library
-        kind = _kind(path)
-        if kind is not None:
-            yield path, path.relative_to(folder).as_posix(), kind
+    found = []
+    for place, folders, files in os.walk(folder):
+        here = Path(place)
+        folders[:] = [name for name in folders if not _passed_over(name, here == folder)]  # pruned: a backup's thousands of parts are never walked
+        found += [path for name in files if not name.startswith(".") and _kind(path := here / name) is not None]
+    for path in sorted(found):
+        if not path.is_symlink() and path.is_file():
+            yield path, path.relative_to(folder).as_posix(), str(_kind(path))
 
 
 def _record_id(relative: str) -> str:

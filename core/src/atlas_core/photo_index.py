@@ -2,7 +2,7 @@
 
 It has the same shape the Core expects from an index (coverage, get, search, fingerprints, run, purge, pause_growth, rebuild_state,
 close), so the shared loops and the revocation purge work on it. Each run rebuilds the rows from the folder in one transaction, so an
-unchanged folder gives the same index and a removed file leaves it. Photo content search is not part of this index (PHO-04 is Blocked).
+unchanged folder gives the same index and a removed file leaves it. What a photo shows (PHO-04) is kept with its details once it has been looked at.
 """
 
 from __future__ import annotations
@@ -12,6 +12,7 @@ import json
 import math
 import threading
 import time
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -22,6 +23,7 @@ from kit.db import connect
 
 from .evidence import StoredSource, sha256_text
 from .photo_folder import MAX_FILES, Entry, file_details, read_entries
+from .photo_look import seen_text
 from .records import Record, RecordError
 
 FIND_LIMIT = 500  # most photos one search returns
@@ -39,11 +41,11 @@ CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 
 
-def _photo_text(file_name: str, taken: str | None, kind: str, size_bytes: int, date_source: str) -> str:
-    """The one text a photo is answered and cited from: its file name, when it was taken and where that date came from, its kind and its size."""
+def _photo_text(file_name: str, taken: str | None, kind: str, size_bytes: int, date_source: str, seen: str = "") -> str:
+    """The one text a photo is answered and cited from: its file name, date and where that date came from, kind, size, and what it shows."""
     when = taken or "date not known"
     origin = "EXIF capture time" if date_source == "exif" else "file modified time"
-    return f"Photo {file_name}. Taken {when} (from {origin}). Kind {kind}. Size {size_bytes} bytes."
+    return f"Photo {file_name}. Taken {when} (from {origin}). Kind {kind}. Size {size_bytes} bytes.{seen}"
 
 
 def _snapshot_date(captured: str | None, taken: str, details: dict[str, Any]) -> tuple[str, str]:
@@ -242,6 +244,42 @@ class PhotoIndex:
             self._write_scan(changed, gone, truncated)
         return {"indexed": len(changed), "removed": len(gone)}
 
+    def not_looked_at(self, tried: str = "") -> tuple[str, str, dict[str, str], Path] | None:
+        """The newest photo nobody has looked at as it is now: (id, file state, details, path). A changed file is a new row, so it is looked at
+        again. With `tried`, photos already looked up in that earlier index are passed over."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT id, stat, details FROM photos WHERE kind='photo' AND instr(details, '\"looked\"')=0 AND (?='' OR instr(details, ?)=0) "
+                "ORDER BY COALESCE(captured, taken) DESC, id LIMIT 1",
+                (tried, tried),
+            ).fetchone()
+        if row is None:
+            return None
+        details = json.loads(row[2])
+        return row[0], row[1], details, self._folder / details.get("folder_path", "") / details.get("file_name", "")
+
+    @property
+    def folder(self) -> Path:
+        """The photos folder this index was made from."""
+        return self._folder
+
+    def keep_seen(self, source_id: str, stat: str, seen: dict[str, str]) -> None:
+        """Keep what a photo shows with its details (with "looked" it is not looked at again), only while the file is still the one that was looked at and the grant stands."""
+        with self._lock:
+            row = self._conn.execute("SELECT taken, details FROM photos WHERE id=? AND stat=?", (source_id, stat)).fetchone()
+            if row is None or not self._access.permitted(self.source_type):
+                return
+            details = {**json.loads(row[1]), **{name: value for name, value in seen.items() if value}}
+            self._conn.execute(
+                "UPDATE photos SET details=?, haystack=? WHERE id=?", (json.dumps(details, sort_keys=True), _columns(row[0], details)[4] + seen_text(details).lower(), source_id)
+            )
+
+    def shown(self, limit: int = 12) -> list[tuple[str, int]]:
+        """The things most photos show, with how many photos show each."""
+        with self._lock:
+            rows = self._conn.execute("SELECT details FROM photos WHERE instr(details, '\"shows\"')>0").fetchall()
+        return Counter(thing for (raw,) in rows for thing in json.loads(raw)["shows"].split(", ")).most_common(limit)
+
     def coverage(self) -> dict[str, Any]:
         """Summarise how much of the photo folder is indexed, with the newest photo and whether the scan is done."""
         with self._lock:
@@ -373,7 +411,7 @@ class PhotoIndex:
                 "text": text,
             }
             for row in self.find(words=words)
-            for text in (_photo_text(row["file_name"], row["taken"], row["kind"], row["size_bytes"], row["date_source"]),)
+            for text in (_photo_text(row["file_name"], row["taken"], row["kind"], row["size_bytes"], row["date_source"], row["seen"]),)
         ]
 
     def stored_source(self, source_id: str) -> StoredSource | None:
@@ -384,7 +422,7 @@ class PhotoIndex:
             return None
         details = json.loads(row[4])
         name = details.get("file_name", "")
-        text = _photo_text(name, row[2], row[1], row[3] or 0, _date_source(details.get("exif_datetimeoriginal")))
+        text = _photo_text(name, row[2], row[1], row[3] or 0, _date_source(details.get("exif_datetimeoriginal")), seen_text(details))
         return StoredSource(source_id, self.source_type, text, title=name)
 
     def fingerprints(self) -> dict[str, tuple[str, str | None]] | None:
@@ -497,6 +535,7 @@ def _found_row(source_id: Any, row_kind: str, when: Any, size: Any, lat: Any, lo
         "kind": row_kind,
         "taken": when,
         "file_name": details_of(raw).get("file_name", ""),
+        "seen": seen_text(details_of(raw)),
         "date_source": _date_source(details_of(raw).get("exif_datetimeoriginal")),
         "size_bytes": size or 0,
         "latitude": lat,

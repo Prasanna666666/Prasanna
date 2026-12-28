@@ -462,6 +462,7 @@ class _ApiPorts(TypedDict, total=False):
     storage: Callable[[], dict[str, Any]] | None
     index_rebuild: Callable[[str], dict[str, Any]] | None
     photo_timeline: Callable[[dict[str, str]], dict[str, Any]] | None
+    photo_shown: Callable[[], list[tuple[str, int]]] | None
     notifications: NotificationsPort | None
     capabilities: Callable[[], dict[str, Any]] | None
     changes: ChangesPort | None
@@ -599,6 +600,7 @@ class CoreApi:
         self._bank_statement = ports.get("bank_statement_import")
         self._index_rebuild = ports.get("index_rebuild")
         self._photo_timeline_port = ports.get("photo_timeline")
+        self._photo_shown = ports.get("photo_shown")
         self._desktop = ports.get("desktop")
 
     def handle(self, request: Request) -> Response:
@@ -1202,7 +1204,8 @@ class CoreApi:
         if "photos" in areas and owner and self._photo_timeline_port is not None:
             photos = self._insight_read(lambda: self._photo_timeline_port({}))
             if photos is not None and photos.get("state") == "metadata_snapshot":
-                inputs["photos"] = photos
+                shown = self._insight_read(self._photo_shown) if self._photo_shown is not None else None  # PHO-04
+                inputs["photos"] = {**photos, "shown": shown or []}
         if "energy" in areas and owner and self._connectors is not None:
             energy = self._insight_read(self._connectors.home_energy)
             if energy is not None and energy.get("summary"):

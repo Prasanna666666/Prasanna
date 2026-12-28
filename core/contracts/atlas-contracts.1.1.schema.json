@@ -23021,6 +23021,9 @@
         "event": {
           "type": "string",
           "enum": [
+            "answer.shortened",
+            "photo.not_read",
+            "reading.waits",
             "api.request",
             "client.rejected",
             "task.created",

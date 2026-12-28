@@ -71,8 +71,7 @@ def test_the_models_reading_replaces_the_word_rules_and_goes_with_the_message(tm
 
 def test_a_new_document_is_read_once_and_its_day_reaches_today(tmp_path):
     world = DomainWorld(tmp_path)
-    world.extra = {**getattr(world, "extra", {}), "understand": ("documents",)}
-    core = world.build()
+    core = world.build(understand=("documents",))
     try:
         for file in world.docs.iterdir():
             file.unlink()

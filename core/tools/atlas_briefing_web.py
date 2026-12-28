@@ -396,9 +396,12 @@ def _watcher_card(row: dict[str, Any]) -> str:
     key = str(row.get("watcher_id"))
     state, reason = str(row.get("state")), row.get("stop_reason")
     shown = state.replace("_", " ") + (f", {_STOPPED.get(str(reason), str(reason))}" if reason else "")
+    pace = {"morning": "Updated every morning", "asked": "Updated when you ask, in Settings"}.get(str(row.get("pace")))
+    rate = pace or (
+        f"Cadence: every {_e(row.get('cadence_minutes'))} minutes. Budget: {_e(row.get('polls_today'))} of {_e(row.get('daily_budget'))} reads used today"
+    )
     facts = (
-        f"<p>State: {_e(shown)}. Cadence: every {_e(row.get('cadence_minutes'))} minutes. "
-        f"Budget: {_e(row.get('polls_today'))} of {_e(row.get('daily_budget'))} reads used today.</p>"
+        f"<p>State: {_e(shown)}. {rate}.</p>"
         f"<p>Next read: {_e(row.get('next_poll_at') or 'none planned')}. Last read: {_e(row.get('last_poll_at') or 'none')}. "
         f"Changes seen: {_e(row.get('changes_seen'))}. Last change: {_e(row.get('last_change_at') or 'none')}.</p>"
     )
@@ -412,7 +415,7 @@ def _watcher_card(row: dict[str, Any]) -> str:
         return f"<h2>{_e(_source_name(key))}</h2>{facts}"
     paused = state == "paused"
     controls = _button("/watchers/settings", "Resume" if paused else "Pause", watcher_id=key, paused="no" if paused else "yes")
-    controls += (
+    controls += "" if pace else (  # a paced source has no minutes or budget to set (UC-038)
         "<form method='post' action='/watchers/settings'>"
         f"<input type='hidden' name='watcher_id' value='{_e(key)}'>"
         f"<label>Every <input type='number' name='cadence_minutes' min='1' max='1440' value='{_e(row.get('cadence_minutes'))}' required> minutes</label> "

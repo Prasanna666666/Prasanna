@@ -131,7 +131,9 @@ from .models import EVERYDAY_ROLES, Manifest, ModelRejected, ModelStore, auto_ro
 from .monitor_queue import build as build_monitor_queue
 from .native_calendar_block import LocalCalendarPort, NativeCalendarBlocks
 from .operations import DeviceOperations, Operations
+from .photo_earlier import EarlierPhotos, earlier_photos
 from .photo_index import PhotoIndex
+from .photo_look import Look
 from .photo_timeline import MAX_INPUT as PHOTO_MAX_INPUT
 
 PLACE_NAME_CACHE = 64  # the model's place names kept for the photos page (photo_timeline.place_groups)
@@ -174,6 +176,8 @@ INDEX_SLICE = 20
 MAX_FINANCE_SOURCE_PATH = 1024
 LOW_DISK_INDEX_SLICE = 4
 CLOSE_DRAIN_SECONDS = 10.0  # how long close() waits for requests in flight before it closes the stores
+EARLIER_SLICE = 500  # photos looked up in an earlier index in one maintenance round
+LOOK_SLICE = 20  # photos looked at in one maintenance round
 READ_SLICE = 4  # new items the local model reads in one maintenance round
 READ_AGAIN_SECONDS = 300.0
 WATCH_SECONDS = 60  # how often the watchers look for what needs the owner's attention
@@ -295,6 +299,7 @@ class CoreConfig:
     documents: tuple[str, Path] | None = None  # (source type name from the policy rules, folder)
     documents_folder_file: Path | None = None  # the Settings file that names the folder; followed before each search
     photos: tuple[str, Path] | None = None  # (source type name, the photos folder: metadata index only)
+    photo_look: Look | None = None  # PHO-04: says what a photo shows, on this Mac; None where the computer has no image recognition
     photos_key: str | None = None  # the photos index key, derived from the documents key by the host
     drafts_key: bytes | None = None  # the occasion drafts key (32 bytes), derived from the memory key by the host
     mailbox: tuple[str, Mailbox] | None = None  # (source type name, adapter)
@@ -831,6 +836,7 @@ class Core:
         self.server: UnixServer | None = None
         self._written: dict[str, int | None] = {}  # each own store's change count when it was last looked at
         self._read_again_at = 0.0  # when the reading agent may try again after the model could not be used
+        self._earlier_photos: EarlierPhotos | None = None  # open only while photos are being looked up in it
         self._own_change: set[str] = set()  # due only because the owner saved something in Atlas, so nothing outside it is read
         self._scanned: dict[str, datetime] = {}
         self._watched: float | None = None
@@ -1060,6 +1066,7 @@ class Core:
             storage=self._storage_status,
             index_rebuild=self._request_index_rebuild,
             photo_timeline=self._photo_timeline,
+            photo_shown=self._photo_shown,
             finance_entry=self._finance_entry,
             finance_review=self._finance_review,
             travel_evidence=self._travel_evidence,
@@ -1669,6 +1676,11 @@ class Core:
             raise CoreError("source_denied") from None
         return {"source_type": source_type, "state": state}
 
+    def _photo_shown(self) -> list[tuple[str, int]]:
+        """What the owner's photos show most, for the Photos page, under the photos grant."""
+        index = self.indexes.get(self.config.photos[0]) if self.config.photos else None
+        return index.shown() if isinstance(index, PhotoIndex) and self.access.permitted(index.source_type) else []
+
     def _photo_timeline(self, filters: dict[str, str]) -> dict[str, Any]:
         source = load_rules().photo_timeline_source
         entry = self.config.records.get(source)
@@ -2210,6 +2222,7 @@ class Core:
             self.operations.sweep_approval_previews()
         self._index_slice()
         self._read_new_items()
+        self._look_at_photos()
 
     def _read_new_items(self) -> None:
         """The reading agent: once a source is indexed, the local model reads what is new in it, one item at a time, and gives way to any question.
@@ -2231,6 +2244,38 @@ class Core:
                     self._read_again_at = time.monotonic() + READ_AGAIN_SECONDS
                     self.config.log.emit("reading.waits", "service", "reading-agent", error_code="internal_error", exception=type(error).__name__)
                     return
+
+    def _look_at_photos(self) -> None:
+        """The photo agent: first takes over what an earlier photo index already found, then looks at the photos that are left, newest first."""
+        index = self.indexes.get(self.config.photos[0]) if self.config.photos else None
+        if not isinstance(index, PhotoIndex) or not self.access.permitted(index.source_type):
+            return
+        earlier = self._earlier_photos = self._earlier_photos or earlier_photos(index.folder)
+        if earlier is not None:
+            if not self._photo_round(index, EARLIER_SLICE, lambda details, _path: earlier.look(details), earlier.stamp):
+                return  # it stays open until every photo has been looked up
+            earlier.close()
+            self._earlier_photos = None
+        if (look := self.config.photo_look) is not None:
+            self._photo_round(index, LOOK_SLICE, lambda _details, path: look(path) if path.is_file() else None)
+
+    def _photo_round(self, index: PhotoIndex, most: int, look: Callable[[dict[str, str], Path], dict[str, str] | None], earlier: str = "") -> bool:
+        """One bounded round over the photos not looked at yet. True when none is left for `look`; it gives way to any question."""
+        for _ in range(most):
+            if self._foreground_requested() or self._host_pressure != "normal" or self._stop.is_set() or not self.access.permitted(index.source_type):
+                return False
+            found = index.not_looked_at(earlier)
+            if found is None:
+                return True
+            source_id, stat, details, path = found
+            try:
+                seen = look(details, path)
+            except Exception as error:  # noqa: BLE001 - one photo that cannot be read never stops the others
+                self.config.log.emit("photo.not_read", "service", "photo-agent", error_code="internal_error", exception=type(error).__name__)
+                seen = None
+            done = {"looked": "yes"} if seen is not None or not earlier else {"earlier_index": earlier}
+            index.keep_seen(source_id, stat, {**(seen or {}), **done})
+        return False
 
     def _found_by_reading(self, today: date) -> list[tuple[str, str, dict[str, Any]]]:
         """What the reading agent found with a day attached, as rows of the day view: soon under To do, later under Coming up."""

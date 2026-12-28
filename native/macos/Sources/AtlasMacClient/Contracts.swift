@@ -72,6 +72,14 @@ public struct ModelDescriptor: Decodable, Sendable, Identifiable {
     public var id: String { modelId }
 }
 public struct ModelChoice: Decodable, Sendable { public let choice: String; public let eligible: [ModelDescriptor]? }
+/// One source's updates (UC-038). `pace` is "morning" (mail and notes) or "asked" (documents and photos, only from Update now).
+public struct SourceUpdate: Decodable, Sendable, Identifiable {
+    public let watcherId: String; public let state: String; public let pace: String?; public let updating: Bool?; public let lastPollAt: String?
+    public var id: String { watcherId }
+}
+public struct SourceUpdateList: Decodable, Sendable { public let watchers: [SourceUpdate] }
+struct UpdateNowRequest: Encodable { let watcherId: String; let updateNow = true }
+struct UpdatePauseRequest: Encodable { let watcherId: String; let paused: Bool }
 /// The owner's "Internet for answers" switch, read from the Core's public-research settings (its chat_internet field).
 public struct PublicResearchState: Decodable, Sendable { public let chatInternet: Bool }
 public struct ChatInternetRequest: Encodable, Sendable { public let chatInternet: Bool }

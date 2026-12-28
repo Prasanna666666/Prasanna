@@ -56,6 +56,7 @@ final class WorkspaceModel: ObservableObject {
     @Published private(set) var allowedSources: [String] = []
     @Published private(set) var modelChoice: ModelChoice?
     @Published private(set) var internetForAnswers: Bool?
+    @Published private(set) var sourceUpdates: [SourceUpdate] = []
     @Published var temporary = false
     @Published private(set) var turns: [Turn] = []
     @Published private(set) var activeTaskID: String?
@@ -180,6 +181,27 @@ final class WorkspaceModel: ObservableObject {
         guard let core else { return }
         do { internetForAnswers = try await core.setInternetForAnswers(on) }
         catch { internetForAnswers = try? await core.internetForAnswers(); describe(error) }
+    }
+
+    func loadSourceUpdates() async {
+        guard let core else { sourceUpdates = []; return }
+        sourceUpdates = (try? await core.sourceUpdates())?.filter { $0.pace != nil } ?? []
+    }
+
+    /// UC-038: one look at a source, now. The row says "Updating" until the Core reports it finished.
+    func updateNow(_ source: String) async {
+        guard let core else { return }
+        do { try await core.updateNow(source) } catch { describe(error) }
+        await loadSourceUpdates()
+    }
+
+    /// UC-038: the one switch for the morning update of mail and notes.
+    func setMorningUpdates(_ on: Bool) async {
+        guard let core else { return }
+        for source in sourceUpdates where source.pace == "morning" {
+            do { try await core.pauseUpdates(source.watcherId, !on) } catch { describe(error) }
+        }
+        await loadSourceUpdates()
     }
 
     /// NA-74: the owner's own model pick, remembered so the Auto default never overrides it.

@@ -91,6 +91,7 @@ struct SettingsScreen: View {
             await model.loadDevices()
             await model.loadSources()
             await model.loadInternetForAnswers()
+            await model.loadSourceUpdates()
         }
         .fileImporter(isPresented: $choosingUpdate, allowedContentTypes: [.folder]) { result in
             if case .success(let folder) = result { Task { await model.installUpdate(from: folder) } }
@@ -200,11 +201,48 @@ struct SettingsScreen: View {
                     sourceRow(source.id, source.label)
                 }
             }
+            if !shownUpdates.isEmpty {
+                group("Updates") {
+                    ForEach(shownUpdates) { update in updateRow(update) }
+                    if shownUpdates.contains(where: { $0.pace == "morning" }) {
+                        toggleRow("Update mail and notes every morning", morningUpdates)
+                    }
+                }
+            }
             group("Welcome") {
                 Button("Run the welcome steps again") { model.restartWelcome() }
                     .buttonStyle(.plain).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.accent)
                     .padding(.vertical, AtlasStyle.rowPadding)
             }
+        }
+    }
+
+    /// Mail and notes update each morning; documents and photos only from their button (UC-038).
+    private var shownUpdates: [SourceUpdate] {
+        ["mail", "notes", "documents", "photos"].compactMap { id in model.sourceUpdates.first { $0.watcherId == id && $0.state != "stopped" } }
+    }
+
+    private var morningUpdates: Binding<Bool> {
+        Binding(
+            get: { model.sourceUpdates.contains { $0.pace == "morning" && $0.state != "paused" } },
+            set: { on in Task { await model.setMorningUpdates(on) } }
+        )
+    }
+
+    private func updateRow(_ update: SourceUpdate) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HairlineRule()
+            HStack(spacing: 16) {
+                Text(display(update.watcherId)).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.text)
+                Spacer()
+                if update.updating == true {
+                    Text("Updating").font(AtlasStyle.body).foregroundStyle(AtlasStyle.muted)
+                } else {
+                    Button("Update now") { Task { await model.updateNow(update.watcherId) } }
+                        .buttonStyle(.plain).font(AtlasStyle.body).foregroundStyle(AtlasStyle.accent)
+                }
+            }
+            .padding(.vertical, AtlasStyle.rowPadding)
         }
     }
 

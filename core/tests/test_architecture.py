@@ -106,6 +106,8 @@ LAYER = {
     "briefing": 1,
     "briefing_inputs": 5,  # app-specific input ports with exact encrypted priority marks
     "source_watch": 1,
+    "photo_earlier": 1,  # what an earlier photo index already found: read-only
+    "photo_look": 0,  # what a photo shows, from Apple's on-device recognition; imports nothing of the Core
     "understanding": 0,  # what one item means: pure checks of a model reply, imports nothing of the Core
     "material_monitor": 1,  # pure reviewed material criteria and bounded cadence, no retrieval or action
     "read_audit": 1,  # 27 Dec 2026: append-only, hash-chained read log; standard library only, writes no values (DECISIONS 27 Dec)

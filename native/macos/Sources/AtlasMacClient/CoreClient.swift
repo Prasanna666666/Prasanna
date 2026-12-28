@@ -109,6 +109,16 @@ public struct NativeCoreClient: Sendable {
         guard id == "auto" || current.eligible?.contains(where: { $0.modelId == id }) == true else { throw NativeCoreError.changed }
         return try await post(ModelChoice.self, "/v1/model-choice", ["choice": id])
     }
+    /// UC-038: when each source was last updated, and by what rule (owner only).
+    public func sourceUpdates() async throws -> [SourceUpdate] { try ownerOnly(); return try await get(SourceUpdateList.self, "/v1/watchers").watchers }
+    /// UC-038: look at one source once, now.
+    public func updateNow(_ source: String) async throws {
+        try ownerOnly(); _ = try await wire("POST", "/v1/watchers/settings", body: encode(UpdateNowRequest(watcherId: source)))
+    }
+    /// UC-038: stop or start one source's morning update.
+    public func pauseUpdates(_ source: String, _ paused: Bool) async throws {
+        try ownerOnly(); _ = try await wire("POST", "/v1/watchers/settings", body: encode(UpdatePauseRequest(watcherId: source, paused: paused)))
+    }
     /// "Internet for answers" (GET /v1/settings/public-research, owner only): the owner's switch, off by default.
     public func internetForAnswers() async throws -> Bool {
         try ownerOnly(); return try await get(PublicResearchState.self, "/v1/settings/public-research").chatInternet
