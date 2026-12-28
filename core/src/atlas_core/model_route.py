@@ -45,10 +45,18 @@ class KindChoice:
     reason: str  # "owner_choice", "kind_mapping", "no_kind" (no class was given) or "no_mapping" (the default Auto chain decides)
 
 
-def kind_prompt(question: str) -> str:
-    """The prompt that asks the model for the class of a question: the three options, then the question. The reply must be one option word."""
+def kind_prompt(question: str, earlier_questions: Sequence[str] = ()) -> str:
+    """Classify the current request, using earlier user questions only to resolve elliptical follow-ups."""
     options = "\n".join(f"- {option}" for option in KIND_OPTIONS)
-    return f"Classify the question below. Reply with exactly one word: {', '.join(KINDS)}.\n{options}\n\nQuestion:\n{question}"
+    earlier = tuple(" ".join(str(item).split()) for item in earlier_questions[-4:] if str(item).strip())
+    context = (
+        "Earlier user questions (context only; classify the current question, not these):\n"
+        + "\n".join(f"- {item}" for item in earlier)
+        + "\n\n"
+        if earlier
+        else ""
+    )
+    return f"Classify the question below. Reply with exactly one word: {', '.join(KINDS)}.\n{options}\n\n{context}Current question:\n{question}"
 
 
 def parse_kind(reply: object) -> str | None:
