@@ -1,8 +1,10 @@
-"""The Intelligence Gateway: deterministic model routing, capability-preserving fallback, bounded scheduling and the memory degradation order.
+"""The Intelligence Gateway: semantic kind classification feeding deterministic model routing, capability-preserving fallback, bounded scheduling and the memory degradation order.
 
 Recorded decisions (DECISIONS §8, INTELLIGENCE_AND_PERFORMANCE.md §5, §7.1): one resident primary; a text fallback and a multimodal fallback; the deep tier only when the owner selects
-Research mode, with the primary unloaded first (never two large models resident); selection only from explicit structured signals (the owner's mode, the capabilities the request
-needs), never from a semantic router; never swap, never cloud, never silently change model or quantisation; every answer carries the identity of the model that produced it.
+Research mode, with the primary unloaded first (never two large models resident); under Auto, a local model may name one closed question kind (quick, research or long), and the
+deterministic router maps that kind with the owner's mode and required capabilities to an approved local model. Explicit owner choice remains authoritative. The classifier sees the
+current request and up to four earlier user questions, never source passages or prior answers. Never swap unnecessarily, never cloud, never silently change model or quantisation;
+every answer carries the identity of the model that produced it.
 
 This module implements the existing `ModelGateway` protocol, so the Core still reaches a model only through `GatedModel` (policy re-checked on every call, including a fallback
 switch: a switch happens inside one `generate`, under the same permit and context). Nothing here opens a network connection or reads a path from a request.
