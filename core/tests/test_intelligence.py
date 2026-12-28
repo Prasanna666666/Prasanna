@@ -788,3 +788,12 @@ def test_route_cache_distinguishes_same_follow_up_with_different_prior_questions
     assert gw._named_kind(first, Signals()) == "research"
     assert gw._named_kind(second, Signals()) == "research"
     assert calls == ["And last year?", "And last year?"]
+
+
+def test_primary_resident_skips_classifier_inference_for_every_question_kind(tmp_path):
+    calls = []
+    gw, runtime, *_ = world(tmp_path, names_kinds=True, kind_picker=lambda question: calls.append(question) or "quick")
+    gw.generate(context()[0])  # cold start loads the primary directly
+    assert "prim" in runtime.loaded()
+    assert gw._named_kind(context()[0], Signals()) is None
+    assert calls == []
