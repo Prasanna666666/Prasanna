@@ -12,7 +12,7 @@ Someone else helping you, or another AI? Give them [this page](5-FOR-A-HELPER.md
 - [ ] 5. Website: check the backup says **Restore verified**, then allow Finance and Health → [Blockers, 3](4-BLOCKERS.md#3-finance-and-health)
 - [ ] 6. Website: connect Gmail → [Blockers, 4](4-BLOCKERS.md#4-gmail)
 - [ ] 7. Website: tell Atlas about you → [below](#tell-atlas-about-you)
-- [ ] 8. iPhone: install, Tailscale, pair → [iPhone](3-IPHONE.md)
+- [ ] 8. iPhone: install, Tailscale and pair once → [iPhone](3-IPHONE.md)
 - [ ] 9. iPhone: test a photo → [below](#ask-about-a-photo)
 
 **Decide (once)**
@@ -23,7 +23,7 @@ Someone else helping you, or another AI? Give them [this page](5-FOR-A-HELPER.md
 
 **Check (once)**
 
-- [ ] 13. Restart the Mac, log in, open Atlas and ask something
+- [ ] 13. Restart the Mac, log in, open Atlas and ask something (Core starts automatically)
 - [ ] 14. Remove the iPhone on the website, see that it no longer answers, then pair it again
 
 **From time to time**
