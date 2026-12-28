@@ -111,6 +111,19 @@ public struct NativeCoreClient: Sendable {
     }
     /// UC-L24: free space and what Atlas holds (owner only).
     public func storage() async throws -> StorageStatus { try ownerOnly(); return try await get(StorageStatus.self, "/v1/storage") }
+    /// How much of each source is read (owner only).
+    public func indexOverview() async throws -> IndexOverview { try ownerOnly(); return try await get(IndexOverview.self, "/v1/index/status") }
+    /// NOT-01: the kept notices and the switch of each kind (owner only).
+    public func notices() async throws -> NoticeList { try ownerOnly(); return try await get(NoticeList.self, "/v1/notifications") }
+    public func setNotice(_ category: String, _ on: Bool) async throws {
+        try ownerOnly(); _ = try await wire("POST", "/v1/notifications/preferences", body: encode(NoticeSwitch(category: category, on: on)))
+    }
+    /// UC-L15: the last backup, a backup now, and its folder (owner only).
+    public func backup() async throws -> BackupState { try ownerOnly(); return try await get(BackupState.self, "/v1/backup") }
+    public func backUpNow() async throws { try ownerOnly(); _ = try await wire("POST", "/v1/backup/run", body: Data("{}".utf8)) }
+    public func setBackupFolder(_ path: String) async throws {
+        try ownerOnly(); _ = try await wire("POST", "/v1/backup/settings", body: encode(BackupFolder(destination: path)))
+    }
     /// UC-038: when each source was last updated, and by what rule (owner only).
     public func sourceUpdates() async throws -> [SourceUpdate] { try ownerOnly(); return try await get(SourceUpdateList.self, "/v1/watchers").watchers }
     /// UC-038: look at one source once, now.

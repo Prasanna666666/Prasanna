@@ -103,6 +103,32 @@ struct DetectsRequest: Encodable { let watcherId: String; let detects: [String: 
 struct ReadAttachmentsRequest: Encodable { let watcherId: String; let readAttachments: Bool }
 struct UpdateNowRequest: Encodable { let watcherId: String; let updateNow = true }
 struct UpdatePauseRequest: Encodable { let watcherId: String; let paused: Bool }
+/// How much of each source is read (GET /v1/index/status): counts only.
+public struct IndexOverview: Decodable, Sendable {
+    public struct Row: Decodable, Sendable, Identifiable {
+        public let sourceType: String; public let indexed: Int?; public let total: Int?
+        public var id: String { sourceType }
+        public var unread: Int { max(0, (total ?? 0) - (indexed ?? 0)) }
+    }
+    public let sources: [Row]
+}
+/// The Core's own notices and the switch of each kind (NOT-01). A kind that is off raises nothing on any of the owner's devices.
+public struct NoticeList: Decodable, Sendable {
+    public struct Notice: Decodable, Sendable, Identifiable { public let id: String; public let kind: String; public let state: String }
+    public struct Category: Decodable, Sendable, Identifiable { public let category: String; public let on: Bool; public var id: String { category } }
+    public let notifications: [Notice]; public let categories: [Category]
+
+    /// The names of the website (core/tools/atlas_briefing_web.py CATEGORY_NAMES).
+    public static let names: [String: String] = [
+        "bill_due": "Bill due", "calendar_conflict": "Calendar conflict", "possible_duplicate": "Possible duplicate", "unusual_transaction": "Unusual spending",
+        "briefing_ready": "Briefing ready", "source_changed": "Watched source changed", "storage_pressure": "Storage space", "place_reminder": "Place reminder",
+        "approval_waiting": "Approval waiting", "trip_starting": "Trip starting",
+    ]
+}
+struct NoticeSwitch: Encodable { let category: String; let on: Bool }
+/// The last backup and where it goes (GET /v1/backup).
+public struct BackupState: Decodable, Sendable { public let destination: String?; public let latestVerifiedAt: String?; public let lastOutcome: String? }
+struct BackupFolder: Encodable { let destination: String }
 /// The disk Atlas keeps its data on and what Atlas itself holds there (UC-L24). Sizes only: no name, path or content.
 public struct StorageStatus: Decodable, Sendable {
     public struct Held: Decodable, Sendable { public let category: String; public let bytes: Int64 }
