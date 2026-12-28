@@ -1088,8 +1088,8 @@ class Core:
             reconcile_statement=self._reconcile_statement,
             notifications=self.notifications,
             capabilities=self.capabilities,
-            selected_attachments=self._mail_attachment_port(),
-            mail_attachment_access=None if self.mail_attachment_authority is None else self.mail_attachment_authority.status,
+            selected_attachments=None,
+            mail_attachment_access=None,
             changes=self.changes,
             backups=self.backups,
             briefing=self.briefing,
@@ -1234,7 +1234,6 @@ class Core:
             hub = self.connectors
             return (
                 self.access.grant_id(MONEY_DOMAIN),
-                self.access.grant_id(load_rules().mail_index_source),
                 None if hub is None else hub.watcher_binding("weather"),
                 None if hub is None else hub.watcher_binding("travel"),
             )
@@ -1735,8 +1734,6 @@ class Core:
         features = self._feature_states(granted, listed)
         everyday = any(models[e.model_id] and e.role in EVERYDAY_ROLES and "text" in e.capabilities for e in entries)
         features["everyday_local_model"] = "available" if everyday else "not_installed"
-        if self.mail_attachment_authority is not None:
-            features["selected_mail_attachment_access"] = "available"
         docs = self.indexes.get(rules.document_index_source)
         if isinstance(docs, DocumentIndex) and docs.ocr_drafts_available:
             features["automatic_document_ocr_drafts"] = "available"
@@ -2329,7 +2326,7 @@ class Core:
         ident = f"{day:%Y%m%d}-{hashlib.sha256(source.encode()).hexdigest()[:24]}"
         if source.startswith(EXTERNAL_PREFIX):  # a connection is not a policy source: the run reads the permitted local ones only
             rules = load_rules()
-            wanted = [name for name in (rules.document_index_source, rules.mail_index_source) if name in self.indexes]
+            wanted = [name for name in (rules.document_index_source,) if name in self.indexes]
             title = f"{source.removeprefix(EXTERNAL_PREFIX).replace('_', ' ')} on {day.isoformat()}"
             self._start_event(ident, "connection_change", wanted, title, None)
         elif source in self.indexes:
