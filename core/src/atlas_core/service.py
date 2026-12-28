@@ -3084,7 +3084,7 @@ class TaskService:
             )
             if result.get("state") == "ready" and not result.get("more_planned_bills"):  # PAGE-01: a truncated bill list gives no projection
                 projection = month_end_projection(
-                    result.get("statements", []), result.get("planned_bills", []), d.clock().astimezone(UTC).date(), result["currency"]
+                    result.get("statements", []), result.get("planned_bills", []), d.clock().astimezone(UTC).date(), str(result["currency"])
                 )
                 result |= {"month_end": projection} if projection else {}
         except CalcError as error:

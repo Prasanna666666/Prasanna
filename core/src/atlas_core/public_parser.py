@@ -23,7 +23,7 @@ from typing import Any
 from . import sandbox
 from .document_formats import ExtractionError
 from .document_worker import _exchange, _limit
-from .news_file import MAX_DISPLAY, REJECTION_REASONS, imported_feed
+from .news_file import MAX_DISPLAY, PUBLIC_BYTES, REJECTION_REASONS, imported_feed
 from .web_forms import MAX_FIELDS, MAX_FORMS, form_outline
 
 MAX_INPUT = 2_000_000
@@ -192,6 +192,12 @@ def parse_feed(text: str, now: datetime) -> dict[str, Any]:
     return result
 
 
+def _feed(text: str, now: datetime) -> dict[str, Any]:
+    """The headlines and the counts. Entries that contradict each other are counted as rejected and not passed on."""
+    found = imported_feed(text, now, limit=PUBLIC_BYTES)
+    return {name: value for name, value in found.items() if name not in ("conflicts", "conflicts_omitted")}
+
+
 # -- the worker's side -----------------------------------------------------------------------------------------------------------------------------
 
 
@@ -215,7 +221,7 @@ def main() -> int:
     at = datetime.fromisoformat(header["at"])
     result: dict[str, Any] | None
     try:
-        result = _page(body, at, header["outline"]) if header["op"] == "page" else imported_feed(body.decode("utf-8"), at)
+        result = _page(body, at, header["outline"]) if header["op"] == "page" else _feed(body.decode("utf-8"), at)
     except ValueError:
         result = None
     sys.stdout.write(json.dumps({"confined": confined, "result": result}))

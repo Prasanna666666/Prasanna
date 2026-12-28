@@ -48,6 +48,11 @@ REVIEWED_NOTICE_MENTIONS = {
 }
 
 
+# Packages whose metadata names no licence but whose own licence file was read, keyed by exact version. Nothing else is exempt.
+REVIEWED_LICENCES = {
+    ("sqlcipher3", "0.7.0"): "Zlib",  # its LICENSE is the zlib text of pysqlite, Gerhard Haering 2004-2007 (read 28 Dec 2026)
+}
+
 _EXACT_FAMILY = {
     "mit": "MIT",
     "mit-0": "MIT",
@@ -95,7 +100,7 @@ def _family(token: str) -> str | None:
 
 def declared_licence(declared: str, classifiers: Iterable[str]) -> str:
     """The licence text the metadata declares: License-Expression, else License, else the OSI classifiers. Empty when none."""
-    expression = declared.strip()
+    expression = "" if declared.strip().upper() == "UNKNOWN" else declared.strip()  # the word older tools write for "not filled in"
     if (
         expression
         and len(expression) <= _MAX_EXPRESSION_CHARS
@@ -158,7 +163,7 @@ def main() -> int:
         declared = (
             dist.metadata.get("License-Expression")
             or dist.metadata.get("License")
-            or ""
+            or REVIEWED_LICENCES.get((name.lower(), dist.version), "")
         )
         classifiers = dist.metadata.get_all("Classifier") or []
         reason = verdict(name, declared, classifiers, _bundled_texts(dist))

@@ -1147,7 +1147,7 @@ class CoreApi:
             )
         else:
             cards, model_unavailable = service.insight_cards(**card_inputs)
-        body = service.page_body(page, inputs, cards) | {"model_unavailable": model_unavailable}
+        body: dict[str, Any] = {**service.page_body(page, inputs, cards), "model_unavailable": model_unavailable}
         log.info("page served: page=%s areas=%d visuals=%d", page, len(inputs), len(body["visuals"]))
         reply = self._reply(200, body, "PageView", "1.1")
         reply.delivery_guard = lambda: self._check_current_read(lambda: self._owner_or_paired(client))

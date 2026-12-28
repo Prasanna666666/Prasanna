@@ -15,12 +15,12 @@ ROOT = Path(__file__).resolve().parents[1]
 for part in ("core/src", "kit/src"):
     sys.path.insert(0, str(ROOT / part))
 
-from atlas_core import app, egress, news_file  # noqa: E402
+from atlas_core import app, egress, public_parser  # noqa: E402
 from atlas_core.fetch_worker import IsolatedTransport  # noqa: E402
 from atlas_core.weather import OpenMeteoProvider  # noqa: E402
 
 SEARCH = "https://en.wikipedia.org/w/index.php?search={query}"  # the address scripts/setup_mac.sh saves
-FEED = "https://github.blog/feed/"
+FEEDS = ("https://feeds.bbci.co.uk/news/technology/rss.xml", "https://www.nasa.gov/feed/", "https://hnrss.org/frontpage", "https://blog.python.org/rss.xml")
 
 
 def search() -> str:
@@ -49,12 +49,20 @@ def weather() -> str:
 
 
 def news() -> str:
-    host = FEED.split("/")[2]
-    address = egress.resolve_public_addresses(host, egress._resolve, egress.monotonic() + 5)[0]
-    text = egress.EgressGateway(IsolatedTransport()).fetch_feed_on_allowed_host(FEED, host, address, lambda: None)
-    stories = news_file.imported_feed(text, datetime.now(UTC))["headlines"]
-    assert stories
-    return f"{len(stories)} stories, first: {stories[0]['title'][:60]!r}"
+    said = []
+    for feed in FEEDS:  # one site may be down or refuse a test machine
+        host = feed.split("/")[2]
+        try:
+            address = egress.resolve_public_addresses(host, egress._resolve, egress.monotonic() + 5)[0]
+            text = egress.EgressGateway(IsolatedTransport()).fetch_feed_on_allowed_host(feed, host, address, lambda: None)
+            found = public_parser.parse_feed(text, datetime.now(UTC))
+        except (egress.Denied, ValueError, public_parser.ParserUnavailable) as error:
+            print(f"        {host}: {type(error).__name__} {error}", flush=True)
+            continue
+        if found["headlines"]:
+            said.append(f"{host}: {found['accepted']} of {found['entry_count']} stories")
+    assert said
+    return "; ".join(said)
 
 
 CHECKS: dict[str, Callable[[], str]] = {"web search": search, "private words stay here": private_search_refused, "weather": weather, "news feed": news}

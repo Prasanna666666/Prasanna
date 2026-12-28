@@ -614,7 +614,7 @@ class EgressGateway:
         on_send: Callable[[dict[str, object]], None] | None = None,
     ) -> WebDocument:
         current, host, size = url, "", 0
-        limit = 24_000 if feed else MAX_BYTES
+        limit = MAX_BYTES  # a real news feed is often some hundred kilobytes; it is parsed in the confined parser only
         deadline = monotonic() + self._timeout
         for hop in range(MAX_REDIRECTS + 1):
             host, parts = self._destination(current, purpose, allowed_host)

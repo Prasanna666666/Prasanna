@@ -94,3 +94,8 @@ def test_the_reviewed_exception_applies_only_to_its_own_file():
 def test_the_ci_security_job_runs_the_licence_gate():
     workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     assert "licence_check.py" in workflow
+
+
+def test_a_metadata_unknown_falls_back_to_the_named_licence():
+    assert verdict("pkg", "UNKNOWN", ["License :: OSI Approved :: ISC License (ISCL)"]) is None
+    assert verdict("pkg", "UNKNOWN") == "no licence declared (unknown)"

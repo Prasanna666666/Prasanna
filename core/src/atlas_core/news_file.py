@@ -15,7 +15,9 @@ from xml.etree.ElementTree import Element, ParseError, tostring  # nosec B405 - 
 from defusedxml import ElementTree
 from defusedxml.common import DefusedXmlException
 
-MAX_BYTES = 24_000
+MAX_BYTES = 24_000  # a feed file the owner pastes or uploads
+PUBLIC_BYTES = 512 * 1024  # a feed fetched from a site the owner allowed
+MAX_ENTRIES = 12_000
 MAX_DISPLAY = 25
 MAX_CONFLICTS = 12
 MAX_VARIANTS = 3
@@ -194,9 +196,9 @@ def _rejections(per_entry: list[dict[str, str] | None], variants: dict[str, list
     return rejected
 
 
-def _feed_parent(text: str) -> Any:
+def _feed_parent(text: str, limit: int) -> Any:
     """The element holding the entries of an RSS or Atom feed; ValueError for anything else."""
-    if len(text.encode("utf-8")) > MAX_BYTES or _DECLARATION.search(text):
+    if len(text.encode("utf-8")) > limit or _DECLARATION.search(text):
         raise ValueError("invalid feed")
     try:
         root = ElementTree.fromstring(text.lstrip("\ufeff"), forbid_dtd=True, forbid_entities=True, forbid_external=True)
@@ -233,10 +235,12 @@ def _conflict_entries(disputed: list[list[dict[str, str]]]) -> tuple[list[dict[s
     return conflicts, max(0, len(disputed) - MAX_CONFLICTS)
 
 
-def imported_feed(text: str, now: datetime) -> dict[str, Any]:
+def imported_feed(text: str, now: datetime, *, limit: int = MAX_BYTES) -> dict[str, Any]:
     """The result is labelled as imported source claims, not factual verification or a live feed."""
-    parent = _feed_parent(text)
+    parent = _feed_parent(text, limit)
     candidates = [child for child in parent if _tag(child) in ("item", "entry")]
+    if len(candidates) > MAX_ENTRIES:
+        raise ValueError("invalid feed")
     variants, in_window, per_entry = _gather_variants(candidates, now)
     shown = [items[0] for key, items in variants.items() if len(items) == 1 and key in in_window]
     disputed = [items for items in variants.values() if len(items) > 1]

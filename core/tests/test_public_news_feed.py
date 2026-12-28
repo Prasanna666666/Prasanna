@@ -45,11 +45,11 @@ def test_public_feed_uses_allowed_host_and_reads_no_article_links(tmp_path, monk
         call("POST", "/v1/web/hosts", {"host": "press.example.org"})
         result = call("POST", ROUTE, {"url": FEED})
         assert "Example official release" in repr(result)
-        assert connector.requests == [(FEED, 24_000, ADDR)]
+        assert connector.requests == [(FEED, 512 * 1024, ADDR)]
         assert call("POST", ROUTE, {"url": FEED + "?key=demo"}, status=403)["code"] == "forbidden"
         connector.redirect = "https://elsewhere.example.net/feed"
         assert call("POST", ROUTE, {"url": FEED}, status=403)["code"] == "forbidden"
-        assert connector.requests == [(FEED, 24_000, ADDR)] * 2
+        assert connector.requests == [(FEED, 512 * 1024, ADDR)] * 2
         connector.redirect = None
         connector.on_get = lambda: call("POST", "/v1/web/hosts/remove", {"host": "press.example.org"})
         assert call("POST", ROUTE, {"url": FEED}, status=403)["code"] == "forbidden"

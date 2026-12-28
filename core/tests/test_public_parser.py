@@ -251,3 +251,13 @@ def test_the_running_core_reads_the_public_web_only_through_the_separate_process
     for name in ("host.py", "research_settings.py", "release_egress.py"):
         text = (source / name).read_text(encoding="utf-8")
         assert "IsolatedTransport()" in text and "UrllibTransport()" not in text, name
+
+
+def test_a_real_size_feed_with_repeated_and_contradicting_entries_is_read():
+    now = datetime(2026, 12, 28, 12, 0, tzinfo=UTC)
+    entry = (
+        "<item><title>{t}</title><link>https://news.example.org/{n}</link><pubDate>Sun, 27 Dec 2026 10:00:00 GMT</pubDate><description>{d}</description></item>"
+    )
+    items = "".join(entry.format(t=f"Story {n}", n=n, d="x" * 2000) for n in range(120)) + entry.format(t="Another title", n=3, d="y")
+    found = public_parser.parse_feed(f"<rss><channel>{items}</channel></rss>", now)
+    assert found["entry_count"] == 121 and found["accepted"] == 119 and len(found["headlines"]) == 25 and found["rejected"]["conflict"] == 2

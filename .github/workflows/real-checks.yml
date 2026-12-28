@@ -3,7 +3,7 @@ name: Real checks
 on:
   push:
     branches: [ui4-native-scratch]
-    paths: ["core/src/**", "native/**", "scripts/live_checks.py", "core/tests/test_apple_real.py", ".github/workflows/real-checks.yml"]
+    paths: ["core/src/**", "native/**", "scripts/live_checks.py", "core/tests/test_apple_real.py", "core/tests/test_real_model.py", ".github/workflows/real-checks.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -18,6 +18,23 @@ jobs:
           python-version: "3.13"
       - run: pip install -q -e "kit[secure]" -e core
       - run: python scripts/live_checks.py
+  model:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      MODEL: mlx-community/gemma-4-e2b-it-4bit  # the smallest of the family scripts/get_model.py installs
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
+        with:
+          python-version: "3.13"
+      - run: pip install -q -e "kit[secure]" -e core "mlx[cpu]" "mlx-lm>=0.31" huggingface_hub pytest pillow pyyaml
+      - run: python -c "import os; from huggingface_hub import snapshot_download; print(snapshot_download(os.environ['MODEL'], local_dir='model'))"
+      - name: The library alone, outside the closed worker
+        run: MLX_DISABLE_COMPILE=1 python -c "import mlx_lm; m,t=mlx_lm.load('model'); print(repr(mlx_lm.generate(m,t,prompt='The capital of France is',max_tokens=8)))"
+      - name: The Core with a real model in its closed worker
+        working-directory: core
+        run: ATLAS_REAL_MODEL_DIR="$GITHUB_WORKSPACE/model" python -m pytest -q -s -p no:cacheprovider --tb=short tests/test_real_model.py
   mac:
     strategy:
       fail-fast: false
