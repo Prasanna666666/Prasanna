@@ -98,17 +98,19 @@ def _asked_to_keep(raw: dict, question: str) -> tuple[tuple[str, str], ...]:
 
 
 def validate(text: str, permitted: Collection[str], question: str) -> Plan:
-    """Check the model's plan text. Returns a Plan that covers every permitted source."""
-    fallback = dict.fromkeys(permitted, question)
+    """Validate the model's source selection. Empty lookups means no personal-data retrieval.
+
+    Invalid plans fail closed; they never expand into a search of every permitted source.
+    """
     raw = _json_object(text)
     if raw is None or not isinstance(raw.get("lookups"), list):
-        return Plan(fallback, False, "not_a_plan")
+        return Plan({}, False, "not_a_plan")
     kept = _asked_to_keep(raw, question)
     queries, reason = _entries(raw["lookups"], permitted)
     if queries is None:
-        return Plan(fallback, False, reason, remember=kept, errand=raw.get("do") is True)
+        return Plan({}, False, reason, remember=kept, errand=raw.get("do") is True)
     return Plan(
-        {source: queries.get(source, question) for source in permitted},
+        queries,
         True,
         "accepted",
         tuple(queries),
