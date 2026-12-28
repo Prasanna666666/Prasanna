@@ -11,7 +11,7 @@ Free disk space: about 65 GB while it installs on a Mac with 32 GB memory or mor
 2. Paste this line and press **Return**:
 
    ```
-   /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Prasanna666666/Prasanna/ui4-native-scratch/scripts/setup_mac.sh)"
+   /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Prasanna666666/Prasanna/ui4-website-app/scripts/setup_mac.sh)"
    ```
 
 3. Do what each window asks:
@@ -27,7 +27,7 @@ Free disk space: about 65 GB while it installs on a Mac with 32 GB memory or mor
    | Recovery phrase | Make up at least 12 characters, type it twice, **write it on paper** |
    | Choose where backups go | Pick another drive if you have one |
 
-4. Wait for **Atlas is set up**. Atlas opens by itself. Later it is in your **Applications** folder.
+4. Wait for **Atlas is set up**. The installer creates **Atlas** and **Atlas Website** in your **Applications** folder. Open whichever experience you want to use.
 
 If it stops, read the last line, fix that one thing, and paste the same line again. It continues where it stopped.
 
