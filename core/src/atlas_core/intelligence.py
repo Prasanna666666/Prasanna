@@ -281,7 +281,7 @@ class Gateway:
         self._store, self._router, self._rt = store, router, runtime
         self._kind_picker = kind_picker  # the model names the question's kind (model_route.classify); None means no class and the default chain decides
         self._names_kinds = names_kinds  # under Auto, ask a local model for the kind of each question before choosing the model that answers it
-        self._named: OrderedDict[tuple[str, str], str | None] = OrderedDict()  # content-free bounded cache; interleaved tasks do not evict each other's route
+        self._named: OrderedDict[tuple[str, str], str] = OrderedDict()  # content-free bounded cache; interleaved tasks do not evict each other's route
         self._named_lock = threading.Lock()
         self._sched = scheduler or Scheduler(max_parallel)
         self._memory, self._signals, self._evict = memory, signals or Signals, evict or (lambda: None)
@@ -442,11 +442,12 @@ class Gateway:
             kind = None
         finally:
             self._sched.release("interactive")
-        with self._named_lock:
-            self._named[asked] = kind
-            self._named.move_to_end(asked)
-            while len(self._named) > 128:
-                self._named.popitem(last=False)
+        if kind is not None:  # a failed or malformed classification is retried next time
+            with self._named_lock:
+                self._named[asked] = kind
+                self._named.move_to_end(asked)
+                while len(self._named) > 128:
+                    self._named.popitem(last=False)
         return kind
 
     def _should_stop(self, background: bool) -> bool:
