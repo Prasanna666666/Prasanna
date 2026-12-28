@@ -37,3 +37,11 @@ This entry records the separate `ui4-website-app` branch; it does not change or 
 - Source review confirms the existing website launcher passes `--open`, so it opens the browser after the local server starts; the native wrapper waits for an HTTP response before enabling its manual Open button.
 - Latest hosted runs for this head: CI `52360005094` and Native apps `52360005105`. Both were queued at the time of this record. No compilation or test pass is claimed until these runs complete.
 - Runtime verification on the owner's M6 Mac remains outstanding; it cannot be performed by hosted CI.
+
+
+### Follow-up findings and fixes (28 Dec 2026, later pass)
+
+- Hosted Native apps run `52360005105` (head `6ba770c9`) reached a Mac build failure because `build_website_app.sh` was invoked directly but is not executable in Git. Fixed in `bbcbdbd0`: the workflow invokes it explicitly with `/bin/sh`. The replacement Native apps run `52364964812` and latest run `52365292818` are queued; no success is claimed yet.
+- Hosted CI run `52364965089` (head `bbcbdbd0`) confirms lint, formatting, mypy, security, and core-failure-path checks passed. The Kit documentation gate still fails: 300 tracked source/test/script hashes are absent from the dated audit record, plus two Vulture findings for `quick_find` parameters in `core/tools/atlas_shell.py`. The shell functions now use the option: the root element records its state and the places dialog is omitted when disabled (commit `b2aecd9a`). The hash register remains an open repository-wide audit task; the test suite is skipped when this gate fails.
+- The latest website launcher source (head `815959ff`) adds an explicit Foundation import and bounds each readiness request to two seconds; only HTTP responses below 400 count as ready.
+- Latest hosted runs for `815959ff`: CI `52365292633` and Native apps `52365292818`; both queued when recorded. The M6 runtime check remains owner-device-only.
