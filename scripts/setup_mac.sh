@@ -16,13 +16,13 @@ good_python() { for P in python3.13 python3.12 python3.11 python3.14 /usr/local/
 pick_folder() { osascript -e "POSIX path of (choose folder with prompt \"$1\")" 2>/dev/null | sed 's:/*$::'; }
 core_up() { "$ENV/bin/python3" -c 'import socket,sys; s=socket.socket(socket.AF_UNIX); s.settimeout(1); s.connect(sys.argv[1])' "$DATA/core.sock" 2>/dev/null; }
 
-step "1 of 9: checking this Mac"
+step "1 of 10: checking this Mac"
 [ "$(uname -s)" = "Darwin" ] || stop "this is not a Mac."
 [ "$(uname -m)" = "arm64" ] || stop "Atlas needs a Mac with an Apple chip (M1 or newer)."
 [ "$(sw_vers -productVersion | cut -d. -f1)" -ge 14 ] || stop "update macOS to version 14 or newer first."
 echo "This Mac is fine."
 
-step "2 of 9: Apple's command line tools"
+step "2 of 10: Apple's command line tools"
 if ! xcode-select -p >/dev/null 2>&1; then
   xcode-select --install 2>/dev/null
   echo "Click Install in the window that opened. This waits until it is done."
@@ -30,7 +30,7 @@ if ! xcode-select -p >/dev/null 2>&1; then
 fi
 echo "Ready."
 
-step "3 of 9: Python"
+step "3 of 10: Python"
 if ! good_python >/dev/null; then
   PKG="$(mktemp -d)/python.pkg"
   curl -fL --progress-bar "$PYTHON_PKG" -o "$PKG" || stop "Python could not be downloaded. Check the internet and try again."
@@ -44,7 +44,7 @@ CERTS="$(ls -d /Applications/Python\ 3.1*/Install\ Certificates.command 2>/dev/n
 if [ -n "$CERTS" ]; then /bin/bash "$CERTS" >/dev/null 2>&1 || true; fi  # without it this Python cannot open secure websites
 echo "Ready."
 
-step "4 of 9: Atlas"
+step "4 of 10: Atlas"
 if [ -d "$HOME_DIR/.git" ]; then
   git -C "$HOME_DIR" fetch --quiet origin "$BRANCH" || stop "Atlas could not be updated. Check the internet and try again."
   git -C "$HOME_DIR" checkout --quiet "$BRANCH" 2>/dev/null || git -C "$HOME_DIR" checkout --quiet -b "$BRANCH" FETCH_HEAD || stop "files in $HOME_DIR were changed by hand. Rename that folder and run this again."
@@ -62,7 +62,7 @@ echo "Installing its parts. This takes some minutes."
 "$ENV/bin/pip" install --quiet --disable-pip-version-check -e "./kit[secure]" -e "./core[dev,pdf,macos,heic,mlx]" || stop "the parts could not be installed. Check the internet and try again."
 echo "Atlas is in $HOME_DIR."
 
-step "5 of 9: your folders and your city"
+step "5 of 10: your folders and your city"
 if [ -z "$QUIET" ]; then
   if [ ! -s "$HOME/.atlas_docs_folder" ]; then F="$(pick_folder 'Choose your documents folder')"; [ -n "$F" ] && printf '%s\n' "$F" > "$HOME/.atlas_docs_folder"; fi
   if [ ! -s "$HOME/.atlas_photos_folder" ]; then F="$(pick_folder 'Choose your photos folder (it can be on a drive)')"; [ -n "$F" ] && printf '%s\n' "$F" > "$HOME/.atlas_photos_folder"; fi
@@ -77,7 +77,7 @@ fi
 if [ ! -e "$DATA/search-service" ]; then (umask 077; printf '%s\n' 'https://en.wikipedia.org/w/index.php?search={query}' > "$DATA/search-service"); fi  # used only after you switch Internet on
 echo "Saved."
 
-step "6 of 9: this Mac's owner key"
+step "6 of 10: this Mac's owner key"
 launchctl bootout "gui/$(id -u)/com.atlas.core" 2>/dev/null  # an Atlas that is already running is closed for the next steps and started again below
 sleep 2
 if core_up; then stop "Atlas is still open. Quit it, then run this again."; fi
@@ -85,14 +85,14 @@ echo "If the Mac asks about the keychain, type your Mac password and click Alway
 "$ENV/bin/python3" core/tools/atlas_core_setup.py --core-data "$DATA" --enrol-only || stop "Atlas could not start."
 echo "Ready."
 
-step "7 of 9: the AI model"
+step "7 of 10: the AI model"
 if [ -f "$DATA/model-signing.pub" ]; then
   echo "Already installed."
 else
   "$ENV/bin/python3" scripts/get_model.py ${ATLAS_MODEL_REPO:+--repo "$ATLAS_MODEL_REPO"} || echo "Atlas works without the model, but chat cannot answer yet. Run this line again later to get it."
 fi
 
-step "8 of 9: backup"
+step "8 of 10: backup"
 if [ -z "$QUIET" ] && [ ! -e "$DATA/backup-settings.json" ]; then
   echo "Money and Health open only after a backup has been made and tested."
   echo "Choose a recovery phrase of at least 12 characters and write it on paper: nobody can recover it for you. Nothing shows while you type."
@@ -108,7 +108,7 @@ if [ -z "$QUIET" ] && [ ! -e "$DATA/backup-settings.json" ]; then
   fi
 fi
 
-step "9 of 9: the Mac app"
+step "9 of 10: the Mac app"
 mkdir -p "$HOME/Applications"
 LOG="$(mktemp)"
 if DEVELOPER_DIR="${ATLAS_DEVELOPER_DIR:-$(xcode-select -p)}" ATLAS_SWIFT_BUILD=1 ATLAS_OUT="$HOME/Applications" /bin/sh native/macos/build_app.sh >"$LOG" 2>&1; then
@@ -121,7 +121,7 @@ else
 fi
 
 echo
-step "10: the separate website app"
+step "10 of 10: the separate website app"
 if ATLAS_OUT="$HOME/Applications" /bin/sh native/macos/build_website_app.sh; then
   echo "Atlas Website.app is in your Applications folder. It starts without Terminal."
 else
