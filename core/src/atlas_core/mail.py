@@ -1,6 +1,6 @@
 """The Core-owned Mail source (WP3.3), READ-ONLY and BODY-ONLY, behind the platform seam `Mailbox`.
 
-    Mailbox adapter (Apple Mail later; `InMemoryMailbox` synthetic fixtures now) --guard--> parse (strict, bounded) --> MailIndex (own encrypted SQLite) --> Retriever / SourceStore
+    Provider mailbox adapter (Gmail connector in the current product; `InMemoryMailbox` synthetic fixtures in tests; no Apple Mail adapter) --guard--> parse (strict, bounded) --> MailIndex (own encrypted SQLite) --> Retriever / SourceStore
 
 * **Nothing is read unless the owner grant AND the platform permission are current.** The adapter is wrapped so that EVERY call (listing, reading) first runs the access guard; the
   index cannot be built without one. Policy is unchanged: this module only produces and keeps material for the existing gate (`GatedRetrieval`, `ContextBuilder`, `GatedModel`).
