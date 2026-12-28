@@ -16,10 +16,10 @@ def _plan(*lookups):
     return json.dumps({"lookups": [{"source": s, "query": q} for s, q in lookups]})
 
 
-def test_an_accepted_plan_gives_each_source_its_own_query_and_the_rest_the_question():
+def test_an_accepted_plan_contains_only_the_sources_selected_by_the_model():
     plan = chat_plan.validate(_plan(("documents", "boiler repair invoice"), ("mail", "  boiler engineer  ")), PERMITTED, QUESTION)
     assert plan.proposed and plan.reason == "accepted"
-    assert plan.queries == {"documents": "boiler repair invoice", "mail": "boiler engineer", "photos": QUESTION}
+    assert plan.queries == {"documents": "boiler repair invoice", "mail": "boiler engineer"}
 
 
 def test_a_plan_wrapped_in_chatter_is_still_read():
@@ -43,7 +43,7 @@ def test_a_plan_wrapped_in_chatter_is_still_read():
         (_plan(("documents", "boiler\nrm -rf")), "bad_query"),
     ],
 )
-def test_every_failed_check_rejects_the_whole_plan_and_uses_the_question(text, reason):
+def test_empty_plan_is_valid_and_invalid_plans_fail_closed(text, reason):
     plan = chat_plan.validate(text, PERMITTED, QUESTION)
     assert plan.reason == reason
     if reason == "accepted":
