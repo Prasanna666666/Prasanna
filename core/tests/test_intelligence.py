@@ -755,3 +755,19 @@ def test_unusable_route_classification_is_not_cached(tmp_path):
     assert gw._named_kind(ctx, Signals()) is None
     assert gw._named_kind(ctx, Signals()) == "research"
     assert len(calls) == 2
+
+
+def test_route_cache_distinguishes_the_same_follow_up_in_different_contexts(tmp_path):
+    calls = []
+
+    def picker(_question):
+        calls.append(True)
+        return "research" if len(calls) == 1 else "quick"
+
+    gw, *_ = world(tmp_path, names_kinds=True, kind_picker=picker)
+    ctx, _ = context()
+    first = replace(ctx, question="And last year?", turns=(("What did the boiler cost?", ""),))
+    second = replace(ctx, question="And last year?", turns=(("What was the rent?", ""),))
+    assert gw._named_kind(first, Signals()) == "research"
+    assert gw._named_kind(second, Signals()) == "quick"
+    assert len(calls) == 2
