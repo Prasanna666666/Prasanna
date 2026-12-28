@@ -81,10 +81,10 @@ def connect_page(connect: object, notice: str = "") -> bytes:
     status = "unavailable" if connect is None else connect.status(OWNER, "gmail", owner_current=lambda: True)  # type: ignore[attr-defined]  # no Core link: the page says so, never a server error
     form = (
         "<form method='post' action='/mail/connect'>"
-        "<label style='display:block'>Google client ID <input name='client_id' required size='60' maxlength='200' "
+        "<label style='display:grid;gap:6px;flex:1 0 100%;margin-bottom:12px'>Google client ID <input name='client_id' required size='60' maxlength='200' "
         "style='width:100%;max-width:60ch;box-sizing:border-box' "
         "autocomplete='off' spellcheck='false' placeholder='123456789-abc.apps.googleusercontent.com'></label> "
-        "<label style='display:block'>Client secret <input name='client_secret' type='password' size='60' maxlength='200' "
+        "<label style='display:grid;gap:6px;flex:1 0 100%;margin-bottom:12px'>Client secret <input name='client_secret' type='password' size='60' maxlength='200' "
         "style='width:100%;max-width:60ch;box-sizing:border-box' autocomplete='off' spellcheck='false'></label> "
         f"<button type='submit'>{'Reconnect' if status == 'connected' else 'Connect'} Gmail</button></form>"
     )

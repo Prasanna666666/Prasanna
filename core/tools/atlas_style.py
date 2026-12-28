@@ -124,6 +124,7 @@ dialog#palette::backdrop{background:rgba(14,16,20,.5)}
 @layer components{
 .card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:22px 24px;position:relative;overflow:hidden}
 .card>:first-child{margin-top:0}
+.panel>h2:first-child{margin-top:0}
 .card>:last-child{margin-bottom:0}
 .content>.card,.content>.empty{margin:16px 0}
 .lead{font-size:1.08rem;color:var(--muted);max-width:60ch}

@@ -1532,6 +1532,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._settings(query)
         if parts.path in atlas_page_web.REPLACED and not parts.query:  # one screen for each part of life: the earlier address opens it
             return self._send(303, b"", "text/plain", {"Location": atlas_page_web.REPLACED[parts.path]})
+        if self.site.old_pages_closed and parts.path in ("/finance", "/health") and "view" in query:
+            return self._send(303, b"", "text/plain", {"Location": f"{parts.path}?import=1"})
+        if self.site.old_pages_closed and parts.path in ("/finance", "/health"):
+            return self._import_page("money" if parts.path == "/finance" else "health")
         if parts.path == "/photos":
             return self._send(303, b"", "text/plain", {"Location": "/pages/photos"})  # the Photos nav opens the Photos page (scan is one button there)
         if parts.path.startswith("/pages/") and parts.path[len("/pages/") :] in atlas_page_web.PAGE_NAMES:  # PAGE-01: visuals read from the Core
@@ -2159,7 +2163,16 @@ class Handler(BaseHTTPRequestHandler):
             return self._health_goal(path, form)
         body = _health_body(path, form)
         answer = self.site.core_post(HEALTH_CORE_PATHS[path], body) if body is not None and self.site.core_post is not None else None
-        self._send(200, self._health_page({"status": "not_confirmed"} if answer is None else answer))
+        receipt = {"status": "not_confirmed"} if answer is None else answer
+        if self.site.old_pages_closed and path == "/health/import-csv":
+            return self._import_page("health", health_web.import_receipt(receipt))
+        self._send(200, self._health_page(receipt))
+
+    def _import_page(self, name: str, said: str = "") -> None:
+        """The file import behind the "+" of Finance and Health, with what the last import saved."""
+        summary = finance_web.finance_summary(self.site.core_fetch) if name == "money" and self.site.core_fetch is not None else None
+        currency = str((summary or {}).get("currency") or "EUR")
+        self._send(200, atlas_page_web.import_page(name, said, currency))
 
     def _health_goal(self, path: str, form: dict[str, str]) -> None:
         """SCR-03: save, remove or review nutrition and fitness goals; the Core holds them."""
@@ -2185,6 +2198,8 @@ class Handler(BaseHTTPRequestHandler):
                 form = {key: str(value) for key, value in read_form(self, limit).items()}
         except ValueError:
             return self._send(400, b"The form is too large or not valid.", "text/plain")
+        if self.site.old_pages_closed and path == finance_web.STATEMENT_PATH:
+            return self._import_page("money", finance_web.import_file(self.site.core_post, form))
         status, body = finance_web.handle(path, form, self.site.core_post, self.site.core_fetch, panels=self.site.core_fetch)
         self._send(status, body)
 

@@ -640,11 +640,11 @@ def _day_glance(answer: Mapping[str, Any]) -> str:
     if clothes:
         items = "".join(f"<li>{_garment(row['label'])}<b>{_e(row['label'])}</b><small>{_e(row['value'])}</small></li>" for row in clothes["items"])
         out += f"<section class='wear' aria-label='What to wear'><h2>Wear today</h2><ul>{items}</ul></section>"
-    for title, href in (("Your day", "/calendar"), ("To do", "/today?view=records"), ("Coming up", "/today?view=records")):
+    for title in ("Your day", "To do", "Coming up"):
         part = _find(answer, title)
         if part:
             rows = "".join(f"<li><b>{_e(row['label'])}</b><small>{_e(words(row['value']))}</small></li>" for row in part["items"])
-            out += f"<a class='plan-card{' later' if title == 'Coming up' else ''}' href='{href}'><h2>{title}</h2><ul>{rows}</ul></a>"
+            out += f"<section class='plan-card{' later' if title == 'Coming up' else ''}' aria-label='{title}'><h2>{title}</h2><ul>{rows}</ul></section>"
     return f"<div class='day'>{out}</div>" if out else ""
 
 
@@ -747,8 +747,34 @@ def _action(name: str, running: bool) -> str:
     if name == "documents":
         return f"<form class='act'><label title='Add a document'>{_icon('add')}<input type='file' name='file' accept='.txt,.md,.pdf,.docx' aria-label='Add a document' data-send></label></form>"
     if name in _CHANGE:
-        return f"<a class='act' href='{_CHANGE[name]}?view=records' aria-label='Add or change' title='Add or change'>{_icon('add')}</a>"
+        label = "Import a bank statement" if name == "money" else "Import health readings"
+        return f"<a class='act' href='{_CHANGE[name]}?view=records' aria-label='{label}' title='{label}'>{_icon('add')}</a>"
     return ""
+
+
+def import_page(name: str, said: str = "", currency: str = "EUR") -> bytes:
+    """The one thing the "+" of Finance and Health opens: choose the file, import it, and read what was saved. Nothing is typed."""
+    if name == "money":
+        title, action, kinds = "Import a bank statement", "/finance/bank-statement", ".csv,.ofx,.qfx,text/csv"
+        more = (
+            f"<input type='hidden' name='account' value='main'><input type='hidden' name='currency' value='{_e(currency)}'>"
+            "<label>Dates in the file look like <select name='date_order'><option value='dmy'>31/12/2026</option>"
+            "<option value='iso'>2026-12-31</option><option value='mdy'>12/31/2026</option></select></label>"
+        )
+    else:
+        title, action, kinds, more = "Import health readings", "/health/import-csv", ".csv,text/csv", ""
+    form = (
+        f"<form class='import' method='post' action='{action}' enctype='multipart/form-data'>"
+        f"<label class='pick'>{_icon('add')}<span>Choose a file</span><input type='file' name='file' accept='{kinds}' required onchange=\"if(this.files[0])this.previousElementSibling.textContent=this.files[0].name\"></label>"
+        f"{more}<button type='submit'>Import</button></form>"
+    )
+    head = (
+        "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
+        f"<title>Atlas {title}</title><style>{_CSS}{PAGE_CSS}</style></head><body>"
+    )
+    back = f"<p><a href='/pages/{name}'>Back to {TITLES[name]}</a></p>"
+    content = f"<div class='page p-{name}'><header class='top'><div><h1>{title}</h1></div></header>{said}{form}{back}</div>"
+    return (head + open_shell(SECTION.get(name, name)) + content + close_shell() + "</body></html>").encode()
 
 
 def page(
@@ -765,7 +791,8 @@ def page(
     today = today or date.today()  # noqa: DTZ011 - the day on this computer
     body = block(link, name, photos=photos, locate=locate, today=today, docs=docs)
     empty = "empty-frame" in body
-    action = "" if empty and name != "documents" and not photos and name != "photos" else _action(name, running)
+    first = name in ("documents", "photos") or (name in _CHANGE and link is not None)  # an empty page still offers its first file
+    action = "" if empty and not first and not photos else _action(name, running)
     title = TITLES[name]
     said = f"<span class='kicker'>{today.strftime('%A')} {today.day} {MONTHS_LONG[today.month - 1]}</span>" if name == "today" else ""
     head = (
@@ -814,6 +841,7 @@ PAGE_CSS = """
 .top h1{margin:0;font-size:clamp(2.2rem,5vw,3.2rem);letter-spacing:-.045em;line-height:1}
 .kicker{display:flex;align-items:center;gap:8px;font-size:.9rem;font-weight:600;color:var(--muted)}
 .i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.import{display:grid;gap:18px;padding:28px;border-radius:30px;background:var(--surface);box-shadow:var(--lift)}.import label{display:grid;gap:8px;margin:0;font-weight:600}.import .pick{place-items:center;align-content:center;min-height:190px;border:2px dashed var(--field-line);border-radius:22px;cursor:pointer;position:relative}.import .pick svg{width:34px;height:34px;fill:none;stroke:var(--accent);stroke-width:2}.import .pick input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}.import .pick:focus-within{outline:3px solid var(--accent)}.import button{justify-self:start}
 .act{margin:0}.act button,.act label,a.act{position:relative;display:grid;place-items:center;width:46px;height:46px;min-height:0;padding:0;border-radius:50%;background:var(--accent-soft);color:var(--accent);cursor:pointer;transition:transform .2s,background .2s}
 .act button:hover,.act label:hover,a.act:hover{transform:scale(1.06);filter:none}.act label input{position:absolute;inset:0;width:100%;height:100%;min-height:0;opacity:0;cursor:pointer;font-size:0}
 .act label:focus-within{outline:3px solid var(--focus);outline-offset:3px}.busy .i{animation:turn 1.1s linear infinite}@keyframes turn{to{transform:rotate(360deg)}}

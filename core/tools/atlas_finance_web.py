@@ -1227,6 +1227,15 @@ def _import_statement(post: Post, form: dict[str, str]) -> tuple[str, dict[str, 
     return "Statement imported.", receipt
 
 
+def import_file(post: Post | None, form: dict[str, str]) -> str:
+    """The Finance "+": the kind of file is read from the file itself, and the answer is what was saved."""
+    if post is None:
+        return _notice(_NOT_SAVED)
+    start = base64.b64decode(form.get("content_base64", "") or "")[:2048].upper()
+    notice, receipt = _import_statement(post, form | {"format": "ofx" if b"OFXHEADER" in start or b"<OFX" in start else "csv"})
+    return _notice(notice) + _statement_receipt(receipt)
+
+
 def _record(post: Post, form: dict[str, str], today: date) -> str:
     body = _entry_body(form, today)
     if body is None:

@@ -41,7 +41,7 @@ HOME_CSS = """
 .home .page-head a.new{display:grid;place-items:center;width:46px;height:46px;border-radius:50%;background:var(--surface);color:var(--ink);box-shadow:var(--lift);transition:transform .2s}
 .home .page-head a.new:hover{transform:scale(1.06);text-decoration:none}
 .home .notice{margin:16px 0 0;padding:12px 18px;border-radius:18px;background:var(--accent-soft);color:var(--ink);font-size:.94rem}
-.home .chat-log{flex:1;display:flex;flex-direction:column;gap:26px;padding:54px 0 34px}
+.home .chat-log{flex:1;display:flex;flex-direction:column;gap:26px;padding:88px 0 34px}
 @media (max-width:760px){.home:not(.fresh) .chat-log{padding-top:84px}}
 .home.fresh .chat-log{flex:0 0 auto;margin-top:auto;padding:0 0 28px}
 .home.fresh .composer{position:static;padding:0;background:none}

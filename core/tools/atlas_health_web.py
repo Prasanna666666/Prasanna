@@ -251,7 +251,7 @@ def _medications(log: dict[str, Any], writable: bool) -> str:
     return f"<section><h2>Medication log</h2><p>The owner's own entries, as the owner wrote them. Not a prescription, schedule or advice.</p>{rows}</section>"
 
 
-def _receipt(receipt: dict[str, Any]) -> str:
+def import_receipt(receipt: dict[str, Any]) -> str:
     """HLT-02 reconciliation: what the Core saved, what was already there, and why rows were skipped. Only counts and closed codes are shown."""
     if "status" in receipt:
         text = {"saved": "Reading saved.", "already_saved": "Reading already saved."}.get(receipt["status"], "Reading not confirmed.")
@@ -431,7 +431,7 @@ def health_page(  # noqa: PLR0913 - one optional part of the page per argument
         granted = summary.get("state") in {"ready", "empty"}  # a denied or unknown state shows no owner medication, receipt or form data
         parts = [f"<p class='status'>{_text(state)}. Readings: {_text(summary.get('reading_count', 0))}. Figures are computed by code on this computer.</p>"]
         if granted and receipt is not None:
-            parts.append(_receipt(receipt))
+            parts.append(import_receipt(receipt))
         parts.append(goals if granted else "")
         # UC-018: the chosen measure's own readings replace the first-and-latest cards when the Core gave them
         parts.append(history + _figures(summary["measures"]) if granted and history else _measures(summary.get("measures", [])))

@@ -7,7 +7,17 @@ from __future__ import annotations
 import re
 
 # the chat itself, and the pages where the owner types the key or address of an account or a site once
-EXEMPT = ("/", "/home", "/chat", "/connections", "/mail/connect", "/sites", "/setup", "/settings")
+EXEMPT = (
+    "/",
+    "/home",
+    "/chat",
+    "/connections",
+    "/mail/connect",
+    "/sites",
+    "/setup",
+    "/settings",
+    "/emergency",
+)  # the packet is the owner's own letter, written there
 # the detail pages from before the present screens, and the screen that took the place of each
 OLD_PAGES = {
     "/calendar": "/pages/today",
@@ -15,7 +25,6 @@ OLD_PAGES = {
     "/household": "/pages/energy",
     "/house": "/pages/energy",
     "/week": "/pages/health",
-    "/finance": "/pages/money",
     "/mail": "/pages/today",
     "/goals": "/home",
     "/practice": "/home",
@@ -45,7 +54,7 @@ _STYLE = "<style>.own-form{display:none}</style>"
 
 def applies(path: str) -> bool:
     """True for a page that has no place to type."""
-    return path not in EXEMPT
+    return path not in EXEMPT and not path.startswith(tuple(f"{one}/" for one in EXEMPT if one != "/"))
 
 
 def rewrite(body: str) -> str:
