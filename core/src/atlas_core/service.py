@@ -2277,12 +2277,16 @@ class TaskService:
             notes = () if alone or background else self._specialist_notes(task_id, token, question, ranked)
             context = replace(context, notes=notes, web_tool=chat_web_tool.enabled(d.chat_internet))  # web_lookup: only while the owner's switch is on
             ready = str(planned.get("reply") or "") if talk else ""  # a greeting the model answered while it decided: not asked a second time
+            added: list[dict[str, Any]] = []
+            calls = 0
+            limits: dict[str, Any] = {}
+            measured: list[dict[str, Any]] = []
+            web_calls = 0
             if ready:
                 # The planner has already produced the complete conversational reply. Do not
                 # wake web tools, specialist agents or a second model pass for a turn that
                 # explicitly selected no personal sources and requested no action.
                 answer = ModelAnswer(ready)
-                added, calls, limits, measured, web_calls = [], [], [], [], 0
             else:
                 answer = self._draft_step(task_id, token, context, mode, priority, choice)
                 answer, context, web_measured, web_calls = self._answer_with_web(task_id, token, context, answer, mode, priority, choice, facts)
