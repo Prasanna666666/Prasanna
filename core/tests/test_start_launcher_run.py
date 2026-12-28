@@ -155,7 +155,7 @@ def test_a_dry_run_opens_settings_first_and_the_saved_folder_is_used_next_time(t
         location, cookie = follow(link)
         assert location == "/settings"
         status, _, page = _request(port, "GET", location, cookie)
-        assert status == 200 and f"value='{home}/Atlas'" in page
+        assert status == 200 and f"title='{home}/Atlas'" in page
         status, headers, _ = _request(port, "POST", "/setup/save", cookie, {"docs": str(docs), "photos": ""})
         assert status == 303 and "Saved." in headers["Location"].replace("%20", " ")
         assert (home / ".atlas_docs_folder").read_text(encoding="utf-8") == str(docs)

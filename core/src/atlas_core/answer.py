@@ -827,14 +827,15 @@ _SENTENCE_END = re.compile(r"((?<=[.!?])[ \t]+(?=[^\W\d_]|[\"“‘*])|\n+)")
 MIN_KEPT = 0.5  # with less than half of its sentences standing, an answer is written again and not cut down
 
 
-def standing(draft: str, stands: Callable[[str], bool]) -> str | None:
-    """The draft without the sentences that do not stand on their own evidence, or None when too little is left to be the answer."""
+def standing(draft: str, stands: Callable[[str], bool], *, last: bool = False) -> str | None:
+    """The draft without the sentences that do not stand on their own evidence, or None when too little is left to be the answer. On the `last` try a
+    single sentence with a proven figure or date is answer enough: the owner is told what is certain and not that nothing is."""
     pieces = _SENTENCE_END.split(draft)
     said = [(sentence, gap) for sentence, gap in zip(pieces[::2], [*pieces[1::2], ""], strict=True) if sentence.strip()]
     kept = [(sentence, gap) for sentence, gap in said if stands(sentence)]
     while kept and kept[-1][0].rstrip().endswith(":"):  # a heading with nothing left under it
         kept.pop()
-    if not kept or len(kept) < MIN_KEPT * len(said):
+    if not kept or (len(kept) < MIN_KEPT * len(said) and not (last and any(_NUMBER_TOKEN.search(sentence) for sentence, _gap in kept))):
         return None
     text = "".join(sentence + gap for sentence, gap in kept).strip()
     return text if stands(text) else None

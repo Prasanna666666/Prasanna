@@ -101,6 +101,7 @@ from .finance_review import (
 )
 from .folder_lock import take as take_folder_lock
 from .follow_up import GoalStep
+from .gmail_mailbox import GmailSignIn
 from .goals import MAX_GOALS, GoalBook
 from .health import status_payload
 from .health_calc import HEALTH_DOMAIN
@@ -303,6 +304,7 @@ class CoreConfig:
     photos_key: str | None = None  # the photos index key, derived from the documents key by the host
     drafts_key: bytes | None = None  # the occasion drafts key (32 bytes), derived from the memory key by the host
     mailbox: tuple[str, Mailbox] | None = None  # (source type name, adapter)
+    gmail: GmailSignIn | None = None  # MAIL-09: the kept Gmail sign-in (Keychain); the morning copy and the Core's own sign-in share it
     automatic_document_ocr: OCRWorker | None = None  # optional qualified native adapter
     qualified_mail_attachment_review: bool = False  # independently qualified G-O18 package only
     records: Mapping[str, tuple[Mailbox, str]] = field(
@@ -806,7 +808,7 @@ class Core:
         self.direct_mail = DesktopMailPort(
             c.mail_public_clients,
             mail_sessions,
-            ProviderMailConnect(mail_sessions),
+            ProviderMailConnect(mail_sessions, sign_in=c.gmail),
             answer=lambda text, snap, question, current: answer_provider_message(text, snap, question, current, self.gateway, self.clock),
             compare=lambda mail, mail_sha, doc, doc_sha, question, current: compare_provider_and_picked_text(
                 mail, mail_sha, doc, doc_sha, question, current, self.gateway, clock=self.clock

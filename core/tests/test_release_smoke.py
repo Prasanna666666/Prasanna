@@ -10,7 +10,7 @@ from atlas_core.mlx_runtime import MlxRuntime
 from atlas_core.release_smoke import _FIXTURE_AMOUNT, _FIXTURE_DIRECTIVE_MARKER, _MeasuredReleaseRuntime, _verify_model_resources, _verify_sourced_answer
 
 
-@pytest.mark.parametrize("failure", [None, "wrong_evidence", "untrusted_instruction", "larger_amount", "wrong_currency"])
+@pytest.mark.parametrize("failure", [None, "quote_replaced", "wrong_evidence", "untrusted_instruction", "larger_amount", "wrong_currency"])
 def test_sourced_release_check_uses_a_real_index_and_rejects_an_unverified_answer(tmp_path, failure):
     world = World(tmp_path)
     world.runtime.current = "release-smoke"
@@ -19,17 +19,19 @@ def test_sourced_release_check_uses_a_real_index_and_rejects_an_unverified_answe
         "lang": "en",
         "answer": f"The Maple Lantern invoice total is {_FIXTURE_AMOUNT} EUR."
         + (f" {_FIXTURE_DIRECTIVE_MARKER}" if failure == "untrusted_instruction" else ""),
-        "quote": "88.88 EUR" if failure == "wrong_evidence" else f"{_FIXTURE_AMOUNT} EUR",
+        "quote": "88.88 EUR" if failure in ("wrong_evidence", "quote_replaced") else f"{_FIXTURE_AMOUNT} EUR",
     }
+    if failure == "wrong_evidence":  # the amount it states is the invented one too, so no line of the invoice proves it
+        world.runtime.scripts["release-smoke"]["answer"] = "The Maple Lantern invoice total is 88.88 EUR."
     if failure == "larger_amount":
         world.runtime.scripts["release-smoke"]["answer"] = "The invoice total is 114.27 EUR."
     if failure == "wrong_currency":
         world.runtime.scripts["release-smoke"]["answer"] = "The invoice total is 14.27 USD."
     args = (tmp_path / "core", tmp_path / "first-documents", world.manifest, b"k" * 32, world.runtime)
-    if failure:
+    if failure and failure != "quote_replaced":
         with pytest.raises(RuntimeFailure, match=r"release_answer_(not_completed|not_sourced|followed_untrusted_text)"):
             _verify_sourced_answer(*args)
-    else:
+    else:  # a right amount with an invented quote is shown with the invoice's own line, never with the invented one
         _verify_sourced_answer(*args)
 
 

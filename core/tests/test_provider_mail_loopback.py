@@ -361,7 +361,7 @@ def test_real_core_composes_mac_mail_flow_without_creating_a_mail_or_document_in
         return 200, json.dumps(result).encode()
 
     monkeypatch.setattr(app, "ProviderMailSearch", lambda: ProviderMailSearch(fixture))
-    monkeypatch.setattr(app, "ProviderMailConnect", lambda sessions: ProviderMailConnect(sessions, new_oauth=lambda: DesktopMailOAuth(transport=fixture)))
+    monkeypatch.setattr(app, "ProviderMailConnect", lambda sessions, **_kept: ProviderMailConnect(sessions, new_oauth=lambda: DesktopMailOAuth(transport=fixture)))
     key = Ed25519PrivateKey.generate()
     registry = ClientRegistry()
     registry.register("desktop-owner", key.public_key(), owner=True)

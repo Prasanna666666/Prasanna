@@ -38,6 +38,7 @@ from .egress import EgressGateway, PublicRequestBudget, public_search_template
 from .fetch_worker import IsolatedTransport
 from .finance_calc import MONEY_DOMAIN
 from .gguf_runtime import GgufRuntime, LocalModelRuntimes
+from .gmail_mailbox import GmailMailbox, GmailPermission, GmailSignIn
 from .health_calc import HEALTH_DOMAIN
 from .intelligence import ModelRuntime
 from .isolated import IsolatedEngine
@@ -45,8 +46,8 @@ from .macos import EmlxMailbox, FolderPermissions, KeychainAnchor, KeychainError
 from .maintenance import BACKUP_PHRASE_ITEM, BUNDLE_ITEMS, KEY_ITEMS
 from .mlx_runtime import MlxRuntime
 from .models import Manifest, ModelRejected
-from .recordstore import OWN_RECORD_SOURCES, RecordStore, StoredRecords
 from .photo_look import apple_look
+from .recordstore import OWN_RECORD_SOURCES, RecordStore, StoredRecords
 from .rules import load_rules
 from .sandbox import SandboxUnavailable, WorkerReadScope
 from .updater import Installer, UpdateError, UpdateOperations
@@ -107,7 +108,7 @@ class OwnStorePermissions:
     """Atlas's own stores (the Finance records) have no operating-system permission to ask for: the owner's grant in Atlas, judged by the policy (a grant for exactly that domain with a `restricted`
     ceiling, and a passed restore drill), is the whole decision. Every other source type is delegated to the platform provider (folders, TCC)."""
 
-    def __init__(self, own: frozenset[str], inner: FolderPermissions) -> None:
+    def __init__(self, own: frozenset[str], inner: Any) -> None:
         self._own, self._inner = own, inner
 
     def current(self, source_type: str) -> PermissionEvidence:
@@ -399,6 +400,14 @@ def _connector_secrets(data_dir: Path, items: KeychainItems) -> KeychainSecrets 
         return None  # a damaged or unsafe connection scope must not block local-only Atlas or open older credentials
 
 
+def _mail_source(options: HostOptions, secrets: KeychainSecrets | None) -> tuple[tuple[str, Any] | None, GmailSignIn | None]:
+    """The mailbox to copy and the kept Gmail sign-in: the designated Apple Mail folder when there is one, else the owner's Gmail."""
+    sign_in = None if secrets is None else GmailSignIn(secrets)
+    if options.mail is not None:
+        return (options.mail[0], EmlxMailbox(options.mail[1])), sign_in
+    return (None if sign_in is None else (load_rules().mail_index_source, GmailMailbox(sign_in))), sign_in
+
+
 def _read_installed_keys(items: KeychainItems, data_dir: Path, restore_lock: Path | None) -> tuple[dict[str, str], bytes]:
     try:
         # under the account-wide restore lock: an interrupted restore is finished or undone, this folder's ownership of the keys is verified,
@@ -471,7 +480,12 @@ def build_config(data_dir: Path, socket_path: Path, bootstrap_code: str | None, 
     data_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     anchor_scope = _replacement_anchor_scope(data_dir, keys["designation-store"])
     records, closers = _restricted_stores(data_dir, keys)
-    permissions = OwnStorePermissions(frozenset({MONEY_DOMAIN, HEALTH_DOMAIN, *OWN_RECORD_SOURCES}), FolderPermissions(folders))
+    connector_secrets = _connector_secrets(data_dir, items)
+    mailbox, gmail = _mail_source(options, connector_secrets)
+    platform: Any = FolderPermissions(folders)
+    if mailbox is not None and gmail is not None and options.mail is None:
+        platform = GmailPermission(mailbox[0], gmail, platform)
+    permissions = OwnStorePermissions(frozenset({MONEY_DOMAIN, HEALTH_DOMAIN, *OWN_RECORD_SOURCES}), platform)
     return CoreConfig(
         **_configured_desktop_connectors(options, data_dir),
         data_dir=data_dir,
@@ -486,7 +500,7 @@ def build_config(data_dir: Path, socket_path: Path, bootstrap_code: str | None, 
         anchor=KeychainAnchor(items, anchor_scope),
         os_permissions=permissions,
         os_requester=None,  # no OS permission prompts on this build (the Mac sources were dropped)
-        secrets=_connector_secrets(data_dir, items),
+        secrets=connector_secrets,
         records=records,
         index_on_grant=True,
         search_own_records=True,
@@ -500,7 +514,8 @@ def build_config(data_dir: Path, socket_path: Path, bootstrap_code: str | None, 
         documents=options.documents,
         documents_folder_file=None if options.documents is None else Path.home() / ".atlas_docs_folder",  # Settings page writes this file; the index follows it
         apple_driver=None,  # APL-01 is Dropped (22 Dec 2026): no Apple Reminders or Notes driver is registered by the host (PRD-3-06, no unrelated Apple adapter restored)
-        mailbox=None if options.mail is None else (options.mail[0], EmlxMailbox(options.mail[1])),
+        mailbox=mailbox,
+        gmail=gmail,
         automatic_document_ocr=_automatic_document_ocr(options.document_ocr_helper),
         qualified_mail_attachment_review=_mail_review_qualified(options.request_qualified_mail_review),
         edits_key=keys["edits-store"],  # reversible local edits; no sender or permanent eraser

@@ -11,6 +11,7 @@ from datetime import datetime
 from typing import Any, Literal
 from urllib.parse import parse_qs, urlsplit
 
+from .gmail_mailbox import GmailSignIn
 from .provider_mail_loopback import MailCallback
 from .provider_mail_oauth import DesktopMailOAuth
 from .provider_mail_session import ProviderMailSession
@@ -35,19 +36,20 @@ class _SignIn:
 class ProviderMailConnect:
     """One explicit desktop sign-in at a time; no browser auto-launch, persistent credentials, or phone access."""
 
-    def __init__(self, sessions: ProviderMailSession, *, new_oauth: Callable[[], DesktopMailOAuth] = DesktopMailOAuth) -> None:
-        self._sessions, self._new_oauth = sessions, new_oauth
+    def __init__(self, sessions: ProviderMailSession, *, new_oauth: Callable[..., DesktopMailOAuth] = DesktopMailOAuth, sign_in: GmailSignIn | None = None) -> None:
+        self._sessions, self._new_oauth, self._sign_in = sessions, new_oauth, sign_in  # `sign_in`: where a Gmail sign-in is kept for the morning copy
         self._lock = threading.Lock()
         self._active: _SignIn | None = None
 
-    def begin(self, owner: str, provider: str, client_id: str, *, owner_current: Callable[[], bool]) -> str:
+    def begin(self, owner: str, provider: str, client_id: str, *, owner_current: Callable[[], bool], client_secret: str = "") -> str:
         """Start connecting a mail provider for the owner and return the link to open, if the owner is current."""
         if not owner or provider not in {"gmail", "outlook"} or not owner_current():
             raise OSError("mail_sign_in_unavailable")
         with self._lock:
             if not owner_current() or (self._active is not None and self._active.status == "waiting"):
                 raise OSError("mail_sign_in_unavailable")
-            oauth, callback = self._new_oauth(), MailCallback()
+            lasting: dict[str, Any] = {} if self._sign_in is None else {"keep": self._sign_in.keep}
+            oauth, callback = self._new_oauth(**lasting, **({"client_secret": client_secret} if client_secret else {})), MailCallback()
             try:
                 url = oauth.begin(owner, provider, client_id, callback.port, current=owner_current)
                 state = parse_qs(urlsplit(url).query)["state"][0]
@@ -84,6 +86,18 @@ class ProviderMailConnect:
                     pending.status = status
         if status == "connected":
             self._sessions.learn_account(pending.owner, pending.provider, owner_current=owner_current)  # outside the lock: one provider request
+
+    def resume(self, owner: str, *, owner_current: Callable[[], bool]) -> bool:
+        """Connect Gmail again from the kept sign-in, after a restart or when the hour of access is over. True when it is connected."""
+        if self._sign_in is None or not self._sign_in.kept():
+            return False
+        self._sign_in.lapsed()  # a full hour from now, not what is left of the last one
+        try:
+            self._sessions.install(owner, self._sign_in.credentials(), owner_current=owner_current)
+        except OSError:
+            return False
+        self._sessions.learn_account(owner, "gmail", owner_current=owner_current)
+        return True
 
     def status(self, owner: str, provider: str, *, owner_current: Callable[[], bool]) -> MailLinkStatus:
         """Return the mail link status for the owner and provider, refusing if the owner is no longer current."""
@@ -149,6 +163,8 @@ class ProviderMailConnect:
             else:
                 self._active = None
             cleared = self._sessions.disconnect(owner, provider)
+        if self._sign_in is not None and provider == "gmail":
+            cleared = self._sign_in.forget() and cleared
         if pending is not None:
             pending.callback.close()
             pending.oauth.cancel(owner)

@@ -1,4 +1,5 @@
-"""One owner-confirmed desktop authorization attempt for read-only mail. No browser launch, listener, or token persistence."""
+"""One owner-confirmed desktop authorization attempt for read-only mail. No browser launch, listener, or token persistence.
+A renewal token is handed only to the `keep` function the host gives (the Keychain, MAIL-09); the credentials a session holds never carry it."""
 
 from __future__ import annotations
 
@@ -66,7 +67,7 @@ def _urls(attempt: _Attempt) -> tuple[str, str, str]:
     return _PROVIDERS[attempt.provider]
 
 
-def _authorization_url(attempt: _Attempt) -> str:
+def _authorization_url(attempt: _Attempt, *, lasting: bool = False) -> str:
     endpoint, _, scope = _urls(attempt)
     challenge = base64.urlsafe_b64encode(hashlib.sha256(attempt.verifier.encode("ascii")).digest()).decode("ascii").rstrip("=")
     fields = {
@@ -79,6 +80,8 @@ def _authorization_url(attempt: _Attempt) -> str:
         "code_challenge_method": "S256",
         "prompt": "select_account",
     }
+    if lasting and attempt.provider == "gmail":
+        fields |= {"access_type": "offline", "prompt": "select_account consent"}  # Google gives a renewal token only with a fresh consent
     return endpoint + "?" + urlencode(fields)
 
 
@@ -124,6 +127,32 @@ def _token_result(raw: bytes, provider: str, now: float) -> MailCredentials:
     return MailCredentials(provider, actual, now + seconds, token, None)  # a session never retains a refresh credential
 
 
+def _renewal_token(raw: bytes) -> str | None:
+    """The renewal token in an already checked reply, for the host's `keep` only."""
+    token = json.loads(raw).get("refresh_token")
+    return token if _is_token(token) else None
+
+
+def renewed(client_id: str, client_secret: str, refresh_token: str, *, transport: Callable[..., tuple[int, bytes]] = request, now: Callable[[], float] = monotonic) -> MailCredentials:
+    """Trade a kept Gmail renewal token for a new short access. OSError when Google refuses it."""
+    if not _CLIENT_IDS["gmail"].fullmatch(client_id) or not _is_token(refresh_token):
+        raise OSError("mail_connection_unavailable")
+    fields = {"client_id": client_id, "grant_type": "refresh_token", "refresh_token": refresh_token}
+    if client_secret:
+        fields["client_secret"] = client_secret
+    status, content = transport(
+        "POST",
+        _PROVIDERS["gmail"][1],
+        {"Content-Type": "application/x-www-form-urlencoded"},
+        urlencode(fields).encode("ascii"),
+        require_public=True,
+        before_send=lambda: True,  # the caller holds the sign-in; it checks the owner's grant before and after
+    )
+    if status != _HTTP_OK:
+        raise OSError("mail_connection_unavailable")
+    return _token_result(content, "gmail", now())
+
+
 def _checked_read_scope(provider: str, scopes: set[str]) -> str:
     if provider == "gmail" and scopes == {_GOOGLE_SCOPE}:
         return _GOOGLE_SCOPE
@@ -141,8 +170,18 @@ def _is_token(value: Any) -> TypeGuard[str]:
 class DesktopMailOAuth:
     """OAuth sign-in for mail providers from the desktop, tracking one pending attempt at a time."""
 
-    def __init__(self, *, transport: Callable[..., tuple[int, bytes]] = request, clock: Callable[[], float] = monotonic) -> None:
-        self._transport, self._clock = transport, clock
+    def __init__(
+        self,
+        *,
+        transport: Callable[..., tuple[int, bytes]] = request,
+        clock: Callable[[], float] = monotonic,
+        keep: Callable[[str, str, str], None] | None = None,
+        client_secret: str = "",
+    ) -> None:
+        self._transport, self._clock, self._keep = transport, clock, keep
+        if client_secret and not _is_token(client_secret):
+            raise OSError("mail_sign_in_unavailable")
+        self._client_secret = client_secret  # Google issues one even to desktop clients and often refuses the exchange without it
         self._attempt: _Attempt | None = None
         self._exchanging: _Attempt | None = None
         self._lock = threading.Lock()
@@ -166,7 +205,7 @@ class DesktopMailOAuth:
             self._attempt = _Attempt(
                 owner, provider, client_id, redirect, self._clock() + _ATTEMPT_SECONDS, secrets.token_urlsafe(32), secrets.token_urlsafe(48)
             )
-            return _authorization_url(self._attempt)
+            return _authorization_url(self._attempt, lasting=self._keep is not None)
 
     def cancel(self, owner: str) -> None:
         """Cancel the pending sign-in attempt for the owner, if there is one."""
@@ -212,6 +251,8 @@ class DesktopMailOAuth:
         }
         if attempt.provider == "outlook":
             fields["scope"] = scope
+        elif self._client_secret:
+            fields["client_secret"] = self._client_secret
 
         def still_current() -> bool:
             with self._lock:
@@ -230,4 +271,8 @@ class DesktopMailOAuth:
         )
         if status != _HTTP_OK or not still_current():
             raise OSError("mail_sign_in_unavailable")
-        return _token_result(content, attempt.provider, self._clock())
+        credentials = _token_result(content, attempt.provider, self._clock())
+        lasting = _renewal_token(content) if self._keep is not None and attempt.provider == "gmail" else None
+        if self._keep is not None and lasting is not None:
+            self._keep(attempt.client_id, self._client_secret, lasting)
+        return credentials

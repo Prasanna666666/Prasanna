@@ -3,6 +3,7 @@
 from types import SimpleNamespace
 
 import pytest
+from conftest import World, grant, request
 
 from atlas_core.answer import _periods, standing, with_missing_citations
 from atlas_core.evidence import settle_quote
@@ -70,6 +71,8 @@ def test_a_sentence_without_proof_is_left_out_and_the_rest_is_kept():
     assert standing(said, stands) == "It renews on 14 January 2027. The premium is EUR 342.00. Ring them in December."
     assert standing("Two bills are due:\n- Rent\n- Gym EUR 999", stands) == "Two bills are due:\n- Rent"
     assert standing("It costs EUR 999. Later EUR 999 again. Fine.", stands) is None  # too little left: it is written again
+    assert standing("It costs EUR 999. Later EUR 999 again. Rent is EUR 5.", stands, last=True) == "Rent is EUR 5."  # what is certain is still told
+    assert standing("It costs EUR 999. Later EUR 999 again. Fine.", stands, last=True) is None  # but chatter alone is no answer
 
 
 def test_an_answer_keeps_its_lists_and_bold_words_and_never_its_markup():
@@ -113,3 +116,14 @@ def test_a_plan_in_a_code_block_is_handed_on_as_it_was_written():
     context = _context(POLICY)
     context.purpose = "plan"
     assert parse_answer(raw, context).text == raw
+
+
+def test_a_right_answer_without_marked_sources_is_shown_with_the_lines_that_prove_it(tmp_path):
+    world = World(tmp_path, [grant("finance", sensitivity="restricted")])
+    world.model.mode = "no_citation"
+    world.model.answer_text = "The statement balance is 99999.99. Another 888.00 is overdue. A further 777.00 was paid."
+    record = world.run_new(request(["finance"]))
+    answer = world.service.answer(record["task_id"])
+    assert answer["answer"] == "The statement balance is 99999.99."  # the part without proof is left out, the rest is not withheld
+    assert "99999.99" in answer["citations"][0]["quote"]
+    assert len(world.model.calls) == 2  # it was asked once more before anything was cut

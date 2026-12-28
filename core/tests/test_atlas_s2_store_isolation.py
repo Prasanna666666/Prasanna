@@ -156,6 +156,10 @@ def test_foundation_database_open_calls_pin_connector_scope_path_and_key():
             ("_scratch_copy", "sqlite3.connect", ("str(copy)",)),
         ]
     )
+    # PHO-04: the owner's earlier photo index is a plain SQLite file in the photo folder; it is only read, and not one byte of it is changed.
+    expected["photo_earlier.py"] = [
+        ("EarlierPhotos.__init__", "sqlite3.connect", ("database.resolve().as_uri() + '?mode=ro&immutable=1'", "uri=True", "check_same_thread=False"))
+    ]
     assert found == expected
 
 

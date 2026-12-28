@@ -2154,7 +2154,7 @@ class TaskService:
             if not background and not self._would_hold(task_id, answer, context, added):  # a second try, told only that the first one did not match
                 second = self._fully_cited(self._draft_step(task_id, token, replace(context, again=True), mode, priority, choice), context, added)
                 measured.append(dict(second.metrics or {}))
-                second = None if skill_calls.looks_like_call(second.text) else self._standing(task_id, second, context, added)
+                second = None if skill_calls.looks_like_call(second.text) else self._standing(task_id, second, context, added, last=True)
                 answer = second or answer
         except ModelUnavailable:
             if alone:
@@ -2181,16 +2181,17 @@ class TaskService:
 
     @staticmethod
     def _fully_cited(answer: Any, context: ModelContext, added: list[dict[str, Any]]) -> Any:
-        """The answer with the exact line behind every figure it states, when the model left one out."""
-        if not answer.citations:
+        """The answer with the exact line behind every figure it states, when the model left one or all of them out. A reply that only says nothing was
+        found states no record, so it is given none."""
+        if not answer.citations and says_not_found(answer.text, context.question):
             return answer
         return replace(answer, citations=with_missing_citations(answer.text, answer.citations, [*context.passages, *added]))
 
-    def _standing(self, task_id: str, answer: Any, context: ModelContext, added: list[dict[str, Any]]) -> Any:
+    def _standing(self, task_id: str, answer: Any, context: ModelContext, added: list[dict[str, Any]], *, last: bool = False) -> Any:
         """The answer as it stands, or without the sentences its sources do not prove; None when it does not hold either way."""
         if self._would_hold(task_id, answer, context, added):
             return answer
-        text = standing(answer.text, lambda said: self._would_hold(task_id, replace(answer, text=said), context, added))
+        text = standing(answer.text, lambda said: self._would_hold(task_id, replace(answer, text=said), context, added), last=last)
         if text is None:
             return None
         self._d.log.emit("answer.shortened", "answer", task_id)  # content-free: that sentences without proof were left out, never which
@@ -2200,8 +2201,8 @@ class TaskService:
         """Whether this draft would be shown to the owner, by the same check that decides the saved answer."""
         scope = self._d.store.record(task_id)["source_scope"]
         evidence = [p["evidence"] for p in [*context.passages, *added]]
-        if not answer.citations or not evidence:
-            return True  # nothing cited: the checks for a reply without records decide
+        if not evidence or (not answer.citations and says_not_found(answer.text, context.question)):
+            return True  # no record is stated: the checks for a reply without records decide
         item = AnswerInput(task_id, answer.text, list(answer.citations), scope, [], evidence, False, False, answer.language)
         return holds(build_envelope(item, self._d.sources))
 

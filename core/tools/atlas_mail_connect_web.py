@@ -1,17 +1,24 @@
 """Connect Gmail from the local website: the owner types their Google client ID into the form, the site starts the sign-in, and the sign-in result goes to the Core's mail session.
 
-The client ID is used only to start that one sign-in. It is not saved, not logged and not shown again after the form is sent.
+The client ID and secret are used for that sign-in. With a Core on this Mac the finished sign-in is kept in the Mac's Keychain, so the mail is copied each
+morning and Gmail stays connected after a restart; Disconnect removes it. Nothing is written to a file, logged or shown again.
 """
 
 from __future__ import annotations
 
 import json
+import sys
+import threading
+import time
 from pathlib import Path
+from typing import Any
 
 import atlas_cache_box as cache_box  # SEC-06: sealed with the website's Keychain key; no key, no history is read or written
 from atlas_mail_web import _e, _notice, _page  # the mail pages' own layout and escaping
 
+from atlas_core.gmail_mailbox import GmailSignIn
 from atlas_core.identity import write_durably
+from atlas_core.macos import KeychainError, KeychainItems, KeychainSecrets, connector_installation_scope
 
 HISTORY_NAME = "mail-checks"  # the seal's associated data: this file's blob cannot be moved into another file's place
 HISTORY_FILE = (
@@ -77,6 +84,8 @@ def connect_page(connect: object, notice: str = "") -> bytes:
         "<label style='display:block'>Google client ID <input name='client_id' required size='60' maxlength='200' "
         "style='width:100%;max-width:60ch;box-sizing:border-box' "
         "autocomplete='off' spellcheck='false' placeholder='123456789-abc.apps.googleusercontent.com'></label> "
+        "<label style='display:block'>Client secret <input name='client_secret' type='password' size='60' maxlength='200' "
+        "style='width:100%;max-width:60ch;box-sizing:border-box' autocomplete='off' spellcheck='false'></label> "
         f"<button type='submit'>{'Reconnect' if status == 'connected' else 'Connect'} Gmail</button></form>"
     )
     extra = ""
@@ -89,9 +98,30 @@ def connect_page(connect: object, notice: str = "") -> bytes:
         + _notice(notice)
         + extra
         + form
-        + "<p>The client ID is used only for this sign-in. It is not saved.</p>"
+        + "<p>Kept only in this Mac’s Keychain. Disconnect removes it.</p>"
     )
     return _page("Connect Gmail", body)
+
+
+def kept_sign_in(core_data: Path) -> GmailSignIn | None:
+    """The Gmail sign-in this website shares with the Core on the same Mac, or None where there is no Keychain."""
+    if sys.platform != "darwin":
+        return None
+    try:
+        return GmailSignIn(KeychainSecrets(KeychainItems(None), connector_installation_scope(core_data)))
+    except (KeychainError, OSError, ValueError):
+        return None
+
+
+def stay_connected(connect: Any, every: float = 45 * 60) -> None:
+    """Keep Gmail connected from the kept sign-in: at the start, and again before each hour of access ends."""
+
+    def keep() -> None:
+        while True:
+            connect.resume(OWNER, owner_current=lambda: True)
+            time.sleep(every)
+
+    threading.Thread(target=keep, daemon=True, name="atlas-gmail").start()
 
 
 def start(connect: object, form: dict[str, str]) -> tuple[str, str]:
@@ -102,7 +132,8 @@ def start(connect: object, form: dict[str, str]) -> tuple[str, str]:
     if connect is None:
         return "", REFUSED
     try:
-        url = connect.begin(OWNER, "gmail", client_id, owner_current=lambda: True)  # type: ignore[attr-defined]
+        secret = form.get("client_secret", "").strip()[:MAX_CLIENT_ID]
+        url = connect.begin(OWNER, "gmail", client_id, owner_current=lambda: True, **({"client_secret": secret} if secret else {}))  # type: ignore[attr-defined]
     except OSError:
         return "", REFUSED
     return url, ""
