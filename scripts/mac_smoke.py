@@ -52,7 +52,24 @@ def reader() -> bool:
         print("PDF not read:", repr(error))
         roots, files, _ = _runtime_paths()
         profile = sandbox.mac_document_strict_profile(roots, files, sys.executable)
-        done = subprocess.run(["/usr/bin/sandbox-exec", "-p", profile, sys.executable, "-I", "-S", "-B", "-c", sandbox._DOCUMENT_PROOF, "/etc/hosts"], capture_output=True, text=True, cwd="/", check=False)
+        done = subprocess.run(
+            [
+                "/usr/bin/sandbox-exec",
+                "-p",
+                profile,
+                sys.executable,
+                "-I",
+                "-S",
+                "-B",
+                "-c",
+                sandbox._DOCUMENT_PROOF,
+                "/etc/hosts",
+            ],
+            capture_output=True,
+            text=True,
+            cwd="/",
+            check=False,
+        )
         print(done.returncode, done.stdout[-600:], done.stderr[-1200:])
         return False
 
@@ -65,11 +82,17 @@ def answer(core: Any) -> bool:
     question = "What does the boiler service at Fernhill cost?"
     for attempt in range(3):
         time.sleep(20)
-        task = core.ask(question, ["documents"], budget={"max_seconds": 600, "max_retries": 1})
+        task = core.ask(
+            question, ["documents"], budget={"max_seconds": 600, "max_retries": 1}
+        )
 
         def ended(task: str = task) -> Any:
             state = core.get(f"/v1/tasks/{task}")
-            return state if state["state"] in ("completed", "failed", "cancelled", "partial") else None
+            return (
+                state
+                if state["state"] in ("completed", "failed", "cancelled", "partial")
+                else None
+            )
 
         state = until("the task ends", ended, 620)
         try:
@@ -82,10 +105,37 @@ def answer(core: Any) -> bool:
     return False
 
 
+def outside(core: Any) -> bool:
+    """Weather for a made-up owner's city, and one public search with the default search address."""
+    weather = core.get("/v1/weather")
+    print("weather:", weather.get("status"), flush=True)
+    template = (DATA / "search-service").read_text().strip()
+    core.post_json(
+        "/v1/settings/public-research", {"template": template, "chat_internet": True}
+    )
+    found = core.public_only_search("Utrecht Dom Tower")
+    print("search:", str(found)[:400], flush=True)
+    return weather.get("status") == "ok"
+
+
 def main() -> int:
+    (DATA / "weather.json").write_text('{"location": "Utrecht"}')
     ok = reader()
     log = (DATA / "smoke.log").open("wb")
-    core_process = subprocess.Popen([sys.executable, "apps/host/run_core.py", "--data-dir", str(DATA), "--wait-seconds", "0"], cwd=ROOT, stdin=subprocess.DEVNULL, stdout=log, stderr=log)
+    core_process = subprocess.Popen(
+        [
+            sys.executable,
+            "apps/host/run_core.py",
+            "--data-dir",
+            str(DATA),
+            "--wait-seconds",
+            "0",
+        ],
+        cwd=ROOT,
+        stdin=subprocess.DEVNULL,
+        stdout=log,
+        stderr=log,
+    )
     try:
         core = client(DATA)
         up = until("the Core answers", lambda: core.get("/v1/consent"), 90)
@@ -95,6 +145,11 @@ def main() -> int:
             return 1
         choice = core.get("/v1/model-choice")
         print("model:", choice, flush=True)
+        try:
+            ok = outside(core) and ok
+        except Exception as error:  # noqa: BLE001 - reported, and the question is still asked
+            print("weather or search failed:", repr(error), flush=True)
+            ok = False
         ok = answer(core) and ok
     finally:
         core_process.terminate()

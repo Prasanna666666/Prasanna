@@ -54,7 +54,18 @@ def test_a_core_started_without_folders_uses_the_ones_the_owner_chose(tmp_path):
 )
 def test_only_a_private_phone_address_is_used(tmp_path, text, kept):
     (tmp_path / "phone-address").write_text(text)
-    assert script("apps/host/run_core.py").phone_address(tmp_path) == (text if kept else None)
+    assert serve.phone_address(tmp_path) == (text if kept else None)
+
+
+def test_the_saved_search_address_is_used_only_when_it_is_well_formed(tmp_path):
+    assert serve.search_service(tmp_path) is None
+    for text, kept in (
+        ("https://en.wikipedia.org/w/index.php?search={query}", True),
+        ("http://a.example/?q={query}", False),
+        ("https://a.example/?key=1&q={query}", False),
+    ):
+        (tmp_path / serve.SEARCH_FILE).write_text(text + "\n")
+        assert serve.search_service(tmp_path) == (text if kept else None)
 
 
 def test_the_model_fits_the_macs_memory():

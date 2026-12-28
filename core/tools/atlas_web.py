@@ -136,7 +136,7 @@ STATEMENT_UPLOAD_LIMIT = finance_web.MAX_STATEMENT_BYTES + 4096  # the raw state
 HTTP_OK = 200
 INTERNET_PATH = "/v1/settings/public-research"  # the Core's public-search setting (API 1.1)
 # The public search service is not in the code. The owner sets it with ATLAS_SEARCH_TEMPLATE (one https URL with {query} once).
-SEARCH_FILE = Path.home() / ".atlas_search_service"  # the same address, saved by the set-up (scripts/setup_mac.sh)
+SEARCH_FILE = Path.home() / "Library" / "Application Support" / "Atlas" / "Core" / "search-service"  # the same address, saved for the Core
 
 
 def _search_service() -> str:

@@ -20,6 +20,7 @@ from pathlib import Path
 
 from .app import Core, CoreAlreadyRunning, CoreConfig, acquire_data_dir
 from .contracts import type_names
+from .egress import public_search_template
 from .events import attach_event_log
 from .host import HostOptions, HostUnavailable, KeychainLocked, LocalRuntimeUnavailable, NotKeyOwner
 from .relay import Relay, RelayRefused, own_certificate, permitted_bind, relay_tls
@@ -76,6 +77,32 @@ def _model_key(args: argparse.Namespace) -> tuple[Path | None, bool]:
     return saved, not args.allow_signed_gguf
 
 
+PHONE_FILE = "phone-address"  # in the data folder: the private HOST:PORT an iPhone reaches this Mac at (scripts/connect_iphone.command saves it)
+SEARCH_FILE = "search-service"  # in the data folder: the owner's public search address, one https URL with {query} once; it is used only while Internet is on
+
+
+def _saved_line(path: Path) -> str:
+    try:
+        return "" if path.is_symlink() else path.read_text(encoding="utf-8").strip()
+    except (OSError, ValueError):
+        return ""
+
+
+def phone_address(data_dir: Path) -> str | None:
+    """The private address the owner's iPhone uses, or None. A public or malformed address is ignored."""
+    saved = _saved_line(data_dir / PHONE_FILE)
+    host, _, port = saved.rpartition(":")
+    return saved if port.isdigit() and permitted_bind(host) else None
+
+
+def search_service(data_dir: Path) -> str | None:
+    """The search address the owner saved, or None. A malformed one is ignored, so it can never stop the Core from starting."""
+    try:
+        return public_search_template(_saved_line(data_dir / SEARCH_FILE))
+    except ValueError:
+        return None
+
+
 def _options(args: argparse.Namespace) -> HostOptions:
     """What the host is told about its sources and its own install, from the command line."""
     model_key, strict = _model_key(args)
@@ -85,7 +112,7 @@ def _options(args: argparse.Namespace) -> HostOptions:
         model_key,
         update_root=Path(args.update_root) if args.update_root else None,
         update_pubkey=Path(args.update_pubkey) if args.update_pubkey else None,
-        public_search_url=args.public_search_url,
+        public_search_url=args.public_search_url or search_service(Path(args.data_dir)),
         running_release_version=args.running_release_version,
         allow_signed_gguf=args.allow_signed_gguf,
         document_ocr_helper=Path(args.document_ocr_helper) if args.document_ocr_helper else None,
@@ -186,7 +213,9 @@ def _run_server(args: argparse.Namespace) -> int:
         core.start()
     except PrivateSocketUnavailable:
         return EXIT_PRIVATE_SOCKET_UNAVAILABLE if core.close() else EXIT_SHUTDOWN_INCOMPLETE
-    relay = _start_relay(args.relay_bind, Path(args.socket), args.relay_tls_certificate, args.relay_tls_key, Path(args.data_dir))
+    relay = _start_relay(
+        args.relay_bind or phone_address(Path(args.data_dir)), Path(args.socket), args.relay_tls_certificate, args.relay_tls_key, Path(args.data_dir)
+    )
     if relay is not None and relay.pinned_sha256 is not None and core.device_operations is not None:
         core.device_operations.relay_certificate_sha256 = relay.pinned_sha256  # carried in each pairing offer
     if args.relay_bind and relay is None:

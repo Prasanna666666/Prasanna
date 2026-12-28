@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds Atlas.app on the Desktop. Run once in Terminal: native/macos/build_app.sh
-# The app starts the Core from the Atlas checkout at $HOME/atlas (CoreSupervisor.repoPath): needs $HOME/atlas/.venv/bin/python3.
+# The app starts the Core from the Atlas checkout at $HOME/atlas (CoreSupervisor.repoPath), set up by scripts/setup_mac.sh.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 cd "$here"
@@ -8,11 +8,15 @@ config=${ATLAS_CONFIGURATION:-Debug}
 out=${ATLAS_OUT:-$HOME/Desktop}
 set --
 [ -z "${ATLAS_ARCHS:-}" ] || set -- "ARCHS=$ATLAS_ARCHS" ONLY_ACTIVE_ARCH=NO
-xcodebuild -scheme AtlasMacApp -configuration "$config" -destination 'generic/platform=macOS' -derivedDataPath "$HOME/atlas-build" "$@" build
-
-product="$HOME/atlas-build/Build/Products/$config/AtlasMacApp"
+if [ -n "${ATLAS_SWIFT_BUILD:-}" ]; then  # Apple's free command line tools are enough (scripts/setup_mac.sh); this Mac's own chip only
+  swift build -c release --product AtlasMacApp --scratch-path "$HOME/atlas-build/swift"
+  product="$HOME/atlas-build/swift/release/AtlasMacApp"
+else
+  xcodebuild -scheme AtlasMacApp -configuration "$config" -destination 'generic/platform=macOS' -derivedDataPath "$HOME/atlas-build" "$@" build
+  product="$HOME/atlas-build/Build/Products/$config/AtlasMacApp"
+fi
 [ -x "$product" ] || { echo "Build failed: no AtlasMacApp executable at $product" >&2; exit 1; }
-[ -x "$HOME/atlas/.venv/bin/python3" ] || echo "Note: $HOME/atlas/.venv/bin/python3 is missing; the app needs the Atlas checkout at $HOME/atlas." >&2
+[ -d "$HOME/atlas/.git" ] || echo "Note: the app needs Atlas set up in $HOME/atlas (scripts/setup_mac.sh)." >&2
 
 app="$out/Atlas.app"
 rm -rf "$app"

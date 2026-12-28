@@ -18,6 +18,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from atlas_core.relay import permitted_bind
+from atlas_core.serve import phone_address
 
 SOCKET_NAME = "core.sock"
 WAIT_SECONDS = 300.0
@@ -51,7 +52,6 @@ DOCUMENTS_FILE, PHOTOS_FILE = (
     ".atlas_docs_folder",
     ".atlas_photos_folder",
 )  # in the home folder: what the owner chose in Settings or in the set-up
-PHONE_FILE = "phone-address"  # in the data folder: HOST:PORT for the paired iPhone (scripts/connect_iphone.command)
 
 
 def _line(path: Path) -> str:
@@ -76,13 +76,6 @@ def chosen_folders(home: Path, options: list[str]) -> list[str]:
         "--photos-source",
         f"photos={photos or documents}",
     ]
-
-
-def phone_address(data_dir: Path) -> str | None:
-    """The private address the owner set for the iPhone, or None. A public or malformed address is ignored."""
-    saved = _line(data_dir / PHONE_FILE)
-    host, _, port = saved.rpartition(":")
-    return saved if port.isdigit() and permitted_bind(host) else None
 
 
 def serve_command(
