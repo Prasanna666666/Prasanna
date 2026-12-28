@@ -7,14 +7,7 @@ struct FinanceScreen: View {
     @ObservedObject var model: WorkspaceModel
 
     var body: some View {
-        CanvasPage {
-            VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
-                ScreenHeader(title: "Money")
-                PageSurfaceView(page: model.pages[.money], nextStepTitle: "Set up Money in Settings") {
-                    model.openNextStep(.settings)
-                }
-            }
-        }
+        AtlasPageView(name: .money, page: model.pages[.money]) { model.openNextStep(.settings) }
         .task { await model.loadPage(.money) }
     }
 }

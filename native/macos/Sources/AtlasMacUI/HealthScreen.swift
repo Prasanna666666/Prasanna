@@ -7,14 +7,7 @@ struct HealthScreen: View {
     @ObservedObject var model: WorkspaceModel
 
     var body: some View {
-        CanvasPage {
-            VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
-                ScreenHeader(title: "Health")
-                PageSurfaceView(page: model.pages[.health], nextStepTitle: "Set up Health in Settings") {
-                    model.openNextStep(.settings)
-                }
-            }
-        }
+        AtlasPageView(name: .health, page: model.pages[.health]) { model.openNextStep(.settings) }
         .task { await model.loadPage(.health) }
     }
 }

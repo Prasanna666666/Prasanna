@@ -23,7 +23,7 @@ struct ActivityScreen: View {
         let decisions = model.approvals?.items ?? []
         let tasks = model.history?.items ?? []
         if decisions.isEmpty && tasks.isEmpty {
-            QuietLine(text: "Nothing is waiting.")
+            AllClear()
         } else {
             VStack(alignment: .leading, spacing: 36) {
                 if !decisions.isEmpty {

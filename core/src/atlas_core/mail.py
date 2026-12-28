@@ -29,7 +29,6 @@ from typing import Any, Protocol
 from kit.db import connect
 
 from .access import AccessCheck
-from .mail_attachment_facts import MAX_FACTS, AttachmentStore, attachment_facts
 from .attachment_review import (
     MAX_REVIEW_MESSAGE_BYTES,
     AttachmentRefused,
@@ -45,6 +44,7 @@ from .document_formats import paragraph_blocks
 from .documents import FETCH_CHUNK, TRIAGE_LIMIT, IndexStore, iso_utc, terms
 from .evidence import StoredSource, sha256_text
 from .evidence import dated as _dated
+from .mail_attachment_facts import MAX_FACTS, AttachmentStore, attachment_facts
 from .policy import PermissionRevoked
 from .rules import Rules, load_rules
 

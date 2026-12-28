@@ -21,6 +21,8 @@ import signal
 import sys
 import threading
 from collections.abc import Callable
+from concurrent.futures import Future
+from concurrent.futures import TimeoutError as FutureTimeout
 from datetime import UTC, date, datetime
 from email.policy import default as email_default
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -205,7 +207,7 @@ class Site:
         self.practice = atlas_practice_web.Practice()  # UC-064: the rehearsal and its notes, in memory only
         self.screen = atlas_screen_web.ScreenPage()  # UC-036: off until the owner turns it on; one capture per request
         self.tasks = atlas_tasks_web.Tasks.from_environment()  # UC-061 / UC-062: both off unless the owner switches them on
-        self.lookups: dict[str, tuple[str, str]] = {}  # PRD-Q05: task id to (documents grant, what an Ask read just now), in memory only
+        self.lookups: dict[str, tuple[str, Future[str]]] = {}  # PRD-Q05: task id to (documents grant, what an Ask read just now), in memory only
 
     def _pin(self) -> None:
         """DOC-02: open the chosen folder once and keep its identity (device and inode). Later writes go through this descriptor."""
@@ -495,6 +497,7 @@ def thumb_response(site, query: dict, size: int = atlas_photos.THUMB_SIZE) -> tu
 
 FIXED_RULES = "<p><small>Fallback: fixed search rules read this question; the local model did not choose the lookups.</small></p>"
 # CHAT-01: a source withdrawn during an Ask refuses the whole answer; the notice names no source
+LOOK_SECONDS = 6.0  # how long a finished question waits for the documents read beside it
 _WITHDRAWN = "<p role='alert'>A source you allowed was withdrawn or changed while Atlas was looking, so no answer is shown.</p>"
 
 
@@ -963,7 +966,9 @@ class Handler(BaseHTTPRequestHandler):
         if form.get("also_web"):  # PRD-Q05: the owner's opt-in for this one Ask only
             self._research_ask(question, gmail=ticked)
             return True
-        return self._tool_ask(question, ticked=ticked, chat=chat) or self._fixed_rules(question, ticked=ticked, chat=chat)
+        # An ordinary question is one Core task: it plans, searches every permitted source and streams its answer. Only live mail, which the Core does
+        # not hold, is looked up here, and only when the owner ticked it for this question.
+        return (ticked and self._tool_ask(question, ticked=ticked, chat=chat)) or self._fixed_rules(question, ticked=ticked, chat=chat)
 
     def _fixed_rules(self, question: str, *, ticked: bool, chat: dict[str, Any]) -> bool:
         """The fallback without a model-chosen lookup. False when no fixed rule applies, so the usual Core task answers."""
@@ -1019,8 +1024,8 @@ class Handler(BaseHTTPRequestHandler):
         plan = self._planned(text, offered)
         if plan is None:
             return False
-        block = (
-            "<h2>Looked up for your question</h2><p>The local model planned one read-only lookup for each source; Atlas checked the plan before "
+        how = (
+            "<p>The local model planned one read-only lookup for each source; Atlas checked the plan before "
             "running it. Nothing was indexed or saved.</p>"
         )
         reads: list[tuple[Callable[[], bool], str]] = []  # each source's permission check and its section, without an answer
@@ -1043,13 +1048,13 @@ class Handler(BaseHTTPRequestHandler):
             return all(permitted() for permitted, _ in reads)
 
         if not still_permitted():
-            block += _WITHDRAWN
+            block = _WITHDRAWN
         else:
-            answer = chat_web._model_answer(link, text, words, lines, of="sources") if lines else ""
+            answer = chat_web._model_answer(link, text, words, lines, of="sources") if lines else "<p class='reply' role='status'>I found nothing about that.</p>"
             if not still_permitted():
-                block += _WITHDRAWN
+                block = _WITHDRAWN
             else:
-                block += answer + "".join(section for _, section in reads)
+                block = answer + chat_web.folded(how + "".join(section for _, section in reads))
         self._home({}, block + self._left_out(question, offered, chat=chat), question)
         return True
 
@@ -1106,7 +1111,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def _mail_request(self, question: str, request: mail_search.MailRequest, *, ticked: bool, chat: dict[str, Any]) -> None:
         """The mail page for one request. Unticked, nothing goes to Gmail; saved records can still be asked through the usual task."""
-        block = FIXED_RULES + mail_gmail_web.request_block(self.site.mail_connect, request, ticked, self.site.mail_picks, question, self._attachment_index())
+        block = mail_gmail_web.request_block(self.site.mail_connect, request, ticked, self.site.mail_picks, question, self._attachment_index())
+        block += chat_web.folded(FIXED_RULES)
         indexed = None if ticked or request.problem or self.site.core_link is None else self._indexed_counts()
         task_id = chat_web.start(self.site.core_link, question, **chat) if indexed and indexed[1] else None
         if task_id is not None:
@@ -1121,16 +1127,18 @@ class Handler(BaseHTTPRequestHandler):
         grant = chat_web.documents_grant(link)
         if indexed is None or indexed[0] or not words or not grant:
             return
-        block = chat_web.on_demand_documents(link, self.site, words, question)
-        if not block or chat_web.documents_grant(link) != grant:
-            return
-        self.site.lookups[task_id] = (
-            grant,
-            (
-                "<h2>Looked up just now</h2><p>No file or mail is indexed, so your documents folder was read for this question. "
-                "Nothing was indexed or saved.</p>" + block
-            ),
-        )
+        look: Future[str] = Future()  # read beside the task, so the question's page opens at once
+        self.site.lookups[task_id] = (grant, look)
+
+        def read() -> None:
+            block = ""
+            with contextlib.suppress(Exception):  # nothing extra is shown when the folder could not be read
+                block = chat_web.on_demand_documents(link, self.site, words, question)
+                if block:
+                    block += chat_web.folded("<p>No file or mail is indexed, so your documents folder was read for this question. Nothing was indexed or saved.</p>", "Looked up just now")
+            look.set_result(block)
+
+        threading.Thread(target=read, daemon=True, name="atlas-look").start()
         for old in list(self.site.lookups)[: -chat_web.KEPT_COMPARISONS]:
             self.site.lookups.pop(old, None)
 
@@ -1142,7 +1150,10 @@ class Handler(BaseHTTPRequestHandler):
         if chat_web.documents_grant(self.site.core_link) != kept[0] or not self.site.folder_unchanged():
             self.site.lookups.pop(task_id, None)
             return ""
-        return kept[1]
+        try:
+            return kept[1].result(LOOK_SECONDS)
+        except FutureTimeout:
+            return ""
 
     def _indexed_counts(self) -> tuple[int, int] | None:
         """(indexed files and mail, indexed items of every kind); None when the Core did not say."""
@@ -1160,12 +1171,13 @@ class Handler(BaseHTTPRequestHandler):
         """PRD-Q05: no file or mail is indexed, so this Ask reads the documents folder and looks up the connected mail now. No index is made.
         Indexed records (finance, calendar and the like) are still answered by the usual task, linked from the page."""
         words = mail_gmail_web.question_words(question)
-        block = FIXED_RULES + "<h2>Looked up just now</h2><p>No file or mail is indexed, so these are exact passages found for your question's words.</p>"
+        block = ""
         task_id = chat_web.start(self.site.core_link, question, **chat) if records else None
         if task_id is not None:
             block += f"<p><a href='/home?task={quote(task_id)}'>See the answer from your saved records</a></p>"
         block += chat_web.on_demand_documents(self.site.core_link, self.site, words, question)
         block += mail_gmail_web.on_demand(self.site.mail_connect, words)
+        block += chat_web.folded(FIXED_RULES + "<p>No file or mail is indexed, so these are exact passages found for your question's words.</p>", "Looked up just now")
         self._home({}, block, question)
 
     def _lookup_post(self) -> None:

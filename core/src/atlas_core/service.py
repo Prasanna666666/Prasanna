@@ -28,10 +28,12 @@ from .answer import (
     build_envelope,
     denied_envelope,
     find_conflict_groups,
+    holds,
     plain_reply,
     recheck_saved_answer,
     says_not_found,
     stopped_envelope,
+    with_missing_citations,
     withheld_envelope,
 )
 from .attachment_answer import _check_reviewed_text
@@ -2120,6 +2122,12 @@ class TaskService:
             rnd = _DraftRound(question, ranked, facts, turns, mode, priority, choice)
             answer, context, added, calls, limits, measured = self._answer_with_skills(task_id, token, rnd, context, answer)
             measured = [*web_measured, *measured]
+            answer = self._fully_cited(answer, context, added)
+            if not background and not self._would_hold(task_id, answer, context, added):  # a second try, told only that the first one did not match
+                second = self._fully_cited(self._draft_step(task_id, token, replace(context, again=True), mode, priority, choice), context, added)
+                measured.append(dict(second.metrics or {}))
+                if not skill_calls.looks_like_call(second.text) and self._would_hold(task_id, second, context, added):
+                    answer = second
         except ModelUnavailable:
             if alone:
                 return self._no_evidence(task_id)
@@ -2142,6 +2150,22 @@ class TaskService:
             lambda: self._to(task_id, "drafted", step="drafted", data=payload),
         )
         d.faults.hit("after:drafted")
+
+    @staticmethod
+    def _fully_cited(answer: Any, context: ModelContext, added: list[dict[str, Any]]) -> Any:
+        """The answer with the exact line behind every figure it states, when the model left one out."""
+        if not answer.citations:
+            return answer
+        return replace(answer, citations=with_missing_citations(answer.text, answer.citations, [*context.passages, *added]))
+
+    def _would_hold(self, task_id: str, answer: Any, context: ModelContext, added: list[dict[str, Any]]) -> bool:
+        """Whether this draft would be shown to the owner, by the same check that decides the saved answer."""
+        scope = self._d.store.record(task_id)["source_scope"]
+        evidence = [p["evidence"] for p in [*context.passages, *added]]
+        if not answer.citations or not evidence:
+            return True  # nothing cited: the checks for a reply without records decide
+        item = AnswerInput(task_id, answer.text, list(answer.citations), scope, [], evidence, False, False, answer.language)
+        return holds(build_envelope(item, self._d.sources))
 
     def _draft_payload(
         self, task_id: str, token: PermitToken, answer: Any, context: ModelContext, added: list[dict[str, Any]], calls: int, limits: dict[str, Any]
@@ -3145,7 +3169,7 @@ class TaskService:
     def insight_wording(self, facts: list[str], sources: list[str], choice: str | None = None) -> str:
         """INS-01: one call to the local model over the code-computed insight lines, under a current permit for exactly the sources the
         cards were built from. The model sees no passage; the reply is checked by the caller before any word is used."""
-        return self._insight_plan("Write a short card title and detail for each numbered line.", facts, sources, choice)
+        return self._insight_plan(insights.WORDING_INSTRUCTION, facts, sources, choice)
 
     def today_date(self) -> date:
         """Today: the owner's date for the Today candidates (UTC, as the Health trend reads it)."""
@@ -3213,8 +3237,16 @@ class TaskService:
         context = self._builder.build(token, instruction, [], d.clock(), purpose="insight", facts=tuple(facts))
 
         def write() -> str:
-            with task_mode(None, choice=choice):  # no kind is pinned by the source count: the model's own choice of model decides (default chain when none)
-                return str(self._model.plan(token, context, d.clock()).text)
+            def ask(priority: str | None) -> str:
+                with task_mode(None, priority=priority, choice=choice):  # no kind is pinned: the default chain decides
+                    return str(self._model.plan(token, context, d.clock()).text)
+
+            try:
+                return ask("background")  # a page's wording gives way to a question the owner is waiting for
+            except ModelUnavailable as error:
+                if error.args != ("held", "cold"):
+                    raise
+                return ask(None)  # no model is loaded yet: the page is the first to need one
 
         chosen = d.model_choice() if d.model_choice is not None else None
         reply = self._written.get((instruction, tuple(facts), tuple(sorted(sources)), choice, chosen), write)

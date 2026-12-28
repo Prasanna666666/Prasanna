@@ -7,15 +7,14 @@ not compute for that card. A card's `value` is never model text."""
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
-from collections.abc import Iterable
 from typing import Any
 
 from .finance_calc import MONEY_DOMAIN, Tx
-from .mail_attachment_facts import total_amount
 from .health_calc import HEALTH_DOMAIN
+from .mail_attachment_facts import total_amount
 from .rules import load_rules
 from .trip_weather import card_detail, days_text, temperature_text
 
@@ -28,6 +27,10 @@ SPENDING_WINDOW = 30  # the usual day is the mean daily expense over the thirty 
 FILE_LIKE = re.compile(r"[A-Za-z0-9_-]+\.[A-Za-z]{2,4}\b")  # a file name or extension: never a headline
 URL_LIKE = re.compile(r"https?://|www\.", re.IGNORECASE)
 HEADLINE_LINE = re.compile(r"^\s*(\d+)\s*\|\s*(.+?)\s*$")
+WORDING_INSTRUCTION = (
+    "Rewrite each numbered line as a short title and one short detail, each under twelve words. Reply with one line per numbered line: "
+    "the line number, a pipe, the title, a pipe, the detail. For example: 1|Spending is up|A little more than last month"
+)
 TODAY_INSTRUCTION = (
     "Pick the three to five numbered lines most worth the owner's attention today. For each pick, write one short headline (under twelve words) "
     "using only that line's facts. Reply with one line per pick: the line number, a pipe, then the headline. Nothing else."

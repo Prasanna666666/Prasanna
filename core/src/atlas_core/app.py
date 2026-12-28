@@ -133,7 +133,10 @@ from .native_calendar_block import LocalCalendarPort, NativeCalendarBlocks
 from .operations import DeviceOperations, Operations
 from .photo_index import PhotoIndex
 from .photo_timeline import MAX_INPUT as PHOTO_MAX_INPUT
+
 PLACE_NAME_CACHE = 64  # the model's place names kept for the photos page (photo_timeline.place_groups)
+from . import trip_weather
+from .chat_internet import SWITCH_FILE, ChatInternetSwitch
 from .photo_timeline import PhotoPageChanged
 from .photo_timeline import timeline as photos_timeline
 from .policy import PermissionRevoked, PolicyEngine
@@ -146,12 +149,11 @@ from .records import DOCUMENT_REF, LOCAL_EDIT_DOMAINS, Record
 from .recordstore import RESTRICTED_ERASE_DOMAINS, RecordStore, StoredRecords, StoreError
 from .recordstore import SCHEMA_VERSION as records_schema
 from .research_settings import ResearchSettings
-from .chat_internet import SWITCH_FILE, ChatInternetSwitch
 from .reviewed_domain_ask import ReviewedDocument, ReviewedDomainAsk, ReviewedDomainRequest
 from .rules import load_rules
-from .sources_list import SourceFacts, build_sources
 from .service import Deps, OccasionsAdapter, ResearchGate, TaskService
 from .source_watch import EXTERNAL_PREFIX, MAX_PREPARED_ITEMS, SourceWatchers
+from .sources_list import SourceFacts, build_sources
 from .statement_reconcile import reconcile_statement
 from .storage import StorageReport, cache_bytes, pressure_of
 from .storage import report as storage_report
@@ -163,11 +165,9 @@ from .tasks import TaskStore
 from .transport import PrivateSocketUnavailable, UnixServer, serve_unix
 from .updater import UpdateOperations
 from .watchers import Notification, NotificationCenter, storage_pressure
-from .weather import CONFIG_FILE, HTTP_OK, LOCATION_CACHE, OpenMeteoProvider, WeatherError, WeatherService
+from .weather import CONFIG_FILE, HTTP_OK, LOCATION_CACHE, OpenMeteoProvider, WeatherError, WeatherProvider, WeatherService
 from .web import EngineFactory, WebReader
 from .workspace import Workspace
-from . import trip_weather
-from .weather import CONFIG_FILE, WeatherProvider
 from .x_timeline import TimelineSession
 
 INDEX_SLICE = 20

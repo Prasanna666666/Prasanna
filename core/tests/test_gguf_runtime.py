@@ -281,3 +281,27 @@ def test_explicit_host_runs_signed_ask_through_local_fallback_with_verified_cita
         assert envelope["citations"] and worker.roots[0][1:] == (4096, ("local.gguf",))
     finally:
         world.close()
+
+
+def test_a_model_with_its_own_chat_template_is_spoken_to_in_it():
+    from atlas_core.gguf_runtime import GgufEngine
+
+    class Chatty:
+        metadata = {"tokenizer.chat_template": "synthetic"}
+        asked = None
+
+        def tokenize(self, text, *, add_bos, special):
+            return [1, 2, 3]
+
+        def reset(self):
+            return None
+
+        def create_chat_completion(self, *, messages, **settings):
+            self.asked = (messages, settings["max_tokens"])
+            yield {"choices": [{"delta": {"role": "assistant"}}]}
+            yield {"choices": [{"delta": {"content": "Hello"}}]}
+
+    engine, model = GgufEngine(), Chatty()
+    engine._model, engine._context = model, 512
+    assert list(engine.stream("Say hello", 100)) == ["Hello"]
+    assert model.asked == ([{"role": "user", "content": "Say hello"}], 100)

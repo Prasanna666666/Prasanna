@@ -21,8 +21,8 @@ from typing import Any, TypeVar
 from .access import SourceAccess
 from .designation import DesignationError, DesignationStore, OnboardingDecision, PurgePending, StoreCorrupt
 from .documents import TRIAGE_LIMIT, DocumentIndex, iso_utc
-from .mail import MailIndex
 from .errors import CoreError
+from .mail import MailIndex
 from .policy import PermissionRevoked
 from .rules import load_rules
 from .state_file import save_json_state

@@ -242,7 +242,7 @@ def _page(body: str) -> bytes:
     return (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
         f"<title>Appointment dossier</title><style>{_CSS}{_PAGE_CSS}</style></head><body>{open_shell('health')}<div class='health'><h1>Appointment dossier</h1>"
-        f"<p><a href='/health'>Back to Health</a></p>{body}</div>{close_shell()}</body></html>"
+        f"<p><a href='/pages/health'>Back to Health</a></p>{body}</div>{close_shell()}</body></html>"
     ).encode()
 
 

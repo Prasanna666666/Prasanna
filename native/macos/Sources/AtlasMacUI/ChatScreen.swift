@@ -15,7 +15,7 @@ struct ChatScreen: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 28) {
                         ForEach(model.turns) { turn in
-                            OwnerMessage(text: turn.question)
+                            AskBubble(turn.question)
                             AtlasReply(model: model, turn: turn)
                         }
                         Color.clear.frame(height: 1).id("chat-bottom")
@@ -47,8 +47,8 @@ struct ChatScreen: View {
         HStack {
             Spacer()
             if !model.running {
-                Button("New question") { model.newChat() }
-                    .buttonStyle(.plain).font(AtlasStyle.body).foregroundStyle(AtlasStyle.accent)
+                Button { model.newChat() } label: { Image(systemName: "square.and.pencil").font(.system(size: 17)) }
+                    .buttonStyle(.plain).foregroundStyle(AtlasStyle.muted).accessibilityLabel("New chat")
             }
         }
         .frame(maxWidth: AtlasStyle.columnWidth)
@@ -63,92 +63,30 @@ struct ChatScreen: View {
     }
 }
 
-/// The owner's question: right-aligned text with no box (NA-51); the alignment sets it apart from Atlas's replies.
-struct OwnerMessage: View {
-    let text: String
-
-    var body: some View {
-        HStack {
-            Spacer(minLength: 80)
-            Text(text)
-                .font(AtlasStyle.lead)
-                .foregroundStyle(AtlasStyle.text)
-                .textSelection(.enabled)
-                .multilineTextAlignment(.trailing)
-        }
-        .frame(maxWidth: .infinity, alignment: .trailing)
-        .accessibilityLabel("You: \(text)")
-    }
-}
-
-/// Atlas's reply: left-aligned text with no box. Shows the live status while the task runs,
-/// then the answer in place, its verification, sources and limitations.
+/// Atlas's reply: one closed line with what it is doing or did, the answer as it is written, then its sources. How it was checked and any
+/// limit stay inside the closed line; a stopped or failed question says so in one short sentence.
 @MainActor
 struct AtlasReply: View {
     @ObservedObject var model: WorkspaceModel
     let turn: WorkspaceModel.Turn
 
-    private var isLive: Bool { turn.taskID == model.activeTaskID }
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            if let answer = turn.answer {
-                Text(verification(answer.verification.status))
-                    .font(AtlasStyle.caption).foregroundStyle(AtlasStyle.accent)
-                Text(answer.answer)
-                    .font(AtlasStyle.lead).foregroundStyle(AtlasStyle.text)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                ForEach(Array(answer.citations.enumerated()), id: \.offset) { index, citation in
-                    Button {
-                        Task { await model.openSource(taskID: turn.taskID, index: index, citation: citation) }
-                    } label: {
-                        Text("Source: \(display(citation.evidence.sourceType))")
-                    }
-                    .buttonStyle(.plain).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.accent)
-                }
-                ForEach(answer.limitations, id: \.self) { limit in
-                    Text(limit).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
-                }
-                // NA-32: the final state stays under the answer ("Completed", "Completed with limitations", ...).
-                if turn.state.terminal {
-                    Text(turn.state.lifecycleLabel)
-                        .font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
-                        .accessibilityLabel("Final state: \(turn.state.lifecycleLabel)")
-                }
-            } else if let draft = turn.streamed.shown {
-                // Streamed text is the answer as it is written, growing in place until the final answer replaces it.
-                Text(draft)
-                    .font(AtlasStyle.lead).foregroundStyle(AtlasStyle.text)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Text("Writing").font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
-                    .accessibilityLabel("Status: Writing")
-            } else {
-                statusLine
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .contain)
-    }
-
-    @ViewBuilder
-    private var statusLine: some View {
-        HStack(spacing: 10) {
-            if isLive && model.running {
-                ProgressView().controlSize(.small)
-            }
-            Text(turn.state.lifecycleLabel)
-                .font(AtlasStyle.lead).foregroundStyle(AtlasStyle.muted)
-                .accessibilityLabel("Status: \(turn.state.lifecycleLabel)")
+        ReplyView(text: words, work: turn.work, working: turn.taskID == model.activeTaskID && turn.answer == nil && !turn.state.terminal,
+                  sources: turn.answer.map { ReplySource.of($0) } ?? []) { index in
+            guard let answer = turn.answer, answer.citations.indices.contains(index) else { return }
+            Task { await model.openSource(taskID: turn.taskID, index: index, citation: answer.citations[index]) }
         }
     }
 
-    private func verification(_ status: String) -> String {
-        switch status {
-        case "verified": return "Verified"
-        case "partially_verified": return "Partly verified"
-        default: return "Unverified"
+    private var words: String {
+        if let answer = turn.answer { return answer.answer }
+        if let draft = turn.streamed.shown { return draft }
+        switch turn.state {
+        case .failed: return "I couldn’t finish that. Try again."
+        case .cancelled: return "Stopped."
+        case .expired: return "That took too long. Try again."
+        case .waitingForOwner: return "This needs your decision in Activity."
+        default: return ""
         }
     }
 }

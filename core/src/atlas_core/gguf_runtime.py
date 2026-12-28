@@ -14,6 +14,8 @@ from .mlx_runtime import MlxRuntime, local_model_directory
 from .models import VerifiedModel
 from .sandbox import WorkerReadScope
 
+_TEMPLATE_TOKENS = 64  # room for the turn markers a chat template adds around the prompt
+
 
 class GgufEngine:
     """Open only the signed data file staged by the parent. Never download or use a server."""
@@ -46,6 +48,16 @@ class GgufEngine:
         if model is not None:
             model.close()
 
+    def _chunks(self, model: Any, prompt: str, tokens: list[int], limit: int) -> Iterator[Any]:
+        """The reply's text pieces. A model that carries its own chat template is spoken to in it: outside it an instruction-tuned model rambles and never stops."""
+        if (getattr(model, "metadata", None) or {}).get("tokenizer.chat_template"):
+            spare = max(1, min(limit, self._context - len(tokens) - _TEMPLATE_TOKENS))
+            for chunk in model.create_chat_completion(messages=[{"role": "user", "content": prompt}], max_tokens=spare, temperature=0.0, stream=True):
+                yield chunk["choices"][0]["delta"].get("content") or ""
+            return
+        for chunk in model.create_completion(tokens, max_tokens=limit, temperature=0.0, stream=True):
+            yield chunk["choices"][0]["text"]
+
     def stream(self, prompt: str, max_tokens: int) -> Iterator[str]:
         """Stream the tokens generated for a prompt, up to a maximum number of tokens."""
         model = self._model
@@ -59,8 +71,8 @@ class GgufEngine:
                 raise RuntimeFailure("context_too_large")
             model.reset()
             self.last_usage = {"input_tokens": len(tokens)}  # counted by the loaded model's tokenizer; its stream reports no output count
-            for chunk in model.create_completion(tokens, max_tokens=limit, temperature=0.0, stream=True):
-                value = chunk["choices"][0]["text"]
+            for chunk in self._chunks(model, prompt, tokens, limit):
+                value = chunk
                 if not isinstance(value, str):
                     raise RuntimeFailure("inference_failed")
                 if value:

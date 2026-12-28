@@ -406,7 +406,7 @@ def page(
         + CSS
         + "</style></head><body>"
         + open_shell("today")
-        + "<p><a href='/today'>Back to Today</a></p>"
+        + "<p><a href='/pages/today'>Back to Today</a></p>"
         + prepared  # the escaped evidence line of a comparison Today prepared
         + (f"<p role='alert'>{_e(notice)}</p>" if notice else "")
         + section(form, evidence, allow_save=not bool(notice), picked_keys=picked_keys, figures=figures)

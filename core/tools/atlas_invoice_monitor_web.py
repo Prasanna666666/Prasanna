@@ -18,7 +18,7 @@ def render(monitor: InvoiceMonitor | None) -> str:
         "<p>Only documents already supplied by your approved changed-document watcher are checked; "
         "not all documents or Finance. A due date is not a payment-status claim. "
         "The latest material receipt below is not a new notification. Source date is the indexed version date.</p>"
-        "<p><a href='/today'>Today</a> · <a href='/settings'>Settings</a></p></section>" + material_render(monitor.plan, monitor.receipt())
+        "<p><a href='/pages/today'>Today</a> · <a href='/settings'>Settings</a></p></section>" + material_render(monitor.plan, monitor.receipt())
     )
 
 

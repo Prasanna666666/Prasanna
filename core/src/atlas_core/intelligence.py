@@ -474,7 +474,7 @@ class Gateway:
         if background and self._warm_background_only:
             with self._cond:
                 if not any(model in self._rt.loaded() for model in route.chain):
-                    raise ModelUnavailable("held")
+                    raise ModelUnavailable("held", "cold")  # nothing is loaded yet
         for position, model_id in enumerate(route.chain):
             context.revalidate()  # a failed primary never lends its earlier authorization to a fallback
             entry = self._entry(model_id)

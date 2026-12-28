@@ -257,7 +257,8 @@ def _visual(visual: Mapping[str, Any], visual_index: int = 0) -> str:
 
 def core_visuals(fetch: Any, name: str, title_prefix: str) -> str:
     """Only the Core's visuals for one page whose title starts with `title_prefix`; "" when the Core does not return one."""
-    return "".join(_visual(v, k) for k, v in enumerate(_answer(fetch, name).get("visuals", [])) if str(v.get("title", "")).startswith(title_prefix))
+    drawn = "".join(_visual(v, k) for k, v in enumerate(_answer(fetch, name).get("visuals", [])) if str(v.get("title", "")).startswith(title_prefix))
+    return f"<style>{ALONE_CSS}</style><div class='page alone'>{drawn}</div>" if drawn else ""
 
 
 def _answer(fetch: Any, name: str) -> dict[str, Any]:
@@ -756,7 +757,7 @@ a.tilecard{transition:transform .3s cubic-bezier(.2,.8,.2,1),box-shadow .3s}a.ti
 /* Documents: sheets on a shelf */
 .shelf-head{display:grid;grid-template-columns:auto minmax(0,1fr);gap:clamp(20px,4cqi,48px);align-items:center;padding:clamp(24px,3.4cqi,36px);border-radius:34px;color:#fff;background:linear-gradient(140deg,#2c2369,#5546b8)}.shelf-head .figure{font-size:clamp(3.4rem,8cqi,5.4rem);color:#fff}
 .strip-types{display:flex;gap:4px;height:16px}.strip-types i{border-radius:99px;background:#fff}.strip-types i:nth-child(n+2){opacity:.62}.strip-types i:nth-child(n+3){opacity:.36}.key{display:flex;flex-wrap:wrap;gap:6px 22px;margin-top:14px}.key li{margin:0;font-weight:600}.key b{margin-left:8px;opacity:.85}.key em{display:none}
-.sheets{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:30px 20px;margin-top:20px}.sheet strong{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:8px}.paper{grid-auto-rows:max-content;-webkit-mask:linear-gradient(#000 60%,rgba(0,0,0,.88))}.paper::after{content:'';position:absolute;inset:auto 0 0;height:46%;background:linear-gradient(transparent,var(--surface) 62%)}.paper em{z-index:1}.paper b,.paper span{display:block;overflow:hidden;color:var(--muted);font-size:.8rem;font-weight:500;line-height:1.35;overflow-wrap:anywhere}.paper b{color:var(--ink);font-size:.95rem;font-weight:700;letter-spacing:-.02em}.sheet{display:grid;gap:3px;min-width:0;align-content:start;color:var(--ink);animation:rise .5s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(var(--n)*30ms)}.sheet:hover{text-decoration:none}.sheet strong{margin-top:10px;line-height:1.3}.sheet small{font-weight:500}
+.sheets{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:30px 20px;margin-top:20px}.sheet strong{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:8px}.paper{grid-auto-rows:max-content;-webkit-mask:linear-gradient(#000 60%,rgba(0,0,0,.88))}.paper::after{content:'';position:absolute;inset:auto 0 0;height:52%;background:linear-gradient(transparent,var(--surface) 44%)}.paper em{z-index:1}.paper b,.paper span{display:block;overflow:hidden;color:var(--muted);font-size:.8rem;font-weight:500;line-height:1.35;overflow-wrap:anywhere}.paper b{color:var(--ink);font-size:.95rem;font-weight:700;letter-spacing:-.02em}.sheet{display:grid;gap:3px;min-width:0;align-content:start;color:var(--ink);animation:rise .5s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(var(--n)*30ms)}.sheet:hover{text-decoration:none}.sheet strong{margin-top:10px;line-height:1.3}.sheet small{font-weight:500}
 .paper{position:relative;display:grid;align-content:start;gap:11px;aspect-ratio:.92;overflow:hidden;padding:24px 22px;border-radius:6px 30px 14px 14px;background:var(--surface);box-shadow:var(--lift);transition:transform .35s cubic-bezier(.2,.8,.2,1),box-shadow .35s}.sheet:hover .paper{transform:translateY(-8px) rotate(-1.2deg);box-shadow:var(--lift-2)}
 .paper i{height:7px;border-radius:9px;background:var(--surface-2)}.paper i:first-child{width:52%;height:11px;margin-bottom:8px;background:var(--line)}.paper i:nth-child(3){width:86%}.paper i:nth-child(5){width:62%}.paper em{position:absolute;left:18px;bottom:18px;padding:4px 11px;border-radius:9px;background:var(--c);color:#fff;font-size:.76rem;font-weight:700}
 /* Travel: the map and the boarding passes */
@@ -786,3 +787,14 @@ a.tilecard{transition:transform .3s cubic-bezier(.2,.8,.2,1),box-shadow .3s}a.ti
 @media (prefers-reduced-motion:reduce){.page *{animation:none!important;transition:none!important}}
 }
 """
+
+# One of these cards on another page: only the card's own rules, held inside it, so nothing else on that page changes.
+_CARD_RULE = re.compile(r"^(?:\.page\{--c1|:root.*\.page\{--c1|@media \(prefers-color-scheme:dark\).*--c1|\.tilecard|\.c1\{|\.bars|\.bar-row|\.donut|\.line|\.plot|\.area|\.trend|\.spark)")
+_CARD_LINES = [line for line in PAGE_CSS.splitlines() if _CARD_RULE.match(line)]
+ALONE_CSS = (
+    ".page.alone{display:block;margin:0 0 16px}.page.alone>.tilecard{max-width:560px}"
+    + "".join(line for line in _CARD_LINES if "--c1:" in line)
+    + ".page.alone{"
+    + "".join(line for line in _CARD_LINES if "--c1:" not in line)
+    + "}"
+)

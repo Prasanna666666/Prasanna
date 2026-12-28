@@ -308,7 +308,7 @@ def _html(body: str) -> bytes:
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
         f"<title>Atlas News</title><style>{CSS}{PAGE_CSS}</style></head><body>{open_shell('news')}"
         "<header class='news-top'><div><h1>News desk</h1><p>Follow developments without mixing reports, analysis and speculation.</p></div>"
-        "<a href='/today'>Back to Today</a></header>"
+        "<a href='/pages/today'>Back to Today</a></header>"
         f"{body}{close_shell()}<script>{PAGE_SCRIPT}</script></body></html>"
     ).encode()
 

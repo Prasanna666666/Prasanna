@@ -31,6 +31,7 @@ RENEWS, PREMIUM, RENT, CLAIM = "Your policy renews on 14 January 2027.", "The ye
         ("Good news, your home insurance policy renews on 14 January 2027.", [RENEWS]),
         ("You pay a yearly premium of EUR 342.00 for it. Worth comparing a few offers before then.", [PREMIUM]),
         ("Your claim was not approved, sadly.", [CLAIM]),
+        ("Your home insurance policy renews on January 14, 2027, and the yearly premium is EUR 342.00.", [RENEWS, PREMIUM]),  # the comma in a date ends nothing
     ],
 )
 def test_a_draft_in_the_models_own_words_is_shown_and_stays_shown_when_reopened(draft, quotes):
@@ -47,6 +48,8 @@ def test_a_draft_in_the_models_own_words_is_shown_and_stays_shown_when_reopened(
         ("Your policy renews on 15 January 2027.", [RENEWS]),  # an invented date
         ("The rent is EUR 342.00.", [PREMIUM, RENT]),  # a real amount given to the wrong thing
         ("Your claim was approved.", [CLAIM]),  # the cited text says the opposite
+        ("Your rent is EUR 1,150.00 a year.", [RENT]),  # one payment is not a year of them
+        ("Your boiler was serviced and costs EUR 342.00.", [PREMIUM]),  # the price of something else
     ],
 )
 def test_a_draft_with_an_unproven_figure_date_or_fact_is_still_withheld(draft, quotes):

@@ -1,50 +1,14 @@
 import AtlasMacClient
 import SwiftUI
 
-/// Documents: the Core's documents page (names and dates, newest first). The search field (NA-42) asks the Core a query and shows its results in place of the page.
+/// Documents: the owner's papers as sheets, newest first. Finding something in them is asking Atlas in the chat; there is no search field here.
 @MainActor
 struct DocumentsScreen: View {
     @ObservedObject var model: WorkspaceModel
 
     var body: some View {
-        CanvasPage {
-            VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
-                ScreenHeader(title: "Documents")
-                if model.allowedSources.contains("documents") {
-                    TextField("Search your documents", text: $model.documentQuery)
-                        .textFieldStyle(.plain).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.text)
-                        .frame(maxWidth: AtlasStyle.columnWidth, alignment: .leading)
-                        .onSubmit { Task { await model.searchDocuments() } }
-                }
-                results
-            }
-        }
-        .task { await model.loadPage(.documents) }
-    }
-
-    @ViewBuilder private var results: some View {
-        if let library = model.library {
-            if library.results.isEmpty {
-                QuietLine(text: library.state == "denied" ? "Documents are not allowed right now." : "No documents match that search.")
-            } else {
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(Array(library.results.enumerated()), id: \.offset) { _, item in
-                        HairlineRule()
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(item.fileName ?? item.title).font(AtlasStyle.body).foregroundStyle(AtlasStyle.text)
-                            Text(item.excerpt).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted).lineLimit(2)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 10)
-                    }
-                    HairlineRule()
-                }
-                .frame(maxWidth: AtlasStyle.columnWidth, alignment: .leading)
-            }
-        } else {
-            PageSurfaceView(page: model.pages[.documents], nextStepTitle: "Add documents in Settings") {
-                model.openNextStep(.settings)
-            }
-        }
+        AtlasPageView(name: .documents, page: model.pages[.documents]) { model.openNextStep(.settings) }
+            .task { await model.loadPage(.documents) }
     }
 }
 
@@ -54,14 +18,7 @@ struct EnergyScreen: View {
     @ObservedObject var model: WorkspaceModel
 
     var body: some View {
-        CanvasPage {
-            VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
-                ScreenHeader(title: "Home & Energy")
-                PageSurfaceView(page: model.pages[.energy], nextStepTitle: "Connect a home energy source in Settings") {
-                    model.openNextStep(.settings)
-                }
-            }
-        }
+        AtlasPageView(name: .energy, page: model.pages[.energy]) { model.openNextStep(.settings) }
         .task { await model.loadPage(.energy) }
     }
 }

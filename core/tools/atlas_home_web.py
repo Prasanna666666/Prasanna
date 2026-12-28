@@ -461,7 +461,7 @@ def home_page(  # noqa: PLR0913 - one page, its optional parts and the two conve
         "<svg viewBox='0 0 24 24' width='18' height='18' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' aria-hidden='true'><path d='M12 5v14M5 12h14'/></svg></a>"
     ) if follow and not temporary else ""
     page = (
-        f"<div class='home{' fresh' if fresh else ''}'>"
+        f"<div class='home{' fresh' if fresh else ''}'><h1 class='visually-hidden'>Chat</h1>"
         + (f"<header class='page-head'><nav aria-label='Conversation'>{new}</nav></header>" if new else "")
         + f"{alert}<div class='chat-log'>{_greeting_block() if fresh else core_html}</div><div class='composer'><div class='ask-card'>{ask_note}"
         "<form id='home-ask' class='bar' method='post' action='/chat' role='form' aria-label='Chat'>"

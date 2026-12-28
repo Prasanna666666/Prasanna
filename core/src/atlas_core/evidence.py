@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from functools import cached_property
@@ -111,6 +112,35 @@ def resolve_stored(ref: dict[str, Any], source: StoredSource) -> str:
     if not (0 <= start < end <= len(source.text)) or not (low <= start and end <= high):
         raise CitationError("out_of_range")
     return source.text[start:end]
+
+
+_WORDS = re.compile(r"\w+(?:[.,:/-]\w+)*")
+
+
+def settle_quote(quote: str, text: str) -> str | None:
+    """The exact words of `text` that a slightly miscopied quote points at: the same words with other spacing, case or punctuation, or the one line
+    that holds every figure and most words of it. None when `text` says nothing like it. What is returned always stands in `text` verbatim."""
+    if quote in text:
+        return quote
+    said = [word.casefold() for word in _WORDS.findall(quote)]
+    if not said:
+        return None
+    found = list(_WORDS.finditer(text))
+    words = [match.group().casefold() for match in found]
+    for start in range(len(words) - len(said) + 1):
+        if words[start : start + len(said)] == said:
+            return text[found[start].start() : found[start + len(said) - 1].end()]
+    figures = {word for word in said if any(char.isdecimal() for char in word)}
+    best, share = None, 0.0
+    for line in text.splitlines():
+        held = {word.casefold() for word in _WORDS.findall(line)}
+        overlap = len(held & set(said)) / len(set(said))
+        if figures <= held and overlap > share:
+            best, share = line.strip(), overlap
+    return best if share >= _SAME_LINE else None
+
+
+_SAME_LINE = 0.6  # the share of a quote's words one line must hold to be the line it was copied from
 
 
 def check_citation(citation: dict[str, Any], store: SourceStore) -> str:

@@ -7,14 +7,7 @@ struct TravelScreen: View {
     @ObservedObject var model: WorkspaceModel
 
     var body: some View {
-        CanvasPage {
-            VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
-                ScreenHeader(title: "Travel")
-                PageSurfaceView(page: model.pages[.travel], nextStepTitle: "Connect a travel source in Settings") {
-                    model.openNextStep(.settings)
-                }
-            }
-        }
+        AtlasPageView(name: .travel, page: model.pages[.travel]) { model.openNextStep(.settings) }
         .task { await model.loadPage(.travel) }
     }
 }

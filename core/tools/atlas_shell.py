@@ -51,7 +51,7 @@ PALETTE_ITEMS = (
 
 def _palette_groups() -> str:
     """Quick find grouped (PRD-Q06, SCR-01 owner direction): My life first, then Today and Home, Activity and settings, and the rest."""
-    named = (("My life", MY_LIFE), ("Today and Home", TOP), ("Activity and settings", QUIET))
+    named = (("Today and Home", TOP), ("Activity and settings", QUIET))
     placed = {path for _key, _label, path, _icon in (*MY_LIFE, *TOP, *QUIET)}
     rest = tuple((label, path) for label, path in PALETTE_ITEMS if path not in placed)
     sections = []
@@ -124,7 +124,7 @@ def close_shell(quick_find: bool = True) -> str:
     bar = [f"<a href='{path}' aria-label='{escape(label)}'>{_icon(icon)}<span>{escape(label)}</span></a>" for _key, label, path, icon in (*TOP, QUIET[1])]
     bar.insert(2, f"<button type='button' id='palette-open-small' aria-label='My life' aria-haspopup='dialog'>{_icon(GRID)}<span>My life</span></button>")
     tiles = "".join(f"<a class='life l-{key}' href='{path}'>{_icon(icon)}<span>{escape(label)}</span></a>" for key, label, path, icon in MY_LIFE)
-    more = "" if not quick_find else f"<div class='pal-list' id='pal-list'>{_palette_groups()}</div>"
+    more = "" if not quick_find else f"<details class='pal-more'><summary>More</summary><div class='pal-list' id='pal-list'>{_palette_groups()}</div></details>"
     dialog = f"<dialog id='palette' aria-labelledby='palette-title'><h2 id='palette-title'>My life</h2><nav class='lives' aria-label='My life'>{tiles}</nav>{more}</dialog>"
     return f"</main></div><nav class='tabbar' aria-label='Main, small screens'>{''.join(bar)}</nav>{dialog}<script data-frame>{SCRIPT}</script>"
 
@@ -164,12 +164,14 @@ SCRIPT = r"""
     return r.text().then(function(text){return {url:r.url,doc:new DOMParser().parseFromString(text,'text/html')};});});}
   function put(page){
     var next=page.doc.querySelector('.app'),now=document.querySelector('.app');if(!next||!now)throw new Error('no frame');
+    var kept=Array.prototype.map.call(document.querySelectorAll('.fold[open]>summary'),function(s){return s.firstChild.textContent;}),same=page.doc.title===document.title;
     winDispatch();life.abort();life=new AbortController();timers.forEach(clearInterval);timers=[];
     var style=page.doc.querySelector('head style'),old=document.querySelector('head style');if(style&&old&&style.textContent!==old.textContent)old.textContent=style.textContent;
     document.title=page.doc.title;
     now.dataset.section=next.dataset.section;
     now.querySelector('#main').replaceWith(next.querySelector('#main'));
     document.querySelectorAll('.side a.navlink').forEach(function(a){var twin=next.querySelector('.side a.navlink[href="'+a.getAttribute('href')+'"]');if(twin&&twin.hasAttribute('aria-current'))a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');});
+    tidy(same?kept:[]);
     if(dialog()&&dialog().open)dialog().close();
     var tail=Array.prototype.filter.call(page.doc.querySelectorAll('script'),function(s){return !s.hasAttribute('data-frame')&&!s.closest('#main');});
     document.querySelectorAll('#main script').forEach(run);tail.forEach(run);
@@ -208,6 +210,43 @@ SCRIPT = r"""
     var i=e.target;if(!i.matches||!i.matches('input[type=file][data-send]')||!i.files.length)return;
     fetch('/upload?name='+encodeURIComponent(i.files[0].name),{method:'POST',body:i.files[0]}).then(function(){return go(location.href,{},'stay');});
   });
+  /* A page reads as a page, not as a form: whatever can be filled in waits behind its own name and opens on a tap. A page with one thing to fill
+     in keeps it open, and so does one that has something to say. Without script everything is simply open. */
+  function fields(f){return f.querySelectorAll('input:not([type=hidden]):not([type=submit]),select,textarea').length;}
+  function tidy(kept){
+    var main=document.getElementById('main');if(!main||main.querySelector('.home,.page:not(.alone),.settings'))return;
+    var forms=Array.prototype.filter.call(main.querySelectorAll('form'),fields);if(forms.length<2)return;
+    function fold(name,parts,host,before){
+      var d=document.createElement('details'),s=document.createElement('summary');d.className='fold';s.textContent=name;d.appendChild(s);
+      host.insertBefore(d,before);parts.forEach(function(p){d.appendChild(p);});if(kept.indexOf(name)>=0)d.open=true;return d;
+    }
+    /* A long page of the same few controls under each heading: one tile for each heading. */
+    var tops=main.querySelectorAll('h2');
+    if(main.innerText.split(/\s+/).length>300)Array.prototype.forEach.call(tops,function(h){
+      if(h.closest('.card,article,.fold,.folded'))return;var parts=[],n=h.nextSibling,has=false;
+      while(n&&n.nodeName!=='H2'&&n.nodeName!=='H1'){if(n.querySelector){if(n.querySelector('h2,table,svg,figure'))return;if(n.matches('form')||n.querySelector('form'))has=true;}parts.push(n);n=n.nextSibling;}
+      if(has)fold(h.textContent.trim(),parts,h.parentNode,h),h.remove();
+    });
+    Array.prototype.forEach.call(main.querySelectorAll('details[open]:not(.fold)'),function(d){if(d.querySelector('form')&&!d.querySelector('[role=alert]'))d.open=false;});
+    forms.forEach(function(f){
+      if(f.closest('.fold'))return;
+      var box=f.closest('.card,section,article'),heads=box&&box!==main?box.querySelectorAll('h2,h3'):[];
+      if(box&&box.querySelector('[role=alert]'))return;
+      if(heads.length===1&&!box.querySelector('table,svg,figure,ol,progress')){
+        var chip=box.querySelector('.pill,.status,.badge,[data-state]'),d=fold(heads[0].textContent.trim(),Array.prototype.slice.call(box.childNodes),box,null);
+        heads[0].hidden=true;box.classList.add('folded');if(chip&&chip.closest('.fold')){chip=chip.cloneNode(true);d.firstChild.appendChild(chip);}
+        return;
+      }
+      if(f.closest('details'))return;
+      var up=f.previousElementSibling,parts=[f];
+      while(up&&up.tagName==='P'){parts.unshift(up);up=up.previousElementSibling;}
+      var named=up&&/^H[2-4]$/.test(up.tagName),send=f.querySelector('button:not([type=button]),input[type=submit]');
+      if(!named)parts=[f];
+      var name=named?up.textContent.trim():((send&&(send.textContent||send.value))||'Change').trim();
+      fold(name,parts,f.parentNode,parts[0]);if(named)up.remove();
+    });
+  }
+  tidy([]);
   winOn('popstate',function(){go(location.href,null,'back').catch(function(){location.reload();});});
   /* Live: ask again while the page is open and in view; draw only what changed. */
   var since=Date.now();

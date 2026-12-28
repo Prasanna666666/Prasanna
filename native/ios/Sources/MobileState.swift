@@ -95,6 +95,8 @@ struct MobileTurn: Identifiable {
     var abandoned = false
     /// The answer as the Core streams it (partial_answer events), shown as the answer until the final one replaces it.
     var streamed = StreamedAnswer()
+    /// What the Core has done for this question so far, for the one closed line above the reply.
+    var work: TaskWork?
     var question: String { request.objective }
     var pending: Bool { !abandoned && (task.map { !$0.state.terminal } ?? true) }
     var taskID: String? { task?.taskId }
@@ -368,6 +370,7 @@ final class MobileState: ObservableObject {
 
     /// Reads the partial_answer events written since the last one seen and adds their text in order.
     private func refreshDraft(_ id: UUID, taskID: String, client: NativeCoreClient) async {
+        if let steps = try? await client.work(taskID) { update(id) { $0.work = steps } }
         guard let after = turn(id)?.streamed.seq, turn(id)?.answer == nil else { return }
         guard let events = try? await client.partialAnswerEvents(taskID, after: after), !events.isEmpty else { return }
         update(id) { $0.streamed.apply(events) }

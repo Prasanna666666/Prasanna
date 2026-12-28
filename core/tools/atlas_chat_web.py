@@ -1278,7 +1278,7 @@ def on_demand_documents(link: Any, site: Any, words: list[str], question: str) -
     answer = _model_answer(link, question.strip(), read.words, read.hits)
     if not read.permitted():  # withdrawn or replaced while reading or answering: show nothing
         return f"{read.heading}<p role='status'>Documents: not read, you have not allowed this source.</p>"
-    return f"{read.heading}{answer}{read.body}"
+    return f"{answer}{folded(read.heading + read.body)}"
 
 
 def _model_quotes(link: Any, question: str, words: list[str], hits: list[Any]) -> tuple[list[tuple[Any, str]], int, str]:
@@ -1323,17 +1323,22 @@ def _quote_item(hit: Any, part: str, also: str = "") -> str:
     return f"<li><span class='quote' style='white-space: pre-wrap'>{_e(part)}</span> <small>{_e(hit.file)}, {_e(hit.where)} {hit.line}{also}</small></li>"
 
 
+def folded(how: str, said: str = "How this was found") -> str:
+    """How something was found, closed until it is opened: the answer is what the owner reads first."""
+    return f"<details class='searched'><summary>{said}</summary><div class='made'>{how}</div></details>" if how else ""
+
+
 def _model_answer(link: Any, question: str, words: list[str], hits: list[Any], of: str = "files") -> str:
     """The cited answer of one source's matching lines, or why there is none."""
     items, sent, why = _model_quotes(link, question, words, hits)
     if why:
-        return f"<p role='status'>Model answer: unavailable. {why} The matching lines are below.</p>"
+        return "<p class='reply' role='status'>I couldn’t confirm an answer. This is what I found:</p>" + folded(f"<p>Model answer: unavailable. {why}</p>")
     if not items:
         return ""
     left = f" {len(hits) - sent} further matching line(s) were not sent to it." if len(hits) > sent else ""
     return (
-        f"<h4>Cited by your local model</h4><ul class='citations'>{''.join(_quote_item(hit, part) for hit, part in items)}</ul>"
-        f"<p><small>Exact quotes only, chosen from {sent} matching line(s); the model saw nothing else of your {of}.{left}</small></p>"
+        f"<ul class='citations quotes'>{''.join(_quote_item(hit, part) for hit, part in items)}</ul>"
+        + folded(f"<p>Cited by your local model. Exact quotes only, chosen from {sent} matching line(s); the model saw nothing else of your {of}.{left}</p>")
     )
 
 
@@ -1431,7 +1436,7 @@ def research_block(link: Any, question: str, words: list[str], plan: list[tuple[
         + f"<h3>Progress</h3><ul>{outcomes}</ul>"
     )
     if not items:
-        return head + f"<p role='status'>Cited answer: unavailable. {why or 'No source gave a line to cite.'}</p>"
+        return "<p class='reply' role='status'>I couldn’t confirm an answer.</p>" + folded(head + f"<p>Cited answer: unavailable. {why or 'No source gave a line to cite.'}</p>")
     quoted = "".join(
         _quote_item(hit, part, "".join(f"; also in {_e(name)}" for name in also.get(" ".join(hit.excerpt.split()).casefold(), []))) for hit, part in items
     )
@@ -1450,8 +1455,10 @@ def research_block(link: Any, question: str, words: list[str], plan: list[tuple[
         else "<p role='status'>Every planned lookup was complete for its words.</p>"
     )
     return (
-        head + f"<h3>Cited by your local model</h3><ul class='citations'>{quoted}</ul>{differ}{complete}"
-        f"<p><small>Exact quotes only, chosen from {sent} line(s) of these lookups. Nothing was indexed or saved.</small></p>"
+        f"<ul class='citations quotes'>{quoted}</ul>{differ}"
+        + folded(
+            f"{head}{complete}<p>Cited by your local model. Exact quotes only, chosen from {sent} line(s) of these lookups. Nothing was indexed or saved.</p>"
+        )
     )
 
 

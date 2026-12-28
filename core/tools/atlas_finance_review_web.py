@@ -467,7 +467,7 @@ def page(view: dict[str, Any] | None, kept: dict[str, str], notice: str = "", ty
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
         "<title>Finance review</title><style>" + _CSS + _PAGE_CSS + _CSS_REVIEW + "</style></head><body>" + open_shell("finance")
         + "<div class='content-head'><h1>Review your money</h1><p class='lead'>Atlas checks your records and documents. You decide. Nothing is merged, deleted or paid. "
-        "<a href='/finance'>Back to Finance</a></p></div>"
+        "<a href='/pages/money'>Back to Finance</a></p></div>"
         + _notice(notice) + body + close_shell() + "</body></html>"
     ).encode()  # fmt: skip
 

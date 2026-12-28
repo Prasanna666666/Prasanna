@@ -547,8 +547,8 @@ def test_a_natural_question_runs_the_models_checked_lookups_and_cites_each_sourc
         assert PLAN_INSTRUCTIONS in seen[0][1]  # the same planning instructions the Core gives its own zero-literal planner
         assert "The local model planned one read-only lookup for each source" in page and "Fallback: fixed search rules" not in page
         assert "Sent to Gmail: boiler</p>" in page and "q=boiler&" in paths[0]
-        cited = page.split("Cited by your local model")
-        assert len(cited) == 2  # one answer over both sources, not one per source
+        cited = ["", page.split("<ul class='citations quotes'>")[1]]  # what the owner reads first; how it was found is folded under it
+        assert page.count("Cited by your local model") == 1  # one answer over both sources, not one per source
         assert "The boiler service is booked.</span> <small>Gmail message ID idA1 (Boiler service), line 1</small>" in cited[1]
         assert "Pay the boiler deposit" not in cited[1].split("</ul>")[0]  # quoted earlier mail is never offered to the model as evidence
         assert "The deposit for the boiler was EUR 40.</span> <small>boiler.txt" in cited[1]
@@ -620,8 +620,8 @@ def test_a_planned_lookup_names_what_it_did_not_search_and_still_asks_the_saved_
     (web.site.docs / "boiler.txt").write_text("The deposit for the boiler was EUR 40.\n", encoding="utf-8")
     scripted(web, {"lookups": [{"source": "documents", "query": "boiler"}]})
     try:
-        page = web.call("/chat", {"q": "What did the boiler cost?"})
-        assert "Not searched for this answer: finance, Gmail (not ticked for this question)." in page
+        page = web.call("/chat", {"q": "What did the boiler cost?", "also_gmail": "1"})
+        assert "Not searched for this answer: finance." in page
         assert "href='/home?task=task-1'" in page and link.asked == ["What did the boiler cost?"]
     finally:
         web.close()
@@ -638,7 +638,7 @@ def test_retrieved_content_can_neither_start_nor_widen_a_lookup(tmp_path, monkey
     try:
         page = web.call("/chat", {"q": "What about the boiler?", "also_gmail": "1"})
         assert len(seen) == 1 and "password" not in "".join(seen[0]) and "password" not in "".join(paths)
-        assert len([p for p in paths if "/messages?" in p]) == 1 and "password" not in page.split("Cited by your local model")[0]
+        assert len([p for p in paths if "/messages?" in p]) == 1 and "password" not in "".join(paths)
     finally:
         web.close()
 

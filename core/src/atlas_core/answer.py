@@ -630,6 +630,25 @@ def _spoken(draft: str) -> list[str]:
 _SHARED_WORDS = 2  # a sentence and a source clause sharing this many words speak of the same thing
 
 
+_PERIOD = re.compile(
+    r"\b(?:per|a|an|each|every)\s+(day|week|month|year)\b|\b(daily|weekly|monthly|yearly|annual|annually|annum)\b", re.IGNORECASE
+)
+_PERIOD_OF = {"daily": "day", "weekly": "week", "monthly": "month", "yearly": "year", "annual": "year", "annually": "year", "annum": "year"}
+
+
+_MONTH_FIRST = re.compile(r"\b([^\W\d_]{3,9})\.? (\d{1,2})(?:st|nd|rd|th)?, (\d{4})\b")  # "January 14, 2027": its comma ends no clause
+_ONLY_A_PRICE = frozenset("cost costs costing price priced pay paid paying pays amount amounts comes total totals charge charged fee premium".split())
+
+
+def _one_date(text: str) -> str:
+    return _MONTH_FIRST.sub(r"\2 \1 \3", text)
+
+
+def _periods(text: str) -> set[str]:
+    named = (one or other for one, other in _PERIOD.findall(text))
+    return {_PERIOD_OF.get(name.casefold(), name.casefold()) for name in named}
+
+
 def _faithful(draft: str, cited: Sequence[str], citations: Sequence[dict[str, Any]], store: SourceStore) -> bool:
     """Whether a draft in the model's own words keeps the facts of its cited text. The wording is the model's; the facts are not:
     each figure and date stands in a cited clause about the same subject, and a sentence never turns a cited "not" or "may" into a plain
@@ -648,16 +667,53 @@ def _faithful(draft: str, cited: Sequence[str], citations: Sequence[dict[str, An
         return {written if value is None else value for written, value in found}
 
     sources = [(subject(piece), figures(piece), bool(_CLAIM_QUALIFIERS.search(piece))) for piece in pieces]
-    for part in _draft_parts(draft):
+    spoken_of: set[str] = set()
+    for part in _draft_parts(_one_date(draft)):
         words, stated, qualified = subject(part), figures(part), bool(_CLAIM_QUALIFIERS.search(part))
         if stated:
-            if not any(words & about and stated <= held and qualified == limited for about, held, limited in sources):
+            # "…and costs EUR 342 a year" names no subject of its own: it speaks of what came before, so the passage holding the figure must be about that
+            told = not words - _ONLY_A_PRICE and any(
+                spoken_of & subject(passage) and any(stated <= figures(clause) for clause in _claim_clauses(passage)) for passage in cited
+            )
+            if not told and not any(words & about and stated <= held and qualified == limited for about, held, limited in sources):
                 return False
+            if told:
+                words = words | spoken_of
+            stated_periods = _periods(part)  # one payment is not "a year": a period needs a cited clause on the same subject that says it
+            said = {period for piece, (about, held, _limited) in zip(pieces, sources, strict=True) if words & about or stated <= held for period in _periods(piece)}
+            if stated_periods - said:
+                return False
+            spoken_of |= words
             continue
+        spoken_of |= words
         near = [limited for about, _held, limited in sources if len(words & about) >= _SHARED_WORDS]
         if near and qualified not in near:
             return False
     return True
+
+
+def with_missing_citations(draft: str, citations: Sequence[dict[str, Any]], passages: Sequence[dict[str, Any]]) -> tuple[dict[str, Any], ...]:
+    """The model's citations, and the exact line behind each stated figure it did not cite, when a passage it was given holds one about the same
+    subject. Nothing is added for a figure no passage holds; the checks still decide what is shown."""
+    filler = _NUMERIC_SYNTAX | _CURRENCY_UNITS.keys()
+
+    def facts(text: str) -> tuple[set[str], set[Decimal | str]]:
+        found = ((written, exact_figure_value(written)) for written in _NUMBER_TOKEN.findall(text))
+        return set(_qualitative_tokens(_NUMBER_TOKEN.sub("", text))) - filler, {written if value is None else value for written, value in found}
+
+    held = [facts(str(citation.get("quote") or "")) for citation in citations]
+    lines = [(passage, line.strip(), *facts(line)) for passage in passages for line in str(passage.get("text") or "").splitlines() if line.strip()]
+    added: list[dict[str, Any]] = []
+    for part in _draft_parts(_one_date(draft)):
+        words, stated = facts(part)
+        if not stated or any(stated <= figures for _about, figures in held):
+            continue
+        near = [(len(words & about), passage, line, about, figures) for passage, line, about, figures in lines if stated <= figures and words & about]
+        if near:
+            _shared, passage, line, about, figures = max(near, key=lambda item: item[0])
+            added.append({"evidence": passage["evidence"], "quote": line})
+            held.append((about, figures))
+    return (*citations, *added)
 
 
 def _withhold_unverified_restricted(envelope: dict[str, Any], *, faithful: bool = False, reply: bool = False) -> dict[str, Any]:
@@ -750,6 +806,11 @@ def build_envelope(item: AnswerInput, store: SourceStore, rules: Rules | None = 
         envelope = _withhold_unverified_restricted(envelope, faithful=faithful, reply=item.reply)
     validate("AnswerEnvelope", envelope)
     return envelope
+
+
+def holds(envelope: dict[str, Any]) -> bool:
+    """Whether the owner would be shown the model's answer, and not the sentence that takes its place."""
+    return envelope["answer"] not in {SAFE_TEXT, _RESTRICTED_WITHHELD}
 
 
 def recheck_saved_answer(envelope: dict[str, Any], sources: SourceStore, *, restricted: bool = False, reply: bool = False) -> dict[str, Any]:

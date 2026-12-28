@@ -28,16 +28,15 @@ def _territories() -> str:
     system = "".join(rule(':root:not([data-theme="light"]) ', name, row[2], row[3]) for name, row in TERRITORIES.items())
     chosen = "".join(rule(':root[data-theme="dark"] ', name, row[2], row[3]) for name, row in TERRITORIES.items())
 
-
     def rail(scope: str, tone: int) -> str:
         return "".join(
             f'{scope}:is(.navlink,.life)[href="{path}"]{{--hue:{TERRITORIES[name][tone]};--hue-soft:{TERRITORIES[name][tone + 1]}}}' for name, path in RAIL_PATHS.items()
         )
 
-    dark = ':root:not([data-theme="light"]) '
+    dark, picked = ':root:not([data-theme="light"]) ', ':root[data-theme="dark"] '  # named first: Python 3.11 allows no reused quote in an f-string
     return (
         f"@layer territories{{{light}{rail('', 0)}@media (prefers-color-scheme:dark){{{system}{rail(dark, 2)}}}"
-        f"{chosen}{rail(':root[data-theme="dark"] ', 2)}}}"
+        f"{chosen}{rail(picked, 2)}}}"
     )
 
 
@@ -249,6 +248,10 @@ dialog#palette .pal-list li>a{display:block;padding:11px 13px;border:0;border-ra
 @container (max-width:560px){.tiles{grid-template-columns:1fr}.stats{grid-template-columns:1fr 1fr}}
 .muted{color:var(--muted)}
 details{margin:8px 0}
+.fold{margin:12px 0}.fold>summary{display:flex;align-items:center;gap:10px;min-height:48px;cursor:pointer;list-style:none;font-weight:650;color:var(--ink)}.fold>summary::-webkit-details-marker{display:none}
+.fold>summary::after{content:"";flex:none;margin-left:auto;width:9px;height:9px;border:solid var(--muted);border-width:0 2px 2px 0;transform:rotate(-45deg);transition:transform .2s}.fold[open]>summary::after{transform:rotate(45deg)}
+.fold>summary>*{margin-left:4px;font-weight:550}:not(.folded)>.fold{padding:4px 20px;border-radius:var(--radius);background:var(--surface);box-shadow:var(--lift)}.folded:not(.card)>.fold{padding:4px 20px;border-radius:var(--radius);background:var(--surface);box-shadow:var(--lift)}
+.folded>.fold{margin:0}.pal-more{margin:0;padding:0 18px 12px}.pal-more>summary{cursor:pointer;padding:10px 0;color:var(--muted);font-weight:600}
 .content>details:not(.card){border:1px solid var(--line);border-radius:var(--radius);background:var(--surface);padding:8px 20px}
 progress{appearance:none;width:min(100%,220px);height:10px;border:0;border-radius:99px;background:var(--surface-2);overflow:hidden;vertical-align:middle}
 progress::-webkit-progress-bar{background:var(--surface-2)}

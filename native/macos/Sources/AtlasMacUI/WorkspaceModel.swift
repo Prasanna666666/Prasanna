@@ -40,6 +40,8 @@ final class WorkspaceModel: ObservableObject {
         var freshness: ContinuityFreshness = .current
         /// The answer as the Core streams it (partial_answer events), shown as the answer until the final one replaces it.
         var streamed = StreamedAnswer()
+        /// What the Core has done for this question so far, for the one closed line above the reply.
+        var work: TaskWork?
         var id: String { taskID }
     }
     struct Passage: Identifiable {
@@ -360,6 +362,9 @@ final class WorkspaceModel: ObservableObject {
 
     /// Reads the partial_answer events written since the last one seen and adds their text in order.
     private func refreshDraft(_ taskID: String) async {
+        if let core, let steps = try? await core.work(taskID), let index = turns.firstIndex(where: { $0.taskID == taskID }) {
+            turns[index].work = steps
+        }
         guard let core, let index = turns.firstIndex(where: { $0.taskID == taskID }), turns[index].answer == nil else { return }
         let after = turns[index].streamed.seq
         guard let events = try? await core.partialAnswerEvents(taskID, after: after), !events.isEmpty,

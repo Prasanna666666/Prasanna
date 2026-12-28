@@ -210,7 +210,7 @@ def _selection(values: Mapping[str, str]) -> tuple[Interval, Interval, tuple[str
 def page(values: Mapping[str, str], loader: SourceLoader) -> bytes:
     """Normal GET entry point. Merely opening Today / Life Rewind reads no sources."""
     head = (
-        "<div class='content-head'><p><a href='/today'>Today</a> / Life Rewind</p>"
+        "<div class='content-head'><p><a href='/pages/today'>Today</a> / Life Rewind</p>"
         "<h1>What changed?</h1><p class='lead'>Compare two periods of your life using the evidence you choose to include.</p></div>"
     )
     controls = _controls(values)
