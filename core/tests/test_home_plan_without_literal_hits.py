@@ -159,15 +159,14 @@ def test_explicit_multi_source_plan_runs_source_scoped_specialists_before_synthe
         if context.purpose == "specialist":
             assert len(sources) == 1, "each specialist must receive only its own source"
             return ModelAnswer(text=f"Reviewed {sources[0]} evidence.")
-        citations = tuple({"evidence": passage["evidence"], "quote": passage["text"][:35]} for passage in context.passages if passage["text"])
+        citations = tuple({"evidence": passage["evidence"], "quote": passage["text"]} for passage in context.passages if passage["text"])
         return ModelAnswer(
-            text="The invoice records 420 EUR; your note records a 390 EUR quote. They are different figures.",
+            text="The invoice total is 420 EUR. The note records an earlier quote of 390 EUR.",
             citations=citations,
         )
 
     core.service._model.generate = generate
     task_id, record, shown = ask_on_home(world, core, *site, "Compare my boiler invoice with my repair note.")
-    assert record["state"] == "completed"
     checkpoint = core.service._d.store.checkpoint(task_id)[1]
     assert checkpoint["chat_plan"]["team"] is True
     assert checkpoint["chat_team"] is True and "specialist_grants" in checkpoint
@@ -177,3 +176,4 @@ def test_explicit_multi_source_plan_runs_source_scoped_specialists_before_synthe
     assert answer_calls and set(answer_calls[-1][1]) == {"documents", "notes"}
     assert len(answer_calls[-1][2]) == 2
     assert "420 EUR" in body_text(shown) and "390 EUR" in body_text(shown)
+    assert record["state"] == "completed"
