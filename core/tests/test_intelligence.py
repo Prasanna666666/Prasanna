@@ -714,9 +714,12 @@ def test_named_route_cache_survives_interleaved_questions_without_retaining_text
         calls.append(question)
         return "quick"
 
-    gw, *_ = world(tmp_path, names_kinds=True, kind_picker=picker)
+    gw, _, sig, _ = world(tmp_path, names_kinds=True, kind_picker=picker)
+    sig["s"] = Signals(choice="tfb")
+    gw.generate(context()[0])  # only classify when a fallback is already resident
+    sig["s"] = Signals()
     first, _ = context()
-    second = replace(first, question="A synthetic follow-up", permit_id="another-task")
+    second = replace(first, question="A synthetic follow-up")
     assert gw._named_kind(first, Signals()) == "quick"
     assert gw._named_kind(second, Signals()) == "quick"
     assert gw._named_kind(first, Signals()) == "quick"
@@ -726,7 +729,10 @@ def test_named_route_cache_survives_interleaved_questions_without_retaining_text
 
 
 def test_route_classifier_receives_prior_questions_but_not_prior_answers(tmp_path):
-    gw, runtime, *_ = world(tmp_path, names_kinds=True)
+    gw, runtime, sig, _ = world(tmp_path, names_kinds=True)
+    sig["s"] = Signals(choice="tfb")
+    gw.generate(context()[0])
+    sig["s"] = Signals()
     ctx, _ = context()
     ctx = replace(ctx, turns=(("What did the boiler repair cost?", "It cost 148.50 euros."),))
     seen = []
@@ -751,8 +757,34 @@ def test_unusable_route_classification_is_not_cached(tmp_path):
         calls.append(True)
         return None if len(calls) == 1 else "research"
 
-    gw, *_ = world(tmp_path, names_kinds=True, kind_picker=picker)
+    gw, _, sig, _ = world(tmp_path, names_kinds=True, kind_picker=picker)
+    sig["s"] = Signals(choice="tfb")
+    gw.generate(context()[0])
+    sig["s"] = Signals()
     ctx, _ = context()
     assert gw._named_kind(ctx, Signals()) is None
     assert gw._named_kind(ctx, Signals()) == "research"
     assert len(calls) == 2
+
+
+def test_cold_start_skips_separate_route_inference_and_loads_no_temporary_model(tmp_path):
+    calls = []
+    gw, runtime, *_ = world(tmp_path, names_kinds=True, kind_picker=lambda question: calls.append(question) or "quick")
+    ctx, _ = context()
+    assert gw._named_kind(ctx, Signals()) is None
+    assert calls == []
+    assert runtime.loaded() == frozenset()
+
+
+def test_route_cache_distinguishes_same_follow_up_with_different_prior_questions(tmp_path):
+    calls = []
+    gw, _, sig, _ = world(tmp_path, names_kinds=True, kind_picker=lambda question: calls.append(question) or "research")
+    sig["s"] = Signals(choice="tfb")
+    gw.generate(context()[0])
+    sig["s"] = Signals()
+    first, _ = context()
+    first = replace(first, question="And last year?", turns=(("What did the boiler repair cost?", ""),))
+    second = replace(first, turns=(("What did the rent cost?", ""),))
+    assert gw._named_kind(first, Signals()) == "research"
+    assert gw._named_kind(second, Signals()) == "research"
+    assert calls == ["And last year?", "And last year?"]
