@@ -50,7 +50,7 @@ from .attachment_answer import (
     answer_attachment_question,
     answer_offline_sample,
     answer_picked_text,
-    answer_provider_message,
+    answer_provider_message_with_attachments,
     compare_provider_and_picked_text,
     plan_lookups,
 )
