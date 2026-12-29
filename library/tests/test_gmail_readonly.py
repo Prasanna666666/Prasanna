@@ -16,7 +16,6 @@ def test_gmail_oauth_requests_only_readonly_scope():
     assert query["access_type"] == ["offline"]
 
 
-
 def test_oauth_request_uses_fresh_state_and_s256_pkce():
     first = gmail.create_oauth_request("client", "http://127.0.0.1/callback")
     second = gmail.create_oauth_request("client", "http://127.0.0.1/callback")
@@ -83,8 +82,6 @@ def test_each_gmail_attachment_is_checked_independently(monkeypatch):
             },
         )
     ]
-
-
 
 
 def test_unsafe_remote_attachment_blocks_the_entire_message(monkeypatch):
