@@ -29,8 +29,9 @@ jobs:
       - name: Temporary documentation diagnostics
         run: |
           cd ..
+          python scripts/requirements_status.py --update
           python scripts/code_map.py || true
-          git diff -- docs/CODE_MAP.md
+          git diff -- docs/REQUIREMENTS.md docs/CODE_MAP.md
           python - <<'PY'
           import hashlib, subprocess
           from pathlib import Path
