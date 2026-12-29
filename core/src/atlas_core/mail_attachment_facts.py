@@ -6,12 +6,37 @@ owned by the connector/review boundary, never by this presentation helper.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
+from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any, Protocol
 
 MAX_FACTS = 200
 _CONTROL_MIN = 32
+
+_BILL_TERMS = re.compile(r"\\b(invoice|bill|payment due|amount due|pay by|payment reminder|overdue|total due|grand total)\\b", re.I)
+_AMOUNT_TEXT = re.compile(r"(?<![\\w.,])(\\d{1,7}[.,]\\d{2})(?![\\d])")
+_DUE_TERMS = re.compile(r"\\b(due|pay by|payment by|deadline|expires|valid until|payable by)\\b", re.I)
+_ISO_DAY = re.compile(r"(?<!\\d)\\d{4}-\\d{2}-\\d{2}(?!\\d)")
+
+
+def extracted_attachment_entry(name: str, kind: str, text: str) -> dict[str, Any]:
+    """Extract only conservative bill amount and due-date facts from already safety-checked text."""
+    entry: dict[str, Any] = {"name": name, "type": kind}
+    if _BILL_TERMS.search(text):
+        amount = _AMOUNT_TEXT.search(text)
+        if amount is not None:
+            entry["amount"] = amount.group(1).replace(",", ".")
+    if _DUE_TERMS.search(text):
+        for candidate in _ISO_DAY.findall(text):
+            try:
+                date.fromisoformat(candidate)
+            except ValueError:
+                continue
+            entry["due"] = candidate
+            break
+    return entry
 
 
 class AttachmentStore(Protocol):
