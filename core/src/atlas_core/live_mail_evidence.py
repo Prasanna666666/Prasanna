@@ -285,35 +285,44 @@ class LiveMailEvidence:
         return None
 
     def list_useful_mail(self, limit: int = 30) -> dict[str, Any]:
-        """Live recent-message facts for pages; no body, sender, subject or mailbox inventory is retained."""
+        """Live actionable mail facts using the same deterministic projection as the legacy MailIndex."""
         owner = self._owner()
         if owner is None:
-            return {"state": "denied", "items": []}
+            return {"state": "not_connected", "items": []}
         items: list[dict[str, Any]] = []
+        connected = False
+        cap = max(0, min(limit, 100))
         for provider in self._providers:
             current = self._mail_authority(owner)
             if current is None:
-                return {"state": "denied", "items": []}
+                return {"state": "not_connected", "items": []}
             selected = self._search(owner, provider, _PAGE_QUERY, current)
             if selected is None:
                 if not current():
-                    return {"state": "denied", "items": []}
+                    return {"state": "not_connected", "items": []}
                 continue
+            connected = True
             ticket, count, ticket_current = selected
-            for position in range(1, min(count, limit) + 1):
+            for position in range(1, min(count, cap) + 1):
                 if not current() or not ticket_current():
-                    return {"state": "denied", "items": []}
+                    return {"state": "not_connected", "items": []}
                 preview = self._preview(owner, provider, ticket, position, current)
                 if preview is None:
                     if not current() or not ticket_current():
-                        return {"state": "denied", "items": []}
+                        return {"state": "not_connected", "items": []}
                     continue
-                if not preview[1]() or not ticket_current():
-                    return {"state": "denied", "items": []}
-                if preview[0].get("original_sha256"):
-                    items.append({"kind": "message"})
-        return {"state": "available" if items else "not_connected", "items": items}
-
+                item, preview_current = preview
+                if not preview_current() or not ticket_current():
+                    return {"state": "not_connected", "items": []}
+                fact = useful_mail_facts(
+                    item["message_id"], item.get("sender"), item.get("date"), item.get("subject"), item["text"]
+                )
+                if fact is not None:
+                    items.append(fact)
+        final_current = self._mail_authority(owner)
+        if final_current is None or not final_current():
+            return {"state": "not_connected", "items": []}
+        return {"state": "available" if connected else "not_connected", "items": items[:cap]}
     @staticmethod
     def _attachment_entries(choices: list[Any]) -> list[dict[str, Any]]:
         """Project only previewed, already-extracted parts into content-free fact inputs."""
@@ -356,24 +365,28 @@ class LiveMailEvidence:
             if not attachment_current() or not ticket_current():
                 return None
             entries = self._attachment_entries(attachments["choices"])
-            facts.extend(attachment_facts(entries, sender="", sent=""))
+            facts.extend(attachment_facts(entries, sender=item.get("sender") or "", sent=item.get("date") or ""))
         return facts if current() else None
 
     def list_mail_attachments(self) -> dict[str, Any]:
         """Live, content-free attachment facts, read only under both current grants."""
         owner = self._owner()
         if owner is None:
-            return {"state": "denied", "items": []}
+            return {"state": "not_connected", "items": []}
         try:
             current = self._attachment_authority(owner)
         except AttachmentRefused:
-            return {"state": "denied", "items": []}
+            return {"state": "not_connected", "items": []}
         facts: list[dict[str, Any]] = []
+        connected = False
         for provider in self._providers:
             if not current():
-                return {"state": "denied", "items": []}
+                return {"state": "not_connected", "items": []}
+            selected = self._search(owner, provider, _PAGE_QUERY, current)
+            if selected is not None:
+                connected = True
             found = self._provider_attachment_facts(owner, provider, current)
             if found is None:
-                return {"state": "denied", "items": []}
+                return {"state": "not_connected", "items": []}
             facts.extend(found)
-        return {"state": "available", "items": facts[:200]} if current() else {"state": "denied", "items": []}
+        return {"state": "available" if connected else "not_connected", "items": facts[:200]} if current() else {"state": "not_connected", "items": []}
