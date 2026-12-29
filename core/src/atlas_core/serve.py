@@ -107,9 +107,8 @@ def _options(args: argparse.Namespace) -> HostOptions:
     """What the host is told about its sources and its own install, from the command line."""
     model_key, strict = _model_key(args)
     return HostOptions(
-        _source(args.documents_source),
-        _source(args.mail_source),
-        model_key,
+        documents=_source(args.documents_source),
+        manifest_pubkey=model_key,
         update_root=Path(args.update_root) if args.update_root else None,
         update_pubkey=Path(args.update_pubkey) if args.update_pubkey else None,
         public_search_url=args.public_search_url or search_service(Path(args.data_dir)),
@@ -235,7 +234,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--documents-source", help="NAME=FOLDER: the folder designated for the documents source type (NAME is a source type of the policy rules)"
     )
-    parser.add_argument("--mail-source", help="NAME=FOLDER: the Apple Mail folder for the mail source type")
     parser.add_argument("--photos-source", help="NAME=FOLDER: the photos folder (metadata index only)")
     parser.add_argument("--manifest-pubkey", help="the installed public key (32 raw bytes) that signed the model manifest")
     parser.add_argument("--update-root", help="the folder that holds the app's own versions (versions/, current, previous)")
