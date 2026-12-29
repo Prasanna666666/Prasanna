@@ -314,6 +314,23 @@ def test_partial_attachment_extracts_never_enter_chat_or_page_evidence():
     assert live.list_mail_attachments() == {"state": "available", "items": []}
 
 
+def test_omitted_attachment_parts_withhold_live_results_instead_of_claiming_complete_coverage():
+    access, port = Access(), ProviderPort()
+    original_request = port.request
+
+    def request(owner, provider, operation, body, current):
+        result, valid = original_request(owner, provider, operation, body, current)
+        if operation == "attachments":
+            result["omitted"] = 1
+        return result, valid
+
+    port.request = request
+    live = LiveMailEvidence(port, Clients(), access, ("gmail",))
+
+    assert live.search("mail_attachment", "invoice") == []
+    assert live.list_mail_attachments() == {"state": "available", "items": []}
+
+
 def test_money_attachment_visuals_never_mix_or_assume_currencies():
     visuals = attachments_visual(
         "money",
