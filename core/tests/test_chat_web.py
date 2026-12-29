@@ -71,6 +71,80 @@ def test_a_finished_task_shows_the_answer_with_its_citations_escaped():
     assert "The repair cost &lt;£120&gt;." in out and "Repair: £120" in out and "refresh" not in out
 
 
+def test_finished_chat_offers_explicit_feedback_without_exposing_task_content():
+    core, _ = link(
+        {
+            "/v1/tasks/task-abc12345": {"task_id": "task-abc12345", "state": "completed"},
+            "/v1/tasks/task-abc12345/answer": {
+                "answer": "The answer.",
+                "model": {"model_id": "local-model-27b", "role": "answer"},
+                "citations": [],
+            },
+        }
+    )
+    out = atlas_chat_web.block(core, "task-abc12345", page="/?task=task-abc12345")
+    assert "Was this answer useful?" in out
+    assert "value='helpful'" in out and "value='unhelpful'" in out and "value='corrected'" in out
+    assert "local-model-27b" in out
+
+
+def test_temporary_chat_does_not_offer_persistent_learning_feedback():
+    core, _ = link(
+        {
+            "/v1/tasks/task-abc12345": {"task_id": "task-abc12345", "state": "completed", "temporary": True},
+            "/v1/tasks/task-abc12345/answer": {"answer": "Temporary answer.", "model": {"model_id": "local-model", "role": "answer"}, "citations": []},
+        }
+    )
+    out = atlas_chat_web.block(core, "task-abc12345", page="/?task=task-abc12345")
+    assert "Was this answer useful?" not in out
+
+
+def test_learning_feedback_is_bound_to_the_actual_answer_strategy_and_valid_signal():
+    core, client = link(
+        {
+            "/v1/tasks/task-abc12345": {"task_id": "task-abc12345", "state": "completed"},
+            "/v1/tasks/task-abc12345/answer": {"answer": "Answer", "model": {"model_id": "Local Model 27B"}},
+            "POST /v1/learning/feedback": {"event_id": "learn-test", "recorded_at": "now"},
+        }
+    )
+    assert atlas_chat_web.submit_learning_feedback(
+        core, {"task": "task-abc12345", "strategy": "local-model-27b", "signal": "helpful"}
+    )
+    assert client.posts[-1] == (
+        "/v1/learning/feedback",
+        {"workflow": "chat", "strategy": "local-model-27b", "signal": "helpful"},
+    )
+    before = len(client.posts)
+    assert not atlas_chat_web.submit_learning_feedback(
+        core, {"task": "task-abc12345", "strategy": "other-model", "signal": "helpful"}
+    )
+    assert not atlas_chat_web.submit_learning_feedback(
+        core, {"task": "task-abc12345", "strategy": "local-model-27b", "signal": "unknown"}
+    )
+    assert len(client.posts) == before
+
+
+def test_learning_recommendation_is_only_shown_when_core_returns_evidence():
+    core, _ = link(
+        {
+            "/v1/learning/recommendation?workflow=chat": {
+                "recommendation": {
+                    "recommended_strategy": "local-model-a",
+                    "compared_with": "local-model-b",
+                    "observations": 12,
+                    "confidence_floor": 0.42,
+                    "advisory_only": True,
+                    "requires_owner_approval": True,
+                }
+            }
+        }
+    )
+    out = atlas_chat_web.learning_insight_block(core)
+    assert "What Atlas is learning" in out
+    assert "local-model-a" in out and "12 observations" in out and "42%" in out
+    assert "not an automatic change" in out
+
+
 def test_without_a_model_the_found_passages_are_shown_and_labelled():
     core, _ = link(
         {
