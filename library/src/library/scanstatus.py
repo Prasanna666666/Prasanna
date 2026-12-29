@@ -126,7 +126,7 @@ def _refresh(key: str, make, state: State) -> None:
 
 
 def _parts(state: State, conn) -> list[dict[str, Any]]:
-    """What the Update shows: Documents, Photos and Mails, each as a number of files the person can check."""
+    """What the Update shows: Documents and Photos, each as a number of files the person can check."""
     return _cached("parts", lambda c: _parts_now(state, c), state, conn)
 
 
