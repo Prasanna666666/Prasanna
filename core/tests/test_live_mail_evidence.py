@@ -330,6 +330,7 @@ def test_money_attachment_visuals_never_mix_or_assume_currencies():
         ("Bills in mail attachments", "1 amounts; currency not identified"),
     ]
 
+
 def test_quoted_and_forwarded_body_text_is_never_attributed_to_the_stored_sender():
     class QuotedProvider(ProviderPort):
         def request(self, owner, provider, operation, body, current):
