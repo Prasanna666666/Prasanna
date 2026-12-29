@@ -1,7 +1,5 @@
-"""CHAT-01 / MAIL-09: the launched website chooses the connected Gmail lookup with the installed local model, and uses the fixed rules without one.
+"""CHAT-01 / MAIL-09: the Core planning route accepts only bounded source/query choices from the local model."""
 
-The website is `atlas_web.main` in a real process with a real Core over its signed socket. Google and Gmail are FAKES inside the website process;
-the model is the Core's SCRIPTED runtime. No real model or provider is used."""
 
 from __future__ import annotations
 
