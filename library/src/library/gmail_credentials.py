@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import sys
 
 SERVICE = "com.atlas.gmail"
@@ -37,7 +38,5 @@ def load_refresh_token() -> str | None:
 
 def delete_refresh_token() -> None:
     keyring = _keyring()
-    try:
+    with contextlib.suppress(keyring.errors.PasswordDeleteError):
         keyring.delete_password(SERVICE, ACCOUNT)
-    except keyring.errors.PasswordDeleteError:
-        pass
