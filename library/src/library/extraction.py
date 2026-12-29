@@ -78,14 +78,6 @@ def _read_csv(path: Path) -> dict:
     return {"kind": "csv", "text": clean(text), "meta": meta, "data": {"rows": [[clean(c)[:MAX_CELL] for c in r][:MAX_COLUMNS] for r in rows[:MAX_DATA_ROWS]]}}
 
 
-def _is_emlx(path: Path) -> bool:
-    return path.suffix.lower() == ".emlx" or sniff.is_emlx(sniff.head_of(path))
-
-
-def _read_email(path: Path) -> dict:
-    return (readers.read_emlx(path) if _is_emlx(path) else readers.read_eml(path))[0]
-
-
 # One reader per kind of content (see sniff.py: what a file is is judged from its contents, never from a list of allowed endings; a file no reader fits gives the words it
 # holds). A new kind of content is a new function here: nothing else changes. Each returns the same shape
 # ({kind, text, meta, data}); a picture comes back with the text OCR found in it, which is how the service later tells a photographed receipt from a holiday photo.
@@ -97,7 +89,6 @@ PARSERS: dict[str, Callable[[Path], dict]] = {
     "sheet": readers.read_sheet,
     "doc": readers.read_document,
     "html": readers.read_html,
-    "email": _read_email,
     "json": readers.read_json,
     "binary": readers.read_binary,
     "zip": readers.read_binary,  # a package met deeper than the reader opens packages: the words in it
@@ -107,7 +98,10 @@ PARSERS: dict[str, Callable[[Path], dict]] = {
 def extract(path: Path) -> dict:
     """In-process extraction with the reader for this kind of file. Called only inside the limited subprocess (or by tests). The result records which limits cut something out of it and the
     version of the limits it was read under, and which text recognition read its scanned pages, so that a change of limits (or a better engine) finds what must be read again."""
-    res = PARSERS[sniff.kind_of(path)](path)
+    kind = sniff.kind_of(path)
+    if kind in {"email", "mbox"}:
+        raise ValueError("Mail is retrieved only through the authorised Gmail connector")
+    res = PARSERS[kind](path)
     meta = res.setdefault("meta", {}) if isinstance(res.get("meta", {}), dict) else {}
     data = res.get("data") or {}
     hit = []
