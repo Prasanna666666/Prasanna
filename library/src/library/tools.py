@@ -1,4 +1,4 @@
-"""What Documents offers the one assistant: every file and mail that was read, and every picture that was indexed.
+"""What the local Documents service offers the one assistant: local files and indexed pictures. Gmail is a separate transient read-only source.
 
 Each tool takes plain arguments, does the looking and the counting itself, and returns exact data. The model chooses which to use and in what order. A tool
 that can return files or pictures does so only when called with `show` true, which the model sets only when the person asked to see them."""
@@ -73,7 +73,7 @@ def _dates(args: dict) -> tuple[str, str] | None:
 
 
 def search_files(state, conn, a: dict, ask: Ask | None = None) -> Result:
-    """The best passages across every document, mail and the text found in pictures."""
+    """The best passages across local documents and the text found in pictures."""
     alternatives = [str(x) for x in (a.get("alternatives") or []) if isinstance(x, str)][:4]
     hits = store.passages(conn, str(a.get("question", ""))[:300], 8, alternatives, state.picture_text())
     items: list[dict] = []
@@ -242,7 +242,7 @@ def preview_albums(state, conn, a: dict, ask: Ask | None = None) -> Result:
 
 
 def preview_filing(state, conn, a: dict, ask: Ask | None = None) -> Result:
-    data, card = changes.prepare_filing(conn, {"kind": a.get("kind", ""), "folder": a.get("folder", ""), "mail": a.get("mail") is True})
+    data, card = changes.prepare_filing(conn, {"kind": a.get("kind", ""), "folder": a.get("folder", "")})
     return data, [card]
 
 
@@ -269,7 +269,7 @@ def whats_new(state, conn, a: dict, ask: Ask | None = None) -> Result:
     """New documents of the last days by kind, how many wait to be read, and what waits for the person's confirmation."""
     days = max(1, min(int(a.get("days", 7)), 31))
     since = (datetime.now().astimezone().date() - timedelta(days=days)).isoformat()
-    new = conn.execute("SELECT name, facts FROM documents WHERE substr(created,1,10)>=? ORDER BY id DESC LIMIT 200", (since,)).fetchall()
+    new = conn.execute("SELECT name, facts FROM documents WHERE area<>'mail' AND kind<>'email' AND substr(created,1,10)>=? ORDER BY id DESC LIMIT 200", (since,)).fetchall()
     kinds: dict[str, int] = {}
     for d in new:
         kind = json.loads(d["facts"]).get("kind", "other") if d["facts"] else "not yet read"
@@ -306,7 +306,7 @@ _PICTURE_FILTERS = {
 TOOLS = (
     Tool(
         "search_files",
-        "Answer from what the person's own files, mail and pictures say: finds the best matching passages. Use it for any question about what a document, letter, mail or sign says.",
+        "Answer from what the person's own local files and pictures say: finds the best matching passages. Use it for any question about what a document, letter or sign says.",
         {
             "question": _str("The question or the key words"),
             "alternatives": {
@@ -399,7 +399,6 @@ TOOLS = (
         {
             "kind": _str("What the document is, in a word or two"),
             "folder": _str("Folder name"),
-            "mail": {"type": "boolean", "description": "Copy mail messages instead"},
         },
         preview_filing,
         ("folder",),
@@ -444,11 +443,11 @@ TOOLS = (
     Tool("list_changes", "What is waiting for the person's confirmation and what was done lately.", {}, list_changes),
     Tool(
         "whats_new",
-        "What arrived in the last days: new files, mail and pictures by kind, and changes waiting for confirmation. Part of the weekly summary.",
+        "What arrived in the last days: new local files and pictures by kind, and changes waiting for confirmation. Part of the weekly summary.",
         {"days": _str("How many days back, default 7")},
         whats_new,
     ),
-    Tool("library_overview", "How many files, mails and pictures there are and of which kinds.", {}, overview),
+    Tool("library_overview", "How many local files and pictures there are and of which kinds.", {}, overview),
 )
 BY_NAME = {t.name: t for t in TOOLS}
 
