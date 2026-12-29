@@ -100,7 +100,7 @@
   },
   "disclosures": {
     "attachment_type": "mail_attachment",
-    "attachments_not_searched_when_requested": []
+    "attachments_not_searched_when_requested": ["mail"]
   },
   "specialist_roles": {
     "documents": "documents", "mail": "communications", "calendar": "communications", "contacts": "communications",
