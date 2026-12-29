@@ -81,3 +81,16 @@ def test_another_owner_cannot_end_this_owners_grant_or_sign_in():
     assert connect.disconnect_revoking("someone-else", "gmail") == (True, True)
     assert google.calls == []
     assert connect.status("owner", "gmail", owner_current=ALWAYS) == "connected"
+
+
+def test_disconnect_route_does_not_claim_success_when_history_cleanup_is_not_durable():
+    class RefusingDisconnect:
+        def disconnect(self, owner, provider):
+            return False
+
+    sessions = ProviderMailSession(ProviderMailSearch(transport=Google()))
+    from atlas_core.provider_mail_connect import DesktopMailPort
+
+    port = DesktopMailPort({"gmail": "synthetic-client"}, sessions, RefusingDisconnect())
+    with pytest.raises(OSError, match="mail_history_not_cleared"):
+        port.request("owner", "gmail", "disconnect", {}, ALWAYS)
