@@ -22,9 +22,11 @@ NOW = 1_798_000_000_000  # a time in December 2026, in milliseconds
 FIRST, SECOND, THIRD = (f"{(NOW + n) << 20:x}" for n in range(3))
 
 
+
 def mail(subject: str, body: str, kind: str = "plain", date: str = "Mon, 21 Dec 2026 09:00:00 +0100") -> bytes:
     head = f"From: Sample Shop <shop@example.test>\r\nSubject: {subject}\r\n" + (f"Date: {date}\r\n" if date else "")
     return (head + f"MIME-Version: 1.0\r\nContent-Type: text/{kind}; charset=utf-8\r\n\r\n{body}").encode()
+
 
 
 class Keychain(dict):
@@ -33,6 +35,7 @@ class Keychain(dict):
 
     def delete(self, name):
         self.pop(name, None)
+
 
 
 class Google:
@@ -104,6 +107,7 @@ def test_sign_in_renews_a_lapsed_access_and_surfaces_provider_failure(google):
         kept.credentials()
 
 
+
 def test_a_finished_sign_in_is_kept_only_in_the_keychain_and_removed_on_disconnect(google):
     chain = Keychain()
     kept = GmailSignIn(chain, transport=google)
@@ -121,6 +125,7 @@ def test_a_finished_sign_in_is_kept_only_in_the_keychain_and_removed_on_disconne
     assert chain == {} and not connect.resume("owner", owner_current=lambda: True)
 
 
+
 def test_a_keychain_that_refuses_leaves_gmail_connected_for_now_and_says_when_it_could_not_remove():
     class Refuses:
         def get(self, name):
@@ -135,5 +140,3 @@ def test_a_keychain_that_refuses_leaves_gmail_connected_for_now_and_says_when_it
     kept = GmailSignIn(Refuses())
     kept.keep(CLIENT, "", "syntheticRenewal")
     assert not kept.kept() and kept.forget() is False
-
-
