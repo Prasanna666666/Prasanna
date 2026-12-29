@@ -148,4 +148,3 @@ def test_uc_l13_a_send_that_failed_after_it_may_have_left_is_reported_as_unknown
         assert "<td>Outcome unknown</td>" in web.call("/actions")
     finally:
         web.close()
-
