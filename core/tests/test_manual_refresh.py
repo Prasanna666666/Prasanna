@@ -9,6 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
 import atlas_compare_web
 import atlas_goals_web
+import atlas_page_web
 
 
 class RunningLink:
@@ -29,3 +30,16 @@ def test_a_prepared_goal_step_that_is_still_running_offers_a_refresh_link_and_no
     shown = atlas_goals_web._prepared(RunningLink(), {"goals": [goal]}, goal)
     assert "http-equiv" not in shown and "Atlas is reading your sources and preparing this." in shown
     assert "<a href='/goals'>Refresh</a>" in shown
+
+
+def test_open_dashboard_reloads_live_evidence_on_a_bounded_visible_only_poll():
+    shown = atlas_page_web.page(None, "today").decode()
+    assert "setTimeout(refresh,ms)" in shown
+    assert "delay=60000" in shown
+    assert "document.visibilityState==='visible'" in shown
+    assert "window.location.reload()" in shown
+
+
+def test_non_dashboard_pages_do_not_poll_for_live_mail():
+    shown = atlas_page_web.page(None, "photos").decode()
+    assert "window.location.reload()" not in shown
