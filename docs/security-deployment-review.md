@@ -42,3 +42,8 @@ Token generation, expiry and reuse (`kit/sign.py`, Atlas token fetch); CSRF and 
 - A named Docker volume lives inside Docker Desktop's disk image on the Mac; FileVault is the only protection for it at rest.
 
 **Reviewer's wording for the Docker status, adopted:** "The sealed hand-over was exercised by the author using equivalent parser and app images. The repository's actual Dockerfile, Compose deployment and ./up.sh were not run. This is author-run evidence, not independent verification or validation of the actual deployment."
+
+
+## Pillow CVE-2026-137940 (temporary, reachability-gated exception)
+
+The current PyPI release is Pillow 13.0.0; the upstream fix is merged but no patched PyPI release is published yet. The issue affects calls to Pillow `ImageMath` integer division/modulo on attacker-controlled mode-I pixels, not ordinary image decoding by itself. Atlas does not need or permit this API in its image/document source. CI therefore fails if `ImageMath` or `lambda_eval` appears in `images/src` or `library/src`, and temporarily excludes only CVE-2026-137940 from `pip-audit`. This is a documented reachability mitigation, not a claim that Pillow 13.0.0 is patched. Remove the exception and raise the Pillow floor as soon as an upstream fixed release is available.
