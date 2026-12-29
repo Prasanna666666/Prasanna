@@ -108,9 +108,6 @@ from atlas_core.gate import ModelUnavailable  # noqa: E402
 from atlas_core.macos import KeychainError  # noqa: E402
 from atlas_core.mlx_runtime import PLAN_INSTRUCTIONS, allowed_sources  # noqa: E402
 from atlas_core.policy import load_rules  # noqa: E402
-from atlas_core.provider_mail_connect import ProviderMailConnect  # noqa: E402
-from atlas_core.provider_mail_search import ProviderMailSearch  # noqa: E402
-from atlas_core.provider_mail_session import ProviderMailSession  # noqa: E402
 from atlas_core.speech import SpeechInput  # noqa: E402
 from atlas_core.speech_mac import MacSpeechRecogniser  # noqa: E402
 from atlas_core.speech_playback import SpeechPlayback  # noqa: E402
@@ -196,7 +193,6 @@ class Site:
         self.speech: SpeechInput | None = None  # the on-device recogniser for voice input; None until one is available on this computer
         self.playback: SpeechPlayback | None = None  # UC-060: the host-qualified local renderer for one current answer; None (no playback) until qualified
         self.mail: mail_web.MailSite | None = None  # drafts only as launched (main); None when the Keychain key is not available
-        self.mail_connect: ProviderMailConnect | None = None  # the Gmail sign-in of this website; main() sets it
         self.core_fetch: Callable[[str], dict | None] | None = (
             None  # the signed Core API for Health, Finance and Travel; None until the owner signs this website in
         )
@@ -1449,7 +1445,7 @@ class Handler(BaseHTTPRequestHandler):
         if parts.path == "/mail":
             return self._send(303, b"", "text/plain", {"Location": "/home"})
         if parts.path == "/mail/connect":
-            return self._send(200, mail_connect_web.connect_page(self.site.mail_connect, query.get("notice", [""])[0][:200]))
+            return self._send(303, b"", "text/plain", {"Location": "/connections"})
         if parts.path == "/chat/live":  # the open chat reads the running answer from here; the page itself is never fetched again for it
             reading = chat_web.live(self.site.core_link, str(parse_qs(parts.query).get("task", [""])[0]))
             return self._send(200 if reading else 404, json.dumps(reading or {"done": True, "now": "", "text": ""}).encode(), "application/json")
@@ -1544,10 +1540,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def _drop_gmail(self) -> str:
         """MAIL-09, UC-027: the owner drops the Gmail sign-in, the picked results and any attachment text kept from it. Only ever removes access."""
-        notice = mail_connect_web.disconnect(self.site.mail_connect)
-        if not mail_connect_web.core_sign_out(self.site.core_link):
-            notice = "The website dropped its Gmail sign-in, but the Core's sign-in for answers could not be dropped. Stop Atlas to drop it."
-        return notice
+        dropped = mail_connect_web.core_sign_out(self.site.core_link)
+        return "Gmail is disconnected." if dropped else "Gmail could not be disconnected. Stop Atlas to drop the connection."
 
     def _connections_post(self, path: str) -> None:
         """CON-01, UC-027: one step of the owner on the Connections page, then the page with the state read again."""
@@ -1555,17 +1549,13 @@ class Handler(BaseHTTPRequestHandler):
         if not 0 <= length <= connections_web.MAX_FORM_BYTES:
             return self._send(413, b"The form is too large.", "text/plain")
         form = parse_qs(self.rfile.read(length).decode("utf-8", "replace"))
-        if path == connections_web.GMAIL_DISCONNECT:
+        if path == connections_web.GMAIL_CONNECT:
+            url = mail_connect_web.core_sign_in(self.site.core_link)
+            if url:
+                return self._send(303, b"", "text/plain", {"Location": url})
+            receipt = connections_web.gmail_receipt("The Core could not start Gmail sign-in. Check the Core connection and try again.")
+        elif path == connections_web.GMAIL_DISCONNECT:
             receipt = connections_web.gmail_receipt(self._drop_gmail())
-        elif path == connections_web.GMAIL_CORE_DISCONNECT:  # UC-027: only the Core's sign-in for answers; the website sign-in is unchanged
-            dropped = mail_connect_web.core_sign_out(self.site.core_link)
-            receipt = connections_web.gmail_receipt(
-                "The Core's Gmail sign-in for answers is dropped. The website sign-in is unchanged."
-                if dropped
-                else "The Core's Gmail sign-in for answers could not be dropped. Stop Atlas to drop it."
-            )
-        elif path == connections_web.GMAIL_FORGET:  # UC-027: clears the stored website check time; a connected sign-in is not changed
-            receipt = connections_web.gmail_receipt(mail_connect_web.forget_history(self.site.mail_connect))
         else:
             receipt = connections_web.handle(path, form, self.site.core_link)
         self._send(200, connections_web.page(self.site.core_link, self._gmail_view(), receipt))
@@ -1826,20 +1816,14 @@ class Handler(BaseHTTPRequestHandler):
         self._send(status, voice_web.read_json((status, answer)), "application/json")
 
     def _gmail_view(self) -> connections_web.Gmail:
-        """UC-027: both Gmail sign-ins (this website's, and the Core's for answers). A local check: nothing is sent to Google."""
-        connect, mail = self.site.mail_connect, self.site.mail
-        owner, provider = mail_connect_web.OWNER, mail_connect_web.PROVIDER
+        """The single Core-owned Gmail sign-in and its last-check metadata."""
         core_checked, core_account, core_unsaved = mail_connect_web.core_check(self.site.core_link)
         return connections_web.Gmail(
+            core=mail_connect_web.core_state(self.site.core_link),
             core_last_check=core_checked,
             core_account=core_account,
-            history_unsaved=core_unsaved or (connect is not None and not connect.history_saved()),
-            site="unavailable" if connect is None else connect.status(owner, provider, owner_current=lambda: True),
-            core=mail_connect_web.core_state(self.site.core_link),
-            last_check=(None, False) if connect is None else connect.last_check(owner, provider),
-            account=None if connect is None else connect.account(owner, provider),
-            checked_for=None if connect is None else connect.last_check_account(owner, provider),
-            can_send=mail is not None and mail.gateway is not None,
+            history_unsaved=core_unsaved,
+            can_send=False,
         )
 
     def _mail_answers_post(self) -> None:
@@ -1854,10 +1838,10 @@ class Handler(BaseHTTPRequestHandler):
             form = read_form(self)
         except ValueError:
             return self._send(400, b"The form is too large or not valid.", "text/plain")
-        url, notice = mail_connect_web.start(self.site.mail_connect, form)
+        url = mail_connect_web.core_sign_in(self.site.core_link)
         if url:
             return self._send(303, b"", "text/plain", {"Location": url})
-        self._send(303, b"", "text/plain", {"Location": "/mail/connect?notice=" + quote(notice[:200])})
+        self._send(303, b"", "text/plain", {"Location": "/connections"})
 
     def mail_post(self, path: str) -> None:
         try:
@@ -2376,11 +2360,6 @@ def main() -> int:  # noqa: PLR0915 - the start-up steps in order
     except (KeychainError, OSError, ValueError):
         print("Owner labels and saved photo data are off: the website's Keychain key is not available on this computer.")
     threading.Thread(target=atlas_photos.take_over_legacy, args=(site.photos,), daemon=True, name="atlas-earlier-photos").start()
-    # UC-027: the time only, sealed in protected storage. Built after the key is activated, so existing sealed history loads on restart.
-    kept = mail_connect_web.kept_sign_in(Path(options.core_socket).parent) if options.core_socket else None
-    site.mail_connect = ProviderMailConnect(ProviderMailSession(ProviderMailSearch(), history=mail_connect_web.history_store()), sign_in=kept)
-    if kept is not None:
-        mail_connect_web.stay_connected(site.mail_connect)
     site.mail = _drafts(docs)
     local = atlas_local_records.open_exports(Path(options.records).resolve() if options.records else None)
     site.core_fetch, site.core_post = local.fetch, local.post  # Health and Finance: from the exported files; Travel: always
