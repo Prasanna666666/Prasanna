@@ -62,6 +62,8 @@ class ProviderMessage:
     text: str  # exact checked primary plain text, never an instruction
     subject: str | None = None  # selected-message label only; never model input
     attachment_only: bool = False
+    sender: str | None = None  # one bounded MIME header, used only for owner-facing local facts
+    date: str | None = None  # normalized RFC 5322 Date header; never used to authorize a read
 
 
 def _text_query(raw: str) -> str:
@@ -195,7 +197,15 @@ class ProviderMailSearch:
                 raise OSError("mail_preview_unavailable") from None
         if not current():
             raise OSError("mail_connection_unavailable")
-        return ProviderMessage(identity, message["snapshot"], message["text"], message.get("subject"), not message["text"])
+        return ProviderMessage(
+            identity,
+            message["snapshot"],
+            message["text"],
+            message.get("subject"),
+            not message["text"],
+            message.get("sender"),
+            message.get("date"),
+        )
 
     def attachments(  # noqa: PLR0913 - explicit confirmed link, selected message and MIME part
         self,
