@@ -19,6 +19,9 @@ _BILL_TERMS = re.compile(r"\b(invoice|bill|payment due|amount due|pay by|payment
 _AMOUNT_TEXT = re.compile(r"(?<![\w.,])(\d{1,7}[.,]\d{2})(?![\d])")
 _DUE_TERMS = re.compile(r"\b(due|pay by|payment by|deadline|expires|valid until|payable by)\b", re.I)
 _ISO_DAY = re.compile(r"(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)")
+_CURRENCY_CODE = re.compile(r"(?<![A-Z])(EUR|USD|GBP|CHF|CAD|AUD|INR|JPY)(?![A-Z])", re.I)
+_CURRENCY_SYMBOLS = {"€": "EUR", "£": "GBP", "₹": "INR"}
+
 
 
 def extracted_attachment_entry(name: str, kind: str, text: str) -> dict[str, Any]:
@@ -28,6 +31,12 @@ def extracted_attachment_entry(name: str, kind: str, text: str) -> dict[str, Any
         amount = _AMOUNT_TEXT.search(text)
         if amount is not None:
             entry["amount"] = amount.group(1).replace(",", ".")
+            code = _CURRENCY_CODE.search(text)
+            symbol = next((currency for glyph, currency in _CURRENCY_SYMBOLS.items() if glyph in text), None)
+            if code is not None:
+                entry["currency"] = code.group(1).upper()
+            elif symbol is not None:
+                entry["currency"] = symbol
     if _DUE_TERMS.search(text):
         for candidate in _ISO_DAY.findall(text):
             try:
@@ -90,6 +99,9 @@ def attachment_facts(
         amount = _amount(entry.get("amount"))
         if amount is not None:
             fact["amount"] = amount
+        currency = _text(entry.get("currency"), 3)
+        if currency is not None and re.fullmatch(r"[A-Z]{3}", currency):
+            fact["currency"] = currency
         due = _text(entry.get("due"), 32)
         if due is not None:
             fact["due"] = due
