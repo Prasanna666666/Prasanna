@@ -11,7 +11,7 @@ import re
 import sys
 from collections import Counter
 from collections.abc import Callable, Mapping
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from html import escape
 from pathlib import Path
@@ -1169,13 +1169,27 @@ GOAL_ASK = (
 
 
 def today_page(link: Any, today: date, extra: str = "", step: str = "") -> bytes:
-    """Today, from real records only. `extra` holds the other live panels (briefing, projects, index), already escaped."""
+    """Today, from real records only; live evidence is re-read hourly while this dashboard stays open."""
     body = (
         "<p role='status'>The Core is not connected, so nothing from your records is shown.</p>" if link is None else _today_body(link, today, step) + GOAL_ASK
     )
     if link is not None:
         body += invoices_web.receipt_reply(link.fetch("/v1/invoice-monitor"))
     more = "<p class='more-links'><a href='/calendar'>Calendar</a><a href='/occasions'>Dates</a><a href='/mail'>Mail</a><a href='/history'>Past chats</a></p>"
+    refreshed = datetime.now().astimezone()
+    last_updated = refreshed.strftime("%Y-%m-%d %H:%M:%S %Z")
+    refresh_script = """<script>
+(function(){
+  var started=Date.now();
+  function refreshIfDue(){
+    if(Date.now()-started<3600000||document.visibilityState!=='visible')return;
+    var draft=Array.from(document.querySelectorAll('input:not([type=hidden]),textarea')).some(function(field){return field.value.trim().length>0;});
+    if(!draft)window.location.reload();
+  }
+  window.setInterval(refreshIfDue,60000);
+  document.addEventListener('visibilitychange',refreshIfDue);
+})();
+</script>"""
     return (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
         "<title>Atlas: Today</title><style>"
@@ -1183,11 +1197,13 @@ def today_page(link: Any, today: date, extra: str = "", step: str = "") -> bytes
         + "</style></head><body>"
         + open_shell("today")
         + f"<div class='today'><header class='page-head'>{MARK}<h1>Today</h1></header><p class='date'>{today.strftime('%A')} {today.day} {today.strftime('%B %Y')}</p>"
+        + f"<p class='last-updated'>Last updated {last_updated}</p>"
         + body
         + extra
         + more
         + "</div>"
         + close_shell()
+        + refresh_script
         + "</body></html>"
     ).encode()
 
