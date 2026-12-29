@@ -271,7 +271,7 @@ struct SettingsScreen: View {
     private func automaticIndexing(_ source: String) -> Binding<Bool> {
         Binding(
             get: { model.sourceUpdates.contains { $0.watcherId == source && $0.state != "paused" } },
-            set: { on in Task { await model.setMorningUpdate(source, on) } }
+            set: { on in Task { await model.setAutomaticIndexing(source, on) } }
         )
     }
 
