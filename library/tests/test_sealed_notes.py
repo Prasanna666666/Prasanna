@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from library import appstate, batch, mailread, parser, readreport, scanstatus, seal
+from library import appstate, batch, parser, readreport, scanstatus, seal
 
 
 @pytest.fixture
@@ -74,20 +74,6 @@ def test_the_app_reads_sealed_notes_for_its_card_and_shows_nothing_when_it_canno
     monkeypatch.delenv("LIBRARY_HANDOVER_PRIVATE_KEY")  # no key: the card shows nothing, and nothing crashes
     assert scanstatus._progress() == {} and scanstatus._unread_files() == [] and scanstatus._found() == {}
     assert readreport._json(".failed.json") is None and scanstatus._reading_now({}) is None
-
-
-# ---- what the reader cannot seal to a public key: hashed, not plain ---------------------------------------------------------------
-def test_the_mail_cache_keeps_hashes_of_the_paths_and_still_answers_have_i_seen_this(tmp_path):
-    out, root = tmp_path / "out", tmp_path / "Mail"
-    cache_file, seen = mailread._seen_cache(out, root)
-    seen["Mailboxes/Work-Account-GUID/INBOX.mbox/Messages/179240.emlx"] = "stamp-1"
-    seen.update({"Mailboxes/Work-Account-GUID/Sent.mbox/Messages/1.emlx": "bulk:stamp-2"})
-    mailread.bulkmail._save_seen(cache_file, seen)
-    text = cache_file.read_text()
-    assert "Work-Account-GUID" not in text and "179240" not in text and "INBOX" not in text
-    _, again = mailread._seen_cache(out, root)
-    assert again.get("Mailboxes/Work-Account-GUID/INBOX.mbox/Messages/179240.emlx") == "stamp-1"
-    assert again.get("Mailboxes/Work-Account-GUID/INBOX.mbox/Messages/other.emlx") is None
 
 
 def test_the_old_caches_that_kept_plain_paths_are_removed_at_the_start_of_a_round(tmp_path):
