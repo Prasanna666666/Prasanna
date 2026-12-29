@@ -16,6 +16,7 @@ from atlas_core.provider_mail_search import ProviderMailSearch
 from atlas_core.provider_mail_session import ProviderMailSession
 
 SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
+ADDRESS = "owner@example.test"
 WHEN = datetime(2026, 12, 25, 9, 30, tzinfo=UTC)
 
 
