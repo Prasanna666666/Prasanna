@@ -457,25 +457,26 @@ def _when(row: dict[str, Any]) -> str:
     return f"Updated {day} at {moment:%H:%M}"
 
 
-def _update_button(source: str, label: str) -> str:
-    return (
-        f"<form method='post' action='/setup/update'><input type='hidden' name='source' value='{source}'><input type='hidden' name='now' value='yes'>"
-        f"<button class='soft' type='submit' aria-label='Update {label.lower()} now'>Update now</button></form>"
-    )
+MORNING = {"mail": "Mail", "notes": "Notes, reminders and calendar"}
 
 
-MORNING = {"mail": "Mail", "notes": "Notes, reminders and calendar"}  # these update by themselves every morning; documents and photos only from their button
+def _refresh_button(rows: dict[str, dict[str, Any]]) -> str:
+    """One Settings action refreshes every connected, non-stopped source."""
+    eligible = any(source in rows and rows[source].get("state") != "stopped" for source in (*MORNING, "documents", "photos"))
+    if not eligible:
+        return ""
+    return "<form method='post' action='/setup/update'><input type='hidden' name='source' value='all'><input type='hidden' name='now' value='yes'><button class='soft' type='submit' aria-label='Refresh all connected sources now'>Refresh now</button></form>"
 
 
 def _morning_rows(rows: dict[str, dict[str, Any]]) -> str:
-    """Mail and notes each have a button that updates them now and a switch for the update every morning (UC-038)."""
+    """Mail and notes retain their independent automatic-update switches."""
     out = ""
     for source, name in MORNING.items():
         if (row := rows.get(source)) is None:
             continue
         on, label = row.get("state") != "paused", f"Update {name.lower()} automatically"
         switch = _switch(label, "/setup/update", on, {"source": source, "auto": "off" if on else "on"})
-        out += _row(name, f"<span class='controls'>{_update_button(source, name)}</span>", _when(row), icon=source)
+        out += _row(name, detail=_when(row), icon=source)
         out += f"<div class='sub-row'><span>{'Every morning at 05:00' if on else 'Every morning: off'}</span>{switch}</div>"
         if "attachments" in row:
             out += _attachments_row(source, row)
@@ -510,8 +511,8 @@ def _attachments_row(source: str, row: dict[str, Any]) -> str:
 def update_requests(form: dict[str, str]) -> list[dict[str, Any]]:
     """What an update control asks the Core for; nothing for a form this page never made."""
     source = form.get("source", "")
-    if source in (*MORNING, "documents", "photos") and form.get("now") == "yes":
-        return [{"watcher_id": source, "update_now": True}]
+    if source == "all" and form.get("now") == "yes":
+        return [{"watcher_id": "all", "update_now": True}]
     if source in MORNING and form.get("auto") in ("on", "off"):
         return [{"watcher_id": source, "paused": form["auto"] == "off"}]
     if source == "photos" and form.get("kind") in DETECTS and form.get("look") in ("on", "off"):
@@ -583,7 +584,6 @@ def _notice_rows(reply: dict[str, Any] | None) -> str:
 
 def _folder_row(label: str, kind: str, folder: Any, updated: dict[str, Any] | None = None) -> str:
     button = f"<form method='post' action='/setup/choose'><input type='hidden' name='kind' value='{kind}'><button class='soft' type='submit' aria-label='Choose {label.lower()} folder'>Folder</button></form>"
-    button += _update_button(label.lower(), label) if updated is not None else ""  # last, so that every Update now stands in one column
     said = "" if updated is None else f" · {_e(_when(updated))}"
     where = f"<span title='{_e(folder)}'>{_e(Path(str(folder)).name or folder)}</span>{said}"
     return _row(label, f"<span class='controls'>{button}</span>", where, icon="photo" if kind == "photos" else "file")
@@ -668,6 +668,7 @@ def settings_page(  # noqa: PLR0913 - one named input per group
         (
             "Your data",
             _read_tiles(index)
+            + (f"<div class='lines'><div class='line-row'><strong>Connected sources</strong><span class='controls'>{_refresh_button(rows)}</span></div></div>" if _refresh_button(rows) else "")
             + "<div class='lines'>"
             + _morning_rows(rows)
             + _folder_row("Documents", "docs", site.docs, rows.get("documents"))
