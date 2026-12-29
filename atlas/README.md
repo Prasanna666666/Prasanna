@@ -1,3 +1,5 @@
+> **Historical implementation snapshot.** This README describes the legacy multi-container UI, not the current Atlas product target. The canonical requirements are in [docs/requirements.md](../docs/requirements.md); see [the requirements linkage audit](../docs/requirements-linkage.md) for current implementation gaps.
+
 # Atlas
 
 One address, one menu, one search box and one chat button for every private app. **Finance** (money) and **Documents** (files, mail and pictures) stay two separate
