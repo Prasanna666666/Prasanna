@@ -31,6 +31,8 @@ struct PairedCoreConnection: SignedAtlasCoreConnection {
 func isTailscaleAddress(_ address: String) -> Bool {
     guard let c = URLComponents(string: address), let scheme = c.scheme?.lowercased(), ["https", "http"].contains(scheme), let host = c.host?.lowercased(), !host.isEmpty, c.user == nil, c.password == nil, c.query == nil, c.fragment == nil else { return false }
     if host.hasSuffix(".ts.net") { return true }
+    // Tailscale stable ULA prefix: fd7a:115c:a1e0::/48.
+    if host.hasPrefix("fd7a:115c:a1e0:") { return true }
     let parts = host.split(separator: ".", omittingEmptySubsequences: false)
     guard parts.count == 4 else { return false }
     let octets = parts.compactMap { UInt8($0) }

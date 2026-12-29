@@ -10,9 +10,10 @@ struct PairingScreen: View {
     @State var notice: String?
 
     /// The name sent with the pairing is this device's name, set automatically; it is not typed.
+    private var deviceType: String { UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone" }
     private var deviceName: String {
         let name = String(UIDevice.current.name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(60))
-        return name.isEmpty ? "iPhone" : name
+        return name.isEmpty ? deviceType : name
     }
 
     var body: some View {
@@ -29,7 +30,7 @@ struct PairingScreen: View {
                     .buttonStyle(.borderedProminent)
                     .tint(AtlasStyle.accent)
                     .disabled(busy)
-                    Text("Name for this iPhone: \(deviceName)")
+                    Text("Name for this \(deviceType): \(deviceName)")
                         .font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
                     if let notice {
                         QuietLine(text: notice)
