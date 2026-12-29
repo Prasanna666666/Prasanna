@@ -977,8 +977,6 @@ class Handler(BaseHTTPRequestHandler):
             return self._agent_post(question, chat)
         if compare_web.wants(question):  # BRW-03: the isolated browser reads two synthetic pages; the Core and Gmail are not asked
             return self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"compare": self.site.browsing.start()})})
-        if self._looked_up(question, form):
-            return None
         if chat_web.no_source_connected(self.site.core_link):  # the Mac's rule: said only when nothing is granted, before any Core call
             return self._home({}, "<p role='status'>No source is connected yet.</p>", question)
         task_id = chat_web.start(self.site.core_link, question, **chat)
