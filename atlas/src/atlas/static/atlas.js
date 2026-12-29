@@ -483,7 +483,10 @@
                 if (!response.ok || !result.ok) throw new Error('settings unavailable');
                 documentsAuto.checked = result.documents_auto === true;
                 photosAuto.checked = result.photos_auto === true;
-                indexingStatus.textContent = 'Indexing preferences loaded.';
+                photosAuto.disabled = result.photos_configured !== true;
+                indexingStatus.textContent = result.photos_configured
+                    ? 'Indexing preferences loaded.'
+                    : 'Connect the photo drive to enable photo indexing.';
             } catch (_) {
                 indexingStatus.textContent = 'Indexing settings are unavailable while Documents is offline.';
                 documentsAuto.disabled = photosAuto.disabled = true;
