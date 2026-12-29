@@ -72,7 +72,6 @@ struct MobileSettingsView: View {
     @AppStorage(AtlasPreferences.routeLongKey) private var routeLong = "auto"
     @AppStorage(AtlasPreferences.routingKey) private var routing = AtlasPreferences.Routing.auto
     @AppStorage(AtlasPreferences.showInsightsKey) private var showInsights = true
-    @AppStorage(AtlasPreferences.insightRefreshKey) private var insightRefresh = AtlasPreferences.Refresh.daily
     @AppStorage(AtlasPreferences.densityKey) private var density = AtlasPreferences.Density.comfortable
     @AppStorage(AtlasPreferences.reduceMotionKey) private var reduceMotion = false
     @AppStorage(AtlasPreferences.notifyAllKey) private var notifyAll = true
@@ -229,7 +228,7 @@ struct MobileSettingsView: View {
         VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
             MobileGroup("Today") {
                 toggleRow("Show insights on Today", $showInsights)
-                choiceRow("How often they refresh", $insightRefresh, [(.manual, "Manual"), (.hourly, "Hourly"), (.daily, "Daily")])
+                ValueRow(label: "Dashboard refresh", value: "Every 5 minutes while open")
             }
             MobileGroup("Sources for insights") {
                 if state.allowedSources.isEmpty {
