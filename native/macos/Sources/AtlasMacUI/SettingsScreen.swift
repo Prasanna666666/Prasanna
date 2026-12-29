@@ -202,6 +202,15 @@ struct SettingsScreen: View {
                     sourceRow(source.id, source.label)
                 }
             }
+            group("Mail") {
+                row("Last refreshed", model.mailLastRefreshedAt?.formatted(date: .abbreviated, time: .shortened) ?? "Not refreshed yet")
+                Button(model.refreshingMail ? "Refreshing…" : "Refresh mail now") {
+                    Task { await model.refreshMail() }
+                }
+                .disabled(model.refreshingMail)
+                .buttonStyle(.plain).font(AtlasStyle.body).foregroundStyle(AtlasStyle.accent)
+                .padding(.vertical, AtlasStyle.rowPadding)
+            }
             if !shownUpdates.isEmpty {
                 group("Updates") {
                     ForEach(shownUpdates) { update in
@@ -260,7 +269,7 @@ struct SettingsScreen: View {
 
     /// Mail refresh is owner-triggered; document and photo indexing can run incrementally in the background.
     private var shownUpdates: [SourceUpdate] {
-        ["mail", "notes", "documents", "photos"].compactMap { id in model.sourceUpdates.first { $0.watcherId == id && $0.state != "stopped" } }
+        ["notes", "documents", "photos"].compactMap { id in model.sourceUpdates.first { $0.watcherId == id && $0.state != "stopped" } }
     }
 
     /// Notes are read together with Apple Reminders and Calendar.
