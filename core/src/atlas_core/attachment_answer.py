@@ -192,6 +192,113 @@ def answer_attachment_question(
     return envelope
 
 
+@dataclass(frozen=True)
+class _PrivateSources:
+    """A bounded set of separately labelled ephemeral sources under one live authority fence."""
+
+    items: tuple[_PrivateAttachment, ...]
+
+    def get(self, source_id: str) -> StoredSource | None:
+        for item in self.items:
+            source = item.get(source_id)
+            if source is not None:
+                return source
+        return None
+
+    def grants_for(self, source_type: str) -> list[dict[str, Any]]:
+        return [grant for item in self.items for grant in item.grants_for(source_type)]
+
+
+def answer_provider_message_with_attachments(
+    text: str,
+    original_sha256: str,
+    attachments: tuple[dict[str, Any], ...],
+    question: str,
+    authority: Callable[[], bool],
+    model: ModelGateway,
+    clock: Callable[[], datetime],
+) -> dict[str, Any]:
+    """Answer from one selected email and its independently extracted attachments; keep every citation tied to its own source."""
+    query = question.strip()
+    if not 1 <= len(query) <= MAX_QUESTION or not query.isprintable():
+        raise CoreError("invalid_request")
+    if not authority():
+        raise CoreError("source_denied")
+    base = load_rules()
+    rules = Rules(dict(base.raw) | {"limits": dict(base.raw["limits"]) | {"token_seconds": _MODEL_BUDGET_SECONDS}})
+    mail_kind, attachment_kind = rules.mail_index_source, rules.attachment_type
+    sources = [_pair_part(text, "email-" + original_sha256[:32], mail_kind, authority, rules)]
+    partial = False
+    for index, item in enumerate(attachments[:8]):
+        content = item.get("text")
+        if not isinstance(content, str) or not content.strip():
+            partial = True
+            continue
+        bounded = content[:_MAX_REVIEWED_TEXT_BYTES]
+        partial = partial or bool(item.get("partial")) or bounded != content
+        source = StoredSource(
+            "mail-att-" + hashlib.sha256((original_sha256 + str(index)).encode()).hexdigest()[:32],
+            attachment_kind,
+            bounded,
+            blocks=tuple((start, min(len(bounded), start + _MAX_BLOCK_CHARACTERS)) for start in range(0, len(bounded), _MAX_BLOCK_CHARACTERS)),
+            sensitivity=rules.sensitivity_of(attachment_kind),
+            title=item.get("name") if isinstance(item.get("name"), str) else None,
+        )
+        sources.append(_PrivateAttachment(source, authority, uuid.uuid4().hex))
+    partial = partial or len(attachments) > 8
+    collection = _PrivateSources(tuple(sources))
+    kinds = tuple(dict.fromkeys(source.source.source_type for source in sources))
+    passages = [passage for source in sources for passage in _passages(source.source, query)[:3]]
+    try:
+        draft, context = answer_ephemeral_sources(
+            model, SourceLabels(collection, rules), PolicyEngine(collection, rules), rules, kinds, query, passages, clock=clock
+        )
+        envelope = build_envelope(
+            AnswerInput(
+                uuid.uuid4().hex,
+                draft.text,
+                draft.citations,
+                list(kinds),
+                [],
+                retrieved=[passage["evidence"] for passage in context.passages],
+                truncated=context.truncated or partial,
+                partial=partial,
+                language=draft.language,
+            ),
+            collection,
+            rules,
+        )
+    except PolicyViolation:
+        raise CoreError("source_denied") from None
+    except ModelUnavailable:
+        raise CoreError("model_unavailable") from None
+    if not authority():
+        raise CoreError("source_denied")
+    if envelope["verification"]["citation_failures"]:
+        envelope["citations"] = []
+    if envelope["verification"]["status"] != "verified":
+        envelope["answer"] = "Atlas couldn’t verify an answer from the readable email and attachment content."
+    state = "partial" if partial or context.truncated else "complete"
+    envelope["coverage"] = {
+        "state": state,
+        "searched": len(sources),
+        "total": len(sources),
+        "pending": [{"category": "attachments", "count": 1}] if partial else [],
+        "failed": [],
+        "as_of": clock().isoformat(),
+        "sources": [
+            {"source_type": kind, "state": state, "searched": sum(s.source.source_type == kind for s in sources),
+             "total": sum(s.source.source_type == kind for s in sources)}
+            for kind in kinds
+        ],
+    }
+    details = [_searched_source(source.source, context, sum(
+        1 for citation in envelope["citations"] if citation.get("evidence", {}).get("source_id") == source.source.source_id
+    )) for source in sources]
+    envelope.update(_model_details(draft, details) or {"activity": {"model_calls": 1, "model_searches": 0, "sources": details}})
+    return envelope
+
+
 def answer_provider_message(
     text: str,
     original_sha256: str,
