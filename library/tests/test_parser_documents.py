@@ -446,6 +446,20 @@ def test_local_documents_are_named_by_what_they_say(conn, tmp_path):
     assert len(store.list_documents(conn, ["invoice"])) == 1
 
 
+
+def test_legacy_mail_rows_are_hidden_from_search_and_document_apis(conn):
+    conn.execute(
+        "INSERT INTO documents (sha256, name, kind, text, area) VALUES (?,?,?,?,?)",
+        ("f" * 64, "legacy.eml", "email", "old private body", "mail"),
+    )
+    conn.commit()
+    row_id = conn.execute("SELECT id FROM documents WHERE sha256=?", ("f" * 64,)).fetchone()["id"]
+    assert store.get_document(conn, str(row_id)) is None
+    assert store.list_documents(conn, narrow=store.Narrow(source="mail"), full=True) == []
+    assert list(store._sources(conn)) == []
+    assert store.counts(conn)["documents"] == 0
+
+
 def test_a_round_that_started_by_itself_stops_at_its_limit_and_says_so(tmp_path):
     from library import flags
 
