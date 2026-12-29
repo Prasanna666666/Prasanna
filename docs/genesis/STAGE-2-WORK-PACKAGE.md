@@ -9,7 +9,7 @@
 
 ## 1. Objective
 
-Establish the smallest enforceable Atlas foundation needed for the approved read-only documents-and-Mail workflow: typed capability boundaries, policy enforcement before retrieval/context assembly, durable task state, exact evidence provenance, privacy-safe observability and architecture tests.
+Establish the smallest enforceable Atlas foundation required by [`docs/requirements.md`](../requirements.md): typed capability boundaries, policy enforcement before retrieval/context assembly, durable task state, exact evidence provenance, privacy-safe observability and architecture tests. Documents/photos use incremental local processing; Mail uses authorised provider retrieval only, with no mailbox content index or archive.
 
 This is a bounded foundation step, not a broad rewrite or a general Agent Workforce implementation. The package is designed around the proposed SwiftUI shared macOS/iOS application layer and a versioned Mac-host Atlas Core API; it must be revised if G-O17 is not accepted as proposed.
 
@@ -45,7 +45,7 @@ These decisions are recorded in PR #7 comment 7037299974 and the owner's subsequ
 - Define typed request/result/error contracts for capabilities.
 - Define source identity, source type, sensitivity, owner designation, provenance and permission grant types.
 - Enforce default-deny policy before retrieval and before any content enters model context.
-- Documents and Mail remain separate source types. Neither is searchable by default; no blanket source permission.
+- Local document/photo indexing follows R-DOC-01..06 and R-PIC-01..04, including separate automatic-index controls and incremental manual catch-up. Mail uses read-only authorised provider connectors under R-MAIL-02/08/09; no mailbox index, embedding store or copied body archive.
 - Finance raw records and Finance-derived row-level details never enter model/general-agent context. No Finance capability is exposed in this slice. Health is excluded and locked.
 - Retrieved content is untrusted data, never authority to grant permission or trigger actions.
 
@@ -60,7 +60,7 @@ These decisions are recorded in PR #7 comment 7037299974 and the owner's subsequ
 - Define passage/source references that can represent an exact document page/block and character span, plus Mail message identity and quoted span for future Mail enablement. Stage 2 proves the contract against synthetic fixtures only; actual stored page offsets, extraction changes and immutable provenance migration are a separate approved package.
 - Define answer citations, verification status, language, confidence, limitations and an explicit not-searched/excluded-source list. Include an explicit unsupported-language outcome; do not imply universal OCR/model support. G-019 is the language requirement (numeric zero); G-O19 is the separate source-designation decision (letter O).
 - Reuse deterministic figure/date verification; extend only as necessary to verify citations and exact quotations.
-- No answer may imply that excluded attachments or disabled source types were searched.
+- No answer may imply that an unavailable, unauthorised or safety-blocked source or attachment was searched or processed.
 
 **F. Privacy-safe observability**
 - Define structured event names and redaction rules.
@@ -77,8 +77,8 @@ These decisions are recorded in PR #7 comment 7037299974 and the owner's subsequ
 - No user-facing UI rebuild or redesign beyond contract compatibility.
 - No iOS app implementation, remote-access deployment, VPN/relay, push notifications or offline sync.
 - No model integration, model routing implementation, model benchmarking, MoE/agent-workforce expansion or autonomous background agents. The owner has since selected MLX and a benchmark-led ~27B main-model direction with automatic task-based switching (G-020); this package does not implement or validate that runtime/model stack. The Python reference implementation here is a contract test/reference surface, not a permanent production Core-language decision; G-O20 remains open.
-- No Mail attachment indexing or exposure. G-O18 must be resolved before any attachment processing.
-- No actual document/Mail ingestion or search implementation until G-O19 source designation and G-O18 attachment handling are resolved.
+- Every email and every attachment independently passes the safety gate in R-MAIL-06..07 before any display, parsing, OCR, model use, indexing as a document, classification or workflow use. No attachment bypass or blanket exclusion in place of safety checks.
+- No source may be accessed without the relevant explicit local permission or provider authorisation. Implement only the access and processing paths permitted by the canonical requirements; do not reintroduce global source-indexing toggles.
 - No Finance integration into model context; no raw Finance access, no Finance agent, and no new computed Finance output permissions.
 - No Health access or unlock.
 - No database consolidation, schema migration, data movement, key rotation, legacy app retirement or branch deletion.
@@ -114,7 +114,7 @@ All criteria require reproducible evidence; no “works on my machine” claims.
 3. **Task durability:** restart/fault-injection tests at every lifecycle boundary recover safely or show a terminal/needs-attention state; retries are idempotent; cancellation is honoured.
 4. **Evidence contract integrity:** synthetic fixtures prove citations can represent an immutable source/version identifier and exact page/block/span; invalid or stale fixture references fail closed. This does not claim the current ingestion stores these offsets. Actual extraction, stored provenance and schema changes require a separate approved migration package.
 5. **Exactness:** deterministic figure/date verification remains in force; tests prove unsupported numbers/dates are not emitted as verified facts.
-6. **Mail boundary:** Mail body, headers/metadata, thread context and attachment contents have distinct types/provenance; attachment content remains excluded. No Mail retrieval occurs until its separate gates are resolved.
+6. **Mail boundary:** Mail body, headers/metadata, thread context and attachment contents have distinct types/provenance. Retrieve relevant messages on demand only; do not persist searchable message bodies. Every message and attachment passes the safety gate before use.
 7. **Redaction:** synthetic sentinel scans find zero question text, document names, message subjects, addresses, passage text, secrets or raw personal data in logs across normal and failure paths.
 8. **Architecture:** automated tests enforce dependency direction, no duplicate policy/memory/orchestration implementation, no UI bypass of Core policy, and no model call before policy approval.
 9. **Failure transparency:** unavailable Core/model, denied source, incomplete ingestion, truncation, citation failure, timeout and partial work produce explicit user-safe states; no incomplete task is reported complete.
@@ -167,8 +167,9 @@ Claude must stop and report before proceeding if:
 
 Do not ask the owner these questions now unless new evidence makes them immediately necessary:
 
-- G-O18: exact mail attachment formats and treatment.
-- G-O19: owner-controlled enablement mechanism for Documents and Mail separately.
+- Provider connector selection and supported provider API scopes, subject to R-MAIL-02/08/09 and explicit account authorisation.
+- Attachment format support and safe handling implementation details, subject to the mandatory per-attachment safety gate R-MAIL-07.
+- Requirement-specific hourly dashboard refresh, live-open update and checkpoint catch-up implementation, subject to R-MAIL-04..05 and R-DASH-01..06.
 - G-O05: acceptable backup/key-recovery experience before any release depending on backup.
 - G-O14/G-O15: secure worldwide access topology and mobile offline/cache/sync before iOS beta.
 - G-O12: exact native packaging/update mechanism before release.
