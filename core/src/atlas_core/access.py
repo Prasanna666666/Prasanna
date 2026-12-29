@@ -147,8 +147,8 @@ class SourceAccess:
         grants = self._designations.grants_for(source_type)
         if all(g["revoked"] for g in grants):
             return grants
-        if self._rules.is_consent_only(source_type):
-            return grants  # no operating-system permission exists for this source: the owner's consent is the only permission
+        if self._rules.is_consent_only(source_type) or self._rules.is_provider_backed(source_type):
+            return grants  # provider-backed readers use the provider sign-in plus this owner grant, not an OS file permission
         state = self.os_access(source_type)
         if state == GRANTED:
             self._designations.note_os_granted(source_type)
