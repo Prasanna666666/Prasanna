@@ -126,5 +126,3 @@ def test_safe_files_are_read_and_the_others_are_named():
     words, unopened = read_attachments(raw, 6_000, lambda: True)
     assert "Attachment rent.docx:\nThe rent is EUR 950.00 due 5 January 2027." in words and "Heating is included." in words
     assert unopened == [("macro.docx", attachment_check.ACTIVE), ("setup.exe", "a_kind_atlas_does_not_open")]
-
-
