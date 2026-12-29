@@ -580,11 +580,11 @@ final class WorkspaceModel: ObservableObject {
             if first, page == .today { await LocalNotifier.announceToday(surface.insights) }
         } catch { if !Task.isCancelled { pages[page] = nil; describe(error) } }
     }
-    /// An open dashboard refreshes every hour; leaving the screen ends the polling task.
+    /// An open dashboard refreshes live evidence every five minutes; leaving the screen ends the polling task.
     func keepPage(_ page: CorePage) async {
         while !Task.isCancelled {
             await loadPage(page)
-            try? await Task.sleep(for: .seconds(3600))
+            try? await Task.sleep(for: .seconds(300))
         }
     }
     /// Home weather line. Skipped entirely when the Settings toggle is off; any error leaves no line.
