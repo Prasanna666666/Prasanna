@@ -34,6 +34,19 @@ final class WorkspaceModel: ObservableObject {
             case .settings: return "gearshape"
             }
         }
+
+        /// Each navigation icon uses the same territory hue as the website's rail.
+        var railTint: Color {
+            switch self {
+            case .photos: return PageTheme.of(.photos, dark: true).tint
+            case .documents: return PageTheme.of(.documents, dark: true).tint
+            case .health: return PageTheme.of(.health, dark: true).tint
+            case .travel: return PageTheme.of(.travel, dark: true).tint
+            case .finance, .investments: return PageTheme.of(.money, dark: true).tint
+            case .energy: return PageTheme.of(.energy, dark: true).tint
+            case .home, .today, .mail, .activity, .settings: return AtlasStyle.railAccent
+            }
+        }
     }
     struct Turn: Identifiable {
         let taskID: String; let question: String; var state: TaskPhase; var answer: AnswerEnvelope?
