@@ -36,7 +36,8 @@ enum AtlasStyle {
     static var textScale: CGFloat { AtlasPreferences.textSize == .large ? 1.2 : 1 }
     /// Row padding from Settings (AtlasPreferences.density): compact rows are tighter.
     static var rowPadding: CGFloat { AtlasPreferences.density == .compact ? 8 : 14 }
-    static func display(_ size: CGFloat = 28) -> Font { .system(size: size * textScale, weight: .semibold) }
+    /// Website headings use a warm editorial serif; the system serif is the native equivalent.
+    static func display(_ size: CGFloat = 34) -> Font { .system(size: size * textScale, weight: .bold, design: .serif) }
     static var lead: Font { .system(size: 16 * textScale) }
     static var body: Font { .system(size: 14 * textScale) }
     static var caption: Font { .system(size: 12 * textScale) }
