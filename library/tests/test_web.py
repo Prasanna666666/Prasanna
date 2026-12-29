@@ -160,7 +160,7 @@ def test_the_documents_line_says_how_many_files_each_folder_holds(tmp_path, monk
     monkeypatch.setenv("ATLAS_PARSED", str(parsed))
     conn = db.connect(tmp_path / "library.db")
     db.migrate(conn, [store.MODULE])
-    (parsed / ".found").write_text(json.dumps({"documents": 35, "mails": 0, "mail_connected": False, "by_folder": {"inbox": 0, "finance": 35}}))
+    (parsed / ".found").write_text(json.dumps({"documents": 35, "by_folder": {"inbox": 0, "finance": 35}}))
     state = State()
     state._engine = None
     assert {r["name"]: r["detail"] for r in scanstatus._parts(state, conn)}["Documents"] == "0 of 35 files"
@@ -176,8 +176,6 @@ def test_the_documents_line_names_each_category_and_leaves_out_empty_folders(tmp
         json.dumps(
             {
                 "documents": 339,
-                "mails": 0,
-                "mail_connected": True,
                 "by_folder": {"inbox": 0, "finance": 156, "health": 37, "travel": 42, "personal": 104, "others": 0},
             }
         )
@@ -188,7 +186,7 @@ def test_the_documents_line_names_each_category_and_leaves_out_empty_folders(tmp
         "Documents"
     ] == "0 of 339 files · Finance 156 · Health 37 · Travel 42 · Personal 104"
     scanstatus._CACHE.clear()
-    (parsed / ".found").write_text(json.dumps({"documents": 5, "mails": 0, "mail_connected": True, "by_folder": {"inbox": 5}}))
+    (parsed / ".found").write_text(json.dumps({"documents": 5, "by_folder": {"inbox": 5}}))
     assert {r["name"]: r["detail"] for r in scanstatus._parts(state, conn)}["Documents"] == "0 of 5 files"  # one folder only: nothing to break down
 
 
