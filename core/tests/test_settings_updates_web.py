@@ -15,9 +15,10 @@ def _row(source, pace, **more):
     return {"watcher_id": source, "pace": pace, "state": "active", "last_poll_at": None, **more}
 
 
-def test_documents_and_photos_have_a_button_and_mail_has_its_switch(tmp_path):
+def test_settings_has_one_global_refresh_button_and_keeps_auto_switches(tmp_path):
     page = web.settings_page(_site(tmp_path, _row("mail", "morning"), _row("documents", "asked"), _row("photos", "asked", updating=True))).decode()
-    assert page.count("Update now</button>") == 3
+    assert page.count("Refresh now</button>") == 1
+    assert "Update now</button>" not in page and "Index now</button>" not in page
     assert "Not updated yet" in page and "Updating now" in page
     assert "role='switch' class='switch' aria-checked='true' aria-label='Update mail automatically'" in page
 
@@ -31,7 +32,6 @@ def test_mail_and_notes_are_switched_one_by_one(tmp_path):
     page = web.settings_page(_site(tmp_path, _row("mail", "morning", state="paused"), _row("notes", "morning"))).decode()
     assert "aria-checked='false' aria-label='Update mail automatically'" in page
     assert "aria-checked='true' aria-label='Update notes, reminders and calendar automatically'" in page
-    assert "aria-label='Update mail now'" in page  # a stopped source still updates when asked
 
 
 def test_attachments_have_a_switch_and_name_what_was_not_opened(tmp_path):
@@ -59,7 +59,8 @@ def test_nothing_is_offered_without_the_core_or_a_mailbox(tmp_path):
 @pytest.mark.parametrize(
     ("form", "body"),
     [
-        ({"source": "photos", "now": "yes"}, [{"watcher_id": "photos", "update_now": True}]),
+        ({"source": "all", "now": "yes"}, [{"watcher_id": "all", "update_now": True}]),
+        ({"source": "photos", "now": "yes"}, []),
         ({"source": "mail", "auto": "off"}, [{"watcher_id": "mail", "paused": True}]),
         ({"source": "notes", "auto": "on"}, [{"watcher_id": "notes", "paused": False}]),
         ({"source": "documents", "auto": "off"}, []),
@@ -69,3 +70,17 @@ def test_nothing_is_offered_without_the_core_or_a_mailbox(tmp_path):
 )
 def test_a_control_asks_only_for_what_it_says(form, body):
     assert web.update_requests(form) == body
+
+
+def test_global_refresh_targets_only_connected_non_stopped_sources():
+    rows = [
+        _row("mail", "morning"),
+        _row("documents", "asked", state="paused"),
+        _row("photos", "asked", state="stopped"),
+        _row("notes", "morning"),
+    ]
+    assert web.refresh_requests(rows) == [
+        {"watcher_id": "mail", "update_now": True},
+        {"watcher_id": "documents", "update_now": True},
+        {"watcher_id": "notes", "update_now": True},
+    ]
