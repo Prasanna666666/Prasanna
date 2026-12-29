@@ -64,8 +64,6 @@ import atlas_letter_web  # noqa: E402
 import atlas_library_web  # noqa: E402
 import atlas_local_records  # noqa: E402
 import atlas_mail_connect_web as mail_connect_web  # noqa: E402
-import atlas_mail_gmail_web as mail_gmail_web  # noqa: E402
-import atlas_mail_web as mail_web  # noqa: E402
 import atlas_memory_web  # noqa: E402
 import atlas_next_workspaces  # noqa: E402
 import atlas_occasions_web  # noqa: E402
@@ -102,7 +100,6 @@ from atlas_photos import thumbnail as photo_thumbnail  # noqa: E402
 
 from atlas_core import (  # noqa: E402
     chat_plan,
-    mail_search,
     speech_playback,
 )
 from atlas_core.chat_plan import ToolRequest  # noqa: E402
@@ -110,9 +107,6 @@ from atlas_core.gate import ModelUnavailable  # noqa: E402
 from atlas_core.macos import KeychainError  # noqa: E402
 from atlas_core.mlx_runtime import PLAN_INSTRUCTIONS, allowed_sources  # noqa: E402
 from atlas_core.policy import load_rules  # noqa: E402
-from atlas_core.provider_mail_connect import ProviderMailConnect  # noqa: E402
-from atlas_core.provider_mail_search import ProviderMailSearch  # noqa: E402
-from atlas_core.provider_mail_session import ProviderMailSession  # noqa: E402
 from atlas_core.speech import SpeechInput  # noqa: E402
 from atlas_core.speech_mac import MacSpeechRecogniser  # noqa: E402
 from atlas_core.speech_playback import SpeechPlayback  # noqa: E402
@@ -502,7 +496,6 @@ def thumb_response(site, query: dict, size: int = atlas_photos.THUMB_SIZE) -> tu
         return 404, b"Not found", "text/plain"
 
 
-FIXED_RULES = "<p><small>Fallback: fixed search rules read this question; the local model did not choose the lookups.</small></p>"
 # CHAT-01: a source withdrawn during an Ask refuses the whole answer; the notice names no source
 LOOK_SECONDS = 6.0  # how long a finished question waits for the documents read beside it
 _WITHDRAWN = "<p role='alert'>A source you allowed was withdrawn or changed while Atlas was looking, so no answer is shown.</p>"
@@ -1329,12 +1322,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._today(query.get("step", [""])[0][:64])
         if parts.path == atlas_briefing_web.TODAY_SOURCE:
             return self._send(200, atlas_briefing_web.today_source(self.site.core_link, query, self._today_document, self.site.docs))
-        if parts.path == "/mail":
-            if mail_gmail_web.connected(self.site.mail_connect):  # MAIL-01, MAIL-03: the connected Gmail, searched when the owner presses Search
-                return self._send(200, mail_gmail_web.mail_page(self.site.mail_connect, query, self.site.mail_picks, self._attachment_index()))
-            return self._send(200, mail_web.search_page(self.site.mail, query))  # MAIL-01: the search page with its operators
         if parts.path == "/mail/connect":
-            return self._send(200, mail_connect_web.connect_page(self.site.mail_connect, query.get("notice", [""])[0][:200]))
+            return self._send(200, mail_connect_web.connect_page(self.site.core_link, query.get("notice", [""])[0][:200]))
         if parts.path == "/chat/live":  # the open chat reads the running answer from here; the page itself is never fetched again for it
             reading = chat_web.live(self.site.core_link, str(parse_qs(parts.query).get("task", [""])[0]))
             return self._send(200 if reading else 404, json.dumps(reading or {"done": True, "now": "", "text": ""}).encode(), "application/json")
@@ -1342,13 +1331,6 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, voice_web.voice_page(self.site.speech))
         if parts.path == "/mail/gmail":
             return self._send(303, b"", "text/plain", {"Location": "/home"})  # owner decision (22 Dec 2026): no search pages
-        if parts.path == "/mail/gmail/read":
-            return self._send(200, mail_gmail_web.read_page(self.site.mail_connect, query))
-        if parts.path == "/mail/gmail/ask":  # MAIL-09: one picked result; the answer itself is a POST
-            values = {key: value[0] for key, value in query.items()}
-            return self._send(200, mail_gmail_web.ask_page(self.site.mail_connect, self.site.core_link, self.site.mail_picks, values))
-        if parts.path == "/mail/drafts":
-            return self._send(200, mail_web.drafts_page(self.site.mail, query.get("notice", [""])[0][:200], query.get("id", [""])[0][:80]))
         if parts.path == "/thumb":
             status, body, kind = thumb_response(self.site, query)
             return self._send(status, body, kind)
@@ -1720,7 +1702,7 @@ class Handler(BaseHTTPRequestHandler):
             form = read_form(self)
         except ValueError:
             return self._send(400, b"The form is too large or not valid.", "text/plain")
-        url, notice = mail_connect_web.start(self.site.mail_connect, form)
+        url, notice = mail_connect_web.start(self.site.core_link, form)
         if url:
             return self._send(303, b"", "text/plain", {"Location": url})
         self._send(303, b"", "text/plain", {"Location": "/mail/connect?notice=" + quote(notice[:200])})
@@ -1750,12 +1732,6 @@ class Handler(BaseHTTPRequestHandler):
             self._actions_get(query)
         elif path == connections_web.ROUTE:  # CON-01, UC-027
             self._send(200, connections_web.page(self.site.core_link, self._gmail_view()))
-        elif path == "/mail/attachment":
-            if "ticket" in query:  # MAIL-03: an attachment of a Gmail result
-                self._send(200, mail_gmail_web.attachment_page(self.site.mail_connect, self._attachment_index(), query))
-                return True
-            message_id, name = query.get("id", [""])[0], query.get("name", [""])[0]
-            self._send(200, mail_web.attachment_preview(self.site.mail, message_id, name))
         else:
             return False
         return True
@@ -1778,10 +1754,6 @@ class Handler(BaseHTTPRequestHandler):
             self._finance_review_post(path)
         elif path == CALENDAR_CREATE:
             self._calendar_post(path)
-        elif path == "/mail/purge":
-            self._send(200, mail_web.drafts_page(self.site.mail, mail_web.purge_attachment_text(self.site.mail)))
-        elif path == "/mail/draft/delete":
-            self._mail_delete_post()
         elif path in ("/actions/undo", "/actions/approve", "/actions/decline", "/actions/decisions", atlas_task_activity_web.STOP_PATH) or path.startswith(
             "/actions/bulk/"
         ):
@@ -1920,16 +1892,6 @@ class Handler(BaseHTTPRequestHandler):
         act = link.calendar_act if link is not None else (lambda _name, _payload: None)
         status, body = calendar_web.handle(path, form, self._fetch(), act, datetime.now().astimezone())
         self._send(status, body)
-
-    def _mail_delete_post(self) -> None:
-        try:
-            form = read_form(self)
-        except ValueError:
-            return self._send(400, b"The form is too large or not valid.", "text/plain")
-        if self._drafts_folder_moved():
-            return
-        notice = mail_web.delete_draft(self.site.mail, str(form.get("id", "")))
-        self._send(200, mail_web.drafts_page(self.site.mail, notice))
 
     def _actions_get(self, query: dict) -> None:
         """UC-015: the receipts page, one Core page at a time (cursor from the page's own links)."""
@@ -2171,18 +2133,6 @@ def _mac_speech() -> SpeechInput | None:
     except Exception:  # noqa: BLE001 - no framework or no permission means typing only; nothing is shown
         return None
     return SpeechInput(recogniser) if recogniser.on_device else None
-
-
-def _drafts(docs: Path) -> mail_web.MailSite | None:
-    """MAIL-04 to MAIL-06: encrypted drafts, and the encrypted attachment text store only once it is qualified (G-O18; off now). No mail is read
-    here. Sending needs `mail_web.SENDER`, which is None. Off without the Keychain key."""
-    try:
-        mail = mail_web.drafts_only(docs / ".atlas-drafts", sender=mail_web.SENDER)
-        mail.index = mail_web.attachment_index(docs / ".atlas-attachment-text")
-        return mail
-    except (KeychainError, OSError, ValueError):
-        print("Mail drafts are off: the website's Keychain key is not available on this computer.")
-        return None
 
 
 def _existing_host_plan(options, docs: Path, photos: Path | None) -> atlas_host_plan.HostPlan | None:
