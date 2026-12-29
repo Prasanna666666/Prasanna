@@ -389,6 +389,10 @@
         });
         if (!response.ok) throw new Error('Dashboard refresh failed');
         const result = await response.json();
+        if (!result.ok || !result.refreshed_at) {
+            const detail = Object.values(result.errors || {}).join('; ');
+            throw new Error(detail || 'Dashboard refresh was incomplete');
+        }
         if (state.refreshDashboard) state.refreshDashboard(result.home, result.refreshed_at);
         return result.refreshed_at;
     };
@@ -530,10 +534,18 @@
             board.replaceChildren(...shown.filter(Boolean).map((m) => homeCard(m, cards[m.id])));
             if (!shown.length) board.append(firstRun());
             versions.replaceChildren(versionLine(builds || {}));
-            const updated = refreshedAt ? new Date(refreshedAt) : new Date();
-            const next = new Date(updated.getTime() + DASHBOARD_REFRESH_MS);
-            refreshed.textContent =
-                'Updated ' + updated.toLocaleTimeString() + ' · next automatic refresh ' + next.toLocaleTimeString();
+            const successfulAt = refreshedAt || data.refreshed_at;
+            if (successfulAt) {
+                const updated = new Date(successfulAt);
+                const next = new Date(updated.getTime() + DASHBOARD_REFRESH_MS);
+                refreshed.textContent =
+                    'Last successful refresh ' + updated.toLocaleTimeString() + ' · next automatic refresh ' + next.toLocaleTimeString();
+            } else {
+                const errors = Object.values(data.errors || {});
+                refreshed.textContent = errors.length
+                    ? 'Dashboard data is incomplete: ' + errors.join('; ')
+                    : 'Last successful refresh time is not available.';
+            }
         };
         state.refreshDashboard = load;
         load().catch(() => {
