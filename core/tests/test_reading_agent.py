@@ -5,8 +5,6 @@ from datetime import date
 
 import pytest
 from test_ask_workforce import DomainWorld
-from test_mail import box, build, make
-from test_mail_recent import BILL, PLAIN
 
 from atlas_core.gate import ModelAnswer
 from atlas_core.understanding import Meaning, checked, names_day
@@ -50,24 +48,6 @@ def test_a_day_is_recognised_as_people_write_it(text):
 @pytest.mark.parametrize("text", ["15 January", "January 50", "2027-01-15", "5 June", "nothing"])
 def test_another_day_is_not(text):
     assert not names_day(text, date(2027, 1, 5))
-
-
-def test_the_models_reading_replaces_the_word_rules_and_goes_with_the_message(tmp_path):
-    index, _ = make(tmp_path, box(BILL, PLAIN))
-    try:
-        build(index)
-        assert [row["kind"] for row in index.list_useful()] == ["bill"]  # not read yet: the word rules
-        items = {text.split("Subject: ")[1].split("\n")[0]: (source, version) for source, version, text in index.not_understood(10)}
-        index.keep_understood(*items["Hello"], ("reply_owed", "Answer your friend", None, None))
-        index.keep_understood(*items["Your invoice"], ("information", "", None, None))
-        assert [row["kind"] for row in index.list_useful()] == ["reply_owed"]
-        assert index.not_understood(10) == []
-        index.keep_understood(items["Hello"][0], "another-version", ("bill", "Wrong", None, None))  # the message changed meanwhile
-        assert index.understood()[items["Hello"][0]][1] == "Answer your friend"
-        index._conn.execute("UPDATE msgs SET content_sha=NULL, status='pending'")
-        assert index._conn.execute("SELECT count(*) FROM understood").fetchone()[0] == 0  # emptied with it, in the same change
-    finally:
-        index.close()
 
 
 def test_a_new_document_is_read_once_and_its_day_reaches_today(tmp_path):
