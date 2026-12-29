@@ -107,9 +107,7 @@ def test_learning_feedback_is_bound_to_the_actual_answer_strategy_and_valid_sign
             "POST /v1/learning/feedback": {"event_id": "learn-test", "recorded_at": "now"},
         }
     )
-    assert atlas_chat_web.submit_learning_feedback(
-        core, {"task": "task-abc12345", "strategy": "local-model-27b", "signal": "helpful"}
-    )
+    assert atlas_chat_web.submit_learning_feedback(core, {"task": "task-abc12345", "strategy": "local-model-27b", "signal": "helpful"})
     assert client.posts[-1] == (
         "/v1/learning/feedback",
         {"workflow": "chat", "strategy": "local-model-27b", "signal": "helpful"},
