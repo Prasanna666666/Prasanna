@@ -684,7 +684,7 @@ def settings_page(  # noqa: PLR0913 - one named input per group
             "Your data",
             _read_tiles(index)
             + (
-                f"<div class='lines'><div class='line-row'><strong>Connected sources</strong><span class='controls'>{_refresh_button(rows)}</span></div></div>"
+                f"<div class='lines'><div class='line-row'><span class='what'><strong>Connected sources</strong><small>Refresh now performs an incremental catch-up for documents and photos; it does not rebuild their indexes.</small></span><span class='controls'>{_refresh_button(rows)}</span></div></div>"
                 if _refresh_button(rows)
                 else ""
             )
