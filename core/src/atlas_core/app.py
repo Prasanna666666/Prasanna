@@ -590,7 +590,12 @@ class Core:
         self.config, self.clock = c, c.clock
         self.designation = DesignationStore(c.data_dir / "designation.db", c.designation_key, c.clock, anchor=c.anchor)
         self.designation.verify()
-        self.access = SourceAccess(self.designation, c.os_permissions, c.clock)
+        provider_sources = (
+            {source for source in (load_rules().mail_index_source, load_rules().attachment_type) if load_rules().is_provider_backed(source)}
+            if c.mail_public_clients
+            else set()
+        )
+        self.access = SourceAccess(self.designation, c.os_permissions, c.clock, provider_backed=provider_sources)
         self.indexes = self._build_indexes(c)
         configured = set(self.indexes)
         if c.mail_public_clients:
