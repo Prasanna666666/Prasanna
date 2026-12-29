@@ -45,8 +45,8 @@ class ProviderMailSession:
         self._mail, self._clock, self._wall = mail, clock, wall
         self._links: dict[str, _Link] = {}
         self._selected: dict[str, _Result] = {}
-        self._last_ok: dict[str, datetime] = {}  # UC-027: when the provider last answered the current link
-        self._accounts: dict[str, str] = {}  # UC-027: the address the provider named for the current link, in memory only
+        self._last_ok: dict[str, datetime] = {}  # when the provider last answered the current link
+        self._accounts: dict[str, str] = {}  # the address the provider named for the current link, in memory only
         self._lock = threading.Lock()
 
     def install(self, owner: str, credentials: MailCredentials, *, owner_current: Callable[[], bool]) -> None:
