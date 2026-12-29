@@ -1688,7 +1688,7 @@ class Handler(BaseHTTPRequestHandler):
             status=str(current.get("status", "unavailable")),
             last_check=checked,
             account=account if isinstance(account, str) else None,
-            history_saved=True,
+            history_saved=current.get("last_check_saved", True) is not False,
         )
 
     def _mail_connect_post(self) -> None:
