@@ -4,10 +4,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from atlas_core.app import Core, _purge_legacy_mail_indexes
-from atlas_core.rules import load_rules
 from atlas_core.access import AllowAll
+from atlas_core.app import Core, _purge_legacy_mail_indexes
 from atlas_core.mail import InMemoryMailbox, MailIndex
+from atlas_core.rules import load_rules
 
 
 def test_startup_migration_removes_legacy_mail_and_attachment_database_files(tmp_path):
