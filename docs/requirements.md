@@ -44,7 +44,7 @@ Atlas is one private personal assistant and operating system for its owner, brin
 
 **R-MAIL-08 — Read-only by default.** Mail access is read-only. Sending, deleting, moving, labelling or filing mail is not permitted unless a separately specified feature and explicit owner approval authorise that exact action.
 
-**R-MAIL-09 — Privacy and minimisation.** Keep Google OAuth access/refresh tokens in macOS Keychain (or an equivalent OS-backed secure credential store during non-Mac tests). Never place credentials or message bodies in source control, logs, diagnostics or analytics. Never place credentials or message bodies in source control, logs, diagnostics or analytics. Use least-privilege scopes and provide a clear disconnect/revoke path.
+**R-MAIL-09 — Privacy and minimisation.** Keep Google OAuth access/refresh tokens in macOS Keychain (or an equivalent OS-backed secure credential store during non-Mac tests). Never place credentials or message bodies in source control, logs, diagnostics or analytics. Use least-privilege scopes and provide a clear disconnect/revoke path.
 
 **Mail acceptance criteria:** repository-wide checks find no mailbox content-indexing pipeline or mail-index setting; a mail question retrieves only relevant provider data; hourly refresh updates the dashboard timestamp; new messages appear without manual page refresh within the supported freshness window; missed runs catch up from a durable checkpoint; unsafe email content cannot steer tools; every attachment is independently checked before any content processing; blocked items are visible as blocked and are not processed.
 
