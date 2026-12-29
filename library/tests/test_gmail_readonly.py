@@ -86,6 +86,38 @@ def test_each_gmail_attachment_is_checked_independently(monkeypatch):
 
 
 
+
+def test_unsafe_remote_attachment_blocks_the_entire_message(monkeypatch):
+    def gate(kind, content, metadata):
+        return kind == "email"
+
+    client = gmail.GmailReadOnlyClient("access-token", gate)
+    payload = base64.urlsafe_b64encode(b"dangerous bytes").decode().rstrip("=")
+
+    def get(path, query=None):
+        if path == "messages/m1":
+            return {
+                "id": "m1",
+                "threadId": "t1",
+                "payload": {
+                    "headers": [{"name": "Subject", "value": "Test"}],
+                    "mimeType": "multipart/mixed",
+                    "parts": [
+                        {
+                            "filename": "payload.bin",
+                            "mimeType": "application/octet-stream",
+                            "body": {"attachmentId": "a1"},
+                        }
+                    ],
+                },
+            }
+        return {"data": payload}
+
+    monkeypatch.setattr(client, "_get", get)
+    with pytest.raises(gmail.UnsafeContent):
+        client.get_safe_message("m1")
+
+
 def test_message_is_not_released_until_inline_attachment_is_checked(monkeypatch):
     checked = []
 
