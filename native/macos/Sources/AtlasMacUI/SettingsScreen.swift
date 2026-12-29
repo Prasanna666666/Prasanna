@@ -18,12 +18,7 @@ struct SettingsScreen: View {
     @AppStorage(AtlasPreferences.textSizeKey) private var textSize = AtlasPreferences.TextSize.standard
     @AppStorage(AtlasPreferences.startScreenKey) private var startScreen = AtlasPreferences.StartScreen.home
     @AppStorage(AtlasPreferences.weatherLineKey) private var weatherLine = true
-    @AppStorage(AtlasPreferences.defaultModelKey) private var defaultModel = "auto"
     @AppStorage(AtlasPreferences.showModelKey) private var showModel = false
-    @AppStorage(AtlasPreferences.routeQuickKey) private var routeQuick = "auto"
-    @AppStorage(AtlasPreferences.routeResearchKey) private var routeResearch = "auto"
-    @AppStorage(AtlasPreferences.routeLongKey) private var routeLong = "auto"
-    @AppStorage(AtlasPreferences.routingKey) private var routing = AtlasPreferences.Routing.auto
     @AppStorage(AtlasPreferences.showInsightsKey) private var showInsights = true
     @AppStorage(AtlasPreferences.densityKey) private var density = AtlasPreferences.Density.comfortable
     @AppStorage(AtlasPreferences.reduceMotionKey) private var reduceMotion = false
@@ -104,7 +99,7 @@ struct SettingsScreen: View {
     /// One line under each top-level row, in plain words.
     private func summary(_ item: SettingsPage) -> String {
         switch item {
-        case .assistant: return defaultModel == "auto" ? "Choosing the best model" : defaultModel
+        case .assistant: return model.modelChoice.map { display($0.choice) } ?? "Auto"
         case .data: return "\(model.allowedSources.count) allowed"
         case .insights: return showInsights ? "Shown on Today" : "Hidden on Today"
         case .appearance: return appearance.rawValue.capitalized
@@ -152,12 +147,6 @@ struct SettingsScreen: View {
                 } else {
                     row("Internet for answers", "Not reported")
                 }
-            }
-            group("Which model answers") {
-                choiceRow("Routing", $routing, [(.auto, "Auto"), (.quick, "Quick"), (.research, "Research"), (.long, "Long")])
-                choiceRow("Quick questions", $routeQuick, modelOptions)
-                choiceRow("Research questions", $routeResearch, modelOptions)
-                choiceRow("Long answers", $routeLong, modelOptions)
             }
             group("Installed models") {
                 if let eligible = model.modelChoice?.eligible, !eligible.isEmpty {
@@ -235,11 +224,6 @@ struct SettingsScreen: View {
                     storageBar(storage)
                     row("Atlas", Self.size(storage.atlasBytes))
                 }
-            }
-            group("Welcome") {
-                Button("Run the welcome steps again") { model.restartWelcome() }
-                    .buttonStyle(.plain).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.accent)
-                    .padding(.vertical, AtlasStyle.rowPadding)
             }
         }
     }
@@ -376,7 +360,7 @@ struct SettingsScreen: View {
                 toggleRow("Reduce motion", $reduceMotion)
             }
             group("Opening") {
-                choiceRow("Open on", $startScreen, [(.home, "Home"), (.today, "Today"), (.chat, "Chat")])
+                choiceRow("Open on", $startScreen, [(.home, "Home"), (.today, "Today")])
                 toggleRow("Weather line on Home", $weatherLine)
             }
         }
