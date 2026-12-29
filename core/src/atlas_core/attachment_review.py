@@ -157,7 +157,7 @@ class ChosenMailReader(Protocol):
     def review_attachment(
         self,
         source_id: str,
-        expected_body: str,
+        _expected_body: str,
         selection: SelectedAttachment,
         current_authority: Callable[[], bool],
     ) -> ReviewedAttachment:
