@@ -14540,6 +14540,141 @@
         }
       }
     },
+    "LearningFeedbackReceipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "event_id",
+        "recorded_at"
+      ],
+      "properties": {
+        "event_id": {
+          "type": "string",
+          "pattern": "^learn-[0-9a-f]{24}$"
+        },
+        "recorded_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "LearningFeedbackRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "workflow",
+        "strategy",
+        "signal"
+      ],
+      "properties": {
+        "workflow": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_.-]{0,47}$"
+        },
+        "strategy": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_.-]{0,47}$"
+        },
+        "signal": {
+          "type": "string",
+          "enum": [
+            "helpful",
+            "unhelpful",
+            "corrected",
+            "abandoned"
+          ]
+        }
+      },
+      "description": "A content-free owner feedback signal for a named workflow strategy. No prompt, answer or source content is accepted."
+    },
+    "LearningReport": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "workflows"
+      ],
+      "properties": {
+        "workflows": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "workflow",
+              "strategies"
+            ],
+            "properties": {
+              "workflow": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_.-]{0,47}$"
+              },
+              "strategies": {
+                "type": "array",
+                "maxItems": 200,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "strategy",
+                    "observations",
+                    "helpful",
+                    "unhelpful",
+                    "corrected",
+                    "abandoned",
+                    "success_rate",
+                    "confidence_floor"
+                  ],
+                  "properties": {
+                    "strategy": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9_.-]{0,47}$"
+                    },
+                    "observations": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "helpful": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "unhelpful": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "corrected": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "abandoned": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "success_rate": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "confidence_floor": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "minimum": 0,
+                      "maximum": 1
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "description": "Aggregate counts only; individual feedback events and personal content are never returned."
+    },
     "LibraryResult": {
       "type": "object",
       "additionalProperties": false,
@@ -23209,31 +23344,6 @@
         }
       }
     },
-    "TaskWork": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "What one question has done so far, from its own checkpoint: sources searched, items read, writing and checking. Owner only.",
-      "required": ["steps"],
-      "properties": {
-        "steps": {
-          "type": "array",
-          "maxItems": 48,
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": ["kind", "done"],
-            "properties": {
-              "kind": {"type": "string", "enum": ["search", "read", "think", "write", "check"]},
-              "done": {"type": "boolean"},
-              "source_type": {"$ref": "#/$defs/SourceType"},
-              "query": {"type": "string", "maxLength": 120},
-              "title": {"type": "string", "maxLength": 120},
-              "found": {"type": "integer", "minimum": 0, "maximum": 100000}
-            }
-          }
-        }
-      }
-    },
     "SearchOnlyResult": {
       "type": "object",
       "additionalProperties": false,
@@ -24848,6 +24958,59 @@
         "expired"
       ],
       "description": "1.1: waiting_for_owner is an agent run that asked one question before planning and waits for the owner's reply; a 1.0 client sees it as queued."
+    },
+    "TaskWork": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "What one question has done so far, from its own checkpoint: sources searched, items read, writing and checking. Owner only.",
+      "required": [
+        "steps"
+      ],
+      "properties": {
+        "steps": {
+          "type": "array",
+          "maxItems": 48,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "done"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "search",
+                  "read",
+                  "think",
+                  "write",
+                  "check"
+                ]
+              },
+              "done": {
+                "type": "boolean"
+              },
+              "source_type": {
+                "$ref": "#/$defs/SourceType"
+              },
+              "query": {
+                "type": "string",
+                "maxLength": 120
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 120
+              },
+              "found": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100000
+              }
+            }
+          }
+        }
+      }
     },
     "Timestamp": {
       "type": "string",
