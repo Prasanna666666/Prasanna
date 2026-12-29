@@ -243,27 +243,37 @@ class LiveMailEvidence:
     def list_useful_mail(self, limit: int = 30) -> dict[str, Any]:
         """Live recent-message facts for pages; no body, sender, subject or mailbox inventory is retained."""
         owner = self._owner()
-        if owner is None or self._mail_authority(owner) is None:
+        if owner is None:
             return {"state": "denied", "items": []}
         items: list[dict[str, Any]] = []
         for provider in self._providers:
             current = self._mail_authority(owner)
             if current is None:
-                continue
+                return {"state": "denied", "items": []}
             selected = self._search(owner, provider, _PAGE_QUERY, current)
             if selected is None:
+                if not current():
+                    return {"state": "denied", "items": []}
                 continue
             ticket, count, ticket_current = selected
             for position in range(1, min(count, limit) + 1):
+                if not current() or not ticket_current():
+                    return {"state": "denied", "items": []}
                 preview = self._preview(owner, provider, ticket, position, current)
-                if preview is not None and preview[1]() and preview[0].get("original_sha256"):
+                if preview is None:
+                    if not current() or not ticket_current():
+                        return {"state": "denied", "items": []}
+                    continue
+                if not preview[1]() or not ticket_current():
+                    return {"state": "denied", "items": []}
+                if preview[0].get("original_sha256"):
                     items.append({"kind": "message"})
         return {"state": "available" if items else "not_connected", "items": items}
 
     def list_mail_attachments(self) -> dict[str, Any]:
         """Live, content-free attachment names and formats, read only under both current grants."""
         owner = self._owner()
-        if owner is None or self._mail_authority(owner) is None:
+        if owner is None:
             return {"state": "denied", "items": []}
         try:
             current = self._attachment_authority(owner)
@@ -271,8 +281,12 @@ class LiveMailEvidence:
             return {"state": "denied", "items": []}
         facts: list[dict[str, Any]] = []
         for provider in self._providers:
+            if not current():
+                return {"state": "denied", "items": []}
             selected = self._search(owner, provider, _PAGE_QUERY, current)
             if selected is None:
+                if not current():
+                    return {"state": "denied", "items": []}
                 continue
             ticket, count, ticket_current = selected
             for position in range(1, count + 1):
@@ -280,14 +294,18 @@ class LiveMailEvidence:
                     return {"state": "denied", "items": []}
                 preview = self._preview(owner, provider, ticket, position, current)
                 if preview is None:
+                    if not current() or not ticket_current():
+                        return {"state": "denied", "items": []}
                     continue
-                item, _ = preview
-                attachments, attachment_current = self._attachments(owner, provider, ticket, position, item["original_sha256"], current)
-                if not current():
+                item, preview_current = preview
+                if not preview_current() or not ticket_current():
                     return {"state": "denied", "items": []}
+                attachments, attachment_current = self._attachments(owner, provider, ticket, position, item["original_sha256"], current)
                 if attachments is None:
+                    if not current() or not ticket_current():
+                        return {"state": "denied", "items": []}
                     continue
-                if not attachment_current():
+                if not attachment_current() or not ticket_current():
                     return {"state": "denied", "items": []}
                 entries = []
                 for choice in attachments["choices"][:4]:
@@ -296,4 +314,6 @@ class LiveMailEvidence:
                         suffix = name.rsplit(".", 1)[-1].lower() if "." in name else ""
                         entries.append({"name": name, "type": suffix or "file"})
                 facts.extend(attachment_facts(entries, sender="", sent=""))
+        if not current():
+            return {"state": "denied", "items": []}
         return {"state": "available", "items": facts[:200]}
