@@ -1,7 +1,7 @@
-"""UC-048, PRD-4-12, UC-L28, MAIL-04 and MAIL-08 as website workflows over real HTTP on 127.0.0.1. SYNTHETIC documents, mail and web pages;
+"""UC-048, PRD-4-12, UC-L28, MAIL-04 and MAIL-04 as website workflows over real HTTP on 127.0.0.1. SYNTHETIC documents, mail and web pages;
 a switchable fake network; no test reaches a mail service or the Internet.
 
-UC-048, PRD-4-12 and UC-L28 run over a real Core. MAIL-04 and the indexed-mail pages of MAIL-08 use a mail source set on the website by the
+UC-048, PRD-4-12 and UC-L28 run over a real Core. MAIL-04 and the not-connected mail pages under MAIL-04 use a mail source set on the website by the
 test: `atlas_web.main` connects none, so those pages only say "Mail is not connected" when the site is started as shipped."""
 
 from __future__ import annotations
