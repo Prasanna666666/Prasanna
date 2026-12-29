@@ -1,6 +1,6 @@
 from decimal import Decimal
 
-from atlas_core.mail_attachment_facts import attachment_facts, total_amount
+from atlas_core.mail_attachment_facts import attachment_facts, extracted_attachment_entry, total_amount
 
 
 def test_attachment_facts_expose_only_bounded_metadata_and_valid_amounts():
@@ -29,3 +29,22 @@ def test_attachment_facts_expose_only_bounded_metadata_and_valid_amounts():
 
 def test_attachment_total_ignores_invalid_and_non_finite_values():
     assert total_amount([{"amount": "12.50"}, {"amount": "NaN"}, {"amount": True}, {}]) == Decimal("12.50")
+
+
+
+def test_extracted_attachment_entry_reads_only_conservative_bill_amount_and_due_date():
+    entry = extracted_attachment_entry(
+        "invoice.pdf",
+        "pdf",
+        "Invoice total 500.00 EUR. Payment due by 2027-01-31.",
+    )
+    assert entry == {"name": "invoice.pdf", "type": "pdf", "amount": "500.00", "due": "2027-01-31"}
+
+
+def test_extracted_attachment_entry_ignores_unqualified_numbers_and_invalid_dates():
+    entry = extracted_attachment_entry(
+        "notes.txt",
+        "txt",
+        "Reference 500.00. Deadline is 2027-02-31.",
+    )
+    assert entry == {"name": "notes.txt", "type": "txt"}
