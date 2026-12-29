@@ -1,5 +1,7 @@
 """The website exposes one Core-owned Gmail connection; it does not keep a second provider session."""
 
+# ruff: noqa: I001  (the tools import depends on the test-only sys.path setup)
+
 from __future__ import annotations
 
 from http.client import HTTPConnection
