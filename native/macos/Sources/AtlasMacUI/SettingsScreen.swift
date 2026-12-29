@@ -25,7 +25,6 @@ struct SettingsScreen: View {
     @AppStorage(AtlasPreferences.routeLongKey) private var routeLong = "auto"
     @AppStorage(AtlasPreferences.routingKey) private var routing = AtlasPreferences.Routing.auto
     @AppStorage(AtlasPreferences.showInsightsKey) private var showInsights = true
-    @AppStorage(AtlasPreferences.insightRefreshKey) private var insightRefresh = AtlasPreferences.Refresh.daily
     @AppStorage(AtlasPreferences.densityKey) private var density = AtlasPreferences.Density.comfortable
     @AppStorage(AtlasPreferences.reduceMotionKey) private var reduceMotion = false
     @AppStorage(AtlasPreferences.notifyAllKey) private var notifyAll = true
@@ -204,7 +203,8 @@ struct SettingsScreen: View {
             }
             if !shownUpdates.isEmpty {
                 group("Updates") {
-                    Button("Refresh now") { Task { await model.refreshAll() } }
+                    Button(model.refreshing ? "Refreshing" : "Refresh now") { Task { await model.refreshAll() } }
+                        .disabled(model.refreshing)
                         .buttonStyle(.plain).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.accent)
                     ForEach(shownUpdates) { update in
                         updateRow(update)
@@ -344,7 +344,7 @@ struct SettingsScreen: View {
         VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
             group("Today") {
                 toggleRow("Show insights on Today", $showInsights)
-                choiceRow("How often they refresh", $insightRefresh, [(.manual, "Manual"), (.hourly, "Hourly"), (.daily, "Daily")])
+                row("Dashboard refresh", "Every 60 minutes")
             }
             group("Sources for insights") {
                 if model.allowedSources.isEmpty {
