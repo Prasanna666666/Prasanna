@@ -133,7 +133,8 @@ def test_attachment_fact_read_is_withheld_if_the_attachment_grant_changes_during
 
 def test_page_and_dashboard_delivery_rechecks_both_mail_grant_generations():
     class Service:
-        grants = {"mail": "mail-v1", "mail_attachment": "attachment-v1"}
+        def __init__(self):
+            self.grants = {"mail": "mail-v1", "mail_attachment": "attachment-v1"}
 
         def source_read_stamp(self, scope):
             source = scope[0]
