@@ -280,7 +280,6 @@ KEY_NAMES = (
     "task-store",
     "designation-store",
     "documents-index",
-    "mail-index",
     "edits-store",
     "memory-store",
     "finance-records",
