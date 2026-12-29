@@ -1,4 +1,4 @@
-"""Reading a folder of files in batches: claiming, writing what was found, taking mail apart, counting what could not be read."""
+"""Incrementally parse local documents and photos; mailbox files are deliberately excluded."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
-from . import bulkmail, control, extraction, flags, readers, seal, sniff
+from . import control, extraction, flags, readers, seal, sniff
 
 
 def _done(out: Path, digest: str) -> bool:
@@ -116,12 +116,6 @@ def _identity(f: Path, kind: str, area: str) -> str:
     return hashlib.sha256((area + digest).encode()).hexdigest() if area else digest
 
 
-ATTACHED = ".attached-2"  # marks the mails whose attachments have all been taken out (by the method of this version)
-
-
-MAIL_DEPTH = 3  # a mail forwarded inside a mail still gets its attachments read
-
-
 def _now(out: Path, name: str, step: str = "") -> None:
     """What the reader is on, for the Documents service to show: the name, and (when it is not simply reading a file) what it is doing."""
     with contextlib.suppress(OSError):
@@ -136,20 +130,6 @@ class Where:
     area: str
     isolated: bool
     counts: dict[str, int]
-
-
-def _process_attachments(f: Path, label: str, where: Where, depth: int, digest: str) -> None:
-    """Every document a mail carries is read as a document of its own; the mail is then marked, so it is not opened again for this."""
-    out = where.out
-    import tempfile
-
-    with tempfile.TemporaryDirectory() as tmp:
-        for name, content in (readers.read_emlx(f) if extraction._is_emlx(f) else readers.read_eml(f))[1]:
-            inner = Path(tmp) / f"{abs(hash(name)) % 10**8}-{Path(name).name}"  # two attachments with one name stay two files
-            inner.write_bytes(content)
-            _process(inner, f"{label}/{name}", where, depth + 1)
-    (out / ATTACHED).mkdir(parents=True, exist_ok=True)
-    (out / ATTACHED / digest).touch()
 
 
 def _plain_reason(error: Exception) -> str:
@@ -194,7 +174,7 @@ def _open_package(f: Path, label: str, where: Where, depth: int) -> None:
 
 
 def _read_one(f: Path, label: str, kind: str, digest: str, where: Where, depth: int, source: str) -> None:
-    """Read one file into the plain shape and write what was found; a mail then has its attachments taken out."""
+    """Read one local document or photo into the plain shape and write what was found."""
     _now(where.out, label)
     res = (
         extraction.extract_isolated(f) if where.isolated and kind != "email" else extraction.extract(f)
@@ -203,10 +183,6 @@ def _read_one(f: Path, label: str, kind: str, digest: str, where: Where, depth: 
     where.counts["parsed"] += 1
     if _BUDGET["left"] is not None:
         _BUDGET["left"] -= 1
-    if depth and where.area == "mail" and res["kind"] == "image":
-        keep_picture(f)
-    if kind == "email" and depth < MAIL_DEPTH:
-        _process_attachments(f, label, where, depth, digest)
 
 
 def _process(f: Path, label: str, where: Where, depth: int = 0, source: str = "") -> None:
@@ -220,21 +196,20 @@ def _process(f: Path, label: str, where: Where, depth: int = 0, source: str = ""
         kind = sniff.kind_of(f)
     except (OSError, ValueError):
         kind = "binary"
-    if bulkmail._is_bulk_message(f, kind, area, depth) or _too_large(size, kind, label, counts):
-        return  # a newsletter, promotion or mailing list (not counted among the mails to read), or a file too large to read (said as unread)
+    # Mail is not a local-ingestion source. Refuse detected mail and mail suffixes,
+    # including files nested in archives, before extraction or persistence.
+    if kind in {"email", "mbox"} or f.suffix.lower() in {".eml", ".emlx", ".mbox"}:
+        counts["skipped"] += 1
+        return
+    if _too_large(size, kind, label, counts):
+        return  # a file too large to read (said as unread)
     digest = _identity(f, kind, area)
     if _done(out, digest):
-        if kind == "email" and depth < MAIL_DEPTH and not (out / ATTACHED / digest).exists():
-            _process_attachments(f, label, where, depth, digest)  # a mail read before its attachments were all taken out: once more, for those
         return
     if not _claim(digest):
         return
     try:
-        if kind == "mbox" and depth == 0:
-            _process_mailbox(f, label, where, digest)
-        elif (
-            kind == "zip" and depth < control.MAX_NESTING
-        ):  # a package (an archive, an e-book, an Apple Pages or Keynote file): its members are read one by one
+        if kind == "zip" and depth < control.MAX_NESTING:  # a package (an archive, an e-book, an Apple Pages or Keynote file): its members are read one by one
             _open_package(f, label, where, depth)
         else:
             _read_one(f, label, kind, digest, where, depth, source)
@@ -244,39 +219,6 @@ def _process(f: Path, label: str, where: Where, depth: int = 0, source: str = ""
         with _CLAIM_LOCK:
             if len(_FAILED) < MAX_FAILED:
                 _FAILED.append(f"{label[:120]}: {_plain_reason(e)}")
-
-
-PICTURES_IN = "LIBRARY_PICTURES_IN"  # where a picture that arrived as a mail attachment is kept, for the picture engine to index like any other
-
-
-def keep_picture(f: Path) -> None:
-    """A picture from a mail is also kept as a plain file (named by its content), so the picture engine reads it like every other picture: its date, its
-    text, the people in it. Without the folder set, nothing is kept."""
-    target_dir = os.environ.get(PICTURES_IN, "")
-    if not target_dir:
-        return
-    folder = Path(target_dir)
-    folder.mkdir(parents=True, exist_ok=True)
-    target = folder / f"{extraction.sha256(f)}{f.suffix.lower()}"
-    if not target.exists():
-        shutil.copyfile(f, target)
-
-
-def _process_mailbox(f: Path, label: str, where: Where, digest: str) -> None:
-    """A mailbox export: every message is parsed as an email (and its attachments as documents). A mailbox already read is not read again."""
-    out = where.out
-    import tempfile
-
-    seen = out / ".seen-2" / digest
-    if seen.exists():
-        return
-    with tempfile.TemporaryDirectory() as tmp:
-        for n, raw in enumerate(readers.mbox_messages(f), 1):
-            inner = Path(tmp) / f"{n:05d}.eml"
-            inner.write_bytes(raw)
-            _process(inner, f"{label}/{n:05d} {readers.mail_subject(raw)}.eml", where, 1)
-    seen.parent.mkdir(parents=True, exist_ok=True)
-    seen.touch()  # empty: a mail's name can be its subject, and nothing readable is kept here
 
 
 WORKERS = max(
@@ -363,7 +305,7 @@ def _read_batch(files: list[Path], label_of, out: Path, area: str, isolated: boo
 
 
 def process_inbox(inbox: Path, out: Path, isolated: bool = True, area: str = "", skip_folders: frozenset[str] = frozenset()) -> dict[str, int]:
-    """Parse every new supported file under inbox into out/<sha256>.json. Same content is never parsed twice. `skip_folders` are top-level folders handled elsewhere."""
+    """Parse new local documents/photos only; email and mailbox exports are rejected."""
     out.mkdir(parents=True, exist_ok=True)
     root = inbox.resolve()
     counts = {"parsed": 0, "skipped": 0, "failed": 0}
