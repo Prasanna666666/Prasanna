@@ -64,7 +64,7 @@ def _pending_chunks(conn):
         last = 0
         while True:
             rows = conn.execute(
-                f"SELECT id, sha256, name, kind, text, data, area FROM documents WHERE judged=0 AND id>? AND {tier} ORDER BY id LIMIT ?", (last, JUDGE_CHUNK)
+                f"SELECT id, sha256, name, kind, text, data, area FROM documents WHERE judged=0 AND area<>'mail' AND kind<>'email' AND id>? AND {tier} ORDER BY id LIMIT ?", (last, JUDGE_CHUNK)
             ).fetchall()
             if not rows:
                 break
@@ -76,7 +76,7 @@ def waiting_files(conn, current: str = "", limit: int = 5) -> list[str]:
     """The next files the model will identify, in the order they will be taken (named folders, then loose files, then mail); only files with text for the model."""
     names: list[str] = []
     for tier in priority.tiers():
-        rows = conn.execute(f"SELECT name FROM documents WHERE judged=0 AND kind<>'binary' AND TRIM(text)<>'' AND {tier} ORDER BY id LIMIT ?", (limit + 1,))
+        rows = conn.execute(f"SELECT name FROM documents WHERE judged=0 AND area<>'mail' AND kind<>'email' AND kind<>'binary' AND TRIM(text)<>'' AND {tier} ORDER BY id LIMIT ?", (limit + 1,))
         names += [r["name"] for r in rows if r["name"] != current]
         if len(names) >= limit:
             break
@@ -305,7 +305,7 @@ def judge_pending(
 ) -> dict[str, Any]:
     """Judge every document not yet judged (or `limit` of them: the caller comes back for more, so new files keep being taken in meanwhile). Files from a collection folder you named, and anything else with text worth reading, go to the model; the rest is marked and left alone.
     If the model cannot be reached the document stays as it is and the next round tries again."""
-    total = conn.execute("SELECT COUNT(*) FROM documents WHERE judged=0").fetchone()[0]
+    total = conn.execute("SELECT COUNT(*) FROM documents WHERE judged=0 AND area<>'mail' AND kind<>'email'").fetchone()[0]
     out: dict[str, Any] = {"read": 0, "skipped": 0, "waiting": 0, "unclear": 0, "problem": "", "stopped": False}
     began = time.monotonic()
     ahead = _Ahead(client, model)
@@ -424,11 +424,11 @@ def audit(conn) -> dict[str, int]:
     """The check at the end of a read, as plain counts. The first four are what is left (all zero means nothing is left); the last two are the totals."""
     one = lambda sql: conn.execute(sql).fetchone()[0]  # noqa: E731
     return {
-        "not_identified": one("SELECT COUNT(*) FROM documents WHERE judged=0 AND TRIM(text)<>''"),
-        "no_usable_answer": one("SELECT COUNT(*) FROM documents WHERE judged=3"),
-        "not_grouped": one("SELECT COUNT(*) FROM documents WHERE judged=1 AND case_id IS NULL"),
+        "not_identified": one("SELECT COUNT(*) FROM documents WHERE judged=0 AND area<>'mail' AND kind<>'email' AND TRIM(text)<>''"),
+        "no_usable_answer": one("SELECT COUNT(*) FROM documents WHERE judged=3 AND area<>'mail' AND kind<>'email'"),
+        "not_grouped": one("SELECT COUNT(*) FROM documents WHERE judged=1 AND area<>'mail' AND kind<>'email' AND case_id IS NULL"),
         "matters_not_read": one("SELECT COUNT(*) FROM cases WHERE summary=''"),
-        "files": one("SELECT COUNT(*) FROM documents WHERE judged IN (1, 2)"),
+        "files": one("SELECT COUNT(*) FROM documents WHERE judged IN (1, 2) AND area<>'mail' AND kind<>'email'"),
         "matters": one("SELECT COUNT(*) FROM cases WHERE summary<>''"),
     }
 
