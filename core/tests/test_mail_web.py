@@ -18,11 +18,11 @@ TOOLS = Path(__file__).resolve().parents[1] / "tools"
 if str(TOOLS) not in sys.path:
     sys.path.insert(0, str(TOOLS))
 
-import atlas_mail_web as mail_web  # noqa: E402
-import atlas_web  # noqa: E402
-
 from atlas_core import mail_compose, mail_search  # noqa: E402
 from atlas_core.actions import ActionGateway  # noqa: E402
+
+import atlas_mail_web as mail_web  # noqa: E402
+import atlas_web  # noqa: E402
 from tests.test_mail_search import message  # noqa: E402  (the synthetic message builder)
 
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # never through a system proxy
