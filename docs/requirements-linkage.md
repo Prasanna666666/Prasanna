@@ -67,3 +67,29 @@
 ## Audit conclusion
 
 **Linkage audit: NOT CLEAN — documentation alignment fixed, implementation alignment still open.** The canonical requirements now govern the Genesis design and legacy records are labelled correctly. The current code still retains the old Apple Mail export/local mailbox ingestion design and lacks verified provider retrieval, per-item safety gates, Settings controls and dashboard refresh behaviour. No implementation is marked complete by this audit.
+
+## Remediation pass 2 — Gmail-only Mail boundary
+
+**Owner decision:** Gmail only, recorded as G-021. The canonical requirements require Google OAuth with `gmail.readonly`; refresh-token storage is macOS Keychain only.
+
+### Code changes made on this branch
+
+- Added `library/src/library/gmail.py`: Google OAuth URL/code exchange with PKCE, refresh-token lifecycle entry points, Gmail API message-ID lookup, on-demand full-message retrieval, and a mandatory injected safety callback. The message is not returned unless its email safety check and every attachment safety check pass. Uninspectable attachments fail closed. Message/attachment content is returned in memory only.
+- Added `library/src/library/gmail_credentials.py` and the optional `gmail` dependency for macOS Keychain-backed refresh-token storage. It refuses non-macOS credential backends.
+- Blocked `.eml`, `.emlx`, `.mbox` and content-detected email/mailbox files in `library/src/library/batch.py`; `library/src/library/extraction.py` also refuses email and mailbox extraction.
+- Added a second guard in `library/src/library/store.py`: email-kind and `area=mail` handovers are rejected instead of entering the local knowledge database.
+- Removed the legacy Apple Mail export CLI, Apple Mail exporter, local mailbox walker, bulk-mail filtering module, mailbox configuration, email extraction helpers, and tests whose assertions required mailbox indexing.
+- Removed the old mail-scope lifecycle from `library/src/library/reading.py`; changing local OCR/parser settings no longer invokes `store.forget_mail` or deletes existing mail-derived records.
+- Added `library/tests/test_gmail_readonly.py` and updated parser tests to assert that local mail ingestion is rejected.
+
+### Still open — do not mark Gmail complete
+
+1. **Atlas app integration is not present yet.** There is no Settings/Connect Gmail UI, local OAuth callback route, state/verifier lifecycle, or Atlas service invocation of the adapter.
+2. A real Google OAuth desktop client ID and consent-screen configuration have not been supplied/configured. No Google account has been authorised.
+3. The current library service runs in the container; macOS Keychain access must be bridged through a native host-side component. The Keychain helper is not yet connected to that host/container boundary.
+4. The adapter requires a concrete production safety implementation. The callback is mandatory and fail-closed, but this branch does not yet supply or wire the malware/content/hostile-instruction scanner. No email or attachment may be exposed until that integration exists.
+5. The hourly/live dashboard refresh, durable Gmail history checkpoint/catch-up, last-success timestamp and single Settings-level `Refresh all` are not implemented or verified.
+6. Existing mail-derived rows may remain in a user's prior local database. This pass deliberately did not erase them or run a migration without a verified backup/rollback procedure. They must be inventoried and migrated safely before release.
+7. CI for the latest branch head is queued; no passing test result has been observed. No Mac/Keychain/OAuth integration test has been run.
+
+**Result:** legacy local Mail ingestion is now blocked in the code paths changed here, and the Gmail adapter is a fail-closed foundation. Gmail is **not yet an integrated, tested Atlas feature**. Document/photo Settings and dashboard refresh requirements remain separate open implementation work.
