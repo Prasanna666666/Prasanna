@@ -10,8 +10,8 @@ import html
 import json
 import sys
 import threading
-from datetime import datetime
 import time
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -198,7 +198,7 @@ def connected(connect: object) -> bool:
     """Whether the provider connection is current; this checks status only and reads no mail."""
     return bool(
         connect is not None
-        and connect.status(OWNER, PROVIDER, owner_current=lambda: True) == "connected"  # type: ignore[attr-defined]
+        and connect.status(OWNER, "gmail", owner_current=lambda: True) == "connected"  # type: ignore[attr-defined]
     )
 
 
