@@ -318,14 +318,11 @@ def check_traceability() -> list[str]:
     # The map's module inventory and requirement links are normative. Its line and
     # import counts are review hints, not a second source of truth.
     map_text = cm.OUT.read_text(encoding="utf-8") if cm.OUT.exists() else ""
-    map_rows = {
-        match.group(1): match.group(2).strip()
-        for match in re.finditer(
-            r"^\\| `([^\`]+)` \\| \\d+ \\| \\d+ \\| \\d+ \\| ([^|]*) \\|$",
-            map_text,
-            re.MULTILINE,
-        )
-    }
+    map_rows = {}
+    for line in map_text.splitlines():
+        cells = line.split("|")
+        if len(cells) == 7 and cells[1].strip().startswith("`"):
+            map_rows[cells[1].strip().strip("`")] = cells[5].strip()
     for module in cm.modules():
         rel = module.relative_to(ROOT).as_posix()
         expected_ids = ", ".join(by_path.get(rel, [])) or "—"
