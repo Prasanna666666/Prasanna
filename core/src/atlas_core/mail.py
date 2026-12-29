@@ -1132,4 +1132,4 @@ class MailIndex(IndexStore):
         ]
 
 
-__all__ = ["InMemoryMailbox", "ListPage", "Listed", "MailError", "MailIndex", "Mailbox", "Parsed", "is_quoted", "parse", "quoted_from", "source_id_for"]
+__all__ = ["ListPage", "Listed", "MailError", "MailIndex", "Mailbox", "Parsed", "is_quoted", "parse", "quoted_from", "source_id_for", "useful_mail_facts"]
