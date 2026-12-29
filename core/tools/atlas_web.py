@@ -1692,11 +1692,7 @@ class Handler(BaseHTTPRequestHandler):
         )
 
     def _mail_connect_post(self) -> None:
-        try:
-            form = read_form(self)
-        except ValueError:
-            return self._send(400, b"The form is too large or not valid.", "text/plain")
-        url, notice = mail_connect_web.start(self.site.core_link, form)
+        url, notice = mail_connect_web.start(self.site.core_link, {})
         if url:
             return self._send(303, b"", "text/plain", {"Location": url})
         self._send(303, b"", "text/plain", {"Location": "/mail/connect?notice=" + quote(notice[:200])})
