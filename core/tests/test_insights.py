@@ -7,10 +7,10 @@ reply that invents a number is ignored. No granted source gives `no_source`; a m
 from __future__ import annotations
 
 import json
-
-import pytest
 from datetime import date
 from decimal import Decimal
+
+import pytest
 
 from conftest import World, grant, signed
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
