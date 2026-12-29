@@ -203,8 +203,8 @@ final class WorkspaceModel: ObservableObject {
         await loadSourceUpdates()
     }
 
-    /// UC-038: one source's switch for its morning update.
-    func setMorningUpdate(_ source: String, _ on: Bool) async {
+    /// UC-038: enable or pause automatic incremental updates for a local file source.
+    func setAutomaticIndexing(_ source: String, _ on: Bool) async {
         guard let core else { return }
         do { try await core.pauseUpdates(source, !on) } catch { describe(error) }
         await loadSourceUpdates()
