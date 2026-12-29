@@ -169,7 +169,7 @@ class LiveMailEvidence:
         }
 
     def search(self, source_type: str, query: str) -> list[dict[str, Any]]:  # noqa: C901, PLR0911, PLR0912, PLR0915 - explicit fail-closed provider and permission boundaries
-        """Search live provider mail or its separately authorised attachments for one chat query."""
+        """Search live provider mail or its safety-reviewed attachments for one chat query."""
         rules = load_rules()
         mail_type, attachment_type = rules.mail_index_source, rules.attachment_type
         if source_type not in {mail_type, attachment_type}:
