@@ -199,7 +199,7 @@ class GmailReadOnlyClient:
         url = f"{API}/{path}"
         if query:
             url += "?" + urllib.parse.urlencode(query)
-        request = urllib.request.Request(
+        request = urllib.request.Request(  # noqa: S310
             url, headers={"Authorization": f"Bearer {self._token}", "Accept": "application/json"}
         )
         try:
