@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from test_api import Harness
 from conftest import World, grant, request
+from test_api import Harness
 
 
 def test_owner_chat_scope_includes_live_attachments_only_when_the_separate_grant_is_current(tmp_path):
