@@ -86,7 +86,7 @@ A shared governed subsystem manages:
 - Temporal validity and confidence.
 - Provenance and supporting evidence.
 - Sensitivity, access policy, retention and deletion lifecycle.
-- Embeddings/search indexes as rebuildable derived data for explicitly permitted local document/photo knowledge only; **never for mailbox content**. Mail is retrieved on demand through provider connectors and is not persisted as a searchable copy.
+- Embeddings/search indexes as rebuildable derived data for explicitly permitted local document/photo knowledge only; **never for mailbox content**. Mail is initially Gmail-only: retrieve on demand through Google OAuth and the Gmail API with `gmail.readonly`; store only the refresh token in macOS Keychain and never persist a searchable copy.
 
 Domain systems remain authoritative for transactional records (for example, ledger entries). Memory is not a substitute for a finance ledger, medical record or source document.
 
@@ -119,7 +119,7 @@ Separate sensitive stores or encryption keys where threat modelling supports the
 
 ## 10. Platform portability and worldwide mobile access
 
-Keep business logic and domain contracts platform-neutral. Encapsulate macOS-specific functionality (Keychain, filesystem events, authorised mail-provider APIs, Photos/filesystem access, notifications, speech, local model runtimes) behind adapters. Define capability detection and graceful degradation for platforms without an equivalent feature.
+Keep business logic and domain contracts platform-neutral. Encapsulate macOS-specific functionality (Keychain, filesystem events, Gmail API (`gmail.readonly`) after Google OAuth, Photos/filesystem access, notifications, speech, local model runtimes) behind adapters. Define capability detection and graceful degradation for platforms without an equivalent feature.
 
 The eventual mobile client is **iOS only**, usable by the owner while travelling and from anywhere with suitable internet connectivity. macOS remains the first implementation platform. Android is not a target. A secure browser client may complement mobile access; it must not become a separate product or weaken the single Atlas identity.
 
@@ -148,9 +148,9 @@ This is the single ordered roadmap. Sections 12.8 and 14 define workforce sequen
 | Order | Stage | Required work | What is proven before proceeding |
 |---:|---|---|---|
 | 0 | Documentation baseline | Complete Claude review, ChatGPT reconciliation and Claude confirmation. Inventory canonical vs legacy docs and record unresolved owner decisions. | One internally consistent target specification. |
-| 1 | Read-only vertical-slice audit/design | Audit existing mechanisms and classify each as reuse, reference-only or discard; define the read-only workflow: incrementally process local documents/photos and retrieve relevant mail on demand through authorised provider connectors, then answer with exact citations. No mailbox content index or local mailbox archive. Every email and attachment passes its safety gate before use. | Bounded workflow, code reuse map, mail-specific threat model and measurable retrieval/provenance criteria. |
+| 1 | Read-only vertical-slice audit/design | Audit existing mechanisms and classify each as reuse, reference-only or discard; define the read-only workflow: incrementally process local documents/photos and retrieve relevant Gmail messages on demand through Google OAuth and the Gmail API (`gmail.readonly`), then answer with exact citations. No mailbox content index or local mailbox archive. Every email and attachment passes its safety gate before use. | Bounded workflow, code reuse map, mail-specific threat model and measurable retrieval/provenance criteria. |
 | 2 | Foundation contracts | Only after G-O17 is accepted, ChatGPT has reviewed the bounded package, and the owner explicitly authorises Stage 2: define capability interfaces, policy checks, task/job state, provenance, redacted observability and architecture tests; retain existing controls only where the audit shows they are the best fit. | Typed boundaries prevent bypass, leakage and duplicate orchestration. |
-| 3 | Read-only slice implementation | Implement the approved document/photo incremental-processing and provider-based Mail retrieval workflows on the architecture selected by the core language/runtime ADR, with durable task state and direct-path fallback. Enforce the email and per-attachment safety gates and the mail no-index constraint from the canonical requirements. No writes or external side effects. | Correctness, exact document and message provenance, restart recovery, hostile-mail isolation, source-scope enforcement and recorded-hardware latency. |
+| 3 | Read-only slice implementation | Implement the approved document/photo incremental-processing and Gmail API retrieval workflow (`gmail.readonly`) on the architecture selected by the core language/runtime ADR, with durable task state and direct-path fallback. Enforce the email and per-attachment safety gates and the mail no-index constraint from the canonical requirements. No writes or external side effects. | Correctness, exact document and message provenance, restart recovery, hostile-mail isolation, source-scope enforcement and recorded-hardware latency. |
 | 4 | Storage/recovery gate | Complete storage/key ADR, backup/restore/export/key recovery design and tested restore before consolidation or single-copy dependency. | Recoverability and integrity demonstrated; owner accepts recovery experience. |
 | 5 | Incremental capability migration | Migrate one internal capability at a time behind adapters; preserve data, keys, tests and rollback. | Parity and rollback demonstrated before retiring each legacy shell. |
 | 6 | Broader intelligence/workforce | Add measured routing, specialists, connectors and proactive work only where benchmarks justify complexity. | Each route/agent improves outcomes without violating privacy, latency or resource budgets. |
@@ -176,7 +176,7 @@ The initial role catalogue is a target design, not a commitment to implement all
 - Research / Verification — evidence gathering, source quality, contradiction checks and independent validation.
 - Finance — deterministic, domain-isolated computation only. By explicit owner decision, no model or general agent sees raw Finance records; only narrowly scoped computed outputs may cross the boundary.
 - Work / Projects — project plans, tasks, meeting preparation, deliverables and follow-ups.
-- Communications / Scheduling — email, messages, calendar and reminders through explicitly authorised connectors.
+- Communications / Scheduling — Gmail email, messages, calendar and reminders through explicitly authorised connectors.
 - Travel — itinerary research and booking preparation; transactional actions remain approval-gated.
 - Home — energy, household maintenance and explicitly authorised device control.
 - Health — disabled/locked by default; separately permissioned and isolated.
@@ -211,7 +211,7 @@ Agents return structured results with evidence, uncertainty, limitations and pro
 
 ### 12.8 Initial delivery sequence
 
-The workforce follows the unified roadmap in §11; this is not a second migration plan. Begin with the minimum coordinator, retrieval and verification mechanisms required by the canonical requirements. Documents/photos are processed incrementally; Mail uses live provider retrieval without mailbox indexing. Every email and attachment is safety-checked before use. Source authorisation is enforced by scoped connector permissions, not a stale global indexing toggle. Personal Knowledge and Research may be responsibilities inside that slice, not separate always-running agents. Add specialists/connectors only after the slice is measured and accepted. Finance and Health remain separately gated; proactive delegation and broader autonomy come later.
+The workforce follows the unified roadmap in §11; this is not a second migration plan. Begin with the minimum coordinator, retrieval and verification mechanisms required by the canonical requirements. Documents/photos are processed incrementally; Mail initially uses live Gmail API retrieval without mailbox indexing. Every email and attachment is safety-checked before use. Source authorisation is enforced by scoped connector permissions, not a stale global indexing toggle. Personal Knowledge and Research may be responsibilities inside that slice, not separate always-running agents. Add specialists/connectors only after the slice is measured and accepted. Finance and Health remain separately gated; proactive delegation and broader autonomy come later.
 
 ## 13. Storage, encryption and recovery gates
 
