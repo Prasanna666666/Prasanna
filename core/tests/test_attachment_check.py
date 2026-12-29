@@ -138,7 +138,7 @@ def test_read_attachments_checks_parts_beyond_the_model_input_cap_and_images():
     message.set_content("Several attachments.")
     for index in range(5):
         message.add_attachment(f"safe-{index}".encode(), maintype="text", subtype="plain", filename=f"safe-{index}.txt")
-    message.add_attachment(b"PK\\x03\\x04malicious", maintype="text", subtype="plain", filename="sixth.txt")
+    message.add_attachment(b"PK\x03\x04malicious", maintype="text", subtype="plain", filename="sixth.txt")
     raw = message.as_bytes()
     seen = []
     original_review = attachment_review.review_selected_attachment
