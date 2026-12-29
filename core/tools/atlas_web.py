@@ -1171,7 +1171,7 @@ class Handler(BaseHTTPRequestHandler):
         self._send(303, b"", "text/plain", {"Location": "/consent?notice=" + result})
 
     def _update_post(self) -> None:
-        """UC-038: Update now for one source, or stop and start the morning update of mail or of notes."""
+        """SET-01: refresh all eligible connected sources, or change a source's automatic schedule."""
         try:
             asked = atlas_setup_web.update_requests(read_form(self))
         except ValueError:
