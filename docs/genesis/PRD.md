@@ -50,9 +50,9 @@ Atlas should be able to answer questions and complete workflows that span multip
 ### 4.3 Proactive chief-of-staff behaviour
 Atlas may monitor explicitly connected and authorised sources through events or scheduled checks. It should surface only material changes, risks, deadlines and decisions. It must explain why an item matters and provide source evidence.
 
-### 4.3a Initial approved read-only workflow
+### 4.3a Initial read-only retrieval workflow
 
-The first owner-approved workflow is a read-only question-answering flow that discovers and reads owner-authorised local documents and Mail, then answers with exact source citations. Documents and Mail are separate source types and remain unavailable to search until each is explicitly enabled through an owner-controlled mechanism (default-deny; G-O19). Mail is untrusted content. Mail attachment contents are not indexed or exposed until G-O18 is resolved; answers must disclose that attachments were not searched. Mail citations must identify the exact message and stored header/span evidence. This scope does not authorise writes, sending, sharing or other external actions.
+The current product requirements in [`docs/requirements.md`](../requirements.md) govern all source behaviour. Documents and photographs use their own local, incremental processing pipelines. Mail is a live, read-only retrieval source accessed through explicitly authorised provider connectors: no mailbox content index, embedding/vector index, copied mailbox archive or shadow database of message bodies is permitted. Retrieve only relevant messages for a user question or dashboard refresh and keep message content transient and minimised. Every email and every attachment must independently pass the required safety checks before any display, model use, parsing, OCR, classification or workflow use. Exact source citations and provenance are required. Automatic dashboard freshness, live-open updates and bounded checkpoint catch-up follow R-MAIL-04..05 and R-DASH-01..06. This scope does not authorise mail writes or external actions.
 
 ### 4.4 Actions and autonomy
 - Read and analysis actions may run within granted permissions.
@@ -101,7 +101,7 @@ This list is a capability map, not a commitment to implement every integration i
 - **Accuracy:** no fabricated facts, figures, source references or action outcomes. High-impact answers require deterministic validation or direct evidence.
 - **Privacy:** no cloud inference; no silent network egress of personal data; explicit connector permissions and data minimisation.
 - **Reliability:** restart-safe jobs, durable state, idempotent retries, explicit partial/failure states and recoverable migrations.
-- **Responsiveness:** background indexing, ingestion and monitoring must not starve interactive conversations.
+- **Responsiveness:** document/photo indexing, source retrieval and monitoring must not starve interactive conversations. Mail retrieval is not mail indexing.
 - **Accessibility and usability:** plain language, coherent interaction patterns, keyboard and assistive-technology support.
 - **Languages:** Atlas is intended to support English, Dutch and other languages present in the owner's documents. Support is measured per language across readers, OCR, retrieval, local model and answers, and reported honestly. Unsupported paths or inadequate confidence are disclosed; no language is claimed as supported until measured. No fixed language list in code.
 - **Maintainability:** typed contracts, modular boundaries, automated tests, CI and traceable decisions.
@@ -114,7 +114,7 @@ Targets are provisional until measured on the actual hardware and representative
 - Atlas must never edit, rewrite or deploy its own application source code autonomously. Software updates require a separately authorised development and release process.
 - User-facing screens must present clear plain-language outcomes; raw stack traces, source code and internal error dumps are not user-facing content. Diagnostic detail belongs in appropriately redacted developer logs.
 - Preserve source data and report partial processing honestly. Never silently discard, truncate or mark unprocessed content complete.
-- Design for the known representative workload of approximately 26,000 email items and 1,400 documents, subject to inventory verification. Benchmark ingestion and interactive work alongside interactive conversations, including normal restart/resume and constrained-resource behaviour.
+- Design document/photo processing for the verified local file workload. Treat mailbox size as a provider-query and freshness workload, not an ingestion/indexing workload. Benchmark interactive retrieval, hourly refresh and connector rate-limit/recovery behaviour alongside interactive conversations.
 - Voice is a desired unified interaction mode, but local speech-to-text and text-to-speech feasibility, quality and latency must be measured on the target hardware before voice is made a foundation release gate.
 
 ## 7. Explicit non-goals for the initial foundation
