@@ -227,7 +227,7 @@ def test_a_check_that_cannot_be_stored_is_reported_on_the_status_reply_and_the_c
     from atlas_connections_web import Gmail, _gmail_card
 
     from atlas_core import contracts
-    from atlas_core.provider_mail_connect import DesktopMailPort
+    from atlas_core.provider_mail_connect import DesktopMailPort, ProviderMailConnect
 
     (tmp_path / "blocked").write_text("a file where the folder should be", encoding="utf-8")
     session = _core_session(tmp_path / "blocked" / "checks.sealed")
