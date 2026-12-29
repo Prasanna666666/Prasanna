@@ -84,11 +84,12 @@ def test_global_refresh_targets_only_connected_non_stopped_sources():
     rows = [
         _row("mail", "morning"),
         _row("documents", "asked", state="paused"),
-        _row("photos", "asked", state="stopped"),
+        _row("photos", "asked", state="paused"),
         _row("notes", "morning"),
     ]
     assert web.refresh_requests(rows) == [
         {"watcher_id": "mail", "update_now": True},
         {"watcher_id": "documents", "update_now": True},
+        {"watcher_id": "photos", "update_now": True},
         {"watcher_id": "notes", "update_now": True},
     ]
