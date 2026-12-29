@@ -9,6 +9,7 @@ import sys
 import threading
 import time
 
+from images.config import Settings
 from images.indexing.runner import Scanner
 
 from . import pictures
@@ -42,6 +43,9 @@ def main(argv: list[str] | None = None) -> int:
         if wake.exists():
             wake.unlink(missing_ok=True)
             print(run_once(engine), flush=True)
+        # Settings are read from the persisted file so an in-app toggle takes effect
+        # in this long-running worker without a container restart.
+        engine.settings = Settings.load(engine.paths)
         now = time.monotonic()
         if engine.settings.auto_scan and now >= next_auto_scan:
             print(run_once(engine), flush=True)
