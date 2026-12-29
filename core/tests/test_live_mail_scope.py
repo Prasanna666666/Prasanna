@@ -1,4 +1,4 @@
-"""Chat automatically includes attachments only under the owner's separate attachment grant."""
+"""Chat includes live attachments under the owner's single Mail grant."""
 
 from __future__ import annotations
 
@@ -8,8 +8,8 @@ from test_api import Harness
 from atlas_core.access import SourceAccess
 
 
-def test_owner_chat_scope_includes_live_attachments_only_when_the_separate_grant_is_current(tmp_path):
-    world = World(tmp_path, [grant("mail"), grant("mail_attachment")])
+def test_owner_chat_scope_includes_live_attachments_under_the_mail_grant(tmp_path):
+    world = World(tmp_path, [grant("mail")])
     harness = Harness(world)
     harness.api._mail_attachment_granted = lambda: True
 
@@ -19,19 +19,19 @@ def test_owner_chat_scope_includes_live_attachments_only_when_the_separate_grant
     assert world.service.get(created["task_id"])["source_scope"] == ["mail", "mail_attachment"]
 
 
-def test_mail_only_grant_keeps_chat_body_only_and_discloses_skipped_attachments(tmp_path):
+def test_mail_only_grant_also_authorizes_attachment_scope(tmp_path):
     world = World(tmp_path, [grant("mail")])
     harness = Harness(world)
-    harness.api._mail_attachment_granted = lambda: False
+    harness.api._mail_attachment_granted = lambda: True
 
     status, created = harness.json("POST", "/v1/tasks", request(["mail"]))
 
     assert status == 201
-    assert world.service.get(created["task_id"])["source_scope"] == ["mail"]
+    assert world.service.get(created["task_id"])["source_scope"] == ["mail", "mail_attachment"]
 
 
 def test_paired_device_does_not_inherit_the_owners_attachment_grant(tmp_path):
-    world = World(tmp_path, [grant("mail"), grant("mail_attachment")])
+    world = World(tmp_path, [grant("mail")])
     harness = Harness(world, owner=False)
     harness.api._mail_attachment_granted = lambda: True
 
@@ -41,7 +41,7 @@ def test_paired_device_does_not_inherit_the_owners_attachment_grant(tmp_path):
     assert world.service.get(created["task_id"])["source_scope"] == ["mail"]
 
 
-def test_attachment_disclosure_depends_on_the_separate_attachment_source():
+def test_attachment_disclosure_depends_on_the_attachment_scope():
     from atlas_core.rules import load_rules
 
     rules = load_rules()
@@ -55,7 +55,7 @@ def test_live_provider_mail_grant_does_not_depend_on_an_os_mail_permission(tmp_p
             pass
 
         def source_configured(self, source):
-            return source in {"mail", "mail_attachment"}
+            return source == "mail"
 
         def grants_for(self, source):
             return [{"revoked": False, "id": "mail-grant"}]
@@ -64,7 +64,7 @@ def test_live_provider_mail_grant_does_not_depend_on_an_os_mail_permission(tmp_p
         def current(self, source):
             raise AssertionError("live Gmail must use its provider sign-in, not an OS Mail permission")
 
-    access = SourceAccess(Designations(), NoOSPermission(), provider_backed={"mail", "mail_attachment"})
+    access = SourceAccess(Designations(), NoOSPermission(), provider_backed={"mail"})
 
     assert access._grants_for("mail") == [{"revoked": False, "id": "mail-grant"}]
-    assert access._grants_for("mail_attachment") == [{"revoked": False, "id": "mail-grant"}]
+    assert access.grant_id("mail_attachment") == access.grant_id("mail")
