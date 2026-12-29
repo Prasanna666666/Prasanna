@@ -35,7 +35,7 @@ def test_gmail_history_is_added_to_the_documents_dashboard_card(monkeypatch):
         raise AssertionError(path)
 
     monkeypatch.setattr(upstreams, "_authed", fake_authed)
-    monkeypatch.setattr(upstreams, "health", lambda: {})
+    monkeypatch.setattr(upstreams, "health", dict)
     result = upstreams.home()
 
     assert calls == [module.highlights, "/api/gmail/updates"]
