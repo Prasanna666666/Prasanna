@@ -17,6 +17,7 @@ from typing import Any
 from .attachment_review import AttachmentRefused, bind_review_authority
 from .documents import iso_utc, matched, question_terms
 from .evidence import StoredSource
+from .mail import Parsed, body_runs, source_id_for, to_epoch, useful_mail_facts
 from .mail_attachment_facts import attachment_facts, extracted_attachment_entry
 from .rules import load_rules
 
