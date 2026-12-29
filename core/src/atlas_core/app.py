@@ -298,7 +298,7 @@ class CoreConfig:
     photo_look: Look | None = None  # PHO-04: says what a photo shows, on this Mac; None where the computer has no image recognition
     photos_key: str | None = None  # the photos index key, derived from the documents key by the host
     drafts_key: bytes | None = None  # the occasion drafts key (32 bytes), derived from the memory key by the host
-    gmail: GmailSignIn | None = None  # MAIL-09: the kept Gmail sign-in (Keychain); the morning copy and the Core's own sign-in share it
+    gmail: GmailSignIn | None = None  # MAIL-09: the kept Gmail sign-in (Keychain)
     automatic_document_ocr: OCRWorker | None = None  # optional qualified native adapter
     records: Mapping[str, tuple[Mailbox, str]] = field(
         default_factory=dict
@@ -306,7 +306,7 @@ class CoreConfig:
     understand: tuple[str, ...] = ()  # the sources whose new items the local model reads by itself (understanding.py)
     watch_pace: Mapping[str, str] = field(
         default_factory=dict
-    )  # "morning" or "asked" for a source (source_watch.PACES); one not named is looked at every few minutes
+    )  # "asked" for owner-triggered sources; one not named uses its configured local cadence
     index_on_grant: bool = False  # chat is open on all the owner's data: a source is indexed as soon as it is allowed, without a second "Index now"
     search_own_records: bool = False  # a question may also be asked of the owner's own trips, events, promises, notes and projects (the edits store)
     clock: Callable[[], datetime] = lambda: datetime.now(UTC)
@@ -553,9 +553,13 @@ class Core:
                 name, folder = c.photos
                 indexes[name] = PhotoIndex(c.data_dir / "photos.db", c.photos_key, folder, name, access=self.access)
             for name, (source, key) in c.records.items():
+                if name in {load_rules().mail_index_source, load_rules().attachment_type}:
+                    continue  # provider mail and its attachments are live evidence, never a local mailbox index
                 readable = WithMonthFigures(source) if name == MONEY_DOMAIN and inspect.getattr_static(source, "records", None) is not None else source
                 indexes[name] = MailIndex(c.data_dir / f"{name}.db", key, readable, name, access=self.access)
             for name in OWN_RECORD_SOURCES if c.search_own_records else ():
+                if name in {load_rules().mail_index_source, load_rules().attachment_type}:
+                    continue
                 if name not in indexes and c.edits_key is not None:
                     key = hmac.new(c.edits_key.encode(), f"atlas own {name} index v1".encode(), hashlib.sha256).hexdigest()  # its own derived key
                     indexes[name] = MailIndex(
@@ -628,9 +632,10 @@ class Core:
             on_change=self._background_event,
             resumed=self.indexing.choose,
             # Documents and Photos use the normal incremental watcher cadence when enabled; their Settings switches pause/resume it.
-            # Keep morning-only cadence for the sources that explicitly request it.
+            # Only explicitly owner-triggered sources get an "asked" pace; no clock-time refresh is scheduled.
             pace={
-                source: pace for source, pace in c.watch_pace.items() if source not in {c.documents[0] if c.documents else "", c.photos[0] if c.photos else ""}
+                source: pace for source, pace in c.watch_pace.items()
+                if pace == "asked" and source not in {c.documents[0] if c.documents else "", c.photos[0] if c.photos else ""}
             },
             kinds={} if c.photos is None or c.photo_look is None else {c.photos[0]: PHOTO_KINDS},
         )  # UC-038: one watcher per local source, its cadence and budget; a source that is not permitted is not looked at
@@ -2283,11 +2288,13 @@ class Core:
         self._look_at_photos()
 
     def _read_new_items(self) -> None:
-        """Optional model enrichment for sources explicitly named by policy's read_by_model list (currently mail only).
-        This is not document retrieval: DocumentIndex searches its persistent encrypted postings index and returns exact passages without
-        asking the model to read the folder. New/changed documents are extracted into that index by _index_slice; foreground questions
-        pre-empt both maintenance workers. A missing or busy model leaves eligible enrichment items unread for a later round."""
+        """Optional model enrichment for indexed local record sources explicitly named by policy.
+        Provider mail is intentionally excluded: chat and page queries retrieve it live through LiveMailEvidence, without a mailbox index.
+        DocumentIndex searches its persistent encrypted postings index; new/changed documents are extracted incrementally by _index_slice.
+        Foreground questions pre-empt maintenance workers. A missing or busy model leaves eligible items unread for a later round."""
         for source_type in self.config.understand:
+            if source_type in {load_rules().mail_index_source, load_rules().attachment_type}:
+                continue
             index = self.indexes.get(source_type)
             if not isinstance(index, DocumentIndex | MailIndex) or time.monotonic() < self._read_again_at:
                 continue
@@ -2353,6 +2360,8 @@ class Core:
         """What the reading agent found with a day attached, as rows of the day view: soon under To do, later under Coming up."""
         found = []
         for source_type in self.config.understand:
+            if source_type in {load_rules().mail_index_source, load_rules().attachment_type}:
+                continue
             index = self.indexes.get(source_type)
             if not isinstance(index, DocumentIndex | MailIndex) or not self.access.permitted(source_type):
                 continue
@@ -2530,7 +2539,7 @@ class Core:
                 self._own_change.add(source_type)
 
     def _read_apple_notes(self, source_type: str) -> None:
-        """The morning (or asked) update of notes also reads Apple Notes and Reminders on this Mac, and takes in only what that wrote: the rest of
+        """An owner-triggered Notes update also reads Apple Notes and Reminders on this Mac, and takes in only what that wrote: the rest of
         the documents folder still waits for the owner. On a machine without them, or without the owner's permission, nothing is written."""
         if source_type in self._own_change:
             self._own_change.discard(source_type)
