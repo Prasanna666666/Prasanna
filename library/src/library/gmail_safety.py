@@ -1,9 +1,9 @@
 """Fail-closed pre-model inspection for transient Gmail content.
 
-This is a structural/content safety gate, not an antivirus engine. It rejects
-unsupported or malformed files, active document features, oversized archives,
-and strong prompt-injection indicators. Message bodies remain transient and
-untrusted even after passing this gate.
+It rejects unsupported or malformed files, active document features, oversized
+archives and strong prompt-injection indicators. The deployed Gmail connector
+also requires a current ClamAV signature database and fails closed on scan errors.
+Message bodies remain transient and untrusted after passing these checks.
 """
 
 from __future__ import annotations
