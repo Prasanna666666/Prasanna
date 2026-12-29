@@ -159,10 +159,7 @@ def _read_round(a: argparse.Namespace) -> dict[str, int]:
             skip_folders=frozenset({"mail"}),
         )
     )
-    return {
-        key: sum(part[key] for part in documents)
-        for key in ("parsed", "skipped", "failed")
-    }
+    return {key: sum(part[key] for part in documents) for key in ("parsed", "skipped", "failed")}
 
 
 def _wait_for_next_round(out: Path) -> None:
