@@ -45,13 +45,32 @@ services:
       PLATFORM_KEY: ${PLATFORM_KEY:?run ./up.sh (it reads the key from the Keychain)}   # calls from the other apps must be signed with it (from the Keychain, by up.sh)
       ATLAS_DB_KEY: ${ATLAS_DB_KEY:?run ./scripts/up.sh (it reads the key from the Keychain)}
       LIBRARY_HANDOVER_PRIVATE_KEY: ${LIBRARY_HANDOVER_PRIVATE_KEY:-}   # opens the sealed hand-over; only this container holds it
+      ATLAS_GMAIL_SERVICE_URL: http://gmail:8503   # Gmail access is isolated in the connector; this app remains offline
     volumes:
       - library-data:/data
       - ${HOME}/AtlasInbox:/inbox:${LIBRARY_INBOX_MODE:-ro}   # read-only. Filing documents into folders needs LIBRARY_INBOX_MODE=rw when you start it
       - library-parsed:/parsed    # writable only so the readable copy can be deleted once it is in the encrypted database
     networks: [private]
-    depends_on: [ollama]
+    depends_on: [ollama, gmail]
     mem_limit: 2g   # the service loads the search models and keeps the database open: 1 GB was too little and Docker stopped it
+
+  gmail:
+    <<: *hardened
+    build: {context: .., dockerfile: library/Dockerfile, target: app}
+    image: library:local
+    entrypoint: ["python", "-m", "library.gmail_service"]
+    environment:
+      ATLAS_HOME: /data
+      ATLAS_GMAIL_CLIENT_ID: ${ATLAS_GMAIL_CLIENT_ID:-}
+      ATLAS_GMAIL_REFRESH_TOKEN_FILE: /run/secrets/gmail_refresh_token
+      PLATFORM_KEY: ${PLATFORM_KEY:?run ./up.sh (it reads the key from the Keychain)}
+      ATLAS_REQUIRE_SIGNATURE: "1"
+    secrets: [gmail_refresh_token]
+    volumes:
+      - library-gmail-data:/data
+    networks: [private, default]
+    mem_limit: 256m
+    pids_limit: 64
 
   gateway:
     <<: *hardened
@@ -72,8 +91,14 @@ services:
 networks:
   private: {internal: true}
 
+secrets:
+  gmail_refresh_token:
+    environment: ATLAS_GMAIL_REFRESH_TOKEN
+
 volumes:
   library-data:
     name: library_library-data     # the volumes that already hold your documents keep their names, so they are found again
   library-parsed:
     name: library_library-parsed
+  library-gmail-data:
+    name: library_library-gmail-data
