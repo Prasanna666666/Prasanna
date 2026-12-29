@@ -2,7 +2,7 @@ name: Native apps
 # Compiles the Mac and iPhone apps on a hosted Mac and keeps the results as downloads. Nothing is signed for release or distributed, and no secret is used.
 on:
   push:
-    branches: [ui4-native-scratch]
+    branches: [ui4-native-scratch, genesis-stage2-foundation]
     paths: ["native/**", "apps/AtlasClient/**", ".github/workflows/native-apps.yml"]
   workflow_dispatch:
 permissions:
