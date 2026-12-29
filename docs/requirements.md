@@ -30,7 +30,7 @@ Atlas is one private personal assistant and operating system for its owner, brin
 
 **R-MAIL-01 — No mail index.** Atlas must not build or maintain a searchable mailbox content index, vector index, embedding store, copied mailbox archive or shadow database of email bodies. Remove obsolete mail-indexing code, settings, jobs and terminology. Mail retrieval must never be described as indexing.
 
-**R-MAIL-02 — Connector-based access.** Retrieve mail through supported provider connectors using the owner's authorised account. Do not rely on walking Apple Mail local storage or bulk .emlx/.mbox exports as the normal live-mail path.
+**R-MAIL-02 — Connector-based access.** The initial and only supported live-mail provider is Gmail, accessed through the Gmail API after the owner completes Google OAuth consent. Request the narrow read-only `gmail.readonly` scope; do not request send, modify, delete or broad account scopes. Do not rely on walking Apple Mail local storage or bulk .emlx/.mbox exports as the live-mail path. Other providers are out of scope unless the owner explicitly changes this decision.
 
 **R-MAIL-03 — On-demand retrieval.** When a question or dashboard needs mail evidence, retrieve relevant messages from the provider within the authorised scope and date range. Keep only minimum transient data needed to answer or calculate; do not persist a searchable copy of message bodies.
 
@@ -44,7 +44,7 @@ Atlas is one private personal assistant and operating system for its owner, brin
 
 **R-MAIL-08 — Read-only by default.** Mail access is read-only. Sending, deleting, moving, labelling or filing mail is not permitted unless a separately specified feature and explicit owner approval authorise that exact action.
 
-**R-MAIL-09 — Privacy and minimisation.** Keep provider tokens in Keychain or equivalent secure credential storage. Never place credentials or message bodies in source control, logs, diagnostics or analytics. Use least-privilege scopes and provide a clear disconnect/revoke path.
+**R-MAIL-09 — Privacy and minimisation.** Keep Google OAuth access/refresh tokens in macOS Keychain (or an equivalent OS-backed secure credential store during non-Mac tests). Never place credentials or message bodies in source control, logs, diagnostics or analytics. Never place credentials or message bodies in source control, logs, diagnostics or analytics. Use least-privilege scopes and provide a clear disconnect/revoke path.
 
 **Mail acceptance criteria:** repository-wide checks find no mailbox content-indexing pipeline or mail-index setting; a mail question retrieves only relevant provider data; hourly refresh updates the dashboard timestamp; new messages appear without manual page refresh within the supported freshness window; missed runs catch up from a durable checkpoint; unsafe email content cannot steer tools; every attachment is independently checked before any content processing; blocked items are visible as blocked and are not processed.
 
