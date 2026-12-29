@@ -82,14 +82,12 @@ struct MobileSettingsView: View {
     @State private var sourceNotice: String?
 
     enum MobileSettingsPage: String, CaseIterable, Identifiable {
-        case assistant, data, insights, appearance, notifications, more
+        case general, data, notifications, more
         var id: String { rawValue }
         var title: String {
             switch self {
-            case .assistant: return "Assistant"
+            case .general: return "General"
             case .data: return "Your data"
-            case .insights: return "Insights"
-            case .appearance: return "Appearance"
             case .notifications: return "Notifications"
             case .more: return "More"
             }
@@ -132,11 +130,9 @@ struct MobileSettingsView: View {
     /// One plain line under each top-level row.
     private func summary(_ item: MobileSettingsPage) -> String {
         switch item {
-        case .assistant: return modelChoice?.choice ?? "Auto"
+        case .general: return "Assistant and appearance"
         case .data: return "\(state.allowedSources.count) allowed"
-        case .insights: return showInsights ? "Shown on Today" : "Hidden on Today"
-        case .appearance: return appearance.rawValue.capitalized
-        case .notifications: return "Approvals, bills, trips and health"
+                        case .notifications: return "Approvals, bills, trips and health"
         case .more: return state.linkState.text
         }
     }
@@ -144,12 +140,18 @@ struct MobileSettingsView: View {
     @ViewBuilder
     private func detail(_ page: MobileSettingsPage) -> some View {
         switch page {
-        case .assistant: assistantPage
+        case .general: generalPage
         case .data: dataPage
-        case .insights: insightsPage
-        case .appearance: appearancePage
         case .notifications: notificationsPage
         case .more: morePage
+        }
+    }
+
+    private var generalPage: some View {
+        VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
+            assistantPage
+            appearancePage
+            insightsPage
         }
     }
 
