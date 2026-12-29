@@ -1179,6 +1179,9 @@ class Handler(BaseHTTPRequestHandler):
         if not asked:
             return self._send(400, b"The form is too large or not valid.", "text/plain")
         link = self.site.core_link
+        if link is not None and asked == [{"watcher_id": "all", "update_now": True}]:
+            current = link.fetch(atlas_briefing_web.WATCHERS)
+            asked = atlas_setup_web.refresh_requests((current or {}).get("watchers", []))
         done = [link.post(f"{atlas_briefing_web.WATCHERS}/settings", body) for body in asked] if link is not None else []
         if not any(done):  # a source that is not here (no mailbox) has nothing to change
             return self._send(303, b"", "text/plain", {"Location": "/setup?notice=" + quote("That did not work. Try again.")})
