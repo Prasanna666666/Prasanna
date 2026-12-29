@@ -1,15 +1,16 @@
-"""Transient Gmail dashboard updates backed by Gmail history, never a mailbox index.
+"""Transient Gmail dashboard updates and assistant retrieval.
 
-Only a short-lived in-memory list of safety-checked message headers is retained for the
-open dashboard. Message bodies and attachment bytes are discarded after each response.
-The durable checkpoint contains only Gmail's history cursor.
+The deployed Documents app proxies through an isolated connector container. In
+that connector, the same functions use the Keychain-derived Docker secret and
+the read-only Gmail API directly. Only the history cursor is persisted; the
+dashboard keeps a small header-only cache in process memory.
 """
 from __future__ import annotations
 
+import json
 import os
 import threading
 import time
-import json
 import urllib.error
 import urllib.request
 from collections import deque
@@ -26,7 +27,6 @@ _lock = threading.Lock()
 _sync_lock = threading.Lock()
 _recent: deque[tuple[float, dict[str, str]]] = deque(maxlen=_CACHE_LIMIT)
 _last_sync: str | None = None
-_last_error: str | None = None
 _last_recovered = False
 
 
@@ -75,26 +75,8 @@ def _connector_request(method: str, path: str, payload: dict[str, Any] | None = 
     return result
 
 
-def search_gmail_messages(query: str, limit: int = 5) -> dict[str, Any]:
-    """Search live through the isolated connector; message bodies are returned only to the caller."""
-    if os.environ.get("ATLAS_GMAIL_SERVICE_URL"):
-        return _connector_request("POST", "/search", {"query": query, "limit": limit})
-    if os.environ.get("ATLAS_GMAIL_SERVICE_URL"):
-        try:
-            return _connector_request("GET", "/updates")
-        except RuntimeError:
-            return {
-                "connected": False,
-                "messages": [],
-                "new_messages": 0,
-                "recovered_expired_history": False,
-                "error": "Gmail connector is unavailable",
-            }
-    client_id = os.environ.get("ATLAS_GMAIL_CLIENT_ID", "").strip()
-    if not client_id:
-        raise ValueError("Gmail is not connected")
-    messages = client_from_keychain(client_id).search_messages(query, max_messages=min(max(limit, 1), 10))
-    rows = [
+def _message_rows(messages: list[SafeGmailMessage]) -> list[dict[str, Any]]:
+    return [
         {
             "message_id": message.message_id,
             "thread_id": message.thread_id,
@@ -106,12 +88,34 @@ def search_gmail_messages(query: str, limit: int = 5) -> dict[str, Any]:
         }
         for message in messages
     ]
+
+
+def search_gmail_messages(query: str, limit: int = 5) -> dict[str, Any]:
+    """Search live through the isolated connector; message bodies are returned only to the caller."""
+    if os.environ.get("ATLAS_GMAIL_SERVICE_URL"):
+        return _connector_request("POST", "/search", {"query": query, "limit": limit})
+    client_id = os.environ.get("ATLAS_GMAIL_CLIENT_ID", "").strip()
+    if not client_id:
+        raise ValueError("Gmail is not connected")
+    messages = client_from_keychain(client_id).search_messages(query, max_messages=min(max(limit, 1), 10))
+    rows = _message_rows(messages)
     return {"count": len(rows), "messages": rows, "source": "Gmail live retrieval; no mailbox content is stored"}
 
 
 def refresh_gmail_updates() -> dict[str, Any]:
     """Advance Gmail history safely and return recent safe headers from this process's RAM cache."""
-    global _last_sync, _last_error, _last_recovered
+    global _last_sync, _last_recovered
+    if os.environ.get("ATLAS_GMAIL_SERVICE_URL"):
+        try:
+            return _connector_request("GET", "/updates")
+        except RuntimeError:
+            return {
+                "connected": False,
+                "messages": [],
+                "new_messages": 0,
+                "recovered_expired_history": False,
+                "error": "Gmail connector is unavailable",
+            }
     client_id = os.environ.get("ATLAS_GMAIL_CLIENT_ID", "").strip()
     if not client_id:
         return {
@@ -136,22 +140,21 @@ def refresh_gmail_updates() -> dict[str, Any]:
             for item in fresh:
                 _recent.append((now, item))
             _last_sync = datetime.now(UTC).isoformat()
-            _last_error = None
             _last_recovered = result.recovered_expired_history
             messages = [item for _, item in reversed(_recent)]
+            last_sync = _last_sync
         return {
             "connected": True,
             "messages": messages,
             "new_messages": result.messages_processed,
             "initialized": result.initialized,
             "recovered_expired_history": result.recovered_expired_history,
-            "last_sync": _last_sync,
+            "last_sync": last_sync,
             "error": None,
         }
     except Exception:
         # Do not include provider responses, email content, tokens or filesystem paths in diagnostics.
         with _lock:
-            _last_error = "Gmail could not be refreshed; check the connection and message safety checks."
             _prune(time.monotonic())
             messages = [item for _, item in reversed(_recent)]
             last_sync = _last_sync
@@ -162,5 +165,5 @@ def refresh_gmail_updates() -> dict[str, Any]:
             "new_messages": 0,
             "recovered_expired_history": recovered,
             "last_sync": last_sync,
-            "error": _last_error,
+            "error": "Gmail could not be refreshed; check the connection and message safety checks.",
         }
