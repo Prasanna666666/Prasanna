@@ -1,6 +1,6 @@
 # Handover to GPT: audit completion (21 Dec 2026)
 
-**Historical record (21 Dec 2026):** this dated handover is not the active review entry point. All current requirement and feature acceptance counts come exclusively from [CLOSURE_REGISTER.md](CLOSURE_REGISTER.md). The previous aggregate snapshots remain recoverable in Git history.
+**Historical record (21 Dec 2026):** this dated handover is not the active review entry point. All current requirement and feature acceptance counts come exclusively from [ACCEPTANCE_TEST_MATRIX.md](ACCEPTANCE_TEST_MATRIX.md). The previous aggregate snapshots remain recoverable in Git history.
 
 ## State
 - Branch `genesis-stage2-foundation`, PR #8 (draft, unmerged). Last source-affecting commit: `7ae1c410` (test-only nit fixes and redundant-import removals after it are test-only). Commits after this section was written are docs or test-only; check `git log` for the live head.
