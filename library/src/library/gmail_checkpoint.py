@@ -11,6 +11,7 @@ import os
 import tempfile
 from dataclasses import dataclass
 from datetime import UTC, datetime
+import contextlib
 from pathlib import Path
 
 
@@ -76,9 +77,7 @@ def save_checkpoint(path: Path, history_id: str, expected_previous: str | None =
         finally:
             os.close(directory_fd)
     except OSError as exc:
-        try:
+        with contextlib.suppress(OSError):
             os.unlink(temporary)
-        except OSError:
-            pass
         raise CheckpointError("Gmail checkpoint could not be saved") from exc
     return checkpoint
