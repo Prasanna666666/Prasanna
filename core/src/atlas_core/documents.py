@@ -62,7 +62,7 @@ WINDOW, SHORTEST, WINDOWS = (
 SAME_TIME = 1e-6  # seconds: a stored time is a float of the file system's nanoseconds
 MIN_FUZZY = 5  # a shorter word is searched as it is written
 _RECORDS = frozenset({".csv", ".tsv"})  # every block is a record of its own
-HASH_CACHE_LIMIT = 4096  # content hashes kept per process (path, size, times -> SHA-256); the cache is cleared when full
+HASH_CACHE_LIMIT = 4096  # content hashes kept per process (path and opaque file-version identity -> SHA-256); cleared when full
 MIN_WORD = 2  # words shorter than this are neither indexed nor searched (except one character of an unspaced script: see _indexable)
 SCHEMA_VERSION = (
     6  # 2: postings; 3: unspaced-script bigrams; 4: PDF page starts; 5: NFKC matching and folder-arrival journal/snapshot; 6: durable file-version identity in document and watcher rows
@@ -1947,16 +1947,16 @@ class DocumentIndex(IndexStore):
         return path if path.isprintable() and len(path.encode("utf-8")) <= MAX_REVEAL_PATH and self._access.permitted(self.source_type) else None
 
     def _content_sha(self, rel_path: str) -> str:
-        """The SHA-256 of the file's bytes now. A hash read once is reused while the file's path, size, modification and status-change times are unchanged
-        (a rewrite always moves the change time); a file that changes during the read is hashed again and not cached."""
+        """The SHA-256 of the file's bytes now. A hash read once is reused only for the same device, inode, size, mtime and ctime identity;
+        a replacement or rewrite invalidates the cache, even when size and mtime are preserved."""
         before = self.scanner.stat_file(rel_path)
-        key = (rel_path, before.st_size, before.st_mtime_ns, before.st_ctime_ns)
+        key = (rel_path, _file_version(before))
         cached = self._hash_cache.get(key)
         if cached is not None:
             return cached
         digest = hashlib.sha256(self.scanner.read(rel_path)).hexdigest()
         after = self.scanner.stat_file(rel_path)
-        if (after.st_size, after.st_mtime_ns, after.st_ctime_ns) == key[1:]:
+        if _file_version(after) == key[1]:
             if len(self._hash_cache) >= HASH_CACHE_LIMIT:
                 self._hash_cache.clear()
             self._hash_cache[key] = digest
@@ -1971,7 +1971,13 @@ class DocumentIndex(IndexStore):
             return False
         except ExtractionError:
             return self._current(row)
-        if now.st_size == row["size"] and row["mtime"] is not None and abs(now.st_mtime - row["mtime"]) < SAME_TIME:
+        if (
+            now.st_size == row["size"]
+            and row["mtime"] is not None
+            and abs(now.st_mtime - row["mtime"]) < SAME_TIME
+            and row["version"] is not None
+            and _file_version(now) == row["version"]
+        ):
             return self._access.permitted(self.source_type)
         return self._current(row)
 
