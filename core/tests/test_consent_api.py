@@ -566,6 +566,13 @@ def test_signed_unreadable_lists_only_document_failures_under_shared_bound(world
     assert view["truncated"] is False and view["files"] == [{"source_type": "documents", **row} for row in docs]
 
 
+def test_mail_pages_never_fall_back_to_a_local_mail_index(world):
+    core = world.build()
+    core.indexes["mail"] = object()
+    assert core.consent.list_useful_mail() == {"state": "not_connected", "items": []}
+    assert core.consent.list_mail_attachments() == {"state": "not_connected", "items": []}
+
+
 def test_fetch_is_owner_only_and_returns_the_sources_and_their_coverage(world):
     core = world.build()
     core.start()
