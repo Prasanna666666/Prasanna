@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from .attachment_review import AttachmentRefused, bind_review_authority
-from .documents import matched, question_terms
+from .documents import iso_utc, matched, question_terms
 from .evidence import StoredSource
 from .mail_attachment_facts import attachment_facts, extracted_attachment_entry
 from .rules import load_rules
@@ -31,6 +31,7 @@ class _Reference:
     query: str
     original_sha256: str
     source_type: str
+    message_id: str
     part: str | None = None
     title: str | None = None
 
@@ -89,8 +90,19 @@ class LiveMailEvidence:
         return ticket, min(count, _PAGE_MESSAGES), valid
 
     def _preview(self, owner: str, provider: str, ticket: str, position: int, current: Callable[[], bool]) -> tuple[dict[str, Any], Callable[[], bool]] | None:
-        result, valid = self._request(owner, provider, "preview", {"ticket": ticket, "position": position}, current)
-        if result is None or not isinstance(result.get("original_sha256"), str) or not isinstance(result.get("text"), str):
+        if not current():
+            return None
+        try:
+            result, valid = self._port.evidence_preview(owner, provider, ticket, position, current)
+        except (OSError, ValueError, RecursionError):
+            return None
+        if not current() or not valid():
+            return None
+        if (
+            not isinstance(result.get("message_id"), str)
+            or not isinstance(result.get("original_sha256"), str)
+            or not isinstance(result.get("text"), str)
+        ):
             return None
         return result, valid
 
@@ -109,10 +121,35 @@ class LiveMailEvidence:
             self._references[source_id] = reference
 
     @staticmethod
-    def _source_id(provider: str, digest: str, source_type: str, part: str | None) -> str:
-        identity = f"{provider}:{digest}:{source_type}:{part or ''}"
-        prefix = "att-" if source_type == load_rules().attachment_type else "pm-"
-        return prefix + hashlib.sha256(identity.encode()).hexdigest()[:32]
+    def _source_id(provider: str, message_id: str, digest: str, source_type: str, part: str | None) -> str:
+        if source_type == load_rules().mail_index_source:
+            return source_id_for(f"{provider}:{message_id}")
+        identity = f"{provider}:{message_id}:{digest}:{part or ''}"
+        return "att-" + hashlib.sha256(identity.encode()).hexdigest()[:32]
+
+    @staticmethod
+    def _message_source(provider: str, item: dict[str, Any]) -> tuple[StoredSource, Parsed]:
+        message_id = item["message_id"]
+        sender = item.get("sender") or "Not recorded"
+        date = item.get("date") or "Not recorded"
+        subject = item.get("subject") or "Not recorded"
+        body = item["text"]
+        try:
+            sort_ts = to_epoch(date) if date != "Not recorded" else None
+        except (ValueError, OverflowError, OSError):
+            sort_ts, date = None, "Not recorded"
+        parsed = Parsed(message_id, sender, date, subject, body, sort_ts)
+        source_id = source_id_for(f"{provider}:{message_id}")
+        source = StoredSource(
+            source_id,
+            load_rules().mail_index_source,
+            parsed.text(),
+            parts=parsed.parts(),
+            sensitivity=load_rules().sensitivity_of(load_rules().mail_index_source),
+            dated=iso_utc(sort_ts),
+            title=subject,
+        )
+        return source, parsed
 
     @staticmethod
     def _passage(source: StoredSource, part: str, start: int, end: int) -> dict[str, Any]:
@@ -160,17 +197,22 @@ class LiveMailEvidence:
                 if preview is None:
                     continue
                 item, still_current = preview
-                digest = item["original_sha256"]
+                digest, message_id = item["original_sha256"], item["message_id"]
                 if source_type == mail_type:
-                    text = item["text"]
-                    if not text or not still_current():
+                    if not item["text"] or not still_current():
                         continue
-                    source_id = self._source_id(provider, digest, mail_type, None)
-                    source = StoredSource(source_id, mail_type, text, parts={"body": (0, len(text))}, sensitivity=rules.sensitivity_of(mail_type), title=item.get("subject"))
-                    self._remember(source_id, _Reference(provider, query, digest, mail_type, title=item.get("subject")))
-                    score = matched(words, text)
-                    if score > 0:
-                        passages.append((score, self._passage(source, "body", 0, len(text))))
+                    source, parsed = self._message_source(provider, item)
+                    self._remember(source.source_id, _Reference(provider, query, digest, mail_type, message_id, title=parsed.subject))
+                    spans = [("headers", start, end, False) for start, end in parsed.header_spans()]
+                    body_start = parsed.parts()["body"][0]
+                    spans.extend(("body", body_start + start, body_start + end, quoted) for start, end, quoted in body_runs(parsed.body))
+                    for part, start, end, quoted in spans:
+                        score = matched(words, source.text[start:end])
+                        if score > 0:
+                            passage = self._passage(source, part, start, end)
+                            if quoted:
+                                passage["attribution"] = "quoted"
+                            passages.append((score, passage))
                     continue
                 attachments, attachment_current = self._attachments(owner, provider, ticket, position, digest, current)
                 if not current():
@@ -187,9 +229,9 @@ class LiveMailEvidence:
                     name = choice.get("name")
                     if not isinstance(part, str) or not isinstance(name, str) or not text or not attachment_current():
                         continue
-                    source_id = self._source_id(provider, digest, attachment_type, part)
+                    source_id = self._source_id(provider, message_id, digest, attachment_type, part)
                     source = StoredSource(source_id, attachment_type, text, parts={"attachment": (0, len(text))}, sensitivity=rules.sensitivity_of(attachment_type), title=name)
-                    self._remember(source_id, _Reference(provider, query, digest, attachment_type, part, name))
+                    self._remember(source_id, _Reference(provider, query, digest, attachment_type, message_id, part, name))
                     score = matched(words, text)
                     if score > 0:
                         passages.append((score, self._passage(source, "attachment", 0, len(text))))
@@ -224,13 +266,13 @@ class LiveMailEvidence:
             if preview is None:
                 continue
             item, still_current = preview
-            if item["original_sha256"] != reference.original_sha256:
+            if item["message_id"] != reference.message_id or item["original_sha256"] != reference.original_sha256:
                 continue
             if reference.source_type == load_rules().mail_index_source:
-                text = item["text"]
-                if not text or not still_current():
+                if not item["text"] or not still_current():
                     return None
-                return StoredSource(source_id, reference.source_type, text, parts={"body": (0, len(text))}, sensitivity=load_rules().sensitivity_of(reference.source_type), title=reference.title)
+                source, _ = self._message_source(reference.provider, item)
+                return source if source.source_id == source_id else None
             attachments, attachment_current = self._attachments(owner, reference.provider, ticket, position, reference.original_sha256, current)
             if attachments is None or not attachment_current():
                 return None
