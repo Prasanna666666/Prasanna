@@ -173,7 +173,7 @@ def test_apple_page_shows_reminders_once_documents_is_granted(served):
 
 @pytest.mark.xfail(strict=True, reason="root cause outside the two files: atlas_mail_web.NOT_CONNECTED has no /mail/connect link and no form")
 def test_mail_drafts_when_not_connected_links_to_connect(served):
-    """L44 (MAIL-08): the not-connected drafts page must offer a way to connect mail. Fails today (reproduction)."""
+    """L44 (MAIL-09): the not-connected drafts page must offer a way to connect mail. Fails today (reproduction)."""
     site, port = served
     _, _, body = request(port, "GET", "/mail/drafts", site)
     assert "/mail/connect" in body
