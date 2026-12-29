@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from library import gmail, tools
+from library import gmail, gmail_updates, tools
 
 
 def test_gmail_tool_retrieves_transiently_and_returns_only_checked_fields(monkeypatch):
@@ -16,14 +16,22 @@ def test_gmail_tool_retrieves_transiently_and_returns_only_checked_fields(monkey
         attachments=(gmail.GmailAttachment("m1", "a1", "invoice.pdf", "application/pdf", b"%PDF-checked"),),
     )
 
-    class FakeClient:
-        def search_messages(self, query, max_messages):
-            assert query == "subject:invoice"
-            assert max_messages == 5
-            return [message]
+    def fake_search(query, limit):
+        assert query == "subject:invoice"
+        assert limit == 5
+        return {
+            "count": 1,
+            "messages": [
+                {
+                    "headers": {"From": "sender@example.com", "Subject": "Invoice"},
+                    "attachments": ["invoice.pdf"],
+                    "text": "Please see invoice attached.",
+                }
+            ],
+            "source": "Gmail live retrieval; no mailbox content is stored",
+        }
 
-    monkeypatch.setenv("ATLAS_GMAIL_CLIENT_ID", "test-client")
-    monkeypatch.setattr(gmail, "client_from_keychain", lambda client_id: FakeClient())
+    monkeypatch.setattr(gmail_updates, "search_gmail_messages", fake_search)
 
     result, items = tools.search_gmail(None, None, {"query": "subject:invoice"})
 
