@@ -103,7 +103,7 @@ class GeoIndex:
         dlon = (self._lon - lon_r + math.pi) % (2 * math.pi) - math.pi
         a = np.sin(dlat / 2) ** 2 + self._cos_lat * math.cos(lat_r) * np.sin(dlon / 2) ** 2
         dist = 2 * EARTH_KM * np.arcsin(np.sqrt(np.clip(a, 0, 1)))
-        i = int(dist.argmin())
+        i = int(np.argmin(dist))
         if dist[i] > max_km:
             return None
         return Place(self._names[i], self._countries[i], self._search[i], float(dist[i]))
