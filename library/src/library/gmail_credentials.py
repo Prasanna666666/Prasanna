@@ -33,6 +33,14 @@ def save_refresh_token(token: str) -> None:
 
 
 def load_refresh_token() -> str | None:
+    """Read the Keychain token on macOS, or the Docker secret mounted by the host launcher."""
+    secret_file = __import__("os").environ.get("ATLAS_GMAIL_REFRESH_TOKEN_FILE", "")
+    if secret_file:
+        try:
+            value = __import__("pathlib").Path(secret_file).read_text(encoding="utf-8").strip()
+        except OSError as exc:
+            raise CredentialStoreUnavailable("The Gmail Keychain secret is unavailable to the connector") from exc
+        return value or None
     return _keyring().get_password(SERVICE, ACCOUNT)
 
 
