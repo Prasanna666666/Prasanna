@@ -313,8 +313,10 @@
         const headline = el('b', 'hc-head', card.headline);
         if (card.figure != null && module.id === 'travel') headline.dataset.figure = String(card.figure);
         node.append(headline);
-        if (card.sub) node.append(el('span', 'hc-sub', card.sub));
+        const sub = [card.sub, card.mail_checked_at ? 'Gmail checked ' + card.mail_checked_at : ''].filter(Boolean).join(' · ');
+        if (sub) node.append(el('span', 'hc-sub', sub));
         if (card.note) node.append(el('span', 'hc-note', card.note));
+        if (card.mail_note) node.append(el('span', 'hc-note', card.mail_note));
         if (card.items.length) node.append(cardRows(card.items));
         if (card.images.length && module.id !== 'travel') {
             const strip = el('div', 'hc-strip');
@@ -574,7 +576,11 @@
                     }));
                     documentCard.items = [...mailRows, ...documentCard.items].slice(0, 5);
                 }
-                state.homeData.cards.documents.mail = mail;
+                documentCard.mail_checked_at = mail.last_sync ? new Date(mail.last_sync).toLocaleTimeString() : '';
+                documentCard.mail_note = mail.error || (mail.recovered_expired_history
+                    ? 'Gmail history expired; only the last 30 days were recovered. Older mail may be missing.'
+                    : '');
+                documentCard.mail = mail;
                 load(state.homeData, state.homeData.refreshed_at).catch(() => {});
             } catch (_) {
                 /* keep the last checked mail evidence visible; the next poll retries */
