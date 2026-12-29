@@ -343,7 +343,7 @@ def overview(conn) -> dict[str, Any]:
             "status": r["status"],
             "files": len(json.loads(r["entries"])),
             "result": r["result"],
-            "undo_number": r["batch"] if r["status"] == "done" and r["kind"] not in ("export", filing.COPY) else "",
+            "undo_number": r["batch"] if r["status"] == "done" and r["kind"] != "export" else "",
         }
 
     cutoff = time.time() - EXPIRES_SECONDS
