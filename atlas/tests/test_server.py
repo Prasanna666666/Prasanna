@@ -58,6 +58,21 @@ def test_an_app_that_is_down_adds_nothing_to_search_and_shows_a_plain_page(runni
     json.dumps(running.json("/_atlas/api/modules"))
 
 
+
+def test_dashboard_refresh_updates_data_without_starting_a_file_scan(running, monkeypatch):
+    calls = []
+    monkeypatch.setattr(running.atlas.upstreams, "home", lambda: calls.append("home") or {})
+    monkeypatch.setattr(running.atlas.upstreams, "agenda", lambda: calls.append("agenda") or {})
+    host = f"atlas.localhost:{running.port}"
+    headers = {"Origin": f"http://{host}", "X-Atlas": "1"}
+    status, _, body = running.request("POST", "/_atlas/api/refresh", host, b"", headers)
+    result = json.loads(body)
+    assert status == 200 and result["ok"] is True and result["refreshed_at"]
+    assert calls == ["home", "agenda"]
+    assert not any(app.scanning for app in running.apps.values())
+    refused = running.request("POST", "/_atlas/api/refresh", host, b"", {"X-Atlas": "1"})
+    assert refused[0] == 403
+
 def start_update(running, origin=True, header=True):
     headers = {}
     if origin:
