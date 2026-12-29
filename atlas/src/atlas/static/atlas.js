@@ -38,6 +38,8 @@
         mode: 'light',
         refreshDashboard: null,
         refreshDashboardError: null,
+        gmailTimer: null,
+        homeData: null,
     };
     const byId = (id) => state.modules.find((m) => m.id === id);
     const origin = (module) => `${location.protocol}//${module.id}.${location.host}`;
@@ -535,6 +537,7 @@
                 if (!response.ok) throw new Error('Dashboard unavailable');
                 data = await response.json();
             }
+            state.homeData = data;
             const { cards, builds } = data;
             const shown = HOME_ORDER.filter((id) => cards[id]).map((id) => state.modules.find((m) => m.id === id));
             board.replaceChildren(...shown.filter(Boolean).map((m) => homeCard(m, cards[m.id])));
@@ -555,6 +558,30 @@
             }
         };
         state.refreshDashboard = load;
+        const refreshGmailUpdates = async () => {
+            try {
+                const response = await fetch('/_atlas/api/gmail/updates', { cache: 'no-store' });
+                if (!response.ok) throw new Error('Gmail refresh unavailable');
+                const mail = await response.json();
+                if (!state.homeData?.cards?.documents) return;
+                const documentCard = state.homeData.cards.documents;
+                documentCard.items = (documentCard.items || []).filter((item) => item.kind !== 'mail');
+                if (mail.connected) {
+                    const mailRows = (mail.messages || []).slice(0, 3).map((item) => ({
+                        label: item.subject || '(no subject)',
+                        value: item.from || '',
+                        kind: 'mail',
+                    }));
+                    documentCard.items = [...mailRows, ...documentCard.items].slice(0, 5);
+                }
+                state.homeData.cards.documents.mail = mail;
+                load(state.homeData, state.homeData.refreshed_at).catch(() => {});
+            } catch (_) {
+                /* keep the last checked mail evidence visible; the next poll retries */
+            }
+        };
+        refreshGmailUpdates();
+        state.gmailTimer = setInterval(refreshGmailUpdates, 60 * 1000);
         state.refreshDashboardError = (message) => {
             const last = refreshed.dataset.lastSuccess;
             refreshed.textContent = 'Refresh failed' + (last ? ' · last successful update ' + last : ' · no successful update recorded') + (message ? ' · ' + message : '');
@@ -600,6 +627,10 @@
         return box;
     };
     const render = () => {
+        if (state.gmailTimer) {
+            clearInterval(state.gmailTimer);
+            state.gmailTimer = null;
+        }
         const stage = $('#stage');
         const { module, route } = parse();
         scan.park.append(scan.panel); // out of the page being replaced: it goes back into the new overview below
