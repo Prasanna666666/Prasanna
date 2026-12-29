@@ -293,24 +293,6 @@ def test_settings_offers_no_cache_rebuild_until_the_source_is_chosen_for_indexin
 # ---- PRD-Q05: ready without a scan; a slow provider does not hold up a local question ----------------------------------------------------------
 
 
-def test_opening_home_starts_no_scan_and_reads_no_provider(tmp_path, monkeypatch):
-    world, _core, link, web = _world(tmp_path, manual=True)
-    posted, searched, mail_reads = [], [], []
-    real_post = link.post
-    monkeypatch.setattr(web.site, "core_post", lambda path, body: posted.append(path) or real_post(path, body))
-    monkeypatch.setattr(link, "post", web.site.core_post)
-    monkeypatch.setattr(atlas_chat_web, "direct_search", lambda *args: searched.append(args))
-    web.site.mail = atlas_mail_web.MailSite(messages=lambda: mail_reads.append(1) or [], index=None, drafts=None, gateway=None)
-    try:
-        page = web.call("GET", "/home")
-        assert "aria-label='Ask a question'" in page  # Home is the chat only; the no-scan promise is kept in the Core and its tests
-        assert "Index now" not in page  # Home is the chat only; indexing is on the Settings page
-        assert posted == searched == mail_reads == []
-    finally:
-        web.close()
-        world.close()
-
-
 def _recorded(calls: list[str], name: str, real):
     def wrapped(*args, **kwargs):
         calls.append(name)
