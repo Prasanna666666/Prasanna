@@ -369,14 +369,6 @@ final class WorkspaceModel: ObservableObject {
         do { return try await core.beginGmailConnect() } catch { describe(error); return nil }
     }
 
-    /// Settings (Routing): the Core's model choice is set to the routed model before the question is sent. Auto sends "auto".
-    /// A refused or unchanged choice leaves the question to go on under the model the Core already holds.
-    private func applyRouting() async {
-        let target = AtlasPreferences.routedModel(for: AtlasPreferences.routing)
-        guard target != (modelChoice?.choice ?? "auto") else { return }
-        await setModel(target)
-    }
-
     /// CHAT-03: a picture is looked at on this Mac; only the words found go with the question.
     func attach(_ file: URL?) async {
         attachedPicture = file; photoSeen = nil
@@ -397,7 +389,6 @@ final class WorkspaceModel: ObservableObject {
         }
         guard canAsk else { return }
         agentRun = agent; agentPaused = false
-        await applyRouting()
         request = TaskRequest(objective: draft, sourceScope: selectedSources.sorted(),
                               followUpOf: lastConversationTask, temporary: temporary, agent: agent, photo: photoSeen)
         photoSeen = nil; attachedPicture = nil
