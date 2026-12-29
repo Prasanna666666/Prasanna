@@ -1,4 +1,4 @@
-"""With sealing on, the reader's own notes (what it is reading now, its progress, the files it could not read, what it found) are sealed too, so no file name is left readable on the shared volume; the app still shows them. The mail caches that only the reader reads keep hashes, not paths (review item B1)."""
+"""With sealing on, the reader's own notes (what it is reading now, its progress, the files it could not read, what it found) are sealed too, so no file name is left readable on the shared volume; the app still shows them."""
 
 import json
 
@@ -57,9 +57,9 @@ def test_the_app_reads_sealed_notes_for_its_card_and_shows_nothing_when_it_canno
     monkeypatch.setattr(appstate, "parsed_dir", lambda: tmp_path)
     monkeypatch.setenv(batch.HANDOVER_PUBLIC_KEY, public)
     batch.write_note(tmp_path / ".now", "invoice-ACCT.pdf\nreading the text")
-    batch.write_note(tmp_path / ".progress", json.dumps({"documents": 3, "mails": 2, "attachments": 1}))
+    batch.write_note(tmp_path / ".progress", json.dumps({"documents": 3}))
     batch.write_note(tmp_path / ".unread-files", json.dumps(["locked.pdf: locked with a password"]))
-    batch.write_note(tmp_path / ".found", json.dumps({"documents": 9, "mails": 4, "by_folder": {"finance": 9}}))
+    batch.write_note(tmp_path / ".found", json.dumps({"documents": 9, "by_folder": {"finance": 9}}))
     batch.write_note(tmp_path / ".failed.json", json.dumps([{"name": "locked.pdf", "reason": "locked"}]))
     monkeypatch.delenv(batch.HANDOVER_PUBLIC_KEY)
     monkeypatch.setenv("ATLAS_PARSED", str(tmp_path))
