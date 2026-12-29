@@ -37,6 +37,7 @@
         frames: new Map(),
         mode: 'light',
         refreshDashboard: null,
+        refreshDashboardError: null,
     };
     const byId = (id) => state.modules.find((m) => m.id === id);
     const origin = (module) => `${location.protocol}//${module.id}.${location.host}`;
@@ -391,7 +392,9 @@
         const result = await response.json();
         if (!result.ok || !result.refreshed_at) {
             const detail = Object.values(result.errors || {}).join('; ');
-            throw new Error(detail || 'Dashboard refresh was incomplete');
+            const error = detail || 'Dashboard refresh was incomplete';
+            if (state.refreshDashboardError) state.refreshDashboardError(error);
+            throw new Error(error);
         }
         if (state.refreshDashboard) state.refreshDashboard(result.home, result.refreshed_at);
         return result.refreshed_at;
@@ -538,6 +541,7 @@
             if (successfulAt) {
                 const updated = new Date(successfulAt);
                 const next = new Date(updated.getTime() + DASHBOARD_REFRESH_MS);
+                refreshed.dataset.lastSuccess = updated.toLocaleTimeString();
                 refreshed.textContent =
                     'Last successful refresh ' + updated.toLocaleTimeString() + ' · next automatic refresh ' + next.toLocaleTimeString();
             } else {
@@ -548,6 +552,10 @@
             }
         };
         state.refreshDashboard = load;
+        state.refreshDashboardError = (message) => {
+            const last = refreshed.dataset.lastSuccess;
+            refreshed.textContent = 'Refresh failed' + (last ? ' · last successful update ' + last : ' · no successful update recorded') + (message ? ' · ' + message : '');
+        };
         load().catch(() => {
             board.replaceChildren(el('div', 'empty', 'The home page could not be loaded.'));
             refreshed.textContent = 'Dashboard data is unavailable.';
@@ -1382,7 +1390,7 @@
         refreshHealth();
         setInterval(refreshHealth, 15000);
         setInterval(() => {
-            refreshAllDashboards().catch(() => {});
+            refreshAllDashboards().catch((error) => state.refreshDashboardError?.(error.message));
         }, DASHBOARD_REFRESH_MS);
         // a read that is already running (the page was reloaded, or opened later): bring its panel and its Pause and Stop buttons back
         try {
