@@ -17,7 +17,7 @@ from typing import Any
 from .attachment_review import AttachmentRefused, bind_review_authority
 from .documents import matched, question_terms
 from .evidence import StoredSource
-from .mail_attachment_facts import attachment_facts
+from .mail_attachment_facts import attachment_facts, extracted_attachment_entry
 from .rules import load_rules
 
 _PAGE_QUERY = "newer_than:30d"
@@ -311,10 +311,15 @@ class LiveMailEvidence:
                     return {"state": "denied", "items": []}
                 entries = []
                 for choice in attachments["choices"][:4]:
-                    if isinstance(choice, dict) and choice.get("status") == "previewed" and isinstance(choice.get("name"), str):
+                    if (
+                        isinstance(choice, dict)
+                        and choice.get("status") == "previewed"
+                        and isinstance(choice.get("name"), str)
+                        and isinstance(choice.get("text"), str)
+                    ):
                         name = choice["name"]
                         suffix = name.rsplit(".", 1)[-1].lower() if "." in name else ""
-                        entries.append({"name": name, "type": suffix or "file"})
+                        entries.append(extracted_attachment_entry(name, suffix or "file", choice["text"]))
                 facts.extend(attachment_facts(entries, sender="", sent=""))
         if not current():
             return {"state": "denied", "items": []}
