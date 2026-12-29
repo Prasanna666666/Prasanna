@@ -355,30 +355,16 @@ class ConsentService:
             raise CoreError("source_denied") from None
 
     def list_useful_mail(self, limit: int = 30) -> dict[str, Any]:
-        """Recent provider mail for owner pages, read on demand; production Gmail never falls back to a local MailIndex."""
-        if self._live_mail is not None:
-            return self._live_mail.list_useful_mail(limit)
-        index = self._indexes.get(load_rules().raw["mail_index_source"])  # legacy/test mailbox only
-        if index is None:
+        """Read recent mail live from the connected provider; never consult a local mailbox index."""
+        if self._live_mail is None:
             return {"state": "not_connected", "items": []}
-        try:
-            return {"state": "available", "items": index.list_useful(limit)}
-        except PermissionRevoked:
-            raise CoreError("source_denied") from None
+        return self._live_mail.list_useful_mail(limit)
 
     def list_mail_attachments(self) -> dict[str, Any]:
-        """INS-01 / PAGE-01: content-free facts from safely reviewed provider attachments under both separate grants."""
-        if self._live_mail is not None:
-            return self._live_mail.list_mail_attachments()
-        index = self._indexes.get(load_rules().raw["mail_index_source"])  # legacy/test mailbox only
-        if index is None:
+        """Read content-free facts from provider attachments reviewed under both separate grants."""
+        if self._live_mail is None:
             return {"state": "not_connected", "items": []}
-        if not index.attachment_store_connected:
-            return {"state": "not_built", "items": []}  # the encrypted attachment index is not connected (qualified package not present)
-        try:
-            return {"state": "available", "items": index.list_attachment_facts()}
-        except PermissionRevoked:
-            raise CoreError("source_denied") from None
+        return self._live_mail.list_mail_attachments()
 
     def search_document_ocr_drafts(self, query: str) -> dict[str, Any]:
         """Search the OCR drafts of the document source for a query."""
