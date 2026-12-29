@@ -167,7 +167,7 @@ def update_clamav_signatures() -> bool:
     if updater is None:
         return False
     try:
-        result = subprocess.run(
+        subprocess.run(
             [updater, "--stdout", f"--datadir={_clamav_database()}"],
             capture_output=True,
             text=True,
