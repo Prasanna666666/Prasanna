@@ -64,3 +64,31 @@ def test_refresh_failure_does_not_expose_provider_or_message_details(tmp_path, m
     result = gmail_updates.refresh_gmail_updates()
     assert result["error"] == "Gmail could not be refreshed; check the connection and message safety checks."
     assert "secret token" not in str(result)
+
+
+def test_assistant_search_uses_the_signed_connector_proxy(monkeypatch):
+    monkeypatch.setenv("ATLAS_GMAIL_SERVICE_URL", "http://gmail:8503")
+    calls = []
+    monkeypatch.setattr(
+        gmail_updates,
+        "_connector_request",
+        lambda method, path, payload=None: calls.append((method, path, payload)) or {"count": 0, "messages": []},
+    )
+
+    result = gmail_updates.search_gmail_messages("from:bank", 3)
+
+    assert result == {"count": 0, "messages": []}
+    assert calls == [("POST", "/search", {"query": "from:bank", "limit": 3})]
+
+
+def test_dashboard_history_uses_the_signed_connector_proxy(monkeypatch):
+    monkeypatch.setenv("ATLAS_GMAIL_SERVICE_URL", "http://gmail:8503")
+    calls = []
+    monkeypatch.setattr(
+        gmail_updates,
+        "_connector_request",
+        lambda method, path, payload=None: calls.append((method, path)) or {"connected": True, "messages": []},
+    )
+
+    assert gmail_updates.refresh_gmail_updates() == {"connected": True, "messages": []}
+    assert calls == [("GET", "/updates")]
