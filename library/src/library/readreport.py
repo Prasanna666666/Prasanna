@@ -68,6 +68,6 @@ def summary(conn) -> dict[str, Any]:
         },
         "waiting_for_the_model": conn.execute("SELECT COUNT(*) FROM documents WHERE judged=0").fetchone()[0],
         "set_aside_as_not_relevant": set_aside,
-        "note": "Set aside means the document was read and stored but not sent to the model, because it did not look relevant (mostly mail such as newsletters). Files in your category folders are always sent to the model.",
+        "note": "Set aside means a local document was read and stored but not sent to the model because it did not look relevant. Files in your category folders are always sent to the model.",
         "as_of": "the last full read" if found else "no full read has run yet",
     }
