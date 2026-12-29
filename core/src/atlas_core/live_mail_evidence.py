@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import threading
 from dataclasses import dataclass
+from collections.abc import Callable
 from typing import Any
 
 from .attachment_review import AttachmentRefused, bind_review_authority
@@ -50,10 +51,10 @@ class LiveMailEvidence:
         owner = self._clients.active_owner()
         return owner if isinstance(owner, str) and self._clients.is_owner(owner) else None
 
-    def _owner_current(self, owner: str):
+    def _owner_current(self, owner: str) -> Callable[[], bool]:
         return lambda: self._clients.is_owner(owner)
 
-    def _mail_authority(self, owner: str):
+    def _mail_authority(self, owner: str) -> Callable[[], bool] | None:
         grant = self._access.grant_id(load_rules().mail_index_source)
         if grant is None:
             return None
@@ -61,7 +62,7 @@ class LiveMailEvidence:
             return self._owner_current(owner)() and self._access.retain_granted({load_rules().mail_index_source: grant}) == {load_rules().mail_index_source}
         return current
 
-    def _attachment_authority(self, owner: str):
+    def _attachment_authority(self, owner: str) -> Callable[[], bool]:
         return bind_review_authority(
             load_rules().mail_index_source,
             load_rules().attachment_type,
@@ -70,7 +71,7 @@ class LiveMailEvidence:
             self._owner_current(owner),
         )
 
-    def _request(self, owner: str, provider: str, operation: str, body: dict[str, Any], current):
+    def _request(self, owner: str, provider: str, operation: str, body: dict[str, Any], current: Callable[[], bool]) -> tuple[dict[str, Any] | None, Callable[[], bool] | None]:
         if not current():
             return None, None
         try:
@@ -81,7 +82,7 @@ class LiveMailEvidence:
             return None, None
         return result, valid
 
-    def _search(self, owner: str, provider: str, query: str, current):
+    def _search(self, owner: str, provider: str, query: str, current: Callable[[], bool]) -> tuple[str, int, Callable[[], bool]] | None:
         result, valid = self._request(owner, provider, "search", {"query": query}, current)
         if result is None:
             return None
@@ -90,13 +91,13 @@ class LiveMailEvidence:
             return None
         return ticket, min(count, _PAGE_MESSAGES), valid
 
-    def _preview(self, owner: str, provider: str, ticket: str, position: int, current):
+    def _preview(self, owner: str, provider: str, ticket: str, position: int, current: Callable[[], bool]) -> tuple[dict[str, Any], Callable[[], bool]] | None:
         result, valid = self._request(owner, provider, "preview", {"ticket": ticket, "position": position}, current)
         if result is None or not isinstance(result.get("original_sha256"), str) or not isinstance(result.get("text"), str):
             return None
         return result, valid
 
-    def _attachments(self, owner: str, provider: str, ticket: str, position: int, digest: str, current):
+    def _attachments(self, owner: str, provider: str, ticket: str, position: int, digest: str, current: Callable[[], bool]) -> tuple[dict[str, Any] | None, Callable[[], bool] | None]:
         result, valid = self._request(
             owner, provider, "attachments",
             {"ticket": ticket, "position": position, "original_sha256": digest, "all_parts": True},
@@ -175,8 +176,12 @@ class LiveMailEvidence:
                         passages.append((score, self._passage(source, "body", 0, len(text))))
                     continue
                 attachments, attachment_current = self._attachments(owner, provider, ticket, position, digest, current)
-                if attachments is None or not attachment_current():
+                if not current():
+                    return []
+                if attachments is None:
                     continue
+                if not attachment_current():
+                    return []
                 for choice in attachments["choices"][:4]:
                     if not isinstance(choice, dict) or choice.get("status") != "previewed" or not isinstance(choice.get("text"), str):
                         continue
