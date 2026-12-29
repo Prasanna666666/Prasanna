@@ -23,13 +23,15 @@ def get_preferences() -> dict[str, bool]:
         raw = json.loads(_path().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         raw = {}
+    photos_configured = pictures.configured()
     photos_auto = False
-    if pictures.configured():
+    if photos_configured:
         engine = pictures.build_engine()
         photos_auto = bool(engine.settings.auto_scan)
     return {
         "documents_auto": raw.get("documents_auto") is True,
         "photos_auto": photos_auto,
+        "photos_configured": photos_configured,
     }
 
 
