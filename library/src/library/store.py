@@ -259,10 +259,6 @@ def _forget(conn, directory: Path, where: str, args: tuple = ()) -> int:
     return len(rows)
 
 
-def forget_mail(conn, directory: Path) -> int:
-    """Forget every mail (and what was taken out of it) that is held here, so that mail is read again, from the mailboxes now chosen only."""
-    return _forget(conn, directory, "area='mail'")
-
 
 def forget_stale_reads(conn, directory: Path, better_engine: str = "") -> int:
     """Forget what was read with something left out under limits that have since changed (each document records the version of the limits it was read under and which of them cut it),
