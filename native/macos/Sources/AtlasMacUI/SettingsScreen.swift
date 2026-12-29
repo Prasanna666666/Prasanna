@@ -204,6 +204,8 @@ struct SettingsScreen: View {
             }
             if !shownUpdates.isEmpty {
                 group("Updates") {
+                    Button("Refresh now") { Task { await model.refreshAll() } }
+                        .buttonStyle(.plain).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.accent)
                     ForEach(shownUpdates) { update in
                         updateRow(update)
                         if update.pace == "morning" {
@@ -302,14 +304,8 @@ struct SettingsScreen: View {
             HStack(spacing: 16) {
                 Text(Self.updateName(update.watcherId)).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.text)
                 Spacer()
-                if update.updating == true {
-                    Text("Updating").font(AtlasStyle.body).foregroundStyle(AtlasStyle.muted)
-                } else {
-                    Button(update.watcherId == "documents" || update.watcherId == "photos" ? "Index now" : "Update now") {
-                        Task { await model.updateNow(update.watcherId) }
-                    }
-                    .buttonStyle(.plain).font(AtlasStyle.body).foregroundStyle(AtlasStyle.accent)
-                }
+                Text(update.updating == true ? "Updating" : "Ready")
+                    .font(AtlasStyle.body).foregroundStyle(AtlasStyle.muted)
             }
             .padding(.vertical, AtlasStyle.rowPadding)
         }
