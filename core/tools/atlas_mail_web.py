@@ -5,13 +5,10 @@ Everything shown is escaped. Sending is unavailable unless an explicitly approve
 
 from __future__ import annotations
 
-import hashlib
 import html
 import re
 import sys
-from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import date
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
