@@ -590,7 +590,7 @@ class Handler(BaseHTTPRequestHandler):
     def _send(self, status: int, body: bytes, kind: str = "text/html; charset=utf-8", extra: dict | None = None) -> None:
         nonce = secrets.token_urlsafe(16)  # F2: a fresh nonce for every response; only inline scripts that carry it run
         if kind.startswith("text/html"):
-            if status == 200:
+            if status == HTTP_OK:
                 body = self._dashboard_refresh(body)
             body = self._typed_in_chat(body)
             body = body.replace(b"</head>", FAVICON_LINK + b"</head>", 1)
