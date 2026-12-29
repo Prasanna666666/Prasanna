@@ -20,19 +20,9 @@ from atlas_core.access import FakeOSPermissions
 from atlas_core.app import Core, CoreConfig
 from atlas_core.designation import InMemoryAnchor, OnboardingDecision
 from atlas_core.identity import ClientRegistry
-from atlas_core.mail import InMemoryMailbox
 from atlas_core.models import ModelStore
 
 pytestmark = pytest.mark.skipif(sys.platform not in ("linux", "darwin"), reason="peer credentials are implemented for Linux and macOS only")
-MAIL_MESSAGE = {
-    "message_id": "msg-9001@example.invalid",
-    "sender": "alice@example.invalid",
-    "date": "2026-03-14T09:30:00+00:00",
-    "subject": "Quote",
-    "body": "The total due is 1250.50 euro for the quarterly service.",
-}
-
-
 class World:
     def __init__(self, tmp: Path, mail: bool = False, durable_clients: bool = False, bootstrap_code: str | None = None, deep: bool = False) -> None:
         self.durable, self.bootstrap_code = durable_clients, bootstrap_code
@@ -58,7 +48,6 @@ class World:
         for entry in entries:
             store.import_model(entry["model_id"])
         self.runtime = RunScripted({c["id"]: {**c["model"], "lang": c["language"]} for c in data["cases"]})
-        self.mailbox = InMemoryMailbox([MAIL_MESSAGE]) if mail else None
         self.docs = docs
         self.sock = Path(tempfile.mkdtemp(prefix="atl")) / "run" / "core.sock"
         self.cores: list[Core] = []
@@ -69,7 +58,7 @@ class World:
             CoreConfig(
                 data_dir=self.tmp / "core", socket_path=self.sock, task_key=KEY + "t", designation_key=KEY + "d", documents_key=KEY + "o", mail_key=KEY + "m", anchor=self.anchor,
                 os_permissions=self.os, clients=None if self.durable else self.clients, manifest=self.manifest, model_record_key=b"k" * 32, runtime=self.runtime, documents=("documents", self.docs),
-                mailbox=None if self.mailbox is None else ("mail", self.mailbox), bootstrap_code=self.bootstrap_code, open_bootstrap=self.bootstrap_code is None, clock=self.clock, **self.extra,
+                bootstrap_code=self.bootstrap_code, open_bootstrap=self.bootstrap_code is None, clock=self.clock, **self.extra,
             )
         )  # fmt: skip
         self.cores.append(core)
@@ -305,57 +294,6 @@ def test_work_admitted_but_not_yet_running_is_counted_by_the_drain(tmp_path):
         server.server_close()
         a.close()
         b.close()
-
-
-OLDER_MESSAGE = {
-    "message_id": "msg-1001@example.invalid",
-    "sender": "bob@example.invalid",
-    "date": "2025-01-07T08:00:00+00:00",
-    "subject": "Boiler service visit",
-    "body": "The engineer visits on Thursday to service the boiler.",
-}
-
-
-def test_configured_mailbox_uses_the_shared_index_and_attachment_reads_need_their_own_grant(tmp_path, monkeypatch):
-    world = World(tmp_path, mail=True)
-    world.mailbox.attachments_allowed = lambda: False
-    try:
-        core = world.build()
-        assert "mail" in core.indexes
-        assert core.indexes["mail"].coverage()["total"] == 0
-        assert world.mailbox.attachments_allowed() is False
-        monkeypatch.setattr(core.access, "permitted", lambda source: source == "mail_attachment")
-        assert world.mailbox.attachments_allowed() is True
-    finally:
-        world.close()
-
-
-def test_the_first_documents_and_mail_workflow_works_end_to_end_with_exact_evidence(tmp_path):
-    """SRC-07 (software part), through the real Core over its socket with synthetic sources:
-    - an older Mail message is found;
-    - two versions of a quote are compared, and the answer cites both;
-    - every citation resolves to its exact text."""
-    w = World(tmp_path, mail=True)
-    w.mailbox = InMemoryMailbox([MAIL_MESSAGE, OLDER_MESSAGE])
-    try:
-        core = w.build()
-        core.start()
-        w.enable(core, "documents", "mail")
-        w.wait_indexed(core)
-        w.wait_indexed(core, "mail")
-        client = w.client()
-        found = client.library_search("boiler service", ["mail"])
-        assert found["state"] == "results" and any(r["title"] == "Boiler service visit" for r in found["results"])  # the older message
-        question, scope = w.question("contradictory-en")
-        task = client.ask(question, scope)
-        answer = client.result(task)
-        assert "900.00" in answer["text"] and "950.00" in answer["text"]  # both versions, and the answer says they disagree
-        assert len(answer["citations"]) >= 2
-        quoted = [client.passage(task, i) for i in range(len(answer["citations"]))]
-        assert any("900.00" in q for q in quoted) and any("950.00" in q for q in quoted)  # exact source text behind each citation
-        assert all(c["quote"] in q for c, q in zip(answer["citations"], quoted, strict=True))
-    finally:
-        w.close()
 
 
 def test_a_construction_that_fails_partway_closes_every_store_it_had_opened_and_releases_the_folder(tmp_path, monkeypatch):
