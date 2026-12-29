@@ -464,60 +464,13 @@ def _update_button(source: str, label: str) -> str:
     )
 
 
-MORNING = {"mail": "Mail", "notes": "Notes, reminders and calendar"}  # these update by themselves every morning; documents and photos only from their button
-
-
-def _morning_rows(rows: dict[str, dict[str, Any]]) -> str:
-    """Mail and notes each have a button that updates them now and a switch for the update every morning (UC-038)."""
-    out = ""
-    for source, name in MORNING.items():
-        if (row := rows.get(source)) is None:
-            continue
-        on, label = row.get("state") != "paused", f"Update {name.lower()} automatically"
-        switch = _switch(label, "/setup/update", on, {"source": source, "auto": "off" if on else "on"})
-        out += _row(name, f"<span class='controls'>{_update_button(source, name)}</span>", _when(row), icon=source)
-        out += f"<div class='sub-row'><span>{'Every morning at 05:00' if on else 'Every morning: off'}</span>{switch}</div>"
-        if "attachments" in row:
-            out += _attachments_row(source, row)
-    return out
-
-
-NOT_OPENED = {
-    "contains_a_program_or_macro": "has a program or macro inside",
-    "contains_another_file": "has another program inside",
-    "not_what_its_name_says": "is not the kind of file its name says",
-    "unpacks_to_too_much": "unpacks to far too much",
-    "encrypted": "is locked with a password",
-    "a_kind_atlas_does_not_open": "is a kind Atlas does not open",
-    "too_large": "is too large",
-    "oversized": "is too large",
-    "too_many_files": "was one of too many files",
-    "ocr_required": "is a scan without text",
-}
-
-
-def _attachments_row(source: str, row: dict[str, Any]) -> str:
-    """The switch for reading attached files, and on a tap the files that were not opened, each with its reason."""
-    on, files = row.get("attachments") is True, row.get("unopened") or []
-    switch = _switch("Read mail attachments", "/setup/update", on, {"source": source, "files": "off" if on else "on"})
-    out = f"<div class='sub-row'><span>{'Attachments too. Each file is checked before it is opened' if on else 'Attachments: off'}</span>{switch}</div>"
-    if files:
-        said = "".join(f"<li>{_e(f['name'])} {_e(NOT_OPENED.get(f['reason'], 'could not be read'))}</li>" for f in files)
-        out += f"<details class='more-sizes'><summary>{len(files)} not opened</summary><ul>{said}</ul></details>"
-    return out
-
-
 def update_requests(form: dict[str, str]) -> list[dict[str, Any]]:
     """What an update control asks the Core for; nothing for a form this page never made."""
     source = form.get("source", "")
-    if source in (*MORNING, "documents", "photos") and form.get("now") == "yes":
+    if source in ("documents", "photos") and form.get("now") == "yes":
         return [{"watcher_id": source, "update_now": True}]
-    if source in MORNING and form.get("auto") in ("on", "off"):
-        return [{"watcher_id": source, "paused": form["auto"] == "off"}]
     if source == "photos" and form.get("kind") in DETECTS and form.get("look") in ("on", "off"):
         return [{"watcher_id": source, "detects": {form["kind"]: form["look"] == "on"}}]
-    if source == "mail" and form.get("files") in ("on", "off"):
-        return [{"watcher_id": source, "read_attachments": form["files"] == "on"}]
     return []
 
 
@@ -669,7 +622,6 @@ def settings_page(  # noqa: PLR0913 - one named input per group
             "Your data",
             _read_tiles(index)
             + "<div class='lines'>"
-            + _morning_rows(rows)
             + _folder_row("Documents", "docs", site.docs, rows.get("documents"))
             + _folder_row("Photos", "photos", site.photos, rows.get("photos"))
             + _detect_rows(rows.get("photos"))
