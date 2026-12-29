@@ -1,4 +1,4 @@
-"""PRD-Q14: what an on-demand lookup at the design size actually covers. SYNTHETIC data; times are printed by the benchmark, not asserted."""
+"""PRD-Q14: on-demand lookup coverage at the design size. Synthetic data only."""
 
 from __future__ import annotations
 
@@ -12,16 +12,14 @@ if str(EVALS) not in sys.path:
 import ondemand_benchmark as bench  # noqa: E402
 
 
-def test_coverage_of_on_demand_lookups_is_reported_as_it_is():
+def test_live_provider_search_is_bounded_and_reports_partial_coverage():
     result = bench.run()
     for row in result["mail"]:
-        assert row["unread"] == 0 and row["searches"] <= bench.gmail.MAIL_SEARCHES and row["read"] <= 8 * row["searches"]  # never the mailbox
-        if row["query"] == "Q25999":
-            assert (row["searches"], row["read"], row["partial"], row["target_found"]) == (1, 1, False, True)
-        elif row["query"] == "invoice OR Q10":  # an old message holding all the words is found by the narrower search
-            assert row["target_found"] and row["partial"]
+        assert row["unread"] == 0
+        assert row["searches"] == 1 and row["read"] <= 8
+        if row["query"] in {"Q25999", "Q10"}:
+            assert row["read"] == 1 and not row["partial"] and row["target_found"]
         else:
-            assert row["searches"] == bench.gmail.MAIL_SEARCHES and row["read"] == 8 + 4 * 7 and row["partial"]  # each older page repeats one
-            assert row["target_found"] is (row["wanted"] == "m25800")  # the 21st newest is reached; the oldest is not, and it says partial
+            assert row["read"] == 8 and row["partial"] and not row["target_found"]
     for row in result["documents"]:
         assert row["read"] == bench.DOCUMENTS and row["not_read"] == 0 and row["target_found"] and row["state"] == "results"
