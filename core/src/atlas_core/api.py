@@ -1093,7 +1093,7 @@ class CoreApi:
         reply.delivery_guard = delivery_guard
         return reply
 
-    def _owner_insight_inputs(self, owner: bool, names: dict[str, str], granted: list[str]) -> tuple[dict[str, Any] | None, dict[str, Any] | None, dict[str, Any] | None]:
+    def _owner_insight_inputs(self, owner: bool, names: dict[str, str], granted: list[str]) -> tuple[dict[str, Any] | None, dict[str, Any] | None, list[dict[str, Any]] | None]:
         """Read optional owner-only Mail and Travel inputs, adding only granted source labels."""
         mail = travel = None
         if owner and self._consent is not None:
