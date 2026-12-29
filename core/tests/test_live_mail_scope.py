@@ -37,3 +37,10 @@ def test_paired_device_does_not_inherit_the_owners_attachment_grant(tmp_path):
 
     assert status == 201
     assert world.service.get(created["task_id"])["source_scope"] == ["mail"]
+
+def test_attachment_disclosure_depends_on_the_separate_attachment_source():
+    from atlas_core.rules import load_rules
+
+    rules = load_rules()
+    assert rules.discloses_attachments(["mail"])
+    assert not rules.discloses_attachments(["mail", "mail_attachment"])
