@@ -252,6 +252,15 @@ final class WorkspaceModel: ObservableObject {
         } catch { describe(error) }
     }
 
+    /// UC-L15: save only a folder explicitly selected through the system picker.
+    func setBackupFolder(_ folder: URL) async {
+        guard let core else { return }
+        do {
+            try await core.setBackupFolder(folder.path)
+            await loadBackup()
+        } catch { describe(error) }
+    }
+
     func loadSourceUpdates() async {
         guard let core else { sourceUpdates = []; return }
         sourceUpdates = (try? await core.sourceUpdates())?.filter { $0.pace != nil || $0.watcherId == "documents" || $0.watcherId == "photos" } ?? []
