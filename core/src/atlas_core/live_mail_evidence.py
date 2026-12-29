@@ -81,7 +81,7 @@ class LiveMailEvidence:
             result, valid = self._port.request(owner, provider, operation, body, current)
         except (OSError, ValueError, RecursionError):
             return None, None
-        if not current() or not valid():
+        if valid is None or not current() or not valid():
             return None, None
         return result, valid
 
@@ -109,7 +109,7 @@ class LiveMailEvidence:
 
     def _attachments(
         self, owner: str, provider: str, ticket: str, position: int, digest: str, current: Callable[[], bool]
-    ) -> tuple[dict[str, Any] | None, Callable[[], bool] | None]:
+    ) -> tuple[dict[str, Any], Callable[[], bool]] | None:
         result, valid = self._request(
             owner,
             provider,
@@ -117,7 +117,7 @@ class LiveMailEvidence:
             {"ticket": ticket, "position": position, "original_sha256": digest, "all_parts": True},
             current,
         )
-        return (result, valid) if result is not None and isinstance(result.get("choices"), list) else (None, None)
+        return (result, valid) if result is not None and valid is not None and isinstance(result.get("choices"), list) else None
 
     def _remember(self, source_id: str, reference: _Reference) -> None:
         with self._lock:
@@ -235,28 +235,29 @@ class LiveMailEvidence:
                             passage["attribution"] = "quoted"
                         passages.append((max(header_scores), passage))
                     continue
-                attachments, attachment_current = self._attachments(owner, provider, ticket, position, digest, current)
+                attachment_result = self._attachments(owner, provider, ticket, position, digest, current)
                 if not current():
                     return []
-                if attachments is None:
+                if attachment_result is None:
                     if not current() or not ticket_current():
                         return []
                     continue
+                attachments, attachment_current = attachment_result
                 if not attachment_current():
                     return []
                 for choice in attachments["choices"][:4]:
                     if not isinstance(choice, dict) or choice.get("status") != "previewed" or choice.get("partial") or not isinstance(choice.get("text"), str):
                         continue
                     text = choice["text"]
-                    part = choice.get("part")
+                    attachment_part = choice.get("part")
                     name = choice.get("name")
-                    if not isinstance(part, str) or not isinstance(name, str) or not text or not attachment_current():
+                    if not isinstance(attachment_part, str) or not isinstance(name, str) or not text or not attachment_current():
                         continue
-                    source_id = self._source_id(provider, message_id, digest, attachment_type, part)
+                    source_id = self._source_id(provider, message_id, digest, attachment_type, attachment_part)
                     source = StoredSource(
                         source_id, attachment_type, text, parts={"attachment": (0, len(text))}, sensitivity=rules.sensitivity_of(attachment_type), title=name
                     )
-                    self._remember(source_id, _Reference(provider, query, digest, attachment_type, message_id, part, name))
+                    self._remember(source_id, _Reference(provider, query, digest, attachment_type, message_id, attachment_part, name))
                     score = matched(words, text)
                     if score > 0:
                         passages.append((score, self._passage(source, "attachment", 0, len(text))))
@@ -298,8 +299,11 @@ class LiveMailEvidence:
                     return None
                 source, _ = self._message_source(reference.provider, item)
                 return source if source.source_id == source_id else None
-            attachments, attachment_current = self._attachments(owner, reference.provider, ticket, position, reference.original_sha256, current)
-            if attachments is None or not attachment_current():
+            attachment_result = self._attachments(owner, reference.provider, ticket, position, reference.original_sha256, current)
+            if attachment_result is None:
+                return None
+            attachments, attachment_current = attachment_result
+            if not attachment_current():
                 return None
             for choice in attachments["choices"][:4]:
                 if (
@@ -403,11 +407,12 @@ class LiveMailEvidence:
             item, preview_current = preview
             if not preview_current() or not ticket_current():
                 return None
-            attachments, attachment_current = self._attachments(owner, provider, ticket, position, item["original_sha256"], current)
-            if attachments is None:
+            attachment_result = self._attachments(owner, provider, ticket, position, item["original_sha256"], current)
+            if attachment_result is None:
                 if not current() or not ticket_current():
                     return None
                 continue
+            attachments, attachment_current = attachment_result
             if not attachment_current() or not ticket_current():
                 return None
             entries = self._attachment_entries(attachments["choices"])
