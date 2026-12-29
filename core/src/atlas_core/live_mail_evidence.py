@@ -87,7 +87,7 @@ class LiveMailEvidence:
 
     def _search(self, owner: str, provider: str, query: str, current: Callable[[], bool]) -> tuple[str, int, Callable[[], bool]] | None:
         result, valid = self._request(owner, provider, "search", {"query": query}, current)
-        if result is None:
+        if result is None or valid is None:
             return None
         ticket, count = result.get("ticket"), result.get("count")
         if not isinstance(ticket, str) or type(count) is not int or count < 0:
