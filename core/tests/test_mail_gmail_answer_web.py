@@ -182,7 +182,7 @@ def script(world: World, answer: str, quote: str) -> None:
 
 
 def ask_link(browser: Browser, subject: str) -> str:
-    page = browser.page("/chat", {"q": "emails about boiler", "also_gmail": "1"})
+    page = browser.page("/mail", {"q": "boiler"})
     row = next(item for item in page.split("<li>") if f"<strong>{subject}</strong>" in item)
     return re.search(r"href='(/mail/gmail/ask\?[^']+)'", row)[1].replace("&amp;", "&")
 
