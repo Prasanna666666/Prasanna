@@ -151,19 +151,28 @@ def test_a_docx_with_xml_entities_is_refused(tmp_path):
         extraction.extract(tmp_path / "evil.docx")
 
 
-def test_an_email_and_its_attachment_each_become_a_document(tmp_path):
+def test_local_batch_rejects_email_and_does_not_persist_its_attachment(tmp_path):
     from email.message import EmailMessage
 
-    m = EmailMessage()
-    m["From"], m["To"], m["Subject"], m["Date"] = "shop@example.com", "me@example.com", "Uw factuur", "Mon, 05 Oct 2026 10:00:00 +0000"
-    m.set_content("Zie bijlage voor uw factuur van 60,50.")
-    m.add_attachment(b"Factuur Ziggo totaal 60,50", maintype="text", subtype="plain", filename="factuur.txt")
+    message = EmailMessage()
+    message["From"], message["To"], message["Subject"] = (
+        "shop@example.com",
+        "me@example.com",
+        "Uw factuur",
+    )
+    message.set_content("Zie bijlage voor uw factuur.")
+    message.add_attachment(
+        b"Factuur Ziggo totaal 60,50",
+        maintype="text",
+        subtype="plain",
+        filename="factuur.txt",
+    )
     (tmp_path / "in").mkdir()
-    (tmp_path / "in" / "mail.eml").write_bytes(bytes(m))
-    batch.process_inbox(tmp_path / "in", tmp_path / "out", isolated=False)
-    docs = [json.loads(p.read_text()) for p in (tmp_path / "out").glob("*.json")]
-    assert sorted(d["name"] for d in docs) == ["mail.eml", "mail.eml/factuur.txt"]
-    assert any("Uw factuur" in d["text"] for d in docs) and any("totaal 60,50" in d["text"] for d in docs)
+    (tmp_path / "in" / "mail.eml").write_bytes(bytes(message))
+    counts = batch.process_inbox(tmp_path / "in", tmp_path / "out", isolated=False)
+    assert counts["parsed"] == 0
+    assert counts["skipped"] == 1
+    assert not list((tmp_path / "out").glob("*.json"))
 
 
 def test_zip_archives_are_opened_file_by_file_and_stay_bounded(tmp_path):
