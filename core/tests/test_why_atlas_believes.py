@@ -88,7 +88,7 @@ def _one(index, source_type, words, part=None):
 
 def test_every_source_type_answers_where_which_version_and_why_in_the_same_strict_shape(sources):
     docs, finance, calendar = sources
-    store = Stores(docs, mail, finance, calendar)
+    store = Stores(docs, finance, calendar)
     page = _one(docs, "documents", "total due payable")
     paragraph = _one(docs, "documents", "deposit returned")
     section = _one(docs, "documents", "gym month")
