@@ -38,7 +38,7 @@ from .egress import EgressGateway, PublicRequestBudget, public_search_template
 from .fetch_worker import IsolatedTransport
 from .finance_calc import MONEY_DOMAIN
 from .gguf_runtime import GgufRuntime, LocalModelRuntimes
-from .gmail_mailbox import GmailMailbox, GmailPermission, GmailSignIn
+from .gmail_mailbox import GmailSignIn
 from .health_calc import HEALTH_DOMAIN
 from .intelligence import ModelRuntime
 from .isolated import IsolatedEngine
@@ -401,11 +401,15 @@ def _connector_secrets(data_dir: Path, items: KeychainItems) -> KeychainSecrets 
 
 
 def _mail_source(options: HostOptions, secrets: KeychainSecrets | None) -> tuple[tuple[str, Any] | None, GmailSignIn | None]:
-    """The mailbox to copy and the kept Gmail sign-in: the designated Apple Mail folder when there is one, else the owner's Gmail."""
+    """Return an explicitly designated legacy Apple Mail folder, if any, and the Gmail OAuth sign-in.
+
+    Gmail is never adapted into a local MailIndex. Its messages and attachments are read
+    on demand by the live provider connector (DesktopMailPort); OAuth is its authority.
+    """
     sign_in = None if secrets is None else GmailSignIn(secrets)
     if options.mail is not None:
         return (options.mail[0], EmlxMailbox(options.mail[1])), sign_in
-    return (None if sign_in is None else (load_rules().mail_index_source, GmailMailbox(sign_in))), sign_in
+    return None, sign_in
 
 
 def _read_installed_keys(items: KeychainItems, data_dir: Path, restore_lock: Path | None) -> tuple[dict[str, str], bytes]:
@@ -483,8 +487,6 @@ def build_config(data_dir: Path, socket_path: Path, bootstrap_code: str | None, 
     connector_secrets = _connector_secrets(data_dir, items)
     mailbox, gmail = _mail_source(options, connector_secrets)
     platform: Any = FolderPermissions(folders)
-    if mailbox is not None and gmail is not None and options.mail is None:
-        platform = GmailPermission(mailbox[0], gmail, platform)
     permissions = OwnStorePermissions(frozenset({MONEY_DOMAIN, HEALTH_DOMAIN, *OWN_RECORD_SOURCES}), platform)
     return CoreConfig(
         **_configured_desktop_connectors(options, data_dir),
