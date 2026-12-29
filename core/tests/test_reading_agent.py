@@ -1,4 +1,4 @@
-"""PRD-4-15, UC-029: the local model reads each new mail and document once, code keeps only what the item supports, and Today shows it. Synthetic data only."""
+"""PRD-4-15, UC-029: the local model reads each new document once, code keeps only what the item supports, and Today shows it. Synthetic data only."""
 
 import json
 from datetime import date
