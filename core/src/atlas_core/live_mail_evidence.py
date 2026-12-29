@@ -316,9 +316,13 @@ class LiveMailEvidence:
                 if not preview_current() or not ticket_current():
                     return {"state": "not_connected", "items": []}
                 fact = useful_mail_facts(
-                    item["message_id"], item.get("sender"), item.get("date"), item.get("subject"), item["text"]
+                    item["message_id"], item.get("sender"), item.get("date"), item.get("subject"), item["text"], provider=provider
                 )
                 if fact is not None:
+                    self._remember(
+                        fact["source_id"],
+                        _Reference(provider, _PAGE_QUERY, item["original_sha256"], load_rules().mail_index_source, item["message_id"], title=item.get("subject")),
+                    )
                     items.append(fact)
         final_current = self._mail_authority(owner)
         if final_current is None or not final_current():
