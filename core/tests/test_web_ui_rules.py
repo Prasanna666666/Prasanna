@@ -39,7 +39,6 @@ def served(tmp_path):
     docs = tmp_path / "docs"
     docs.mkdir()
     site = atlas_web.Site(docs, save_topics=False)
-    site.mail_connect = None
     atlas_web.Handler.site = site
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), atlas_web.Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
