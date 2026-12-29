@@ -14,7 +14,7 @@ struct HomeScreen: View {
                 VStack(spacing: 26) {
                     Spacer()
                     Image(systemName: "a.circle.fill").font(.system(size: 58)).foregroundStyle(AtlasStyle.accent).accessibilityHidden(true)
-                    Text(greeting).font(.system(size: 38, weight: .bold)).foregroundStyle(AtlasStyle.text).accessibilityAddTraits(.isHeader)
+                    Text(greeting).font(AtlasStyle.display(38)).foregroundStyle(AtlasStyle.text).accessibilityAddTraits(.isHeader)
                     AskField(model: model).frame(maxWidth: 720)
                     if model.connected && model.allowedSources.isEmpty && model.isFirstRun {
                         Button("Allow Atlas to read your records") { Task { await model.allowDefaultSources() } }
