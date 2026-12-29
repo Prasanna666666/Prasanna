@@ -250,34 +250,3 @@ class FolderPermissions:
         return PermissionEvidence(source_type, state, self._clock())
 
 
-MAX_HEADER_BYTES = 64 * 1024
-MAX_MAIL_TREE_ENTRIES = MAX_LIST_WORK
-MAX_EMLX_BYTES = 8 * 1024 * 1024  # a larger message is not read (it is reported as unreadable, never truncated)
-
-
-Parts = tuple[str, ...]  # a file's place under the Mail root, one name per directory level (never a path that is reopened)
-
-
-def _open_dir_nofollow(name: str, dir_fd: int | None = None) -> int:
-    return os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=dir_fd)
-
-
-def open_confined(root_fd: int, parts: Parts) -> int:
-    """Open a regular file by walking `parts` from the pinned root descriptor, every directory and the file itself opened relative to the previous
-    descriptor with O_NOFOLLOW: a symlink (or a directory replaced by one) at ANY level fails with OSError instead of leading outside the root.
-    The caller reads from the returned descriptor and never reopens the name. A non-regular file (a FIFO, a device) is refused without blocking."""
-    held = os.dup(root_fd)
-    try:
-        for name in parts[:-1]:
-            nxt = _open_dir_nofollow(name, held)
-            os.close(held)
-            held = nxt
-        fd = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=held)
-    finally:
-        os.close(held)
-    if not stat.S_ISREG(os.fstat(fd).st_mode):
-        os.close(fd)
-        raise OSError("not a regular file")
-    return fd
-
-
