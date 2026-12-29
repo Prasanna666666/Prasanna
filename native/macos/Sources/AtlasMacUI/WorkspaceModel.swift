@@ -193,7 +193,7 @@ final class WorkspaceModel: ObservableObject {
 
     func loadSourceUpdates() async {
         guard let core else { sourceUpdates = []; return }
-        sourceUpdates = (try? await core.sourceUpdates())?.filter { $0.pace != nil } ?? []
+        sourceUpdates = (try? await core.sourceUpdates())?.filter { $0.pace != nil || $0.watcherId == "documents" || $0.watcherId == "photos" } ?? []
     }
 
     /// UC-038: one look at a source, now. The row says "Updating" until the Core reports it finished.
