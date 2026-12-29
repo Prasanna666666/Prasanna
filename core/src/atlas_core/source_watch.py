@@ -34,9 +34,8 @@ from .watchers import Notification
 FILE = "watchers.json"
 DEFAULT_CADENCE_MINUTES = 5
 DEFAULT_DAILY_BUDGET = 288  # one look every five minutes, all day
-PACES = ("morning", "asked")  # once each morning, or only when the owner asks; every other source keeps its minutes
+PACES = ("asked",)  # this source is checked only when the owner asks
 MAX_SHOWN_UNOPENED = 20
-MORNING_HOUR = 5  # the owner's own time: done before they are up
 A_DAY = 24 * 60
 MAX_MINUTES, MAX_BUDGET = 1440, 1440
 STATES = ("active", "paused", "stopped", "budget_reached")
@@ -421,9 +420,7 @@ class SourceWatchers:
             return None
         if pace is None:
             return last + timedelta(minutes=entry["cadence_minutes"])
-        local = last.astimezone(self._tz)
-        morning = local.replace(hour=MORNING_HOUR, minute=0, second=0, microsecond=0)
-        return (morning if local < morning else morning + timedelta(days=1)).astimezone(UTC)
+        return last + timedelta(minutes=entry["cadence_minutes"])
 
     @staticmethod
     def _current_digests(prints: Mapping[str, tuple[str, str | None]] | None, complete: bool) -> dict[str, str] | None:
@@ -661,7 +658,7 @@ class SourceWatchers:
         if "paused" in body and type(body["paused"]) is not bool:
             raise CoreError("invalid_request")
         if source in self._pace and body.keys() & {"cadence_minutes", "daily_budget"}:
-            raise CoreError("invalid_request")  # updated in the morning or when asked: it has no minutes to set
+            raise CoreError("invalid_request")  # owner-requested updates have no automatic cadence to configure
         if "update_now" in body and (body["update_now"] is not True or source.startswith(EXTERNAL_PREFIX) or not self._permitted(source)):
             raise CoreError("invalid_request")
         if "read_attachments" in body and (type(body["read_attachments"]) is not bool or source not in self._unopened):
