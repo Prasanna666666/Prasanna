@@ -609,7 +609,7 @@ final class WorkspaceModel: ObservableObject {
             let task = try await core.task(entry.taskId)
             lastConversationTask = task.taskId; temporary = task.temporary ?? false
             selectedSources = Set(task.sourceScope).intersection(allowedSources)
-            var turn = Turn(taskID: task.taskId, question: entry.question, state: task.state, answer: nil)
+            var turn = Turn(taskID: task.taskId, question: entry.question, state: task.state, answer: nil, temporary: false)
             if task.state.hasAnswer && entry.answer == "ready" { turn.answer = try? await core.answer(task.taskId) }
             else if entry.answer == "withheld" { message = "The Core withheld this answer under current permissions." }
             turns = [turn]
