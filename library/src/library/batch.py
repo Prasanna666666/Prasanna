@@ -164,9 +164,7 @@ def _open_package(f: Path, label: str, where: Where, depth: int) -> None:
 def _read_one(f: Path, label: str, kind: str, digest: str, where: Where, depth: int, source: str) -> None:
     """Read one local document or photo into the plain shape and write what was found."""
     _now(where.out, label)
-    res = (
-        extraction.extract_isolated(f) if where.isolated else extraction.extract(f)
-    )
+    res = extraction.extract_isolated(f) if where.isolated else extraction.extract(f)
     _write(where.out, digest, label, f.stat().st_size, res, where.area, source if depth == 0 else "")
     where.counts["parsed"] += 1
     if _BUDGET["left"] is not None:
