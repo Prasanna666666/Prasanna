@@ -1,16 +1,13 @@
-"""The Gmail connector behind the mailbox contract (MAIL-09): read-only requests, and one sign-in kept in the Mac's Keychain.
+"""Legacy Gmail mailbox adapter retained for regression tests only.
 
-The mail itself stays at Gmail. The index is given the sender, date and subject of recent messages; the words of a message are fetched only for the moment the
-local model reads it (`words`), with those of its attachments after the safety check, and are written nowhere. What the model understood is what is kept.
-
-The sign-in is Google's renewal token, stored as one Keychain item of this installation and nowhere else: no file, log or reply holds it. Each run trades it
-for a short access token kept in memory. Only the fields of the `Mailbox` contract leave this module.
+The production Core does not instantiate this adapter or create a MailIndex. It
+uses the live provider connector in provider_mail_connect and LiveMailEvidence.
+The Keychain OAuth sign-in lives separately in gmail_sign_in.py.
 """
 
 from __future__ import annotations
 
 import base64
-import contextlib
 import email
 import email.policy
 import email.utils
@@ -21,8 +18,8 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from email.message import EmailMessage
 from html.parser import HTMLParser
-from time import monotonic, time
-from typing import Any, Protocol
+from time import time
+from typing import Any
 from urllib.parse import urlencode
 
 from . import understanding
@@ -30,15 +27,12 @@ from .access import GRANTED, MISSING, PermissionEvidence
 from .attachment_review import MAX_REVIEW_MESSAGE_BYTES, read_attachments
 from .connector_transport import request
 from .mail import MAX_BODY_CHARS, MAX_FIELD_CHARS, Listed, ListPage, MailError
-from .provider_mail_oauth import MailCredentials, renewed
+from .gmail_sign_in import GmailSignIn
 
-SECRET = "gmail-sign-in"  # noqa: S105 # nosec B105 - the Keychain item's name; the value is one JSON object
 _LIST = "https://gmail.googleapis.com/gmail/v1/users/me/messages"
 _ID = re.compile(r"[a-f0-9]{8,24}")
 _PAGE = re.compile(r"[A-Za-z0-9_-]{1,512}")
 _OK, _UNAUTHORIZED, _GONE = 200, 401, 404
-_SPARE_SECONDS = 60
-_LOOK_AGAIN_SECONDS = 15  # how long one look in the Keychain is good for
 _ID_TIME_SHIFT = 20
 _FIRST_YEAR = 2004  # Gmail's first
 _BREAKS = frozenset({"br", "p", "div", "li", "tr", "h1", "h2", "h3", "h4", "table"})
@@ -46,80 +40,6 @@ RECENT = "newer_than:60d -in:chats -in:drafts"  # what the morning run looks at;
 _MOST = MAX_REVIEW_MESSAGE_BYTES * 4 // 3 + 100_000  # one whole message as Gmail sends it: base64, with a few fields around it
 _BODY_WITH_FILES = 2_500  # characters of the message itself when files are read with it, so that both fit in one reading
 _UNSPOKEN = frozenset({"script", "style", "head", "title"})
-
-
-class Secrets(Protocol):
-    """Where the sign-in is kept: the Mac's Keychain, under this installation's own names."""
-
-    def get(self, name: str) -> str | None:
-        """Return the named secret, or None."""
-
-    def set(self, name: str, value: str) -> None:
-        """Store the named secret."""
-
-    def delete(self, name: str) -> None:
-        """Remove the named secret."""
-
-
-class GmailSignIn:
-    """The kept Gmail sign-in: saved when the owner connects, removed when the owner disconnects, renewed when a run needs it."""
-
-    def __init__(self, secrets: Secrets, *, transport: Callable[..., tuple[int, bytes]] = request, clock: Callable[[], float] = monotonic) -> None:
-        self._secrets, self._transport, self._clock = secrets, transport, clock
-        self._lock = threading.Lock()
-        self._current: MailCredentials | None = None
-        self._looked: tuple[float, dict[str, str] | None] | None = None
-
-    def keep(self, client_id: str, client_secret: str, refresh_token: str) -> None:
-        """Save a finished sign-in in the Keychain. Where the Keychain refuses, Gmail stays connected for this hour only and nothing is kept elsewhere."""
-        with self._lock, contextlib.suppress(Exception):
-            self._current, self._looked = None, None
-            self._secrets.set(SECRET, json.dumps({"client_id": client_id, "client_secret": client_secret, "refresh_token": refresh_token}))
-
-    def forget(self) -> bool:
-        """Remove the sign-in from the Keychain and from memory. False when the Keychain did not remove it."""
-        with self._lock:
-            self._current, self._looked = None, None
-            try:
-                self._secrets.delete(SECRET)
-            except Exception:  # noqa: BLE001 - whatever the platform's own error is, the owner is told it was not removed
-                return False
-            return True
-
-    def kept(self) -> bool:
-        """Whether a sign-in is stored."""
-        with self._lock:
-            return self._stored() is not None
-
-    def _stored(self) -> dict[str, str] | None:
-        now = self._clock()
-        if self._looked is not None and now - self._looked[0] < _LOOK_AGAIN_SECONDS:
-            return self._looked[1]
-        found: dict[str, str] | None = None
-        try:
-            value = json.loads(self._secrets.get(SECRET) or "null")
-            if isinstance(value, dict) and set(value) == {"client_id", "client_secret", "refresh_token"} and all(isinstance(v, str) for v in value.values()):
-                found = value
-        except ValueError:
-            found = None
-        self._looked = (now, found)
-        return found
-
-    def credentials(self) -> MailCredentials:
-        """A working short-lived access, renewed at Google when the last one is about to end. OSError when there is no sign-in or Google refuses it."""
-        with self._lock:
-            stored = self._stored()
-            if stored is None:
-                self._current = None
-                raise OSError("mail_connection_unavailable")
-            if self._current is None or self._current.valid_until - _SPARE_SECONDS <= self._clock():
-                self._current = renewed(stored["client_id"], stored["client_secret"], stored["refresh_token"], transport=self._transport, now=self._clock)
-            return self._current
-
-    def lapsed(self) -> None:
-        """Google refused the access in memory: the next request renews it."""
-        with self._lock:
-            self._current = None
 
 
 class GmailPermission:
