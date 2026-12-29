@@ -20,27 +20,27 @@ enum AtlasStyle {
     /// Selected sidebar items use the dark-mode accent (#8ad5c2): it stays legible on the always-dark rail.
     static let railAccent = Color(red: 0.541, green: 0.835, blue: 0.761)
     /// Website palette (core/tools/atlas_style.py): light #f4f6f3 / dark #121716 canvas, surface-2 #eceee9 / #252e2b tone.
-    static let canvas = adaptive(light: (0.957, 0.965, 0.953, 1), dark: (0.071, 0.090, 0.086, 1))
-    static let tone = adaptive(light: (0.925, 0.933, 0.914, 1), dark: (0.145, 0.180, 0.169, 1))
-    static let text = adaptive(light: (0.090, 0.137, 0.135, 1), dark: (0.953, 0.957, 0.937, 1))
-    static let muted = adaptive(light: (0.322, 0.376, 0.365, 1), dark: (0.667, 0.714, 0.698, 1))
+    static let canvas = AtlasPalette.canvas
+    static let tone = AtlasPalette.tone
+    static let text = AtlasPalette.ink
+    static let muted = AtlasPalette.muted
     /// Brand green: #14675c light, #8ad5c2 dark. Used for accent, the one Ask button and selected states.
-    static let accent = adaptive(light: (0.078, 0.404, 0.361, 1), dark: (0.541, 0.835, 0.761, 1))
+    static let accent = AtlasPalette.accent
     /// Hairline line colour: #dbe0db light, #323c39 dark.
-    static let rule = adaptive(light: (0.859, 0.878, 0.859, 1), dark: (0.196, 0.235, 0.224, 1))
+    static let rule = AtlasPalette.line
 
-    static let columnWidth: CGFloat = 720
-    static let spacing: CGFloat = 36
+    static let columnWidth: CGFloat = AtlasDesignMetrics.columnWidth
+    static let spacing: CGFloat = AtlasDesignMetrics.spacing
 
     /// Text size from Settings (AtlasPreferences.textSize). Every shared font below is scaled by it.
-    static var textScale: CGFloat { AtlasPreferences.textSize == .large ? 1.2 : 1 }
+    static var textScale: CGFloat { AtlasPreferences.textSize == .large ? AtlasDesignMetrics.largeTextScale : 1 }
     /// Row padding from Settings (AtlasPreferences.density): compact rows are tighter.
-    static var rowPadding: CGFloat { AtlasPreferences.density == .compact ? 8 : 14 }
+    static var rowPadding: CGFloat { AtlasPreferences.density == .compact ? AtlasDesignMetrics.compactRowPadding : AtlasDesignMetrics.comfortableRowPadding }
     /// Website headings use a warm editorial serif; the system serif is the native equivalent.
-    static func display(_ size: CGFloat = 34) -> Font { .system(size: size * textScale, weight: .bold, design: .serif) }
-    static var lead: Font { .system(size: 16 * textScale) }
-    static var body: Font { .system(size: 14 * textScale) }
-    static var caption: Font { .system(size: 12 * textScale) }
+    static func display(_ size: CGFloat = AtlasDesignMetrics.displaySize) -> Font { .system(size: size * textScale, weight: .bold, design: .serif) }
+    static var lead: Font { .system(size: AtlasDesignMetrics.leadSize * textScale) }
+    static var body: Font { .system(size: AtlasDesignMetrics.bodySize * textScale) }
+    static var caption: Font { .system(size: AtlasDesignMetrics.captionSize * textScale) }
 }
 
 /// Owner settings kept on this Mac in UserDefaults (Settings screen). The tokens and the root view read them.
