@@ -22,10 +22,10 @@ Delivery-gate criteria (stage exit checks, CI and release gates) are not product
 <!-- counts:start -->
 | Category | Requirements | Built | Partly built | Not built | Blocked | Dropped |
 |---|---:|---:|---:|---:|---:|---:|
-| Actions, connectors and agents | 47 | 34 | 0 | 0 | 13 | 0 |
+| Actions, connectors and agents | 47 | 34 | 1 | 0 | 12 | 0 |
 | Finance and health | 12 | 10 | 0 | 0 | 2 | 0 |
 | Life domains | 11 | 8 | 0 | 0 | 3 | 0 |
-| Mail, calendar and communication | 14 | 12 | 0 | 0 | 1 | 1 |
+| Mail, calendar and communication | 14 | 11 | 0 | 0 | 1 | 2 |
 | Model and inference | 4 | 1 | 1 | 0 | 2 | 0 |
 | Photos and documents | 16 | 14 | 2 | 0 | 0 | 0 |
 | Product and experience | 63 | 39 | 3 | 0 | 17 | 4 |
@@ -34,9 +34,9 @@ Delivery-gate criteria (stage exit checks, CI and release gates) are not product
 | Search and memory | 22 | 19 | 1 | 0 | 2 | 0 |
 | Security and privacy | 13 | 9 | 0 | 0 | 4 | 0 |
 | Travel | 6 | 5 | 1 | 0 | 0 | 0 |
-| **All** | **254** | **181** | **8** | **0** | **57** | **8** |
+| **All** | **254** | **180** | **9** | **0** | **56** | **9** |
 
-In scope (excluding Dropped): **246**. Built: **181** of 246.
+In scope (excluding Dropped): **245**. Built: **180** of 245.
 <!-- counts:end -->
 
 ## Requirements
