@@ -46,7 +46,6 @@ from .actions import (
 from .api import CoreApi
 from .apple_actions import AppleDriver, register_apple_actions
 from .asked_photo import AskedPhotos
-from .attachment_review import AttachmentRefused, bind_review_authority
 from .attachment_answer import (
     answer_attachment_question,
     answer_offline_sample,
@@ -55,6 +54,7 @@ from .attachment_answer import (
     compare_provider_and_picked_text,
     plan_lookups,
 )
+from .attachment_review import AttachmentRefused, bind_review_authority
 from .backup import drill_passed
 from .backup_schedule import BackupEngine, BackupSchedule
 from .bank_statement import import_statement
