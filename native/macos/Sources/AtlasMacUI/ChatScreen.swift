@@ -94,6 +94,11 @@ struct AtlasReply: View {
                         .font(AtlasStyle.body).foregroundStyle(AtlasStyle.text)
                     Text("Recommendation only. Atlas will not change its settings without your approval.")
                         .font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
+                    if learned.requiresOwnerApproval,
+                       model.modelChoice?.eligible?.contains(where: { $0.modelId == learned.recommendedStrategy }) == true {
+                        Button("Use this model") { Task { await model.applyLearningRecommendation() } }
+                            .buttonStyle(.borderless)
+                    }
                 }
                 .padding(.top, 4)
             }
