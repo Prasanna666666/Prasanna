@@ -130,7 +130,7 @@ public struct NativeCoreClient: Sendable {
     public func updateNow(_ source: String) async throws {
         try ownerOnly(); _ = try await wire("POST", "/v1/watchers/settings", body: encode(UpdateNowRequest(watcherId: source)))
     }
-    /// UC-038: stop or start one source's morning update.
+    /// UC-038: pause or resume automatic updates for one local source.
     public func pauseUpdates(_ source: String, _ paused: Bool) async throws {
         try ownerOnly(); _ = try await wire("POST", "/v1/watchers/settings", body: encode(UpdatePauseRequest(watcherId: source, paused: paused)))
     }
