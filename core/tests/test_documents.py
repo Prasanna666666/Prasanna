@@ -985,6 +985,7 @@ def test_initial_scan_detects_same_size_replacement_with_preserved_mtime(tmp_pat
         build(index)
         path = index.scanner.root / "paper.txt"
         before = path.stat()
+        old_version = index._conn.execute("SELECT version FROM docs WHERE rel_path='paper.txt'").fetchone()["version"]
         replacement = path.with_suffix(".replacement")
         replacement.write_text("cedar invoice")
         os.utime(replacement, ns=(before.st_atime_ns, before.st_mtime_ns))
@@ -995,7 +996,7 @@ def test_initial_scan_detects_same_size_replacement_with_preserved_mtime(tmp_pat
 
         row = index._conn.execute("SELECT status, version FROM docs WHERE rel_path='paper.txt'").fetchone()
         assert row["status"] == "pending"
-        assert row["version"] != index._conn.execute("SELECT version FROM watch_snapshot WHERE rel_path='paper.txt'").fetchone()["version"] or row["version"] is not None
+        assert row["version"] and row["version"] != old_version
         assert list(index.search("documents", "maple")) == []
         index.run()
         assert list(index.search("documents", "cedar"))
