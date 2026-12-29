@@ -581,7 +581,7 @@ class Handler(BaseHTTPRequestHandler):
             "<div class='atlas-dashboard-refresh' role='status' style='display:flex;gap:1rem;align-items:center;flex-wrap:wrap'>"
             f"<small>Last updated: <time datetime='{html.escape(updated, quote=True)}'>{html.escape(datetime.now().astimezone().strftime('%Y-%m-%d %H:%M:%S %Z'))}</time></small>"
             "<button type='button' id='atlas-dashboard-refresh-now'>Refresh now</button></div>"
-            "<script>document.getElementById('atlas-dashboard-refresh-now')?.addEventListener('click',function(){window.location.reload()});window.setInterval(function(){window.location.reload()},3600000);</script>"
+            "<script>let atlasDashboardDirty=false;document.querySelectorAll('form').forEach(function(form){form.addEventListener('input',function(){atlasDashboardDirty=true});form.addEventListener('change',function(){atlasDashboardDirty=true})});document.getElementById('atlas-dashboard-refresh-now')?.addEventListener('click',function(){window.location.reload()});const atlasDashboardDeadline=Date.now()+3600000;window.setInterval(function(){if(Date.now()>=atlasDashboardDeadline&&!atlasDashboardDirty){window.location.reload()}},15000);</script>"
         ).encode("utf-8")
         if b"</body>" in body:
             return body.replace(b"</body>", panel + b"</body>", 1)
