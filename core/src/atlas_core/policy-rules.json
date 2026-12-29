@@ -14,11 +14,11 @@
     },
     "mail": {
       "label": "your mail", "holds": "e-mails: bills, bookings, deliveries, what people wrote",
-      "sensitivity": "high"
+      "sensitivity": "high", "provider_backed": true
     },
     "mail_attachment": {
       "label": "your mail attachments", "holds": "files that came with e-mails",
-      "sensitivity": "high"
+      "sensitivity": "high", "provider_backed": true
     },
     "finance": {
       "label": "your finance records", "holds": "payments and bills already recorded",
@@ -86,9 +86,7 @@
     "finance",
     "health"
   ],
-  "deferred": {
-    "mail_attachment": "G-O18"
-  },
+  "deferred": {},
   "language": {
     "measured": [],
     "low_confidence_below": 0.5
@@ -102,10 +100,7 @@
   },
   "disclosures": {
     "attachment_type": "mail_attachment",
-    "attachments_not_searched_when_requested": [
-      "mail",
-      "mail_attachment"
-    ]
+    "attachments_not_searched_when_requested": []
   },
   "specialist_roles": {
     "documents": "documents", "mail": "communications", "calendar": "communications", "contacts": "communications",
