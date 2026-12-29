@@ -92,6 +92,18 @@ def _checked(value: object, before_restart: object = False, checked_for: str | N
     made_for = _made_for(checked_for) if value else ""  # CON-01: the Google address the stored check was made for
     return f"<p>Last successful check: {_e(_when(value)) if value else 'none recorded for this connection yet'}{made_for}{note}.</p>"
 
+def _core_check(gmail: Gmail) -> str:
+    """Show the Core-owned check time and the account it was made for."""
+    value, before_restart = gmail.core_last_check
+    return _checked(value, before_restart, gmail.core_account or None)
+
+
+def _unsaved(gmail: Gmail) -> str:
+    """Tell the owner when the Core could not persist the latest check time."""
+    if not gmail.history_unsaved:
+        return ""
+    return "<p role='alert'>The last successful check could not be saved. It will be retried on the next check.</p>"
+
 
 def _button(action: str, fields: Mapping[str, str], label: str, quiet: bool = False) -> str:
     hidden = "".join(f"<input type='hidden' name='{name}' value='{_e(value)}'>" for name, value in fields.items())
