@@ -428,7 +428,7 @@ def ingest_dir(
         source = d.get("source") or ""
         cur = conn.execute(
             "INSERT OR IGNORE INTO documents (sha256, name, kind, text, area, data, parsed_at, source, promised) VALUES (?,?,?,?,?,?,?,?,?)",
-            (d["sha256"], d["name"], d["kind"], d["text"], area, _structured(d), str(d.get("parsed_at", ""))[:25], source, _promised(d)),
+            (d["sha256"], d["name"], d["kind"], d["text"], area, _structured(d), str(d.get("parsed_at", ""))[:25], source, 0),
         )
         if cur.rowcount and source:
             replaced += _replace_older_versions(conn, directory, source, d["sha256"])
