@@ -190,6 +190,19 @@ class _Handler(BaseHTTPRequestHandler):
         home = self.atlas.upstreams.home()
         self._json({"ok": True, "refreshed_at": datetime.now().astimezone().isoformat(), "home": home})
 
+    def _indexing_settings(self) -> None:
+        self._json(self.atlas.upstreams.indexing_settings())
+
+    def _update_indexing_settings(self) -> None:
+        if not _scan_allowed(self, self.atlas):
+            return self._send(HTTPStatus.FORBIDDEN, b"refused", "text/plain; charset=utf-8")
+        self._json(self.atlas.upstreams.update_indexing_settings(self._read_json()))
+
+    def _index_now(self, target: str) -> None:
+        if not _scan_allowed(self, self.atlas):
+            return self._send(HTTPStatus.FORBIDDEN, b"refused", "text/plain; charset=utf-8")
+        self._json(self.atlas.upstreams.index_now(target))
+
     def _json(self, obj: Any, status: int = 200) -> None:
         self._send(status, json.dumps(obj).encode(), "application/json; charset=utf-8")
 
@@ -224,6 +237,9 @@ class _Handler(BaseHTTPRequestHandler):
             "/_atlas/api/chat": self._chat,
             "/_atlas/api/scan": self._start_scan,
             "/_atlas/api/refresh": self._refresh_dashboards,
+            "/_atlas/api/settings/indexing": self._update_indexing_settings,
+            "/_atlas/api/index/documents": lambda: self._index_now("documents"),
+            "/_atlas/api/index/photos": lambda: self._index_now("photos"),
             "/_atlas/api/auto": self._auto_read,
             "/_atlas/api/suggestions/accept": self._accept_suggestion,
             "/_atlas/api/scan/pause": lambda: self._control_scan("pause"),
@@ -246,6 +262,7 @@ class _Handler(BaseHTTPRequestHandler):
             "/index.html": page,
             "/_atlas/api/modules": lambda _q: self._json({"modules": [m.public() for m in atlas.modules.values()]}),
             "/_atlas/api/health": lambda _q: self._json(atlas.upstreams.health()),
+            "/_atlas/api/settings/indexing": lambda _q: self._indexing_settings(),
             "/_atlas/api/scan": lambda _q: self._json(atlas.upstreams.scan()),
             "/_atlas/api/home": lambda _q: self._json(atlas.upstreams.home()),
             "/_atlas/api/suggestions": lambda _q: self._json(atlas.upstreams.suggestions()),
