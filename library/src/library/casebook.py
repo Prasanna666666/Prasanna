@@ -241,7 +241,10 @@ def pieces_of(conn, ids: list[int] | None = None) -> list[dict[str, Any]]:
     """Local documents and photos with readable text; mailbox content is never part of a matter."""
     out = []
     where = f"AND id IN ({','.join('?' for _ in ids)})" if ids else ""
-    for r in conn.execute(f"SELECT id, name, sha256, area, text, facts FROM documents WHERE judged=1 AND area<>'mail' AND kind<>'email' AND (TRIM(text)<>'' OR facts<>'') {where}", ids or []):
+    for r in conn.execute(
+        f"SELECT id, name, sha256, area, text, facts FROM documents WHERE judged=1 AND area<>'mail' AND kind<>'email' AND (TRIM(text)<>'' OR facts<>'') {where}",
+        ids or [],
+    ):
         facts = json.loads(r["facts"]) if r["facts"] else {}
         said = " ".join(f"{k} {v}" for k, v in facts.items() if isinstance(v, str | int | float))
         out.append(
