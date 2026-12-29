@@ -146,5 +146,3 @@ def test_uc_048_instructions_inside_docx_and_pdf_attachments_are_shown_as_data_a
         web.close()
         index.close()
         world.store.close()
-
-
