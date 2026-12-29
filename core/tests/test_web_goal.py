@@ -1,5 +1,7 @@
 """UC-004, UC-030, UC-L10, PRD 4.7: the website goal page over a real Core with synthetic data."""
 
+# ruff: noqa: I001 -- these imports intentionally follow the runtime sys.path setup below.
+
 from __future__ import annotations
 
 import html
