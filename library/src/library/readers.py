@@ -1,4 +1,4 @@
-"""One reader for every kind of file: PDF (text or scanned), images, spreadsheets, Word, web pages, emails, JSON, archives.
+"""One reader for every kind of local file: PDF (text or scanned), images, spreadsheets, Word, web pages, JSON, archives.
 
 Everything comes out in the SAME shape, which is all the rest of the app (and the local model) ever sees:
     {"kind": ..., "text": plain text, "meta": {...}, "data": {"table": [[ [x0, x1, text], ... ], ...]  # lines of cells with positions (PDF, scans, images)
@@ -12,13 +12,8 @@ This runs only inside the parser container (no network); everything here is boun
 from __future__ import annotations
 
 import contextlib
-import email
-import email.message
-import email.parser
-import email.policy
 import io
 import json
-import mailbox
 import math
 import os
 import re
@@ -28,7 +23,6 @@ import sys
 import time
 import uuid
 import zipfile
-from collections.abc import Iterator
 from datetime import date, datetime
 from functools import lru_cache
 from html import unescape
@@ -310,7 +304,7 @@ def read_image(path: Path) -> dict:
     }
 
 
-# ---- spreadsheets, Word, web pages, email, JSON ------------------------------------------------------------------------------
+ # ---- spreadsheets, Word, web pages, JSON ------------------------------------------------------------------------------
 def _cell(v) -> str:
     if v is None:
         return ""
@@ -499,111 +493,6 @@ def read_html_text(html: str) -> dict:
 
 def read_html(path: Path) -> dict:
     return read_html_text(path.read_text(encoding="utf-8", errors="replace"))
-
-
-MAIL_MAX_MESSAGES = 1_000_000  # per mailbox file (a whole Gmail export is one file)
-MESSAGE_MAX_BYTES = limits.get("max_message_bytes")
-TINY_IMAGE = 10 * 1024  # logos and tracking pixels in signatures are not documents
-
-
-MAIL_MAX_ATTACHMENTS = 100  # per message
-
-
-def _attachments_of(msg: email.message.EmailMessage, body) -> list[tuple[str, bytes]]:
-    """Every document a message carries, wherever it sits in the message: beside the text, inside a nested part, without a file name, or as a forwarded message. Only the text
-    of the mail itself and tiny pictures (logos, tracking pixels) are left out. The same name twice stays twice."""
-    found: list[tuple[str, bytes]] = []
-    seen: dict[str, int] = {}
-    for part in msg.walk():
-        if part is msg and not part.is_multipart() and part is body:
-            continue
-        if part.is_multipart() or part is body:
-            continue
-        kind = part.get_content_type()
-        disposition = (part.get_content_disposition() or "").lower()
-        name = part.get_filename()
-        if not name and disposition != "attachment" and part.get_content_maintype() == "text":
-            continue  # the other form of the text (plain next to html), not a document
-        if kind == "message/rfc822":
-            inner = part.get_payload()
-            first = inner[0] if isinstance(inner, list) and inner else None
-            data = first.as_bytes() if isinstance(first, email.message.Message) else b""
-            name = name or "forwarded message.eml"
-        else:
-            try:
-                payload = part.get_content()
-            except (LookupError, ValueError, KeyError):
-                payload = part.get_payload(decode=True) or b""
-            data = payload if isinstance(payload, bytes) else str(payload).encode()
-            if not name:
-                if part.get_content_maintype() == "multipart" or not data:
-                    continue
-                extension = (kind.split("/")[-1] or "bin").split("+")[0][:10]
-                name = f"attachment.{extension}"
-        if part.get_content_maintype() == "image" and len(data) < TINY_IMAGE:
-            continue
-        if not data:
-            continue
-        seen[name] = seen.get(name, 0) + 1
-        found.append((name if seen[name] == 1 else f"{seen[name]} {name}", data))
-        if len(found) >= MAIL_MAX_ATTACHMENTS:
-            break
-    return found
-
-
-def read_message(msg: email.message.EmailMessage) -> tuple[dict, list[tuple[str, bytes]]]:
-    """One email: its text as a document, and its attachments (name, bytes) to be read as documents of their own. Nothing in it is executed or opened."""
-    body = msg.get_body(preferencelist=("plain", "html"))
-    content = body.get_content() if body is not None else ""
-    parsed = read_html_text(content) if body is not None and body.get_content_type() == "text/html" else None
-    text = parsed["text"] if parsed else clean(content)
-    head = f"From: {msg.get('From', '')}\nTo: {msg.get('To', '')}\nDate: {msg.get('Date', '')}\nSubject: {msg.get('Subject', '')}\n"
-    attachments = _attachments_of(msg, body)
-    full = clean(head + "\n" + text)
-    return {
-        "kind": "email",
-        "text": full,
-        "meta": {"subject": clean(str(msg.get("Subject", "")), 200), "message_id": clean(str(msg.get("Message-ID", "")), 200), "attachments": len(attachments)},
-        "data": {"lines": [clean(x, LINE_CHARS) for x in full.splitlines()[:MAX_ROWS]]},
-    }, attachments
-
-
-def read_eml(path: Path) -> tuple[dict, list[tuple[str, bytes]]]:
-    with path.open("rb") as f:
-        return read_message(email.message_from_binary_file(f, policy=email.policy.default))
-
-
-def read_emlx(path: Path) -> tuple[dict, list[tuple[str, bytes]]]:
-    """Apple Mail's own file: a first line with the message length, the message itself, then a property list (ignored)."""
-    raw = path.read_bytes()
-    first, _, rest = raw.partition(b"\n")
-    try:
-        size = int(first.strip())
-    except ValueError as exc:
-        raise ValueError("not an Apple Mail message file") from exc
-    if not 0 < size <= MESSAGE_MAX_BYTES:
-        raise ValueError("message size out of range")
-    return read_message(email.message_from_bytes(rest[:size], policy=email.policy.default))
-
-
-def mbox_messages(path: Path, limit: int = MAIL_MAX_MESSAGES) -> Iterator[bytes]:
-    """The raw messages of a mailbox export (Gmail Takeout, Apple Mail, Thunderbird), one at a time and bounded."""
-    box = mailbox.mbox(str(path), create=False)
-    try:
-        for n, key in enumerate(box.iterkeys()):
-            if n >= limit:
-                break
-            raw = box.get_bytes(key)
-            if len(raw) <= MESSAGE_MAX_BYTES:
-                yield raw
-    finally:
-        box.close()
-
-
-def mail_subject(raw: bytes) -> str:
-    """A safe one-line label for a message (headers only)."""
-    msg = email.parser.BytesHeaderParser(policy=email.policy.default).parsebytes(raw)
-    return re.sub(r"[^\w .,-]+", " ", str(msg.get("Subject", "") or "no subject"))[:50].strip() or "no subject"
 
 
 def read_json(path: Path) -> dict:
