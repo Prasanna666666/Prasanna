@@ -43,6 +43,7 @@ def main(argv: list[str] | None = None) -> int:
         if wake.exists():
             wake.unlink(missing_ok=True)
             print(run_once(engine), flush=True)
+            next_auto_scan = time.monotonic() + AUTO_SCAN_INTERVAL_SECONDS
         # Settings are read from the persisted file so an in-app toggle takes effect
         # in this long-running worker without a container restart.
         engine.settings = Settings.load(engine.paths)
