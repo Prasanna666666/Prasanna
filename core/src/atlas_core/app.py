@@ -822,9 +822,10 @@ class Core:
             attachment_authority=self._mail_attachment_authority,
         )
         self.live_mail = LiveMailEvidence(self.direct_mail, self.clients, self.access, tuple(c.mail_public_clients))
-        self._retriever.set_live_mail(self.live_mail)
-        self._sources.set_live_mail(self.live_mail)
-        self.consent.set_live_mail(self.live_mail)
+        if c.mail_public_clients:
+            self._retriever.set_live_mail(self.live_mail)
+            self._sources.set_live_mail(self.live_mail)
+            self.consent.set_live_mail(self.live_mail)
         if self.action_gateway is not None:
             self.action_gateway.seal_registry()
         self.device_operations = self._build_devices(c)
