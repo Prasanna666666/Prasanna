@@ -18,7 +18,6 @@ struct SettingsScreen: View {
     @AppStorage(AtlasPreferences.textSizeKey) private var textSize = AtlasPreferences.TextSize.standard
     @AppStorage(AtlasPreferences.startScreenKey) private var startScreen = AtlasPreferences.StartScreen.home
     @AppStorage(AtlasPreferences.weatherLineKey) private var weatherLine = true
-    @AppStorage(AtlasPreferences.showModelKey) private var showModel = false
     @AppStorage(AtlasPreferences.showInsightsKey) private var showInsights = true
     @AppStorage(AtlasPreferences.densityKey) private var density = AtlasPreferences.Density.comfortable
     @AppStorage(AtlasPreferences.reduceMotionKey) private var reduceMotion = false
@@ -139,7 +138,6 @@ struct SettingsScreen: View {
             group("Model") {
                 row("Answering now", model.modelChoice.map { display($0.choice) } ?? "Not reported")
                 choiceRow("Default model", modelSelection, modelOptions)
-                toggleRow("Show the model in answers", $showModel)
             }
             group("Internet") {
                 if model.internetForAnswers != nil {
