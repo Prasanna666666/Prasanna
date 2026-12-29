@@ -65,7 +65,6 @@ import atlas_letter_web  # noqa: E402
 import atlas_library_web  # noqa: E402
 import atlas_local_records  # noqa: E402
 import atlas_mail_connect_web as mail_connect_web  # noqa: E402
-import atlas_mail_gmail_web as mail_gmail_web  # noqa: E402
 import atlas_mail_web as mail_web  # noqa: E402
 import atlas_memory_web  # noqa: E402
 import atlas_next_workspaces  # noqa: E402
@@ -200,7 +199,6 @@ class Site:
         self.playback: SpeechPlayback | None = None  # UC-060: the host-qualified local renderer for one current answer; None (no playback) until qualified
         self.mail: mail_web.MailSite | None = None  # drafts only as launched (main); None when the Keychain key is not available
         self.mail_connect: ProviderMailConnect | None = None  # the Gmail sign-in of this website; main() sets it
-        self.mail_picks: mail_gmail_web.Picks = {}  # MAIL-09: the listed Gmail results the owner may ask about, in memory only
         self.core_fetch: Callable[[str], dict | None] | None = (
             None  # the signed Core API for Health, Finance and Travel; None until the owner signs this website in
         )
@@ -1451,9 +1449,7 @@ class Handler(BaseHTTPRequestHandler):
         if parts.path == atlas_briefing_web.TODAY_SOURCE:
             return self._send(200, atlas_briefing_web.today_source(self.site.core_link, query, self._today_document, self.site.docs))
         if parts.path == "/mail":
-            if mail_gmail_web.connected(self.site.mail_connect):  # MAIL-01, MAIL-03: the connected Gmail, searched when the owner presses Search
-                return self._send(200, mail_gmail_web.mail_page(self.site.mail_connect, query, self.site.mail_picks, self._attachment_index()))
-            return self._send(200, mail_web.search_page(self.site.mail, query))  # MAIL-01: the search page with its operators
+            return self._send(303, b"", "text/plain", {"Location": "/home"})
         if parts.path == "/mail/connect":
             return self._send(200, mail_connect_web.connect_page(self.site.mail_connect, query.get("notice", [""])[0][:200]))
         if parts.path == "/chat/live":  # the open chat reads the running answer from here; the page itself is never fetched again for it
@@ -1463,11 +1459,6 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, voice_web.voice_page(self.site.speech))
         if parts.path == "/mail/gmail":
             return self._send(303, b"", "text/plain", {"Location": "/home"})  # owner decision (22 Dec 2026): no search pages
-        if parts.path == "/mail/gmail/read":
-            return self._send(200, mail_gmail_web.read_page(self.site.mail_connect, query))
-        if parts.path == "/mail/gmail/ask":  # MAIL-09: one picked result; the answer itself is a POST
-            values = {key: value[0] for key, value in query.items()}
-            return self._send(200, mail_gmail_web.ask_page(self.site.mail_connect, self.site.core_link, self.site.mail_picks, values))
         if parts.path == "/mail/drafts":
             return self._send(200, mail_web.drafts_page(self.site.mail, query.get("notice", [""])[0][:200], query.get("id", [""])[0][:80]))
         if parts.path == "/thumb":
@@ -1549,8 +1540,6 @@ class Handler(BaseHTTPRequestHandler):
     def _gmail_post(self, path: str) -> None:
         if path == "/mail/connect":
             return self._mail_connect_post()
-        if path == "/mail/gmail/ask":
-            return self._mail_ask_post()
         if path == "/mail/gmail/answers":
             return self._mail_answers_post()
         return self._send(303, b"", "text/plain", {"Location": "/mail/connect?notice=" + quote(self._drop_gmail()[:200])})
@@ -1558,21 +1547,9 @@ class Handler(BaseHTTPRequestHandler):
     def _drop_gmail(self) -> str:
         """MAIL-09, UC-027: the owner drops the Gmail sign-in, the picked results and any attachment text kept from it. Only ever removes access."""
         notice = mail_connect_web.disconnect(self.site.mail_connect)
-        self.site.mail_picks.clear()
-        index = self.site.mail.index if self.site.mail is not None else None
-        try:
-            if index is not None:
-                index.clear()
-        except OSError:
-            notice = "Gmail is disconnected, but the attachment text kept here could not be deleted. Delete it from the Mail page."
-        if not mail_gmail_web.core_sign_out(self.site.core_link):  # the Core's sign-in for answers goes too
+        if not mail_connect_web.core_sign_out(self.site.core_link):
             notice = "The website dropped its Gmail sign-in, but the Core's sign-in for answers could not be dropped. Stop Atlas to drop it."
         return notice
-
-    def _attachment_index(self) -> mail_search.AttachmentIndex | None:
-        """MAIL-04: the encrypted attachment text, only while it is qualified and the documents folder that holds it is the chosen one."""
-        mail = self.site.mail
-        return mail.index if mail is not None and mail.index is not None and self.site.folder_unchanged() else None
 
     def _connections_post(self, path: str) -> None:
         """CON-01, UC-027: one step of the owner on the Connections page, then the page with the state read again."""
@@ -1583,7 +1560,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == connections_web.GMAIL_DISCONNECT:
             receipt = connections_web.gmail_receipt(self._drop_gmail())
         elif path == connections_web.GMAIL_CORE_DISCONNECT:  # UC-027: only the Core's sign-in for answers; the website sign-in is unchanged
-            dropped = mail_gmail_web.core_sign_out(self.site.core_link)
+            dropped = mail_connect_web.core_sign_out(self.site.core_link)
             receipt = connections_web.gmail_receipt(
                 "The Core's Gmail sign-in for answers is dropped. The website sign-in is unchanged."
                 if dropped
@@ -1853,31 +1830,23 @@ class Handler(BaseHTTPRequestHandler):
     def _gmail_view(self) -> connections_web.Gmail:
         """UC-027: both Gmail sign-ins (this website's, and the Core's for answers). A local check: nothing is sent to Google."""
         connect, mail = self.site.mail_connect, self.site.mail
-        owner, provider = mail_gmail_web.OWNER, mail_gmail_web.PROVIDER
-        core_checked, core_account, core_unsaved = mail_gmail_web.core_check(self.site.core_link)
+        owner, provider = mail_connect_web.OWNER, mail_connect_web.PROVIDER
+        core_checked, core_account, core_unsaved = mail_connect_web.core_check(self.site.core_link)
         return connections_web.Gmail(
             core_last_check=core_checked,
             core_account=core_account,
             history_unsaved=core_unsaved or (connect is not None and not connect.history_saved()),
             site="unavailable" if connect is None else connect.status(owner, provider, owner_current=lambda: True),
-            core=mail_gmail_web.core_state(self.site.core_link),
+            core=mail_connect_web.core_state(self.site.core_link),
             last_check=(None, False) if connect is None else connect.last_check(owner, provider),
             account=None if connect is None else connect.account(owner, provider),
             checked_for=None if connect is None else connect.last_check_account(owner, provider),
-            attachment_text=self._attachment_index() is not None,
             can_send=mail is not None and mail.gateway is not None,
         )
 
-    def _mail_ask_post(self) -> None:
-        try:
-            form = {key: str(value) for key, value in read_form(self).items()}
-        except ValueError:
-            return self._send(400, b"The question is too large or not valid.", "text/plain")
-        self._send(200, mail_gmail_web.ask_post(self.site.mail_connect, self.site.core_link, self.site.mail_picks, form))
-
     def _mail_answers_post(self) -> None:
         """MAIL-09: the owner's click that starts the Core's own Gmail sign-in; Google's page opens in this tab."""
-        url = mail_gmail_web.core_sign_in(self.site.core_link)
+        url = mail_connect_web.core_sign_in(self.site.core_link)
         if url:
             return self._send(303, b"", "text/plain", {"Location": url})
         self._send(303, b"", "text/plain", {"Location": "/mail/connect?notice=" + quote("The Core did not start the Gmail sign-in.")})
@@ -1940,12 +1909,6 @@ class Handler(BaseHTTPRequestHandler):
             self._actions_get(query)
         elif path == connections_web.ROUTE:  # CON-01, UC-027
             self._send(200, connections_web.page(self.site.core_link, self._gmail_view()))
-        elif path == "/mail/attachment":
-            if "ticket" in query:  # MAIL-03: an attachment of a Gmail result
-                self._send(200, mail_gmail_web.attachment_page(self.site.mail_connect, self._attachment_index(), query))
-                return True
-            message_id, name = query.get("id", [""])[0], query.get("name", [""])[0]
-            self._send(200, mail_web.attachment_preview(self.site.mail, message_id, name))
         else:
             return False
         return True
@@ -1968,8 +1931,6 @@ class Handler(BaseHTTPRequestHandler):
             self._finance_review_post(path)
         elif path == CALENDAR_CREATE:
             self._calendar_post(path)
-        elif path == "/mail/purge":
-            self._send(200, mail_web.drafts_page(self.site.mail, mail_web.purge_attachment_text(self.site.mail)))
         elif path == "/mail/draft/delete":
             self._mail_delete_post()
         elif path in ("/actions/undo", "/actions/approve", "/actions/decline", "/actions/decisions", atlas_task_activity_web.STOP_PATH) or path.startswith(
@@ -2367,9 +2328,7 @@ def _drafts(docs: Path) -> mail_web.MailSite | None:
     """MAIL-04 to MAIL-06: encrypted drafts, and the encrypted attachment text store only once it is qualified (G-O18; off now). No mail is read
     here. Sending needs `mail_web.SENDER`, which is None. Off without the Keychain key."""
     try:
-        mail = mail_web.drafts_only(docs / ".atlas-drafts", sender=mail_web.SENDER)
-        mail.index = mail_web.attachment_index(docs / ".atlas-attachment-text")
-        return mail
+        return mail_web.drafts_only(docs / ".atlas-drafts", sender=mail_web.SENDER)
     except (KeychainError, OSError, ValueError):
         print("Mail drafts are off: the website's Keychain key is not available on this computer.")
         return None
@@ -2434,7 +2393,6 @@ def main() -> int:  # noqa: PLR0915 - the start-up steps in order
             parser.error(str(error))
         site.core_fetch, site.core_post, site.core_link = link.fetch, link.post, link
         site.host_plan = _existing_host_plan(options, docs, photos)
-        site.tool_model = mail_gmail_web.local_tool_model(link)  # CHAT-01 / MAIL-09: the installed local model, when the Core lists one
     Handler.site = site
     server = BoundedThreadingHTTPServer((HOST, PORT), Handler)
     _install_stop_signal(server)
