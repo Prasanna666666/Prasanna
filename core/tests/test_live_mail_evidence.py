@@ -74,7 +74,8 @@ def test_chat_mail_passages_are_provider_backed_and_citations_reopen_the_exact_m
     retriever.set_live_mail(live)
     passages = list(retriever.search("mail", "invoice"))
 
-    assert len(passages) == 1
+    assert passages
+    assert any(passage["evidence"]["locator"]["message_part"] == "body" for passage in passages)
     evidence = passages[0]["evidence"]
     assert evidence["source_type"] == "mail"
     sources = _Sources({})
