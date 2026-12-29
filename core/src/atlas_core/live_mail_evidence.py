@@ -224,7 +224,7 @@ class LiveMailEvidence:
                 if not attachment_current():
                     return []
                 for choice in attachments["choices"][:4]:
-                    if not isinstance(choice, dict) or choice.get("status") != "previewed" or not isinstance(choice.get("text"), str):
+                    if not isinstance(choice, dict) or choice.get("status") != "previewed" or choice.get("partial") or not isinstance(choice.get("text"), str):
                         continue
                     text = choice["text"]
                     part = choice.get("part")
@@ -279,7 +279,7 @@ class LiveMailEvidence:
             if attachments is None or not attachment_current():
                 return None
             for choice in attachments["choices"][:4]:
-                if isinstance(choice, dict) and choice.get("part") == reference.part and choice.get("status") == "previewed" and isinstance(choice.get("text"), str):
+                if isinstance(choice, dict) and choice.get("part") == reference.part and choice.get("status") == "previewed" and not choice.get("partial") and isinstance(choice.get("text"), str):
                     text = choice["text"]
                     if attachment_current():
                         return StoredSource(source_id, reference.source_type, text, parts={"attachment": (0, len(text))}, sensitivity=load_rules().sensitivity_of(reference.source_type), title=reference.title)
@@ -337,6 +337,7 @@ class LiveMailEvidence:
             if (
                 isinstance(choice, dict)
                 and choice.get("status") == "previewed"
+                and not choice.get("partial")
                 and isinstance(choice.get("name"), str)
                 and isinstance(choice.get("text"), str)
             ):
