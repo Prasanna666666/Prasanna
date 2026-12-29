@@ -31,8 +31,8 @@ from .errors import CoreError, UpdateError, status_of, user_error
 from .events import SafeLog, new_id
 from .identity import H_VERSION, BootstrapGate, ClientRegistry, VerifiedClient
 from .read_audit import count_of
-from .rules import load_rules
 from .reply_proof import PUBLIC_KEY, SIGNATURE, canonical_reply, request_binding
+from .rules import load_rules
 from .service import (
     AGENT_PREFIX,
     HEALTH_DOMAIN,
