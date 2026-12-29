@@ -321,12 +321,11 @@ def test_the_report_says_which_files_are_not_read_and_why(tmp_path, monkeypatch)
     )
     (out / ".failed.json").write_text(json.dumps(["personal/bad.pdf: password protected"]))
     assert readreport.summary(conn)["not_read"] == 3 and readreport.unread_counts()["unreadable"] == 1
-    conn.execute("INSERT INTO documents (sha256, name, kind, text, area, judged) VALUES (?,?,?,?,?,2)", ("a" * 64, "news.eml", "email", "t", "mail"))
     conn.execute("INSERT INTO documents (sha256, name, kind, text, area, judged) VALUES (?,?,?,?,?,2)", ("b" * 64, "holiday.mov", "binary", "", "personal"))
     conn.commit()
     again = readreport.summary(conn)
     assert (
-        again["set_aside_as_not_relevant"] == {"mail": 1, "personal": 1}
+        again["set_aside_as_not_relevant"] == {"personal": 1}
         and again["kept_by_name_only"]["count"] == 1
         and again["kept_by_name_only"]["examples"] == ["holiday.mov"]
     )
@@ -390,44 +389,38 @@ def test_judging_in_small_rounds_leaves_the_rest_for_the_next_round(conn, tmp_pa
     assert judging.judge_pending(conn, Model(), "fake", limit=2)["read"] == 2
 
 
-def test_a_whole_email_is_kept_whole_after_it_is_read_and_so_is_its_attachment(conn, tmp_path):
-    body = "Dear customer, thanks for your order. " * 40
-    _put(tmp_path, _doc(name="order.eml", kind="email", text=body + " Booking confirmed total 480,00 EUR", sha256="a" * 64, area="mail"))
-    _put(tmp_path, _doc(name="order.pdf", kind="pdf", text="FACTUUR Hotel totaal 480,00 EUR betaling " * 3, sha256="b" * 64, area="mail"))
-    store.ingest_dir(conn, tmp_path)
-
-    class Model:
-        def chat(self, model, messages, **kw):
-            return {
-                "content": json.dumps(
-                    {
-                        "kind": "booking",
-                        "apps": ["travel"],
-                        "title": "Hotel booking",
-                        "what": "A hotel booking",
-                        "party": "Taj",
-                        "date": "2026-05-01",
-                        "total": "480,00",
-                        "currency": "EUR",
-                    }
-                )
-            }
-
-    judging.judge_pending(conn, Model(), "fake")
-    judging.finish_matters(conn, Model(), "fake")  # the grouping runs once at the end of a read, not after every few files
-    assert conn.execute("SELECT COUNT(*) FROM cases WHERE summary<>''").fetchone()[0] == 2  # each read whole (the stub model says they are not one matter)
-    mail = conn.execute("SELECT text, data FROM documents WHERE name='order.eml'").fetchone()
-    assert "Dear customer, thanks for your order." in mail["text"] and "total 480,00 EUR" in mail["text"]  # no limit: the whole mail stays, start and end
-    assert "FACTUUR" in conn.execute("SELECT text FROM documents WHERE name='order.pdf'").fetchone()["text"]  # a document inside a mail stays whole
+def test_mail_content_and_mail_area_attachments_are_not_stored(conn, tmp_path):
+    _put(
+        tmp_path,
+        _doc(
+            name="order.eml",
+            kind="email",
+            text="Private order message",
+            sha256="a" * 64,
+            area="mail",
+        ),
+    )
+    _put(
+        tmp_path,
+        _doc(
+            name="order.pdf",
+            kind="pdf",
+            text="Private mail attachment",
+            sha256="b" * 64,
+            area="mail",
+        ),
+    )
+    result = store.ingest_dir(conn, tmp_path)
+    assert result["new"] == 0 and result["rejected"] == 2
+    assert store.counts(conn)["documents"] == 0
 
 
-def test_documents_are_named_by_what_they_say_and_a_whole_email_is_never_listed(conn, tmp_path):
+def test_local_documents_are_named_by_what_they_say(conn, tmp_path):
     assert store.proper_name({"title": "Internet bill October", "party": "Ziggo"}, "scan0042.pdf", "invoice") == "Internet bill October · Ziggo"
     assert store.proper_name({"title": "Ziggo invoice", "party": "Ziggo"}, "x.pdf", "invoice") == "Ziggo invoice"
     assert store.proper_name({"party": "Ziggo"}, "scan0042.pdf", "invoice") == "Invoice · Ziggo"
     assert store.proper_name({}, "scan0042.pdf", "other") == "scan0042.pdf"  # a file name only as a last resort
-    _put(tmp_path, _doc(name="mail.eml", kind="email", text="Hotel booking confirmed. Total paid EUR 480,00 for the hotel stay.", sha256="a" * 64, area="mail"))
-    _put(tmp_path, _doc(name="scan0042.pdf", kind="pdf", text="FACTUUR Ziggo totaal 60,50 EUR betaling " * 3, sha256="b" * 64, area="mail"))
+    _put(tmp_path, _doc(name="scan0042.pdf", kind="pdf", text="FACTUUR Ziggo totaal 60,50 EUR betaling " * 3, sha256="b" * 64, area="personal"))
     store.ingest_dir(conn, tmp_path)
 
     class Model:
@@ -449,8 +442,8 @@ def test_documents_are_named_by_what_they_say_and_a_whole_email_is_never_listed(
     judging.judge_pending(conn, Model(), "fake")
     judging.finish_matters(conn, Model(), "fake")  # shown once read together with what belongs with it, at the end of a read
     listed = store.list_documents(conn, ["invoice"], narrow=store.Narrow(source="documents"))
-    assert [d["title"] for d in listed] == ["Internet bill · Ziggo"]  # the document inside the mail, by its title; the mail itself is not a document
-    assert len(store.list_documents(conn, ["invoice"])) == 2  # the data feed (trips, Finance) still sees what the mail says
+    assert [d["title"] for d in listed] == ["Internet bill · Ziggo"]
+    assert len(store.list_documents(conn, ["invoice"])) == 1
 
 
 def test_a_round_that_started_by_itself_stops_at_its_limit_and_says_so(tmp_path):
