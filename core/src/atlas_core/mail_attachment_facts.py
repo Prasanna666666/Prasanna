@@ -29,6 +29,13 @@ def _text(value: object, limit: int = 160) -> str | None:
     return value
 
 
+def _name(value: object) -> str | None:
+    name = _text(value)
+    if name is None or name in (".", "..") or "/" in name or "\\\\" in name:
+        return None
+    return name
+
+
 def _amount(value: object) -> str | None:
     if isinstance(value, bool) or value is None:
         return None
@@ -47,7 +54,7 @@ def attachment_facts(
     """Project a bounded set of qualified facts; never expose extracted attachment text."""
     out: list[dict[str, Any]] = []
     for entry in entries[:MAX_FACTS]:
-        name = _text(entry.get("name"))
+        name = _name(entry.get("name"))
         if name is None:
             continue
         fact: dict[str, Any] = {"name": name}
