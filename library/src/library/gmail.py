@@ -147,7 +147,7 @@ def complete_oauth(
     code: str,
     redirect_uri: str,
     code_verifier: str,
-    safety_check: SafetyCheck | None,
+    safety_check: SafetyCheck | None = None,
     client_secret: str | None = None,
 ) -> GmailReadOnlyClient:
     """Finish the owner-approved OAuth flow and persist only the refresh token in Keychain."""
@@ -158,11 +158,15 @@ def complete_oauth(
     from . import gmail_credentials
 
     gmail_credentials.save_refresh_token(str(refresh_token))
+    if safety_check is None:
+        from .gmail_safety import safety_check as safety_check_impl
+
+        safety_check = safety_check_impl
     return GmailReadOnlyClient(str(tokens["access_token"]), safety_check)
 
 
 def client_from_keychain(
-    client_id: str, safety_check: SafetyCheck | None, client_secret: str | None = None
+    client_id: str, safety_check: SafetyCheck | None = None, client_secret: str | None = None
 ) -> GmailReadOnlyClient:
     """Create a session from the Keychain refresh token; access tokens remain memory-only."""
     from . import gmail_credentials
@@ -171,6 +175,10 @@ def client_from_keychain(
     if not refresh_token:
         raise GmailError("Gmail is not connected")
     tokens = refresh_access_token(client_id, refresh_token, client_secret)
+    if safety_check is None:
+        from .gmail_safety import safety_check as safety_check_impl
+
+        safety_check = safety_check_impl
     return GmailReadOnlyClient(str(tokens["access_token"]), safety_check)
 
 
