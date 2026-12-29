@@ -20,7 +20,7 @@ def _keyring():
     except ImportError as exc:
         raise CredentialStoreUnavailable("Install the optional Gmail Keychain support") from exc
     backend = keyring.get_keyring()
-    if "macOS" not in type(backend).__name__ and "Keychain" not in type(backend).__name__:
+    if "macos" not in type(backend).__module__.lower():
         raise CredentialStoreUnavailable("The active credential backend is not macOS Keychain")
     return keyring
 
