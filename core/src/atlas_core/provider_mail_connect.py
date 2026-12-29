@@ -113,11 +113,11 @@ class ProviderMailConnect:
             return "connected" if self._sessions.connected(owner, provider) else "not_connected"
 
     def last_ok(self, owner: str, provider: str) -> datetime | None:
-        """UC-027: when the provider last answered the current sign-in; None when it is not connected."""
+        """When the provider last answered the current sign-in; None when it is not connected."""
         return self._sessions.last_ok(owner, provider)
 
     def account(self, owner: str, provider: str) -> str | None:
-        """UC-027: the address the provider named for the current sign-in; None when it did not say."""
+        """The address the provider named for the current sign-in; None when it did not say."""
         return self._sessions.account(owner, provider)
 
     def find(self, owner: str, provider: str, phrase: str, *, owner_current: Callable[[], bool]) -> tuple[str, int, bool]:
