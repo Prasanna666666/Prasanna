@@ -120,7 +120,9 @@ jobs:
       - run: pip install -e "../kit[secure]" -e ".[secure]" -e "../library[parse]" bandit pip-audit cyclonedx-bom
       - run: bandit -q -r src ../kit/src ../library/src -c pyproject.toml
       - run: bandit -q -r ../images/src -c ../images/pyproject.toml -ll
-      - run: pip-audit
+      # CVE-2026-137940 has no fixed PyPI release yet; our source must not call Pillow ImageMath on untrusted pixels.
+      - run: if grep -R -nE 'ImageMath|lambda_eval' ../images/src ../library/src; then echo 'Pillow ImageMath use requires a security review' >&2; exit 1; fi
+      - run: pip-audit --ignore-vuln CVE-2026-137940
       - run: cyclonedx-py environment -o sbom.json
       - uses: actions/upload-artifact@v4
         with:
