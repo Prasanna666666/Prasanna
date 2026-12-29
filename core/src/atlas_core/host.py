@@ -1,6 +1,6 @@
-"""The machine-specific part of a real Core: where its keys, its rollback anchor, its OS-permission provider, its mailbox adapter and its model engine come from.
+"""The machine-specific part of a real Core: where its keys, its rollback anchor, its OS-permission provider and its model engine come from.
 
-On a Mac these are the Keychain (`macos.KeychainItems`, `macos.KeychainAnchor`), a folder-permission probe (`macos.FolderPermissions`), the Apple Mail reader (`macos.EmlxMailbox`) and
+On a Mac these are the Keychain (`macos.KeychainItems`, `macos.KeychainAnchor`), a folder-permission probe (`macos.FolderPermissions`) and
 the MLX engine in the isolated worker. This path is a dropped-path record: the Mac app was dropped on 20 Dec 2026 (open item A-27), hosted macOS CI is not a gate, and no run here exercises the Keychain, the MLX worker or Mail. On any other platform the production factory refuses to build a Core;
 it never falls back to a development stand-in. Tests and development supply their own factory with the explicit `--allow-custom-factory` flag of `serve`.
 
@@ -42,7 +42,7 @@ from .gmail_sign_in import GmailSignIn
 from .health_calc import HEALTH_DOMAIN
 from .intelligence import ModelRuntime
 from .isolated import IsolatedEngine
-from .macos import EmlxMailbox, FolderPermissions, KeychainAnchor, KeychainError, KeychainItems, KeychainSecrets, Runner, connector_installation_scope
+from .macos import FolderPermissions, KeychainAnchor, KeychainError, KeychainItems, KeychainSecrets, Runner, connector_installation_scope
 from .maintenance import BACKUP_PHRASE_ITEM, BUNDLE_ITEMS, KEY_ITEMS
 from .mlx_runtime import MlxRuntime
 from .models import Manifest, ModelRejected
@@ -74,10 +74,9 @@ class LocalRuntimeUnavailable(HostUnavailable):
 
 @dataclass
 class HostOptions:
-    """Options for the host: the optional documents and mail folders with their source types."""
+    """Options for the host: optional document and photo folders and local model settings."""
 
     documents: tuple[str, Path] | None = None  # (source type name from the policy rules, the folder designated for it)
-    mail: tuple[str, Path] | None = None  # (source type name, the Apple Mail folder)
     manifest_pubkey: Path | None = None  # the installed public key (32 raw bytes) that signed the model manifest
     update_root: Path | None = None  # where the app's own versions live (`versions/`, `current`, `previous`); without it the Core offers no update screen
     update_pubkey: Path | None = None  # the installed public key (32 raw bytes) that signs releases
@@ -400,18 +399,6 @@ def _connector_secrets(data_dir: Path, items: KeychainItems) -> KeychainSecrets 
         return None  # a damaged or unsafe connection scope must not block local-only Atlas or open older credentials
 
 
-def _mail_source(options: HostOptions, secrets: KeychainSecrets | None) -> tuple[tuple[str, Any] | None, GmailSignIn | None]:
-    """Return an explicitly designated legacy Apple Mail folder, if any, and the Gmail OAuth sign-in.
-
-    Gmail is never adapted into a local MailIndex. Its messages and attachments are read
-    on demand by the live provider connector (DesktopMailPort); OAuth is its authority.
-    """
-    sign_in = None if secrets is None else GmailSignIn(secrets)
-    if options.mail is not None:
-        return (options.mail[0], EmlxMailbox(options.mail[1])), sign_in
-    return None, sign_in
-
-
 def _read_installed_keys(items: KeychainItems, data_dir: Path, restore_lock: Path | None) -> tuple[dict[str, str], bytes]:
     try:
         # under the account-wide restore lock: an interrupted restore is finished or undone, this folder's ownership of the keys is verified,
@@ -479,13 +466,13 @@ def build_config(data_dir: Path, socket_path: Path, bootstrap_code: str | None, 
     manifest, runtime = _model_configuration(data_dir, options, env)
     items = KeychainItems(env.account, env.runner)
     keys, record_key = _read_installed_keys(items, data_dir, env.restore_lock)
-    folders = dict(entry for entry in (options.documents, options.mail, options.photos) if entry is not None)
+    folders = dict(entry for entry in (options.documents, options.photos) if entry is not None)
     web_budget = PublicRequestBudget()
     data_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     anchor_scope = _replacement_anchor_scope(data_dir, keys["designation-store"])
     records, closers = _restricted_stores(data_dir, keys)
     connector_secrets = _connector_secrets(data_dir, items)
-    mailbox, gmail = _mail_source(options, connector_secrets)
+    gmail = None if connector_secrets is None else GmailSignIn(connector_secrets)
     platform: Any = FolderPermissions(folders)
     permissions = OwnStorePermissions(frozenset({MONEY_DOMAIN, HEALTH_DOMAIN, *OWN_RECORD_SOURCES}), platform)
     return CoreConfig(
@@ -498,7 +485,6 @@ def build_config(data_dir: Path, socket_path: Path, bootstrap_code: str | None, 
         photos=options.photos,
         # the photos key is derived from the documents key, with its own label: no new Keychain item, no restore change
         photos_key=hmac.new(keys["documents-index"].encode(), b"atlas photos index v1", hashlib.sha256).hexdigest() if options.photos else None,
-        mail_key=keys["mail-index"],
         anchor=KeychainAnchor(items, anchor_scope),
         os_permissions=permissions,
         os_requester=None,  # no OS permission prompts on this build (the Mac sources were dropped)
@@ -516,7 +502,6 @@ def build_config(data_dir: Path, socket_path: Path, bootstrap_code: str | None, 
         documents=options.documents,
         documents_folder_file=None if options.documents is None else Path.home() / ".atlas_docs_folder",  # Settings page writes this file; the index follows it
         apple_driver=None,  # APL-01 is Dropped (22 Dec 2026): no Apple Reminders or Notes driver is registered by the host (PRD-3-06, no unrelated Apple adapter restored)
-        mailbox=mailbox,
         gmail=gmail,
         automatic_document_ocr=_automatic_document_ocr(options.document_ocr_helper),
         qualified_mail_attachment_review=_mail_review_qualified(options.request_qualified_mail_review),
