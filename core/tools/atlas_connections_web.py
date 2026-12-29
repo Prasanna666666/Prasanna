@@ -61,9 +61,6 @@ class Gmail:
     """The Core's single Gmail connector state, read from its signed local API."""
 
     status: str = "unavailable"
-    last_check: datetime | None = None
-    account: str | None = None
-    history_saved: bool = True
 
 
 def _e(value: object) -> str:
@@ -194,7 +191,6 @@ def _gmail_card(gmail: Gmail) -> str:
     if gmail.status == "connected":
         if gmail.account:
             parts += f"<p>Account: <strong>{_e(gmail.account)}</strong></p>"
-        parts += _checked(gmail.last_check)
         actions = _button(GMAIL_DISCONNECT, {}, "Disconnect Gmail")
     elif gmail.status == "waiting":
         parts += "<p>Finish the Google sign-in in the browser tab that opened.</p>"
@@ -204,8 +200,6 @@ def _gmail_card(gmail: Gmail) -> str:
     else:
         parts += "<p>Gmail cannot be managed until the Core is connected and configured.</p>"
         actions = ""
-    if not gmail.history_saved:
-        parts += "<p role='alert'>The last successful check time could not be saved.</p>"
     return _card("gmail", "Gmail", word, tone, parts + f"<div class='conn-acts'>{actions}</div>")
 
 
