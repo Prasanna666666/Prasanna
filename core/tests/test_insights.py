@@ -12,13 +12,12 @@ from decimal import Decimal
 
 import pytest
 
-from conftest import World, grant, signed
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from test_api import Harness
-
 from atlas_core import insights
 from atlas_core.api import INSIGHTS, Request
 from atlas_core.finance_calc import CalcError, Tx
+from conftest import World, grant, signed
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from test_api import Harness
 
 PHONE = "client-phone-0001"
 
