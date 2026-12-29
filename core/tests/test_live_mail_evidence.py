@@ -280,3 +280,21 @@ def test_money_page_omits_live_attachment_facts_without_the_separate_grant(tmp_p
 
     assert status == 200
     assert not any(visual["title"] == "Bills in mail attachments" for visual in money["visuals"])
+
+
+
+def test_partial_attachment_extracts_never_enter_chat_or_page_evidence():
+    access, port = Access(), ProviderPort()
+    original_request = port.request
+
+    def request(owner, provider, operation, body, current):
+        result, valid = original_request(owner, provider, operation, body, current)
+        if operation == "attachments":
+            result["choices"][0]["partial"] = True
+        return result, valid
+
+    port.request = request
+    live = LiveMailEvidence(port, Clients(), access, ("gmail",))
+
+    assert live.search("mail_attachment", "invoice") == []
+    assert live.list_mail_attachments() == {"state": "available", "items": []}
