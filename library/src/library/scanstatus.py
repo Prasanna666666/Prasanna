@@ -6,7 +6,6 @@ import json
 import re
 import threading
 import time
-from dataclasses import dataclass
 from typing import Any
 
 from kit import log
@@ -230,6 +229,10 @@ def _step_state(running: bool, done: bool) -> str:
     return "running" if running else "done" if done else "waiting"
 
 
+STEP_READ = 1
+STEP_SORT = 2
+STEP_GROUP = 3
+
 STEP_WORDS = (
     ("Read", "Reading files", "Get the text out of every file"),
     ("Sort", "Sorting files", "Find out what each file is"),
@@ -239,14 +242,14 @@ STEP_WORDS = (
 
 def _step_stage(number: int, spec: tuple[str, str, str], counts: dict[str, int], phase: int) -> dict[str, Any]:
     name, doing, about = spec
-    total = counts["total"] if number == 1 else counts["held"]
-    done = counts["done"] if number == 1 else counts["sorted"] if number == 2 else counts["understood"]
+    total = counts["total"] if number == STEP_READ else counts["held"]
+    done = counts["done"] if number == 1 else counts["sorted"] if number == STEP_SORT else counts["understood"]
     if phase < number:
         done = 0
     running = (
         number == 1 and (phase == appstate.PHASE_READ or (appstate.parsed_dir() / ".busy").exists())
     ) or (number == 2 and phase == appstate.PHASE_SORT) or (
-        number == 3 and phase in (appstate.PHASE_GROUP, appstate.PHASE_FINISH)
+        number == STEP_GROUP and phase in (appstate.PHASE_GROUP, appstate.PHASE_FINISH)
     )
     complete = (number == 1 and counts["taken_in"] == 1) or (total > 0 and done >= total)
     return {
@@ -332,6 +335,16 @@ def _file_now(s: dict[str, Any], conn) -> dict[str, Any] | None:
             percent = round(inside * 100, 1)
         estimated = True
     return {"name": name, "step": doing, "percent": percent, "estimated": estimated, "seconds": seconds}
+
+
+def _steps_for_now(state: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return zero-count stages immediately while the first database tally runs."""
+    empty = {
+        "held": 0, "sorted": 0, "understood": 0, "total": 0, "done": 0,
+        "unread": 0, "copies": 0, "taken_in": 0,
+    }
+    phase = state.get("phase") or 0
+    return [_step_stage(number, spec, empty, phase) for number, spec in enumerate(STEP_WORDS, 1)]
 
 
 def _counted(state: State, conn, s: dict[str, Any]) -> dict[str, Any]:
