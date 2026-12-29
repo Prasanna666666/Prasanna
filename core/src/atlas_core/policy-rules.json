@@ -18,7 +18,7 @@
     },
     "mail_attachment": {
       "label": "your mail attachments", "holds": "files that came with e-mails",
-      "sensitivity": "high", "provider_backed": true
+      "sensitivity": "high", "provider_backed": true, "grant_source": "mail"
     },
     "finance": {
       "label": "your finance records", "holds": "payments and bills already recorded",
@@ -64,7 +64,6 @@
     {"id": "health", "title": "Health", "source_type": "health"},
     {"id": "travel", "title": "Travel", "source_type": null, "connector": "travel"},
     {"id": "mail", "title": "Gmail", "source_type": "mail", "connector": "gmail"},
-    {"id": "mail_attachments", "title": "Mail attachments", "source_type": "mail_attachment"},
     {"id": "calendar", "title": "Calendar", "source_type": "calendar"},
     {"id": "notes", "title": "Notes", "source_type": "notes"},
     {"id": "weather", "title": "Weather", "source_type": null, "connector": "weather"}
@@ -76,7 +75,7 @@
   "watch_pace": {"mail": "morning", "documents": "asked", "photos": "asked", "finance": "asked", "health": "asked", "calendar": "asked", "notes": "morning"},
   "undated_sources": ["notes", "contacts", "finance", "health"],
   "mail_index_source": "mail",
-  "account_bound_sources": ["mail", "mail_attachment", "calendar", "contacts", "notes", "photos"],
+  "account_bound_sources": ["mail", "calendar", "contacts", "notes", "photos"],
   "cache_rebuild_sources": ["documents", "mail"],
   "device_task_sources": [
     "documents",
