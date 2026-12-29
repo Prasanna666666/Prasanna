@@ -1057,7 +1057,7 @@ class CoreApi:
         granted.append(source)
         return found
 
-    def _insights(self, request: Request, client: str) -> Response:  # noqa: PLR0912 - one read per source area
+    def _insights(self, request: Request, client: str) -> Response:
         """INS-01: insight cards. Each input is read only under its own grant; numbers come from code, the model only words them."""
         if request.method != "GET":
             raise _method_error(request)
