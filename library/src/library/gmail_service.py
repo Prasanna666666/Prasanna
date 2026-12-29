@@ -59,6 +59,8 @@ class GmailServiceHandler(BaseHTTPRequestHandler):
             return self._json(HTTPStatus.BAD_REQUEST, {"error": "invalid request size"})
         try:
             payload = json.loads(self.rfile.read(length))
+            if not isinstance(payload, dict):
+                return self._json(HTTPStatus.BAD_REQUEST, {"error": "invalid request"})
             query = str(payload.get("query", "")).strip()[:500]
             limit = min(max(int(payload.get("limit") or 5), 1), MAX_SEARCH_RESULTS)
             client_id = os.environ.get("ATLAS_GMAIL_CLIENT_ID", "").strip()
@@ -78,7 +80,7 @@ class GmailServiceHandler(BaseHTTPRequestHandler):
                 for message in messages
             ]
             return self._json(HTTPStatus.OK, {"count": len(rows), "messages": rows, "source": "Gmail live retrieval; no mailbox content is stored"})
-        except Exception:
+        except (OSError, RuntimeError, ValueError, TypeError, TimeoutError, AttributeError):
             # Never return provider errors, tokens, message bodies or attachment details in diagnostics.
             return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "Gmail retrieval failed or a message/attachment did not pass its safety check"})
 
