@@ -68,3 +68,8 @@ def test_live_provider_mail_grant_does_not_depend_on_an_os_mail_permission(tmp_p
 
     assert access._grants_for("mail") == [{"revoked": False, "id": "mail-grant"}]
     assert access.grant_id("mail_attachment") == access.grant_id("mail")
+
+    from atlas_core.attachment_review import bind_review_authority
+
+    current = bind_review_authority("mail", "mail", access.grant_id, access.retain_granted, lambda: True)
+    assert current()
