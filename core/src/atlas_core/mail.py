@@ -431,6 +431,29 @@ def useful_kind(subject: str, body: str) -> str | None:
     return None
 
 
+def useful_mail_facts(message_id: str, sender: str | None, date: str | None, subject: str | None, body: str) -> dict[str, Any] | None:
+    """Project the same deterministic, content-free actionable facts for a live provider message as the legacy MailIndex."""
+    kind = useful_kind(subject or "", body)
+    if kind is None:
+        return None
+    sent = None
+    if date:
+        try:
+            sent = iso_utc(to_epoch(date))
+        except (ValueError, OverflowError, OSError):
+            sent = None
+    amount = _AMOUNT.search(body) if kind == "bill" else None
+    due = _ISO_DAY.search(body)
+    return {
+        "source_id": source_id_for(message_id),
+        "kind": kind,
+        "sender": sender or "",
+        "date": sent,
+        "amount": amount.group(1) if amount else None,
+        "due": due.group(0) if due and _valid_day(due.group(0)) else None,
+    }
+
+
 class MailIndex(IndexStore):
     """The encrypted, restart-safe index of one mailbox. A message's state change (and its stored fields) commits as ONE transaction; re-running any step is harmless."""
 
