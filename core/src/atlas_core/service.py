@@ -2289,13 +2289,9 @@ class TaskService:
             answer = ModelAnswer(ready)
         else:
             answer = self._draft_step(task_id, token, context, mode, priority, choice)
-            answer, context, web_measured, web_calls = self._answer_with_web(
-                task_id, token, context, answer, mode, priority, choice, facts
-            )
+            answer, context, web_measured, web_calls = self._answer_with_web(task_id, token, context, answer, mode, priority, choice, facts)
             rnd = _DraftRound(question, ranked, facts, turns, mode, priority, choice)
-            answer, context, added, calls, limits, measured = self._answer_with_skills(
-                task_id, token, rnd, context, answer
-            )
+            answer, context, added, calls, limits, measured = self._answer_with_skills(task_id, token, rnd, context, answer)
             measured = [*web_measured, *measured]
         answer = self._fully_cited(answer, context, added)
         answer = self._standing(task_id, answer, context, added) or answer
@@ -2306,9 +2302,7 @@ class TaskService:
                 added,
             )
             measured.append(dict(second.metrics or {}))
-            second = None if skill_calls.looks_like_call(second.text) else self._standing(
-                task_id, second, context, added, last=True
-            )
+            second = None if skill_calls.looks_like_call(second.text) else self._standing(task_id, second, context, added, last=True)
             answer = second or answer
         return answer, context, added, calls, limits, measured, web_calls
 
@@ -2325,8 +2319,13 @@ class TaskService:
             return self._no_evidence(task_id)
         ranked = self._prioritize_personal_sources(task_id, question, passages)
         context = self._builder.build(
-            token, question, ranked, d.clock(), "talk" if talk else "reply" if alone else "answer",
-            facts=facts, turns=turns,
+            token,
+            question,
+            ranked,
+            d.clock(),
+            "talk" if talk else "reply" if alone else "answer",
+            facts=facts,
+            turns=turns,
         )
         try:
             answer, context, added, calls, limits, measured, web_calls = self._draft_model(
