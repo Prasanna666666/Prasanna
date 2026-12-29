@@ -299,7 +299,7 @@ def test_the_report_says_which_files_are_not_read_and_why(tmp_path, monkeypatch)
     (cat / "alias.pdf").symlink_to(inbox / "ok.txt")
     (cat / ".hidden").write_text("x")  # hidden system files are not mentioned
     (cat / ".DS_Store").write_text("x")
-    ns = argparse.Namespace(inbox=str(inbox), out=str(out), collection=[f"personal={cat}"], mail="")
+    ns = argparse.Namespace(inbox=str(inbox), out=str(out), collection=[f"personal={cat}"])
     monkeypatch.setenv("ATLAS_PARSED", str(out))
     rounds.write_found(ns)
     conn = db.connect(tmp_path / "library.db")
