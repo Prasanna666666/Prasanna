@@ -1,5 +1,7 @@
 """PR #8 reviewer items MAIL-01 to MAIL-06 and UC-047. SYNTHETIC mail only, a fake sender (never Apple Mail), a test key."""
 
+# ruff: noqa: I001  (the tools import depends on the test-only sys.path setup)
+
 from __future__ import annotations
 
 import os
