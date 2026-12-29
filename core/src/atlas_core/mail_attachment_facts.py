@@ -17,8 +17,7 @@ _CONTROL_MIN = 32
 
 _BILL_TERMS = re.compile(r"\b(invoice|bill|payment due|amount due|pay by|payment reminder|overdue|total due|grand total)\b", re.I)
 _AMOUNT_TEXT = re.compile(r"(?<![\w.,])((?:\d{1,7}|\d{1,3}(?:[.,]\d{3})+)[.,]\d{2})(?![\d])")
-_DUE_TERMS = re.compile(r"\b(due|pay by|payment by|deadline|expires|valid until|payable by)\b", re.I)
-_ISO_DAY = re.compile(r"(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)")
+_DUE_DATE = re.compile(r"\b(?:due(?:\s+date)?|pay\s+by|payment\s+by|deadline|expires|valid\s+until|payable\s+by)\b[^\d]{0,32}(\d{4}-\d{2}-\d{2})(?!\d)", re.I)
 _CURRENCY_CODE = re.compile(r"(?<![A-Z])(EUR|USD|GBP|CHF|CAD|AUD|INR|JPY)(?![A-Z])", re.I)
 _CURRENCY_SYMBOLS = {"€": "EUR", "£": "GBP", "₹": "INR"}
 
@@ -44,14 +43,14 @@ def extracted_attachment_entry(name: str, kind: str, text: str) -> dict[str, Any
                 entry["currency"] = code.group(1).upper()
             elif symbol is not None:
                 entry["currency"] = symbol
-    if _DUE_TERMS.search(text):
-        for candidate in _ISO_DAY.findall(text):
-            try:
-                date.fromisoformat(candidate)
-            except ValueError:
-                continue
-            entry["due"] = candidate
-            break
+    due = _DUE_DATE.search(text)
+    if due is not None:
+        try:
+            date.fromisoformat(due.group(1))
+        except ValueError:
+            pass
+        else:
+            entry["due"] = due.group(1)
     return entry
 
 
