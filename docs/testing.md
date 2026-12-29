@@ -1,5 +1,8 @@
 # Testing
 
+> **Historical test inventory — not current requirement acceptance.** The package totals and parser tests below describe earlier implementation behaviour. They do not prove R-MAIL-01..09, R-DOC-01..06, R-PIC-01..04 or R-DASH-01..06. In particular, legacy Apple Mail export, `.emlx`/`.mbox` parsing and attachment extraction tests are not evidence of provider-based retrieval or the mandatory per-email/per-attachment safety gates. Current requirement verification must be tracked in [requirements-linkage.md](requirements-linkage.md) and only marked Verified with current-head test evidence.
+
+
 Everything below was run on this branch (head of the pull request), in **fresh Python 3.11 environments** installed exactly as CI installs them, plus the browser checks against the running apps with invented data. Nothing here is copied from an earlier run.
 
 ## Results
