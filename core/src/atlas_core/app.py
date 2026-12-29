@@ -46,6 +46,7 @@ from .actions import (
 from .api import CoreApi
 from .apple_actions import AppleDriver, register_apple_actions
 from .asked_photo import AskedPhotos
+from .attachment_review import AttachmentRefused, bind_review_authority
 from .attachment_answer import (
     answer_attachment_question,
     answer_offline_sample,
@@ -818,6 +819,7 @@ class Core:
                 mail, mail_sha, doc, doc_sha, question, current, self.gateway, clock=self.clock
             ),
             domain=self._answer_mail_domain,
+            attachment_authority=self._mail_attachment_authority,
         )
         self.live_mail = LiveMailEvidence(self.direct_mail, self.clients, self.access, tuple(c.mail_public_clients))
         self._retriever.set_live_mail(self.live_mail)
@@ -925,6 +927,19 @@ class Core:
         configured = self.config.records[domain][0]
         entries = configured.owner_medication_entries(ids) if domain == HEALTH_DOMAIN and isinstance(configured, StoredRecords) else []
         return stored_lines(ids, [record for record in read() if record.domain == domain], entries)
+
+    def _mail_attachment_authority(self, owner: str, owner_current: Callable[[], bool]) -> Callable[[], bool] | None:
+        """Bind a live attachment read to the same owner plus distinct Mail and Mail Attachments grant generations."""
+        try:
+            return bind_review_authority(
+                load_rules().mail_index_source,
+                load_rules().attachment_type,
+                self.access.grant_id,
+                self.access.retain_granted,
+                lambda: owner_current() and self.clients.is_owner(owner),
+            )
+        except AttachmentRefused:
+            return None
 
     def _answer_mail_domain(
         self,
