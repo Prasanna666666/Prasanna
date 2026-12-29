@@ -536,7 +536,7 @@ class Core:
         )
 
     def _build_indexes(self, c: CoreConfig) -> dict[str, Any]:
-        """One encrypted, guarded index per configured local source type: documents, optional legacy Mail adapters, and the Stage 5 domains (one store and one key per type)."""
+        """Build guarded indexes for documents, photos and non-mail record domains only."""
         indexes: dict[str, Any] = {}
         try:
             if c.documents is not None:
@@ -553,14 +553,6 @@ class Core:
             if c.photos is not None and c.photos_key is not None:
                 name, folder = c.photos
                 indexes[name] = PhotoIndex(c.data_dir / "photos.db", c.photos_key, folder, name, access=self.access)
-            if c.mailbox is not None:
-                name, mailbox = c.mailbox
-                # The connector may expose a separate attachment reader. It is used only
-                # while the distinct mail_attachment grant is current; the ordinary Mail
-                # index still stores only the message's permitted understood facts/body.
-                if hasattr(mailbox, "attachments_allowed"):
-                    setattr(mailbox, "attachments_allowed", lambda: self.access.permitted(load_rules().attachment_type))  # noqa: B010 - optional connector hook
-                indexes[name] = MailIndex(c.data_dir / f"{name}.db", c.mail_key, mailbox, name, access=self.access)
             for name, (source, key) in c.records.items():
                 readable = WithMonthFigures(source) if name == MONEY_DOMAIN and inspect.getattr_static(source, "records", None) is not None else source
                 indexes[name] = MailIndex(c.data_dir / f"{name}.db", key, readable, name, access=self.access)
