@@ -98,14 +98,8 @@ from atlas_index import (  # noqa: E402
 )
 from atlas_photos import thumbnail as photo_thumbnail  # noqa: E402
 
-from atlas_core import (  # noqa: E402
-    chat_plan,
-    speech_playback,
-)
-from atlas_core.chat_plan import ToolRequest  # noqa: E402
-from atlas_core.gate import ModelUnavailable  # noqa: E402
+from atlas_core import speech_playback  # noqa: E402
 from atlas_core.macos import KeychainError  # noqa: E402
-from atlas_core.mlx_runtime import PLAN_INSTRUCTIONS, allowed_sources  # noqa: E402
 from atlas_core.policy import load_rules  # noqa: E402
 from atlas_core.speech import SpeechInput  # noqa: E402
 from atlas_core.speech_mac import MacSpeechRecogniser  # noqa: E402
