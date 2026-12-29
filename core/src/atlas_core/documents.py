@@ -1180,7 +1180,7 @@ class DocumentIndex(IndexStore):
     def _untracked_local_files(self) -> Snapshot:
         """A previous full scan may have known files before the default watcher ran."""
         rows = self._conn.execute(
-            SELECT d.rel_path, d.size, d.mtime, d.version, CASE WHEN d.status='unobserved' THEN d.status "
+            "SELECT d.rel_path, d.size, d.mtime, d.version, CASE WHEN d.status='unobserved' THEN d.status "
             "WHEN d.reason IN ('symlink_refused','unreadable_entry','unreadable_directory','unsupported_entry') "
             "THEN d.reason ELSE 'file' END AS kind FROM docs d "
             "WHERE NOT EXISTS (SELECT 1 FROM watch_snapshot w WHERE w.rel_path=d.rel_path) "
