@@ -51,7 +51,7 @@ class ProviderPort:
             return {
                 "original_sha256": self.digest,
                 "choices": [
-                    {"part": "1", "name": "invoice.txt", "status": "previewed", "text": "Invoice due 2027-01-31 is 500 EUR.", "partial": False}
+                    {"part": "1", "name": "invoice.txt", "status": "previewed", "text": "Invoice total 500.00 EUR. Payment due by 2027-01-31.", "partial": False}
                 ],
             }, current
         raise AssertionError(operation)
@@ -110,7 +110,7 @@ def test_pages_and_dashboards_use_the_same_live_connector_for_mail_and_attachmen
 
     assert mail == {"state": "available", "items": [{"kind": "message"}]}
     assert attachments["state"] == "available"
-    assert attachments["items"] == [{"name": "invoice.txt", "type": "txt"}]
+    assert attachments["items"] == [{"name": "invoice.txt", "type": "txt", "amount": "500.00", "due": "2027-01-31"}]
 
 
 def test_attachment_fact_read_is_withheld_if_the_attachment_grant_changes_during_the_provider_read():
