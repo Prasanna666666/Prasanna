@@ -26,6 +26,20 @@ _CACHE_LIMIT = 256
 
 
 @dataclass(frozen=True)
+class _AttachmentSearch:
+    owner: str
+    provider: str
+    query: str
+    ticket: str
+    position: int
+    digest: str
+    message_id: str
+    words: tuple[str, ...]
+    current: Callable[[], bool]
+    ticket_current: Callable[[], bool]
+
+
+@dataclass(frozen=True)
 class _Reference:
     provider: str
     query: str
@@ -220,7 +234,8 @@ class LiveMailEvidence:
                 if item["text"] and still_current():
                     passages.extend(self._mail_passages(provider, query, item, digest))
                 continue
-            found = self._attachment_passages(owner, provider, query, ticket, position, digest, message_id, words, current, ticket_current)
+            request = _AttachmentSearch(owner, provider, query, ticket, position, digest, message_id, tuple(words), current, ticket_current)
+            found = self._attachment_passages(request)
             if found is None:
                 return None
             passages.extend(found)
@@ -255,18 +270,15 @@ class LiveMailEvidence:
             passages.append((max(header_scores), passage))
         return passages
 
-    def _attachment_passages(
-        self, owner: str, provider: str, query: str, ticket: str, position: int, digest: str, message_id: str,
-        words: list[str], current: Callable[[], bool], ticket_current: Callable[[], bool]
-    ) -> list[tuple[float, dict[str, Any]]] | None:
+    def _attachment_passages(self, request: _AttachmentSearch) -> list[tuple[float, dict[str, Any]]] | None:
         """Expose only complete attachment extracts that passed the quarantined review."""
         rules = load_rules()
         attachment_type = rules.attachment_type
-        result = self._attachments(owner, provider, ticket, position, digest, current)
-        if not current():
+        result = self._attachments(request.owner, request.provider, request.ticket, request.position, request.digest, request.current)
+        if not request.current():
             return None
         if result is None:
-            return [] if current() and ticket_current() else None
+            return [] if request.current() and request.ticket_current() else None
         attachments, attachment_current = result
         if not attachment_current():
             return None
@@ -278,10 +290,10 @@ class LiveMailEvidence:
             part, name = choice.get("part"), choice.get("name")
             if not isinstance(part, str) or not isinstance(name, str) or not text or not attachment_current():
                 continue
-            source_id = self._source_id(provider, message_id, digest, attachment_type, part)
+            source_id = self._source_id(request.provider, request.message_id, request.digest, attachment_type, part)
             source = StoredSource(source_id, attachment_type, text, parts={"attachment": (0, len(text))}, sensitivity=rules.sensitivity_of(attachment_type), title=name)
-            self._remember(source_id, _Reference(provider, query, digest, attachment_type, message_id, part, name))
-            score = matched(words, text)
+            self._remember(source_id, _Reference(request.provider, request.query, request.digest, attachment_type, request.message_id, part, name))
+            score = matched(request.words, text)
             if score > 0:
                 passages.append((score, self._passage(source, "attachment", 0, len(text))))
         return passages
