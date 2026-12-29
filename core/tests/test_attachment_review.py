@@ -1,4 +1,4 @@
-"""Quarantined G-O18 attachment extraction; no live Mail reads or app exposure."""
+"""Quarantined attachment extraction tests using synthetic MIME snapshots only."""
 
 import hashlib
 import io
