@@ -122,6 +122,45 @@ def _token_request(values: dict[str, str]) -> dict[str, Any]:
     return result
 
 
+
+def complete_oauth(
+    client_id: str,
+    code: str,
+    redirect_uri: str,
+    code_verifier: str,
+    safety_check: SafetyCheck | None,
+) -> GmailReadOnlyClient:
+    """Finish the owner-approved OAuth flow and persist only the refresh token in Keychain."""
+    tokens = exchange_authorization_code(client_id, code, redirect_uri, code_verifier)
+    refresh_token = tokens.get("refresh_token")
+    if not refresh_token:
+        raise GmailError("Google did not issue a refresh token; reconnect with offline consent")
+    from . import gmail_credentials
+
+    gmail_credentials.save_refresh_token(str(refresh_token))
+    return GmailReadOnlyClient(str(tokens["access_token"]), safety_check)
+
+
+def client_from_keychain(
+    client_id: str, safety_check: SafetyCheck | None
+) -> GmailReadOnlyClient:
+    """Create a session from the Keychain refresh token; access tokens remain memory-only."""
+    from . import gmail_credentials
+
+    refresh_token = gmail_credentials.load_refresh_token()
+    if not refresh_token:
+        raise GmailError("Gmail is not connected")
+    tokens = refresh_access_token(client_id, refresh_token)
+    return GmailReadOnlyClient(str(tokens["access_token"]), safety_check)
+
+
+def disconnect_gmail() -> None:
+    """Remove the locally stored refresh token. The owner should also revoke Atlas in Google Account permissions."""
+    from . import gmail_credentials
+
+    gmail_credentials.delete_refresh_token()
+
+
 class GmailReadOnlyClient:
     """Minimal Gmail API reader. Every message and attachment requires its own gate."""
 
