@@ -30,7 +30,7 @@ def test_mail_only_grant_also_authorizes_attachment_scope(tmp_path):
     assert world.service.get(created["task_id"])["source_scope"] == ["mail", "mail_attachment"]
 
 
-def test_paired_device_does_not_inherit_the_owners_attachment_grant(tmp_path):
+def test_paired_device_does_not_inherit_the_owners_mail_grant_for_attachments(tmp_path):
     world = World(tmp_path, [grant("mail")])
     harness = Harness(world, owner=False)
     harness.api._mail_attachment_granted = lambda: True
