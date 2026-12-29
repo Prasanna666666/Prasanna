@@ -1,4 +1,4 @@
-"""The one store of everything that was read: every file and every mail, once, with what it is and what it says.
+"""The local store of documents and photo-derived text. Mail is retrieved separately and is never persisted here.
 
 The sealed reader (parser.py, no network) turns files into plain JSON; this module takes that JSON into the encrypted database, deletes the readable
 copy, and has the local model say what each document is. Code verifies every amount and every date against the document's own text (extract.py).
@@ -14,7 +14,6 @@ import contextlib
 import json
 import os
 import re
-import shutil
 import sqlite3
 import threading
 import time
@@ -34,9 +33,9 @@ MIGRATIONS = (
         id INTEGER PRIMARY KEY,
         sha256 TEXT NOT NULL UNIQUE,
         name TEXT NOT NULL,
-        kind TEXT NOT NULL,                      -- how it was read: pdf, image, email, sheet ...
+        kind TEXT NOT NULL,                      -- how it was read: pdf, image, sheet ...
         text TEXT NOT NULL,
-        area TEXT NOT NULL DEFAULT '',           -- where it came from: a collection folder you named (finance, health ...), 'mail', or '' (the inbox)
+        area TEXT NOT NULL DEFAULT '',           -- where it came from: a collection folder you named (finance, health ...) or '' (the inbox)
         data TEXT NOT NULL DEFAULT '',           -- structured rows or lines, as JSON
         parsed_at TEXT,
         facts TEXT NOT NULL DEFAULT '',          -- what the model said it is (kind, who, when, how much), every amount and date verified, as JSON
@@ -160,7 +159,7 @@ MIGRATIONS = (
     END;
     """,
     """
-    ALTER TABLE documents ADD COLUMN promised INTEGER NOT NULL DEFAULT 0;   -- for a mail: how many attachments it says it carried (so the number of documents in mails is known before they are all taken out)
+    ALTER TABLE documents ADD COLUMN promised INTEGER NOT NULL DEFAULT 0;   -- retained only for compatibility with legacy database rows; new ingestion always stores zero
     """,
     """
     ALTER TABLE documents ADD COLUMN sig TEXT;   -- (not used any more)
@@ -238,7 +237,7 @@ def _replace_older_versions(conn, directory: Path, source: str, sha: str) -> int
 
 
 def _forget(conn, directory: Path, where: str, args: tuple = ()) -> int:
-    """Forget the documents that match `where`, so that they are read again. What is forgotten is a copy the reader can make again: nothing in your mail or your folders is touched.
+    """Forget the documents that match `where`, so that they are read again. What is forgotten is a derived copy the local reader can make again; original files are never touched.
     Groups that included a forgotten file are dropped, to be made again from what remains."""
     rows = conn.execute(f"SELECT id, sha256 FROM documents WHERE {where}", args).fetchall()
     gone = {r["id"] for r in rows}
@@ -254,8 +253,6 @@ def _forget(conn, directory: Path, where: str, args: tuple = ()) -> int:
         if members & gone:
             conn.execute("DELETE FROM cases WHERE id=?", (case["id"],))
     conn.commit()
-    for name in (".mailseen-3", ".mailseen-2", ".mailseen", ".seen-2", ".attached-2"):  # what the reader remembers of having read mail
-        shutil.rmtree(directory / name, ignore_errors=True)
     return len(rows)
 
 
@@ -303,7 +300,7 @@ def _repaired(d: Any, stem: str) -> dict | None:
 
 
 def _why_rejected(f: Path, d: Any, error: Exception | None = None) -> tuple[str, str, str]:
-    """For a result the service would not take in: its name, the exact reason in plain words, and which count it belongs to (documents, mails, attachments)."""
+    """For a rejected local-file result: its name, the exact reason in plain words, and the local document count."""
     named = isinstance(d, dict) and isinstance(d.get("name"), str) and d["name"].strip()
     name = d["name"][:120] if named else f.stem[:20]
     checks = (
@@ -324,7 +321,7 @@ def _why_rejected(f: Path, d: Any, error: Exception | None = None) -> tuple[str,
     )
     reason = next((why for failed, why in checks if failed), "the result of reading it could not be used")
     area = d.get("area") if isinstance(d, dict) else ""
-    group = ("mails" if isinstance(d, dict) and d.get("kind") == "email" else "attachments") if area == "mail" else "documents"
+    group = "documents"
     return name, reason, group
 
 
@@ -685,7 +682,7 @@ def retry_unclear(conn) -> int:
 
 
 def by_kind(conn) -> list[dict]:
-    """How many documents of each recognised kind there are."""
+    """How many local documents of each recognised kind there are."""
     out = [
         {"kind": r[0] or "other", "count": r[1]}
         for r in conn.execute("SELECT fact_kind, COUNT(*) FROM documents WHERE judged=1 AND area<>'mail' AND kind<>'email' AND fact_kind IS NOT NULL GROUP BY fact_kind ORDER BY COUNT(*) DESC")
