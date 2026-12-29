@@ -1107,6 +1107,7 @@ class CoreApi:
         )
         log.info("insights served: sources=%d cards=%d", len(granted), len(cards))
         reply = self._reply(200, {"status": "ok", "cards": cards, "model_unavailable": model_unavailable}, "InsightList", "1.1")
+
         def delivery_guard() -> None:
             self._check_current_read(lambda: self._owner_or_paired(client))
             self._check_mail_source_stamps(mail_stamps)
@@ -1161,6 +1162,7 @@ class CoreApi:
         body: dict[str, Any] = {**service.page_body(page, inputs, cards), "model_unavailable": model_unavailable}
         log.info("page served: page=%s areas=%d visuals=%d", page, len(inputs), len(body["visuals"]))
         reply = self._reply(200, body, "PageView", "1.1")
+
         def delivery_guard() -> None:
             self._check_current_read(lambda: self._owner_or_paired(client))
             self._check_mail_source_stamps(mail_stamps)
@@ -1273,10 +1275,7 @@ class CoreApi:
         if not owner:
             return {}
         rules = load_rules()
-        return {
-            source: self._service.source_read_stamp([source])
-            for source in dict.fromkeys((rules.mail_index_source, rules.attachment_type))
-        }
+        return {source: self._service.source_read_stamp([source]) for source in dict.fromkeys((rules.mail_index_source, rules.attachment_type))}
 
     def _check_mail_source_stamps(self, stamps: dict[str, tuple[tuple[str, tuple[str, ...]], ...]]) -> None:
         """Refuse page/dashboard output if either live-mail grant changed after its source was read."""
