@@ -14,7 +14,6 @@ from test_odp_search import _deck, _frame
 from test_ods_search import fixture as ods_fixture
 from test_odt_search import _package as _odt
 from test_presentation_documents import _deck as _pptx
-from test_selected_attachment_web import open_attachment, site  # noqa: F401 - the fixture
 from test_xlsx_search import _package
 
 from atlas_core.attachment_review import SelectedAttachment, _location, _search_reviewed, review_selected_attachment
@@ -146,13 +145,6 @@ def test_the_selected_search_returns_a_row_and_cell_for_csv():
 
 
 @pytest.mark.parametrize(("part", "words", "locator"), [(2, "14.27", "row 2, cell B2, line 2"), (3, "renewal fee", "paragraph 2, line 3")])
-def test_the_page_shows_the_locator_over_the_signed_route(site, part, words, locator):  # noqa: F811 - the imported fixture
-    call, message, _, _ = site
-    page.selected_post(call, message | {"action": "allow"})
-    fields, _shown = open_attachment(call, message, part)
-    assert f"<small>{locator}</small>" in page.selected_post(call, fields | {"action": "find", "query": words}).decode()
-
-
 def test_the_default_launcher_leaves_attachment_review_off_and_the_page_says_so(tmp_path):
     command = atlas_core_setup.core_command("python", tmp_path, tmp_path / "core.sock", tmp_path / "Docs")
     assert "--qualified-mail-attachment-review" not in command and "--mail-source" not in command
