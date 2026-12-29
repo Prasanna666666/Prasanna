@@ -383,6 +383,25 @@ def _warm_at_start(state: State) -> None:
         conn.close()
 
 
+AUTO_DOCUMENT_SCAN_SECONDS = 60 * 60
+
+
+def _automatic_document_scans(state: State) -> None:
+    """Hourly incremental catch-up when enabled; large backlogs remain owner-triggered."""
+    while True:
+        time.sleep(AUTO_DOCUMENT_SCAN_SECONDS)
+        try:
+            if not preferences.get_preferences()["documents_auto"]:
+                continue
+            conn = state.connect()
+            try:
+                reading._post_auto(state, conn, {})
+            finally:
+                conn.close()
+        except Exception as exc:  # noqa: BLE001 - scheduled failures are logged and retried next interval
+            log.failed("automatic document catch-up failed", exc)
+
+
 def serve(host: str = "127.0.0.1", port: int = 8502) -> int:
     netguard.install()
     if sign.required() and sign.key() is None:
@@ -392,6 +411,7 @@ def serve(host: str = "127.0.0.1", port: int = 8502) -> int:
     db.migrate(conn, [store.MODULE])
     conn.close()
     threading.Thread(target=_warm_at_start, args=(state,), name="search-index", daemon=True).start()  # ready before the first question, not at it
+    threading.Thread(target=_automatic_document_scans, args=(state,), name="document-auto-scan", daemon=True).start()
     httpd = ThreadingHTTPServer((host, port), make_handler(state))
     faulthandler.register(
         signal.SIGUSR1, all_threads=True
