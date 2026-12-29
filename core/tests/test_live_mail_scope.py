@@ -1,5 +1,7 @@
 """Chat automatically includes attachments only under the owner's separate attachment grant."""
 
+# ruff: noqa: I001 (the tests deliberately combine Core imports and shared fixtures)
+
 from __future__ import annotations
 
 from atlas_core.access import SourceAccess
