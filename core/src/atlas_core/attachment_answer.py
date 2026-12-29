@@ -225,9 +225,19 @@ def answer_provider_message_with_attachments(
     if not authority():
         raise CoreError("source_denied")
     base = load_rules()
-    rules = Rules(dict(base.raw) | {"limits": dict(base.raw["limits"]) | {"token_seconds": _MODEL_BUDGET_SECONDS}})
-    mail_kind, attachment_kind = rules.mail_index_source, rules.attachment_type
-    sources = [_pair_part(text, "email-" + original_sha256[:32], mail_kind, authority, rules)]
+    mail_kind, attachment_kind = base.mail_index_source, base.attachment_type
+    disclosure = dict(base.raw["disclosures"])
+    disclosure["attachments_not_searched_when_requested"] = [
+        kind for kind in disclosure["attachments_not_searched_when_requested"]
+        if kind not in {mail_kind, attachment_kind}
+    ]
+    rules = Rules(dict(base.raw) | {
+        "limits": dict(base.raw["limits"]) | {"token_seconds": _MODEL_BUDGET_SECONDS},
+        "disclosures": disclosure,
+    })
+    sources: list[_PrivateAttachment] = []
+    if text.strip():
+        sources.append(_pair_part(text, "email-" + original_sha256[:32], mail_kind, authority, rules))
     partial = False
     for index, item in enumerate(attachments[:8]):
         content = item.get("text")
@@ -246,6 +256,8 @@ def answer_provider_message_with_attachments(
         )
         sources.append(_PrivateAttachment(source, authority, uuid.uuid4().hex))
     partial = partial or len(attachments) > 8
+    if not sources:
+        raise CoreError("not_found")
     collection = _PrivateSources(tuple(sources))
     kinds = tuple(dict.fromkeys(source.source.source_type for source in sources))
     passages = [passage for source in sources for passage in _passages(source.source, query)[:3]]
