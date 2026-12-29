@@ -1426,50 +1426,20 @@ class Handler(BaseHTTPRequestHandler):
         self._send(303, b"", "text/plain", {"Location": "/settings?notice=" + quote(notice[:200])})
 
     def _gmail_post(self, path: str) -> None:
+        """The one Gmail connection action, delegated to the Core-owned provider session."""
         if path == "/mail/connect":
             return self._mail_connect_post()
-        if path == "/mail/gmail/ask":
-            return self._mail_ask_post()
-        if path == "/mail/gmail/answers":
-            return self._mail_answers_post()
-        return self._send(303, b"", "text/plain", {"Location": "/mail/connect?notice=" + quote(self._drop_gmail()[:200])})
-
-    def _drop_gmail(self) -> str:
-        """MAIL-09, UC-027: the owner drops the Gmail sign-in, the picked results and any attachment text kept from it. Only ever removes access."""
-        notice = mail_connect_web.disconnect(self.site.mail_connect)
-        self.site.mail_picks.clear()
-        index = self.site.mail.index if self.site.mail is not None else None
-        try:
-            if index is not None:
-                index.clear()
-        except OSError:
-            notice = "Gmail is disconnected, but the attachment text kept here could not be deleted. Delete it from the Mail page."
-        if not mail_gmail_web.core_sign_out(self.site.core_link):  # the Core's sign-in for answers goes too
-            notice = "The website dropped its Gmail sign-in, but the Core's sign-in for answers could not be dropped. Stop Atlas to drop it."
-        return notice
-
-    def _attachment_index(self) -> mail_search.AttachmentIndex | None:
-        """MAIL-04: the encrypted attachment text, only while it is qualified and the documents folder that holds it is the chosen one."""
-        mail = self.site.mail
-        return mail.index if mail is not None and mail.index is not None and self.site.folder_unchanged() else None
+        notice = mail_connect_web.disconnect(self.site.core_link)
+        self._send(303, b"", "text/plain", {"Location": "/connections?notice=" + quote(notice[:200])})
 
     def _connections_post(self, path: str) -> None:
-        """CON-01, UC-027: one step of the owner on the Connections page, then the page with the state read again."""
+        """CON-01: connection actions use the Core-owned provider connector."""
         length = int(self.headers.get("Content-Length", "0") or 0)
         if not 0 <= length <= connections_web.MAX_FORM_BYTES:
             return self._send(413, b"The form is too large.", "text/plain")
         form = parse_qs(self.rfile.read(length).decode("utf-8", "replace"))
         if path == connections_web.GMAIL_DISCONNECT:
-            receipt = connections_web.gmail_receipt(self._drop_gmail())
-        elif path == connections_web.GMAIL_CORE_DISCONNECT:  # UC-027: only the Core's sign-in for answers; the website sign-in is unchanged
-            dropped = mail_gmail_web.core_sign_out(self.site.core_link)
-            receipt = connections_web.gmail_receipt(
-                "The Core's Gmail sign-in for answers is dropped. The website sign-in is unchanged."
-                if dropped
-                else "The Core's Gmail sign-in for answers could not be dropped. Stop Atlas to drop it."
-            )
-        elif path == connections_web.GMAIL_FORGET:  # UC-027: clears the stored website check time; a connected sign-in is not changed
-            receipt = connections_web.gmail_receipt(mail_connect_web.forget_history(self.site.mail_connect))
+            receipt = connections_web.gmail_receipt(mail_connect_web.disconnect(self.site.core_link))
         else:
             receipt = connections_web.handle(path, form, self.site.core_link)
         self._send(200, connections_web.page(self.site.core_link, self._gmail_view(), receipt))
@@ -1730,36 +1700,20 @@ class Handler(BaseHTTPRequestHandler):
         self._send(status, voice_web.read_json((status, answer)), "application/json")
 
     def _gmail_view(self) -> connections_web.Gmail:
-        """UC-027: both Gmail sign-ins (this website's, and the Core's for answers). A local check: nothing is sent to Google."""
-        connect, mail = self.site.mail_connect, self.site.mail
-        owner, provider = mail_gmail_web.OWNER, mail_gmail_web.PROVIDER
-        core_checked, core_account, core_unsaved = mail_gmail_web.core_check(self.site.core_link)
+        """Read the one Gmail connector state from the Core."""
+        current = mail_connect_web.status(self.site.core_link) or {}
+        checked = None
+        raw = current.get("last_check")
+        if isinstance(raw, str):
+            with contextlib.suppress(ValueError):
+                checked = datetime.fromisoformat(raw)
+        account = current.get("account")
         return connections_web.Gmail(
-            core_last_check=core_checked,
-            core_account=core_account,
-            history_unsaved=core_unsaved or (connect is not None and not connect.history_saved()),
-            site="unavailable" if connect is None else connect.status(owner, provider, owner_current=lambda: True),
-            core=mail_gmail_web.core_state(self.site.core_link),
-            last_check=(None, False) if connect is None else connect.last_check(owner, provider),
-            account=None if connect is None else connect.account(owner, provider),
-            checked_for=None if connect is None else connect.last_check_account(owner, provider),
-            attachment_text=self._attachment_index() is not None,
-            can_send=mail is not None and mail.gateway is not None,
+            status=str(current.get("status", "unavailable")),
+            last_check=checked,
+            account=account if isinstance(account, str) else None,
+            history_saved=True,
         )
-
-    def _mail_ask_post(self) -> None:
-        try:
-            form = {key: str(value) for key, value in read_form(self).items()}
-        except ValueError:
-            return self._send(400, b"The question is too large or not valid.", "text/plain")
-        self._send(200, mail_gmail_web.ask_post(self.site.mail_connect, self.site.core_link, self.site.mail_picks, form))
-
-    def _mail_answers_post(self) -> None:
-        """MAIL-09: the owner's click that starts the Core's own Gmail sign-in; Google's page opens in this tab."""
-        url = mail_gmail_web.core_sign_in(self.site.core_link)
-        if url:
-            return self._send(303, b"", "text/plain", {"Location": url})
-        self._send(303, b"", "text/plain", {"Location": "/mail/connect?notice=" + quote("The Core did not start the Gmail sign-in.")})
 
     def _mail_connect_post(self) -> None:
         try:
@@ -1770,29 +1724,6 @@ class Handler(BaseHTTPRequestHandler):
         if url:
             return self._send(303, b"", "text/plain", {"Location": url})
         self._send(303, b"", "text/plain", {"Location": "/mail/connect?notice=" + quote(notice[:200])})
-
-    def mail_post(self, path: str) -> None:
-        try:
-            form = read_form(self)
-        except ValueError:
-            return self._send(400, b"The form is too large or not valid.", "text/plain")
-        if self._drafts_folder_moved():
-            return
-        if path == "/mail/propose":
-            return self._send(200, mail_web.propose_page(self.site.mail, form.get("draft", "")[:80]))
-        if path == "/mail/approve":
-            notice = mail_web.approve(self.site.mail, form.get("approval", "")[:80])
-            return self._send(200, mail_web.drafts_page(self.site.mail, notice))
-        notice = mail_web.save_draft(self.site.mail, form)
-        return self._send(200, mail_web.drafts_page(self.site.mail, notice, form.get("id", "")[:80]))
-
-    def _drafts_folder_moved(self) -> bool:
-        """DOC-02: the drafts kept inside the documents folder are not written or deleted once that path names another folder."""
-        mail = self.site.mail
-        if mail is None or mail.messages is not None or self.site.folder_unchanged():
-            return False
-        self._send(409, b"The documents folder is no longer the folder you chose. No draft was changed.", "text/plain")
-        return True
 
     def _wired_get(self, path: str, query: dict) -> bool:
         """The GET routes of the workspaces, Calendar, Actions and mail attachment pages. Returns False for any other path."""
