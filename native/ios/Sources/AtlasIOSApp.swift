@@ -40,69 +40,6 @@ enum AtlasStyle {
 
 /// Owner settings kept on this phone in UserDefaults (Settings screen). The tokens and the root view read them.
 /// Keys match the Mac's AtlasPreferences; each device keeps its own choices.
-enum AtlasPreferences {
-    enum Appearance: String, CaseIterable, Sendable { case system, light, dark }
-    enum TextSize: String, CaseIterable, Sendable { case standard, large }
-    enum StartScreen: String, CaseIterable, Sendable { case home, today }
-
-    static let appearanceKey = "atlas.settings.appearance"
-    static let textSizeKey = "atlas.settings.textSize"
-    static let startScreenKey = "atlas.settings.startScreen"
-    static let weatherLineKey = "atlas.settings.weatherLine"
-
-    static var appearance: Appearance {
-        Appearance(rawValue: UserDefaults.standard.string(forKey: appearanceKey) ?? "") ?? .system
-    }
-    static var textSize: TextSize {
-        TextSize(rawValue: UserDefaults.standard.string(forKey: textSizeKey) ?? "") ?? .standard
-    }
-    static var startScreen: StartScreen {
-        StartScreen(rawValue: UserDefaults.standard.string(forKey: startScreenKey) ?? "") ?? .home
-    }
-    /// The weather line on Home is on by default.
-    static var weatherLine: Bool { UserDefaults.standard.object(forKey: weatherLineKey) as? Bool ?? true }
-    /// Same keys as the Mac (AtlasMacUI/DesignSystem.swift). Each device keeps its own choices.
-    static let insightSourcesOffKey = "atlas.settings.insightSourcesOff"
-    static let showInsightsKey = "atlas.settings.showInsights"
-    static let densityKey = "atlas.settings.density"
-    static let reduceMotionKey = "atlas.settings.reduceMotion"
-    static let notifyApprovalsKey = "atlas.settings.notify.approvals"
-    static let notifyBillsKey = "atlas.settings.notify.bills"
-    static let notifyTripsKey = "atlas.settings.notify.trips"
-    static let notifyHealthKey = "atlas.settings.notify.health"
-    /// Master switch: when off, no local notification is posted and the four switches above are disabled (their saved values stay).
-    static let notifyAllKey = "atlas.settings.notify.all"
-
-    enum Density: String, CaseIterable, Sendable { case comfortable, compact }
-    /// The four local notifications Settings can switch off.
-    enum Notice: CaseIterable, Sendable {
-        case approvals, bills, trips, health
-        var key: String {
-            switch self {
-            case .approvals: return AtlasPreferences.notifyApprovalsKey
-            case .bills: return AtlasPreferences.notifyBillsKey
-            case .trips: return AtlasPreferences.notifyTripsKey
-            case .health: return AtlasPreferences.notifyHealthKey
-            }
-        }
-    }
-
-    static var density: Density { Density(rawValue: UserDefaults.standard.string(forKey: densityKey) ?? "") ?? .comfortable }
-    static var reduceMotion: Bool { UserDefaults.standard.bool(forKey: reduceMotionKey) }
-    /// A local notification is shown only while its Settings switch is on. Switches default to on.
-    /// The master Notifications switch is on by default.
-    static var notifyAll: Bool { UserDefaults.standard.object(forKey: notifyAllKey) as? Bool ?? true }
-    /// A notice posts only when the master switch is on and its own switch is on.
-    static func notifies(_ notice: Notice) -> Bool {
-        notifyAll && (UserDefaults.standard.object(forKey: notice.key) as? Bool ?? true)
-    }
-    static var insightSourcesOff: Set<String> { Set(UserDefaults.standard.stringArray(forKey: insightSourcesOffKey) ?? []) }
-    static func setInsightSource(_ source: String, used: Bool) {
-        var off = insightSourcesOff
-        if used { off.remove(source) } else { off.insert(source) }
-        UserDefaults.standard.set(off.sorted(), forKey: insightSourcesOffKey)
-    }
-}
 
 /// Local notifications for the Settings > Notifications switches. A new item the Core reports (a Today insight
 /// or a pending approval) is posted once, and only while its switch is on. Item ids are kept in UserDefaults so an
