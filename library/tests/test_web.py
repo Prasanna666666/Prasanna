@@ -133,7 +133,7 @@ def test_the_albums_route_only_prepares_and_says_plainly_when_there_is_nothing_t
 def test_the_update_counts_files_the_way_the_person_does_even_when_one_file_holds_many_documents(tmp_path, monkeypatch):
     parsed = tmp_path / "parsed"
     parsed.mkdir()
-    (parsed / ".found").write_text(json.dumps({"documents": 36, "mails": 12}))
+    (parsed / ".found").write_text(json.dumps({"documents": 36}))
     monkeypatch.setenv("ATLAS_PARSED", str(parsed))
     conn = db.connect(tmp_path / "library.db")
     db.migrate(conn, [store.MODULE])
@@ -141,34 +141,17 @@ def test_the_update_counts_files_the_way_the_person_does_even_when_one_file_hold
     conn.execute(add, ("a", "archive.zip/one.pdf", "pdf", "t", ""))
     conn.execute(add, ("b", "archive.zip/two.pdf", "pdf", "t", ""))  # the same zip: one file
     conn.execute(add, ("c", "letter.pdf", "pdf", "t", ""))
-    conn.execute(add, ("d", "m.eml", "email", "t", "mail"))
-    conn.execute(add, ("e", "m.eml/photo.jpg", "image", "t", "mail"))  # an attachment of the same message: one mail
     state = State()
     state._engine = None
     rows = {r["name"]: r["detail"] for r in scanstatus._parts(state, conn)}
     assert (
         rows["Documents"] == "2 of 36 files · 0 sorted · 2 to do"
-        and rows["Mails"] == "1 of 12 mails · 0 sorted · 1 to do"
         and "not connected" in rows["Photos"]
+        and "Mails" not in rows
     )
     scanstatus._CACHE.clear()  # the numbers are reused for a few seconds
-    (parsed / ".found").write_text(json.dumps({"documents": 2, "mails": 1}))
+    (parsed / ".found").write_text(json.dumps({"documents": 2}))
     assert {r["name"]: r["detail"] for r in scanstatus._parts(state, conn)}["Documents"] == "2 files · 0 sorted · 2 to do"
-
-
-def test_mails_say_plainly_when_apple_mail_was_not_given_to_atlas(tmp_path, monkeypatch):
-    parsed = tmp_path / "parsed"
-    parsed.mkdir()
-    monkeypatch.setenv("ATLAS_PARSED", str(parsed))
-    conn = db.connect(tmp_path / "library.db")
-    db.migrate(conn, [store.MODULE])
-    state = State()
-    state._engine = None
-    (parsed / ".found").write_text(json.dumps({"documents": 1, "mails": 0, "mail_connected": False}))
-    assert "not connected" in {r["name"]: r["detail"] for r in scanstatus._parts(state, conn)}["Mails"]
-    scanstatus._CACHE.clear()
-    (parsed / ".found").write_text(json.dumps({"documents": 1, "mails": 0, "mail_connected": True}))
-    assert {r["name"]: r["detail"] for r in scanstatus._parts(state, conn)}["Mails"] == "0 mails"
 
 
 def test_the_documents_line_says_how_many_files_each_folder_holds(tmp_path, monkeypatch):
@@ -370,25 +353,30 @@ def test_the_file_being_read_shows_exact_progress_for_parts_and_only_an_estimate
     )
 
 
-def test_the_report_names_the_files_waiting_and_counts_set_aside_files_apart_from_identified_ones(conn):
+def test_the_report_counts_local_files_and_ignores_legacy_mail_rows(conn):
     for i, area in enumerate(("finance", "", "mail", "finance")):
-        conn.execute("INSERT INTO documents (sha256, name, kind, text, area, judged) VALUES (?,?,?,?,?,0)", (f"{i:064x}", f"f{i}.pdf", "pdf", "text", area))
-    conn.execute("INSERT INTO documents (sha256, name, kind, text, area, judged) VALUES ('z','done.pdf','pdf','text','finance',1)")
-    conn.execute("INSERT INTO documents (sha256, name, kind, text, area, judged) VALUES ('y','junk.eml','email','','mail',2)")
+        conn.execute(
+            "INSERT INTO documents (sha256, name, kind, text, area, judged) VALUES (?,?,?,?,?,0)",
+            (f"{i:064x}", f"f{i}.pdf", "pdf", "text", area),
+        )
+    conn.execute(
+        "INSERT INTO documents (sha256, name, kind, text, area, judged) VALUES ('z','done.pdf','pdf','text','finance',1)"
+    )
+    conn.execute(
+        "INSERT INTO documents (sha256, name, kind, text, area, judged) VALUES ('y','junk.eml','email','','mail',2)"
+    )
     conn.commit()
-    assert judging.waiting_files(conn, current="f0.pdf", limit=3) == [
-        "f3.pdf",
-        "f1.pdf",
-        "f2.pdf",
-    ]  # named folders first, then loose files, then mail; not the one being read
-    assert scanstatus._states(conn, "1=1") == {"identified": 1, "aside": 1, "waiting": 4, "unclear": 0}  # a file skipped is not counted as identified
+    assert scanstatus._states(conn, "area<>'mail' AND kind<>'email'") == {
+        "identified": 1,
+        "aside": 0,
+        "waiting": 3,
+        "unclear": 0,
+    }
     steps = scanstatus._steps(conn, {"phase": 2})
-    assert [(x["n"], x["name"], x["state"]) for x in steps][1] == (2, "Sort", "running")
-    assert {c["key"]: (c["done"], c["total"]) for c in steps[1]["counts"]} == {
-        "documents": (1, 4),
-        "mails": (1, 1),
-        "attachments": (0, 1),
-    }  # each kind of file is counted on its own
+    assert [(step["n"], step["name"], step["state"]) for step in steps][1] == (2, "Sort", "running")
+    assert {item["key"]: (item["done"], item["total"]) for item in steps[1]["counts"]} == {
+        "documents": (1, 4)
+    }
     assert len(steps) == 3 and steps[2]["state"] == "waiting"
     assert scanstatus._steps(conn, {"phase": 4})[2]["state"] == "running"
 
