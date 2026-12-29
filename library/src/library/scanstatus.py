@@ -183,6 +183,7 @@ def _parts_now(state: State, conn) -> list[dict[str, Any]]:
     if not_read:
         docs_row["detail"] += f" · {not_read:,} not read (ask Atlas why)"
     engine = state.engine()
+    photo_row: dict[str, Any]
     if engine is None:
         photo_row = {"name": "Photos", "detail": "not connected: the photo drive was not found when Documents started"}
     else:
@@ -352,7 +353,7 @@ def _steps_for_now(state: dict[str, Any]) -> list[dict[str, Any]]:
 def _counted(state: State, conn, s: dict[str, Any]) -> dict[str, Any]:
     """The parts of the status that count through the whole database (the steps, the files waiting, the files just done). Like every count here they are reused for a few seconds and
     brought up to date in the background: a status question must never wait for the database, however big it is or busy a read keeps it."""
-    snapshot = {key: s.get(key) for key in ("phase", "run", "now")} | {"rejected": dict(s.get("rejected") or {})}
+    snapshot: dict[str, Any] = {key: s.get(key) for key in ("phase", "run", "now")} | {"rejected": dict(s.get("rejected") or {})}
 
     def make(c) -> dict[str, Any]:
         return {
