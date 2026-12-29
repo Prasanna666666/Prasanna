@@ -1,26 +1,14 @@
-"""What the Documents service does with what it reads: judging once, leaving newsletters alone, reading Apple Mail's folder once, and leaving no readable copy behind."""
+"""What the local document service does with what it reads: judging once and leaving no readable copy behind."""
 
 import json
 
-from library import batch, judging, mailread, parser, relevance, rounds, store
+from library import batch, judging, parser, relevance, rounds, store
 
 
 def test_what_is_worth_reading():
-    assert not relevance.worth_reading("promo.eml", "email", "Big sale this week only, enjoy our newsletter with many words in it today")
-    assert relevance.worth_reading("m.eml", "email", "Your booking is confirmed. Total paid EUR 480,00 for the hotel in Delhi")
+    assert not relevance.worth_reading("promo.jpg", "picture", "Big sale this week only, enjoy our newsletter with many words in it today")
+    assert relevance.worth_reading("receipt.jpg", "picture", "Your booking is confirmed. Total paid EUR 480,00 for the hotel in Delhi")
     assert not relevance.worth_reading("scan.pdf", "pdf", "")
-
-
-def test_the_mail_store_is_read_once_and_junk_is_skipped(tmp_path):
-    mail, out = tmp_path / "Mail", tmp_path / "out"
-    for box in ("INBOX.mbox", "Junk.mbox"):
-        d = mail / "V10" / "acct" / box / "Messages"
-        d.mkdir(parents=True)
-        raw = f"From: a@b.c\nSubject: {box}\nMessage-ID: <{box}@x>\n\nInvoice total EUR 12,00\n".encode()
-        (d / "1.emlx").write_bytes(f"{len(raw)}\n".encode() + raw)
-    assert mailread.process_mail_store(mail, out, isolated=False)["parsed"] == 1
-    assert mailread.process_mail_store(mail, out, isolated=False)["parsed"] == 0
-    assert all(json.loads(p.read_text())["area"] == "mail" for p in out.glob("*.json")) and len(list(out.glob("*.json"))) == 1
 
 
 def test_the_readable_copy_is_deleted_once_stored_and_the_file_is_not_read_again(tmp_path, conn):
@@ -58,17 +46,13 @@ def test_the_time_left_counts_only_the_files_that_will_really_go_to_the_model(co
             "INSERT INTO documents (sha256, name, kind, text, area, judged) VALUES (?,?,?,?,?,?)", (f"{count[0]:064x}", f"{area}{i}", "pdf", text, area, judged)
         )
 
-    for i in range(100):  # mail: 5 of 100 went to the model, the rest were skipped in an instant
-        add(i, "mail", 1 if i < 5 else 2)
     for i in range(100):  # finance: all of them went to the model
         add(i, "finance", 1)
-    for i in range(1000):
-        add(i, "mail", 0)  # 1000 mails waiting: about 5% of them will need the model
     for i in range(10):
         add(i, "finance", 0)  # 10 finance files waiting: all of them will
     add(0, "finance", 0, text="")  # nothing to read: never the model
     conn.commit()
-    assert judging.model_work_left(conn) == 60  # 50 of the mails and the 10 finance files, not 1,011
+    assert judging.model_work_left(conn) == 10  # only the ten local finance files are waiting
 
 
 def test_each_file_the_model_finishes_is_saved_at_once_so_the_counts_move(tmp_path, monkeypatch):
