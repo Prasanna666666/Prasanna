@@ -13,6 +13,7 @@ from atlas_core.app import _Retriever, _Sources
 from atlas_core.consent import ConsentService
 from atlas_core.errors import CoreError
 from atlas_core.live_mail_evidence import LiveMailEvidence
+from atlas_core.pages import attachments_visual
 
 
 class Clients:
@@ -298,3 +299,21 @@ def test_partial_attachment_extracts_never_enter_chat_or_page_evidence():
 
     assert live.search("mail_attachment", "invoice") == []
     assert live.list_mail_attachments() == {"state": "available", "items": []}
+
+
+
+def test_money_attachment_visuals_never_mix_or_assume_currencies():
+    visuals = attachments_visual(
+        "money",
+        [
+            {"name": "eur.pdf", "amount": "500.00", "currency": "EUR"},
+            {"name": "usd.pdf", "amount": "200.00", "currency": "USD"},
+            {"name": "unknown.pdf", "amount": "100.00"},
+        ],
+    )
+
+    assert [(visual["title"], visual["value"]) for visual in visuals] == [
+        ("Bills in mail attachments (EUR)", "EUR 500.00"),
+        ("Bills in mail attachments (USD)", "USD 200.00"),
+        ("Bills in mail attachments", "1 amounts; currency not identified"),
+    ]
