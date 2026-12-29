@@ -66,7 +66,7 @@ class LiveMailEvidence:
     def _attachment_authority(self, owner: str) -> Callable[[], bool]:
         return bind_review_authority(
             load_rules().mail_index_source,
-            load_rules().attachment_type,
+            load_rules().mail_index_source,
             self._access.grant_id,
             self._access.retain_granted,
             self._owner_current(owner),
