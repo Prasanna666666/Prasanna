@@ -269,7 +269,9 @@ def whats_new(state, conn, a: dict, ask: Ask | None = None) -> Result:
     """New documents of the last days by kind, how many wait to be read, and what waits for the person's confirmation."""
     days = max(1, min(int(a.get("days", 7)), 31))
     since = (datetime.now().astimezone().date() - timedelta(days=days)).isoformat()
-    new = conn.execute("SELECT name, facts FROM documents WHERE area<>'mail' AND kind<>'email' AND substr(created,1,10)>=? ORDER BY id DESC LIMIT 200", (since,)).fetchall()
+    new = conn.execute(
+        "SELECT name, facts FROM documents WHERE area<>'mail' AND kind<>'email' AND substr(created,1,10)>=? ORDER BY id DESC LIMIT 200", (since,)
+    ).fetchall()
     kinds: dict[str, int] = {}
     for d in new:
         kind = json.loads(d["facts"]).get("kind", "other") if d["facts"] else "not yet read"
