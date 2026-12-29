@@ -91,6 +91,24 @@ def test_spending_split_refuses_to_combine_currencies():
         insights.spending_split(items, date(2026, 12, 29))
 
 
+def test_today_candidates_use_all_granted_areas_and_the_code_computed_daily_facts():
+    cards = insights.today_candidates(
+        money=_money("100.00"),
+        documents=_docs("receipt.pdf"),
+        mail={"state": "available", "items": [{"kind": "bill", "date": "2026-12-28"}]},
+        travel={"state": "ready", "quotes": [{}], "unread": []},
+        health={"state": "ready", "reading_count": 10, "measures": []},
+        trips=[{"trip_id": "trip-1"}],
+        spending={"state": "ready", "currency": "EUR", "today": "30.00", "usual": "3.00"},
+        health_week={"state": "ready", "reading_count": 2, "measures": []},
+        today=date(2026, 12, 29),
+    )
+    assert {card["kind"] for card in cards} == {"money", "papers", "inbox", "travel", "wellbeing"}
+    assert next(card for card in cards if card["title"] == "Spent today")["value"] == "EUR 30.00"
+    assert next(card for card in cards if card["title"] == "Trips on file")["value"] == "1"
+    assert next(card for card in cards if card["title"] == "Health readings this week")["value"] == "2"
+
+
 def test_source_names_come_from_the_policy_data():
     assert insights.SOURCES == {"money": "finance", "papers": "documents", "inbox": "mail", "travel": "documents", "wellbeing": "health"}
 
