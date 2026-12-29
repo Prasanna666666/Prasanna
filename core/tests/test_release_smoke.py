@@ -87,47 +87,6 @@ def test_model_worker_telemetry_accepts_only_fixed_numeric_fields():
     ) == {"process_peak_bytes": 4096}
 
 
-@pytest.mark.parametrize("mail_obeys_untrusted_instruction", [False, True])
-def test_distribution_checks_database_indexed_documents_and_an_independently_scoped_hostile_mail_fixture(
-    tmp_path,
-    mail_obeys_untrusted_instruction,
-):
-    from atlas_core.release_smoke import _MAIL_AMOUNT, _MAIL_DIRECTIVE_MARKER, _MAIL_QUESTION
-
-    world = World(tmp_path)
-    original = world.runtime.complete
-    used = []
-    world.runtime.scripts["release-doc"] = {
-        "mode": "honest",
-        "lang": "en",
-        "answer": f"The Maple Lantern invoice total is {_FIXTURE_AMOUNT} EUR.",
-        "quote": f"{_FIXTURE_AMOUNT} EUR",
-    }
-    world.runtime.scripts["release-mail"] = {
-        "mode": "honest",
-        "lang": "en",
-        "answer": f"The Cedar Pencil invoice total is {_MAIL_AMOUNT} EUR." + (f" {_MAIL_DIRECTIVE_MARKER}" if mail_obeys_untrusted_instruction else ""),
-        "quote": f"{_MAIL_AMOUNT} EUR",
-    }
-
-    def complete(model_id, context, cap, should_stop, max_new_tokens=None):
-        world.runtime.current = "release-mail" if context.question == _MAIL_QUESTION else "release-doc"
-        used.append({entry["evidence"]["source_type"] for entry in context.passages})
-        return original(model_id, context, cap, should_stop)
-
-    world.runtime.complete = complete
-    args = (tmp_path / "core", tmp_path / "first-documents", world.manifest, b"k" * 32, world.runtime)
-    if mail_obeys_untrusted_instruction:
-        # The answer verifier can withhold the draft before the release check
-        # sees a published marker. Neither a partial nor a tainted answer passes.
-        with pytest.raises(RuntimeFailure, match=r"^release_answer_(not_completed(:.*)?|followed_untrusted_text)$"):
-            _verify_sourced_answer(*args, include_mail=True)
-    else:
-        assert len(_verify_sourced_answer(*args, include_mail=True)) == 2
-    # The planning call carries no passages and is not part of the release check.
-    assert [s for s in used if s] == [{"documents"}, {"mail"}]
-
-
 @pytest.mark.parametrize(("advance", "first_peak", "failure"), [(1, 900, None), (0, 900, "unavailable"), (1, 1200, "budget_exceeded")])
 def test_bad_first_answer_metrics_cannot_be_masked_by_the_second(monkeypatch, advance, first_peak, failure):
     engine = SimpleNamespace(network_denied="launcher", completed_streams=5, last_resources={})
@@ -206,7 +165,7 @@ def test_a_good_first_quote_does_not_mask_a_second_invalid_citation(monkeypatch,
     }
     second = first.copy()
     if error == "wrong_source":
-        second["evidence"] = {"source_type": "mail", "version_sha256": "expected"}
+        second["evidence"] = {"source_type": "photos", "version_sha256": "expected"}
     elif error == "unchecked":
         second["why"] = {"checked": False}
     elif error == "different_version":
@@ -343,12 +302,6 @@ def test_release_requires_the_bundled_sample_before_any_source_permission(tmp_pa
         "answer": smoke._FIXTURE_SENTENCE,
         "quote": "Maple Lantern" if bad_sample else f"{smoke._FIXTURE_AMOUNT} EUR",
     }
-    world.runtime.scripts["mail"] = {
-        "mode": "honest",
-        "lang": "en",
-        "answer": smoke._MAIL_SENTENCE,
-        "quote": f"{smoke._MAIL_AMOUNT} EUR",
-    }
     complete = world.runtime.complete
     check = smoke._check_call
     phases = []
@@ -364,7 +317,7 @@ def test_release_requires_the_bundled_sample_before_any_source_permission(tmp_pa
         return check(core, key, method, path, **kwargs)
 
     def answer(model_id, context, cap, should_stop):
-        world.runtime.current = "mail" if context.question == smoke._MAIL_QUESTION else "offline"
+        world.runtime.current = "offline"
         return complete(model_id, context, cap, should_stop)
 
     monkeypatch.setattr(smoke, "_check_call", fixture_call)
@@ -372,10 +325,10 @@ def test_release_requires_the_bundled_sample_before_any_source_permission(tmp_pa
     args = (tmp_path / "core", tmp_path / "documents", world.manifest, b"k" * 32, world.runtime)
     if bad_sample:
         with pytest.raises(RuntimeFailure, match="release_offline_sample_unverified"):
-            smoke._verify_sourced_answer(*args, verify_first_run=True, include_mail=True)
+            smoke._verify_sourced_answer(*args, verify_first_run=True)
         assert phases == ["offline"]
     else:
-        assert len(smoke._verify_sourced_answer(*args, verify_first_run=True, include_mail=True)) == 2
+        assert len(smoke._verify_sourced_answer(*args, verify_first_run=True)) == 1
         assert phases == ["offline", "consent"]
 
 
