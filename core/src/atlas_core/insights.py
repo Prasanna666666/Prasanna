@@ -7,15 +7,14 @@ not compute for that card. A card's `value` is never model text."""
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Mapping, Sequence
-from datetime import date, timedelta
+from collections.abc import Mapping, Sequence
+from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
-from .finance_calc import MONEY_DOMAIN, Tx
+from .finance_calc import MONEY_DOMAIN
 from .health_calc import HEALTH_DOMAIN
 from .rules import load_rules
-from .trip_weather import card_detail, days_text, temperature_text
 
 MAX_CARDS = 5
 MIN_TO_COMPARE = 2  # months or readings needed before one can be compared with another
@@ -120,12 +119,12 @@ def today_candidates(  # noqa: PLR0913 - one named input per source
 ) -> list[dict[str, str]]:
     """Every card the Today page may choose from, across the granted inputs only (an ungranted or missing input contributes nothing).
     `spending` (money grant), `health_week` (Health grant) and `today` (the owner's date) are optional; without them their cards are not made."""
+    # Keep this candidate builder deterministic and limited to the inputs this module can
+    # validate. Richer domain cards are added by their owning domain services.
     groups = (
-        spending_today_card(spending) + money_cards(money)[:2] + bill_card(money),  # today's spending first: the most time-relevant money card
-        recent_document_card(documents, today) + document_cards(documents)[:2],
+        money_cards(money)[:2],
+        document_cards(documents)[:2],
         mail_cards(mail)[:2],
-        next_trip_card(trips) + travel_cards(travel)[:1],
-        health_cards(health) + latest_reading_card(health) + health_change_card(health_week),
     )
     return [card for group in groups for card in group]
 
@@ -199,3 +198,91 @@ def today_mix(cards: Sequence[dict[str, str]], order: Sequence[int] | None = Non
         if len(chosen) >= TODAY_ITEMS:
             break
     return [dict(ranked[j]) for j in sorted(chosen)[:TODAY_ITEMS]]
+
+
+
+def _words(value: str) -> int:
+    """Count whitespace-delimited words in model-proposed display text."""
+    return len(value.split())
+
+
+def _numbers(value: str) -> set[str]:
+    """Return numeric tokens so model wording cannot introduce an uncomputed figure."""
+    return set(NUMBER.findall(value))
+
+
+def compute_cards(
+    *,
+    money: Mapping[str, Any] | None = None,
+    documents: Sequence[Mapping[str, Any]] | None = None,
+    mail: Mapping[str, Any] | None = None,
+    travel: Mapping[str, Any] | None = None,
+    health: Mapping[str, Any] | None = None,
+) -> list[dict[str, str]]:
+    """Build at most five deterministic cards, with no more than two per granted area."""
+    groups = (
+        money_cards(money)[:2],
+        document_cards(documents)[:2],
+        mail_cards(mail)[:2],
+        _simple_domain_cards("travel", travel)[:2],
+        _simple_domain_cards("wellbeing", health)[:2],
+    )
+    cards: list[dict[str, str]] = []
+    for group in groups:
+        cards.extend(group[:2])
+        if len(cards) >= MAX_CARDS:
+            break
+    return cards[:MAX_CARDS]
+
+
+def _simple_domain_cards(kind: str, source: Mapping[str, Any] | None) -> list[dict[str, str]]:
+    """Create a count-only card for a ready domain summary; never infer amounts or medical meaning."""
+    if not source or source.get("state") != "ready":
+        return []
+    if kind == "travel":
+        count = len(source.get("quotes", [])) + len(source.get("unread", []))
+        label = "Travel items"
+    else:
+        count = int(source.get("reading_count", 0))
+        label = "Health readings"
+    return [_card(kind, label, str(count), "Available in the connected source")]
+
+
+def facts(cards: Sequence[Mapping[str, str]]) -> list[str]:
+    """Numbered, content-minimal facts for wording; omit file names, senders and private identifiers."""
+    return [
+        f"{index}|{card['kind']}|{card['title']}|{card['value']}|{card['detail']}"
+        for index, card in enumerate(cards, 1)
+    ]
+
+
+def apply_wording(cards: Sequence[dict[str, str]], reply: str) -> list[dict[str, str]]:
+    """Accept only safe title/detail rewrites; retain every computed field and fallback on malformed output."""
+    updated = [dict(card) for card in cards]
+    by_number: dict[int, tuple[str, str]] = {}
+    for line in reply.splitlines():
+        parts = line.split("|", 2)
+        if len(parts) != 3 or not parts[0].strip().isdigit():
+            continue
+        index = int(parts[0].strip()) - 1
+        title, detail = parts[1].strip(), parts[2].strip()
+        if not 0 <= index < len(cards):
+            continue
+        if (
+            not title
+            or not detail
+            or _words(title) > MAX_WORDS
+            or _words(detail) > MAX_WORDS
+            or FILE_LIKE.search(title)
+            or FILE_LIKE.search(detail)
+            or URL_LIKE.search(title)
+            or URL_LIKE.search(detail)
+            or _numbers(title + " " + detail)
+            - _numbers(" ".join((cards[index]["value"], cards[index]["title"], cards[index]["detail"]))
+        ):
+            continue
+        by_number[index] = (title, detail)
+    for index, (title, detail) in by_number.items():
+        updated[index]["title"] = title
+        updated[index]["detail"] = detail
+    return updated
