@@ -782,7 +782,7 @@ class Core:
             c.mail_public_clients,
             mail_sessions,
             ProviderMailConnect(mail_sessions, sign_in=c.gmail),
-            answer=lambda text, snap, question, current: answer_provider_message(text, snap, question, current, self.gateway, self.clock),
+            answer=lambda text, snap, attachments, question, current: answer_provider_message_with_attachments(text, snap, attachments, question, current, self.gateway, self.clock),
             compare=lambda mail, mail_sha, doc, doc_sha, question, current: compare_provider_and_picked_text(
                 mail, mail_sha, doc, doc_sha, question, current, self.gateway, clock=self.clock
             ),
