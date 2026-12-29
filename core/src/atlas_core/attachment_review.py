@@ -90,13 +90,13 @@ def bind_review_authority(
     retain_granted: Callable[[dict[str, str]], set[str]],
     owner_current: Callable[[], bool],
 ) -> Callable[[], bool]:
-    """Freeze two distinct grant generations and one verified owner for an entire review."""
-    if not owner_current() or body_scope == attachment_scope:
+    """Freeze the single Mail grant generation (or any explicitly supplied scopes) and verified owner for the entire review."""
+    if not owner_current():
         raise AttachmentRefused("attachment_permission_changed")
-    body_grant, attachment_grant = grant_id(body_scope), grant_id(attachment_scope)
-    if body_grant is None or attachment_grant is None:
+    scopes = tuple(dict.fromkeys((body_scope, attachment_scope)))
+    grants = {scope: grant_id(scope) for scope in scopes}
+    if any(value is None for value in grants.values()):
         raise AttachmentRefused("attachment_permission_changed")
-    grants = {body_scope: body_grant, attachment_scope: attachment_grant}
 
     def current() -> bool:
         return owner_current() and retain_granted(grants.copy()) == grants.keys() and owner_current()
