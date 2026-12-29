@@ -1077,6 +1077,24 @@ class CoreApi:
             if listed is not None:
                 docs = list(next(iter(listed.values()), []))
                 granted.append(names["papers"])
+        mail, travel, trips = self._owner_insight_inputs(owner, names, granted)
+        if not granted:
+            return self._reply(200, {"status": "no_source", "cards": []}, "InsightList", "1.1")
+        cards, model_unavailable = self._service.insight_cards(
+            money=money, documents=docs, mail=mail, travel=travel, health=health, sources=granted, trips=trips
+        )
+        log.info("insights served: sources=%d cards=%d", len(granted), len(cards))
+        reply = self._reply(200, {"status": "ok", "cards": cards, "model_unavailable": model_unavailable}, "InsightList", "1.1")
+
+        def delivery_guard() -> None:
+            self._check_current_read(lambda: self._owner_or_paired(client))
+            self._check_mail_source_stamps(mail_stamps)
+
+        reply.delivery_guard = delivery_guard
+        return reply
+
+    def _owner_insight_inputs(self, owner: bool, names: dict[str, str], granted: list[str]) -> tuple[dict[str, Any] | None, dict[str, Any] | None, dict[str, Any] | None]:
+        """Read optional owner-only Mail and Travel inputs, adding only granted source labels."""
         mail = travel = None
         if owner and self._consent is not None:
             mail = self._insight_read(self._consent.list_useful_mail)
@@ -1097,21 +1115,8 @@ class CoreApi:
                 travel = None
         trips = self._trip_weather_facts() if owner else None
         if trips:
-            granted.append("travel")  # the model may word these facts only under the Travel grant
-        if not granted:
-            return self._reply(200, {"status": "no_source", "cards": []}, "InsightList", "1.1")
-        cards, model_unavailable = self._service.insight_cards(
-            money=money, documents=docs, mail=mail, travel=travel, health=health, sources=granted, trips=trips
-        )
-        log.info("insights served: sources=%d cards=%d", len(granted), len(cards))
-        reply = self._reply(200, {"status": "ok", "cards": cards, "model_unavailable": model_unavailable}, "InsightList", "1.1")
-
-        def delivery_guard() -> None:
-            self._check_current_read(lambda: self._owner_or_paired(client))
-            self._check_mail_source_stamps(mail_stamps)
-
-        reply.delivery_guard = delivery_guard
-        return reply
+            granted.append("travel")
+        return mail, travel, trips
 
     def _page(self, request: Request, page: str, client: str, version: str) -> Response:
         """PAGE-01: one page per screen, built by the Core. Each source is read only when the caller may see it (the owner, or a paired device the
