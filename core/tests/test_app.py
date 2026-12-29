@@ -1,5 +1,5 @@
-"""The composition root: a whole Core built from its parts, served on the owner-only socket and driven by the reference client. Deterministic fakes stand in for the Mac pieces
-(secure-storage anchor, OS permissions, mailbox adapter, MLX); the wiring between the real modules is what is verified here."""
+"""The composition root: a whole Core built from its parts, served on the owner-only socket and driven by the reference client. Deterministic fakes stand in for the Core's local dependencies
+(secure-storage anchor, OS permissions and local model runtime); the wiring between the real modules is what is verified here."""
 
 from __future__ import annotations
 
@@ -96,6 +96,17 @@ def world(tmp_path):
     w = World(tmp_path)
     yield w
     w.close()
+
+
+def test_core_never_constructs_a_mailbox_index(tmp_path: Path):
+    world = World(tmp_path)
+    core = world.build()
+    try:
+        assert "mail" not in core.indexes
+        assert not (world.tmp / "core" / "mail.db").exists()
+    finally:
+        core.close()
+        world.close()
 
 
 def test_nothing_is_read_or_answered_until_the_owner_enables_a_source(world):
