@@ -569,7 +569,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         self._safely(self._post)
 
-    DASHBOARD_REFRESH_PATHS = frozenset({"/today", "/week", "/radar", "/house", "/briefing"})
+    DASHBOARD_REFRESH_PATHS = frozenset({"/today", "/week", "/radar", "/house", "/health", "/finance", "/travel"})
 
     def _dashboard_refresh(self, body: bytes) -> bytes:
         """Refresh data-backed dashboard pages hourly; the timestamp is emitted only with a successful page response."""
