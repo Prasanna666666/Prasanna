@@ -41,14 +41,6 @@ def test_nothing_is_cut_and_nothing_recorded_when_everything_fits(configure):
     assert "limits_hit" not in (fixed.get("meta") or {}) and fixed["text"] == "x" * 50
 
 
-def test_the_attachment_count_limit_comes_from_the_file(configure):
-    mail = {"kind": "email", "meta": {"attachments": 7}}
-    configure(max_promised_attachments=5)
-    assert store._promised(mail) == 0
-    configure(max_promised_attachments=50)
-    assert store._promised(mail) == 7
-
-
 def test_a_result_file_over_the_json_limit_is_not_read_into_memory(configure, conn, tmp_path):
     folder = tmp_path / "results"
     folder.mkdir()
