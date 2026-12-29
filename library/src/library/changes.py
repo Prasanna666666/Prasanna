@@ -115,10 +115,9 @@ def _remember(conn, kind: str, label: str, dest: str, entries: list[list]) -> tu
 
 
 def prepare_filing(conn, args: dict) -> tuple[dict[str, Any], dict[str, str]]:
-    """File the original documents (or copies of mail) into a folder of the inbox: one change, one window, nothing done until confirmed."""
+    """Prepare a reversible move of original local documents into a folder of the inbox."""
     entries, kind, dest, missing = filing.prepare(conn, args)
-    verb = "copy" if kind == filing.COPY else "move"
-    label = f"{verb} {len(entries)} {'mail messages' if kind == filing.COPY else 'documents'} into {Path(dest).name}"
+    label = f"move {len(entries)} documents into {Path(dest).name}"
     data, card = _remember(conn, kind, label, dest, entries)
     data["not_found_as_files"] = len(missing)
     return data, card
@@ -219,7 +218,7 @@ def details(conn, state, change_id: str) -> dict[str, Any]:
         "problems": _problems(state, row["kind"], entries, row["dest"]) if row["status"] == "pending" and not expired else [],
         "nonce": row["nonce"] if row["status"] == "pending" and not expired else "",
         "result": row["result"],
-        "undo_number": row["batch"] if row["kind"] not in ("export", filing.COPY) and row["status"] == "done" else "",
+        "undo_number": row["batch"] if row["kind"] != "export" and row["status"] == "done" else "",
     }
 
 
