@@ -11,6 +11,7 @@ struct SettingsScreen: View {
     @State private var page: SettingsPage?
     // SCR-07: the in-app update control. The owner chooses a release folder; the Core checks and installs it.
     @State private var choosingUpdate = false
+    @State private var choosingBackupFolder = false
     @State private var confirmingRollback = false
 
     @AppStorage(AtlasPreferences.appearanceKey) private var appearance = AtlasPreferences.Appearance.system
@@ -87,6 +88,9 @@ struct SettingsScreen: View {
         }
         .fileImporter(isPresented: $choosingUpdate, allowedContentTypes: [.folder]) { result in
             if case .success(let folder) = result { Task { await model.installUpdate(from: folder) } }
+        }
+        .fileImporter(isPresented: $choosingBackupFolder, allowedContentTypes: [.folder]) { result in
+            if case .success(let folder) = result { Task { await model.setBackupFolder(folder) } }
         }
         .confirmationDialog("Go back to the previous version?", isPresented: $confirmingRollback) {
             Button("Go back") { Task { await model.rollBackUpdate() } }
@@ -401,6 +405,13 @@ struct SettingsScreen: View {
             }
             group("Backup") {
                 row("Destination", model.backup?.destination ?? "Not configured")
+                HStack {
+                    Spacer()
+                    Button("Choose backup folder") { choosingBackupFolder = true }
+                        .disabled(model.backingUp || !model.connected)
+                }
+                .buttonStyle(.plain).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.accent)
+                .padding(.vertical, AtlasStyle.rowPadding)
                 row("Last verified", model.backup?.latestVerifiedAt ?? "No verified backup yet")
                 row("Last outcome", model.backup?.lastOutcome ?? "Not run")
                 HStack {
