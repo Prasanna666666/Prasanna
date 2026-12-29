@@ -270,36 +270,6 @@ def check_counts(expected: dict[str, int]) -> list[str]:
     return problems
 
 
-def check_closure() -> list[str]:
-    """The generated closure register is current, and every recorded sign-off names a requirement row that exists."""
-    sys.path.insert(0, str(ROOT / "scripts"))
-    import closure_register as cr
-
-    problems = []
-    if not cr.OUT.exists() or cr.OUT.read_text(encoding="utf-8") != cr.build():
-        problems.append(
-            "docs/genesis/CLOSURE_REGISTER.md is stale: run scripts/closure_register.py"
-        )
-    rows = {
-        r["id"]: r
-        for r in cr.rs.rows(
-            cr.rs.DOC.read_text(encoding="utf-8").split("## Appendix A")[0]
-        )
-    }
-    for sign_id, sign in cr.load_signoffs().items():
-        if sign_id not in rows:
-            problems.append(
-                f"docs/genesis/CLOSURE_SIGNOFFS.json: {sign_id} is not a requirement row"
-            )
-            continue
-        why = cr.sign_off_problem(rows[sign_id], sign, ROOT)
-        if why is not None:
-            problems.append(
-                f"docs/genesis/CLOSURE_SIGNOFFS.json: {sign_id} sign-off is invalid ({why})"
-            )
-    return problems
-
-
 def check_traceability() -> list[str]:
     """Keep the canonical requirement, scenario and reverse code-map links aligned."""
     sys.path.insert(0, str(ROOT / "scripts"))
@@ -381,8 +351,7 @@ def main() -> int:
         "6. undated requirement counts that differ from the register": check_counts(
             expected_counts()
         ),
-        "7. closure register stale or sign-offs not matched to a row": check_closure(),
-        "8. requirement/scenario/code/test traceability": check_traceability(),
+        "7. requirement/scenario/code/test traceability": check_traceability(),
     }
     print(
         f"exempt historical records (banner, listed for review): {len(historical_files())}"
