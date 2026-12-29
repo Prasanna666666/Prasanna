@@ -56,18 +56,20 @@ services:
 
   gmail:
     <<: *hardened
-    build: {context: .., dockerfile: library/Dockerfile, target: app}
-    image: library:local
-    entrypoint: ["python", "-m", "library.gmail_service"]
+    build: {context: .., dockerfile: library/Dockerfile, target: gmail}
+    image: library-gmail:local
     environment:
       ATLAS_HOME: /data
       ATLAS_GMAIL_CLIENT_ID: ${ATLAS_GMAIL_CLIENT_ID:-}
       ATLAS_GMAIL_REFRESH_TOKEN_FILE: /run/secrets/gmail_refresh_token
       PLATFORM_KEY: ${PLATFORM_KEY:?run ./up.sh (it reads the key from the Keychain)}
       ATLAS_REQUIRE_SIGNATURE: "1"
+      ATLAS_GMAIL_CLAMAV_REQUIRED: "1"
+      ATLAS_GMAIL_CLAMAV_DB: /var/lib/clamav
     secrets: [gmail_refresh_token]
     volumes:
       - library-gmail-data:/data
+      - library-gmail-signatures:/var/lib/clamav
     networks: [private, default]
     mem_limit: 256m
     pids_limit: 64
@@ -102,3 +104,5 @@ volumes:
     name: library_library-parsed
   library-gmail-data:
     name: library_library-gmail-data
+  library-gmail-signatures:
+    name: library_library-gmail-signatures
