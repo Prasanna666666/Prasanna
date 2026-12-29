@@ -10,8 +10,7 @@ from __future__ import annotations
 import html
 from typing import Any
 
-from atlas_shell import close_shell, open_shell
-from atlas_style import CSS as _CSS
+from atlas_page import page as _page
 
 
 def _e(value: Any) -> str:
@@ -20,19 +19,6 @@ def _e(value: Any) -> str:
 
 def _notice(text: str) -> str:
     return f"<p role='status'><mark>{_e(text)}</mark></p>" if text else ""
-
-
-def _page(title: str, body: str) -> bytes:
-    return (
-        "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
-        f"<title>{_e(title)}</title><style>"
-        + _CSS
-        + "</style></head><body>"
-        + open_shell("mail")
-        + f"<main><h1>{_e(title)}</h1>{body}</main>"
-        + close_shell()
-        + "</body></html>"
-    ).encode()
 
 
 def status(core_link: Any) -> dict[str, Any] | None:
