@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from typing import Any
 
 API = "https://gmail.googleapis.com/gmail/v1/users/me"
-TOKEN_URL = "https://oauth2.googleapis.com/token"  # noqa: S105
+TOKEN_URL = "https://oauth2.googleapis.com/token"  # noqa: S105  # nosec B105 - public OAuth endpoint, not a credential
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 READONLY_SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
 MAX_PAGE_SIZE = 100
