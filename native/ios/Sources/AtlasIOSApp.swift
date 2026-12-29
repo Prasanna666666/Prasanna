@@ -62,7 +62,6 @@ enum AtlasPreferences {
     /// The weather line on Home is on by default.
     static var weatherLine: Bool { UserDefaults.standard.object(forKey: weatherLineKey) as? Bool ?? true }
     /// Same keys as the Mac (AtlasMacUI/DesignSystem.swift). Each device keeps its own choices.
-    static let showModelKey = "atlas.settings.showModel"
     static let insightSourcesOffKey = "atlas.settings.insightSourcesOff"
     static let showInsightsKey = "atlas.settings.showInsights"
     static let densityKey = "atlas.settings.density"
