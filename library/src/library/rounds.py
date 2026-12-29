@@ -1,4 +1,4 @@
-"""A round of reading: what is found and what is unread, the folders walked through, and when the next round starts."""
+"""A round of incremental local document reading; Mail is not an ingestion source."""
 
 from __future__ import annotations
 
@@ -12,22 +12,20 @@ import time
 from pathlib import Path
 from typing import Any
 
-from . import batch, bulkmail, control, extraction, mailread, priority
+from . import batch, control, extraction, priority, sniff
 
-BUSY = ".busy"  # exists while a round is running
-
-
-WAKE = ".wake"  # the Documents service touches it when you press Read new files: start a round now
-
-
-ROUND_SECONDS = int(os.environ.get("ATLAS_AUTO_ROUND_SECONDS", "0"))  # 0: reading starts only when asked
-
-
+BUSY = ".busy"
+WAKE = ".wake"
+ROUND_SECONDS = int(os.environ.get("ATLAS_AUTO_ROUND_SECONDS", "0"))
 COLLECTION_NAME = re.compile(r"^[a-z]{2,20}$")
+FOUND_FILE = ".found"
+FAILED_FILE = ".failed.json"
+UNREAD_EXAMPLES = 30
+MAIL_SUFFIXES = {".eml", ".emlx", ".mbox"}
 
 
 def collections(specs: list[str]) -> list[tuple[str, Path]]:
-    """`name=path` pairs. A name is lower-case letters only and cannot be `mail` (that one is for mail); anything else is ignored."""
+    """Parse named local folders. Mail is reserved and cannot be a collection."""
     found = []
     for spec in specs:
         name, _, folder = spec.partition("=")
@@ -36,9 +34,19 @@ def collections(specs: list[str]) -> list[tuple[str, Path]]:
     return found
 
 
-def _supported(root: Path, skip: frozenset[str] = frozenset(), only_emlx: bool = False, out: Path | None = None) -> int:
-    """How many files under root the reader will take: every ordinary file with something in it that is not larger than it reads, whatever its type, so the person is shown
-    the full number, not a guess."""
+def _local_file(path: Path) -> bool:
+    if path.suffix.lower() in MAIL_SUFFIXES:
+        return False
+    try:
+        return sniff.kind_of(path) not in {"email", "mbox"}
+    except (OSError, ValueError):
+        return True
+
+
+def _supported(root: Path, skip: frozenset[str] = frozenset(), out: Path | None = None) -> int:
+    """Count supported local files; detected mail and mailbox exports are outside this pipeline."""
+    if not root.is_dir():
+        return 0
     total = 0
     for seen, f in enumerate(root.resolve().rglob("*"), 1):
         if out is not None and seen % control.CHECK_EVERY == 0 and control.halted(out):
@@ -46,25 +54,14 @@ def _supported(root: Path, skip: frozenset[str] = frozenset(), only_emlx: bool =
         if f.name.startswith(".") or f.is_symlink() or not f.is_file() or f.name.lower() in extraction.SKIP_NAMES:
             continue
         relative = f.relative_to(root.resolve())
-        if relative.parts[0] in skip or (only_emlx and (f.suffix.lower() != ".emlx" or bulkmail._in_skipped_mailbox(relative) or bulkmail.is_bulk_mail(f))):
+        if relative.parts[0] in skip or f.stat().st_size <= 0 or not _local_file(f):
             continue
-        size = f.stat().st_size
-        total += size > 0  # a file too large to read is counted too: it will be said to be unread, not left out of the count
+        total += 1
     return total
 
 
-FOUND_FILE = ".found"
-
-
-FAILED_FILE = ".failed.json"
-
-
-UNREAD_EXAMPLES = 30
-
-
 def unread_report(roots: list[tuple[str, Path]], out: Path) -> dict[str, Any]:
-    """Every file in the folders that will NOT be read, and why: in iCloud but not downloaded, a shortcut or alias, or too large. Every other type of file is read, by what
-    is inside it. Hidden system files are not mentioned. Examples are named so the person can look for them."""
+    """Report local files not read and why; mailbox content is intentionally outside this report."""
     counts: dict[str, int] = {}
     examples: dict[str, list[str]] = {}
 
@@ -87,9 +84,9 @@ def unread_report(roots: list[tuple[str, Path]], out: Path) -> dict[str, Any]:
             if f.is_symlink():
                 note("alias_or_link", label, rel)
                 continue
-            if not f.is_file() or name.lower() in extraction.SKIP_NAMES:
+            if not f.is_file() or name.lower() in extraction.SKIP_NAMES or not _local_file(f):
                 continue
-            if f.stat().st_size > (extraction.MBOX_MAX_BYTES if f.suffix.lower() == ".mbox" else extraction.MAX_BYTES):
+            if f.stat().st_size > extraction.MAX_BYTES:
                 note("too_large", label, rel)
     return {"counts": counts, "examples": examples}
 
@@ -101,38 +98,25 @@ def _put_found(out: Path, data: dict) -> None:
 
 
 def write_found(a: argparse.Namespace) -> None:
-    """Count what is there before reading it: files in the inbox and collections, and mail. The app shows each total as soon as it is known (the documents first: counting a big
-    mailbox takes minutes)."""
+    """Count the local documents and collections before reading starts."""
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    connected = bool(a.mail and Path(a.mail).is_dir())
     try:
         by_folder = {"inbox": _supported(Path(a.inbox), skip=frozenset({"mail"}), out=out)}
         for name, folder in collections(a.collection):
-            by_folder[name] = by_folder.get(name, 0) + (_supported(folder, out=out) if folder.is_dir() else 0)  # several folders of one category add up
-        found: dict = {"documents": sum(by_folder.values()), "mail_connected": connected, "by_folder": by_folder}
-        _put_found(out, found)  # the documents are known: they are shown while the mail is still being counted
-        mails = _supported(Path(a.inbox) / "mail", out=out) if (Path(a.inbox) / "mail").is_dir() else 0
-        attachments = 0
-        if connected:
-            idx = mailread.mail_index(Path(a.mail), out)
-            mails += idx.mails
-            attachments = len(idx.attachments)
-        found.update(mails=mails, attachments=attachments)
-        _put_found(out, found)
+            by_folder[name] = by_folder.get(name, 0) + (_supported(folder, out=out) if folder.is_dir() else 0)
         roots = [("inbox", Path(a.inbox))] + [(name, folder) for name, folder in collections(a.collection) if folder.is_dir()]
-        found["unread"] = unread_report([(n, r) for n, r in roots if r.is_dir()], out)
+        found: dict[str, Any] = {"documents": sum(by_folder.values()), "by_folder": by_folder}
+        found["unread"] = unread_report([(name, root) for name, root in roots if root.is_dir()], out)
+        _put_found(out, found)
     except control.Halted:
-        return  # stopped while counting: nothing more is written, nothing is read
-    _put_found(out, found)
+        return
 
 
 def read_everything(a: argparse.Namespace) -> dict[str, int]:
-    """One round: the inbox, every collection folder, mail exports in the inbox, and Apple Mail's own folder."""
+    """Read the inbox and each named local collection; never walk a mailbox."""
     batch._start_budget(Path(a.out))
-    counting = threading.Thread(
-        target=write_found, args=(a,), daemon=True
-    )  # counting a big mailbox or iCloud takes minutes: reading starts at once and the totals appear when ready
+    counting = threading.Thread(target=write_found, args=(a,), daemon=True)
     counting.start()
     try:
         return _read_round(a)
@@ -141,14 +125,14 @@ def read_everything(a: argparse.Namespace) -> dict[str, int]:
 
 
 def _stage(out: Path, what: str, fn, *args, **kwargs) -> dict[str, int]:
-    """One part of a round (the mail, a folder, the loose files). If it fails as a whole, that is counted and said, and the other parts are still read: nothing after it is lost."""
+    """One local folder failing must not stop the other folders."""
     try:
         return fn(*args, **kwargs)
-    except Exception as e:  # noqa: BLE001 - one part failing must never stop the others
-        print(f"FAILED {what}: {type(e).__name__}", file=sys.stderr, flush=True)
+    except Exception as exc:  # noqa: BLE001
+        print(f"FAILED {what}: {type(exc).__name__}", file=sys.stderr, flush=True)
         with batch._CLAIM_LOCK:
             if len(batch._FAILED) < batch.MAX_FAILED:
-                batch._FAILED.append(f"{what}: {type(e).__name__}")
+                batch._FAILED.append(f"{what}: {type(exc).__name__}")
         return {"parsed": 0, "skipped": 0, "failed": 1}
 
 
@@ -156,31 +140,33 @@ def _read_round(a: argparse.Namespace) -> dict[str, int]:
     out = Path(a.out)
     if (out / control.STOP).exists():
         return {"parsed": 0, "skipped": 0, "failed": 0}
-    mails: list[dict[str, int]] = []
     documents: list[dict[str, int]] = []
     batch._PROGRESS.update(documents=0, mails=0, attachments=0)
     batch._UNREAD.update(documents=0, mails=0, attachments=0)
-    mailread._MAIL_INDEX.clear()
-    bulkmail._VETTED.clear()
     batch._write_progress(out)
-    batch._now(out, "Mail", "looking for new messages")
-    if (Path(a.inbox) / "mail").is_dir():  # the mail first, with everything it carries (mail exports dropped into the inbox: .mbox, .eml, .emlx)
-        mails.append(_stage(out, "mail in the inbox", batch.process_inbox, Path(a.inbox) / "mail", out, area="mail"))
-    if a.mail and Path(a.mail).is_dir():
-        mails.append(_stage(out, "the Mail folder", mailread.process_mail_store, Path(a.mail), out))
-        mails.append(_stage(out, "the attachments in the Mail folder", mailread.process_mail_attachments, Path(a.mail), out))
-    for name, folder in sorted(collections(a.collection), key=lambda c: priority.rank(c[0])):  # then the documents, the apps in their order
+    for name, folder in sorted(collections(a.collection), key=lambda item: priority.rank(item[0])):
         if folder.is_dir():
             batch._now(out, folder.name or name, "looking for new files")
             documents.append(_stage(out, f"the {name} folder", batch.process_inbox, folder, out, area=name))
     batch._now(out, "Your other files", "looking for new files")
-    documents.append(_stage(out, "the inbox", batch.process_inbox, Path(a.inbox), out, skip_folders=frozenset({"mail"})))  # then the loose files
-    add = lambda parts: {k: sum(part[k] for part in parts) for k in ("parsed", "skipped", "failed")}  # noqa: E731
-    return add(mails + documents)
+    documents.append(
+        _stage(
+            out,
+            "the inbox",
+            batch.process_inbox,
+            Path(a.inbox),
+            out,
+            skip_folders=frozenset({"mail"}),
+        )
+    )
+    return {
+        key: sum(part[key] for part in documents)
+        for key in ("parsed", "skipped", "failed")
+    }
 
 
 def _wait_for_next_round(out: Path) -> None:
-    """Wait until the person asks for the next round (the Documents service touches `.wake`). With ATLAS_AUTO_ROUND_SECONDS set, a round also starts by itself that often."""
+    """Wait until the owner asks for the next incremental read."""
     waited = 0
     while True:
         if (out / WAKE).exists():
