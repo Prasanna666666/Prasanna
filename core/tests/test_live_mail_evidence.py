@@ -228,7 +228,7 @@ def test_page_attachment_facts_ignore_blocked_or_unreviewed_parts():
 
 
 
-def test_every_owner_page_receives_live_mail_and_separately_authorised_attachment_facts():
+def test_every_owner_page_receives_live_mail_and_safety_reviewed_attachment_facts():
     access, port = Access(), ProviderPort()
     live = LiveMailEvidence(port, Clients(), access, ("gmail",))
     consent = ConsentService(None, None, {})
