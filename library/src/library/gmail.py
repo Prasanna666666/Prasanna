@@ -188,20 +188,36 @@ class GmailReadOnlyClient:
         }
         text_parts: list[str] = []
         attachment_refs: list[dict[str, str]] = []
+        inline_attachments: list[GmailAttachment] = []
         for part in self._walk_parts(payload):
             body = part.get("body", {})
             filename = str(part.get("filename") or "")
             mime_type = str(part.get("mimeType") or "application/octet-stream")
             attachment_id = str(body.get("attachmentId") or "")
             if filename or attachment_id:
+                safe_name = filename or "attachment"
                 if attachment_id:
                     attachment_refs.append(
                         {
                             "attachment_id": attachment_id,
-                            "filename": filename or "attachment",
+                            "filename": safe_name,
                             "mime_type": mime_type,
                         }
                     )
+                elif "data" in body:
+                    data = self._decode(str(body["data"]))
+                    metadata = {
+                        "message_id": message_id,
+                        "filename": safe_name,
+                        "mime_type": mime_type,
+                    }
+                    if not self._safety_check("attachment", data, metadata):
+                        raise UnsafeContent(f"Attachment {safe_name!r} failed its safety check")
+                    inline_attachments.append(
+                        GmailAttachment(message_id, "", safe_name, mime_type, data)
+                    )
+                else:
+                    raise UnsafeContent(f"Attachment {safe_name!r} could not be inspected")
             elif body.get("data") and mime_type in ("text/plain", "text/html"):
                 decoded = self._decode(body["data"])
                 text_parts.append(decoded.decode("utf-8", "replace"))
@@ -214,7 +230,7 @@ class GmailReadOnlyClient:
         if not self._safety_check("email", message_bytes, {"message_id": message_id, "headers": headers}):
             raise UnsafeContent(f"Email {message_id} failed its safety check")
         # Do not release the message until every attachment has independently passed.
-        safe_attachments = tuple(
+        safe_attachments = tuple(inline_attachments) + tuple(
             self.get_safe_attachment(
                 message_id,
                 item["attachment_id"],
