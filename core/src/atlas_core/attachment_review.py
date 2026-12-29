@@ -17,10 +17,12 @@ import time
 import unicodedata
 from bisect import bisect_right
 from collections.abc import Callable
+from datetime import UTC
 from dataclasses import dataclass
 from email import policy
 from email.message import EmailMessage
 from email.parser import BytesParser
+from email.utils import parsedate_to_datetime
 from itertools import islice
 from pathlib import PurePosixPath
 from typing import Any, Protocol, cast
@@ -790,16 +792,38 @@ _MESSAGE_SUBJECT_BYTES = 256
 _CONTROL_BYTES = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 
 
-def _selected_subject(root: EmailMessage) -> str | None:
+def _selected_header(root: EmailMessage, name: str, limit: int) -> str | None:
+    """Return one bounded, inert header value; malformed, repeated and control-bearing headers are not trusted."""
     try:
-        headers = root.get_all("Subject", [])
+        headers = root.get_all(name, [])
         if len(headers) != 1 or getattr(headers[0], "defects", False):
             return None
         text = str(headers[0]).strip()
-        if not text or len(text.encode("utf-8")) > _MESSAGE_SUBJECT_BYTES or any(unicodedata.category(char).startswith("C") for char in text):
+        if not text or len(text.encode("utf-8")) > limit or any(unicodedata.category(char).startswith("C") for char in text):
             return None
         return text
     except (ValueError, UnicodeError, IndexError):
+        return None
+
+
+def _selected_subject(root: EmailMessage) -> str | None:
+    return _selected_header(root, "Subject", _MESSAGE_SUBJECT_BYTES)
+
+
+def _selected_sender(root: EmailMessage) -> str | None:
+    return _selected_header(root, "From", 320)
+
+
+def _selected_date(root: EmailMessage) -> str | None:
+    raw = _selected_header(root, "Date", 64)
+    if raw is None:
+        return None
+    try:
+        parsed = parsedate_to_datetime(raw)
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=UTC)
+        return parsed.astimezone(UTC).replace(microsecond=0).isoformat()
+    except (TypeError, ValueError, OverflowError):
         return None
 
 
@@ -810,9 +834,14 @@ def read_plain_exported_message(raw: bytes, *, include_subject: bool = False) ->
         raise AttachmentRefused("message_plain_text_unavailable")
     text = _plain_body_text(root)
     result = {"status": "message_read", "snapshot": hashlib.sha256(raw).hexdigest(), "text": text}
-    subject = _selected_subject(root) if include_subject else None
-    if subject is not None:
-        result["subject"] = subject
+    if include_subject:
+        subject, sender, date = _selected_subject(root), _selected_sender(root), _selected_date(root)
+        if subject is not None:
+            result["subject"] = subject
+        if sender is not None:
+            result["sender"] = sender
+        if date is not None:
+            result["date"] = date
     return result
 
 
@@ -841,9 +870,9 @@ def attachment_only_message(raw: bytes) -> dict[str, Any]:
     if root.get_content_maintype() != "multipart" or not any(path for path, _ in choices):
         raise AttachmentRefused("message_plain_text_unavailable")
     result = {"snapshot": hashlib.sha256(raw).hexdigest(), "text": ""}
-    subject = _selected_subject(root)
-    if subject is not None:
-        result["subject"] = subject
+    for key, value in (("subject", _selected_subject(root)), ("sender", _selected_sender(root)), ("date", _selected_date(root))):
+        if value is not None:
+            result[key] = value
     return result
 
 
