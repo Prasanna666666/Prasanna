@@ -206,8 +206,11 @@ class LiveMailEvidence:
                     source, parsed = self._message_source(provider, item)
                     self._remember(source.source_id, _Reference(provider, query, digest, mail_type, message_id, title=parsed.subject))
                     spans = [("headers", start, end, False) for start, end in parsed.header_spans()]
-                    body_start = parsed.parts()["body"][0]
-                    spans.extend(("body", body_start + start, body_start + end, quoted) for start, end, quoted in body_runs(parsed.body))
+                    body_start, body_end = parsed.parts()["body"]
+                    runs = body_runs(parsed.body)
+                    spans.extend(("body", body_start + start, body_start + end, quoted) for start, end, quoted in runs)
+                    header_scores: list[float] = []
+                    body_added = False
                     for part, start, end, quoted in spans:
                         score = matched(words, source.text[start:end])
                         if score > 0:
@@ -215,6 +218,15 @@ class LiveMailEvidence:
                             if quoted:
                                 passage["attribution"] = "quoted"
                             passages.append((score, passage))
+                            if part == "headers":
+                                header_scores.append(score)
+                            else:
+                                body_added = True
+                    if header_scores and not body_added and body_end > body_start:
+                        passage = self._passage(source, "body", body_start, body_end)
+                        if runs and all(quoted for _, _, quoted in runs):
+                            passage["attribution"] = "quoted"
+                        passages.append((max(header_scores), passage))
                     continue
                 attachments, attachment_current = self._attachments(owner, provider, ticket, position, digest, current)
                 if not current():
