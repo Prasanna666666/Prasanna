@@ -1436,9 +1436,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.photos_post(parts.path)
         if parts.path in WORKSPACE_POSTS:
             return self._workspace_post(parts.path)
-        if parts.path in ("/mail/draft", "/mail/propose", "/mail/approve"):
-            return self.mail_post(parts.path)
-        if parts.path in ("/mail/connect", "/mail/disconnect", "/mail/gmail/ask", "/mail/gmail/answers"):
+        if parts.path in ("/mail/connect", "/mail/disconnect"):
             return self._gmail_post(parts.path)
         if parts.path == "/attachments/review":  # UC-L05: confirm one recognised draft through the Core
             if self.site.core_post is None:
@@ -2179,12 +2177,6 @@ def main() -> int:  # noqa: PLR0915 - the start-up steps in order
     except (KeychainError, OSError, ValueError):
         print("Owner labels and saved photo data are off: the website's Keychain key is not available on this computer.")
     threading.Thread(target=atlas_photos.take_over_legacy, args=(site.photos,), daemon=True, name="atlas-earlier-photos").start()
-    # UC-027: the time only, sealed in protected storage. Built after the key is activated, so existing sealed history loads on restart.
-    kept = mail_connect_web.kept_sign_in(Path(options.core_socket).parent) if options.core_socket else None
-    site.mail_connect = ProviderMailConnect(ProviderMailSession(ProviderMailSearch(), history=mail_connect_web.history_store()), sign_in=kept)
-    if kept is not None:
-        mail_connect_web.stay_connected(site.mail_connect)
-    site.mail = _drafts(docs)
     local = atlas_local_records.open_exports(Path(options.records).resolve() if options.records else None)
     site.core_fetch, site.core_post = local.fetch, local.post  # Health and Finance: from the exported files; Travel: always
     if options.core_socket:
@@ -2194,7 +2186,6 @@ def main() -> int:  # noqa: PLR0915 - the start-up steps in order
             parser.error(str(error))
         site.core_fetch, site.core_post, site.core_link = link.fetch, link.post, link
         site.host_plan = _existing_host_plan(options, docs, photos)
-        site.tool_model = mail_gmail_web.local_tool_model(link)  # CHAT-01 / MAIL-09: the installed local model, when the Core lists one
     Handler.site = site
     server = BoundedThreadingHTTPServer((HOST, PORT), Handler)
     _install_stop_signal(server)
