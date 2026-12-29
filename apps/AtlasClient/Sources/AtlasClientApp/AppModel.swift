@@ -333,7 +333,7 @@ final class AppModel: ObservableObject {
         invite = nil
         guard let offer: [String: String] = await run({ try $0.deviceOffer().compactMapValues { $0 as? String } }) else { return }
         invite = PairingInvite.make(offer: offer, address: address)?.text
-        if invite == nil { notice = "Use your private network address, such as https://100.64.0.1:8765." }
+        if invite == nil { notice = "Use this Mac's Tailscale address (100.64.0.0/10) and port 8766." }
     }
 
     func revoke(_ deviceID: String) async {
