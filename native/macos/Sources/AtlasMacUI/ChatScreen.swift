@@ -87,7 +87,7 @@ struct AtlasReply: View {
                 .buttonStyle(.borderless)
                 .font(AtlasStyle.body)
             }
-            if let learned = model.learningRecommendation, learned.advisoryOnly {
+            if let learned = model.learningRecommendation, learned.advisoryOnly, model.turns.last?.taskID == turn.taskID {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("What Atlas is learning").font(AtlasStyle.lead)
                     Text("Evidence currently favours \(learned.recommendedStrategy) over \(learned.comparedWith) (\(learned.observations) observations).")
