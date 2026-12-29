@@ -26,6 +26,7 @@ def test_oauth_request_uses_fresh_state_and_s256_pkce():
     assert query["code_challenge_method"] == ["S256"]
     assert query["scope"] == [gmail.READONLY_SCOPE]
 
+
 def test_gmail_client_fails_closed_without_safety_gate():
     with pytest.raises(gmail.SafetyGateRequired):
         gmail.GmailReadOnlyClient("access-token", None)
