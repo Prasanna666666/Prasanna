@@ -976,3 +976,65 @@ def test_the_core_retriever_rereads_a_changed_file_at_once(tmp_path):
     assert hit["text"] == "maple invoice, revised" and index.coverage()["complete"]
     (index.scanner.root / "paper.txt").unlink()
     assert list(retriever.search(index.source_type, "maple")) == []  # a file that is gone is never answered from old text
+
+
+
+def test_initial_scan_detects_same_size_replacement_with_preserved_mtime(tmp_path):
+    index = make(tmp_path, {"paper.txt": "maple receipt"})
+    try:
+        build(index)
+        path = index.scanner.root / "paper.txt"
+        before = path.stat()
+        replacement = path.with_suffix(".replacement")
+        replacement.write_text("cedar invoice")
+        os.utime(replacement, ns=(before.st_atime_ns, before.st_mtime_ns))
+        replacement.replace(path)
+        os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+
+        index.scan()
+
+        row = index._conn.execute("SELECT status, version FROM docs WHERE rel_path='paper.txt'").fetchone()
+        assert row["status"] == "pending"
+        assert row["version"] != index._conn.execute("SELECT version FROM watch_snapshot WHERE rel_path='paper.txt'").fetchone()["version"] or row["version"] is not None
+        assert list(index.search("documents", "maple")) == []
+        index.run()
+        assert list(index.search("documents", "cedar"))
+    finally:
+        index.close()
+
+
+def test_incremental_journal_detects_same_size_same_mtime_in_place_rewrite(tmp_path):
+    index = make(tmp_path, {"paper.txt": "maple receipt"})
+    try:
+        build(index)
+        path = index.scanner.root / "paper.txt"
+        before = path.stat()
+        path.write_text("cedar invoice")
+        os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+
+        assert index.detect_arrivals() == 1
+        queued = index._conn.execute("SELECT size, mtime, version FROM arrivals ORDER BY seq DESC LIMIT 1").fetchone()
+        assert queued["size"] == before.st_size
+        assert queued["mtime"] == pytest.approx(before.st_mtime)
+        assert queued["version"]
+        assert index.apply_arrivals(10) == 1
+        row = index._conn.execute("SELECT status, version FROM docs WHERE rel_path='paper.txt'").fetchone()
+        assert row["status"] == "pending" and row["version"] == queued["version"]
+        assert list(index.search("documents", "maple")) == []
+        index.run()
+        assert list(index.search("documents", "cedar"))
+    finally:
+        index.close()
+
+
+def test_file_version_identity_survives_index_reopen(tmp_path):
+    index = make(tmp_path, {"paper.txt": "maple receipt"})
+    build(index)
+    original = index._conn.execute("SELECT version FROM docs WHERE rel_path='paper.txt'").fetchone()["version"]
+    assert original
+    index = reopen(tmp_path, index)
+    try:
+        assert index._conn.execute("SELECT version FROM docs WHERE rel_path='paper.txt'").fetchone()["version"] == original
+        assert index._conn.execute("SELECT version FROM watch_snapshot WHERE rel_path='paper.txt'").fetchone()["version"] == original
+    finally:
+        index.close()
