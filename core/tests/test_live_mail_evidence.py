@@ -4,6 +4,10 @@ from __future__ import annotations
 
 import hashlib
 
+from conftest import World, grant
+from test_api import Harness
+from test_insights import _money
+
 from atlas_core.api import CoreApi
 from atlas_core.app import _Retriever, _Sources
 from atlas_core.consent import ConsentService
@@ -237,3 +241,42 @@ def test_every_owner_page_receives_live_mail_and_separately_authorised_attachmen
                 "date": "2026-12-01T09:00:00+00:00",
             }
         ], page
+
+
+
+def _page_harness(tmp_path, *, attachment_grant=True):
+    grants = [grant("finance"), grant("mail")]
+    if attachment_grant:
+        grants.append(grant("mail_attachment"))
+    harness = Harness(World(tmp_path, grants))
+    consent = ConsentService(None, None, {})
+    consent.set_live_mail(LiveMailEvidence(ProviderPort(), Clients(), Access(attachments=attachment_grant), ("gmail",)))
+    consent.list_documents = lambda: {
+        "documents": [{"source_id": "d0000000000000000000000000000001", "title": "Plan.pdf", "modified": "2026-12-01T09:00:00Z"}]
+    }
+    harness.api._consent = consent
+    harness.w.service.finance_summary = lambda: _money("100.00", "125.50")
+    return harness
+
+
+def test_money_and_documents_pages_render_attachment_facts_from_the_live_connector(tmp_path):
+    harness = _page_harness(tmp_path)
+    status, money = harness.json("GET", "/v1/pages/money", version="1.1")
+    assert status == 200
+    bill = next(visual for visual in money["visuals"] if visual["title"] == "Bills in mail attachments")
+    assert bill["value"] == "EUR 500.00"
+    assert bill["items"] == [{"label": "invoice.txt", "value": "EUR 500.00 due 2027-01-31"}]
+
+    status, documents = harness.json("GET", "/v1/pages/documents", version="1.1")
+    assert status == 200
+    attachments = next(visual for visual in documents["visuals"] if visual["title"] == "Mail attachments")
+    assert attachments["items"][0]["label"] == "invoice.txt"
+    assert "due 2027-01-31" in attachments["items"][0]["value"]
+
+
+def test_money_page_omits_live_attachment_facts_without_the_separate_grant(tmp_path):
+    harness = _page_harness(tmp_path, attachment_grant=False)
+    status, money = harness.json("GET", "/v1/pages/money", version="1.1")
+
+    assert status == 200
+    assert not any(visual["title"] == "Bills in mail attachments" for visual in money["visuals"])
