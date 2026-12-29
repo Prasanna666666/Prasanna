@@ -6,7 +6,6 @@ that can return files or pictures does so only when called with `show` true, whi
 from __future__ import annotations
 
 import json
-import os
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
