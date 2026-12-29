@@ -203,6 +203,18 @@ final class WorkspaceModel: ObservableObject {
         await loadSourceUpdates()
     }
 
+    /// SET-01: one global action refreshes every connected, non-stopped source.
+    func refreshAll() async {
+        guard let core else { return }
+        let eligible = sourceUpdates
+            .filter { ["mail", "notes", "documents", "photos"].contains($0.watcherId) && $0.state != "stopped" }
+            .map(\.watcherId)
+        for source in eligible {
+            do { try await core.updateNow(source) } catch { describe(error) }
+        }
+        await loadSourceUpdates()
+    }
+
     /// UC-038: one source's switch for its morning update.
     func setMorningUpdate(_ source: String, _ on: Bool) async {
         guard let core else { return }
