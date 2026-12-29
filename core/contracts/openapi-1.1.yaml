@@ -5668,7 +5668,7 @@ paths:
       responses:
         '200':
           description: The change summary since the durable baseline, computed by code (ids, kinds, times, counts and record titles only)
-          headers: &id002
+          headers: &id002_1
             X-Atlas-Api-Version:
               $ref: '#/components/headers/ApiVersionEcho'
           content:
@@ -5699,7 +5699,7 @@ paths:
       responses:
         '200':
           description: One page, with either the next cursor or the final receipt
-          headers: *id002
+          headers: *id002_1
           content:
             application/json:
               schema:
@@ -5732,7 +5732,7 @@ paths:
       responses:
         '200':
           description: The baseline moved; the summary against the new baseline
-          headers: *id002
+          headers: *id002_1
           content:
             application/json:
               schema:
@@ -10494,7 +10494,7 @@ components:
       responses:
         '200':
           description: The change summary since the durable baseline, computed by code (ids, kinds, times, counts and record titles only)
-          headers: &id002
+          headers: &id002_2
             X-Atlas-Api-Version:
               $ref: '#/components/headers/ApiVersionEcho'
           content:
@@ -10525,7 +10525,7 @@ components:
       responses:
         '200':
           description: One page, with either the next cursor or the final receipt
-          headers: *id002
+          headers: *id002_2
           content:
             application/json:
               schema:
@@ -10558,7 +10558,7 @@ components:
       responses:
         '200':
           description: The baseline moved; the summary against the new baseline
-          headers: *id002
+          headers: *id002_2
           content:
             application/json:
               schema:
@@ -15309,7 +15309,7 @@ components:
       responses:
         '200':
           description: The change summary since the durable baseline, computed by code (ids, kinds, times, counts and record titles only)
-          headers: &id002
+          headers: &id002_3
             X-Atlas-Api-Version:
               $ref: '#/components/headers/ApiVersionEcho'
           content:
@@ -15340,7 +15340,7 @@ components:
       responses:
         '200':
           description: One page, with either the next cursor or the final receipt
-          headers: *id002
+          headers: *id002_3
           content:
             application/json:
               schema:
@@ -15373,7 +15373,7 @@ components:
       responses:
         '200':
           description: The baseline moved; the summary against the new baseline
-          headers: *id002
+          headers: *id002_3
           content:
             application/json:
               schema:
