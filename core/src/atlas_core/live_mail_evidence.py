@@ -13,7 +13,7 @@ import threading
 from dataclasses import dataclass
 from typing import Any
 
-from .attachment_review import bind_review_authority
+from .attachment_review import AttachmentRefused, bind_review_authority
 from .documents import matched, question_terms
 from .evidence import StoredSource
 from .mail_attachment_facts import attachment_facts
@@ -144,7 +144,7 @@ class LiveMailEvidence:
         if source_type == attachment_type:
             try:
                 current = self._attachment_authority(owner)
-            except Exception:
+            except AttachmentRefused:
                 return []
         words = question_terms(query)
         if not words:
@@ -209,7 +209,7 @@ class LiveMailEvidence:
         if reference.source_type == load_rules().attachment_type:
             try:
                 current = self._attachment_authority(owner)
-            except Exception:
+            except AttachmentRefused:
                 return None
         selected = self._search(owner, reference.provider, reference.query, current)
         if selected is None:
@@ -277,7 +277,7 @@ class LiveMailEvidence:
             return {"state": "denied", "items": []}
         try:
             current = self._attachment_authority(owner)
-        except Exception:
+        except AttachmentRefused:
             return {"state": "denied", "items": []}
         facts: list[dict[str, Any]] = []
         for provider in self._providers:
