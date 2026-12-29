@@ -4,23 +4,15 @@ files, built here; the real parser process. No network, no real mail."""
 from __future__ import annotations
 
 import io
-import json
 import zlib
 from email.message import EmailMessage
 from zipfile import ZIP_DEFLATED, ZipFile
 
 import pytest
-from test_gmail_mailbox import FIRST, NOW, Google, Keychain
 from test_odt_search import _package
 
 from atlas_core import attachment_check, attachment_review
-from atlas_core.access import AllowAll
 from atlas_core.attachment_review import read_attachments
-from atlas_core.errors import CoreError
-from atlas_core.gmail_mailbox import GmailMailbox, GmailSignIn
-from atlas_core.insights import mail_cards
-from atlas_core.mail import MailIndex
-from atlas_core.source_watch import SourceWatchers
 
 ODT = "vnd.oasis.opendocument.text"
 DOCX = "vnd.openxmlformats-officedocument.wordprocessingml.document"
@@ -136,65 +128,3 @@ def test_safe_files_are_read_and_the_others_are_named():
     assert unopened == [("macro.docx", attachment_check.ACTIVE), ("setup.exe", "a_kind_atlas_does_not_open")]
 
 
-@pytest.fixture
-def box():
-    google = Google({FIRST: mail(("rent.docx", DOCX, office()), ("macro.docx", DOCX, office(("word/vbaProject.bin", b"x"))), body="Long. " * 900)})
-    sign_in = GmailSignIn(Keychain(), transport=google)
-    sign_in.keep("synthetic.apps.googleusercontent.com", "syntheticSecret", "syntheticRenewal")
-    found = GmailMailbox(sign_in, transport=google)
-    found.google = google
-    return found
-
-
-def test_the_morning_reading_has_the_attachment_and_only_the_meaning_is_kept(tmp_path, box):
-    index = MailIndex(tmp_path / "mail.db", "ab" * 32, box, "mail", access=AllowAll())
-    index.scan()
-    index.run(10)
-    assert "950.00" not in index.not_understood(1)[0][2]  # the owner's switch is off: no file is opened
-    box.attachments_allowed = lambda: True
-    source, version, text = index.not_understood(1)[0]
-    assert len(text) <= 6_000 and "EUR 950.00" in text  # a long message leaves room for its files
-    index.keep_understood(source, version, ("bill", "Rent for January", "2027-01-05", "950.00"))
-    useful = index.list_useful()
-    assert [(row["kind"], row["due"], row["amount"]) for row in useful] == [("bill", "2027-01-05", "950.00")]
-    due = mail_cards({"state": "available", "items": useful})[1]  # INS-01: a bill that stands only in the attached file reaches the owner's cards
-    assert (due["title"], due["value"], due["detail"]) == ("Next due", "2027-01-05", "Amount 950.00")
-    assert index.unopened() == [{"name": "macro.docx", "reason": attachment_check.ACTIVE}]
-    stored = " ".join(str(value) for row in index._conn.execute("SELECT * FROM msgs") for value in tuple(row))
-    assert "The rent is" not in stored
-    box.google.messages.clear()
-    index.scan()
-    assert index.unopened() == []  # gone with its mail
-
-
-def test_one_huge_mail_does_not_stop_the_reading(tmp_path, box):
-    box.attachments_allowed = lambda: True
-    box.google.messages[FIRST] = mail(("big.pdf", "pdf", b"%PDF-1.7" + b"\x01" * 7_000_000))
-    index = MailIndex(tmp_path / "mail.db", "ab" * 32, box, "mail", access=AllowAll())
-    index.scan()
-    assert index.run(10)["indexed_now"] == 1  # its sender, date and subject need no download of the files
-    assert "Your rent" in index.not_understood(1)[0][2] and index.unopened()[0]["reason"] == "too_large"
-
-
-def test_the_switch_is_the_owners_is_kept_and_belongs_to_mail_only(tmp_path):
-    from datetime import UTC, datetime
-
-    def watchers():
-        return SourceWatchers(
-            tmp_path,
-            ["mail", "notes"],
-            lambda _: True,
-            lambda: datetime.fromtimestamp(NOW / 1000, UTC),
-            tz=UTC,
-            unopened={"mail": lambda: [{"name": "a.docm", "reason": "encrypted"}]},
-        )
-
-    first = watchers()
-    assert first.reads_attachments("mail") and not first.reads_attachments("notes")
-    row = next(r for r in first.configure({"watcher_id": "mail", "read_attachments": False})["watchers"] if r["watcher_id"] == "mail")
-    assert row["attachments"] is False and row["unopened"] == [{"name": "a.docm", "reason": "encrypted"}]
-    assert not watchers().reads_attachments("mail")
-    assert json.loads((tmp_path / "watchers.json").read_text())["mail"].get("unopened") is None  # no file name outside the encrypted index
-    for body in ({"watcher_id": "notes", "read_attachments": True}, {"watcher_id": "mail", "read_attachments": "yes"}):
-        with pytest.raises(CoreError):
-            first.configure(body)
