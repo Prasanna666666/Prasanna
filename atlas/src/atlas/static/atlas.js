@@ -395,27 +395,95 @@
 
     const renderSettings = () => {
         const wrap = el('div', 'dash');
-        const status = el(
-            'p',
-            'sub',
-            'Dashboards refresh automatically every hour. This refreshes dashboard data only; it does not index documents or photos.'
-        );
-        const button = el('button', 'rd-btn', 'Refresh all dashboards');
-        button.type = 'button';
-        button.addEventListener('click', async () => {
-            button.disabled = true;
+        const status = el('p', 'sub', 'Dashboards refresh automatically every hour. Refresh all updates dashboard data only.');
+        const refresh = el('button', 'rd-btn', 'Refresh all');
+        refresh.type = 'button';
+        refresh.addEventListener('click', async () => {
+            refresh.disabled = true;
             status.textContent = 'Refreshing dashboards…';
             try {
                 const refreshed = await refreshAllDashboards();
-                status.textContent =
-                    'All available dashboards refreshed at ' + new Date(refreshed).toLocaleTimeString();
+                status.textContent = 'All available dashboards refreshed at ' + new Date(refreshed).toLocaleTimeString();
             } catch (_) {
-                status.textContent = 'Could not refresh all dashboards. Check that the connected apps are running.';
+                status.textContent = 'Could not refresh dashboards. Check that connected apps are running.';
             } finally {
-                button.disabled = false;
+                refresh.disabled = false;
             }
         });
-        wrap.append(el('h1', '', 'Settings'), status, button);
+        const indexing = el('section', 'settings-indexing');
+        indexing.append(el('h2', '', 'Indexing'));
+        const note = el('p', 'sub', 'Documents and Photos are indexed incrementally. Gmail is retrieved when needed and is never indexed.');
+        const indexingStatus = el('p', 'sub', 'Loading indexing preferences…');
+        const controls = el('div', 'settings-controls');
+        const makeToggle = (key, label) => {
+            const row = el('label', 'settings-toggle');
+            const input = el('input');
+            input.type = 'checkbox';
+            input.checked = false;
+            input.addEventListener('change', async () => {
+                input.disabled = true;
+                indexingStatus.textContent = 'Saving…';
+                try {
+                    const response = await fetch('/_atlas/api/settings/indexing', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'X-Atlas': '1' },
+                        body: JSON.stringify({ [key]: input.checked }),
+                    });
+                    const result = await response.json();
+                    if (!response.ok || !result.ok) throw new Error('save failed');
+                    indexingStatus.textContent = 'Settings saved.';
+                } catch (_) {
+                    input.checked = !input.checked;
+                    indexingStatus.textContent = 'Could not save indexing settings.';
+                } finally {
+                    input.disabled = false;
+                }
+            });
+            row.append(input, el('span', '', label));
+            controls.append(row);
+            return input;
+        };
+        const documentsAuto = makeToggle('documents_auto', 'Automatically index new and changed documents');
+        const photosAuto = makeToggle('photos_auto', 'Automatically index new and changed photos');
+        const actions = el('div', 'settings-controls');
+        for (const [target, label] of [['documents', 'Index documents now'], ['photos', 'Index photos now']]) {
+            const button = el('button', 'rd-btn', label);
+            button.type = 'button';
+            button.addEventListener('click', async () => {
+                button.disabled = true;
+                indexingStatus.textContent = 'Starting incremental catch-up…';
+                try {
+                    const response = await fetch('/_atlas/api/index/' + target, {
+                        method: 'POST',
+                        headers: { 'X-Atlas': '1' },
+                    });
+                    const result = await response.json();
+                    if (!response.ok || !result.ok) throw new Error('start failed');
+                    indexingStatus.textContent = result.started ? 'Incremental catch-up started.' : 'An indexing run is already in progress.';
+                } catch (_) {
+                    indexingStatus.textContent = 'Could not start indexing. Check that the service is running.';
+                } finally {
+                    button.disabled = false;
+                }
+            });
+            actions.append(button);
+        }
+        indexing.append(note, controls, actions, indexingStatus);
+        const load = async () => {
+            try {
+                const response = await fetch('/_atlas/api/settings/indexing', { cache: 'no-store' });
+                const result = await response.json();
+                if (!response.ok || !result.ok) throw new Error('settings unavailable');
+                documentsAuto.checked = result.documents_auto === true;
+                photosAuto.checked = result.photos_auto === true;
+                indexingStatus.textContent = 'Indexing preferences loaded.';
+            } catch (_) {
+                indexingStatus.textContent = 'Indexing settings are unavailable while Documents is offline.';
+                documentsAuto.disabled = photosAuto.disabled = true;
+            }
+        };
+        wrap.append(el('h1', '', 'Settings'), status, refresh, indexing);
+        load();
         return wrap;
     };
 
