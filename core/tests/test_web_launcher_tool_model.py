@@ -1,6 +1,5 @@
 """CHAT-01 / MAIL-09: the Core planning route accepts only bounded source/query choices from the local model."""
 
-
 from __future__ import annotations
 
 import json

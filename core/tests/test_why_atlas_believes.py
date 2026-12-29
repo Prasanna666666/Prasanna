@@ -1,6 +1,5 @@
 """UC-007: consistent, checked citation explanations for documents and non-mail records. Live mail citations are verified in the ephemeral evidence tests."""
 
-
 from __future__ import annotations
 
 import pytest

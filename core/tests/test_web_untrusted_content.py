@@ -1,6 +1,5 @@
 """UC-048, PRD-4-12 and UC-L28: untrusted document and public web content is shown as data and cannot approve actions or widen access. Synthetic data only."""
 
-
 from __future__ import annotations
 
 import re
