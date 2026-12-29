@@ -13,7 +13,7 @@ and indexing are separate choices.
 
 **Native apps status (24 Dec 2026, owner direction):** the native Mac, iPhone and iPad clients and the always-on home Mac mini Core are in scope again. The Swift sources in `apps/` and `native/` are source candidates: in this repository they have not been compiled, tested, run or seen on a device. The 20 Dec 2026 removal of the Mac app is superseded only for these items. The localhost website is a development and alternate surface, not native acceptance evidence. Decision record: [docs/genesis/DECISIONS.md](docs/genesis/DECISIONS.md) (status line at the top).
 
-Start with the [single live acceptance register](docs/genesis/CLOSURE_REGISTER.md) for all current requirement and feature approvals, and the [canonical product and design documentation](docs/genesis/README.md) for scope. The repository includes development code and tests, not a verified native installer. Historical review notes are not current status.
+Start with the [single live acceptance register](docs/genesis/ACCEPTANCE_TEST_MATRIX.md) for all current requirement and feature approvals, and the [canonical product and design documentation](docs/genesis/README.md) for scope. The repository includes development code and tests, not a verified native installer. Historical review notes are not current status.
 
 ## Set up Atlas on a Mac
 
