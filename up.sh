@@ -1,7 +1,6 @@
 #!/bin/bash
 # Start Atlas: everything, with one command. Needs Docker Desktop and Ollama running.
 #   ./up.sh                    start (it rebuilds only when the code changed since the last build)
-#   ATLAS_NO_MAIL=1 ./up.sh    without reading Apple Mail
 #   ./update.sh                get the newest version, then start
 #   ATLAS_REBUILD=1 ./up.sh    rebuild even if nothing changed
 set -euo pipefail
