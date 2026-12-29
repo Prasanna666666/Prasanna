@@ -53,8 +53,8 @@ struct MobileDomainView: View {
     }
 }
 
-/// Settings on the phone, as a personal app: six rows (Assistant, Your data, Insights, Appearance, Notifications, More).
-/// Each row opens one page of toggles and choices. Choices stay on this phone (AtlasPreferences). Source grants are made on the Mac.
+/// Settings on the phone: four sections shared with the Mac (General, Your data, Notifications, More).
+/// General groups assistant, appearance and insight preferences; source grants remain managed by the paired Mac.
 @MainActor
 struct MobileSettingsView: View {
     @ObservedObject var state: MobileState
