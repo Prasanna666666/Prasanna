@@ -53,6 +53,18 @@ def test_native_page_design_tracks_website_territory_palette_and_refresh_cadence
     assert "design: .serif" in design
 
 
+def test_native_settings_no_longer_offer_obsolete_dashboard_refresh_intervals():
+    ios = (ROOT / "native/ios/Sources/AtlasIOSApp.swift").read_text()
+    ios_settings = (ROOT / "native/ios/Sources/DomainScreens.swift").read_text()
+    mac_settings = (ROOT / "native/macos/Sources/AtlasMacUI/SettingsScreen.swift").read_text()
+    assert "insightRefreshKey" not in ios
+    assert "insightsDue(" not in ios
+    assert "How often they refresh" not in ios_settings
+    assert "Every 5 minutes while open" in ios_settings
+    assert "Every 5 minutes while open" in mac_settings
+    assert ".hourly" not in ios and ".daily" not in ios
+
+
 def test_ios_native_app_xcode_scheme_references_real_project_targets():
     ios = ROOT / "native/ios"
     project = (ios / "AtlasIOS.xcodeproj/project.pbxproj").read_text()
