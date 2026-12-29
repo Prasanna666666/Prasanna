@@ -1063,7 +1063,7 @@ class Handler(BaseHTTPRequestHandler):
                 block = chat_web.on_demand_documents(link, self.site, words, question)
                 if block:
                     block += chat_web.folded(
-                        "<p>No file or mail is indexed, so your documents folder was read for this question. Nothing was indexed or saved.</p>",
+                        "<p>No document index is available, so your documents folder was read for this question. Nothing was indexed or saved.</p>",
                         "Looked up just now",
                     )
             look.set_result(block)
