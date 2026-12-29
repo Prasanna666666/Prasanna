@@ -6,8 +6,6 @@ from datetime import timedelta
 
 import pytest
 from conftest import (
-    ALL_SENTINELS,
-    SENTINEL_ATTACH,
     SENTINEL_FIN,
     SENTINEL_HEALTH,
     T0,
