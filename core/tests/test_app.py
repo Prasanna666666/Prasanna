@@ -23,6 +23,8 @@ from atlas_core.identity import ClientRegistry
 from atlas_core.models import ModelStore
 
 pytestmark = pytest.mark.skipif(sys.platform not in ("linux", "darwin"), reason="peer credentials are implemented for Linux and macOS only")
+
+
 class World:
     def __init__(self, tmp: Path, durable_clients: bool = False, bootstrap_code: str | None = None, deep: bool = False) -> None:
         self.durable, self.bootstrap_code = durable_clients, bootstrap_code
@@ -303,7 +305,7 @@ def test_a_construction_that_fails_partway_closes_every_store_it_had_opened_and_
     from atlas_core.designation import DesignationStore
     from atlas_core.documents import DocumentIndex
 
-    world = World(tmp_path, mail=True)
+    world = World(tmp_path)
     closed: list[str] = []
     real_doc_close, real_des_close = DocumentIndex.close, DesignationStore.close
 
