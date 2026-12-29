@@ -102,9 +102,57 @@ def search_gmail_messages(query: str, limit: int = 5) -> dict[str, Any]:
     return {"count": len(rows), "messages": rows, "source": "Gmail live retrieval; no mailbox content is stored"}
 
 
+def _sync_local(client_id: str) -> tuple[list[dict[str, str]], Any]:
+    with _sync_lock:
+        client = client_from_keychain(client_id)
+        fresh: list[dict[str, str]] = []
+
+        def consume(message: SafeGmailMessage) -> None:
+            fresh.append(_summary(message))
+
+        result = sync_gmail(client, _checkpoint_path(), consume)
+    return fresh, result
+
+
+def _record_success(fresh: list[dict[str, str]], result: Any) -> dict[str, Any]:
+    global _last_sync, _last_recovered
+    now = time.monotonic()
+    with _lock:
+        _prune(now)
+        _recent.extend((now, item) for item in fresh)
+        _last_sync = datetime.now(UTC).isoformat()
+        _last_recovered = result.recovered_expired_history
+        messages = [item for _, item in reversed(_recent)]
+        last_sync = _last_sync
+    return {
+        "connected": True,
+        "messages": messages,
+        "new_messages": result.messages_processed,
+        "initialized": result.initialized,
+        "recovered_expired_history": result.recovered_expired_history,
+        "last_sync": last_sync,
+        "error": None,
+    }
+
+
+def _record_failure() -> dict[str, Any]:
+    with _lock:
+        _prune(time.monotonic())
+        messages = [item for _, item in reversed(_recent)]
+        last_sync = _last_sync
+        recovered = _last_recovered
+    return {
+        "connected": True,
+        "messages": messages,
+        "new_messages": 0,
+        "recovered_expired_history": recovered,
+        "last_sync": last_sync,
+        "error": "Gmail could not be refreshed; check the connection and message safety checks.",
+    }
+
+
 def refresh_gmail_updates() -> dict[str, Any]:
     """Advance Gmail history safely and return recent safe headers from this process's RAM cache."""
-    global _last_sync, _last_recovered
     if os.environ.get("ATLAS_GMAIL_SERVICE_URL"):
         try:
             return _connector_request("GET", "/updates")
@@ -126,44 +174,7 @@ def refresh_gmail_updates() -> dict[str, Any]:
             "error": None,
         }
     try:
-        with _sync_lock:
-            client = client_from_keychain(client_id)
-            fresh: list[dict[str, str]] = []
-
-            def consume(message: SafeGmailMessage) -> None:
-                fresh.append(_summary(message))
-
-            result = sync_gmail(client, _checkpoint_path(), consume)
-        now = time.monotonic()
-        with _lock:
-            _prune(now)
-            for item in fresh:
-                _recent.append((now, item))
-            _last_sync = datetime.now(UTC).isoformat()
-            _last_recovered = result.recovered_expired_history
-            messages = [item for _, item in reversed(_recent)]
-            last_sync = _last_sync
-        return {
-            "connected": True,
-            "messages": messages,
-            "new_messages": result.messages_processed,
-            "initialized": result.initialized,
-            "recovered_expired_history": result.recovered_expired_history,
-            "last_sync": last_sync,
-            "error": None,
-        }
-    except Exception:
-        # Do not include provider responses, email content, tokens or filesystem paths in diagnostics.
-        with _lock:
-            _prune(time.monotonic())
-            messages = [item for _, item in reversed(_recent)]
-            last_sync = _last_sync
-            recovered = _last_recovered
-        return {
-            "connected": True,
-            "messages": messages,
-            "new_messages": 0,
-            "recovered_expired_history": recovered,
-            "last_sync": last_sync,
-            "error": "Gmail could not be refreshed; check the connection and message safety checks.",
-        }
+        fresh, result = _sync_local(client_id)
+        return _record_success(fresh, result)
+    except (OSError, RuntimeError, ValueError, TimeoutError):
+        return _record_failure()
