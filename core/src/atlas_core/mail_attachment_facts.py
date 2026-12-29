@@ -31,8 +31,9 @@ def extracted_attachment_entry(name: str, kind: str, text: str) -> dict[str, Any
         amount = _AMOUNT_TEXT.search(text)
         if amount is not None:
             entry["amount"] = amount.group(1).replace(",", ".")
-            code = _CURRENCY_CODE.search(text)
-            symbol = next((currency for glyph, currency in _CURRENCY_SYMBOLS.items() if glyph in text), None)
+            context = text[max(0, amount.start() - 12) : amount.end() + 12]
+            code = _CURRENCY_CODE.search(context)
+            symbol = next((currency for glyph, currency in _CURRENCY_SYMBOLS.items() if glyph in context), None)
             if code is not None:
                 entry["currency"] = code.group(1).upper()
             elif symbol is not None:
