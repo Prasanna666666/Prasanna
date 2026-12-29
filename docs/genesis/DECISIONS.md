@@ -295,7 +295,7 @@ Decided by the routine implementation owner within delegated authority, for trac
 ## Website screen set (owner direction), 21 Dec 2026
 
 - The local website shows Home, Photos, Health, Finance, Travel, Mail and Documents. The Spaces screen and the Tasks screen are removed from the website. Home stays as the portal.
-- Spaces (PRD-4-00) and the task store (UC-016) remain in the Core; only their website screens are removed. Reason: owner direction.
+- Spaces (Spaces) and the task store (UC-016) remain in the Core; only their website screens are removed. Reason: owner direction.
 - Health, Finance and Travel screens read the Core through its signed API, applying grants and redaction. The website does not read those encrypted stores directly. Reason: keeps the sensitive-data rules (owner decision, 21 Dec 2026).
 
 ## Open audit findings (21 Dec 2026)
@@ -345,7 +345,7 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - Recorded under SCR-01. The row stays Built.
 
 ## Website UI and launcher changes (21 Dec 2026)
-- Home page redesigned in several passes (dark hero with search, section grid in each section's colour, recent files table, static hero graphic). Recorded under SCR-02; tests listed there.
+- Home page redesigned in several passes (dark hero with search, section grid in each section's colour, recent files table, static hero graphic). Recorded under Home screen; tests listed there.
 - Empty-state cards fill the page below their heading on every screen (atlas_style.py). Recorded under SCR-01.
 - The owner starts the website with `scripts/start_atlas.command`: a double-click that pulls the latest code, then starts core/tools/atlas_web.py with the saved folder. Recorded as SCR-07 with core/tests/test_start_launcher.py.
 
@@ -355,7 +355,7 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - Tests: `core/tests/test_scale_lookups.py` 3 passed.
 
 ## Open audit items closed by owner decision, 21 Dec 2026 (recommended option taken)
-- **A-27 (Mac-facing connectors):** Apple Mail (MAIL-07, PRD-4-05) and desktop (DSK-01, DSK-02) rows stay Built with their tests. They are flagged as Mac-facing; no row is dropped without an owner order.
+- **A-27 (Mac-facing connectors):** Apple Mail (Apple Mail, PRD-4-05) and desktop (DSK-01, DSK-02) rows stay Built with their tests. They are flagged as Mac-facing; no row is dropped without an owner order.
 - **A-28 (HANDOVER.md):** a banner is added at the top pointing to `docs/REQUIREMENTS.md` and PR #8. The dated log is kept as a record, not restructured.
 - **A-29 (INGESTION_PIPELINE.md, INTELLIGENCE_AND_PERFORMANCE.md):** banners added; the Mac-era text stays as a dated record.
 - **A-31 (`access.py`):** the duplicate `GET_STARTED_EXPLANATION` definition is removed. No behaviour change. `test_access`, `test_consent_api`, `test_actions` pass (107 across the matched files).
@@ -617,7 +617,7 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - Evidence: 70 passed (requirements, architecture, API v1.1, cricket history, cricket stats, sports schedule tests); lint passes.
 
 ## Requirements register brought in line with the drops (22 Dec 2026)
-- Owner: the register still showed dropped features as Built. Now Dropped, with the reason in each row's Notes: SCR-02 (home portal, now chat only), PRD-4-00 (Spaces), SPT-01, UC-050 and UC-055 (cricket and sports, after Stats Guru and the cricket snapshot were dropped).
+- Owner: the register still showed dropped features as Built. Now Dropped, with the reason in each row's Notes: Home screen (home portal, now chat only), Spaces (Spaces), SPT-01, UC-050 and UC-055 (cricket and sports, after Stats Guru and the cricket snapshot were dropped).
 - Historical aggregate superseded; current approvals are in [ACCEPTANCE_TEST_MATRIX.md](ACCEPTANCE_TEST_MATRIX.md).
 - Not changed yet: rows for macOS-dependent features (APL-01 Reminders/Notes, CAL-01, DSK-02) and other rows the owner has not named. These need the owner's call before status changes.
 
@@ -793,9 +793,9 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - **Still open:** the browser run against the running site with an enrolled owner Core; held-record repair beyond removal.
 
 ## Review R8 (22 Dec 2026): sign-offs recorded, validator hardened, defects triaged
-- **Six independent sign-offs recorded** in docs/genesis/CLOSURE_SIGNOFFS.json: SEC-01, WEB-01, MAIL-08, TRV-01, UC-049, PRD-O03. Each names the reviewer as the R8 comment (PR #8 comment 7967761054, account Prasanna666666), the reviewed commit 6caf4d76 (full id), the R8 comment as its receipt, and a fingerprint computed from that commit's tree. These are the reviewer's decisions, transcribed faithfully; they are not owner release acceptance.
+- **Six independent sign-offs recorded** in docs/genesis/CLOSURE_SIGNOFFS.json: SEC-01, WEB-01, mail-index requirement, TRV-01, UC-049, PRD-O03. Each names the reviewer as the R8 comment (PR #8 comment 7967761054, account Prasanna666666), the reviewed commit 6caf4d76 (full id), the R8 comment as its receipt, and a fingerprint computed from that commit's tree. These are the reviewer's decisions, transcribed faithfully; they are not owner release acceptance.
 - **Validator hardened:** a reviewer must be a real name; the reviewed commit must exist in the repository; the receipt must be a file in the repository or a PR comment link; placeholders and the all-zero commit are refused.
-- **Dependencies:** the fingerprint covers each cited file and every local module it imports, transitively. Three of the six (SEC-01, WEB-01, MAIL-08) now show STALE: a module they depend on changed after 6caf4d76. They need re-review on the current head; the register does not count them until then.
+- **Dependencies:** the fingerprint covers each cited file and every local module it imports, transitively. Three of the six (SEC-01, WEB-01, mail-index requirement) now show STALE: a module they depend on changed after 6caf4d76. They need re-review on the current head; the register does not count them until then.
 - **R8 defects triaged:** the held-discard race is refused on this head (test added; the reviewer's reproduction was at 6caf4d76, before delete_at_version). The relink failure no longer undoes or misreports a committed reschedule (test added).
 - **Not fixed here (open):** R8 P1 items 1–4 (credential reuse on adapter replacement, browser approval bypass, page-initiated GET, owner memory deletion without approval), HLT-01, and the UC-024 held repair beyond removal. These are security-surface defects in other requirement rows and need their own reviewed changes.
 
@@ -814,7 +814,7 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 
 ## R10 sign-offs transcribed (22 Dec 2026)
 - Recorded the reviewer's R10 decisions for HLT-01 and CON-01 on head 9b44f894, with receipt PR #8 comment 7969543279 and fingerprints computed from that commit's tree. These are the reviewer's decisions, not owner acceptance.
-- The reviewer's R10 comment says "prior 16 retained". The register records only sign-offs that name a row and a receipt, so SEC-01, WEB-01, MAIL-08 and PRD-O03 stay stale until the reviewer re-signs them on the current head.
+- The reviewer's R10 comment says "prior 16 retained". The register records only sign-offs that name a row and a receipt, so SEC-01, WEB-01, mail-index requirement and PRD-O03 stay stale until the reviewer re-signs them on the current head.
 - The reviewer's 225-row ledger is not in the repository. Not recorded here.
 
 ## UC-024 website: multi-recipient draft edit (22 Dec 2026)
@@ -825,7 +825,7 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 
 ## R10 follow-up (22 Dec 2026): relative imports in sign-off fingerprints; occasion writes re-check owner
 - **Closure fingerprint (R10 P1):** the dependency scan used a regex that missed `from . import x` and `from .x import y`, so a change to such a module left a sign-off current. Now the scan parses Python with `ast` and resolves relative and absolute local imports, transitively. Tests: test_closure_register.py relative-import tests (fail on the old scanner, pass now).
-- **Sign-off fingerprints recomputed:** the fingerprint method changed, so each recorded sign-off's fingerprint was recomputed at its own reviewed commit (6caf4d76 for SEC-01, WEB-01, MAIL-08, TRV-01, UC-049, PRD-O03; 9b44f894 for HLT-01, CON-01). The reviewers' decisions and receipts are unchanged. Result: 4 accepted, 4 stale, 0 invalid.
+- **Sign-off fingerprints recomputed:** the fingerprint method changed, so each recorded sign-off's fingerprint was recomputed at its own reviewed commit (6caf4d76 for SEC-01, WEB-01, mail-index requirement, TRV-01, UC-049, PRD-O03; 9b44f894 for HLT-01, CON-01). The reviewers' decisions and receipts are unchanged. Result: 4 accepted, 4 stale, 0 invalid.
 - **Occasion write after revocation (R10 P2, UC-024):** each occasion write now re-checks owner authority immediately before the write (api.py `_occasion_owner_before_write`). Test: test_occasions_routes.py::test_an_owner_revoked_after_the_route_check_cannot_save_a_date fails without the check and passes with it. Still open: a check inside the memory write transaction (the write itself has no authority argument); this closes the reproduced window, not every interleaving.
 - **Still open from the R10 ledger (not addressed here):** bulk preview normalises values (UC-035, P2); bulk batch receipt after a write failure (UC-035, P1); corrected owner memory not applied to later answers (UC-006, P1); pre-migration snapshot omits committed WAL (UC-L18, P1); Health grant withdrawn after serialisation, disconnected connector delivering prepared report, prepared briefing after Finance withdrawal (P1s); photo and folder-settings items; the owner-revocation transactional check.
 
@@ -1214,7 +1214,7 @@ The owner confirmed it in the working session the same day. Health and Finance s
 - The stored From header is appended after a fixed marker to the code-built summary of a checked mail citation, so anyone allowed to read that passage sees it; no contract field was added.
 
 ## SCR-01 wording follows the one-chat decision (24 Dec 2026)
-SCR-01 no longer lists a Documents screen or Home links with recent documents: the 22 December decisions made Home the one chat and SCR-02 is Dropped. No code changed.
+SCR-01 no longer lists a Documents screen or Home links with recent documents: the 22 December decisions made Home the one chat and Home screen is Dropped. No code changed.
 
 ## 24 Dec 2026 — Gmail search button removed; rows of this batch
 
