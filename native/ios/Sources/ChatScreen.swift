@@ -34,7 +34,7 @@ struct MobileHomeView: View {
         VStack(spacing: 22) {
             Spacer()
             Image(systemName: "a.circle.fill").font(.system(size: 58)).foregroundStyle(AtlasStyle.accent).accessibilityHidden(true)
-            Text(MobileTodayView.greeting).font(.system(size: 32, weight: .bold)).accessibilityAddTraits(.isHeader)
+            Text(MobileTodayView.greeting).font(AtlasStyle.display(32)).accessibilityAddTraits(.isHeader)
             if state.isFirstRun {
                 Button("Allow Atlas to read your records") { Task { await state.allowDefaultSources() } }
                     .buttonStyle(.borderedProminent).controlSize(.large).tint(AtlasStyle.accent).disabled(!state.isAuthorized)
