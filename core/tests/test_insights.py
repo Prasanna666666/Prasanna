@@ -80,9 +80,7 @@ def test_mail_cards_include_safety_checked_attachment_due_dates_and_amounts():
 
 
 def test_mail_cards_can_show_attachment_facts_when_no_message_facts_are_available():
-    cards = insights.mail_cards(
-        {"state": "available", "items": [], "attachments": [{"name": "invoice.pdf", "type": "pdf"}]}
-    )
+    cards = insights.mail_cards({"state": "available", "items": [], "attachments": [{"name": "invoice.pdf", "type": "pdf"}]})
     assert len(cards) == 1
     assert cards[0]["title"] == "Reviewed attachments" and cards[0]["value"] == "1"
 
