@@ -177,8 +177,8 @@ def _read_one(f: Path, label: str, kind: str, digest: str, where: Where, depth: 
     """Read one local document or photo into the plain shape and write what was found."""
     _now(where.out, label)
     res = (
-        extraction.extract_isolated(f) if where.isolated and kind != "email" else extraction.extract(f)
-    )  # a mail is plain text parsed by the standard library, inside this sealed container: a sealed child per message would take a thousand times longer
+        extraction.extract_isolated(f) if where.isolated else extraction.extract(f)
+    )
     _write(where.out, digest, label, f.stat().st_size, res, where.area, source if depth == 0 else "")
     where.counts["parsed"] += 1
     if _BUDGET["left"] is not None:
