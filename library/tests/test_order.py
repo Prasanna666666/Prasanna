@@ -4,17 +4,14 @@ import threading
 from library import apps, appstate, casebook, judging, priority, reading, scanstatus, store
 
 
-def test_the_apps_are_served_in_their_order_with_loose_files_and_mail_last(monkeypatch):
+def test_the_apps_are_served_in_their_order_with_loose_files_and_pictures_last(monkeypatch):
     monkeypatch.delenv("LIBRARY_PRIORITY", raising=False)
-    assert priority.order() == apps.names() == ["finance", "health", "travel"]  # the order the apps are declared in apps.json
-    ranks = [priority.rank(a) for a in ("finance", "health", "travel", "personal", "others", "", "mail", "pictures")]
-    assert (
-        ranks == sorted(ranks) and len(set(ranks[:4])) == 4 and ranks[3] == ranks[4] and ranks[-1] == ranks[-2]
-    )  # other folders after the apps; mail and pictures together, last
+    assert priority.order() == apps.names() == ["finance", "health", "travel"]
+    ranks = [priority.rank(a) for a in ("finance", "health", "travel", "personal", "others", "", "pictures")]
+    assert ranks == sorted(ranks) and len(set(ranks[:4])) == 4 and ranks[3] == ranks[4] and ranks[-1] > ranks[-2]
     monkeypatch.setenv("LIBRARY_PRIORITY", "health, FINANCE, x'; drop table")
-    assert priority.order() == ["health", "finance", "xdroptable"]  # the names go into queries: only letters, digits, - and _ survive
-    assert priority.tiers()[0] == "area='health'" and priority.tiers()[-1] == "area IN ('mail', 'pictures')"
-
+    assert priority.order() == ["health", "finance", "xdroptable"]
+    assert priority.tiers()[0] == "area='health'" and priority.tiers()[-1] == "area='pictures'"
 
 def _add(conn, name, area, judged=0):
     conn.execute(
@@ -22,38 +19,27 @@ def _add(conn, name, area, judged=0):
     )
 
 
-def test_finance_files_are_taken_before_health_files_and_before_loose_files_and_mail(conn):
-    for name, area in (("mail.eml", "mail"), ("loose.pdf", ""), ("health.pdf", "health"), ("finance.pdf", "finance"), ("other.pdf", "others")):
+def test_finance_files_are_taken_before_health_files_and_before_loose_files(conn):
+    for name, area in (("legacy.eml", "mail"), ("loose.pdf", ""), ("health.pdf", "health"), ("finance.pdf", "finance"), ("other.pdf", "others")):
         _add(conn, name, area)
     conn.commit()
-    assert judging.waiting_files(conn, limit=5) == ["finance.pdf", "health.pdf", "other.pdf", "loose.pdf", "mail.eml"]
+    assert judging.waiting_files(conn, limit=5) == ["finance.pdf", "health.pdf", "other.pdf", "loose.pdf"]
 
-
-def test_each_step_counts_documents_mails_and_documents_in_mails_apart(conn, monkeypatch):
-
-    monkeypatch.setattr(scanstatus, "_found", lambda: {"documents": 2, "mails": 1, "attachments": 0})
-    monkeypatch.setattr(scanstatus, "_gone_through", lambda: {"mails": 1})
-
+def test_each_step_counts_only_local_documents(conn, monkeypatch):
+    monkeypatch.setattr(scanstatus, "_found", lambda: {"documents": 2})
+    monkeypatch.setattr(scanstatus, "_gone_through", lambda: {"documents": 1})
     _add(conn, "a.pdf", "finance", judged=1)
     _add(conn, "b.pdf", "finance", judged=0)
-    _add(conn, "m1.eml", "mail", judged=1)
-    conn.execute("UPDATE documents SET kind='email' WHERE name='m1.eml'")
-    _add(conn, "m1.eml/bill.pdf", "mail", judged=0)
+    _add(conn, "legacy.eml", "mail", judged=1)
+    conn.execute("UPDATE documents SET kind='email' WHERE name='legacy.eml'")
+    _add(conn, "legacy.eml/attachment.pdf", "mail", judged=0)
     conn.commit()
     sort = scanstatus._steps(conn, {"phase": 2})[1]
-    assert {c["key"]: (c["done"], c["total"]) for c in sort["counts"]} == {"documents": (1, 2), "mails": (1, 1), "attachments": (0, 1)}
-    conn.execute("UPDATE documents SET promised=7 WHERE name='m1.eml'")
-    conn.commit()
+    assert [c["key"] for c in sort["counts"]] == ["documents"]
+    assert (sort["counts"][0]["done"], sort["counts"][0]["total"]) == (1, 2)
     read = scanstatus._steps(conn, {"phase": 1})[0]
-    assert {c["key"]: c["total"] for c in read["counts"] if c["known"]} == {
-        "documents": 2,
-        "mails": 1,
-        "attachments": 7,
-    }  # each gives its number as soon as its total is known
-    assert [c["key"] for c in read["counts"]] == ["mails", "attachments", "documents"]  # all three are always listed alike, in the order they are read
-    assert scanstatus._steps(conn, {"phase": 1})[0]["state"] != "done"  # the mail says how many it carried, even before they are all taken out
-    assert [c["label"] for c in sort["counts"]] == ["documents", "mails", "documents in mails"]  # sorting takes the documents first
-
+    assert [c["key"] for c in read["counts"]] == ["documents"]
+    assert read["counts"][0]["total"] == 2
 
 def test_the_groups_of_the_app_served_first_are_read_first(conn, monkeypatch):
     from kit import extract
