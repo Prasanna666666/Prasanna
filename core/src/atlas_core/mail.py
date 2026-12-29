@@ -36,7 +36,6 @@ from .document_formats import paragraph_blocks
 from .documents import FETCH_CHUNK, TRIAGE_LIMIT, IndexStore, iso_utc, matched, question_terms
 from .evidence import StoredSource, sha256_text
 from .evidence import dated as _dated
-from .mail_attachment_facts import MAX_FACTS, AttachmentStore, attachment_facts
 from .policy import PermissionRevoked
 from .rules import Rules, load_rules
 from .understanding import ACTIONS
