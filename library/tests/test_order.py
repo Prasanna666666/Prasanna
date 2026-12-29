@@ -74,20 +74,12 @@ def test_the_model_is_asked_about_the_next_file_while_the_current_one_is_still_b
 
 def test_a_cases_rank_follows_the_app_served_first_among_its_files(conn):
     _add(conn, "a.pdf", "finance", judged=1)
-    _add(conn, "b.pdf", "mail", judged=1)
+    _add(conn, "b.pdf", "health", judged=1)
     conn.execute("UPDATE documents SET facts=? , text=?", (json.dumps({}), "Invoice INV-20931 for 120.50"))
     conn.commit()
     pieces = casebook.pieces_of(conn)
-    assert {p["area"] for p in pieces} == {"finance", "mail"}
+    assert {p["area"] for p in pieces} == {"finance", "health"}
 
-
-def test_a_mail_with_attachments_is_not_skipped_by_the_keyword_rule_but_one_without_still_can_be():
-    base = {"kind": "email", "area": "mail", "name": "00001 Hello.eml", "text": "Hi, see you soon, thanks for the lovely evening"}
-    assert judging._skippable({**base, "data": json.dumps({"meta": {"attachments": 0}})}) is True  # no amount, no invoice-like word, nothing attached
-    assert (
-        judging._skippable({**base, "data": json.dumps({"meta": {"attachments": 2}})}) is False
-    )  # its attachments are read: what the mail says about them matters
-    assert judging._skippable({**base, "text": "  ", "data": json.dumps({"meta": {"attachments": 2}})}) is True  # no text at all is still nothing to read
 
 
 def test_the_apps_and_their_words_come_from_the_file_not_from_the_code(tmp_path, monkeypatch):
@@ -100,14 +92,14 @@ def test_the_apps_and_their_words_come_from_the_file_not_from_the_code(tmp_path,
     monkeypatch.setenv("LIBRARY_APPS", str(declared))
     monkeypatch.delenv("LIBRARY_PRIORITY", raising=False)
     assert priority.order() == ["garden", "pets"] and apps.describe() == {"garden": "the garden", "pets": "the pets"}
-    assert relevance.worth_reading("m.eml", "email", "Your tulips order: 12,50 euro")  # a word an app declares
-    assert not relevance.worth_reading("m.eml", "email", "Your invoice: 12,50 euro")  # "invoice" is in no declared app here: no word is in the code
+    assert relevance.worth_reading("note.txt", "text", "Your tulips order: 12,50 euro")  # a word an app declares
+    assert not relevance.worth_reading("note.txt", "text", "Your invoice: 12,50 euro")  # "invoice" is in no declared app here: no word is in the code
 
 
 def test_once_step_one_is_over_it_is_done_and_the_totals_are_what_is_held(conn, monkeypatch):
 
     monkeypatch.setattr(
-        scanstatus, "_found", lambda: {"documents": 5, "mails": 3}
+        scanstatus, "_found", lambda: {"documents": 5}
     )  # more counted than there are: some are copies of each other, some cannot be read
     _add(conn, "a.pdf", "finance", judged=1)
     conn.commit()
@@ -118,7 +110,7 @@ def test_once_step_one_is_over_it_is_done_and_the_totals_are_what_is_held(conn, 
 
 def test_a_step_that_has_not_begun_shows_nothing_done(conn, monkeypatch):
 
-    monkeypatch.setattr(scanstatus, "_found", lambda: {"documents": 2, "mails": 0})
+    monkeypatch.setattr(scanstatus, "_found", lambda: {"documents": 2})
     _add(conn, "a.pdf", "finance", judged=2)  # skipped: it counts as sorted and as grouped the moment sorting begins, not before
     conn.commit()
     steps = scanstatus._steps(conn, {"phase": 1})
@@ -126,13 +118,11 @@ def test_a_step_that_has_not_begun_shows_nothing_done(conn, monkeypatch):
     assert {c["key"]: c["done"] for c in scanstatus._steps(conn, {"phase": 2})[1]["counts"]}["documents"] == 1
 
 
-def test_all_three_counts_are_known_as_soon_as_the_reader_has_counted(conn, monkeypatch):
-
-    monkeypatch.setattr(scanstatus, "_found", lambda: {"documents": 3, "mails": 5, "attachments": 2})
+def test_document_count_is_known_as_soon_as_the_reader_has_counted(conn, monkeypatch):
+    monkeypatch.setattr(scanstatus, "_found", lambda: {"documents": 3})
     monkeypatch.setattr(scanstatus, "_gone_through", dict)
     counts = {c["key"]: (c["known"], c["total"]) for c in scanstatus._steps(conn, {"phase": 1})[0]["counts"]}
-    assert counts == {"documents": (True, 3), "mails": (True, 5), "attachments": (True, 2)}
-
+    assert counts == {"documents": (True, 3)}
 
 def test_many_files_of_a_kind_about_no_app_are_suggested_as_a_new_app_and_can_become_one(conn, tmp_path, monkeypatch):
     import json
@@ -162,8 +152,8 @@ def test_many_files_of_a_kind_about_no_app_are_suggested_as_a_new_app_and_can_be
 
 def test_a_round_is_complete_only_when_the_reader_has_gone_through_everything_it_counted(monkeypatch):
 
-    monkeypatch.setattr(scanstatus, "_found", lambda: {"documents": 10, "mails": 4, "attachments": 2})
-    monkeypatch.setattr(scanstatus, "_gone_through", lambda: {"documents": 7, "mails": 4, "attachments": 2})
+    monkeypatch.setattr(scanstatus, "_found", lambda: {"documents": 10})
+    monkeypatch.setattr(scanstatus, "_gone_through", lambda: {"documents": 7})
     assert not reading._round_complete()  # three documents never came: the reader stopped short, so sorting must not start yet
     monkeypatch.setattr(scanstatus, "_gone_through", lambda: {"documents": 10, "mails": 4, "attachments": 2})
     assert reading._round_complete()
