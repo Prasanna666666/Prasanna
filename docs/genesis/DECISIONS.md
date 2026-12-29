@@ -335,7 +335,7 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 
 ## SEC-06 status (21 Dec 2026)
 - SEC-06 moves from Built to Blocked. Its code and synthetic-key tests are Built here, but the one missing part, creating the Keychain item `atlas-website-cache` with the real `security` tool on the owner's Mac, needs the Mac. Per the blocker rule it is Blocked with that named input.
-- Historical aggregate superseded; current approvals are in [CLOSURE_REGISTER.md](CLOSURE_REGISTER.md).
+- Historical aggregate superseded; current approvals are in [ACCEPTANCE_TEST_MATRIX.md](ACCEPTANCE_TEST_MATRIX.md).
 
 ## Website typefaces are vendored, nothing loads from outside (21 Dec 2026)
 - Owner chose option 1 (professional typefaces) and then said "Don't send data". Decision: Inter (variable, latin) and Fraunces (variable, latin) are committed under `core/tools/static/fonts/` with their SIL Open Font License texts (`LICENSE-Inter.txt`, `LICENSE-Fraunces.txt`). The font files were taken from the `@fontsource-variable` npm packages on the build machine, not fetched at runtime.
@@ -618,13 +618,13 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 
 ## Requirements register brought in line with the drops (22 Dec 2026)
 - Owner: the register still showed dropped features as Built. Now Dropped, with the reason in each row's Notes: SCR-02 (home portal, now chat only), PRD-4-00 (Spaces), SPT-01, UC-050 and UC-055 (cricket and sports, after Stats Guru and the cricket snapshot were dropped).
-- Historical aggregate superseded; current approvals are in [CLOSURE_REGISTER.md](CLOSURE_REGISTER.md).
+- Historical aggregate superseded; current approvals are in [ACCEPTANCE_TEST_MATRIX.md](ACCEPTANCE_TEST_MATRIX.md).
 - Not changed yet: rows for macOS-dependent features (APL-01 Reminders/Notes, CAL-01, DSK-02) and other rows the owner has not named. These need the owner's call before status changes.
 
 ## Mac-only rows marked Dropped (22 Dec 2026)
 - Owner direction (20 Dec 2026): the Mac app is dropped. Rows whose only evidence is Mac-only code are now Dropped: APL-01 (Apple Notes and Reminders), DSK-01 and DSK-02 (desktop bridge and control), PRD-4-21 (Mac speech recogniser).
 - Not changed, needing the owner's call because their evidence mixes Mac and non-Mac code: CAL-01 (native calendar block), CON-02 and PRD-4-08 (macos.py in the connector transport), SEC-03 (desktop bridge among other listeners), UC-013 (Mac speech alongside other tests), UC-015 (native calendar block among other tests).
-- Historical aggregate superseded; current approvals are in [CLOSURE_REGISTER.md](CLOSURE_REGISTER.md).
+- Historical aggregate superseded; current approvals are in [ACCEPTANCE_TEST_MATRIX.md](ACCEPTANCE_TEST_MATRIX.md).
 
 ## Count-check guard added to the doc gate (22 Dec 2026)
 - Owner: count drift across documents. `scripts/doc_gate.py` section 6 now fails when an undated count in a current document (`Built N`, `Blocked N`, `Dropped N`, `Partly built N`, `Not built N`, `in scope N`, `N rows`, `N requirements`) differs from the generated register counts.
@@ -763,7 +763,7 @@ Source: `docs/AUDIT_2026-12-20.md`. Each decision below takes the option that ke
 - Not built here (remaining UC-024): a durable draft link to the commitment, signed retrieval, edit and delete of drafts, and a structured reschedule or held-record repair.
 
 ## Closure register for the independent review (22 Dec 2026)
-- Added docs/genesis/CLOSURE_REGISTER.md, generated from docs/REQUIREMENTS.md by scripts/closure_register.py. Every requirement row was listed with its register status, evidence, code links and acceptance `not accepted`.
+- Added docs/genesis/ACCEPTANCE_TEST_MATRIX.md, generated from docs/REQUIREMENTS.md by scripts/closure_register.py. Every requirement row was listed with its register status, evidence, code links and acceptance `not accepted`.
 - Acceptance is not set by any script or by this session. Under CLAUDE.md the owner and the independent reviewer hold the verdicts and sign-off. Accepted count: 0.
 - The reviewer's R5 split (132 gaps, 54 partial, 22 blocked, 0 accepted) is recorded as the reviewer's classification and is not used as a register status.
 
@@ -1285,7 +1285,7 @@ This update is the single normative requirements baseline, prepared from exact c
 
 ## 24 Dec 2026 — One live status view
 
-Only [CLOSURE_REGISTER.md](CLOSURE_REGISTER.md) reports live independent requirement and feature acceptance counts. Historical receipts are retained in the previous Git revision and linked from the current receipt file; retired rows and stale receipts do not appear in the live acceptance view. Claude does not maintain a parallel count.
+Only [ACCEPTANCE_TEST_MATRIX.md](ACCEPTANCE_TEST_MATRIX.md) reports live independent requirement and feature acceptance counts. Historical receipts are retained in the previous Git revision and linked from the current receipt file; retired rows and stale receipts do not appear in the live acceptance view. Claude does not maintain a parallel count.
 
 ## 24 Dec 2026 — One visual system for every website page
 
@@ -1359,7 +1359,7 @@ Recommended option taken: the owner's choice is `auto` (the default, as on every
 ## 25 Dec 2026 — The prepared next step uses the owner's permitted linked evidence (R85 item 13, UC-051 / UC-058)
 R85 item 13. Recommended option taken: the local model's next-step question is built from the owner's own goal words and from the passages the owner has linked to the chosen milestone, so the answer rests on evidence and not on the fixed priority alone. Only links whose source is still allowed and unchanged (state `current`) contribute words; a link whose permission was withdrawn or whose source changed contributes nothing. The added words are capped at 160 characters and the whole question stays within the chat's 500-character limit, because a longer question is refused, not cut. Focus selection (priority, date, plan order) is unchanged, so the choice of which milestone is prepared still follows the existing rules. Opportunity selection beyond those rules is still open and stays recorded on UC-051.
 Regression: test_the_prepared_step_question_carries_the_words_of_an_allowed_linked_source and test_the_question_uses_only_current_linked_words_and_stays_within_the_question_limit (both failed on the prior `goals.py`, pass now); test_a_source_the_owner_no_longer_allows_is_never_put_in_the_prepared_question passes before and after as a guard. test_web_goals_feedback.py: 14 passed; with test_goal_workflow.py, test_web_goal.py, test_memory.py and test_memory_lifecycle.py: 78 passed (Python 3.11, this tree).
-Gates on this tree: ruff check passes on the two changed Python files. `doc_gate.py --check`, `code_map.py --check` and `requirements_status.py --check` still fail on items that predate this change and are not in its scope: duplicate UC-065 and UC-066 rows, a stale `docs/genesis/CLOSURE_REGISTER.md` and `docs/CODE_MAP.md`, and unrecorded hashes for `core/tests/test_household_workspace.py` and `core/tools/atlas_web.py`.
+Gates on this tree: ruff check passes on the two changed Python files. `doc_gate.py --check`, `code_map.py --check` and `requirements_status.py --check` still fail on items that predate this change and are not in its scope: duplicate UC-065 and UC-066 rows, a stale `docs/genesis/ACCEPTANCE_TEST_MATRIX.md` and `docs/CODE_MAP.md`, and unrecorded hashes for `core/tests/test_household_workspace.py` and `core/tools/atlas_web.py`.
 
 ## 25 Dec 2026 — The dossier states its coverage and names every selection it leaves out (R85 item 10, UC-018 / SCR-03)
 
@@ -1795,7 +1795,7 @@ Test: `core/tests/test_memory_corrected_source_and_spacing.py::test_the_goals_pa
 - **PRD-P02, Blocked, one named input.** Everything the row's own requirement and reviewer acceptance cover is exercised here with synthetic data: an ask is acknowledged at once, held model, consent, search, task status and index answers return under 0.5 s with the task still working, and Stop ends the task as cancelled. Evidence set: `core/tests/test_responsiveness.py`, `core/tests/test_responsiveness_task_states.py`, `core/tests/test_recovery_responsiveness.py` (155 passed with the PRD-P06 set below). The single remaining input is the owner's Mac: foreground timing with the chosen local model, which is PRD-Q01. No code change. Proposed row Notes wording: "Blocked: one named outside input, owner Mac timing of the foreground answers with the chosen local model (PRD-Q01)."
 - **PRD-P06, Blocked, one named input.** Buildable here and added: the watched-sources card served by the Core (`core/tools/atlas_briefing_web.py`, `_watcher_card`) now states that a watch reads only while this Core is running and that nothing is claimed for the time it is off, for active, paused and budget-held watches (not stopped ones). Tests: `core/tests/test_watch_catch_up.py` (7 passed, including the new `test_the_watched_sources_page_makes_no_24_7_claim_for_an_active_paused_or_budget_held_watch`). No API contract field was added. The remaining input is the device-offline display on the owner's always-on Mac Core and native macOS/iOS client, which needs that Mac and its client build; no build or run of the native client is possible here. Proposed row Notes wording: "Blocked: one named outside input, the device-offline display check on the owner's Mac Core and native client (PRD-P06)."
 - **Evidence set run here.** `test_responsiveness.py`, `test_responsiveness_task_states.py`, `test_recovery_responsiveness.py`, `test_watch_preparation.py`, `test_connector_watch.py`, `test_actions.py`, `test_action_sweep.py`, `test_watch_catch_up.py`, `test_briefing_watchers.py`: 155 passed, 0 failed.
-- **Not changed here.** `docs/REQUIREMENTS.md`, `docs/AUDIT_2026-12-20.md`, `docs/CODE_MAP.md` and `docs/genesis/CLOSURE_REGISTER.md` are left to the reviewer. The changed in-scope files need their hashes recorded in the audit file by the reviewer's canonical batch.
+- **Not changed here.** `docs/REQUIREMENTS.md`, `docs/AUDIT_2026-12-20.md`, `docs/CODE_MAP.md` and `docs/genesis/ACCEPTANCE_TEST_MATRIX.md` are left to the reviewer. The changed in-scope files need their hashes recorded in the audit file by the reviewer's canonical batch.
 ## 26 Dec 2026 - PRD-4-03: one read-only queue across the three monitors, built from their existing ledgers (recommended option taken)
 
 Recommended option taken (owner rule, CLAUDE.md). The 26 Dec 2026 entry "UC-058 and PRD-4-03" had left the durable queue open, because a single cross-monitor queue was read as a change to three persisted formats. The owner's direction is a read-only view over what each monitor already keeps, so no persisted format, migration or contract field changes.
@@ -1836,7 +1836,7 @@ Checked the full Notes and Evidence of both rows at `row-uc040-f1` (from `rows-b
 - **Redaction.** The import emits no log line of its own and returns counts only; tests check that neither the replies nor the captured logs carry sample values or the measure name.
 - **Still outside the repository.** The signed native client that reads HealthKit: it needs Xcode, a HealthKit entitlement and an Apple device. HLT-03 stays Partly built with that single named input. The Mac-app drop in the 20 Dec 2026 note is superseded for native Apple clients by the 24 Dec 2026 owner direction (`native/ios` and `native/macos` exist), so the blocker is the build on Apple hardware, not a missing decision.
 - **Evidence (synthetic data, Linux).** `core/tests/test_health_healthkit.py` 19 passed (new); `test_health_csv.py`, `test_contracts_v11.py`, `test_health_r11.py`, `test_wiring_r11.py`, `test_health_original.py`, `test_health_export.py`, `test_health.py` 370 passed with the new file; wider API, contract, wiring, domain, health and requirements suites 557 passed. `verify_release_slice.py contracts` passes. Ruff check clean on changed files.
-- **Row and file records left to the reviewer.** `docs/REQUIREMENTS.md` HLT-03 status, its evidence list, `docs/AUDIT_2026-12-20.md` file hashes, `docs/CODE_MAP.md` and `CLOSURE_REGISTER.md` are not edited on this branch. The changed in-scope files are `core/src/atlas_core/health_entry.py`, `api.py`, `app.py`, `core/tests/test_contracts_v11.py` and the new `core/tests/test_health_healthkit.py`.
+- **Row and file records left to the reviewer.** `docs/REQUIREMENTS.md` HLT-03 status, its evidence list, `docs/AUDIT_2026-12-20.md` file hashes, `docs/CODE_MAP.md` and `ACCEPTANCE_TEST_MATRIX.md` are not edited on this branch. The changed in-scope files are `core/src/atlas_core/health_entry.py`, `api.py`, `app.py`, `core/tests/test_contracts_v11.py` and the new `core/tests/test_health_healthkit.py`.
 
 ## 26 Dec 2026 - UC-L17 / UC-L30 pin regression: the launcher names the source-control program, not the Core (recommended option taken, row-uclf-pin-f1)
 
@@ -1884,7 +1884,7 @@ Recommended option taken (owner rule). **PRD-4-18.** `core/src/atlas_core/provid
 - **(b) Concurrent change during the original read (built).** Before this change a file written after its row was read, outside the reading, still opened as `ready` with the checked file's hash. `core/src/atlas_core/health_export.py` `_imported_row` now takes the content identity (device, inode, size, mtime) before the digest and re-checks it after the row read; any change returns `changed` with nothing shown. A rename over the path keeps the checked inode unchanged, so the checked copy still opens (the existing test). Ctime is not used because unlinking the checked inode changes it. Tests: `core/tests/test_health_original.py` (new: `test_a_file_changed_outside_the_reading_after_its_row_was_read_is_changed_and_nothing_is_shown`), 25 passed in the two original-reading files.
 - **(c) Broader nutrition and fitness goals, not built (decision).** The row asks for "supported readings, nutrition/fitness goals" with progress and drill-down. Goals are set, seen with progress by code, removed and reviewed (`core/tests/test_health_goals.py`, 8 passed). Further goal kinds (ranges, weekly goals, editing a target) are not named by the row and would need owner acceptance first.
 - **(d) Agent workflow (built, one defect fixed).** The goal review (code measures every goal; the local model words one step per unmet goal; code keeps only steps without a figure) is the SCR-03 workflow. The page built a "Review my goals" button and its state messages in `core/tools/atlas_health_web.py` `goals_section`, but the variable was never returned, so the button never rendered. It is now included. New test `test_the_goal_review_page_says_when_no_model_or_nothing_to_suggest_and_keeps_the_progress` in `core/tests/test_health_goals.py` checks the button and the two state messages on the page.
-- **Evidence.** Baseline 122 passed; after this change 124 passed for `test_health_web.py test_core_link.py test_local_records.py test_household_workspace.py test_health_history.py test_health_original.py test_health_original_page.py test_health_goals.py test_health_csv.py`. `ruff check` passes on the four changed Python files. The shared registers (`docs/REQUIREMENTS.md`, `docs/AUDIT_2026-12-20.md`, `docs/CODE_MAP.md`, `docs/genesis/CLOSURE_REGISTER.md`) were not edited; the reviewer owns those status changes.
+- **Evidence.** Baseline 122 passed; after this change 124 passed for `test_health_web.py test_core_link.py test_local_records.py test_household_workspace.py test_health_history.py test_health_original.py test_health_original_page.py test_health_goals.py test_health_csv.py`. `ruff check` passes on the four changed Python files. The shared registers (`docs/REQUIREMENTS.md`, `docs/AUDIT_2026-12-20.md`, `docs/CODE_MAP.md`, `docs/genesis/ACCEPTANCE_TEST_MATRIX.md`) were not edited; the reviewer owns those status changes.
 
 ## 26 Dec 2026 - MAIL-03 buildable gaps B, C and D (branch row-mail03-f4, recommended option taken)
 
@@ -1948,7 +1948,7 @@ Recommended option taken (owner rule). **PRD-4-18.** `core/src/atlas_core/provid
 - **Native colours switched to the website green palette (Mac and iPhone).** Reason: owner request that the app colour theme match the website's green base.
 - **SCR-07 update control restored in Settings (Updates group).** Reason: the 27 Dec redesign removed UpdatesScreen, but the requirement remains; Settings already refreshes update state. Uses the existing installUpdate and rollBackUpdate calls. Swift is not compiled in this environment.
 - **Stale test wording fixed (test_web_daily_resilience).** Reason: the running-answer text changed in d5fb0b35; the test asserted old wording. Behaviour not changed.
-- **Traceability links.** model_route.py is linked to PRD-4-06 (Blocked; its docstring names PRD-4-06 and UC-L09). weather.py is linked to UC-029 (Built), because no requirement row for the weather provider exists on this branch (WTH-01 is not in docs/REQUIREMENTS.md). The UC-029 change marks CLOSURE_REGISTER.md stale (doc gate check 7); regeneration is the reviewer's.
+- **Traceability links.** model_route.py is linked to PRD-4-06 (Blocked; its docstring names PRD-4-06 and UC-L09). weather.py is linked to UC-029 (Built), because no requirement row for the weather provider exists on this branch (WTH-01 is not in docs/REQUIREMENTS.md). The UC-029 change marks ACCEPTANCE_TEST_MATRIX.md stale (doc gate check 7); regeneration is the reviewer's.
 
 Open items from this batch (not fixed here):
 
