@@ -27,6 +27,19 @@ ENV ATLAS_REQUIRE_ENCRYPTION=1 ATLAS_REQUIRE_SIGNATURE=1
 ENTRYPOINT ["library"]
 CMD ["serve", "--host", "0.0.0.0", "--port", "8502"]
 
+FROM base AS gmail
+# The only internet-enabled application container: read-only Gmail connector plus
+# ClamAV. It receives a Keychain-derived Docker secret, no Documents DB or files.
+RUN apt-get update && apt-get install -y --no-install-recommends clamav clamav-freshclam \
+ && mkdir -p /var/lib/clamav \
+ && chown 10001 /var/lib/clamav \
+ && rm -rf /var/lib/apt/lists/*
+COPY kit /app/kit
+COPY library /app/library
+RUN --mount=type=cache,target=/pipcache PIP_CACHE_DIR=/pipcache pip install --no-deps ./kit ./library
+USER 10001
+ENTRYPOINT ["python", "-m", "library.gmail_service"]
+
 FROM base AS parser
 # Tesseract (offline OCR, Dutch + English) reads scanned PDFs and photos of documents; everything else is read with Python libraries.
 RUN apt-get update && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng tesseract-ocr-nld poppler-utils && rm -rf /var/lib/apt/lists/*
