@@ -34,6 +34,7 @@ from atlas_core.provider_mail_oauth import MailCredentials
 from atlas_core.provider_mail_search import ProviderMailSearch
 from atlas_core.provider_mail_session import ProviderMailSession
 
+
 GMAIL_OWNER = "owner"
 
 CREDENTIALS = {"address": "https://example.invalid", "token": "synthetic"}
