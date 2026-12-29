@@ -142,7 +142,9 @@ def _states(conn, where: str) -> dict[str, int]:
     """Files by what has happened to them: identified by the model, skipped (nothing to read in them), waiting for the model, or no usable answer yet."""
 
     def count(judged: str) -> int:
-        return conn.execute(f"SELECT COUNT(DISTINCT {_FILE_OF}) FROM documents WHERE {where} AND area<>'mail' AND kind<>'email' AND judged{judged}").fetchone()[0]
+        return conn.execute(f"SELECT COUNT(DISTINCT {_FILE_OF}) FROM documents WHERE {where} AND area<>'mail' AND kind<>'email' AND judged{judged}").fetchone()[
+            0
+        ]
 
     return {"identified": count("=1"), "aside": count("=2"), "waiting": count("=0"), "unclear": count("=3")}
 
@@ -170,17 +172,11 @@ def _understood(conn, where: str) -> str:
 
 def _parts_now(state: State, conn) -> list[dict[str, Any]]:
     found = _found()
-    files = conn.execute(
-        f"SELECT COUNT(DISTINCT {_FILE_OF}) FROM documents WHERE area NOT IN ('mail','pictures') AND kind<>'email'"
-    ).fetchone()[0]
+    files = conn.execute(f"SELECT COUNT(DISTINCT {_FILE_OF}) FROM documents WHERE area NOT IN ('mail','pictures') AND kind<>'email'").fetchone()[0]
     docs_row = _row("Documents", files, found.get("documents"), "files")
     docs_row["detail"] += _understood(conn, "area NOT IN ('mail','pictures') AND kind<>'email'")
     docs_row["percent"] = _need_share(_states(conn, "area NOT IN ('mail','pictures') AND kind<>'email'"))
-    shares = [
-        f"{'Other' if key == 'inbox' else key.capitalize()} {value:,}"
-        for key, value in found.get("by_folder", {}).items()
-        if value
-    ]
+    shares = [f"{'Other' if key == 'inbox' else key.capitalize()} {value:,}" for key, value in found.get("by_folder", {}).items() if value]
     if len(shares) > 1:
         docs_row["detail"] += " · " + " · ".join(shares)
     not_read = sum(readreport.unread_counts().values())
@@ -218,9 +214,7 @@ def _control(state: State, action: str) -> dict:
 def backlog(conn) -> int:
     """Local files known to be waiting: counted but not yet stored, plus documents waiting for interpretation."""
     found = _found()
-    stored = conn.execute(
-        f"SELECT COUNT(DISTINCT {_FILE_OF}) FROM documents WHERE area NOT IN ('mail','pictures') AND kind<>'email'"
-    ).fetchone()[0]
+    stored = conn.execute(f"SELECT COUNT(DISTINCT {_FILE_OF}) FROM documents WHERE area NOT IN ('mail','pictures') AND kind<>'email'").fetchone()[0]
     unread = max(0, found.get("documents", 0) - stored)
     return unread + store.counts(conn)["waiting"]
 
@@ -247,9 +241,9 @@ def _step_stage(number: int, spec: tuple[str, str, str], counts: dict[str, int],
     if phase < number:
         done = 0
     running = (
-        number == STEP_READ and (phase == appstate.PHASE_READ or (appstate.parsed_dir() / ".busy").exists())
-    ) or (number == STEP_SORT and phase == appstate.PHASE_SORT) or (
-        number == STEP_GROUP and phase in (appstate.PHASE_GROUP, appstate.PHASE_FINISH)
+        (number == STEP_READ and (phase == appstate.PHASE_READ or (appstate.parsed_dir() / ".busy").exists()))
+        or (number == STEP_SORT and phase == appstate.PHASE_SORT)
+        or (number == STEP_GROUP and phase in (appstate.PHASE_GROUP, appstate.PHASE_FINISH))
     )
     complete = (number == STEP_READ and counts["taken_in"] == 1) or (total > 0 and done >= total)
     return {
@@ -258,15 +252,17 @@ def _step_stage(number: int, spec: tuple[str, str, str], counts: dict[str, int],
         "doing": doing,
         "about": about,
         "state": _step_state(running, complete),
-        "counts": [{
-            "key": "documents",
-            "label": "documents",
-            "done": done,
-            "unread": counts["unread"] if number == STEP_READ else 0,
-            "copies": counts["copies"] if number == STEP_READ else 0,
-            "total": total,
-            "known": number == STEP_READ or bool(counts["held"]),
-        }],
+        "counts": [
+            {
+                "key": "documents",
+                "label": "documents",
+                "done": done,
+                "unread": counts["unread"] if number == STEP_READ else 0,
+                "copies": counts["copies"] if number == STEP_READ else 0,
+                "total": total,
+                "known": number == STEP_READ or bool(counts["held"]),
+            }
+        ],
         "detail": "",
         "percent": _share(done, total),
     }
@@ -340,8 +336,14 @@ def _file_now(s: dict[str, Any], conn) -> dict[str, Any] | None:
 def _steps_for_now(state: dict[str, Any]) -> list[dict[str, Any]]:
     """Return zero-count stages immediately while the first database tally runs."""
     empty = {
-        "held": 0, "sorted": 0, "understood": 0, "total": 0, "done": 0,
-        "unread": 0, "copies": 0, "taken_in": 0,
+        "held": 0,
+        "sorted": 0,
+        "understood": 0,
+        "total": 0,
+        "done": 0,
+        "unread": 0,
+        "copies": 0,
+        "taken_in": 0,
     }
     phase = state.get("phase") or 0
     return [_step_stage(number, spec, empty, phase) for number, spec in enumerate(STEP_WORDS, 1)]
