@@ -424,6 +424,7 @@ class ProviderMailSession:
         part: str | None,
         owner_current: Callable[[], bool],
         scan_page: int | None = None,
+        all_parts: bool = False,
     ) -> tuple[dict[str, object], Callable[[], bool]]:
         """List the attachments of a selected message after authorising the pick and the owner's fence."""
         chosen, current = self._authorize_pick(owner, ticket, position, provider, owner_current)
@@ -438,6 +439,7 @@ class ProviderMailSession:
             part=part,
             current=current,
             scan_page=scan_page,
+            all_parts=all_parts,
         )
         self._answered(link)
         return result, current
