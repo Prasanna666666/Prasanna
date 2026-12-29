@@ -15,7 +15,7 @@ from typing import Any
 
 from .attachment_review import bind_review_authority
 from .documents import matched, question_terms
-from .evidence import StoredSource, sha256_text
+from .evidence import StoredSource
 from .mail_attachment_facts import attachment_facts
 from .rules import load_rules
 
@@ -281,7 +281,7 @@ class LiveMailEvidence:
                 preview = self._preview(owner, provider, ticket, position, current)
                 if preview is None:
                     continue
-                item, still_current = preview
+                item, _ = preview
                 attachments, attachment_current = self._attachments(owner, provider, ticket, position, item["original_sha256"], current)
                 if attachments is None or not attachment_current():
                     continue
