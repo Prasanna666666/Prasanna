@@ -16,7 +16,7 @@ MAX_FACTS = 200
 _CONTROL_MIN = 32
 
 _BILL_TERMS = re.compile(r"\b(invoice|bill|payment due|amount due|pay by|payment reminder|overdue|total due|grand total)\b", re.I)
-_AMOUNT_TEXT = re.compile(r"(?<![\w.,])(\d{1,7}[.,]\d{2})(?![\d])")
+_AMOUNT_TEXT = re.compile(r"(?<![\w.,])((?:\d{1,7}|\d{1,3}(?:[.,]\d{3})+)[.,]\d{2})(?![\d])")
 _DUE_TERMS = re.compile(r"\b(due|pay by|payment by|deadline|expires|valid until|payable by)\b", re.I)
 _ISO_DAY = re.compile(r"(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)")
 _CURRENCY_CODE = re.compile(r"(?<![A-Z])(EUR|USD|GBP|CHF|CAD|AUD|INR|JPY)(?![A-Z])", re.I)
@@ -30,7 +30,13 @@ def extracted_attachment_entry(name: str, kind: str, text: str) -> dict[str, Any
     if _BILL_TERMS.search(text):
         amount = _AMOUNT_TEXT.search(text)
         if amount is not None:
-            entry["amount"] = amount.group(1).replace(",", ".")
+            raw_amount = amount.group(1)
+            if "." in raw_amount and "," in raw_amount:
+                decimal = "." if raw_amount.rfind(".") > raw_amount.rfind(",") else ","
+                thousands = "," if decimal == "." else "."
+                entry["amount"] = raw_amount.replace(thousands, "").replace(decimal, ".")
+            else:
+                entry["amount"] = raw_amount.replace(",", ".")
             context = text[max(0, amount.start() - 12) : amount.end() + 12]
             code = _CURRENCY_CODE.search(context)
             symbol = next((currency for glyph, currency in _CURRENCY_SYMBOLS.items() if glyph in context), None)
