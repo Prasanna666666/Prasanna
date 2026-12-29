@@ -10,7 +10,7 @@ import re
 
 from . import apps
 
-MIN_TEXT = 40  # an attachment with no readable text (an empty scan, a banner) has nothing to say
+MIN_TEXT = 40  # photo-derived text shorter than this has nothing useful to say
 ATTACHMENT_KINDS = frozenset({"pdf", "image", "sheet", "doc", "csv"})
 AMOUNT = re.compile(r"(?:€|\$|£|₹|\b(?:eur|usd|gbp|inr|rs\.?)\s?)\s?\d[\d.,]*\d|\b\d{1,3}(?:[.,]\d{3})*[.,]\d{2}\b", re.IGNORECASE)
 
