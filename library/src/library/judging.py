@@ -34,12 +34,6 @@ def _data(d) -> dict:
     return json_object(d["data"])
 
 
-def _attachment_count(d) -> int:
-    meta = _data(d).get("meta")
-    count = meta.get("attachments") if isinstance(meta, dict) else 0
-    return count if isinstance(count, int) else 0
-
-
 def _exact_facts(d) -> dict | None:
     """Documents that need no model: a bank standard (MT940, camt.053), the ECB's exchange-rate file, or a picture with no text in it (a photo). What each is is its own plain
     label; the apps it is about are the ones whose declared words appear in that label."""
@@ -52,14 +46,14 @@ def _exact_facts(d) -> dict | None:
     return None
 
 
-JUDGE_CHUNK = 100  # documents held in memory at a time: tens of thousands of mails never sit in memory together
+JUDGE_CHUNK = 100  # local documents held in memory at a time
 
 
-# The model reaches the documents that fill the dashboards first: the folders you named (health, finance, travel ...), then loose files, and the mail last.
+# The model reaches named collection folders first, then other local files.
 
 
 def _pending_chunks(conn):
-    """Documents not yet judged, a chunk at a time, folder documents first, then loose files, then mail."""
+    """Local documents not yet judged, a chunk at a time, named folders first, then loose files."""
     for tier in priority.tiers():
         last = 0
         while True:
@@ -73,7 +67,7 @@ def _pending_chunks(conn):
 
 
 def waiting_files(conn, current: str = "", limit: int = 5) -> list[str]:
-    """The next files the model will identify, in the order they will be taken (named folders, then loose files, then mail); only files with text for the model."""
+    """The next local files the model will identify, in the order they will be taken."""
     names: list[str] = []
     for tier in priority.tiers():
         rows = conn.execute(f"SELECT name FROM documents WHERE judged=0 AND area<>'mail' AND kind<>'email' AND kind<>'binary' AND TRIM(text)<>'' AND {tier} ORDER BY id LIMIT ?", (limit + 1,))
@@ -150,16 +144,15 @@ MIN_HISTORY = 20  # files of an app that must have been looked at before its own
 
 
 def model_work_left(conn) -> int:
-    """How many of the files still waiting will really go to the model. Not all do: most mail is skipped in an instant, most documents are not. So for each app the files
-    waiting are counted by the share of that app's files that went to the model so far (its own history; the overall share for an app with too little history)."""
+    """Estimate how many local files still waiting will go to the model, based on each collection's history."""
     history = {
         r["area"]: (r["sorted"] or 0, r["skipped"] or 0)
-        for r in conn.execute("SELECT area, SUM(judged=1) AS sorted, SUM(judged=2) AS skipped FROM documents WHERE judged IN (1, 2) GROUP BY area")
+        for r in conn.execute("SELECT area, SUM(judged=1) AS sorted, SUM(judged=2) AS skipped FROM documents WHERE judged IN (1, 2) AND area<>'mail' AND kind<>'email' GROUP BY area")
     }
     sorted_all, skipped_all = sum(s for s, _ in history.values()), sum(k for _, k in history.values())
     overall = sorted_all / (sorted_all + skipped_all) if sorted_all + skipped_all else 1.0
     left = 0.0
-    for r in conn.execute("SELECT area, COUNT(*) AS n FROM documents WHERE judged=0 AND TRIM(text)<>'' GROUP BY area"):
+    for r in conn.execute("SELECT area, COUNT(*) AS n FROM documents WHERE judged=0 AND area<>'mail' AND kind<>'email' AND TRIM(text)<>'' GROUP BY area"):
         done, skipped = history.get(r["area"], (0, 0))
         left += r["n"] * (done / (done + skipped) if done + skipped >= MIN_HISTORY else overall)
     return round(left)
@@ -178,7 +171,7 @@ def _speed_line(model_left: int, elapsed: float, calls: int) -> str:
 
 
 SKIPPED_NO_TEXT = "no readable text"
-SKIPPED_BY_RULE = "no amount of money and none of the words your apps declare"  # the gate in `relevance`: such a mail or loose file is not shown to the model
+SKIPPED_BY_RULE = "no amount of money and none of the words your apps declare"  # the relevance gate leaves unrelated local files aside
 SKIPPED_NOT_A_DOCUMENT = "not a document: no reader for this type of file"  # a program, a database, a video: only the words found inside it are kept
 
 
@@ -208,13 +201,10 @@ def mark_old_files(conn) -> int:
 
 
 def _skippable(d) -> bool:
-    """Nothing readable to ask the model about: the file stays, found by its name."""
+    """Nothing readable to ask the model about: binary files, empty text, and irrelevant photo-derived text."""
     if d["kind"] == "binary" or not d["text"].strip():
         return True
-    if d["kind"] == "email" and _attachment_count(d) > 0:
-        return False  # its attachments are read, and what the mail says about them (who sent it, when it is due) is what makes them mean something
-    # The keyword gate exists to keep thousands of newsletters away from a small model: it applies to the text of an email and to the words read from a picture, never to a file or an attachment
-    return (d["kind"] == "email" or d["area"] == "pictures") and not relevance.worth_reading(d["name"], "email", d["text"])
+    return d["area"] == "pictures" and not relevance.worth_reading(d["name"], "picture", d["text"])
 
 
 def _for_model(d) -> bool:
