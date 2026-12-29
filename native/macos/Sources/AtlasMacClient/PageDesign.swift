@@ -12,15 +12,23 @@ public struct PageTheme {
     public let symbol: String
     public let title: String
 
-    public static func of(_ page: CorePage) -> PageTheme {
+    public static func of(_ page: CorePage, dark: Bool = false) -> PageTheme {
+        // Exact territory accents from core/tools/atlas_style.py, including the website's dark-theme values.
         switch page {
-        case .today: return PageTheme(colors: [hex(0x0D3B34), hex(0x14675C), hex(0x2F9A84)], tint: hex(0x14675C), symbol: "sun.max", title: "Today")
-        case .money: return PageTheme(colors: [hex(0x0D2B4F), hex(0x1C569C), hex(0x2B6FBF)], tint: hex(0x2C62B0), symbol: "chart.bar", title: "Finance")
-        case .health: return PageTheme(colors: [hex(0x7D1B3A), hex(0xB62B45), hex(0xD0564A)], tint: hex(0xB62B45), symbol: "heart", title: "Health")
-        case .photos: return PageTheme(colors: [hex(0x4B1B52), hex(0x93306F), hex(0xC2497F)], tint: hex(0xA8357A), symbol: "photo", title: "Photos")
-        case .energy: return PageTheme(colors: [hex(0x5A3300), hex(0x9A5F06), hex(0xD38716)], tint: hex(0x8A5505), symbol: "bolt", title: "Home & Energy")
-        case .travel: return PageTheme(colors: [hex(0x24410E), hex(0x4C7A1E), hex(0x7FA83A)], tint: hex(0x4C7A1E), symbol: "globe.europe.africa", title: "Travel")
-        case .documents: return PageTheme(colors: [hex(0x2B2163), hex(0x43369A), hex(0x5A48BD)], tint: hex(0x4B3DA8), symbol: "doc.text", title: "Documents")
+        case .today:
+            return PageTheme(colors: dark ? [hex(0x1A3A34), hex(0x243D37), hex(0x8AD5C2)] : [hex(0x0F2B27), hex(0x14675C), hex(0x2F9A84)], tint: hex(dark ? 0x8AD5C2 : 0x14675C), symbol: "sun.max", title: "Today")
+        case .money:
+            return PageTheme(colors: dark ? [hex(0x22354D), hex(0x9CC4F7), hex(0xD4E4FF)] : [hex(0x173F70), hex(0x1F5FAE), hex(0x6A9BDA)], tint: hex(dark ? 0x9CC4F7 : 0x1F5FAE), symbol: "chart.bar", title: "Finance")
+        case .health:
+            return PageTheme(colors: dark ? [hex(0x472A2D), hex(0xFFA3A5), hex(0xFFD0D0)] : [hex(0x76212B), hex(0xB3313F), hex(0xD96A73)], tint: hex(dark ? 0xFFA3A5 : 0xB3313F), symbol: "heart", title: "Health")
+        case .photos:
+            return PageTheme(colors: dark ? [hex(0x43263A), hex(0xF3A3CB), hex(0xFFD0E5)] : [hex(0x6F1D4B), hex(0xA12D6D), hex(0xD16A9D)], tint: hex(dark ? 0xF3A3CB : 0xA12D6D), symbol: "photo", title: "Photos")
+        case .energy:
+            return PageTheme(colors: dark ? [hex(0x41351A), hex(0xECC66B), hex(0xF8DFA3)] : [hex(0x5A3A08), hex(0x85580A), hex(0xB98A2C)], tint: hex(dark ? 0xECC66B : 0x85580A), symbol: "bolt", title: "Home & Energy")
+        case .travel:
+            return PageTheme(colors: dark ? [hex(0x2C3B20), hex(0xB5DA8B), hex(0xD8EDB8)] : [hex(0x2B4B12), hex(0x3D6A17), hex(0x78A64A)], tint: hex(dark ? 0xB5DA8B : 0x3D6A17), symbol: "globe.europe.africa", title: "Travel")
+        case .documents:
+            return PageTheme(colors: dark ? [hex(0x302C50), hex(0xBEB5FF), hex(0xDCD6FF)] : [hex(0x342A83), hex(0x5546B8), hex(0x8A80D6)], tint: hex(dark ? 0xBEB5FF : 0x5546B8), symbol: "doc.text", title: "Documents")
         }
     }
 
@@ -37,10 +45,13 @@ private struct CardSurface: ViewModifier {
     @Environment(\.colorScheme) private var scheme
     func body(content: Content) -> some View {
         content
-            .padding(20)
+            .padding(22)
             .frame(maxWidth: .infinity, alignment: .topLeading)
-            .background(RoundedRectangle(cornerRadius: 26, style: .continuous).fill(scheme == .dark ? PageTheme.hex(0x1F2725) : Color.white))
-            .shadow(color: Color.black.opacity(scheme == .dark ? 0 : 0.05), radius: 14, y: 6)
+            .background(RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .fill(scheme == .dark ? PageTheme.hex(0x1E2523) : Color.white))
+            .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .stroke(scheme == .dark ? PageTheme.hex(0x323C39) : PageTheme.hex(0xDBE0DB), lineWidth: 1))
+            .shadow(color: Color.black.opacity(scheme == .dark ? 0 : 0.035), radius: 8, y: 3)
     }
 }
 
@@ -69,13 +80,14 @@ public struct AtlasPageView: View {
     private let notice: String?
     private let lastUpdated: Date?
     private let connect: () -> Void
+    @Environment(\\.colorScheme) private var colorScheme
     @State private var open: PageDetail?
 
     public init(name: CorePage, page: PageSurface?, notice: String? = nil, lastUpdated: Date? = nil, connect: @escaping () -> Void) {
         self.name = name; self.page = page; self.notice = notice; self.lastUpdated = lastUpdated; self.connect = connect
     }
 
-    private var theme: PageTheme { PageTheme.of(name) }
+    private var theme: PageTheme { PageTheme.of(name, dark: colorScheme == .dark) }
 
     public var body: some View {
         ScrollView {
