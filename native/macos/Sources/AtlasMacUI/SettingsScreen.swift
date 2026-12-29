@@ -347,10 +347,10 @@ struct SettingsScreen: View {
     private var insightsPage: some View {
         VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
             group("Dashboards") {
-                Button(model.refreshing ? "Refreshing dashboards…" : "Refresh dashboards now") {
+                Button(model.refreshingDashboards ? "Refreshing dashboards…" : "Refresh dashboards now") {
                     Task { await model.refreshDashboardsNow() }
                 }
-                .disabled(model.refreshing || !model.connected)
+                .disabled(model.refreshingDashboards || !model.connected)
                 .buttonStyle(.plain).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.accent)
                 .padding(.vertical, AtlasStyle.rowPadding)
             }
