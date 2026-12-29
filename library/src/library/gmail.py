@@ -18,10 +18,13 @@ from dataclasses import dataclass
 from typing import Any
 
 API = "https://gmail.googleapis.com/gmail/v1/users/me"
-TOKEN_URL = "https://oauth2.googleapis.com/token"  # nosec B105 - public OAuth endpoint, not a credential
+TOKEN_URL = "https://oauth2.googleapis.com/token"  # noqa: S105
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 READONLY_SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
 MAX_PAGE_SIZE = 100
+HTTP_NOT_FOUND = 404
+HTTP_UNAUTHORIZED = 401
+HTTP_FORBIDDEN = 403
 
 
 class GmailError(RuntimeError):
@@ -129,7 +132,7 @@ def _token_request(values: dict[str, str]) -> dict[str, Any]:
         TOKEN_URL, data=body, headers={"Content-Type": "application/x-www-form-urlencoded"}
     )
     try:
-        with urllib.request.urlopen(request, timeout=20) as response:
+        with urllib.request.urlopen(request, timeout=20) as response:  # noqa: S310
             result = json.loads(response.read())
     except (urllib.error.URLError, TimeoutError, ValueError) as exc:
         raise GmailError("Google OAuth token exchange failed") from exc
@@ -200,12 +203,12 @@ class GmailReadOnlyClient:
             url, headers={"Authorization": f"Bearer {self._token}", "Accept": "application/json"}
         )
         try:
-            with urllib.request.urlopen(request, timeout=self._timeout) as response:
+            with urllib.request.urlopen(request, timeout=self._timeout) as response:  # noqa: S310
                 return json.loads(response.read())
         except urllib.error.HTTPError as exc:
-            if exc.code == 404 and path == "history":
+            if exc.code == HTTP_NOT_FOUND and path == "history":
                 raise GmailHistoryExpired("Gmail history checkpoint expired; perform a bounded catch-up") from exc
-            if exc.code in (401, 403):
+            if exc.code in (HTTP_UNAUTHORIZED, HTTP_FORBIDDEN):
                 raise GmailError("Gmail access denied; reconnect the read-only account") from exc
             raise GmailError(f"Gmail API request failed with HTTP {exc.code}") from exc
         except (urllib.error.URLError, TimeoutError, ValueError) as exc:
