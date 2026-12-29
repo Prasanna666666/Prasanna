@@ -320,9 +320,7 @@ def _why_rejected(f: Path, d: Any, error: Exception | None = None) -> tuple[str,
         (isinstance(d, dict) and isinstance(d.get("source"), str) and len(d["source"]) > limits.get("max_source_chars"), "its location is too long to record"),
     )
     reason = next((why for failed, why in checks if failed), "the result of reading it could not be used")
-    area = d.get("area") if isinstance(d, dict) else ""
-    group = "documents"
-    return name, reason, group
+    return name, reason, "documents"
 
 
 ORPHAN_SECONDS = 3600  # a half-written hand-over file older than this was left by a reader that stopped
@@ -524,8 +522,10 @@ def _fits(doc: dict[str, Any], wanted: set[str], area: str, source: str, only_un
         return False  # shown only when understood completely enough to help (the rest is listed by `held_back`, with the reason)
     if source == "documents":
         if doc["file_kind"] == "email":
-            return False  # documents from folders and the documents inside emails, never a whole email
-    elif source and (doc["area"] == "mail") != (source == "mail"):  # `mail` only the mail; `files` everything else
+            return False  # legacy mailbox rows are not exposed through document APIs
+    elif source and source == "mail":
+        return False  # Gmail is retrieved on demand, never from the local document store
+    elif source and source != "mail":
         return False
     if wanted or area or app:
         return said or bool(app and app in doc["apps"]) or bool(area and doc["area"] == area)
