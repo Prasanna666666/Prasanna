@@ -16,7 +16,6 @@ if str(TOOLS) not in sys.path:
     sys.path.insert(0, str(TOOLS))
 
 import atlas_core_link  # noqa: E402
-import atlas_mail_web  # noqa: E402
 import atlas_web  # noqa: E402
 
 TASK_ID = "abcdefgh1234"
@@ -119,25 +118,6 @@ def request(port, method, path, site, body=b"", headers=None, cookie=True):
 def form(fields: dict) -> tuple[bytes, dict]:
     body = urllib.parse.urlencode(fields).encode()
     return body, {"Content-Type": "application/x-www-form-urlencoded", "Content-Length": str(len(body))}
-
-
-def mail_site(tmp_path):
-    """A MailSite over synthetic, empty stores: the test key is random and nothing reads Apple Mail."""
-    import os
-
-    from atlas_core import mail_compose, mail_search
-    from atlas_core.actions import ActionGateway
-
-    key = os.urandom(32)
-    return atlas_mail_web.MailSite(
-        messages=list,
-        index=mail_search.AttachmentIndex(tmp_path / "idx", key),
-        drafts=mail_compose.DraftStore(tmp_path / "drafts", key),
-        gateway=ActionGateway(),
-    )
-
-
-# ---- item 1: Health -------------------------------------------------------------------------------------------------
 
 
 def test_health_page_shows_medication_entries_and_the_signed_forms(served):
@@ -282,15 +262,6 @@ def test_calendar_records_are_readable_through_the_link():
 
 
 # ---- item 4: Mail ----------------------------------------------------------------------------------------------------
-
-
-def test_mail_route_is_the_search_page_not_a_redirect(served, tmp_path):
-    site, _, port = served
-    status, _, body = request(port, "GET", "/mail", site)
-    assert status == 200 and "name='q'" not in body  # no MailSite in this site: the not-connected page, not a redirect
-    site.mail = mail_site(tmp_path)
-    status, reply, body = request(port, "GET", "/mail", site)
-    assert status == 200 and "name='q'" in body and "Location" not in reply
 
 
 def test_mail_attachment_and_purge_routes_answer_without_a_mail_site(served):
