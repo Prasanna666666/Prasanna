@@ -7,7 +7,9 @@ No message or attachment is returned until its own safety check has passed.
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
+import secrets
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -55,6 +57,14 @@ class SafeGmailMessage:
     headers: dict[str, str]
     text_parts: tuple[str, ...]
     attachments: tuple[GmailAttachment, ...]
+
+
+def create_oauth_request(client_id: str, redirect_uri: str) -> tuple[str, str, str]:
+    """Create a one-time OAuth state and PKCE verifier; return URL, state and verifier."""
+    verifier = secrets.token_urlsafe(64)
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+    state = secrets.token_urlsafe(32)
+    return authorization_url(client_id, redirect_uri, state, challenge), state, verifier
 
 
 def authorization_url(
