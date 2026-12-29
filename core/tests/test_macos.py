@@ -311,19 +311,6 @@ def _count_prefix(message: bytes) -> int:
     return len(str(len(message)).encode()) + 1  # the byte-count line before the message
 
 
-  from atlas_core.backup import BackupError
-    from atlas_core.maintenance import BACKUP_PHRASE_ITEM, configure_backup_phrase
-
-    data = tmp_path / "atlas"
-    lock = tmp_path / "account-lock"
-    security = FakeSecurity()
-    env = HostEnv("darwin", security, "owner", runtime=object(), restore_lock=lock)
-    config = build_config(data, tmp_path / "socket", None, env=env)
-    items = KeychainItems("owner", security)
-    try:
-        assert config.backups is not None
-        assert items.read(BACKUP_PHRASE_ITEM) is None
-        folder = tmp_path / "backups"
         with pytest.raises(BackupError) as missing:
             config.backups.make(folder)
         assert missing.value.code == "recovery_phrase_not_set" and not folder.exists()
@@ -413,7 +400,6 @@ def test_public_search_host_has_no_default_and_only_configures_explicit_endpoint
             close()
 
 
-mp_path):
     from atlas_core.macos import KeychainSecrets, connector_installation_scope
 
     keychain = KeychainItems("owner", FakeSecurity())
