@@ -1,5 +1,8 @@
 # Design
 
+> **Legacy implementation reference — not the current product specification.** This document describes the existing multi-service implementation and historical processing paths. Current product behaviour is defined by [`requirements.md`](requirements.md), and target design by [`genesis/README.md`](genesis/README.md). In particular, local Apple Mail export/mailbox walking and mail indexing are not the target live-mail design. Do not extend these paths as new requirements; use [`requirements-linkage.md`](requirements-linkage.md) to track migration and verification.
+
+
 The longer decision log is `docs/decisions.md`; the layer map is `docs/architecture.md`. This page is the review-friendly summary, with the data flows and the safety design in one place.
 
 ## Layers
