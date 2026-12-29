@@ -929,7 +929,7 @@ class Core:
         return stored_lines(ids, [record for record in read() if record.domain == domain], entries)
 
     def _mail_attachment_authority(self, owner: str, owner_current: Callable[[], bool]) -> Callable[[], bool] | None:
-        """Bind a live attachment read to the same owner plus distinct Mail and Mail Attachments grant generations."""
+        """Bind a live attachment read to the owner and the single Mail grant."""
         try:
             return bind_review_authority(
                 load_rules().mail_index_source,
