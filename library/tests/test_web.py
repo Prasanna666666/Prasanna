@@ -144,11 +144,7 @@ def test_the_update_counts_files_the_way_the_person_does_even_when_one_file_hold
     state = State()
     state._engine = None
     rows = {r["name"]: r["detail"] for r in scanstatus._parts(state, conn)}
-    assert (
-        rows["Documents"] == "2 of 36 files · 0 sorted · 2 to do"
-        and "not connected" in rows["Photos"]
-        and "Mails" not in rows
-    )
+    assert rows["Documents"] == "2 of 36 files · 0 sorted · 2 to do" and "not connected" in rows["Photos"] and "Mails" not in rows
     scanstatus._CACHE.clear()  # the numbers are reused for a few seconds
     (parsed / ".found").write_text(json.dumps({"documents": 2}))
     assert {r["name"]: r["detail"] for r in scanstatus._parts(state, conn)}["Documents"] == "2 files · 0 sorted · 2 to do"
@@ -357,12 +353,8 @@ def test_the_report_counts_local_files_and_ignores_legacy_mail_rows(conn):
             "INSERT INTO documents (sha256, name, kind, text, area, judged) VALUES (?,?,?,?,?,0)",
             (f"{i:064x}", f"f{i}.pdf", "pdf", "text", area),
         )
-    conn.execute(
-        "INSERT INTO documents (sha256, name, kind, text, area, judged) VALUES ('z','done.pdf','pdf','text','finance',1)"
-    )
-    conn.execute(
-        "INSERT INTO documents (sha256, name, kind, text, area, judged) VALUES ('y','junk.eml','email','','mail',2)"
-    )
+    conn.execute("INSERT INTO documents (sha256, name, kind, text, area, judged) VALUES ('z','done.pdf','pdf','text','finance',1)")
+    conn.execute("INSERT INTO documents (sha256, name, kind, text, area, judged) VALUES ('y','junk.eml','email','','mail',2)")
     conn.commit()
     assert scanstatus._states(conn, "area<>'mail' AND kind<>'email'") == {
         "identified": 1,
@@ -372,9 +364,7 @@ def test_the_report_counts_local_files_and_ignores_legacy_mail_rows(conn):
     }
     steps = scanstatus._steps(conn, {"phase": 2})
     assert [(step["n"], step["name"], step["state"]) for step in steps][1] == (2, "Sort", "running")
-    assert {item["key"]: (item["done"], item["total"]) for item in steps[1]["counts"]} == {
-        "documents": (1, 4)
-    }
+    assert {item["key"]: (item["done"], item["total"]) for item in steps[1]["counts"]} == {"documents": (1, 4)}
     assert len(steps) == 3 and steps[2]["state"] == "waiting"
     assert scanstatus._steps(conn, {"phase": 4})[2]["state"] == "running"
 
