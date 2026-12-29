@@ -602,7 +602,9 @@ class Core:
             prepare_review=self._prepare_watch_review,
             on_change=self._background_event,
             resumed=self.indexing.choose,
-            pace=c.watch_pace,
+            # Documents and Photos use the normal incremental watcher cadence when enabled; their Settings switches pause/resume it.
+            # Keep morning-only cadence for the sources that explicitly request it.
+            pace={source: pace for source, pace in c.watch_pace.items() if source not in {c.documents[0] if c.documents else "", c.photos[0] if c.photos else ""}},
             kinds={} if c.photos is None or c.photo_look is None else {c.photos[0]: PHOTO_KINDS},
         )  # UC-038: one watcher per local source, its cadence and budget; a source that is not permitted is not looked at
         self.obligations = Obligations(
