@@ -23,7 +23,6 @@ import atlas_client
 import atlas_core_link
 import atlas_web
 from atlas_connections_web import _when
-GMAIL_OWNER = "owner"
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from test_home_devices import REFERENCE, HouseBridge
 from test_operations_api import OpsWorld
@@ -34,6 +33,8 @@ from atlas_core.provider_mail_connect import ProviderMailConnect
 from atlas_core.provider_mail_oauth import MailCredentials
 from atlas_core.provider_mail_search import ProviderMailSearch
 from atlas_core.provider_mail_session import ProviderMailSession
+
+GMAIL_OWNER = "owner"
 
 CREDENTIALS = {"address": "https://example.invalid", "token": "synthetic"}
 
