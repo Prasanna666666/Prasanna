@@ -11,6 +11,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Protocol
 
 MAX_FACTS = 200
+_CONTROL_MIN = 32
 
 
 class AttachmentStore(Protocol):
@@ -24,7 +25,7 @@ def _text(value: object, limit: int = 160) -> str | None:
     if not isinstance(value, str):
         return None
     value = " ".join(value.split())
-    if not value or len(value) > limit or any(ord(char) < 32 for char in value):
+    if not value or len(value) > limit or any(ord(char) < _CONTROL_MIN for char in value):
         return None
     return value
 
