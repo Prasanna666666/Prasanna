@@ -16,7 +16,7 @@ from .provider_mail_loopback import MailCallback
 from .provider_mail_oauth import DesktopMailOAuth
 from .provider_mail_session import ProviderMailSession
 
-MailAnswer = Callable[[str, str, str, Callable[[], bool]], dict[str, Any]]
+MailAnswer = Callable[[str, str, tuple[dict[str, Any], ...], str, Callable[[], bool]], dict[str, Any]]
 MailCompare = Callable[[str, str, str, str, str, Callable[[], bool]], dict[str, Any]]
 MailDomain = Callable[[str, str, dict[str, Any], Callable[[], bool]], tuple[dict[str, Any], Callable[[], bool]]]
 MailLinkStatus = Literal["unavailable", "waiting", "connected", "not_connected"]
@@ -276,7 +276,33 @@ class DesktopMailPort:
             raise OSError("mail_preview_changed")
         exact_current = still_current
         if operation == "ask" and self._answer is not None:
-            result = self._answer(item.text, item.original_sha256, body["question"], still_current)
+            attachment_result, attachment_current = self._sessions.attachments(
+                owner, provider, body["ticket"], body["position"],
+                original_sha256=item.original_sha256, part=None, owner_current=current,
+            )
+            if not attachment_current():
+                raise OSError("mail_evidence_selection_changed")
+            choices = attachment_result.get("choices", [])
+            extracts: list[dict[str, Any]] = []
+            if isinstance(choices, list):
+                for choice in choices[:8]:
+                    if not isinstance(choice, dict) or not isinstance(choice.get("part"), str):
+                        continue
+                    reviewed, attachment_fence = self._sessions.attachments(
+                        owner, provider, body["ticket"], body["position"],
+                        original_sha256=item.original_sha256, part=choice["part"], owner_current=current,
+                    )
+                    if not attachment_fence():
+                        raise OSError("mail_evidence_selection_changed")
+                    if reviewed.get("status") == "previewed" and isinstance(reviewed.get("text"), str):
+                        extracts.append({
+                            "name": reviewed.get("name", choice.get("name", "Attachment")),
+                            "text": reviewed["text"],
+                            "partial": bool(reviewed.get("partial")),
+                        })
+                    else:
+                        extracts.append({"name": choice.get("name", "Attachment"), "text": "", "partial": True})
+            result = self._answer(item.text, item.original_sha256, tuple(extracts), body["question"], still_current)
         elif operation == "compare" and self._compare is not None:
             result = self._compare(item.text, item.original_sha256, body["text"], body["document_sha256"], body["question"], still_current)
         elif operation == "ask-with-domain" and self._domain is not None:
