@@ -38,6 +38,21 @@ def test_native_mac_launch_reuses_owner_and_recovers_the_same_connection():
     assert "Task.sleep(for: .seconds(300))" in workspace
 
 
+def test_native_page_design_tracks_website_territory_palette_and_refresh_cadence():
+    """Shared Mac/iOS page UI uses the current website territory colours and card treatment."""
+    design = (ROOT / "native/macos/Sources/AtlasMacClient/PageDesign.swift").read_text()
+    mobile = (ROOT / "native/ios/Sources/DomainScreens.swift").read_text()
+    workspace = (ROOT / "native/macos/Sources/AtlasMacUI/WorkspaceModel.swift").read_text()
+    assert "func of(_ page: CorePage, dark: Bool = false)" in design
+    for colour in ("0x1F5FAE", "0xB3313F", "0xA12D6D", "0x85580A", "0x3D6A17", "0x5546B8"):
+        assert colour in design
+    for colour in ("0x9CC4F7", "0xFFA3A5", "0xF3A3CB", "0xECC66B", "0xB5DA8B", "0xBEB5FF"):
+        assert colour in design
+    assert "cornerRadius: 24" in design and "0xDBE0DB" in design and "0x323C39" in design
+    assert ".seconds(300)" in mobile and ".seconds(300)" in workspace
+    assert "design: .serif" in design
+
+
 def test_ios_native_app_xcode_scheme_references_real_project_targets():
     ios = ROOT / "native/ios"
     project = (ios / "AtlasIOS.xcodeproj/project.pbxproj").read_text()
