@@ -90,7 +90,7 @@ def authorization_url(
 
 
 def exchange_authorization_code(
-    client_id: str, code: str, redirect_uri: str, code_verifier: str
+    client_id: str, code: str, redirect_uri: str, code_verifier: str, client_secret: str = ""
 ) -> dict[str, Any]:
     """Exchange a PKCE code. The caller must store refresh_token in Keychain."""
     return _token_request(
