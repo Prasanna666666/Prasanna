@@ -1,6 +1,4 @@
-"""UC-007 Why Atlas believes it: every citation, whatever its source type (a PDF page, a Word paragraph, a text note, a message, a Finance or Calendar record), is served over the existing
-citations route with one consistent source location, the version of the source (its content hash and its modification or own date) and a short deterministic account of why the
-answer rests on it: which cited passages and which of the answer's figures and dates support it, and that code checked them. Real indexes over SYNTHETIC files and records only."""
+"""UC-007 Why Atlas believes it: document and structured-record citations share one strict location, version and deterministic support explanation. Live mail citations are separately verified by provider-backed evidence tests. Synthetic data only."""
 
 from __future__ import annotations
 
@@ -8,14 +6,13 @@ import pytest
 from conftest import CORPUS, DOC_PAGE1, KEY, World, grant, request
 from synthetic_files import docx, pdf
 from test_api import Harness
-from test_app import MAIL_MESSAGE
 from test_documents import build, make
 
 from atlas_core import contracts, explain
 from atlas_core.access import AllowAll
 from atlas_core.answer import AnswerInput, build_envelope
 from atlas_core.evidence import StoredSource, sha256_text
-from atlas_core.mail import InMemoryMailbox, MailIndex
+from atlas_core.mail import MailIndex
 from atlas_core.records import InMemoryRecords, Record
 from atlas_core.values import LanguageIn
 
@@ -37,7 +34,7 @@ class Stores:
         return None
 
 
-def _mail_like(tmp_path, name, source):
+def _record_index(tmp_path, name, source):
     index = MailIndex(tmp_path / f"{name}.db", KEY, source, name, access=AllowAll())
     index.scan()
     while index.run(10)["pending"]:
@@ -65,21 +62,20 @@ def sources(tmp_path):
         times={"report.pdf": MTIME, "letter.docx": MTIME, "note.txt": MTIME},
     )
     build(docs)
-    mail = _mail_like(tmp_path, "mail", InMemoryMailbox([MAIL_MESSAGE]))
-    finance = _mail_like(
+    finance = _record_index(
         tmp_path,
         "finance",
         InMemoryRecords("finance", [Record("f1", "finance", "2026-10-15", "Rent October", {"amount": "1412.30", "currency": "EUR", "kind": "expense"})]),
     )
-    calendar = _mail_like(
+    calendar = _record_index(
         tmp_path,
         "calendar",
         InMemoryRecords(
             "calendar", [Record("c1", "calendar", "2026-10-20T09:00:00+00:00", "Dentist", {"starts": "2026-10-20T09:00:00+00:00", "location": "Clinic"})]
         ),
     )
-    yield docs, mail, finance, calendar
-    for index in (docs, mail, finance, calendar):
+    yield docs, finance, calendar
+    for index in (docs, finance, calendar):
         index.close()
 
 
@@ -89,62 +85,69 @@ def _one(index, source_type, words, part=None):
     return found[0]
 
 
-def test_every_source_type_answers_where_which_version_and_why_in_the_same_strict_shape(sources):
-    docs, mail, finance, calendar = sources
-    store = Stores(docs, mail, finance, calendar)
+def test_document_and_record_citations_share_one_strict_location_version_and_why_shape(sources):
+    docs, finance, calendar = sources
+    store = Stores(docs, finance, calendar)
     page = _one(docs, "documents", "total due payable")
     paragraph = _one(docs, "documents", "deposit returned")
     section = _one(docs, "documents", "gym month")
-    message = _one(mail, "mail", "quarterly service")
     rent = _one(finance, "finance", "rent october", "body")
     rent_title = _one(finance, "finance", "rent october", "headers")
     dentist = _one(calendar, "calendar", "dentist", "body")
-    passages = [page, paragraph, section, message, rent, dentist]
-    envelope = _envelope("The total due is 1250.50 euro by 2026-03-14; the deposit of 300.00 euro came back and rent was 1412.30 euro.", passages, store)
+    passages = [page, paragraph, section, rent, dentist]
+    envelope = _envelope(
+        "The total due is 1250.50 euro by 2026-03-14; the deposit of 300.00 euro came back and rent was 1412.30 euro.",
+        passages,
+        store,
+    )
     out = [explain.inspect(envelope, i, p["evidence"], store) for i, p in enumerate(passages)]
     for i, value in enumerate(out):
         served = {"citation_index": i, "text": "x", "evidence": passages[i]["evidence"], **value}
-        contracts.validate("PassageText", served, "1.1")  # one strict shape for every source type
-        assert (
-            value["version"]["version_sha256"] == passages[i]["evidence"]["version_sha256"] == sha256_text(store.get(passages[i]["evidence"]["source_id"]).text)
+        contracts.validate("PassageText", served, "1.1")
+        assert value["version"]["version_sha256"] == passages[i]["evidence"]["version_sha256"] == sha256_text(
+            store.get(passages[i]["evidence"]["source_id"]).text
         )
-        assert value["why"]["checked"] is True and value["why"]["cited_sources"] == 6
+        assert value["why"]["checked"] is True and value["why"]["cited_sources"] == 5
     assert [o["location"] for o in out] == [
-        {"kind": "page", "page": 2},  # the PDF page
-        {"kind": "paragraph", "paragraph": 2},  # the second paragraph of the Word document
-        {"kind": "section", "section": 2},  # a block of a plain-text note
-        {"kind": "message_text"},
-        {"kind": "record_fields", "fields": ["title", "amount", "currency", "kind"]},  # field NAMES, never a value
+        {"kind": "page", "page": 2},
+        {"kind": "paragraph", "paragraph": 2},
+        {"kind": "section", "section": 2},
+        {"kind": "record_fields", "fields": ["title", "amount", "currency", "kind"]},
         {"kind": "record_fields", "fields": ["title", "starts", "location"]},
     ]
-    assert [o["version"]["dated_kind"] for o in out] == ["file_modified"] * 3 + ["message_date", "record_date", "record_date"]
-    assert out[0]["version"]["dated"] == MTIME_ISO and out[3]["version"]["dated"] == "2026-03-14T09:30:00+00:00"
-    figures = [s["figures"] for s in out[0]["why"]["supports"]]
-    assert figures == [["1250.50"], ["300.00"], [], ["1250.50"], ["1412.30"], []]  # which figure of the answer each passage states, found by code
+    assert [o["version"]["dated_kind"] for o in out] == ["file_modified"] * 3 + ["record_date", "record_date"]
+    assert out[0]["version"]["dated"] == MTIME_ISO and str(out[3]["version"]["dated"]).startswith("2026-10-15")
+    figures = [support["figures"] for support in out[0]["why"]["supports"]]
+    assert figures == [["1250.50"], ["300.00"], [], ["1412.30"], []]
     assert out[0]["why"]["supports"][0]["dates"] == ["2026-03-14"]
     summary = out[0]["why"]["summary"]
     assert "page 2" in summary and "1250.50" in summary and "checked by code" in summary and MTIME_ISO in summary
-    assert "the record's title, amount, currency and kind" in out[4]["why"]["summary"]
+    assert "the record's title, amount, currency and kind" in out[3]["why"]["summary"]
     assert explain.location(rent_title["evidence"], store.get(rent_title["evidence"]["source_id"])) == {
         "kind": "record_fields",
         "fields": ["title"],
-    }  # the stored title line
+    }
 
 
 def test_the_account_is_deterministic_and_a_passage_whose_source_changed_shows_as_not_checked(sources, tmp_path):
-    docs, mail, *_ = sources
-    store = Stores(docs, mail)
-    page, message = _one(docs, "documents", "total due payable"), _one(mail, "mail", "quarterly service")
-    envelope = _envelope("The total due is 1250.50 euro.", [page, message], store)
-    first = explain.inspect(envelope, 1, message["evidence"], store)
-    assert first == explain.inspect(envelope, 1, message["evidence"], store)  # same facts, same words
+    docs, *_ = sources
+    store = docs
+    page = _one(docs, "documents", "total due payable")
+    paragraph = _one(docs, "documents", "deposit returned")
+    envelope = _envelope(
+        "The total due is 1250.50 euro; the deposit of 300.00 euro came back.",
+        [page, paragraph],
+        store,
+    )
+    first = explain.inspect(envelope, 1, paragraph["evidence"], store)
+    assert first == explain.inspect(envelope, 1, paragraph["evidence"], store)
     assert first["why"]["verification"] == "verified" and "Every figure and date in the answer was found" in first["why"]["summary"]
-    (tmp_path / "docs" / "report.pdf").write_bytes(pdf([["Cover page."], ["The total due is 9999.99 euro."]]))  # the PDF changed on disk
-    after = explain.inspect(envelope, 1, message["evidence"], store)
-    assert [s["checked"] for s in after["why"]["supports"]] == [False, True] and after["why"]["supports"][0]["figures"] == []
+    (tmp_path / "docs" / "report.pdf").write_bytes(pdf([["Cover page."], ["The total due is 9999.99 euro."]]))
+    after = explain.inspect(envelope, 1, paragraph["evidence"], store)
+    assert [item["checked"] for item in after["why"]["supports"]] == [False, True] and after["why"]["supports"][0]["figures"] == []
     assert "could not recheck every cited passage" in after["why"]["summary"]
     assert "Every figure and date" not in after["why"]["summary"]
-    assert explain.inspect(envelope, 0, page["evidence"], store) is None  # the changed source itself is never explained from its old text
+    assert explain.inspect(envelope, 0, page["evidence"], store) is None
 
 
 def test_figures_the_answer_does_not_get_from_any_passage_are_said_plainly(sources):
