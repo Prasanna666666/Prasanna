@@ -53,16 +53,16 @@ def _shared(pieces: list[dict[str, Any]]) -> set[tuple[int, int]]:
     return {(a, b) for ids in index.values() if PAIR <= len(ids) <= RARE for i, a in enumerate(ids) for b in ids[i + 1 :]}
 
 
-def candidates(pieces: list[dict[str, Any]]) -> list[tuple[int, int, bool]]:
+def candidates(pieces: list[dict[str, Any]]) -> list[tuple[int, int]]:
     """Pairs of local pieces that share distinctive evidence; the model confirms every proposed link."""
-    return [(a, b, False) for a, b in sorted(_shared(pieces))]
+    return sorted(_shared(pieces))
 
 
 def link(pieces: list[dict[str, Any]], verdict: Callable[[int, int], bool | None]) -> tuple[list[list[int]], set[int]]:
     """Groups of pieces that belong together. Two pieces are joined only when `verdict` confirms them (True), never on a guess; None means not yet decided, and those pieces are held back."""
     together = Groups(p["id"] for p in pieces)
     undecided: set[int] = set()
-    for a, b, _same in candidates(pieces):
+    for a, b in candidates(pieces):
         if together.same(a, b):
             continue
         said = verdict(a, b)
