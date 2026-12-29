@@ -5,7 +5,6 @@ disk can be searched for the sentinel; the encrypted store is covered by the exi
 
 from __future__ import annotations
 
-import copy
 import json
 from datetime import UTC, datetime
 from pathlib import Path
