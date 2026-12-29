@@ -1034,8 +1034,7 @@ class CoreApi:
         port = self._consent
         if port is None:
             raise CoreError("not_found")
-        source = load_rules().mail_index_source
-        return self._reply_under_sources([source], client, lambda: self._reply(200, port.list_useful_mail(), "MailUseful", "1.1"))
+        return self._owner_reply(client, port.list_useful_mail(), "MailUseful")
 
     def _library_documents(self, request: Request, client: str) -> Response:
         port = self._consent
@@ -1205,7 +1204,9 @@ class CoreApi:
             listed = self._insight_read(self._consent.list_documents)
             if listed is not None:
                 inputs["papers"] = list(next(iter(listed.values()), []))
-        if "inbox" in areas and owner and self._consent is not None:
+        # Mail is shared context for every owner-facing page, not just Today. Keep it
+        # on the same live provider path; attachment facts remain separately authorised.
+        if owner and self._consent is not None:
             mail = self._insight_read(self._consent.list_useful_mail)
             if mail is not None and mail.get("state") == "available":
                 inputs["inbox"] = mail | {"attachments": self._mail_attachment_facts()}

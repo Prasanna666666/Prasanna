@@ -197,3 +197,43 @@ def test_page_attachment_facts_ignore_blocked_or_unreviewed_parts():
     live = LiveMailEvidence(port, Clients(), access, ("gmail",))
 
     assert live.list_mail_attachments() == {"state": "available", "items": []}
+
+
+def test_every_owner_page_receives_live_mail_and_separately_authorised_attachment_facts():
+    access, port = Access(), ProviderPort()
+    live = LiveMailEvidence(port, Clients(), access, ("gmail",))
+    consent = ConsentService(None, None, {})
+    consent.set_live_mail(live)
+
+    class Service:
+        def page_areas(self, _page):
+            return ()
+
+        def page_attachment_pages(self):
+            return ()
+
+    api = object.__new__(CoreApi)
+    api._service = Service()
+    api._consent = consent
+    api._day_port = None
+    api._travel_evidence_port = None
+    api._trip_weather_port = None
+    api._trip_map_port = None
+    api._trip_records_port = None
+    api._photo_timeline_port = None
+    api._connectors = None
+
+    for page in ("today", "money", "health", "photos", "energy", "travel", "documents"):
+        inputs = api._page_inputs(page, True, lambda _area: True)
+        assert inputs["inbox"]["state"] == "available", page
+        assert inputs["inbox"]["items"], page
+        assert inputs["inbox"]["attachments"] == [
+            {
+                "name": "invoice.txt",
+                "type": "txt",
+                "amount": "500.00",
+                "due": "2027-01-31",
+                "sender": "billing@example.invalid",
+                "date": "2026-12-01T09:00:00+00:00",
+            }
+        ], page
