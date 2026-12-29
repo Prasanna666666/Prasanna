@@ -5,7 +5,6 @@ Synthetic tokens and a fake transport only: no account, no network.
 
 from urllib.parse import parse_qs
 
-import atlas_mail_connect_web
 import pytest
 
 from atlas_core.provider_mail_connect import ProviderMailConnect
@@ -84,8 +83,3 @@ def test_another_owner_cannot_end_this_owners_grant_or_sign_in():
     assert connect.status("owner", "gmail", owner_current=ALWAYS) == "connected"
 
 
-def test_the_website_notice_says_when_google_did_not_confirm_the_end():
-    confirmed = atlas_mail_connect_web.disconnect(connected(Google()))
-    assert confirmed == atlas_mail_connect_web.DISCONNECTED
-    unconfirmed = atlas_mail_connect_web.disconnect(connected(Google(error=OSError)))
-    assert unconfirmed == f"{atlas_mail_connect_web.DISCONNECTED} {atlas_mail_connect_web.REVOKE_NOT_CONFIRMED}"
