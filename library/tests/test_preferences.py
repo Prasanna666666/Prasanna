@@ -9,7 +9,11 @@ from library import preferences
 
 def test_document_indexing_preference_is_persisted_without_mail_settings(tmp_path, monkeypatch):
     monkeypatch.setenv("ATLAS_HOME", str(tmp_path))
-    assert preferences.get_preferences() == {"documents_auto": False, "photos_auto": False, "photos_configured": False}
+    assert preferences.get_preferences() == {
+        "documents_auto": False,
+        "photos_auto": False,
+        "photos_configured": False,
+    }
 
     saved = preferences.set_preferences({"documents_auto": True})
 
@@ -27,6 +31,7 @@ def test_document_indexing_preference_can_be_disabled(tmp_path, monkeypatch):
     assert preferences.set_preferences({"documents_auto": False}) == {
         "documents_auto": False,
         "photos_auto": False,
+        "photos_configured": False,
     }
 
 
