@@ -1031,6 +1031,7 @@ def test_incremental_journal_detects_same_size_same_mtime_in_place_rewrite(tmp_p
 def test_file_version_identity_survives_index_reopen(tmp_path):
     index = make(tmp_path, {"paper.txt": "maple receipt"})
     build(index)
+    assert index.detect_arrivals() == 0  # persist the initial watch snapshot as well as the full-scan row
     original = index._conn.execute("SELECT version FROM docs WHERE rel_path='paper.txt'").fetchone()["version"]
     assert original
     index = reopen(tmp_path, index)
