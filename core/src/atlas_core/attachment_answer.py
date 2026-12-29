@@ -229,13 +229,15 @@ def answer_provider_message_with_attachments(
     mail_kind, attachment_kind = base.mail_index_source, base.attachment_type
     disclosure = dict(base.raw["disclosures"])
     disclosure["attachments_not_searched_when_requested"] = [
-        kind for kind in disclosure["attachments_not_searched_when_requested"]
-        if kind not in {mail_kind, attachment_kind}
+        kind for kind in disclosure["attachments_not_searched_when_requested"] if kind not in {mail_kind, attachment_kind}
     ]
-    rules = Rules(dict(base.raw) | {
-        "limits": dict(base.raw["limits"]) | {"token_seconds": _MODEL_BUDGET_SECONDS},
-        "disclosures": disclosure,
-    })
+    rules = Rules(
+        dict(base.raw)
+        | {
+            "limits": dict(base.raw["limits"]) | {"token_seconds": _MODEL_BUDGET_SECONDS},
+            "disclosures": disclosure,
+        }
+    )
     sources: list[_PrivateAttachment] = []
     if text.strip():
         sources.append(_pair_part(text, "email-" + original_sha256[:32], mail_kind, authority, rules))
@@ -300,14 +302,21 @@ def answer_provider_message_with_attachments(
         "failed": [],
         "as_of": clock().isoformat(),
         "sources": [
-            {"source_type": kind, "state": state, "searched": sum(s.source.source_type == kind for s in sources),
-             "total": sum(s.source.source_type == kind for s in sources)}
+            {
+                "source_type": kind,
+                "state": state,
+                "searched": sum(s.source.source_type == kind for s in sources),
+                "total": sum(s.source.source_type == kind for s in sources),
+            }
             for kind in kinds
         ],
     }
-    details = [_searched_source(source.source, context, sum(
-        1 for citation in envelope["citations"] if citation.get("evidence", {}).get("source_id") == source.source.source_id
-    )) for source in sources]
+    details = [
+        _searched_source(
+            source.source, context, sum(1 for citation in envelope["citations"] if citation.get("evidence", {}).get("source_id") == source.source.source_id)
+        )
+        for source in sources
+    ]
     envelope.update(_model_details(draft, details) or {"activity": {"model_calls": 1, "model_searches": 0, "sources": details}})
     return envelope
 
