@@ -519,9 +519,7 @@ def test_the_core_status_reply_after_a_restart_carries_the_sealed_time_and_accou
 
 
 def test_a_check_that_cannot_be_stored_is_reported_on_the_status_reply_and_the_card(tmp_path):
-    import atlas_mail_gmail_web as gmail_web
     from atlas_connections_web import Gmail, _gmail_card
-
     from atlas_core import contracts
     from atlas_core.provider_mail_connect import DesktopMailPort
 
@@ -532,29 +530,31 @@ def test_a_check_that_cannot_be_stored_is_reported_on_the_status_reply_and_the_c
 
     assert body["last_check_saved"] is False and session.history_saved() is False
     contracts.validate("DirectMailState", body, "1.1")
-
-    class Link:
-        def mail(self, operation, body_):
-            return body
-
-    checked, account, unsaved = gmail_web.core_check(Link())
-    card = _gmail_card(Gmail(site="not_connected", core="connected", core_last_check=checked, core_account=account, history_unsaved=unsaved))
-    assert "could not be stored" in card and "Core&#x27;s last successful check" not in card and "Core's last successful check: " in card
+    card = _gmail_card(Gmail(status="connected", history_saved=False))
+    assert "last successful check time could not be saved" in card
 
 
-def test_the_gmail_card_shows_the_cores_time_and_account_apart_from_the_websites():
-    import atlas_mail_gmail_web as gmail_web
+def test_the_gmail_card_shows_the_core_time_and_account_without_a_second_sign_in():
     from atlas_connections_web import Gmail, _gmail_card
+    from atlas_mail_connect_web import status
 
     class Link:
         def mail(self, operation, body):
             return {"status": "not_connected", "last_check": WHEN.isoformat(), "account": ADDRESS}
 
-    checked, account, unsaved = gmail_web.core_check(Link())
-    assert (checked, account, unsaved) == ((WHEN, True), ADDRESS, False) and gmail_web.core_check(None) == ((None, False), "", False)
-    card = _gmail_card(Gmail(site="not_connected", core="not_connected", last_check=(WHEN, False), core_last_check=checked, core_account=account))
-    assert card.count("Last successful check: ") == 1 and f"Core account: {ADDRESS}." in card
-    assert "Core's last successful check: " in card and "stored; not connected now" in card
+    current = status(Link())
+    assert current == {"status": "not_connected", "last_check": WHEN.isoformat(), "account": ADDRESS}
+    card = _gmail_card(Gmail(status=current["status"], last_check=WHEN, account=ADDRESS))
+    assert "Last successful check:" in card and f"Account: <strong>{ADDRESS}</strong>" in card
+    assert "Website sign-in:" not in card and "Core sign-in for answers:" not in card
+
+
+def test_a_connected_card_shows_only_the_account_and_last_check_returned_by_the_core():
+    from atlas_connections_web import Gmail, _gmail_card
+
+    card = _gmail_card(Gmail(status="connected", account="owner@example.test", last_check=WHEN))
+    assert "Last successful check:" in card and "Account: <strong>owner@example.test</strong>" in card
+    assert "made for" not in card and "Website sign-in:" not in card
 
 
 def test_a_connected_card_shows_the_address_its_last_check_was_made_for(tmp_path):
