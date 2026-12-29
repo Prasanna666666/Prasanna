@@ -390,7 +390,10 @@
     "InsightList",
     "PageView",
     "SourceRow",
-    "SourcesList"
+    "SourcesList",
+    "LearningFeedbackRequest",
+    "LearningFeedbackReceipt",
+    "LearningReport"
   ],
   "$defs": {
     "HandoffControl": {
@@ -16220,11 +16223,29 @@
               "items": {
                 "type": "object",
                 "additionalProperties": false,
-                "required": ["label", "photos", "named_by"],
+                "required": [
+                  "label",
+                  "photos",
+                  "named_by"
+                ],
                 "properties": {
-                  "label": {"type": "string", "minLength": 1, "maxLength": 60},
-                  "photos": {"type": "integer", "minimum": 1, "maximum": 5000},
-                  "named_by": {"enum": ["index", "model", "dates"]}
+                  "label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 60
+                  },
+                  "photos": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 5000
+                  },
+                  "named_by": {
+                    "enum": [
+                      "index",
+                      "model",
+                      "dates"
+                    ]
+                  }
                 }
               }
             },
@@ -18308,7 +18329,9 @@
       "type": "object",
       "additionalProperties": false,
       "description": "What one question has done so far, from its own checkpoint: sources searched, items read, writing and checking. Owner only.",
-      "required": ["steps"],
+      "required": [
+        "steps"
+      ],
       "properties": {
         "steps": {
           "type": "array",
@@ -18316,14 +18339,40 @@
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["kind", "done"],
+            "required": [
+              "kind",
+              "done"
+            ],
             "properties": {
-              "kind": {"type": "string", "enum": ["search", "read", "think", "write", "check"]},
-              "done": {"type": "boolean"},
-              "source_type": {"$ref": "#/$defs/SourceType"},
-              "query": {"type": "string", "maxLength": 120},
-              "title": {"type": "string", "maxLength": 120},
-              "found": {"type": "integer", "minimum": 0, "maximum": 100000}
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "search",
+                  "read",
+                  "think",
+                  "write",
+                  "check"
+                ]
+              },
+              "done": {
+                "type": "boolean"
+              },
+              "source_type": {
+                "$ref": "#/$defs/SourceType"
+              },
+              "query": {
+                "type": "string",
+                "maxLength": 120
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 120
+              },
+              "found": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100000
+              }
             }
           }
         }
@@ -28554,6 +28603,141 @@
           }
         }
       }
+    },
+    "LearningFeedbackRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "workflow",
+        "strategy",
+        "signal"
+      ],
+      "properties": {
+        "workflow": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_.-]{0,47}$"
+        },
+        "strategy": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_.-]{0,47}$"
+        },
+        "signal": {
+          "type": "string",
+          "enum": [
+            "helpful",
+            "unhelpful",
+            "corrected",
+            "abandoned"
+          ]
+        }
+      },
+      "description": "A content-free owner feedback signal for a named workflow strategy. No prompt, answer or source content is accepted."
+    },
+    "LearningFeedbackReceipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "event_id",
+        "recorded_at"
+      ],
+      "properties": {
+        "event_id": {
+          "type": "string",
+          "pattern": "^learn-[0-9a-f]{24}$"
+        },
+        "recorded_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "LearningReport": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "workflows"
+      ],
+      "properties": {
+        "workflows": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "workflow",
+              "strategies"
+            ],
+            "properties": {
+              "workflow": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_.-]{0,47}$"
+              },
+              "strategies": {
+                "type": "array",
+                "maxItems": 200,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "strategy",
+                    "observations",
+                    "helpful",
+                    "unhelpful",
+                    "corrected",
+                    "abandoned",
+                    "success_rate",
+                    "confidence_floor"
+                  ],
+                  "properties": {
+                    "strategy": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9_.-]{0,47}$"
+                    },
+                    "observations": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "helpful": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "unhelpful": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "corrected": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "abandoned": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "success_rate": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "confidence_floor": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "minimum": 0,
+                      "maximum": 1
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "description": "Aggregate counts only; individual feedback events and personal content are never returned."
     }
   }
 }
