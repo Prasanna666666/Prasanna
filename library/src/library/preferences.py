@@ -2,6 +2,7 @@
 
 Mail is deliberately absent: Gmail retrieval is never indexed.
 """
+
 from __future__ import annotations
 
 import json
