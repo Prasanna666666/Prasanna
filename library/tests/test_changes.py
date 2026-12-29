@@ -199,12 +199,11 @@ def test_trip_albums_are_one_change_one_window_and_can_be_undone(world, monkeypa
 
 @pytest.fixture
 def inbox(world, tmp_path, monkeypatch):
-    """An inbox with an invoice, an insurance letter, a bank statement folder and one mail message, each already read into the store."""
+    """An inbox with local invoice and insurance documents, each already read into the store."""
     import hashlib
     import json
 
     root = tmp_path / "inbox"
-    (root / "mail").mkdir(parents=True)
     monkeypatch.setenv("LIBRARY_INBOX", str(root))
 
     def add(path: Path, content: bytes, kind: str, area: str = "") -> Path:
@@ -220,7 +219,6 @@ def inbox(world, tmp_path, monkeypatch):
 
     world.invoice = add(root / "scan001.pdf", b"invoice", "invoice")
     world.letter = add(root / "letter.pdf", b"insurance", "insurance")
-    world.mail = add(root / "mail" / "offer.eml", b"mail", "invoice", area="mail")
     world.root = root
     world.conn.commit()
     return world
@@ -237,16 +235,6 @@ def test_originals_are_filed_only_through_the_window_and_can_be_put_back(inbox):
     assert changes.undo(inbox.state, inbox.conn, done["batch"])["ok"] and inbox.invoice.is_file()
 
 
-def test_mail_is_copied_never_moved_and_the_mail_folder_is_never_a_destination(inbox):
-    out = tools.run(inbox.state, inbox.conn, "preview_file_documents", {"folder": "Offers", "mail": True})
-    change = out["data"]["change_id"]
-    window = open_window(inbox, change)
-    done = changes.confirm(inbox.state, inbox.conn, change, window["nonce"])
-    assert done["ok"] and inbox.mail.is_file() and (inbox.root / "Filed mail" / "Offers" / "offer.eml").is_file()
-    assert done["batch"] is None and changes.details(inbox.conn, inbox.state, change)["undo_number"] == ""  # a copy needs no undo: the original never moved
-    assert filing.problems("file_move", [[1, str(inbox.invoice), str(inbox.root / "mail" / "x.pdf"), 7, 0]], str(inbox.root / "mail"))
-
-
 def test_a_file_that_changed_or_a_missing_folder_name_stops_the_filing(inbox):
     assert not tools.run(inbox.state, inbox.conn, "preview_file_documents", {"kind": "invoice", "apps": ["finance"], "folder": ""})["ok"]
     out = tools.run(inbox.state, inbox.conn, "preview_file_documents", {"kind": "invoice", "apps": ["finance"], "folder": "Invoices"})
@@ -256,9 +244,9 @@ def test_a_file_that_changed_or_a_missing_folder_name_stops_the_filing(inbox):
     assert not changes.confirm(inbox.state, inbox.conn, out["data"]["change_id"], window["nonce"])["ok"] and inbox.invoice.is_file()
 
 
-def test_documents_and_emails_are_listed_apart(inbox):
+def test_legacy_mail_source_is_empty_and_local_files_are_listed(inbox):
     names_of = lambda source: {d["name"] for d in store.list_documents(inbox.conn, ["invoice", "insurance"], narrow=store.Narrow(source=source))}  # noqa: E731
-    assert names_of("mail") == {"offer.eml"} and names_of("files") == {"scan001.pdf", "letter.pdf"}
+    assert names_of("mail") == set() and names_of("files") == {"scan001.pdf", "letter.pdf"}
 
 
 def test_every_apps_documents_are_in_the_one_store_and_none_is_treated_differently(inbox):
@@ -351,7 +339,7 @@ def test_tens_of_thousands_of_documents_are_judged_a_chunk_at_a_time_never_all_i
 
         def execute(self, sql, *args):
             cur = self.conn.execute(sql, *args)
-            if "FROM documents WHERE judged=0 AND id>?" in sql:
+            if "FROM documents WHERE judged=0 AND area<>'mail' AND kind<>'email' AND id>?" in sql:
                 rows = cur.fetchall()
                 self.biggest = max(self.biggest, len(rows))
                 return type("R", (), {"fetchall": lambda _s: rows})()
@@ -364,7 +352,7 @@ def test_tens_of_thousands_of_documents_are_judged_a_chunk_at_a_time_never_all_i
     monkeypatch.setattr(store, "GENTLE_SECONDS", 0)
     for i in range(7):
         inbox.conn.execute(
-            "INSERT INTO documents (sha256, name, kind, text, area) VALUES (?,?,?,?,?)", (f"{i + 100:064x}", f"m{i}.eml", "email", f"mail {i}", "mail")
+            "INSERT INTO documents (sha256, name, kind, text, area) VALUES (?,?,?,?,?)", (f"{i + 100:064x}", f"local{i}.pdf", "pdf", f"document {i}", "")
         )
     inbox.conn.execute("UPDATE documents SET judged=0, facts='', ready=NULL")
     inbox.conn.commit()
