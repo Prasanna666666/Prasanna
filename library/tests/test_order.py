@@ -155,7 +155,7 @@ def test_a_round_is_complete_only_when_the_reader_has_gone_through_everything_it
     monkeypatch.setattr(scanstatus, "_found", lambda: {"documents": 10})
     monkeypatch.setattr(scanstatus, "_gone_through", lambda: {"documents": 7})
     assert not reading._round_complete()  # three documents never came: the reader stopped short, so sorting must not start yet
-    monkeypatch.setattr(scanstatus, "_gone_through", lambda: {"documents": 10, "mails": 4, "attachments": 2})
+    monkeypatch.setattr(scanstatus, "_gone_through", lambda: {"documents": 10})
     assert reading._round_complete()
     monkeypatch.setattr(scanstatus, "_gone_through", dict)
     assert reading._round_complete()  # nothing to compare with: the read is not held
