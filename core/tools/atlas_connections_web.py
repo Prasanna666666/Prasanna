@@ -204,6 +204,8 @@ def _gmail_card(gmail: Gmail) -> str:
     if state == "connected":
         if gmail.core_account:
             parts += f"<p><small>Connected account: <strong>{_e(gmail.core_account)}</strong>.</small></p>"
+        else:
+            parts += "<p><small>Google did not name the connected account.</small></p>"
     elif state == "not_connected" and gmail.core_account:
         parts += f"<p><small>Last connected account: <strong>{_e(gmail.core_account)}</strong>.</small></p>"
     if gmail.core_last_check[0]:
