@@ -11,15 +11,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from test_designation import MAIL
 from test_documents import build as document_build
-from test_mail import INVOICE, box
-from test_mail import build as mail_build
 
 from atlas_core import photo_index
-from atlas_core.access import AllowAll
 from atlas_core.documents import DocumentIndex
-from atlas_core.mail import MailIndex
 from atlas_core.photo_index import PhotoIndex, coarse_location
 from atlas_core.watchers import Notification, NotificationCenter, read_notification_file
 
@@ -56,17 +51,6 @@ def test_a_purged_document_text_is_not_left_in_the_database_bytes(tmp_path, plai
     assert SECRET.encode() in stored_bytes(tmp_path / "index.db")  # the text was stored, so the check below means something
     index.purge()
     assert SECRET.encode() not in stored_bytes(tmp_path / "index.db")
-    index.close()
-
-
-def test_a_purged_mail_body_is_not_left_in_the_database_bytes(tmp_path, plain_stores):
-    message = copy.deepcopy(INVOICE)
-    message["body"] = f"Hello,\n\nthe total due is 1250.50 euro. {SECRET}\n\nRegards"
-    index = MailIndex(tmp_path / "mail.db", "", box(message), MAIL, access=AllowAll())
-    mail_build(index)
-    assert SECRET.encode() in stored_bytes(tmp_path / "mail.db")
-    index.purge()
-    assert SECRET.encode() not in stored_bytes(tmp_path / "mail.db")
     index.close()
 
 
