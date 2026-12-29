@@ -197,23 +197,18 @@ def test_a_trip_is_found_from_the_tickets_and_bookings_and_everything_in_its_win
     assert titles == ["Flight out", "Hotel Delhi", "Taxi Delhi", "Flight back"]  # the taxi has no trip tag, but its date is inside the window
 
 
-def test_the_reader_counts_every_file_and_mail_it_will_take_before_reading(tmp_path):
+def test_the_reader_counts_local_files_before_reading(tmp_path):
     import argparse
     import json
 
     inbox = tmp_path / "inbox"
-    (inbox / "mail").mkdir(parents=True)
     (inbox / "a.txt").write_text("x")
     (inbox / "b.pdf").write_bytes(b"%PDF")
     (inbox / "skip.xyz").write_text("x")
-    (inbox / "mail" / "m.eml").write_text("Subject: hi\n\nbody")
-    ns = argparse.Namespace(inbox=str(inbox), out=str(tmp_path / "out"), collection=[], mail="")
+    ns = argparse.Namespace(inbox=str(inbox), out=str(tmp_path / "out"), collection=[])
     rounds.write_found(ns)
     assert json.loads((tmp_path / "out" / ".found").read_text()) == {
         "documents": 3,  # skip.xyz is counted too: no file is turned away for its ending
-        "mails": 1,
-        "attachments": 0,
-        "mail_connected": False,
         "by_folder": {"inbox": 3},
         "unread": {"counts": {}, "examples": {}},
     }
@@ -223,7 +218,7 @@ def test_reading_several_files_at_once_gives_the_same_result_as_one_at_a_time(tm
     inbox = tmp_path / "in"
     inbox.mkdir()
     for i in range(12):
-        (inbox / f"m{i}.eml").write_text(f"Subject: hello {i}\nFrom: a@b.c\n\nBody of mail {i} about invoice number {i}\n")
+        (inbox / f"m{i}.txt").write_text(f"Hello {i}\nBody of document {i} about invoice number {i}\n")
     (inbox / "twin1.txt").write_text("same words")
     (inbox / "twin2.txt").write_text("same words")  # the same content twice: read once, even when read at the same moment
     results = {}
