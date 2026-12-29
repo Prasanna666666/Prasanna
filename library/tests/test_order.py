@@ -13,6 +13,7 @@ def test_the_apps_are_served_in_their_order_with_loose_files_and_pictures_last(m
     assert priority.order() == ["health", "finance", "xdroptable"]
     assert priority.tiers()[0] == "area='health'" and priority.tiers()[-1] == "area='pictures'"
 
+
 def _add(conn, name, area, judged=0):
     conn.execute(
         "INSERT INTO documents (sha256, name, kind, text, area, judged) VALUES (?,?,?,?,?,?)", (name, name, "pdf", "Invoice text " + name, area, judged)
@@ -24,6 +25,7 @@ def test_finance_files_are_taken_before_health_files_and_before_loose_files(conn
         _add(conn, name, area)
     conn.commit()
     assert judging.waiting_files(conn, limit=5) == ["finance.pdf", "health.pdf", "other.pdf", "loose.pdf"]
+
 
 def test_each_step_counts_only_local_documents(conn, monkeypatch):
     monkeypatch.setattr(scanstatus, "_found", lambda: {"documents": 2})
@@ -40,6 +42,7 @@ def test_each_step_counts_only_local_documents(conn, monkeypatch):
     read = scanstatus._steps(conn, {"phase": 1})[0]
     assert [c["key"] for c in read["counts"]] == ["documents"]
     assert read["counts"][0]["total"] == 2
+
 
 def test_the_groups_of_the_app_served_first_are_read_first(conn, monkeypatch):
     from kit import extract
@@ -81,7 +84,6 @@ def test_a_cases_rank_follows_the_app_served_first_among_its_files(conn):
     assert {p["area"] for p in pieces} == {"finance", "health"}
 
 
-
 def test_the_apps_and_their_words_come_from_the_file_not_from_the_code(tmp_path, monkeypatch):
     from library import relevance
 
@@ -98,9 +100,7 @@ def test_the_apps_and_their_words_come_from_the_file_not_from_the_code(tmp_path,
 
 def test_once_step_one_is_over_it_is_done_and_the_totals_are_what_is_held(conn, monkeypatch):
 
-    monkeypatch.setattr(
-        scanstatus, "_found", lambda: {"documents": 5}
-    )  # more counted than there are: some are copies of each other, some cannot be read
+    monkeypatch.setattr(scanstatus, "_found", lambda: {"documents": 5})  # more counted than there are: some are copies of each other, some cannot be read
     _add(conn, "a.pdf", "finance", judged=1)
     conn.commit()
     steps = scanstatus._steps(conn, {"phase": 2})
@@ -123,6 +123,7 @@ def test_document_count_is_known_as_soon_as_the_reader_has_counted(conn, monkeyp
     monkeypatch.setattr(scanstatus, "_gone_through", dict)
     counts = {c["key"]: (c["known"], c["total"]) for c in scanstatus._steps(conn, {"phase": 1})[0]["counts"]}
     assert counts == {"documents": (True, 3)}
+
 
 def test_many_files_of_a_kind_about_no_app_are_suggested_as_a_new_app_and_can_become_one(conn, tmp_path, monkeypatch):
     import json
@@ -165,6 +166,7 @@ def test_each_step_lists_only_document_counts(conn, monkeypatch):
     monkeypatch.setattr(scanstatus, "_found", lambda: {"documents": 1})
     steps = scanstatus._steps(conn, {"phase": 4})
     assert all([c["key"] for c in step["counts"]] == ["documents"] for step in steps)
+
 
 def test_every_counted_file_is_accounted_for_as_read_identical_to_one_read_or_unreadable(conn, monkeypatch):
 
@@ -209,6 +211,7 @@ def test_the_document_count_is_shown_as_soon_as_it_is_known(conn, monkeypatch):
     monkeypatch.setattr(scanstatus, "_found", lambda: {"documents": 7})
     counts = {c["key"]: c["known"] for c in scanstatus._steps(conn, {"phase": 1})[0]["counts"]}
     assert counts == {"documents": True}
+
 
 def test_no_result_is_dropped_a_small_problem_is_put_right_and_a_damaged_one_is_read_again(conn, tmp_path, monkeypatch):
     import json
