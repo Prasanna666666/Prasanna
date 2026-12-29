@@ -48,7 +48,10 @@ public struct AtlasMacRoot: View {
             .background(AtlasStyle.canvas)
         }
         .frame(minWidth: 900, minHeight: 620)
-        .task { await model.refreshConnection() }
+        .task {
+            await model.refreshConnection()
+            await model.monitorConnection()
+        }
         .sheet(item: $model.passage) { passage in
             VStack(alignment: .leading, spacing: 16) {
                 HStack {
@@ -80,7 +83,7 @@ public struct AtlasMacRoot: View {
             }
             Spacer()
             VStack(alignment: .leading, spacing: 8) {
-                Text(model.connected ? "Private Core connected" : "Core unavailable")
+                Text(model.connected ? "Private Core connected" : (model.refreshing ? "Reconnecting" : "Core unavailable"))
                     .font(.system(size: 12)).foregroundStyle(AtlasStyle.inkMuted)
                 Button("Try again") { Task { await model.refreshConnection() } }
                     .buttonStyle(.plain).font(.system(size: 13, weight: .medium))
