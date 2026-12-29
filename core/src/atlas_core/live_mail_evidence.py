@@ -360,7 +360,7 @@ class LiveMailEvidence:
             return None
         return None
 
-    def list_useful_mail(self, limit: int = 30) -> dict[str, Any]:  # noqa: PLR0911, PLR0912 - fail closed on grant changes
+    def list_useful_mail(self, limit: int = 30) -> dict[str, Any]:  # noqa: PLR0911 - fail closed on grant changes
         """Live actionable mail facts using the same deterministic projection as the legacy MailIndex."""
         owner = self._owner()
         if owner is None:
