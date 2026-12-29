@@ -388,7 +388,7 @@
         });
         if (!response.ok) throw new Error('Dashboard refresh failed');
         const result = await response.json();
-        if (state.refreshDashboard) await state.refreshDashboard();
+        if (state.refreshDashboard) state.refreshDashboard(result.home, result.refreshed_at);
         return result.refreshed_at;
     };
 
@@ -449,17 +449,21 @@
         const versions = el('div');
         wrap.append(asks, suggest, refreshed, board, versions);
         showSuggestions(suggest);
-        const load = async () => {
-            const response = await fetch('/_atlas/api/home', { cache: 'no-store' });
-            if (!response.ok) throw new Error('Dashboard unavailable');
-            const { cards, builds } = await response.json();
+        const load = async (snapshot, refreshedAt) => {
+            let data = snapshot;
+            if (!data) {
+                const response = await fetch('/_atlas/api/home', { cache: 'no-store' });
+                if (!response.ok) throw new Error('Dashboard unavailable');
+                data = await response.json();
+            }
+            const { cards, builds } = data;
             const shown = HOME_ORDER.filter((id) => cards[id]).map((id) =>
                 state.modules.find((m) => m.id === id)
             );
             board.replaceChildren(...shown.filter(Boolean).map((m) => homeCard(m, cards[m.id])));
             if (!shown.length) board.append(firstRun());
             versions.replaceChildren(versionLine(builds || {}));
-            const updated = new Date();
+            const updated = refreshedAt ? new Date(refreshedAt) : new Date();
             const next = new Date(updated.getTime() + DASHBOARD_REFRESH_MS);
             refreshed.textContent =
                 'Updated ' + updated.toLocaleTimeString() + ' · next automatic refresh ' + next.toLocaleTimeString();
