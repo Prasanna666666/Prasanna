@@ -128,6 +128,7 @@ class Found:
     size: int
     mtime: float | None  # None: the file system gave no usable time (counted in coverage; ordered after every file that has one)
     kind: str  # "file" or a refusal code (symlink_refused)
+    version: str | None = None  # opaque stat identity: device, inode, size, mtime_ns and ctime_ns
 
 
 def race_safe_platform() -> bool:
@@ -197,7 +198,7 @@ class Scanner:
             return None
         if entry.is_file(follow_symlinks=False):
             st = entry.stat(follow_symlinks=False)
-            return Found(rel, st.st_size, self.stat_time(st), "file")
+            return Found(rel, st.st_size, self.stat_time(st), "file", _file_version(st))
         return Found(rel, 0, None, "unsupported_entry")  # a device, socket or pipe: reported, never opened
 
     def _listing(self, parts: tuple[str, ...], *, yield_to: Callable[[], bool] | None = None) -> list[tuple[str, Found | None]]:
@@ -306,6 +307,11 @@ class Scanner:
 
 def _source_identity(info: os.stat_result) -> tuple[int, int, int, int, int]:
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+def _file_version(info: os.stat_result) -> str:
+    """A stable opaque version identity that detects same-size replacements even when mtime is restored."""
+    return hashlib.sha256("|".join(str(value) for value in _source_identity(info)).encode("ascii")).hexdigest()
 
 
 def source_id_for(rel_path: str) -> str:
@@ -484,7 +490,7 @@ class Change:
     kind: str
 
 
-Snapshot = dict[str, tuple[int, float | None, str]]  # rel_path -> (size, mtime, kind) as last recorded
+Snapshot = dict[str, tuple[int, float | None, str, str | None]]  # rel_path -> (size, mtime, kind, file-version identity)
 
 
 class ChangeFeed(Protocol):
@@ -509,7 +515,7 @@ def diff_snapshot(known: Snapshot, found: Sequence[Found], cut_off: bool, *, yie
     for item in found:
         _check_yield(yield_to)
         seen.add(item.rel_path)
-        before, now = known.get(item.rel_path), (item.size, item.mtime, item.kind)
+        before, now = known.get(item.rel_path), (item.size, item.mtime, item.kind, item.version)
         if before is None or tuple(before) != now:
             out.append(Change(item.rel_path, "added" if before is None else "changed", item.size, item.mtime, item.kind))
     blocked = {item.rel_path for item in found if item.kind == "unreadable_directory"}
@@ -632,14 +638,14 @@ def _review_page_details(value: str | None) -> dict[str, Any]:
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS docs (
-  rel_path TEXT PRIMARY KEY, source_id TEXT UNIQUE NOT NULL, status TEXT NOT NULL, reason TEXT, content_sha TEXT, size INTEGER NOT NULL,
+  rel_path TEXT PRIMARY KEY, source_id TEXT UNIQUE NOT NULL, status TEXT NOT NULL, reason TEXT, content_sha TEXT, size INTEGER NOT NULL, version TEXT,
   mtime REAL, created TEXT, text TEXT, blocks TEXT, seen_gen INTEGER NOT NULL DEFAULT 0, pages TEXT, review_pages TEXT, ocr_candidates TEXT);
 CREATE INDEX IF NOT EXISTS docs_order ON docs (status, mtime DESC, rel_path);
 CREATE INDEX IF NOT EXISTS docs_seen_gen ON docs (seen_gen);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS arrivals (seq INTEGER PRIMARY KEY AUTOINCREMENT, rel_path TEXT NOT NULL, change TEXT NOT NULL, size INTEGER NOT NULL, mtime REAL, kind TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS arrivals (seq INTEGER PRIMARY KEY AUTOINCREMENT, rel_path TEXT NOT NULL, change TEXT NOT NULL, size INTEGER NOT NULL, mtime REAL, kind TEXT NOT NULL, version TEXT);
 CREATE INDEX IF NOT EXISTS arrivals_rel_path ON arrivals(rel_path);
-CREATE TABLE IF NOT EXISTS watch_snapshot (rel_path TEXT PRIMARY KEY, size INTEGER NOT NULL, mtime REAL, kind TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS watch_snapshot (rel_path TEXT PRIMARY KEY, size INTEGER NOT NULL, mtime REAL, kind TEXT NOT NULL, version TEXT);
 """
 # A mixed PDF stays failed for full-document coverage and old readers. Only its
 # verified text-layer pages are a searchable source in this reader.
@@ -971,6 +977,7 @@ class DocumentIndex(IndexStore):
         with self._lock:
             self._conn.executescript(_SCHEMA)
             self._ensure_readable_schema()
+        self._ensure_version_columns()
             if "details" not in {r["name"] for r in self._conn.execute("PRAGMA table_info(docs)")}:
                 self._conn.execute("ALTER TABLE docs ADD COLUMN details TEXT")  # every detail the file holds (document_details.py); one atomic statement
             if "pages" not in {r["name"] for r in self._conn.execute("PRAGMA table_info(docs)")}:
@@ -1006,6 +1013,13 @@ class DocumentIndex(IndexStore):
             for suffix in (".odt", ".xlsx", ".pptx", ".odp", ".ods"):
                 if suffix in EXTRACTORS:
                     self._migrate_format_coverage(f"readable_format_{suffix[1:]}_v1", suffix, previously_unsupported=True)
+
+    def _ensure_version_columns(self) -> None:
+        """Add durable file-version identity to pre-existing indexes; NULL legacy rows are re-detected on the next scan."""
+        for table in ("docs", "arrivals", "watch_snapshot"):
+            columns = {row["name"] for row in self._conn.execute(f"PRAGMA table_info({table})")}
+            if "version" not in columns:
+                self._conn.execute(f"ALTER TABLE {table} ADD COLUMN version TEXT")
 
     def _ensure_readable_schema(self) -> None:
         if self._conn.execute("PRAGMA user_version").fetchone()[0] > SCHEMA_VERSION:
@@ -1136,13 +1150,13 @@ class DocumentIndex(IndexStore):
         )
 
     def _note_file(self, item: Found, gen: int) -> None:
-        row = self._conn.execute("SELECT status, reason, content_sha, size, mtime FROM docs WHERE rel_path=?", (item.rel_path,)).fetchone()
+        row = self._conn.execute("SELECT status, reason, content_sha, size, mtime, version FROM docs WHERE rel_path=?", (item.rel_path,)).fetchone()
         status, reason = ("pending", None)
         if item.kind != "file":
             status, reason = "failed", item.kind
         elif EXTRACTORS.get(PurePosixPath(item.rel_path).suffix.lower()) is None:
             status, reason = "unsupported", "unsupported_format"
-        if row is not None and (row["size"], row["mtime"]) == (item.size, item.mtime):
+        if row is not None and (row["size"], row["mtime"], row["version"]) == (item.size, item.mtime, item.version):
             retained = row["status"] in ("indexed", status)
             retained = retained or (status == "pending" and row["reason"] in ("ocr_required", "unread_document_parts") and row["content_sha"] is not None)
         else:
@@ -1152,8 +1166,8 @@ class DocumentIndex(IndexStore):
             return  # unchanged since it was last indexed (or last judged): nothing to redo
         self._conn.execute("DELETE FROM postings WHERE key=?", (item.rel_path,))  # a changed file is answered from nothing until it is indexed again
         self._conn.execute(
-            "INSERT OR REPLACE INTO docs (rel_path, source_id, status, reason, size, mtime, seen_gen) VALUES (?,?,?,?,?,?,?)",
-            (item.rel_path, source_id_for(item.rel_path), status, reason, item.size, item.mtime, gen),
+            "INSERT OR REPLACE INTO docs (rel_path, source_id, status, reason, size, mtime, version, seen_gen) VALUES (?,?,?,?,?,?,?,?)",
+            (item.rel_path, source_id_for(item.rel_path), status, reason, item.size, item.mtime, item.version, gen),
         )
 
     # -- the folder-arrival watcher (UC-039): a durable journal of what changed, applied a bounded batch at a time ---------------------------------------
@@ -1171,7 +1185,7 @@ class DocumentIndex(IndexStore):
             "WHERE NOT EXISTS (SELECT 1 FROM watch_snapshot w WHERE w.rel_path=d.rel_path) "
             "AND NOT EXISTS (SELECT 1 FROM arrivals a WHERE a.rel_path=d.rel_path)"
         )
-        return {r["rel_path"]: (int(r["size"]), r["mtime"], r["kind"]) for r in rows}
+        return {r["rel_path"]: (int(r["size"]), r["mtime"], r["kind"], r["version"]) for r in rows}
 
     def detect_arrivals(self, *, yield_to: Callable[[], bool] | None = None, only: str | None = None) -> int:
         """Ask the feed what changed against the stored snapshot and record each change as ONE journal entry, in the same transaction that moves the
@@ -1180,7 +1194,7 @@ class DocumentIndex(IndexStore):
         self._require()
         with self._watch_lock:
             with self._lock:
-                known: Snapshot = {r["rel_path"]: (int(r["size"]), r["mtime"], r["kind"]) for r in self._conn.execute("SELECT * FROM watch_snapshot")}
+                known: Snapshot = {r["rel_path"]: (int(r["size"]), r["mtime"], r["kind"], r["version"]) for r in self._conn.execute("SELECT * FROM watch_snapshot")}
                 cursor = self._meta("feed_cursor") or None
                 baseline = self._untracked_local_files() if self.feed is None else {}
                 known.update(baseline)
@@ -1200,13 +1214,13 @@ class DocumentIndex(IndexStore):
                 for c in changes:
                     _check_yield(yield_to)
                     self._conn.execute(
-                        "INSERT INTO arrivals (rel_path, change, size, mtime, kind) VALUES (?,?,?,?,?)", (c.rel_path, c.change, c.size, c.mtime, c.kind)
+                        "INSERT INTO arrivals (rel_path, change, size, mtime, kind, version) VALUES (?,?,?,?,?,?)", (c.rel_path, c.change, c.size, c.mtime, c.kind, c.version)
                     )
                     if c.change == "removed":
                         self._conn.execute("DELETE FROM watch_snapshot WHERE rel_path=?", (c.rel_path,))
                     else:
                         self._conn.execute(
-                            "INSERT OR REPLACE INTO watch_snapshot (rel_path, size, mtime, kind) VALUES (?,?,?,?)", (c.rel_path, c.size, c.mtime, c.kind)
+                            "INSERT OR REPLACE INTO watch_snapshot (rel_path, size, mtime, kind, version) VALUES (?,?,?,?,?)", (c.rel_path, c.size, c.mtime, c.kind, c.version)
                         )
                     self._hit("arrival:staged")
                 _check_yield(yield_to)
@@ -1244,7 +1258,7 @@ class DocumentIndex(IndexStore):
         elif row["change"] == "withheld":
             self._withhold_paths([(row["rel_path"],)])
         else:
-            self._note_file(Found(row["rel_path"], int(row["size"]), row["mtime"], row["kind"]), int(self._meta("generation", "0")))
+            self._note_file(Found(row["rel_path"], int(row["size"]), row["mtime"], row["kind"], row["version"]), int(self._meta("generation", "0")))
         self._hit("arrival:mid_commit")
         self._set_meta("arrival_cursor", str(row["seq"]))
         self._set_meta("arrivals_applied", str(int(self._meta("arrivals_applied", "0")) + 1))
