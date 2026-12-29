@@ -1056,19 +1056,20 @@ def read_attachments(raw: bytes, room: int, current_authority: Callable[[], bool
     if blocked:
         unopened.append(("", "unsafe_name"))
     digest = hashlib.sha256(raw).hexdigest()
-    for path, name in choices[:MAX_READ_ATTACHMENTS]:
-        if PurePosixPath(name).suffix.casefold() in _IMAGE_TYPES:
-            continue
+    for index, (path, name) in enumerate(choices):
+        # Review every part, including images and parts beyond the model-input cap.
+        # The cap limits delivery, never whether the safety gate runs.
         try:
             found = review_selected_attachment(SelectedAttachment(digest, path), read_message_snapshot=lambda: raw, current_authority=current_authority)
         except AttachmentRefused as error:
             unopened.append((name, _UNREAD_KINDS.get(str(error), "damaged")))
             continue
-        if found.extracted is None:
+        if index >= MAX_READ_ATTACHMENTS:
+            unopened.append((name, "too_many_files"))
+        elif found.extracted is None:
             unopened.append((name, found.status))
         elif room > 0:
             text = f"Attachment {name}:\n{found.extracted.text}"[:room]
             words.append(text)
             room -= len(text)
-    unopened += [(name, "too_many_files") for _path, name in choices[MAX_READ_ATTACHMENTS:]]
     return "\n\n".join(words), unopened
