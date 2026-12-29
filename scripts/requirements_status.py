@@ -188,20 +188,20 @@ EXPLICIT.setdefault("DOC-04", []).extend(
 )
 EXPLICIT.setdefault("MAIL-03", []).extend(
     [
-        "core/tools/atlas_mail_gmail_web.py",
-        "core/tools/atlas_mail_web.py",
+        "core/tools/atlas_chat_web.py",
+        "core/tools/atlas_home_web.py",
         "core/tools/atlas_web.py",
     ]
 )
 EXPLICIT.setdefault("MAIL-04", []).extend(
     [
-        "core/tools/atlas_mail_gmail_web.py",
+        "core/tools/atlas_chat_web.py",
         "core/src/atlas_core/provider_mail_session.py",
     ]
 )
 EXPLICIT.setdefault("MAIL-06", []).extend(
     [
-        "core/tools/atlas_mail_gmail_web.py",
+        "core/tools/atlas_chat_web.py",
     ]
 )
 EXPLICIT.setdefault("CON-01", []).extend(
