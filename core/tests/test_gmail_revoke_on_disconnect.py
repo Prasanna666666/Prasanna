@@ -81,5 +81,3 @@ def test_another_owner_cannot_end_this_owners_grant_or_sign_in():
     assert connect.disconnect_revoking("someone-else", "gmail") == (True, True)
     assert google.calls == []
     assert connect.status("owner", "gmail", owner_current=ALWAYS) == "connected"
-
-
