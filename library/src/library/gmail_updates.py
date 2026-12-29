@@ -20,6 +20,7 @@ from .gmail_sync import sync_gmail
 _CACHE_LIMIT = 30
 _CACHE_TTL_SECONDS = 24 * 60 * 60
 _lock = threading.Lock()
+_sync_lock = threading.Lock()
 _recent: deque[tuple[float, dict[str, str]]] = deque(maxlen=_CACHE_LIMIT)
 _last_sync: str | None = None
 _last_error: str | None = None
@@ -61,13 +62,14 @@ def refresh_gmail_updates() -> dict[str, Any]:
             "error": None,
         }
     try:
-        client = client_from_keychain(client_id)
-        fresh: list[dict[str, str]] = []
+        with _sync_lock:
+            client = client_from_keychain(client_id)
+            fresh: list[dict[str, str]] = []
 
-        def consume(message: SafeGmailMessage) -> None:
-            fresh.append(_summary(message))
+            def consume(message: SafeGmailMessage) -> None:
+                fresh.append(_summary(message))
 
-        result = sync_gmail(client, _checkpoint_path(), consume)
+            result = sync_gmail(client, _checkpoint_path(), consume)
         now = time.monotonic()
         with _lock:
             _prune(now)
