@@ -73,10 +73,10 @@ def test_trip_records_are_included_in_the_travel_insight_group():
 
 def test_spending_split_uses_today_and_the_fixed_preceding_window():
     items = [
-        Tx("2026-12-29", "expense", Decimal("30.00"), "EUR"),
-        Tx("2026-12-28", "expense", Decimal("60.00"), "EUR"),
-        Tx("2026-12-01", "expense", Decimal("30.00"), "EUR"),
-        Tx("2026-12-29", "income", Decimal("100.00"), "EUR"),
+        Tx("one", "2026-12-29", Decimal("30.00"), "expense", "other", "shop", "EUR"),
+        Tx("two", "2026-12-28", Decimal("60.00"), "expense", "other", "shop", "EUR"),
+        Tx("three", "2026-12-01", Decimal("30.00"), "expense", "other", "shop", "EUR"),
+        Tx("four", "2026-12-29", Decimal("100.00"), "income", "salary", "employer", "EUR"),
     ]
     currency, today, usual = insights.spending_split(items, date(2026, 12, 29))
     assert (currency, today, usual) == ("EUR", Decimal("30.00"), Decimal("3.00"))
@@ -85,7 +85,7 @@ def test_spending_split_uses_today_and_the_fixed_preceding_window():
 def test_spending_split_refuses_to_combine_currencies():
     items = [
         Tx("2026-12-29", "expense", Decimal("30.00"), "EUR"),
-        Tx("2026-12-28", "expense", Decimal("20.00"), "USD"),
+        Tx("two", "2026-12-28", Decimal("20.00"), "expense", "other", "shop", "USD"),
     ]
     with pytest.raises(CalcError, match="mixed_currency"):
         insights.spending_split(items, date(2026, 12, 29))
