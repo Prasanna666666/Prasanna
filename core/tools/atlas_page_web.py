@@ -12,7 +12,7 @@ import html
 import itertools
 import re
 from collections.abc import Callable, Mapping, Sequence
-from datetime import date
+from datetime import date, datetime
 from itertools import groupby
 from pathlib import Path
 from types import SimpleNamespace
@@ -795,12 +795,21 @@ def page(
     action = "" if empty and not first and not photos else _action(name, running)
     title = TITLES[name]
     said = f"<span class='kicker'>{today.strftime('%A')} {today.day} {MONTHS_LONG[today.month - 1]}</span>" if name == "today" else ""
+    updated = datetime.now().astimezone()
+    updated_iso = _e(updated.isoformat(timespec="seconds"))
+    updated_label = _e(updated.strftime("%H:%M"))
     head = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
         f"<title>Atlas {_e(title)}</title><style>{_CSS}{PAGE_CSS}</style></head><body>"
     )
     script = f"<script>{PHOTO_SCRIPT}</script>" if name in ("photos", "today") else ""
-    content = f"<div class='page p-{name}' data-live='{'5' if running else '30'}'><header class='top'><div>{said}<h1>{_e(title)}</h1></div>{action}</header>{body}</div>{script}"
+    # Running pages keep their short completion check; settled dashboards refresh once an hour.
+    interval = 5 if running else 3600
+    content = (
+        f"<div class='page p-{name}' data-live='{interval}' data-fresh='1'>"
+        f"<header class='top'><div>{said}<h1>{_e(title)}</h1>"
+        f"<time class='kicker last-updated' datetime='{updated_iso}'>Last updated {updated_label}</time></div>{action}</header>{body}</div>{script}"
+    )
     return (head + open_shell(SECTION.get(name, name)) + content + close_shell() + "</body></html>").encode()
 
 
