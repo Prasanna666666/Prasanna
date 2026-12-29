@@ -2258,6 +2258,56 @@ class TaskService:
             answer = skill_calls.refused_answer(answer)  # still asked for after the last allowed round: never shown as the answer
         return answer, context, added, calls, limits, measured
 
+    def _draft_model(
+        self,
+        task_id: str,
+        token: PermitToken,
+        question: str,
+        facts: tuple[str, ...],
+        turns: tuple[tuple[str, str], ...],
+        ranked: list[dict[str, Any]],
+        context: ModelContext,
+        *,
+        background: bool,
+        alone: bool,
+        talk: bool,
+    ) -> tuple[Any, ModelContext, list[dict[str, Any]], int, dict[str, Any], list[dict[str, Any]], list[Any]]:
+        d = self._d
+        d.log.emit("model.requested", "gate", task_id, count=len(context.passages))
+        saved = d.store.checkpoint(task_id)[1]
+        mode, choice = saved.get("model_mode"), saved.get("model_choice")
+        priority = "background" if background else None
+        notes = () if alone or background else self._specialist_notes(task_id, token, question, ranked)
+        context = replace(context, notes=notes, web_tool=chat_web_tool.enabled(d.chat_internet))
+        ready = str(saved.get("chat_plan", {}).get("reply") or "") if talk else ""
+        added, calls, limits, measured, web_calls = _empty_draft_metadata()
+        if ready:
+            answer = ModelAnswer(ready)
+        else:
+            answer = self._draft_step(task_id, token, context, mode, priority, choice)
+            answer, context, web_measured, web_calls = self._answer_with_web(
+                task_id, token, context, answer, mode, priority, choice, facts
+            )
+            rnd = _DraftRound(question, ranked, facts, turns, mode, priority, choice)
+            answer, context, added, calls, limits, measured = self._answer_with_skills(
+                task_id, token, rnd, context, answer
+            )
+            measured = [*web_measured, *measured]
+        answer = self._fully_cited(answer, context, added)
+        answer = self._standing(task_id, answer, context, added) or answer
+        if not background and not self._would_hold(task_id, answer, context, added):
+            second = self._fully_cited(
+                self._draft_step(task_id, token, replace(context, again=True), mode, priority, choice),
+                context,
+                added,
+            )
+            measured.append(dict(second.metrics or {}))
+            second = None if skill_calls.looks_like_call(second.text) else self._standing(
+                task_id, second, context, added, last=True
+            )
+            answer = second or answer
+        return answer, context, added, calls, limits, measured, web_calls
+
     def _draft(self, task_id: str, token: PermitToken, question: str, passages: list[dict[str, Any]]) -> None:
         d = self._d
         self._boundary(task_id)
@@ -2265,42 +2315,20 @@ class TaskService:
         facts, turns, chat_record = self._chat_context(task_id, token, question)
         background = d.store.record(task_id)["idempotency_key"].startswith("highlights-")
         planned = d.store.checkpoint(task_id)[1].get("chat_plan", {})
-        talk = not passages and not background and bool(planned.get("proposed")) and not planned.get("queries")  # the model chose to look nothing up
-        alone = talk or (not passages and not facts and not any(answer for _, answer in turns))  # no record to answer from: the model replies in its own words
+        talk = not passages and not background and bool(planned.get("proposed")) and not planned.get("queries")
+        alone = talk or (not passages and not facts and not any(answer for _, answer in turns))
         if alone and (background or not self._can_plan(task_id) or d.store.checkpoint(task_id)[1].get("excluded_sensitive")):
             return self._no_evidence(task_id)
         ranked = self._prioritize_personal_sources(task_id, question, passages)
-        context = self._builder.build(token, question, ranked, d.clock(), "talk" if talk else "reply" if alone else "answer", facts=facts, turns=turns)
-        d.log.emit("model.requested", "gate", task_id, count=len(context.passages))
+        context = self._builder.build(
+            token, question, ranked, d.clock(), "talk" if talk else "reply" if alone else "answer",
+            facts=facts, turns=turns,
+        )
         try:
-            saved = d.store.checkpoint(task_id)[1]
-            # A failed intent pass must not trigger personal-data retrieval, but it must not
-            # disable ordinary conversation either. The direct reply path is deliberately
-            # evidence-free: plain_reply rejects unsupported claims about the owner.
-            mode, choice = saved.get("model_mode"), saved.get("model_choice")
-            priority = "background" if background else None
-            notes = () if alone or background else self._specialist_notes(task_id, token, question, ranked)
-            context = replace(context, notes=notes, web_tool=chat_web_tool.enabled(d.chat_internet))  # web_lookup: only while the owner's switch is on
-            ready = str(planned.get("reply") or "") if talk else ""  # a greeting the model answered while it decided: not asked a second time
-            added, calls, limits, measured, web_calls = _empty_draft_metadata()
-            if ready:
-                # The planner has already produced the complete conversational reply. Do not
-                # wake web tools, specialist agents or a second model pass for a turn that
-                # explicitly selected no personal sources and requested no action.
-                answer = ModelAnswer(ready)
-            else:
-                answer = self._draft_step(task_id, token, context, mode, priority, choice)
-                answer, context, web_measured, web_calls = self._answer_with_web(task_id, token, context, answer, mode, priority, choice, facts)
-                rnd = _DraftRound(question, ranked, facts, turns, mode, priority, choice)
-                answer, context, added, calls, limits, measured = self._answer_with_skills(task_id, token, rnd, context, answer)
-                measured = [*web_measured, *measured]
-            answer = self._fully_cited(answer, context, added)
-            answer = self._standing(task_id, answer, context, added) or answer  # one sentence that cannot be proven never takes the rest with it
-            if not background and not self._would_hold(task_id, answer, context, added):  # a second try, told only that the first one did not match
-                second = self._fully_cited(self._draft_step(task_id, token, replace(context, again=True), mode, priority, choice), context, added)
-                measured.append(dict(second.metrics or {}))
-                second = None if skill_calls.looks_like_call(second.text) else self._standing(task_id, second, context, added, last=True)
-                answer = second or answer
+            answer, context, added, calls, limits, measured, web_calls = self._draft_model(
+                task_id, token, question, facts, turns, ranked, context,
+                background=background, alone=alone, talk=talk,
+            )
         except ModelUnavailable:
             if alone:
                 return self._no_evidence(task_id)
@@ -2311,12 +2339,15 @@ class TaskService:
         if alone and not reply:
             return self._no_evidence(task_id)
         d.faults.hit("mid:drafted")
-        payload = {**self._draft_payload(task_id, token, answer, context, added, calls, limits), **chat_record, "call_metrics": measured}
+        payload = {
+            **self._draft_payload(task_id, token, answer, context, added, calls, limits),
+            **chat_record,
+            "call_metrics": measured,
+        }
         if reply:
-            # talk: the message needed no record, so nothing about it is unfinished
             payload |= {"reply": True, "talk": talk and alone, "partial": payload.get("partial", False) or (alone and not talk)}
         if web_calls:
-            payload["web_calls"] = web_calls  # a count only, never the query words or the result text
+            payload["web_calls"] = web_calls
         self._commit_restricted(
             {source: list(grant) for source, grant in token.grants.items()},
             {p["evidence"]["source_type"] for p in ranked},
