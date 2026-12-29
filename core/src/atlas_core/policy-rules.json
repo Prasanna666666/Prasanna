@@ -72,7 +72,7 @@
   "document_index_source": "documents",
   "apple_notes_source": "notes",
   "read_by_model": ["mail", "mail_attachment"],
-  "watch_pace": {"mail": "morning", "documents": "asked", "photos": "asked", "finance": "asked", "health": "asked", "calendar": "asked", "notes": "morning"},
+  "watch_pace": {"mail": "asked", "documents": "asked", "photos": "asked", "finance": "asked", "health": "asked", "calendar": "asked", "notes": "asked"},
   "undated_sources": ["notes", "contacts", "finance", "health"],
   "mail_index_source": "mail",
   "account_bound_sources": ["mail", "calendar", "contacts", "notes", "photos"],
