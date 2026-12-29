@@ -88,8 +88,6 @@ def google():
         }
     )
 
-
-
 def test_sign_in_renews_a_lapsed_access_and_surfaces_provider_failure(google):
     kept = GmailSignIn(Keychain(), transport=google)
     kept.keep(CLIENT, "syntheticSecret", "syntheticRenewal")
@@ -135,5 +133,3 @@ def test_a_keychain_that_refuses_leaves_gmail_connected_for_now_and_says_when_it
     kept = GmailSignIn(Refuses())
     kept.keep(CLIENT, "", "syntheticRenewal")
     assert not kept.kept() and kept.forget() is False
-
-
