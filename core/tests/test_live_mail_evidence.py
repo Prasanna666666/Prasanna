@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 
+from atlas_core.app import _Retriever, _Sources
+from atlas_core.consent import ConsentService
 from atlas_core.live_mail_evidence import LiveMailEvidence
 
 
@@ -56,12 +58,16 @@ class ProviderPort:
 def test_chat_mail_passages_are_provider_backed_and_citations_reopen_the_exact_message():
     access, port = Access(), ProviderPort()
     live = LiveMailEvidence(port, Clients(), access, ("gmail",))
-    passages = live.search("mail", "invoice")
+    retriever = _Retriever({})
+    retriever.set_live_mail(live)
+    passages = list(retriever.search("mail", "invoice"))
 
     assert len(passages) == 1
     evidence = passages[0]["evidence"]
     assert evidence["source_type"] == "mail"
-    source = live.get(evidence["source_id"])
+    sources = _Sources({})
+    sources.set_live_mail(live)
+    source = sources.get(evidence["source_id"])
     assert source is not None and source.text == "Invoice AC-21 is 500 EUR."
     assert port.calls.count("search") >= 2  # retrieval and exact citation revalidation
 
@@ -69,12 +75,16 @@ def test_chat_mail_passages_are_provider_backed_and_citations_reopen_the_exact_m
 def test_chat_attachment_passages_require_both_grants_and_use_the_quarantined_preview():
     access, port = Access(), ProviderPort()
     live = LiveMailEvidence(port, Clients(), access, ("gmail",))
-    passages = live.search("mail_attachment", "invoice")
+    retriever = _Retriever({})
+    retriever.set_live_mail(live)
+    passages = list(retriever.search("mail_attachment", "invoice"))
 
     assert len(passages) == 1
     evidence = passages[0]["evidence"]
     assert evidence["source_type"] == "mail_attachment"
-    source = live.get(evidence["source_id"])
+    sources = _Sources({})
+    sources.set_live_mail(live)
+    source = sources.get(evidence["source_id"])
     assert source is not None and "500 EUR" in source.text
     assert port.calls.count("attachments") >= 2
 
@@ -91,8 +101,10 @@ def test_pages_and_dashboards_use_the_same_live_connector_for_mail_and_attachmen
     access, port = Access(), ProviderPort()
     live = LiveMailEvidence(port, Clients(), access, ("gmail",))
 
-    mail = live.list_useful_mail()
-    attachments = live.list_mail_attachments()
+    consent = ConsentService(None, None, {})
+    consent.set_live_mail(live)
+    mail = consent.list_useful_mail()
+    attachments = consent.list_mail_attachments()
 
     assert mail == {"state": "available", "items": [{"kind": "message"}]}
     assert attachments["state"] == "available"
