@@ -441,7 +441,7 @@ def _queue(status: dict) -> str:
         newest = row.get("newest_indexed") or "none"
         if row.get("indexing_off"):
             rows.append(
-                f"<li>{html.escape(str(row.get('source_type')))}: not indexed automatically (you have not pressed Index now), "
+                f"<li>{html.escape(str(row.get('source_type')))}: automatic indexing is off, "
                 f"{html.escape(str(row.get('indexed')))} item(s) kept from before.</li>"
             )
             continue
