@@ -3,6 +3,7 @@
 Only the provider history cursor is persisted here. Message bodies and attachments
 are passed to the caller transiently and are never written by this module.
 """
+
 from __future__ import annotations
 
 from collections.abc import Callable
