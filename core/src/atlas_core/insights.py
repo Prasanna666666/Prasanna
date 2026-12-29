@@ -90,6 +90,8 @@ def mail_cards(mail: Mapping[str, Any] | None) -> list[dict[str, str]]:
     if not mail or mail.get("state") != "available" or not mail.get("items"):
         return []
     items = list(mail["items"])
+    if all(item.get("kind") == "message" for item in items):
+        return [_card("inbox", "Mail messages", str(len(items)), "Recent messages from the connected provider")]
     kinds: dict[str, int] = {}
     for item in items:
         kinds[str(item.get("kind", "item"))] = kinds.get(str(item.get("kind", "item")), 0) + 1
