@@ -1,4 +1,4 @@
-"""Criteria 1, 2 and 6: the policy decides before anything is retrieved; restricted and deferred sources never enter a context; Mail stays a separate, default-deny source."""
+"""Criteria 1, 2 and 6: the policy decides before retrieval; restricted and deferred sources never enter context; Mail stays default-deny."""
 
 from __future__ import annotations
 
