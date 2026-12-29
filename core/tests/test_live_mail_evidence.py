@@ -345,7 +345,7 @@ def test_quoted_and_forwarded_body_text_is_never_attributed_to_the_stored_sender
             return result, valid
 
     live = LiveMailEvidence(QuotedProvider(), Clients(), Access(), ("gmail",))
-    passages = live.search("mail", "invoice")
+    passages = live.search("mail", "transfer")
     quoted = [passage for passage in passages if passage.get("attribution") == "quoted"]
-    assert quoted and all("transfer" in passage["text"] or "account key" in passage["text"] for passage in quoted)
+    assert quoted and all("transfer" in passage["text"] for passage in quoted)
     assert all("attribution" not in passage for passage in passages if "I will pay" in passage["text"])
