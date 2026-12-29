@@ -1046,7 +1046,7 @@ _UNREAD_KINDS = {"attachment_unsupported_format": "a_kind_atlas_does_not_open", 
 
 def read_attachments(raw: bytes, room: int, current_authority: Callable[[], bool]) -> tuple[str, list[tuple[str, str]]]:
     """The words of the files attached to one message, for the local model, and the files that were not opened as (name, reason). Each file goes through
-    the safety check and the separate parser process. Pictures carry no words here and are passed over. Nothing is written."""
+    the safety check and the separate parser process. Images are safety-reviewed here but not text-extracted by this path. Nothing is written."""
     words: list[str] = []
     unopened: list[tuple[str, str]] = []
     try:
