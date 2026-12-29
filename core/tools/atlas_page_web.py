@@ -799,9 +799,28 @@ def page(
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
         f"<title>Atlas {_e(title)}</title><style>{_CSS}{PAGE_CSS}</style></head><body>"
     )
-    script = f"<script>{PHOTO_SCRIPT}</script>" if name in ("photos", "today") else ""
-    content = f"<div class='page p-{name}' data-live='{'5' if running else '30'}'><header class='top'><div>{said}<h1>{_e(title)}</h1></div>{action}</header>{body}</div>{script}"
+    scripts = (f"<script>{PHOTO_SCRIPT}</script>" if name in ("photos", "today") else "")
+    if name in LIVE_REFRESH_PAGES:
+        scripts += f"<script>{LIVE_REFRESH_SCRIPT}</script>"
+    content = f"<div class='page p-{name}' data-live='{'5' if running else '30'}'><header class='top'><div>{said}<h1>{_e(title)}</h1></div>{action}</header>{body}</div>{scripts}"
     return (head + open_shell(SECTION.get(name, name)) + content + close_shell() + "</body></html>").encode()
+
+
+# Dashboard pages re-read live provider evidence while visible; the 05:00 run remains recovery only.
+LIVE_REFRESH_PAGES = frozenset(("today", "money", "health", "energy", "travel"))
+LIVE_REFRESH_SCRIPT = """
+(function(){
+  var root=document.querySelector('.page[data-live]');if(!root)return;
+  var pages=['p-today','p-money','p-health','p-energy','p-travel'];
+  if(!pages.some(function(name){return root.classList.contains(name);}))return;
+  var timer=null,delay=60000;
+  function schedule(ms){if(timer!==null)clearTimeout(timer);timer=setTimeout(refresh,ms);}
+  function refresh(){if(document.visibilityState==='visible')window.location.reload();else schedule(delay);}
+  document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible')schedule(1000);});
+  window.addEventListener('pagehide',function(){if(timer!==null)clearTimeout(timer);});
+  schedule(delay);
+})();
+"""
 
 
 # Photos open full screen in place (arrows and swipe move, Esc closes), and a place filters the wall without a new page.
