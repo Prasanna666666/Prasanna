@@ -14,7 +14,7 @@ The evolved Atlas product and target are specified in [Project Genesis](genesis/
 - [Intelligence and performance](genesis/INTELLIGENCE_AND_PERFORMANCE.md)
 - [Internet and network policy](genesis/INTERNET_AND_NETWORK_POLICY.md)
 - [Delivery protocol](genesis/DELIVERY_PROTOCOL.md)
-- [Current acceptance register (sole live approval counts)](genesis/CLOSURE_REGISTER.md)
+- [Current acceptance register (sole live approval counts)](genesis/ACCEPTANCE_TEST_MATRIX.md)
 - [Requirements (single source of truth)](REQUIREMENTS.md)
 - [Branch-history reconciliation](genesis/BRANCH_HISTORY_RECONCILIATION.md)
 
