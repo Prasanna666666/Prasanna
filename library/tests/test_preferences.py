@@ -1,0 +1,36 @@
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from library import preferences
+
+
+def test_document_indexing_preference_is_persisted_without_mail_settings(tmp_path, monkeypatch):
+    monkeypatch.setenv("ATLAS_HOME", str(tmp_path))
+    assert preferences.get_preferences() == {"documents_auto": False, "photos_auto": False}
+
+    saved = preferences.set_preferences({"documents_auto": True})
+
+    assert saved == {"documents_auto": True, "photos_auto": False}
+    assert preferences.get_preferences() == saved
+    raw = json.loads((tmp_path / "indexing-preferences.json").read_text())
+    assert raw == {"documents_auto": True}
+    assert "mail" not in raw
+
+
+def test_document_indexing_preference_can_be_disabled(tmp_path, monkeypatch):
+    monkeypatch.setenv("ATLAS_HOME", str(tmp_path))
+    preferences.set_preferences({"documents_auto": True})
+
+    assert preferences.set_preferences({"documents_auto": False}) == {
+        "documents_auto": False,
+        "photos_auto": False,
+    }
+
+
+def test_non_boolean_preference_is_rejected(tmp_path, monkeypatch):
+    monkeypatch.setenv("ATLAS_HOME", str(tmp_path))
+    with pytest.raises(ValueError):
+        preferences.set_preferences({"documents_auto": "yes"})
