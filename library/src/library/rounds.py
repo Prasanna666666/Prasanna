@@ -33,6 +33,9 @@ def collections(specs: list[str]) -> list[tuple[str, Path]]:
     return found
 
 
+MAIL_SUFFIXES = {".eml", ".emlx", ".mbox"}
+
+
 def _local_file(path: Path) -> bool:
     if path.suffix.lower() in MAIL_SUFFIXES:
         return False
