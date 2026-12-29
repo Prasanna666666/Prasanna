@@ -158,7 +158,6 @@ struct MobileSettingsView: View {
     private var assistantPage: some View {
         VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
             MobileGroup("Model") {
-                ValueRow(label: "Answering now", value: modelChoice.map { $0.choice == "auto" ? "Auto" : $0.choice } ?? (modelNotice ?? "Not reported"))
                 if modelChoice != nil {
                     choiceRow("Default model", modelSelection, modelOptions)
                 }
@@ -171,15 +170,6 @@ struct MobileSettingsView: View {
                     ))
                 } else {
                     ValueRow(label: "Internet for answers", value: "Not reported")
-                }
-            }
-            MobileGroup("Installed models") {
-                if let eligible = modelChoice?.eligible, !eligible.isEmpty {
-                    ForEach(eligible) { descriptor in
-                        ValueRow(label: descriptor.modelId, value: descriptor.role)
-                    }
-                } else {
-                    ValueRow(label: "Installed models", value: "None yet")
                 }
             }
         }
