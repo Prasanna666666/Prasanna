@@ -55,10 +55,7 @@ def connect_page(core_link: Any, notice: str = "") -> bytes:
         "unavailable": "The Core is not connected, so Gmail cannot be managed here.",
     }
     if state == "connected":
-        account = current.get("account")
-        last = current.get("last_check")
-        detail = f"<p>Account: <strong>{_e(account)}</strong></p>" if account else ""
-        detail += f"<p>Last successful check: {_e(last)}</p>" if last else ""
+        detail = ""
         actions = "<p><a class='btn' href='/home'>Open Home chat</a></p><form method='post' action='/mail/disconnect'><button type='submit'>Disconnect Gmail</button></form>"
     elif state == "waiting":
         detail, actions = "", "<p><a href='/mail/connect'>Check again</a></p><form method='post' action='/mail/disconnect'><button type='submit'>Cancel sign-in</button></form>"
