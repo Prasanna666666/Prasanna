@@ -333,6 +333,8 @@ class LiveMailEvidence:
                 item, preview_current = preview
                 if not preview_current() or not ticket_current():
                     return {"state": "not_connected", "items": []}
+                if not item["text"]:
+                    continue
                 fact = useful_mail_facts(
                     item["message_id"], item.get("sender"), item.get("date"), item.get("subject"), item["text"], provider=provider
                 )
