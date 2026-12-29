@@ -47,7 +47,7 @@ enum AtlasStyle {
 enum AtlasPreferences {
     enum Appearance: String, CaseIterable, Sendable { case system, light, dark }
     enum TextSize: String, CaseIterable, Sendable { case standard, large }
-    enum StartScreen: String, CaseIterable, Sendable { case home, today, chat }
+    enum StartScreen: String, CaseIterable, Sendable { case home, today }
 
     static let appearanceKey = "atlas.settings.appearance"
     static let textSizeKey = "atlas.settings.textSize"
@@ -65,12 +65,7 @@ enum AtlasPreferences {
     }
     /// The weather line on Home is on by default.
     static var weatherLine: Bool { UserDefaults.standard.object(forKey: weatherLineKey) as? Bool ?? true }
-    /// Assistant: the model shown and the per-kind routing choice ("auto" or an installed model id). Kept on this Mac.
-    static let defaultModelKey = "atlas.settings.defaultModel"
     static let showModelKey = "atlas.settings.showModel"
-    static let routeQuickKey = "atlas.settings.route.quick"
-    static let routeResearchKey = "atlas.settings.route.research"
-    static let routeLongKey = "atlas.settings.route.long"
     /// Insights: sources left out of Today's insights and whether they show on Today.
     static let insightSourcesOffKey = "atlas.settings.insightSourcesOff"
     static let showInsightsKey = "atlas.settings.showInsights"
@@ -86,8 +81,6 @@ enum AtlasPreferences {
     static let notifyAllKey = "atlas.settings.notify.all"
 
     enum Density: String, CaseIterable, Sendable { case comfortable, compact }
-    /// Routing for the next question: Auto, or the model kept for that kind of question (route keys above).
-    enum Routing: String, CaseIterable, Sendable { case auto, quick, research, long }
     /// The four local notifications Settings can switch off.
     enum Notice: CaseIterable, Sendable {
         case approvals, bills, trips, health
@@ -101,22 +94,8 @@ enum AtlasPreferences {
         }
     }
 
-    static let routingKey = "atlas.settings.routing"
     static var density: Density { Density(rawValue: UserDefaults.standard.string(forKey: densityKey) ?? "") ?? .comfortable }
     static var reduceMotion: Bool { UserDefaults.standard.bool(forKey: reduceMotionKey) }
-    static var routing: Routing { Routing(rawValue: UserDefaults.standard.string(forKey: routingKey) ?? "") ?? .auto }
-    /// The model id the Core should use for the chosen routing: "auto", or the model kept for that kind of question.
-    static func routedModel(for routing: Routing) -> String {
-        let key: String
-        switch routing {
-        case .auto: return "auto"
-        case .quick: key = routeQuickKey
-        case .research: key = routeResearchKey
-        case .long: key = routeLongKey
-        }
-        let kept = UserDefaults.standard.string(forKey: key) ?? "auto"
-        return kept.isEmpty ? "auto" : kept
-    }
     /// A local notification is shown only while its Settings switch is on. Switches default to on.
     /// The master Notifications switch is on by default.
     static var notifyAll: Bool { UserDefaults.standard.object(forKey: notifyAllKey) as? Bool ?? true }
