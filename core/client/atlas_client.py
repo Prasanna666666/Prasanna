@@ -372,6 +372,10 @@ class AtlasClient:
         query = "" if workflow is None else "?workflow=" + quote(workflow, safe="")
         return self._json("GET", "/v1/learning" + query)
 
+    def learning_recommendation(self, workflow: str) -> dict[str, Any]:
+        """Read a confidence-qualified advisory recommendation for a workflow."""
+        return self._json("GET", "/v1/learning/recommendation?workflow=" + quote(workflow, safe=""))
+
     def attention(self) -> list[dict[str, Any]]:
         """What needs the owner's attention (API 1.1; owner client only): today, overlapping calendar events."""
         return list(self._json("GET", "/v1/attention")["items"])
