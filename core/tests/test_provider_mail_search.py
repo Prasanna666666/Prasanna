@@ -290,3 +290,33 @@ def test_batch_attachment_review_extracts_selected_text_with_one_original_fetch(
     assert attachment["name"] == "invoice.txt"
     assert "45.00 EUR" in attachment["text"]
     assert len(requests) == 2  # one bounded search and one original fetch, not one fetch per attachment
+
+
+
+def test_batch_attachment_review_safety_checks_parts_beyond_the_fourth():
+    from email.message import EmailMessage
+
+    message = EmailMessage()
+    message.set_content("Several attachments.")
+    for index in range(4):
+        message.add_attachment(f"safe-{index}".encode(), maintype="text", subtype="plain", filename=f"safe-{index}.txt")
+    message.add_attachment(b"PK\\x03\\x04malicious", maintype="text", subtype="plain", filename="fifth.txt")
+    raw = message.as_bytes()
+    checked = []
+    original_review = __import__("atlas_core.provider_mail_search", fromlist=["review_selected_attachment"]).review_selected_attachment
+
+    def review(selection, **kwargs):
+        checked.append(selection.part)
+        return original_review(selection, **kwargs)
+
+    import atlas_core.provider_mail_search as provider_module
+    provider_module.review_selected_attachment = review
+    try:
+        result = provider_module._attachment_reply(raw, hashlib.sha256(raw).hexdigest(), None, lambda: True, all_parts=True)
+    finally:
+        provider_module.review_selected_attachment = original_review
+
+    assert len(checked) == 5
+    assert len(result["choices"]) == 5
+    assert result["choices"][-1]["status"] == "unavailable"
+    assert result["omitted"] == 0
