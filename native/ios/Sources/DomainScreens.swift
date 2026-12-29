@@ -133,7 +133,7 @@ struct MobileSettingsView: View {
         case .general: return "Assistant and appearance"
         case .data: return "\(state.allowedSources.count) allowed"
                         case .notifications: return "Approvals, bills, trips and health"
-        case .more: return state.linkState.text
+        case .more: return "Sources, devices and system"
         }
     }
 
