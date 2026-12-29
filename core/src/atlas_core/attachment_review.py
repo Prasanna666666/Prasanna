@@ -97,9 +97,10 @@ def bind_review_authority(
     grants = {scope: grant_id(scope) for scope in scopes}
     if any(value is None for value in grants.values()):
         raise AttachmentRefused("attachment_permission_changed")
+    frozen_grants = cast(dict[str, str], grants)
 
     def current() -> bool:
-        return owner_current() and retain_granted(grants.copy()) == grants.keys() and owner_current()
+        return owner_current() and retain_granted(frozen_grants.copy()) == frozen_grants.keys() and owner_current()
 
     _require_authority(current)
     return current
