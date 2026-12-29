@@ -118,6 +118,37 @@ def test_learning_feedback_is_bound_to_the_actual_answer_strategy_and_valid_sign
     assert len(client.posts) == before
 
 
+def test_learning_recommendation_requires_owner_approval_and_rechecks_current_model_eligibility():
+    core, client = link(
+        {
+            "/v1/learning/recommendation?workflow=chat": {
+                "recommendation": {
+                    "recommended_strategy": "local-model-a",
+                    "compared_with": "local-model-b",
+                    "observations": 12,
+                    "confidence_floor": 0.42,
+                    "advisory_only": True,
+                    "requires_owner_approval": True,
+                }
+            },
+            "/v1/model-choice": {"eligible": [{"model_id": "local-model-a"}]},
+            "POST /v1/model-choice": {"choice": "local-model-a"},
+        }
+    )
+    out = atlas_chat_web.learning_insight_block(core, "task-abc12345")
+    assert "Use this model" in out
+    assert atlas_chat_web.apply_learning_recommendation(
+        core, {"task": "task-abc12345", "strategy": "local-model-a"}
+    )
+    assert client.posts[-1] == ("/v1/model-choice", {"choice": "local-model-a"})
+
+    before = len(client.posts)
+    assert not atlas_chat_web.apply_learning_recommendation(
+        core, {"task": "task-abc12345", "strategy": "local-model-b"}
+    )
+    assert len(client.posts) == before
+
+
 def test_learning_recommendation_is_only_shown_when_core_returns_evidence():
     core, _ = link(
         {
