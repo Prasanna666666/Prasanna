@@ -44,3 +44,24 @@ def test_attachment_gate_rejects_malformed_or_macro_enabled_ooxml():
 
 def test_attachment_gate_rejects_unknown_safety_categories():
     assert not gmail_safety.safety_check("unknown", b"data", {})
+
+
+def test_deployed_gmail_gate_requires_clamav_after_structural_checks(monkeypatch):
+    import json
+
+    from library import gmail_safety
+
+    payload = json.dumps({"headers": {"subject": "ok"}, "text_parts": ["hello"], "attachment_refs": []}).encode()
+    monkeypatch.setenv("ATLAS_GMAIL_CLAMAV_REQUIRED", "1")
+    monkeypatch.setattr(gmail_safety, "_clamav_scan", lambda content: False)
+
+    assert gmail_safety.safety_check("email", payload, {}) is False
+
+
+def test_clamav_scanner_fails_closed_when_binary_is_missing(monkeypatch, tmp_path):
+    from library import gmail_safety
+
+    monkeypatch.setattr(gmail_safety.shutil, "which", lambda name: None)
+    monkeypatch.setenv("ATLAS_GMAIL_CLAMAV_DB", str(tmp_path))
+
+    assert gmail_safety._clamav_scan(b"untrusted attachment") is False
