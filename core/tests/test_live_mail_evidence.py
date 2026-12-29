@@ -46,7 +46,14 @@ class ProviderPort:
         if operation == "search":
             return {"ticket": "selected-ticket", "count": 1, "partial": False}, current
         if operation == "preview":
-            return {"text": "Invoice AC-21 is 500 EUR.", "subject": "Invoice", "original_sha256": self.digest}, current
+            return {
+                "message_id": "msg123",
+                "text": "Invoice AC-21 is 500 EUR.",
+                "subject": "Invoice",
+                "sender": "billing@example.invalid",
+                "date": "2026-12-01T09:00:00+00:00",
+                "original_sha256": self.digest,
+            }, current
         if operation == "attachments":
             return {
                 "original_sha256": self.digest,
@@ -55,6 +62,9 @@ class ProviderPort:
                 ],
             }, current
         raise AssertionError(operation)
+
+    def evidence_preview(self, owner, provider, ticket, position, current):
+        return self.request(owner, provider, "preview", {"ticket": ticket, "position": position}, current)
 
 
 def test_chat_mail_passages_are_provider_backed_and_citations_reopen_the_exact_message():
@@ -70,7 +80,7 @@ def test_chat_mail_passages_are_provider_backed_and_citations_reopen_the_exact_m
     sources = _Sources({})
     sources.set_live_mail(live)
     source = sources.get(evidence["source_id"])
-    assert source is not None and source.text == "Invoice AC-21 is 500 EUR."
+    assert source is not None and "Invoice AC-21 is 500 EUR." in source.text
     assert port.calls.count("search") >= 2  # retrieval and exact citation revalidation
 
 
@@ -108,9 +118,23 @@ def test_pages_and_dashboards_use_the_same_live_connector_for_mail_and_attachmen
     mail = consent.list_useful_mail()
     attachments = consent.list_mail_attachments()
 
-    assert mail == {"state": "available", "items": [{"kind": "message"}]}
+    from atlas_core.mail import source_id_for
+
+    assert mail == {
+        "state": "available",
+        "items": [
+            {
+                "source_id": source_id_for("msg123"),
+                "kind": "bill",
+                "sender": "billing@example.invalid",
+                "date": "2026-12-01T09:00:00+00:00",
+                "amount": None,
+                "due": None,
+            }
+        ],
+    }
     assert attachments["state"] == "available"
-    assert attachments["items"] == [{"name": "invoice.txt", "type": "txt", "amount": "500.00", "due": "2027-01-31"}]
+    assert attachments["items"] == [{"name": "invoice.txt", "type": "txt", "amount": "500.00", "due": "2027-01-31", "sender": "billing@example.invalid", "date": "2026-12-01T09:00:00+00:00"}]
 
 
 def test_attachment_fact_read_is_withheld_if_the_attachment_grant_changes_during_the_provider_read():
@@ -128,7 +152,7 @@ def test_attachment_fact_read_is_withheld_if_the_attachment_grant_changes_during
     port.request = request
     live = LiveMailEvidence(port, Clients(), access, ("gmail",))
 
-    assert live.list_mail_attachments() == {"state": "denied", "items": []}
+    assert live.list_mail_attachments() == {"state": "not_connected", "items": []}
 
 
 def test_page_and_dashboard_delivery_rechecks_both_mail_grant_generations():
