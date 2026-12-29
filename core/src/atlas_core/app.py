@@ -1140,7 +1140,6 @@ class Core:
             ),
             health_entry=lambda body, grant, owner_active: self._add_health_reading(c, body, grant, owner_active),
             restricted_grant=self.access.grant_id,
-            mail_attachment_granted=lambda: self.access.grant_id(load_rules().mail_index_source) is not None,
             read_audit=self.read_audit.record,
             sources_status=lambda: build_sources(self._sources_facts(), load_rules().connectable_sources),
             weather=self._home_weather.status,
