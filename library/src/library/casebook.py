@@ -257,10 +257,10 @@ def _health_lines(health: Any) -> str:
 
 
 def pieces_of(conn, ids: list[int] | None = None) -> list[dict[str, Any]]:
-    """Everything read that can say something: the documents, the mails (what they say), the attachments, the photos with their text, and what medical documents print."""
+    """Local documents and photos with readable text; mailbox content is never part of a matter."""
     out = []
     where = f"AND id IN ({','.join('?' for _ in ids)})" if ids else ""
-    for r in conn.execute(f"SELECT id, name, sha256, area, text, facts FROM documents WHERE judged=1 AND (TRIM(text)<>'' OR facts<>'') {where}", ids or []):
+    for r in conn.execute(f"SELECT id, name, sha256, area, text, facts FROM documents WHERE judged=1 AND area<>'mail' AND kind<>'email' AND (TRIM(text)<>'' OR facts<>'') {where}", ids or []):
         facts = json.loads(r["facts"]) if r["facts"] else {}
         said = " ".join(f"{k} {v}" for k, v in facts.items() if isinstance(v, str | int | float))
         out.append(
@@ -279,7 +279,7 @@ def pieces_of(conn, ids: list[int] | None = None) -> list[dict[str, Any]]:
 def _hash(group: list[int], pieces: dict[int, dict[str, Any]]) -> str:
     h = hashlib.sha256()
     for pid in group:
-        h.update(f"{pid}:{pieces[pid]['sha']}".encode())  # the content, not its current length: reducing a mail afterwards must not make the matter new
+        h.update(f"{pid}:{pieces[pid]['sha']}".encode())  # the content, not its current length
     return h.hexdigest()[:20]
 
 
@@ -440,7 +440,10 @@ def understand_pending(
 def open_matters(conn) -> list[dict[str, Any]]:
     """The matters still open, the ones with a date first (soonest), each as the model understood it."""
     out = []
-    for r in conn.execute("SELECT id, summary FROM cases WHERE summary<>''"):
+    for r in conn.execute("SELECT id, summary, members FROM cases WHERE summary<>''"):
+        member_ids = json.loads(r["members"])
+        if len(pieces_of(conn, member_ids)) != len(member_ids):
+            continue  # a legacy matter containing mail is not surfaced before its local-only rebuild
         s = json.loads(r["summary"])
         if s.get("open"):
             out.append({"id": r["id"], "title": s["title"], "status": s.get("status", ""), "next": s.get("next") or {}})
