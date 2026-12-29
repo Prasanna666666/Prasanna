@@ -1,7 +1,7 @@
 """The casebook: the pieces of one matter, found wherever they are, put together, and understood as a whole.
 
-A document can stand alone or be one piece among several in several places (a mail, its attachment, a reminder, the receipt, a report that followed). Nothing here knows
-what a "bill" or a "trip" is. Pieces are linked by what they share that is distinctive (a number that appears in only a few of them, an amount, a rare name, the mail they
+A document can stand alone or be one piece among several in several places (a reminder, the receipt, a report that followed). Nothing here knows
+what a "bill" or a "trip" is. Pieces are linked by what they share that is distinctive (a number that appears in only a few of them, an amount, a rare name, the records that
 came in), the pieces of one matter are read together by the model, and every claim it makes must come with a quote that really is in a piece. What cannot be quoted is dropped.
 A matter is understood when it has been read as a whole and its claims check out."""
 
@@ -38,10 +38,6 @@ def _rare_values(text: str) -> set[str]:
     return {m.lower() for m in ID.findall(text)} | {m.lower() for m in AMOUNT.findall(text)}
 
 
-def _mail_of(name: str) -> str:
-    return name.rsplit("/", 1)[0] if "/" in name else ""
-
-
 def _shared(pieces: list[dict[str, Any]]) -> set[tuple[int, int]]:
     """Pairs of pieces that share a value few other pieces have: the only job here is to pick which pieces the model is shown together."""
     index: dict[str, list[int]] = defaultdict(list)
@@ -58,33 +54,18 @@ def _shared(pieces: list[dict[str, Any]]) -> set[tuple[int, int]]:
 
 
 def candidates(pieces: list[dict[str, Any]]) -> list[tuple[int, int, bool]]:
-    """Pairs worth showing the model: (a, b, same_mail). Pieces of one mail belong together by fact; the rest are only candidates until the model has read them."""
-    names = {p["id"]: p["name"] for p in pieces}
-    out = []
-    for a, b in sorted(_shared(pieces)):
-        out.append((a, b, bool(_mail_of(names[a])) and _mail_of(names[a]) == _mail_of(names[b])))
-    for ids in _by_mail(pieces).values():
-        out.extend((a, b, True) for i, a in enumerate(ids) for b in ids[i + 1 :] if (a, b) not in _shared(pieces))
-    return out
-
-
-def _by_mail(pieces: list[dict[str, Any]]) -> dict[str, list[int]]:
-    by_mail: dict[str, list[int]] = defaultdict(list)
-    for p in pieces:
-        if _mail_of(p["name"]):
-            by_mail[_mail_of(p["name"])].append(p["id"])
-    return by_mail
+    """Pairs of local pieces that share distinctive evidence; the model confirms every proposed link."""
+    return [(a, b, False) for a, b in sorted(_shared(pieces))]
 
 
 def link(pieces: list[dict[str, Any]], verdict: Callable[[int, int], bool | None]) -> tuple[list[list[int]], set[int]]:
-    """Groups of pieces that belong together, and the pieces whose links are still undecided. Two pieces are joined only if they are of the same mail or
-    `verdict` confirms them (True), never on a guess; None means not yet decided, and those pieces are held back rather than shown on a guess."""
+    """Groups of pieces that belong together. Two pieces are joined only when `verdict` confirms them (True), never on a guess; None means not yet decided, and those pieces are held back."""
     together = Groups(p["id"] for p in pieces)
     undecided: set[int] = set()
-    for a, b, same in candidates(pieces):
+    for a, b, _same in candidates(pieces):
         if together.same(a, b):
             continue
-        said = True if same else verdict(a, b)
+        said = verdict(a, b)
         if said is None:
             undecided.update((a, b))
         elif said:
