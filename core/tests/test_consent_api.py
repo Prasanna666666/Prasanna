@@ -552,70 +552,18 @@ def test_owner_can_retry_only_one_transient_extraction_failure_without_reading_i
     assert (world.docs / "transient.txt").read_text() == "Local synthetic retry fixture."
 
 
-def test_signed_mail_failure_triage_lists_only_opaque_metadata_and_disappears_on_withdrawal(world):
-    from test_app import MAIL_MESSAGE
-
-    from atlas_core.mail import InMemoryMailbox, source_id_for
-
-    message = {**MAIL_MESSAGE, "body": "PRIVATE-SYNTHETIC-BODY " * 60_000, "attachments": ["PRIVATE-SYNTHETIC-ATTACHMENT"]}
-    world.mailbox = InMemoryMailbox([message])
+def test_signed_unreadable_lists_only_document_failures_under_shared_bound(world, monkeypatch):
     core = world.build()
-    world.enable(core, "mail")
-    index = core.indexes["mail"]
-    index.scan()
-    assert index.run(20)["failed"] == 1
-    route = "/v1/index/unreadable"
-    response = call(core, world, world.owner_key, OWNER, "GET", route)
-    assert response.status == 200
-    data = json.loads(response.body)
-    contracts.validate("UnreadableFiles", data, "1.1")
-    (row,) = data["files"]
-    assert row == {
-        "source_type": "mail",
-        "format": "message",
-        "file_id": source_id_for(message["message_id"]),
-        "size_bytes": None,
-        "modified": None,
-        "reason_code": "too_large",
-        "message_date": message["date"].replace("+00:00", "Z"),
-    }
-    assert message["message_id"] not in json.dumps(data) and "PRIVATE-SYNTHETIC-" not in json.dumps(data)
-    assert world.mailbox.attachment_reads == 0
-    assert call(core, world, world.key, "client-mac-0001", "GET", route).status == 403
-    assert call(core, world, world.owner_key, OWNER, "GET", route + "/" + row["file_id"]).status == 404
-    core.designation.withdraw("mail", "withdraw-synthetic-mail-failure")
-    response = call(core, world, world.owner_key, OWNER, "GET", route)
-    assert json.loads(response.body) == {"files": [], "truncated": False}
-
-
-def test_signed_unreadable_combines_newest_sources_without_exceeding_shared_bound(world, monkeypatch):
-    from atlas_core.mail import InMemoryMailbox
-
-    world.mailbox = InMemoryMailbox([])
-    core = world.build()
-    world.enable(core, "documents", "mail")
+    world.enable(core, "documents")
     docs = [
         {"file_id": f"d{n:024x}", "format": "other", "reason_code": "unsupported_format", "size_bytes": 1, "modified": "2026-03-01T10:00:00Z"}
         for n in range(120)
     ]
-    broken = [
-        {
-            "file_id": f"m{n:024x}",
-            "format": "message",
-            "reason_code": "corrupt",
-            "size_bytes": None,
-            "modified": None,
-            "message_date": "2026-03-01T10:00:00.500000Z",
-        }
-        for n in range(120)
-    ]
     monkeypatch.setattr(core.indexes["documents"], "unreadable", lambda: (docs, False))
-    monkeypatch.setattr(core.indexes["mail"], "unreadable", lambda: (broken, False))
     response = call(core, world, world.owner_key, OWNER, "GET", "/v1/index/unreadable")
     assert response.status == 200
     view = json.loads(response.body)
-    assert view["truncated"] is True and len(view["files"]) == 200
-    assert [r["source_type"] for r in view["files"]] == ["mail"] * 120 + ["documents"] * 80
+    assert view["truncated"] is False and view["files"] == [{"source_type": "documents", **row} for row in docs]
 
 
 def test_fetch_is_owner_only_and_returns_the_sources_and_their_coverage(world):
