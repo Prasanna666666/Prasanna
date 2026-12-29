@@ -100,11 +100,12 @@ def exchange_authorization_code(
             "code_verifier": code_verifier,
             "redirect_uri": redirect_uri,
             "grant_type": "authorization_code",
+            **({"client_secret": client_secret} if client_secret else {}),
         }
     )
 
 
-def refresh_access_token(client_id: str, refresh_token: str) -> dict[str, Any]:
+def refresh_access_token(client_id: str, refresh_token: str, client_secret: str = "") -> dict[str, Any]:
     """Refresh an access token; keep the refresh token in Keychain, never a file."""
     if not refresh_token:
         raise ValueError("refresh_token is required")
@@ -113,6 +114,7 @@ def refresh_access_token(client_id: str, refresh_token: str) -> dict[str, Any]:
             "client_id": client_id,
             "refresh_token": refresh_token,
             "grant_type": "refresh_token",
+            **({"client_secret": client_secret} if client_secret else {}),
         }
     )
 
@@ -139,9 +141,10 @@ def complete_oauth(
     redirect_uri: str,
     code_verifier: str,
     safety_check: SafetyCheck | None,
+    client_secret: str = "",
 ) -> GmailReadOnlyClient:
     """Finish the owner-approved OAuth flow and persist only the refresh token in Keychain."""
-    tokens = exchange_authorization_code(client_id, code, redirect_uri, code_verifier)
+    tokens = exchange_authorization_code(client_id, code, redirect_uri, code_verifier, client_secret)
     refresh_token = tokens.get("refresh_token")
     if not refresh_token:
         raise GmailError("Google did not issue a refresh token; reconnect with offline consent")
@@ -152,7 +155,7 @@ def complete_oauth(
 
 
 def client_from_keychain(
-    client_id: str, safety_check: SafetyCheck | None
+    client_id: str, safety_check: SafetyCheck | None, client_secret: str = ""
 ) -> GmailReadOnlyClient:
     """Create a session from the Keychain refresh token; access tokens remain memory-only."""
     from . import gmail_credentials
@@ -160,7 +163,7 @@ def client_from_keychain(
     refresh_token = gmail_credentials.load_refresh_token()
     if not refresh_token:
         raise GmailError("Gmail is not connected")
-    tokens = refresh_access_token(client_id, refresh_token)
+    tokens = refresh_access_token(client_id, refresh_token, client_secret)
     return GmailReadOnlyClient(str(tokens["access_token"]), safety_check)
 
 
