@@ -90,7 +90,7 @@ public struct ModelDescriptor: Decodable, Sendable, Identifiable {
     }
 }
 public struct ModelChoice: Decodable, Sendable { public let choice: String; public let eligible: [ModelDescriptor]? }
-/// One source's updates (UC-038). `pace` is "morning" (mail and notes) or "asked" (documents and photos, only from Update now).
+/// One source's update state (UC-038). The owner triggers all eligible sources with the single Settings Refresh now action.
 public struct SourceUpdate: Decodable, Sendable, Identifiable {
     public let watcherId: String; public let state: String; public let pace: String?; public let updating: Bool?; public let lastPollAt: String?
     public let attachments: Bool?; public let unopened: [UnopenedFile]?
