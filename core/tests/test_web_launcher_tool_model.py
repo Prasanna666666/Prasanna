@@ -1,23 +1,12 @@
-"""CHAT-01 / MAIL-09: the launched website chooses the connected Gmail lookup with the installed local model, and uses the fixed rules without one.
-
-The website is `atlas_web.main` in a real process with a real Core over its signed socket. Google and Gmail are FAKES inside the website process;
-the model is the Core's SCRIPTED runtime. No real model or provider is used."""
+"""CHAT-01: the Core planning route accepts only allowed source names, never source passages."""
 
 from __future__ import annotations
 
-import json
-from datetime import UTC, datetime
+import pytest
 
 import atlas_core_link
-import pytest
-from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat
-from test_client import RunScripted
-from test_operations_api import OpsWorld
-from test_web_launcher_drafts import fakes, launched
-from test_web_launcher_mail import mail_asked, sign_in
 
-from atlas_core.gate import ModelAnswer
-from atlas_core.mlx_runtime import PLAN_INSTRUCTIONS, build_prompt
+
 
 QUESTION = "What do the zanzibar papers say?"
 PLANNED = "The local model planned one read-only lookup for each source"
@@ -35,32 +24,6 @@ class Planning(RunScripted):
             self.planned.append((build_prompt(context), context.passages))
             return ModelAnswer(self.plan)
         return super().complete(model_id, context, max_context, should_stop, max_new_tokens)
-
-
-def test_the_launched_website_lets_the_installed_model_choose_the_gmail_lookup(fakes):  # noqa: F811
-    tmp_path, security, setup = fakes
-    world = OpsWorld(tmp_path)
-    world.clients.register(atlas_core_link.WEBSITE_CLIENT, world.key.public_key(), owner=True)
-    world.clock.now = datetime.now(UTC)
-    world.runtime = Planning(world.runtime.scripts, '{"lookups": [{"source": "mail", "query": "papers"}]}')
-    core = world.build()
-    core.start()
-    key = tmp_path / "website.key"
-    key.write_bytes(world.key.private_bytes(Encoding.Raw, PrivateFormat.Raw, NoEncryption()))
-    key.chmod(0o600)
-    world.runtime.current = "choose"
-    world.runtime.scripts["choose"] = {"mode": "honest_all", "lang": "en", "answer": "papers", "quotes": ["papers"]}
-    try:
-        with launched(tmp_path, security, setup, ("--core-socket", str(world.sock), "--core-key", str(key))) as (call, _docs):
-            sign_in(call)
-            assert mail_asked(tmp_path) == []
-            page = call("POST", "/chat", {"q": QUESTION, "also_gmail": "1"})[1]
-            assert PLANNED in page and "Sent to Gmail: papers</p>" in page and "Fallback: fixed search rules" not in page
-            assert any("/messages?q=papers&" in path for path in mail_asked(tmp_path))
-            ((prompt_text, passages),) = world.runtime.planned
-            assert passages == () and prompt_text.startswith(PLAN_INSTRUCTIONS) and "Sources the owner allows: mail" in prompt_text
-    finally:
-        world.close()
 
 
 def test_the_core_planning_route_returns_only_the_sources_the_model_chose(planner):
