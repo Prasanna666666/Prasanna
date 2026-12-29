@@ -1444,15 +1444,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, atlas_briefing_web.today_source(self.site.core_link, query, self._today_document, self.site.docs))
         if parts.path == "/mail":
             return self._send(303, b"", "text/plain", {"Location": "/home"})
-        if parts.path == "/mail/connect":
-            return self._send(303, b"", "text/plain", {"Location": "/connections"})
         if parts.path == "/chat/live":  # the open chat reads the running answer from here; the page itself is never fetched again for it
             reading = chat_web.live(self.site.core_link, str(parse_qs(parts.query).get("task", [""])[0]))
             return self._send(200 if reading else 404, json.dumps(reading or {"done": True, "now": "", "text": ""}).encode(), "application/json")
         if parts.path == "/voice":
             return self._send(200, voice_web.voice_page(self.site.speech))
-        if parts.path == "/mail/gmail":
-            return self._send(303, b"", "text/plain", {"Location": "/home"})  # owner decision (22 Dec 2026): no search pages
         if parts.path == "/mail/drafts":
             return self._send(200, mail_web.drafts_page(self.site.mail, query.get("notice", [""])[0][:200], query.get("id", [""])[0][:80]))
         if parts.path == "/thumb":
@@ -1531,13 +1527,6 @@ class Handler(BaseHTTPRequestHandler):
                 notice = "Saved, but the chat could not switch folders now. Check that Atlas is connected, then choose again."
         self._send(303, b"", "text/plain", {"Location": "/settings?notice=" + quote(notice[:200])})
 
-    def _gmail_post(self, path: str) -> None:
-        if path == "/mail/connect":
-            return self._mail_connect_post()
-        if path == "/mail/gmail/answers":
-            return self._mail_answers_post()
-        return self._send(303, b"", "text/plain", {"Location": "/connections?notice=" + quote(self._drop_gmail()[:200])})
-
     def _drop_gmail(self) -> str:
         """MAIL-09, UC-027: the owner drops the Gmail sign-in, the picked results and any attachment text kept from it. Only ever removes access."""
         dropped = mail_connect_web.core_sign_out(self.site.core_link)
@@ -1572,8 +1561,6 @@ class Handler(BaseHTTPRequestHandler):
             return self._workspace_post(parts.path)
         if parts.path in ("/mail/draft", "/mail/propose", "/mail/approve"):
             return self.mail_post(parts.path)
-        if parts.path in ("/mail/connect", "/mail/disconnect", "/mail/gmail/ask", "/mail/gmail/answers"):
-            return self._gmail_post(parts.path)
         if parts.path == "/attachments/review":  # UC-L05: confirm one recognised draft through the Core
             if self.site.core_post is None:
                 return self._send(200, atlas_attachment_web.render("", None, "Sign in to the Core to confirm text."))
@@ -1824,23 +1811,6 @@ class Handler(BaseHTTPRequestHandler):
             core_account=core_account,
             history_unsaved=core_unsaved,
         )
-
-    def _mail_answers_post(self) -> None:
-        """MAIL-09: the owner's click that starts the Core's own Gmail sign-in; Google's page opens in this tab."""
-        url = mail_connect_web.core_sign_in(self.site.core_link)
-        if url:
-            return self._send(303, b"", "text/plain", {"Location": url})
-        self._send(303, b"", "text/plain", {"Location": "/connections"})
-
-    def _mail_connect_post(self) -> None:
-        try:
-            read_form(self)
-        except ValueError:
-            return self._send(400, b"The form is too large or not valid.", "text/plain")
-        url = mail_connect_web.core_sign_in(self.site.core_link)
-        if url:
-            return self._send(303, b"", "text/plain", {"Location": url})
-        self._send(303, b"", "text/plain", {"Location": "/connections"})
 
     def mail_post(self, path: str) -> None:
         try:
