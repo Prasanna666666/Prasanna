@@ -20,6 +20,7 @@ MAX_ATTACHMENT_BYTES = 25_000_000
 MAX_ARCHIVE_MEMBERS = 250
 MAX_ARCHIVE_EXPANDED = 100_000_000
 MAX_COMPRESSION_RATIO = 100
+ASCII_CONTROL_LIMIT = 32
 WEBP_HEADER_LENGTH = 12
 INJECTION_PATTERNS = (
     re.compile(rb"ignore\s+(all\s+)?previous\s+instructions", re.I),
@@ -90,7 +91,7 @@ def _inspect_text(content: bytes) -> bool:
         decoded = content.decode("utf-8-sig")
     except UnicodeDecodeError:
         return False
-    controls = any(ord(char) < 32 and char not in "\t\n\r\f" for char in decoded)
+    controls = any(ord(char) < ASCII_CONTROL_LIMIT and char not in "\t\n\r\f" for char in decoded)
     return not controls and not decoded.startswith("%PDF-") and not _has_injection(decoded.encode("utf-8"))
 
 
