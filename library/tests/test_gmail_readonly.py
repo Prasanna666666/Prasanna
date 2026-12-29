@@ -75,6 +75,43 @@ def test_each_gmail_attachment_is_checked_independently(monkeypatch):
     ]
 
 
+
+def test_message_is_not_released_until_inline_attachment_is_checked(monkeypatch):
+    checked = []
+
+    def gate(kind, content, metadata):
+        checked.append(kind)
+        return True
+
+    client = gmail.GmailReadOnlyClient("access-token", gate)
+    body = base64.urlsafe_b64encode(b"message body").decode().rstrip("=")
+    attachment = base64.urlsafe_b64encode(b"attachment bytes").decode().rstrip("=")
+    monkeypatch.setattr(
+        client,
+        "_get",
+        lambda path, query=None: {
+            "id": "m1",
+            "threadId": "t1",
+            "payload": {
+                "headers": [{"name": "Subject", "value": "Test"}],
+                "mimeType": "multipart/mixed",
+                "parts": [
+                    {"mimeType": "text/plain", "body": {"data": body}},
+                    {
+                        "filename": "invoice.txt",
+                        "mimeType": "text/plain",
+                        "body": {"data": attachment},
+                    },
+                ],
+            },
+        },
+    )
+    message = client.get_safe_message("m1")
+    assert checked == ["email", "attachment"]
+    assert message.text_parts == ("message body",)
+    assert len(message.attachments) == 1
+    assert message.attachments[0].data == b"attachment bytes"
+
 def test_local_batch_never_persists_mail_or_mbox(tmp_path):
     inbox = tmp_path / "in"
     out = tmp_path / "out"
