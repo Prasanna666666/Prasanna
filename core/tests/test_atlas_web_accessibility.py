@@ -79,7 +79,6 @@ def served(tmp_path_factory):
     (docs / "boiler-service.txt").write_text("The synthetic boiler service is booked for March.", encoding="utf-8")
     (docs / "boiler-warranty.txt").write_text("Synthetic warranty for the boiler.", encoding="utf-8")
     site = atlas_web.Site(docs, save_topics=False)
-    site.mail_connect = None  # the website without a Core link (main() sets the connection; a bare Site has none)
     atlas_web.Handler.site = site
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), atlas_web.Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
