@@ -71,12 +71,12 @@ def test_mail_cards_include_safety_checked_attachment_due_dates_and_amounts():
         {
             "state": "available",
             "items": [{"kind": "message"}],
-            "attachments": [{"name": "invoice.pdf", "type": "pdf", "amount": "500.00", "due": "2027-01-31"}],
+            "attachments": [{"name": "invoice.pdf", "type": "pdf", "amount": "500.00", "currency": "EUR", "due": "2027-01-31"}],
         }
     )
     assert cards[0]["title"] == "Recent mail checked"
     assert cards[1]["title"] == "Next due"
-    assert cards[1]["value"] == "2027-01-31" and cards[1]["detail"] == "Amount 500.00"
+    assert cards[1]["value"] == "2027-01-31" and cards[1]["detail"] == "Amount EUR 500.00"
 
 
 def test_mail_cards_can_show_attachment_facts_when_no_message_facts_are_available():
