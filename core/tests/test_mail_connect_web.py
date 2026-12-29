@@ -58,6 +58,7 @@ def server(tmp_path):
     yield httpd.server_address[1], site
     httpd.shutdown()
     httpd.server_close()
+    site.close()
 
 
 def send(port, method, path, *, cookie=None):
