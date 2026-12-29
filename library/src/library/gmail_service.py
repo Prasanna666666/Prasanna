@@ -10,9 +10,6 @@ import json
 import os
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.error import URLError
-from urllib.request import Request, urlopen
-
 from kit import sign
 
 from .gmail import client_from_keychain
