@@ -179,13 +179,8 @@ def test_local_batch_never_persists_mail_or_mbox(tmp_path):
     inbox = tmp_path / "in"
     out = tmp_path / "out"
     inbox.mkdir()
-    (inbox / "message.eml").write_text(
-        "From: sender@example.com\nTo: owner@example.com\nSubject: private\n\nsecret body"
-    )
-    (inbox / "mailbox.mbox").write_text(
-        "From sender@example.com Thu Jan  1 00:00:00 2026\n"
-        "From: sender@example.com\nSubject: private\n\nsecret body\n"
-    )
+    (inbox / "message.eml").write_text("From: sender@example.com\nTo: owner@example.com\nSubject: private\n\nsecret body")
+    (inbox / "mailbox.mbox").write_text("From sender@example.com Thu Jan  1 00:00:00 2026\nFrom: sender@example.com\nSubject: private\n\nsecret body\n")
     counts = batch.process_inbox(inbox, out, isolated=False)
     assert counts["parsed"] == 0
     assert counts["skipped"] == 2
@@ -196,10 +191,7 @@ def test_detected_email_without_mail_extension_is_rejected(tmp_path):
     inbox = tmp_path / "in"
     out = tmp_path / "out"
     inbox.mkdir()
-    (inbox / "message.txt").write_text(
-        "From: sender@example.com\nTo: owner@example.com\n"
-        "Subject: private\nDate: Thu, 1 Jan 2026 00:00:00 +0000\n\nsecret body"
-    )
+    (inbox / "message.txt").write_text("From: sender@example.com\nTo: owner@example.com\nSubject: private\nDate: Thu, 1 Jan 2026 00:00:00 +0000\n\nsecret body")
     counts = batch.process_inbox(inbox, out, isolated=False)
     assert counts["parsed"] == 0
     assert counts["skipped"] == 1
