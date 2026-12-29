@@ -22,7 +22,7 @@ from typing import ClassVar
 from kit import db, log, netguard, sign
 from kit.http import Fail, ModuleHandler
 
-from . import apps, changes, healthdata, highlights, items, pictures, reading, scanstatus, store, tools, trace, travel
+from . import apps, changes, healthdata, highlights, items, pictures, preferences, reading, scanstatus, store, tools, trace, travel
 from .appstate import State
 
 STATIC = Path(__file__).with_name("static")
@@ -87,6 +87,28 @@ def _get_pictures(state: State, conn, query: dict[str, str]) -> dict:
 def _get_pictures_status(state: State, conn, query: dict[str, str]) -> dict:
     engine = _engine_or_fail(state)
     return {**pictures.counts(engine), **pictures.scan_state(engine)}
+
+def _get_indexing_settings(state: State, conn, query: dict[str, str]) -> dict:
+    return preferences.get_preferences()
+
+
+def _post_indexing_settings(state: State, conn, body: dict) -> dict:
+    try:
+        return {"ok": True, **preferences.set_preferences(body)}
+    except ValueError as exc:
+        raise Fail(400, str(exc)) from exc
+
+
+def _post_index_documents(state: State, conn, body: dict) -> dict:
+    return {"ok": True, "started": reading.start_scan(state)}
+
+
+def _post_index_photos(state: State, conn, body: dict) -> dict:
+    engine = _engine_or_fail(state)
+    if pictures.scan_state(engine).get("running"):
+        return {"ok": True, "started": False, "reason": "running"}
+    pictures.request_scan(engine)
+    return {"ok": True, "started": True}
 
 
 def _get_browse(state: State, conn, query: dict[str, str]) -> dict:
@@ -270,6 +292,7 @@ GET_ROUTES = {
     "/api/pictures/item": _get_item,
     "/api/pictures": _get_pictures,
     "/api/pictures/status": _get_pictures_status,
+    "/api/settings/indexing": _get_indexing_settings,
     "/api/scan": scanstatus._scan_status,
     "/api/trace": _get_trace,
     "/api/highlights": _get_highlights,
@@ -285,6 +308,9 @@ POST_ROUTES = {
     "/api/change/albums": _post_albums,
     "/api/travel/packing": _post_packing,
     "/api/scan": lambda state, conn, body: {"ok": True, "started": reading.start_scan(state)},
+    "/api/settings/indexing": _post_indexing_settings,
+    "/api/index/documents": _post_index_documents,
+    "/api/index/photos": _post_index_photos,
     "/api/scan/auto": reading._post_auto,
     "/api/forget": _post_forget,
     "/api/scan/pause": lambda state, conn, body: scanstatus._control(state, "pause"),
