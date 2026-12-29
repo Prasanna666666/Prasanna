@@ -1,6 +1,6 @@
-# Documents: the one reader and store for every file and mail. Offline, encrypted, split by trust level.
+# Local documents and photos; Mail is a separate transient Gmail connector. Offline, encrypted, split by trust level.
 #
-#   parser  - opens untrusted files. network_mode: none (no network at all), everything it reads is read-only, it writes ONLY to `parsed`.
+#   parser  - opens untrusted local files. network_mode: none (no network at all), everything it reads is read-only, it writes ONLY to `parsed`.
 #   app     - the service + encrypted database. Internal network (no internet). Takes the parser's output, stores it, deletes the readable copy.
 #   gateway / ollama bridge - dumb byte forwarders (the service on 127.0.0.1 only; Ollama on your Mac).
 #
