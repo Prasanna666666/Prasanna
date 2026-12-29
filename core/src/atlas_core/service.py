@@ -1150,6 +1150,21 @@ def _goal_refs(found: list[dict[str, Any]], results: list[dict[str, Any]], still
 
 
 @dataclass(frozen=True)
+class _DraftRequest:
+    task_id: str
+    token: PermitToken
+    question: str
+    ranked: list[dict[str, Any]]
+    facts: tuple[str, ...]
+    turns: tuple[tuple[str, str], ...]
+    context: ModelContext
+    background: bool
+    alone: bool
+    talk: bool
+    planned: Mapping[str, Any]
+
+
+@dataclass(frozen=True)
 class _DraftRound:
     """The fixed inputs of one answer-writing round: the question, its ranked passages and chat context, and the model choice."""
 
@@ -2273,9 +2288,8 @@ class TaskService:
         context = self._builder.build(token, question, ranked, d.clock(), "talk" if talk else "reply" if alone else "answer", facts=facts, turns=turns)
         d.log.emit("model.requested", "gate", task_id, count=len(context.passages))
         try:
-            answer, context, added, calls, limits, measured, web_calls = self._generate_draft_answer(
-                task_id, token, question, ranked, facts, turns, context, background, alone, talk, planned
-            )
+            request = _DraftRequest(task_id, token, question, ranked, facts, turns, context, background, alone, talk, planned)
+            answer, context, added, calls, limits, measured, web_calls = self._generate_draft_answer(request)
         except ModelUnavailable:
             if alone:
                 return self._no_evidence(task_id)
@@ -2299,30 +2313,28 @@ class TaskService:
         )
         d.faults.hit("after:drafted")
 
-    def _generate_draft_answer(
-        self, task_id: str, token: PermitToken, question: str, ranked: list[dict[str, Any]], facts: tuple[str, ...],
-        turns: tuple[tuple[str, str], ...], context: ModelContext, background: bool, alone: bool, talk: bool, planned: Mapping[str, Any]
-    ) -> tuple[Any, ModelContext, list[dict[str, Any]], int, dict[str, Any], list[dict[str, Any]], int]:
+    def _generate_draft_answer(self, request: _DraftRequest) -> tuple[Any, ModelContext, list[dict[str, Any]], int, dict[str, Any], list[dict[str, Any]], int]:
         """Run the model, optional web and skill steps, then apply citation and standing checks."""
         d = self._d
+        task_id, token = request.task_id, request.token
         saved = d.store.checkpoint(task_id)[1]
         mode, choice = saved.get("model_mode"), saved.get("model_choice")
-        priority = "background" if background else None
-        notes = () if alone or background else self._specialist_notes(task_id, token, question, ranked)
-        context = replace(context, notes=notes, web_tool=chat_web_tool.enabled(d.chat_internet))
-        ready = str(planned.get("reply") or "") if talk else ""
+        priority = "background" if request.background else None
+        notes = () if request.alone or request.background else self._specialist_notes(task_id, token, request.question, request.ranked)
+        context = replace(request.context, notes=notes, web_tool=chat_web_tool.enabled(d.chat_internet))
+        ready = str(request.planned.get("reply") or "") if request.talk else ""
         added, calls, limits, measured, web_calls = _empty_draft_metadata()
         if ready:
             answer = ModelAnswer(ready)
         else:
             answer = self._draft_step(task_id, token, context, mode, priority, choice)
-            answer, context, web_measured, web_calls = self._answer_with_web(task_id, token, context, answer, mode, priority, choice, facts)
-            rnd = _DraftRound(question, ranked, facts, turns, mode, priority, choice)
+            answer, context, web_measured, web_calls = self._answer_with_web(task_id, token, context, answer, mode, priority, choice, request.facts)
+            rnd = _DraftRound(request.question, request.ranked, request.facts, request.turns, mode, priority, choice)
             answer, context, added, calls, limits, measured = self._answer_with_skills(task_id, token, rnd, context, answer)
             measured = [*web_measured, *measured]
         answer = self._fully_cited(answer, context, added)
         answer = self._standing(task_id, answer, context, added) or answer
-        if not background and not self._would_hold(task_id, answer, context, added):
+        if not request.background and not self._would_hold(task_id, answer, context, added):
             second = self._fully_cited(self._draft_step(task_id, token, replace(context, again=True), mode, priority, choice), context, added)
             measured.append(dict(second.metrics or {}))
             second = None if skill_calls.looks_like_call(second.text) else self._standing(task_id, second, context, added, last=True)
