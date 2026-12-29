@@ -382,13 +382,13 @@ class _Retriever:
         self._indexes, self._live = indexes, live
         self._live_mail: LiveMailEvidence | None = None
         self._yield_to = yield_to  # a queued foreground question asks the changed-file reread to stop between files
+        self._arrivals_lock = threading.Lock()
+        self._arrivals = 0  # every search that has started, so a question that arrives and is answered during a reread still stops it
+        self._reread_gate = threading.Lock()  # one reread pass at a time; a question that finds it taken is answered from the index as it stands
 
     def set_live_mail(self, live_mail: LiveMailEvidence) -> None:
         """Attach the live provider reader after the host has built its OAuth session."""
         self._live_mail = live_mail
-        self._arrivals_lock = threading.Lock()
-        self._arrivals = 0  # every search that has started, so a question that arrives and is answered during a reread still stops it
-        self._reread_gate = threading.Lock()  # one reread pass at a time; a question that finds it taken is answered from the index as it stands
 
     def search(self, source_type: str, query: str) -> Iterable[dict[str, Any]]:
         """Search the index for one source type and yield the matching records."""
