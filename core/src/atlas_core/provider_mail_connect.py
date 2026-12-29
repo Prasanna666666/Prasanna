@@ -251,7 +251,8 @@ class DesktopMailPort:
             url = self._connect.begin(owner, provider, client_id, owner_current=current)
             return {"authorization_url": url}, lambda: self._connect.status(owner, provider, owner_current=current) == "waiting"
         if operation == "disconnect":
-            self._connect.disconnect(owner, provider)
+            if not self._connect.disconnect(owner, provider):
+                raise OSError("mail_history_not_cleared")
             return {"status": "not_connected"}, current
         if operation == "search":
             ticket, count, partial = self._sessions.search(owner, provider, body["query"], owner_current=current)
