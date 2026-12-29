@@ -134,5 +134,3 @@ def test_uc_l13_a_send_has_a_preview_an_approval_receipt_a_key_and_an_outcome_re
     assert receipt in listed and f"approved by you (approval {approval})" in listed and "<td>Done</td>" in listed
     [row] = web.link.receipts_page("", receipt)["receipts"]
     assert row["idempotency_key"] == f"web-approval-{approval}" and row["approval"]["reference"] == approval
-
-
