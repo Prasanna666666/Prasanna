@@ -2331,7 +2331,7 @@ def _open_sign_in_link(options, link: str) -> None:
         webbrowser.open(link.replace("/?token=", "/settings?token=") if options.setup else link)
 
 
-def main() -> int:  # noqa: PLR0915 - the start-up steps in order
+def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--docs", default="atlas-docs", help="folder for your documents (created if missing)")
     parser.add_argument("--no-index", action="store_true", help="do not save visual and text-in-picture data (every search reads the photos again)")
