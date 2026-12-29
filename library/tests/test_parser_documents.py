@@ -202,6 +202,7 @@ def test_the_reader_counts_local_files_before_reading(tmp_path):
     import json
 
     inbox = tmp_path / "inbox"
+    inbox.mkdir()
     (inbox / "a.txt").write_text("x")
     (inbox / "b.pdf").write_bytes(b"%PDF")
     (inbox / "skip.xyz").write_text("x")
