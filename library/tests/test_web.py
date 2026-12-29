@@ -9,7 +9,7 @@ from http.server import ThreadingHTTPServer
 import pytest
 from kit import db
 
-from library import appstate, batch, judging, reading, scanstatus, store, web
+from library import appstate, batch, reading, scanstatus, store, web
 from library.appstate import State
 
 
