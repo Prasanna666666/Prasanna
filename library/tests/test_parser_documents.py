@@ -1,6 +1,6 @@
 import json
 
-from library import batch, control, extraction, judging, mailread, rounds, store, tripdocs
+from library import batch, control, extraction, judging, rounds, store, tripdocs
 
 
 def test_extract_text_csv_and_control_chars(tmp_path):
@@ -240,18 +240,15 @@ def test_stop_and_pause_are_heard_while_the_reader_is_still_looking_through_the_
 
     monkeypatch.setattr(control, "CHECK_EVERY", 5)
     monkeypatch.setattr(control, "GENTLE_SECONDS", 0)
-    inbox, mail, out = tmp_path / "in", tmp_path / "mail", tmp_path / "out"
-    for folder in (inbox, mail / "box"):
-        folder.mkdir(parents=True)
+    inbox, out = tmp_path / "in", tmp_path / "out"
+    inbox.mkdir()
     for i in range(40):
         (inbox / f"f{i}.txt").write_text(f"note {i}")
-        (mail / "box" / f"{i}.emlx").write_text(f"Subject: {i}\n\nbody {i}")
-    ns = argparse.Namespace(inbox=str(inbox), out=str(out), collection=[], mail=str(mail))
+    ns = argparse.Namespace(inbox=str(inbox), out=str(out), collection=[])
     out.mkdir()
     (out / control.STOP).touch()  # the person pressed Stop
     rounds.write_found(ns)
     assert not (out / rounds.FOUND_FILE).exists()  # it stopped counting instead of walking everything
-    assert mailread.process_mail_store(mail, out, isolated=False) == {"parsed": 0, "skipped": 0, "failed": 0}  # and did not read the mail
     assert rounds.read_everything(ns) == {"parsed": 0, "skipped": 0, "failed": 0} and not list(out.glob("*.json"))
     (out / control.STOP).unlink()
     rounds.write_found(ns)
