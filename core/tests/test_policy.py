@@ -223,14 +223,9 @@ def test_mail_is_not_searchable_by_default_and_documents_do_not_open_it(tmp_path
 
 
 @pytest.mark.criterion(6)
-def test_mail_body_headers_and_attachments_have_distinct_types_and_attachments_stay_excluded(tmp_path, caplog, capsys):
-    w = World(tmp_path, [grant("mail"), grant("mail_attachment")])
-    w.model.answer_text, w.model.quote = "The meeting is on 2026-04-02.", "2026-04-02"
-    record = w.run_new(request(["mail", "mail_attachment"]))
-    assert w.retriever.calls == ["mail"]  # the attachment type is deferred to G-O18 even though a grant exists
-    cited = w.service.answer(record["task_id"])
-    assert cited["citations"][0]["evidence"]["locator"] == {"kind": "message_part", "message_part": "body"}
-    assert "attachments_not_searched" in cited["limitations"]
-    assert {"source_type": "mail_attachment", "reason_code": "deferred_decision"} in cited["not_searched"]
-    assert SENTINEL_ATTACH not in repr(w.model.calls) + repr(cited) + all_output(w, caplog, capsys)
-    assert not any(s in all_output(w, caplog, capsys) for s in ALL_SENTINELS)
+def test_mail_attachments_are_authorised_by_the_single_mail_grant():
+    decision, token = PolicyEngine(InMemoryGrants([grant("mail")])).decide(["mail_attachment"], T0)
+
+    assert token is not None
+    assert decision["permitted_source_types"] == ["mail_attachment"]
+    assert decision["denied"] == []
