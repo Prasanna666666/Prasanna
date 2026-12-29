@@ -1,6 +1,6 @@
 # Project Genesis — Atlas canonical documentation
 
-> **Status (24 Dec 2026, owner direction):** the [current acceptance register](CLOSURE_REGISTER.md) is the sole live count. The requirements are defined in [REQUIREMENTS.md](../REQUIREMENTS.md); native Mac/iPhone/iPad clients and the always-on private Mac Core are in scope. Historical handovers and review notes are not current status.
+> **Status (24 Dec 2026, owner direction):** the [current acceptance register](ACCEPTANCE_TEST_MATRIX.md) is the sole live count. The requirements are defined in [REQUIREMENTS.md](../REQUIREMENTS.md); native Mac/iPhone/iPad clients and the always-on private Mac Core are in scope. Historical handovers and review notes are not current status.
 
 **Purpose:** One authoritative product, UX, architecture and delivery specification for Atlas.  
 **Last reconciled:** 2026-12-24
@@ -29,7 +29,7 @@ Native macOS/iOS/iPadOS applications and private enrolled-device access are in s
 | Local intelligence, model routing and performance | [Intelligence and performance](INTELLIGENCE_AND_PERFORMANCE.md) | No cloud inference; benchmark claims require evidence |
 | Public Internet, network and egress controls | [Internet and network policy](INTERNET_AND_NETWORK_POLICY.md) | Public research is not cloud inference |
 | Collaboration, change control and acceptance | [Delivery protocol](DELIVERY_PROTOCOL.md) | Sole process authority |
-| Current independent acceptance and pending counts | [Closure register](CLOSURE_REGISTER.md) | Sole live approval status; no copied counts |
+| Current independent acceptance and pending counts | [Closure register](ACCEPTANCE_TEST_MATRIX.md) | Sole live approval status; no copied counts |
 | Branch/commit provenance | [Branch-history reconciliation](BRANCH_HISTORY_RECONCILIATION.md) | Historical inventory; not a substitute for current-head verification |
 
 ## Read order
