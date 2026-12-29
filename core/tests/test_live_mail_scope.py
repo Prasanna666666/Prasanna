@@ -19,17 +19,6 @@ def test_owner_chat_scope_includes_live_attachments_under_the_mail_grant(tmp_pat
     assert world.service.get(created["task_id"])["source_scope"] == ["mail", "mail_attachment"]
 
 
-def test_mail_only_grant_also_authorizes_attachment_scope(tmp_path):
-    world = World(tmp_path, [grant("mail")])
-    harness = Harness(world)
-    harness.api._mail_attachment_granted = lambda: True
-
-    status, created = harness.json("POST", "/v1/tasks", request(["mail"]))
-
-    assert status == 201
-    assert world.service.get(created["task_id"])["source_scope"] == ["mail", "mail_attachment"]
-
-
 def test_paired_device_does_not_inherit_the_owners_mail_grant_for_attachments(tmp_path):
     world = World(tmp_path, [grant("mail")])
     harness = Harness(world, owner=False)
