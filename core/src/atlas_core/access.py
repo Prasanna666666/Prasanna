@@ -10,7 +10,7 @@ OS permission discovery on macOS (TCC) is NOT implemented here: `OSPermissionPro
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
@@ -99,13 +99,19 @@ class SourceAccess:
         clock: Callable[[], datetime] | None = None,
         rules: Rules | None = None,
         max_age: timedelta = MAX_EVIDENCE_AGE,
+        provider_backed: Iterable[str] = (),
     ) -> None:
         self._designations, self._provider, self._max_age = designations, provider, max_age
+        self._provider_backed = frozenset(provider_backed)
         self._clock = clock or (lambda: datetime.now(UTC))
         resolved_rules = rules or load_rules()
         self._rules = resolved_rules
         self._policy = PolicyEngine(self, resolved_rules)
         self._account_sources = resolved_rules.account_bound_sources
+
+    def provider_backed(self, source_type: str) -> bool:
+        """Whether this Core has an explicitly configured live provider reader for the source."""
+        return source_type in self._provider_backed
 
     def account_held(self, source: str) -> bool:
         # The Apple account-review hold was removed with the Mac app (MAC-DROP-01); no hold can be set, so it is never active.
@@ -147,7 +153,7 @@ class SourceAccess:
         grants = self._designations.grants_for(source_type)
         if all(g["revoked"] for g in grants):
             return grants
-        if self._rules.is_consent_only(source_type) or self._rules.is_provider_backed(source_type):
+        if self._rules.is_consent_only(source_type) or source_type in self._provider_backed:
             return grants  # provider-backed readers use the provider sign-in plus this owner grant, not an OS file permission
         state = self.os_access(source_type)
         if state == GRANTED:
