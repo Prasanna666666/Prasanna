@@ -217,7 +217,7 @@ public struct NativeCoreClient: Sendable {
     public func learningRecommendation(workflow: String) async throws -> LearningRecommendation? {
         try ownerOnly()
         guard workflow.range(of: "^[a-z][a-z0-9_.-]{0,47}$", options: .regularExpression) != nil else { throw NativeCoreError.invalidInput }
-        let result = try await get(LearningRecommendationEnvelope.self, "/v1/learning/recommendation?workflow=\\(workflow)")
+        let result = try await get(LearningRecommendationEnvelope.self, "/v1/learning/recommendation?workflow=\(workflow)")
         return result.recommendation
     }
 
