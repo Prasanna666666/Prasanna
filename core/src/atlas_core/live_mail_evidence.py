@@ -182,7 +182,7 @@ class LiveMailEvidence:
             "text": source.text[start:end],
         }
 
-    def search(self, source_type: str, query: str) -> list[dict[str, Any]]:
+    def search(self, source_type: str, query: str) -> list[dict[str, Any]]:  # noqa: PLR0911 - fail closed at each provider authority boundary
         """Search live provider mail or its safety-reviewed attachments for one chat query."""
         rules = load_rules()
         mail_type, attachment_type = rules.mail_index_source, rules.attachment_type
@@ -298,7 +298,7 @@ class LiveMailEvidence:
                 passages.append((score, self._passage(source, "attachment", 0, len(text))))
         return passages
 
-    def get(self, source_id: str) -> StoredSource | None:  # noqa: C901, PLR0911 - every early return withholds stale citations
+    def get(self, source_id: str) -> StoredSource | None:  # noqa: C901, PLR0911, PLR0912 - every early return withholds stale citations
         """Resolve one citation against a freshly fetched, byte-identical provider original."""
         with self._lock:
             reference = self._references.get(source_id)
@@ -360,7 +360,7 @@ class LiveMailEvidence:
             return None
         return None
 
-    def list_useful_mail(self, limit: int = 30) -> dict[str, Any]:  # noqa: PLR0911 - fail closed on grant changes
+    def list_useful_mail(self, limit: int = 30) -> dict[str, Any]:  # noqa: PLR0911, PLR0912 - fail closed on grant changes
         """Live actionable mail facts using the same deterministic projection as the legacy MailIndex."""
         owner = self._owner()
         if owner is None:
