@@ -15,15 +15,9 @@ from library import appstate, control, parser, reading, rounds, scanstatus, stor
 from library.appstate import State
 
 
-def _emlx(path, headers, body="Please find the document attached."):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    raw = f"{headers}\nSubject: s\n\n{body}".encode()
-    path.write_bytes(str(len(raw)).encode() + b"\n" + raw)
-
-
 @pytest.fixture
 def library(tmp_path, monkeypatch):
-    inbox, parsed, mail, home = tmp_path / "in", tmp_path / "parsed", tmp_path / "mail", tmp_path / "home"
+    inbox, parsed, home = tmp_path / "in", tmp_path / "parsed", tmp_path / "home"
     for d in (inbox, parsed, home):
         d.mkdir()
     # documents: an invoice, a ticket, a copy of the invoice, three circuit files, an empty file (not a document), a file nothing can read
@@ -35,18 +29,6 @@ def library(tmp_path, monkeypatch):
         (inbox / f"adder{i}.vhd").write_text(f"entity adder{i} is port ( a : in bit; b : in bit ); end entity; architecture rtl of adder{i} is begin end; " * 2)
     (inbox / "empty.txt").write_text("")
     (inbox / "broken.pdf").write_bytes(b"%PDF-1.4 this is not a real pdf at all " * 5)
-    # mail: Gmail keeps everything in All Mail; spam is a mailbox of its own; a newsletter carries an unsubscribe header
-    base = mail / "V10/ACC/[Gmail].mbox/All Mail.mbox/U/Data/1"
-    _emlx(base / "Messages/1.emlx", "From: a@example.org", "Your electricity invoice is attached. Total 60,50 EUR.")
-    _emlx(base / "Messages/2.partial.emlx", "From: b@example.org", "Second message with a stored attachment.")
-    _emlx(base / "Messages/3.emlx", "From: news@example.org\nList-Unsubscribe: <mailto:u@example.org>", "Big sale!")
-    _emlx(mail / "V10/ACC/[Gmail].mbox/Spam.mbox/U/Data/1/Messages/4.emlx", "From: s@example.org", "You won")
-    for message in ("2", "5"):  # the same attachment (a logo) in two messages
-        folder = base / "Attachments" / message / "1"
-        folder.mkdir(parents=True)
-        (folder / "report.txt").write_text("Quarterly report with figures and words in it. " * 6)
-    (base / "Attachments/2/2").mkdir()
-    (base / "Attachments/2/2/invoice.txt").write_text("FACTUUR Electricity Co 2026-02-01 totaal 60,50 EUR " * 4)
     monkeypatch.setenv("ATLAS_ALLOW_PLAIN", "1")
     monkeypatch.setenv("ATLAS_HOME", str(home))
     monkeypatch.setenv("ATLAS_PARSED", str(parsed))
@@ -55,7 +37,7 @@ def library(tmp_path, monkeypatch):
     monkeypatch.setattr(control, "GENTLE_SECONDS", 0)
     monkeypatch.setattr(rounds, "ROUND_SECONDS", 0)
     monkeypatch.setattr(store, "GENTLE_SECONDS", 0)
-    return tmp_path, inbox, parsed, mail
+    return tmp_path, inbox, parsed
 
 
 class FakeModel:
@@ -83,11 +65,11 @@ class FakeModel:
         return {"content": json.dumps({k: v for k, v in answer.items() if v is not None})}
 
 
-def _run_read(tmp_path, inbox, parsed, mail, monkeypatch):
+def _run_read(tmp_path, inbox, parsed, monkeypatch):
     model = FakeModel(parsed)
     monkeypatch.setattr(appstate, "model_client", lambda: (model, "fake"))
     reader = threading.Thread(
-        target=parser.main, args=(["--inbox", str(inbox), "--out", str(parsed), "--mail", str(mail), "--watch"],), daemon=True
+        target=parser.main, args=(["--inbox", str(inbox), "--out", str(parsed), "--watch"],), daemon=True
     )  # the reader waits for the request, as in the real setup
     reader.start()
     state = State()
@@ -120,16 +102,14 @@ def _press(state, httpd):
 
 
 def test_the_whole_read_keeps_every_promise(library, monkeypatch):
-    tmp_path, inbox, parsed, mail = library
-    state, httpd, model = _run_read(tmp_path, inbox, parsed, mail, monkeypatch)
+    tmp_path, inbox, parsed = library
+    state, httpd, model = _run_read(tmp_path, inbox, parsed, monkeypatch)
     status = _press(state, httpd)
     conn = state.connect()
     names = {r["name"]: r for r in conn.execute("SELECT name, judged, case_id, area, kind FROM documents")}
     docs = [n for n in names if not n.startswith("V10") or "/" in n]
 
-    # Read: newsletters and spam are not read, copies are one document, an empty file is no document, what cannot be read is said by name
-    assert not any("List-Unsubscribe" in (r[0] or "") for r in conn.execute("SELECT text FROM documents"))
-    assert not any("You won" in (r[0] or "") for r in conn.execute("SELECT text FROM documents"))
+    # Read: copies are one document, an empty file is no document, and mail is outside this pipeline.
     assert sum(1 for n in names if n in ("hotel.txt", "hotel copy.txt")) == 1  # identical content is held once
     assert "empty.txt" not in names
     assert any(line.startswith("broken.pdf") for line in status["unread_files"])  # said, with the reason
