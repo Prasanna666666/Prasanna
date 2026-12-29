@@ -21,7 +21,6 @@ COLLECTION_NAME = re.compile(r"^[a-z]{2,20}$")
 FOUND_FILE = ".found"
 FAILED_FILE = ".failed.json"
 UNREAD_EXAMPLES = 30
-MAIL_SUFFIXES = {".eml", ".emlx", ".mbox"}
 
 
 def collections(specs: list[str]) -> list[tuple[str, Path]]:
@@ -141,8 +140,8 @@ def _read_round(a: argparse.Namespace) -> dict[str, int]:
     if (out / control.STOP).exists():
         return {"parsed": 0, "skipped": 0, "failed": 0}
     documents: list[dict[str, int]] = []
-    batch._PROGRESS.update(documents=0, mails=0, attachments=0)
-    batch._UNREAD.update(documents=0, mails=0, attachments=0)
+    batch._PROGRESS.update(documents=0)
+    batch._UNREAD.update(documents=0)
     batch._write_progress(out)
     for name, folder in sorted(collections(a.collection), key=lambda item: priority.rank(item[0])):
         if folder.is_dir():
