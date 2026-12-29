@@ -264,21 +264,41 @@ def energy_page(report: Mapping[str, Any] | None) -> tuple[dict[str, Any], list[
     return out, _keep(split)
 
 
-def attachments_visual(page: str, attachments: Sequence[Mapping[str, Any]], currency: str = "EUR") -> list[dict[str, Any]]:
-    """Attachment facts as a visual: on the money page, the bills with an amount and their exact total; on the documents page, every attachment."""
+def attachments_visual(page: str, attachments: Sequence[Mapping[str, Any]], _currency: str = "EUR") -> list[dict[str, Any]]:
+    """Show reviewed mail attachments; Money totals are grouped only by each attachment's explicit currency."""
     if page == "money":
-        priced = [a for a in attachments if a.get("amount")]
-        rows = [
-            {"label": a["name"], "value": " ".join(part for part in (f"{currency} {a['amount']}", f"due {a['due']}" if a.get("due") else "") if part)}
-            for a in priced
-        ]
-        return _keep(_visual("list", "Bills in mail attachments", f"{currency} {total_amount(priced):,.2f}", rows))
+        groups: dict[str | None, list[Mapping[str, Any]]] = {}
+        for attachment in attachments:
+            if attachment.get("amount"):
+                currency = attachment.get("currency")
+                groups.setdefault(currency if isinstance(currency, str) else None, []).append(attachment)
+        visuals: list[dict[str, Any]] = []
+        for currency, priced in groups.items():
+            rows = [
+                {
+                    "label": item["name"],
+                    "value": " ".join(
+                        part
+                        for part in (
+                            f"{currency} {item['amount']}" if currency else f"Amount {item['amount']} (currency not identified)",
+                            f"due {item['due']}" if item.get("due") else "",
+                        )
+                        if part
+                    ),
+                }
+                for item in priced
+            ]
+            if currency:
+                title, value = f"Bills in mail attachments ({currency})", f"{currency} {total_amount(priced):,.2f}"
+            else:
+                title, value = "Bills in mail attachments", f"{len(priced)} amounts; currency not identified"
+            visuals.extend(_keep(_visual("list", title, value, rows)))
+        return visuals
     rows = [
         {"label": a["name"], "value": " · ".join(part for part in (a.get("sender"), a.get("date"), f"due {a['due']}" if a.get("due") else None) if part)}
         for a in attachments
     ]
     return _keep(_visual("list", "Mail attachments", str(len(attachments)), rows))
-
 
 def trips_visual(records: Sequence[Mapping[str, Any]], facts: Sequence[Mapping[str, Any]] = ()) -> dict[str, Any] | None:
     """The planned trip records as trip cards: destination, start date, and the weather at the destination where the weather fact exists.
