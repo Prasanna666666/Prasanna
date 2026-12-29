@@ -339,11 +339,11 @@ class LiveMailEvidence:
                 entries.append(extracted_attachment_entry(name, suffix or "file", choice["text"]))
         return entries
 
-    def _provider_attachment_facts(self, owner: str, provider: str, current: Callable[[], bool]) -> list[dict[str, Any]] | None:
+    def _provider_attachment_facts(self, owner: str, provider: str, current: Callable[[], bool]) -> tuple[list[dict[str, Any]], bool] | None:
         """Read one bounded provider result set; None means authority changed and the whole page must be withheld."""
         selected = self._search(owner, provider, _PAGE_QUERY, current)
         if selected is None:
-            return [] if current() else None
+            return ([], False) if current() else None
         ticket, count, ticket_current = selected
         facts: list[dict[str, Any]] = []
         for position in range(1, count + 1):
@@ -366,7 +366,7 @@ class LiveMailEvidence:
                 return None
             entries = self._attachment_entries(attachments["choices"])
             facts.extend(attachment_facts(entries, sender=item.get("sender") or "", sent=item.get("date") or ""))
-        return facts if current() else None
+        return (facts, True) if current() else None
 
     def list_mail_attachments(self) -> dict[str, Any]:
         """Live, content-free attachment facts, read only under both current grants."""
@@ -382,11 +382,10 @@ class LiveMailEvidence:
         for provider in self._providers:
             if not current():
                 return {"state": "not_connected", "items": []}
-            selected = self._search(owner, provider, _PAGE_QUERY, current)
-            if selected is not None:
-                connected = True
             found = self._provider_attachment_facts(owner, provider, current)
             if found is None:
                 return {"state": "not_connected", "items": []}
-            facts.extend(found)
+            provider_facts, provider_connected = found
+            connected = connected or provider_connected
+            facts.extend(provider_facts)
         return {"state": "available" if connected else "not_connected", "items": facts[:200]} if current() else {"state": "not_connected", "items": []}
