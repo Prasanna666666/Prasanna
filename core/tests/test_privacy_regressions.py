@@ -14,6 +14,7 @@ import pytest
 from test_documents import build as document_build
 
 from atlas_core import photo_index
+from atlas_core.access import AllowAll
 from atlas_core.documents import DocumentIndex
 from atlas_core.photo_index import PhotoIndex, coarse_location
 from atlas_core.watchers import Notification, NotificationCenter, read_notification_file
