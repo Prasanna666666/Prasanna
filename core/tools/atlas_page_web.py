@@ -800,7 +800,7 @@ def page(
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
         f"<title>Atlas {_e(title)}</title><style>{_CSS}{PAGE_CSS}</style></head><body>"
     )
-    scripts = (f"<script>{PHOTO_SCRIPT}</script>" if name in ("photos", "today") else "")
+    scripts = f"<script>{PHOTO_SCRIPT}</script>" if name in ("photos", "today") else ""
     if name in LIVE_REFRESH_PAGES:
         scripts += f"<script>{LIVE_REFRESH_SCRIPT}</script>"
     content = f"<div class='page p-{name}' data-live='{'5' if running else '30'}'><header class='top'><div>{said}<h1>{_e(title)}</h1>{updated}</div>{action}</header>{body}</div>{scripts}"
