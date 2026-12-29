@@ -243,14 +243,12 @@ def _verify_sourced_answer(  # noqa: PLR0913 - explicit package fixture paths, r
             task_key=secrets.token_hex(32),
             designation_key=secrets.token_hex(32),
             documents_key=secrets.token_hex(32),
-            mail_key=secrets.token_hex(32),
             anchor=InMemoryAnchor(),
             os_permissions=permissions,
             manifest=manifest,
             model_record_key=record_key,
             runtime=runtime,
             documents=(document_type, documents),
-            mailbox=mail,
             bootstrap_code=code,
         )
     )
