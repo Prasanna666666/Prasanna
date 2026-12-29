@@ -57,7 +57,7 @@ def _text(value: object, limit: int = 160) -> str | None:
 
 def _name(value: object) -> str | None:
     name = _text(value)
-    if name is None or name in (".", "..") or "/" in name or "\" in name:
+    if name is None or name in (".", "..") or "/" in name or "\\" in name:
         return None
     return name
 
