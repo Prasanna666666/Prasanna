@@ -140,7 +140,7 @@ def test_pages_and_dashboards_use_the_same_live_connector_for_mail_and_attachmen
     }
     assert live.get(mail["items"][0]["source_id"]) is not None
     assert attachments["state"] == "available"
-    assert attachments["items"] == [{"name": "invoice.txt", "type": "txt", "amount": "500.00", "due": "2027-01-31", "sender": "billing@example.invalid", "date": "2026-12-01T09:00:00+00:00"}]
+    assert attachments["items"] == [{"name": "invoice.txt", "type": "txt", "amount": "500.00", "currency": "EUR", "due": "2027-01-31", "sender": "billing@example.invalid", "date": "2026-12-01T09:00:00+00:00"}]
 
 
 def test_attachment_fact_read_is_withheld_if_the_attachment_grant_changes_during_the_provider_read():
@@ -263,7 +263,7 @@ def test_money_and_documents_pages_render_attachment_facts_from_the_live_connect
     harness = _page_harness(tmp_path)
     status, money = harness.json("GET", "/v1/pages/money", version="1.1")
     assert status == 200
-    bill = next(visual for visual in money["visuals"] if visual["title"] == "Bills in mail attachments")
+    bill = next(visual for visual in money["visuals"] if visual["title"] == "Bills in mail attachments (EUR)")
     assert bill["value"] == "EUR 500.00"
     assert bill["items"] == [{"label": "invoice.txt", "value": "EUR 500.00 due 2027-01-31"}]
 
