@@ -34,6 +34,14 @@ def test_mail_and_notes_are_switched_one_by_one(tmp_path):
     assert "aria-checked='true' aria-label='Update notes, reminders and calendar automatically'" in page
 
 
+def test_documents_and_photos_auto_indexing_switches_pause_and_resume_incremental_updates(tmp_path):
+    page = web.settings_page(_site(tmp_path, _row("documents", "asked"), _row("photos", "asked", state="paused"))).decode()
+    assert "aria-checked='true' aria-label='Update documents automatically'" in page
+    assert "aria-checked='false' aria-label='Update photos automatically'" in page
+    assert web.update_requests({"source": "documents", "auto": "off"}) == [{"watcher_id": "documents", "paused": True}]
+    assert web.update_requests({"source": "photos", "auto": "on"}) == [{"watcher_id": "photos", "paused": False}]
+
+
 def test_attachments_have_a_switch_and_name_what_was_not_opened(tmp_path):
     files = [{"name": "<b>invoice.docm", "reason": "contains_a_program_or_macro"}]
     page = web.settings_page(_site(tmp_path, _row("mail", "morning", attachments=True, unopened=files), _row("notes", "morning"))).decode()
@@ -53,7 +61,7 @@ def test_what_to_look_for_in_photos_has_a_switch_each(tmp_path):
 
 def test_nothing_is_offered_without_the_core_or_a_mailbox(tmp_path):
     assert "Update now" not in web.settings_page(SimpleNamespace(docs=tmp_path, photos=tmp_path, core_link=None)).decode()
-    assert "automatically" not in web.settings_page(_site(tmp_path, _row("documents", "asked"))).decode()
+    assert "automatically" not in web.settings_page(_site(tmp_path)).decode()
 
 
 @pytest.mark.parametrize(
