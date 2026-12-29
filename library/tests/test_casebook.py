@@ -13,7 +13,7 @@ def _doc(conn, name, text, facts=None):
 
 def test_pieces_sharing_a_distinctive_number_are_one_matter_and_others_stand_alone():
     pieces = [
-        {"id": 1, "name": "mail/a", "text": "Invoice INV-20931 due 5 June 120.50"},
+        {"id": 1, "name": "archive/a", "text": "Invoice INV-20931 due 5 June 120.50"},
         {"id": 2, "name": "scan.pdf", "text": "Reminder for INV-20931 overdue 120.50"},
         {"id": 3, "name": "other.pdf", "text": "A recipe for soup"},
     ]
