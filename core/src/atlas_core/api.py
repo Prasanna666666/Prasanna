@@ -1066,6 +1066,7 @@ class CoreApi:
         if not self._owner_or_paired(client):
             raise CoreError("forbidden")
         owner = self._active_local_owner(client)
+        mail_stamps = self._mail_source_stamps(owner)
         names = self._service.insight_sources()
         granted: list[str] = []
         money = self._allowed(self._service.finance_summary, names["money"], granted)
@@ -1104,7 +1105,11 @@ class CoreApi:
         )
         log.info("insights served: sources=%d cards=%d", len(granted), len(cards))
         reply = self._reply(200, {"status": "ok", "cards": cards, "model_unavailable": model_unavailable}, "InsightList", "1.1")
-        reply.delivery_guard = lambda: self._check_current_read(lambda: self._owner_or_paired(client))
+        def delivery_guard() -> None:
+            self._check_current_read(lambda: self._owner_or_paired(client))
+            self._check_mail_source_stamps(mail_stamps)
+
+        reply.delivery_guard = delivery_guard
         return reply
 
     def _page(self, request: Request, page: str, client: str, version: str) -> Response:
@@ -1121,6 +1126,7 @@ class CoreApi:
             raise CoreError("forbidden")
         owner = self._active_local_owner(client)
         service = self._service
+        mail_stamps = self._mail_source_stamps(owner)
 
         def may(area: str) -> bool:
             return owner or service.device_may_ask([service.page_source(area)])
@@ -1153,7 +1159,11 @@ class CoreApi:
         body: dict[str, Any] = {**service.page_body(page, inputs, cards), "model_unavailable": model_unavailable}
         log.info("page served: page=%s areas=%d visuals=%d", page, len(inputs), len(body["visuals"]))
         reply = self._reply(200, body, "PageView", "1.1")
-        reply.delivery_guard = lambda: self._check_current_read(lambda: self._owner_or_paired(client))
+        def delivery_guard() -> None:
+            self._check_current_read(lambda: self._owner_or_paired(client))
+            self._check_mail_source_stamps(mail_stamps)
+
+        reply.delivery_guard = delivery_guard
         return reply
 
     def _money_inputs(self, page: str) -> dict[str, Any]:
@@ -1253,6 +1263,22 @@ class CoreApi:
             return load()
         except CoreError:
             return None
+
+    def _mail_source_stamps(self, owner: bool) -> dict[str, tuple[tuple[str, tuple[str, ...]], ...]]:
+        """Capture both live-mail grants before a page/dashboard read so revocation cannot race model wording or delivery."""
+        if not owner:
+            return {}
+        rules = load_rules()
+        return {
+            source: self._service.source_read_stamp([source])
+            for source in dict.fromkeys((rules.mail_index_source, rules.attachment_type))
+        }
+
+    def _check_mail_source_stamps(self, stamps: dict[str, tuple[tuple[str, tuple[str, ...]], ...]]) -> None:
+        """Refuse page/dashboard output if either live-mail grant changed after its source was read."""
+        for source, before in stamps.items():
+            if self._service.source_read_stamp([source]) != before:
+                raise CoreError("source_denied")
 
     def _ocr_draft_search(self, request: Request, client: str) -> Response:
         if not self._active_local_owner(client):
