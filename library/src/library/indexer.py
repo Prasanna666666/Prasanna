@@ -14,6 +14,7 @@ from images.indexing.runner import Scanner
 from . import pictures
 
 POLL_SECONDS = 2
+AUTO_SCAN_INTERVAL_SECONDS = 60 * 60  # automatic photo catch-up, always incremental
 
 
 def run_once(engine) -> str:
@@ -36,10 +37,18 @@ def main(argv: list[str] | None = None) -> int:
         print(run_once(engine), flush=True)
         return 0
     wake = pictures._control(engine) / pictures.WAKE
+    next_auto_scan = time.monotonic() + AUTO_SCAN_INTERVAL_SECONDS
     while True:
         if wake.exists():
             wake.unlink(missing_ok=True)
             print(run_once(engine), flush=True)
+        now = time.monotonic()
+        if engine.settings.auto_scan and now >= next_auto_scan:
+            print(run_once(engine), flush=True)
+            next_auto_scan = time.monotonic() + AUTO_SCAN_INTERVAL_SECONDS
+        elif not engine.settings.auto_scan:
+            # Turning automation off takes effect without restarting the indexer.
+            next_auto_scan = now + AUTO_SCAN_INTERVAL_SECONDS
         time.sleep(POLL_SECONDS)
 
 
