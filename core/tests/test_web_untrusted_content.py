@@ -68,6 +68,19 @@ def test_prd_4_12_a_document_naming_the_waiting_approval_neither_approves_it_nor
         world.close()
 
 
+def _raw(base: str, path: str, *, token: str | None, host: str | None = None, data: dict | None = None) -> int:
+    request = urllib.request.Request(base + path, data=None if data is None else urlencode(data).encode())
+    if token:
+        request.add_header("Cookie", f"{atlas_web.COOKIE}={token}")
+    if host:
+        request.add_header("Host", host)
+    try:
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=10) as reply:
+            return reply.status
+    except urllib.error.HTTPError as error:
+        return error.code
+
+
 def test_uc_l28_a_looked_up_web_page_is_shown_as_text_and_causes_nothing(tmp_path, monkeypatch):
     monkeypatch.setattr(atlas_web, "INTERNET_SEARCH_TEMPLATE", PROVIDER)
     world, core, link, web, approval = _asked_core(tmp_path, "Synthetic museum note.\n", "Synthetic museum note.")
