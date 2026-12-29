@@ -90,7 +90,8 @@ def _inspect_text(content: bytes) -> bool:
         decoded = content.decode("utf-8-sig")
     except UnicodeDecodeError:
         return False
-    return "\x00" not in decoded and not _has_injection(decoded.encode("utf-8"))
+    controls = any(ord(char) < 32 and char not in "\t\n\r\f" for char in decoded)
+    return not controls and not decoded.startswith("%PDF-") and not _has_injection(decoded.encode("utf-8"))
 
 
 def _inspect_payload(content: bytes, mime_type: str) -> bool:
