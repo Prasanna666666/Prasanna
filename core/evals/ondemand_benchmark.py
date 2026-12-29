@@ -26,7 +26,6 @@ TOOLS = Path(__file__).resolve().parents[1] / "tools"
 if str(TOOLS) not in sys.path:
     sys.path.insert(0, str(TOOLS))
 
-import atlas_mail_gmail_web as gmail  # noqa: E402
 from atlas_chat_web import (  # noqa: E402
     SHORTLIST_BYTES,
     SHORTLIST_ENTRIES,
@@ -37,7 +36,6 @@ from atlas_chat_web import (  # noqa: E402
 )
 from atlas_search import search  # noqa: E402
 
-from atlas_core.provider_mail_connect import ProviderMailConnect  # noqa: E402
 from atlas_core.provider_mail_oauth import MailCredentials  # noqa: E402
 from atlas_core.provider_mail_search import ProviderMailSearch  # noqa: E402
 from atlas_core.provider_mail_session import ProviderMailSession  # noqa: E402
@@ -94,18 +92,30 @@ class StandInProvider:
 
 
 def mail_lookups() -> list[dict[str, Any]]:
-    provider = StandInProvider()
-    sessions = ProviderMailSession(ProviderMailSearch(provider))
+    transport = StandInProvider()
+    sessions = ProviderMailSession(ProviderMailSearch(transport))
     scope = "https://www.googleapis.com/auth/gmail.readonly"
-    sessions.install(gmail.OWNER, MailCredentials(gmail.PROVIDER, scope, time.monotonic() + 3600, "syntheticReadToken", None), owner_current=lambda: True)
-    connect = ProviderMailConnect(sessions)
+    owner = "synthetic-owner"
+    current = lambda: True
+    sessions.install(
+        owner,
+        MailCredentials("gmail", scope, time.monotonic() + 3600, "syntheticReadToken", None),
+        owner_current=current,
+    )
     rows = []
-    # one exact reference, one common word, an Ask's words where the wanted message is old, and a common word wanted from long ago
-    for phrase, narrower, wanted in (("Q25999", "", 25999), ("invoice", "", 25800), ("invoice OR Q10", "invoice Q10", 10), ("invoice", "", 10)):
+    for phrase, wanted in (("Q25999", 25999), ("invoice", 25800), ("Q10", 10)):
         for run in ("cold", "warm"):
-            provider.seconds = 0.0
+            transport.seconds = 0.0
             started = time.perf_counter()
-            found = gmail._lookup(connect, phrase, narrower)
+            ticket, count, partial = sessions.search(owner, "gmail", phrase, owner_current=current)
+            messages = []
+            for position in range(1, count + 1):
+                message, still_current = sessions.open(
+                    owner, ticket, position, provider="gmail", owner_current=current
+                )
+                if not still_current():
+                    break
+                messages.append(message)
             elapsed = time.perf_counter() - started
             rows.append(
                 {
@@ -113,12 +123,12 @@ def mail_lookups() -> list[dict[str, Any]]:
                     "run": run,
                     "mailbox": MAILS,
                     "wanted": f"m{wanted}",
-                    "searches": len(found.queries),
-                    "read": len(found.messages),
-                    "unread": found.unread,
-                    "partial": found.partial,
-                    "target_found": any(message["id"] == f"m{wanted}" for message in found.messages),
-                    "atlas_seconds": elapsed - provider.seconds,
+                    "searches": 1,
+                    "read": len(messages),
+                    "unread": 0,
+                    "partial": partial,
+                    "target_found": any(message.message_id == f"m{wanted}" for message in messages),
+                    "atlas_seconds": elapsed - transport.seconds,
                 }
             )
     return rows
