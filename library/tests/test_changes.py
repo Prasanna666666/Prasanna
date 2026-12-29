@@ -10,7 +10,7 @@ from images.config import ENV_INTERNAL
 from kit import db
 from PIL import Image
 
-from library import batch, changes, control, filing, indexer, judging, pictures, store, tools, web
+from library import batch, changes, control, indexer, judging, pictures, store, tools, web
 from tests.test_pictures import engine_with_fake_models
 
 
