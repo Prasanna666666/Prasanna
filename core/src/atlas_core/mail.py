@@ -8,8 +8,7 @@
   is a separate `body` part, so text inside a body that looks like "From: ..." can never be cited as the sender: a sender/date citation resolves only into the headers part.
 * **Exact evidence.** One passage = one stored header line (locator `message_part: headers`) or one paragraph of the body (locator `message_part: body`), each with its exact span and
   the hash of the whole stored text as the version. A message that changed or disappeared is unresolvable (re-read and re-hashed on every resolution).
-* **Attachments do not exist in the index.** Only five fields are ever taken from the ordinary adapter (id, sender, date, subject, body); anything else it returns is ignored and never stored, listed,
-  counted or exposed. Attachment content is the separate G-O18 package; the answer discloses `attachments_not_searched` through the existing rule.
+* **Attachments do not exist in this index.** Only five fields are ever taken from the ordinary adapter (id, sender, date, subject, body); anything else it returns is ignored and never stored. Provider-backed attachment content is read on demand through the same live connector, only under the distinct `mail_attachment` grant and the quarantined extraction functions.
 * **Hostile content is data.** A body can say anything; it widens no scope, changes no grant and triggers nothing (there is no action path here at all).
 """
 
