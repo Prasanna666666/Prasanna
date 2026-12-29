@@ -442,6 +442,7 @@ def test_local_documents_are_named_by_what_they_say(conn, tmp_path):
     assert [d["title"] for d in listed] == ["Internet bill · Ziggo"]
     assert len(store.list_documents(conn, ["invoice"])) == 1
 
+
 def test_legacy_mail_rows_are_hidden_from_search_and_document_apis(conn):
     conn.execute(
         "INSERT INTO documents (sha256, name, kind, text, area) VALUES (?,?,?,?,?)",
