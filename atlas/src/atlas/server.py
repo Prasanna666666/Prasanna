@@ -7,6 +7,7 @@ import os
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import datetime
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -182,6 +183,14 @@ class _Handler(BaseHTTPRequestHandler):
             return self._send(HTTPStatus.FORBIDDEN, b"refused", "text/plain; charset=utf-8")
         self._json(self.atlas.upstreams.scan(start=True))
 
+    def _refresh_dashboards(self) -> None:
+        """Refresh dashboard evidence only; never start document or photo indexing."""
+        if not _scan_allowed(self, self.atlas):
+            return self._send(HTTPStatus.FORBIDDEN, b"refused", "text/plain; charset=utf-8")
+        self.atlas.upstreams.home()
+        self.atlas.upstreams.agenda()
+        self._json({"ok": True, "refreshed_at": datetime.now().astimezone().isoformat()})
+
     def _json(self, obj: Any, status: int = 200) -> None:
         self._send(status, json.dumps(obj).encode(), "application/json; charset=utf-8")
 
@@ -215,6 +224,7 @@ class _Handler(BaseHTTPRequestHandler):
         routes: dict[str, Callable[[], None]] = {
             "/_atlas/api/chat": self._chat,
             "/_atlas/api/scan": self._start_scan,
+            "/_atlas/api/refresh": self._refresh_dashboards,
             "/_atlas/api/auto": self._auto_read,
             "/_atlas/api/suggestions/accept": self._accept_suggestion,
             "/_atlas/api/scan/pause": lambda: self._control_scan("pause"),
