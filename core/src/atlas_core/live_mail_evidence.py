@@ -2,8 +2,7 @@
 
 No mailbox index or attachment database is created. Search tickets and source references
 are memory-only; citation resolution re-reads the exact provider message and checks its
-original digest. Attachment text is exposed only under both the Mail and Mail Attachments
-grants and through the existing quarantined attachment extractor.
+original digest. Attachment text is exposed only under the Mail grant and through the existing quarantined attachment extractor.
 """
 
 from __future__ import annotations
