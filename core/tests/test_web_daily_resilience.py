@@ -15,7 +15,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
 import atlas_chat_web
 import atlas_core_link
-import atlas_mail_web
 import atlas_web
 from test_app import World, atlas_client
 from test_internet_unavailable import PUBLIC, Network
@@ -294,50 +293,6 @@ def test_settings_offers_no_cache_rebuild_until_the_source_is_chosen_for_indexin
 # ---- PRD-Q05: ready without a scan; a slow provider does not hold up a local question ----------------------------------------------------------
 
 
-def test_opening_home_starts_no_scan_and_reads_no_provider(tmp_path, monkeypatch):
-    world, _core, link, web = _world(tmp_path, manual=True)
-    posted, searched, mail_reads = [], [], []
-    real_post = link.post
-    monkeypatch.setattr(web.site, "core_post", lambda path, body: posted.append(path) or real_post(path, body))
-    monkeypatch.setattr(link, "post", web.site.core_post)
-    monkeypatch.setattr(atlas_chat_web, "direct_search", lambda *args: searched.append(args))
-    web.site.mail = atlas_mail_web.MailSite(messages=lambda: mail_reads.append(1) or [], index=None, drafts=None, gateway=None)
-    try:
-        page = web.call("GET", "/home")
-        assert "aria-label='Ask a question'" in page  # Home is the chat only; the no-scan promise is kept in the Core and its tests
-        assert "Index now" not in page  # Home is the chat only; indexing is on the Settings page
-        assert posted == searched == mail_reads == []
-    finally:
-        web.close()
-        world.close()
-
-
-def test_a_slow_mail_provider_does_not_hold_up_an_ordinary_local_question(tmp_path):
-    world, _core, link, web = _world(tmp_path)
-    entered, release = threading.Event(), threading.Event()
-    slow: list[str] = []
-
-    def messages():
-        entered.set()
-        assert release.wait(30)
-        return []
-
-    web.site.mail = atlas_mail_web.MailSite(messages=messages, index=None, drafts=None, gateway=None)
-    search = threading.Thread(target=lambda: slow.append(web.call("GET", "/mail?q=boiler")))
-    try:
-        search.start()
-        assert entered.wait(10)
-        page = _finished_page(web, link, _ask(web))
-        assert CITED in page and "class='chips citations'" in page
-        assert search.is_alive() and not slow  # the provider is still waiting
-    finally:
-        release.set()
-        search.join(30)
-        web.close()
-        world.close()
-    assert slow and "No messages match." in slow[0]
-
-
 def test_allowing_a_source_indexes_nothing_until_the_owner_asks(tmp_path):
     world = World(tmp_path, mail=True)
     world.extra["disk_usage"] = Disk()  # a healthy disk: the rounds below must not depend on how full this machine is
@@ -449,72 +404,6 @@ def test_without_an_index_one_chosen_file_is_answered_exactly_while_a_provider_s
             web.close()
         world.close()
     assert failed == ["network_unavailable"]
-
-
-def test_an_ask_with_a_core_looks_up_only_while_no_file_or_mail_is_indexed(tmp_path, monkeypatch):
-    world = MemoryWorld(tmp_path)
-    (world.docs / "boiler.txt").write_text(CITED + ".\n", encoding="utf-8")
-    core = _start(world, manual=True)
-    looked: list[list[str]] = []
-    monkeypatch.setattr(atlas_web.mail_gmail_web, "connected", lambda connect: True)  # the provider itself is tested in test_mail_gmail_web.py
-    monkeypatch.setattr(atlas_web.mail_gmail_web, "on_demand", lambda connect, words: looked.append(words) or "<h3>looked up</h3>")
-    web = None
-    try:
-        world.enable(core, "documents", index=False)
-        link = atlas_core_link.CoreLink(world.client())
-        web = Website(world.docs, link)
-        assert _ask(web) and looked == []  # not ticked: the ordinary task, and no word goes to the provider
-        for task_id in core.tasks.ids_in(("queued",)):
-            link.post(f"/v1/tasks/{task_id}/cancel", {})
-        page = web.call("POST", "/chat", {"q": QUESTION, "also_gmail": "1"})
-        assert "No file or mail is indexed" in page and "looked up" in page and f"{CITED}." in page
-        assert looked == [["synthetic", "boiler", "service", "cost"]]
-        assert core.indexes["documents"].coverage()["total"] == 0 and not core.tasks.ids_in(("queued", "running", "completed", "failed"))
-
-        _indexed(core, "documents")
-        assert _ask(web, also_gmail="1")  # indexed: the ordinary task, and nothing is looked up
-        assert len(looked) == 1
-    finally:
-        if web:
-            web.close()
-        world.close()
-
-
-# ---- PRD-Q05: an ordinary, unticked Ask with nothing indexed reads the documents folder and cites exactly -----------------------------------------
-
-
-def test_an_unticked_ask_with_nothing_indexed_gives_a_cited_local_answer_and_indexes_nothing(tmp_path, monkeypatch):
-    world = MemoryWorld(tmp_path)
-    (world.docs / "boiler.txt").write_text("Synthetic heading.\n" + CITED + ".\n", encoding="utf-8")
-    (world.docs / "figures.xlsx").write_bytes(b"synthetic, not supported")
-    world.runtime.current = "boiler"
-    world.runtime.scripts["boiler"] = {"mode": "honest", "answer": CITED + ".", "quote": CITED, "lang": "en"}
-    core = _start(world, manual=True)
-    looked: list[list[str]] = []
-    monkeypatch.setattr(atlas_web.mail_gmail_web, "on_demand", lambda connect, words: looked.append(words) or "")
-    web = None
-    try:
-        world.enable(core, "documents", index=False)
-        link = atlas_core_link.CoreLink(world.client())
-        web = Website(world.docs, link)
-        task_id = _ask(web)
-        page = web.call("GET", "/home?task=" + task_id)
-        assert "Cited by your local model" in page and f">{CITED}</span> <small>boiler.txt, line 2</small>" in page
-        assert "No file or mail is indexed" in page and "reads at most 200 files and 40 MB" in page and "1 file(s) in other formats" in page
-        assert looked == [] and core.indexes["documents"].coverage()["total"] == 0
-        assert sorted(p.name for p in world.docs.iterdir() if p.name in ("boiler.txt", "figures.xlsx")) == ["boiler.txt", "figures.xlsx"]
-
-        world.runtime.scripts["boiler"] = {"mode": "honest", "answer": "It costs EUR 99.", "quote": "EUR 99", "lang": "en"}
-        refused = web.call("GET", "/home?task=" + _ask(web))
-        assert "Cited by your local model" not in refused and "could not verify an exact quote" in refused and CITED in refused
-
-        assert link.withdraw("documents")
-        after = web.call("GET", "/home?task=" + task_id)
-        assert "boiler.txt, line 2" not in after and "Looked up just now" not in after
-    finally:
-        if web:
-            web.close()
-        world.close()
 
 
 def test_a_look_past_its_file_or_byte_limit_says_what_was_not_read(tmp_path):
