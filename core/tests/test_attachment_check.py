@@ -19,6 +19,7 @@ DOCX = "vnd.openxmlformats-officedocument.wordprocessingml.document"
 W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 
 
+
 def office(*extra: tuple[str, bytes], text: str = "The rent is EUR 950.00 due 5 January 2027.") -> bytes:
     out = io.BytesIO()
     with ZipFile(out, "w", ZIP_DEFLATED) as archive:
@@ -29,13 +30,16 @@ def office(*extra: tuple[str, bytes], text: str = "The rent is EUR 950.00 due 5 
     return out.getvalue()
 
 
+
 def pdf(inside: bytes = b"") -> bytes:
     return b"%PDF-1.7\n1 0 obj\n<< /Type /Catalog " + inside + b" >>\nendobj\ntrailer << /Root 1 0 R >>\n%%EOF"
+
 
 
 def packed(inside: bytes) -> bytes:
     data = zlib.compress(inside)
     return pdf() + b"\n9 0 obj\n<< /Type /ObjStm /Filter /FlateDecode /Length %d >>\nstream\n" % len(data) + data + b"\nendstream\nendobj"
+
 
 
 def locked() -> bytes:
@@ -71,6 +75,7 @@ HOSTILE = {
 }
 
 
+
 def mail(*files: tuple[str, str, bytes], body: str = "Please see the attached file.") -> bytes:
     message = EmailMessage()
     message["From"], message["Subject"], message["Date"] = "Landlord <rent@example.test>", "Your rent", "Mon, 21 Dec 2026 09:00:00 +0100"
@@ -103,6 +108,7 @@ def test_an_ordinary_file_passes(suffix, data):
     assert attachment_check.refusal(suffix, data) is None
 
 
+
 def test_the_check_always_runs_first_and_a_refused_file_never_reaches_a_parser(monkeypatch):
     opened = []
     monkeypatch.setattr(attachment_review, "extract_binary", lambda *a: opened.append(a))
@@ -116,6 +122,7 @@ def test_the_check_always_runs_first_and_a_refused_file_never_reaches_a_parser(m
     assert opened == []
 
 
+
 def test_safe_files_are_read_and_the_others_are_named():
     raw = mail(
         ("rent.docx", DOCX, office()),
@@ -126,8 +133,6 @@ def test_safe_files_are_read_and_the_others_are_named():
     words, unopened = read_attachments(raw, 6_000, lambda: True)
     assert "Attachment rent.docx:\nThe rent is EUR 950.00 due 5 January 2027." in words and "Heating is included." in words
     assert unopened == [("macro.docx", attachment_check.ACTIVE), ("setup.exe", "a_kind_atlas_does_not_open")]
-
-
 
 
 
