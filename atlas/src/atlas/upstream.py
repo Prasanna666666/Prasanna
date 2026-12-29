@@ -424,26 +424,38 @@ class Upstreams:
         return dots.agenda(items, datetime.now().astimezone().date().isoformat(), days, self.crosschecker.known(matters))
 
     def home(self) -> dict[str, Any]:
-        """The home page: each app's card, fetched at the same time; an app that is down or slow just has no card."""
+        """Fetch every available dashboard card and report whether the whole refresh succeeded."""
         targets = [m for m in self.modules.values() if m.highlights]
 
-        def one(module: Module) -> dict[str, Any] | None:
+        def one(module: Module) -> tuple[dict[str, Any] | None, str]:
             try:
                 status, body = self._authed(module, "GET", module.highlights, HEALTH_SECONDS * 2)
-                return self._card(json.loads(body)) if status == HTTPStatus.OK else None
-            except (OSError, http.client.HTTPException, ValueError):
-                return None
+                if status != HTTPStatus.OK:
+                    return None, f"{module.name} did not refresh (HTTP {status})"
+                card = self._card(json.loads(body))
+                return (card, "") if card is not None else (None, f"{module.name} returned no dashboard card")
+            except (OSError, http.client.HTTPException, ValueError, RuntimeError):
+                return None, f"{module.name} could not be refreshed"
 
         if not targets:
-            return {"cards": {}, "builds": {}}
+            return {"cards": {}, "builds": {}, "errors": {}, "complete": True, "refreshed_at": datetime.now().astimezone().isoformat()}
         with ThreadPoolExecutor(max_workers=len(targets)) as pool:
-            cards = list(pool.map(one, targets))
+            results = list(pool.map(one, targets))
+        cards = [item[0] for item in results]
+        errors = {module.id: error for module, (_, error) in zip(targets, results, strict=True) if error}
         health = self.health()
         builds = {"atlas": os.environ.get("ATLAS_BUILD", "unknown")[:12], **{m: h["build"] for m, h in health.items() if h.get("build")}}
-        found = {m.id: c for m, c in zip(targets, cards, strict=True) if c is not None}
+        found = {m.id: card for m, card in zip(targets, cards, strict=True) if card is not None}
         if "calendar" in self.modules:
             found["calendar"] = self._calendar_card()
-        return {"cards": found, "builds": builds}
+        complete = not errors
+        return {
+            "cards": found,
+            "builds": builds,
+            "errors": errors,
+            "complete": complete,
+            "refreshed_at": datetime.now().astimezone().isoformat() if complete else None,
+        }
 
     def suggestions(self) -> dict[str, Any]:
         """The new categories the apps suggest (kinds of file that fit no app and are many): each with the app that suggested it. An app that is down just has none."""
