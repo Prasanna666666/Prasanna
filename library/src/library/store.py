@@ -603,7 +603,9 @@ def _sources(conn) -> Iterator[tuple[str, str, str, str]]:
 
 def _fingerprint(conn, more_sources=None) -> str:
     """Changes whenever something searchable changed (a document arrived or was judged, pictures gained text): the search checks nothing else."""
-    r = conn.execute("SELECT COUNT(*), COALESCE(MAX(id),0), COALESCE(SUM(judged),0), COALESCE(MAX(ready),0) FROM documents WHERE area<>'mail' AND kind<>'email'").fetchone()
+    r = conn.execute(
+        "SELECT COUNT(*), COALESCE(MAX(id),0), COALESCE(SUM(judged),0), COALESCE(MAX(ready),0) FROM documents WHERE area<>'mail' AND kind<>'email'"
+    ).fetchone()
     more = getattr(more_sources, "fingerprint", None)
     return f"{tuple(r)}|{more() if more else ''}"
 
@@ -676,7 +678,9 @@ def by_kind(conn) -> list[dict]:
     """How many local documents of each recognised kind there are."""
     out = [
         {"kind": r[0] or "other", "count": r[1]}
-        for r in conn.execute("SELECT fact_kind, COUNT(*) FROM documents WHERE judged=1 AND area<>'mail' AND kind<>'email' AND fact_kind IS NOT NULL GROUP BY fact_kind ORDER BY COUNT(*) DESC")
+        for r in conn.execute(
+            "SELECT fact_kind, COUNT(*) FROM documents WHERE judged=1 AND area<>'mail' AND kind<>'email' AND fact_kind IS NOT NULL GROUP BY fact_kind ORDER BY COUNT(*) DESC"
+        )
     ]
     return out
 
@@ -713,7 +717,12 @@ def category_suggestions(conn, threshold: int | None = None) -> list[dict[str, A
     ).fetchall()
     out = []
     for r in rows:
-        names = [e["name"] for e in conn.execute("SELECT name FROM documents WHERE judged=1 AND area<>'mail' AND kind<>'email' AND LOWER(TRIM(fact_kind))=? ORDER BY id LIMIT 3", (r["kind"],))]
+        names = [
+            e["name"]
+            for e in conn.execute(
+                "SELECT name FROM documents WHERE judged=1 AND area<>'mail' AND kind<>'email' AND LOWER(TRIM(fact_kind))=? ORDER BY id LIMIT 3", (r["kind"],)
+            )
+        ]
         out.append({"kind": r["kind"], "count": r["n"], "examples": names})
     return out
 
