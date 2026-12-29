@@ -688,7 +688,7 @@ def by_kind(conn) -> list[dict]:
     """How many documents of each recognised kind there are."""
     out = [
         {"kind": r[0] or "other", "count": r[1]}
-        for r in conn.execute("SELECT fact_kind, COUNT(*) FROM documents WHERE judged=1 AND fact_kind IS NOT NULL GROUP BY fact_kind ORDER BY COUNT(*) DESC")
+        for r in conn.execute("SELECT fact_kind, COUNT(*) FROM documents WHERE judged=1 AND area<>'mail' AND kind<>'email' AND fact_kind IS NOT NULL GROUP BY fact_kind ORDER BY COUNT(*) DESC")
     ]
     return out
 
