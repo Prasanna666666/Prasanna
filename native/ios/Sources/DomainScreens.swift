@@ -26,10 +26,11 @@ struct MobileDomainView: View {
     @ObservedObject var state: MobileState
     let page: CorePage
     @State private var surface: PageSurface?
+    @State private var lastUpdated: Date?
     @State private var notice: String?
 
     var body: some View {
-        AtlasPageView(name: page, page: surface, notice: notice) { state.openNextStep(.settings, draft: nil) }
+        AtlasPageView(name: page, page: surface, notice: notice, lastUpdated: lastUpdated) { state.openNextStep(.settings, draft: nil) }
             .background(AtlasStyle.canvas.ignoresSafeArea())
             .refreshable { await reload() }
             .task {
@@ -45,7 +46,7 @@ struct MobileDomainView: View {
         let result = await DomainCall.run(state) { try await $0.page(page) }
         if let fresh = result.0 {
             let first = surface == nil
-            withAnimation(.easeOut(duration: 0.25)) { surface = fresh }
+            withAnimation(.easeOut(duration: 0.25)) { surface = fresh; lastUpdated = Date() }
             if first, page == .today { await LocalNotifier.announceToday(fresh.insights) }
         }
         notice = surface == nil ? result.1 : nil
@@ -517,11 +518,13 @@ struct MobileMailView: View {
     @ObservedObject var state: MobileState
     @State var mail: MailUseful?
     @State var notice: String?
+    @State private var lastUpdated: Date?
 
     var body: some View {
         CanvasPage {
             VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
                 ScreenHeader(title: "Mail")
+                if let lastUpdated { Text("Updated at \\(lastUpdated.formatted(date: .omitted, time: .shortened))").font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted) }
                 content
             }
         }
@@ -552,7 +555,7 @@ struct MobileMailView: View {
 
     private func reload() async {
         guard let client = state.nativeClient else { mail = nil; notice = "Pair with your Mac first."; return }
-        do { mail = try await client.usefulMail(); notice = nil }
+        do { mail = try await client.usefulMail(); lastUpdated = Date(); notice = nil }
         catch { mail = nil; notice = (error as? NativeCoreError)?.errorDescription ?? "The paired Core did not confirm this request." }
     }
 }
