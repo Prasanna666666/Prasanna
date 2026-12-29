@@ -100,7 +100,7 @@ def mail_cards(mail: Mapping[str, Any] | None) -> list[dict[str, str]]:
         for item in items:
             kinds[str(item.get("kind", "item"))] = kinds.get(str(item.get("kind", "item")), 0) + 1
         top = max(kinds, key=lambda k: (kinds[k], k))
-        cards = [_card("inbox", "Mail to act on", str(len(items)), f"Most common: {top.replace('_', ' ')} ({kinds[top]})")]
+        cards = [_card("inbox", "Mail to act on", str(len(items)), f"Most common: {top.replace('_', ' ')} ({kinds[top]}); recent provider sample")]
     else:
         cards = []
     dates = sorted(str(item["date"])[:10] for item in items if item.get("date"))
@@ -109,7 +109,7 @@ def mail_cards(mail: Mapping[str, Any] | None) -> list[dict[str, str]]:
         + [(str(item["due"]), str(item.get("amount") or "")) for item in attachments if item.get("due")]
     )
     if owed:
-        cards.append(_card("inbox", "Next due", owed[0][0], f"Amount {owed[0][1]}" if owed[0][1] else "A reviewed mail item has a due date"))
+        cards.append(_card("inbox", "Next due", owed[0][0], f"Amount {owed[0][1]}" if owed[0][1] else "Due date in the recent provider sample"))
     elif attachments:
         amounts = [str(item["amount"]) for item in attachments if item.get("amount")]
         if amounts:
@@ -117,7 +117,7 @@ def mail_cards(mail: Mapping[str, Any] | None) -> list[dict[str, str]]:
         else:
             cards.append(_card("inbox", "Reviewed attachments", str(len(attachments)), "Safety-checked recent mail attachments"))
     elif dates:
-        cards.append(_card("inbox", "Earliest dated item", dates[0], f"{len(dates)} items have a date"))
+        cards.append(_card("inbox", "Earliest dated item", dates[0], f"{len(dates)} dated items in the recent provider sample"))
     return cards[:2]
 
 def today_candidates(  # noqa: PLR0913 - one named input per source
