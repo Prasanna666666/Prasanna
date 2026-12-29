@@ -505,7 +505,7 @@ def held_back(conn, area: str = "", kinds: list[str] | None = None, limit: int =
     wanted = set(kinds or [])
     out: list[dict[str, Any]] = []
     for r in conn.execute(
-        "SELECT id, name, kind, area, facts, judged, case_id FROM documents WHERE judged IN (0, 1, 3) AND kind<>'email' AND TRIM(text)<>'' ORDER BY id DESC"
+        "SELECT id, name, kind, area, facts, judged, case_id FROM documents WHERE judged IN (0, 1, 3) AND kind<>'email' AND area<>'mail' AND TRIM(text)<>'' ORDER BY id DESC"
     ):
         facts = json.loads(r["facts"]) if r["facts"] else {}
         if area and r["area"] != area and facts.get("kind") not in wanted:
@@ -561,7 +561,7 @@ def list_documents(conn, kinds: list[str] | None = None, narrow: Narrow | None =
     wanted = {k.lower() for k in kinds or [] if k}
     out: list[dict] = []
     names = kind_names(conn)
-    where = "ready > ?"
+    where = "ready > ? AND area<>'mail' AND kind<>'email'"
     args: list[Any] = [max(0, int(since))]
     # the database narrows the list before any document is looked at (the same conditions as `_fits`): without this a big library is read row by row for every page asked for
     either: list[str] = []
@@ -581,7 +581,6 @@ def list_documents(conn, kinds: list[str] | None = None, narrow: Narrow | None =
     if only_understood or source == "documents":
         where += " AND case_id IS NOT NULL"
     if source == "documents":
-        where += " AND kind<>'email'"
     for r in conn.execute(f"SELECT {LIST_COLUMNS} FROM documents WHERE {where} ORDER BY ready", args):
         doc = _as_document(r)
         if not _fits(doc, wanted, area, source, only_understood, app):
@@ -605,14 +604,14 @@ def list_documents(conn, kinds: list[str] | None = None, narrow: Narrow | None =
 
 
 def get_document(conn, sha: str) -> dict | None:
-    r = conn.execute("SELECT * FROM documents WHERE sha256=? OR id=?", (sha, sha if sha.isdigit() else -1)).fetchone()
+    r = conn.execute("SELECT * FROM documents WHERE (sha256=? OR id=?) AND area<>'mail' AND kind<>'email'", (sha, sha if sha.isdigit() else -1)).fetchone()
     if r is None:
         return None
     return {**_as_document(r), "text": r["text"], "data": r["data"]}
 
 
 def _sources(conn) -> Iterator[tuple[str, str, str, str]]:
-    for r in conn.execute("SELECT id, name, text, facts, area FROM documents"):
+    for r in conn.execute("SELECT id, name, text, facts, area FROM documents WHERE area<>'mail' AND kind<>'email'"):
         facts = json.loads(r["facts"]) if r["facts"] else {}
         summary = " ".join(str(facts.get(k) or "") for k in ("title", "summary", "party", "reference", "place")).strip()
         yield f"d{r['id']}", "document", proper_name(facts, r["name"], facts.get("kind", "")), (summary + " " + r["text"]).strip()
@@ -620,7 +619,7 @@ def _sources(conn) -> Iterator[tuple[str, str, str, str]]:
 
 def _fingerprint(conn, more_sources=None) -> str:
     """Changes whenever something searchable changed (a document arrived or was judged, pictures gained text): the search checks nothing else."""
-    r = conn.execute("SELECT COUNT(*), COALESCE(MAX(id),0), COALESCE(SUM(judged),0), COALESCE(MAX(ready),0) FROM documents").fetchone()
+    r = conn.execute("SELECT COUNT(*), COALESCE(MAX(id),0), COALESCE(SUM(judged),0), COALESCE(MAX(ready),0) FROM documents WHERE area<>'mail' AND kind<>'email'").fetchone()
     more = getattr(more_sources, "fingerprint", None)
     return f"{tuple(r)}|{more() if more else ''}"
 
@@ -661,7 +660,7 @@ def passages(conn, question: str, limit: int = 6, alternatives: list[str] | None
 
 def counts(conn) -> dict[str, Any]:
     r = conn.execute(
-        "SELECT COUNT(*) AS n, SUM(judged=0) AS waiting, SUM(judged=1) AS read, SUM(judged=2) AS skipped, SUM(judged=3) AS unclear FROM documents"
+        "SELECT COUNT(*) AS n, SUM(judged=0) AS waiting, SUM(judged=1) AS read, SUM(judged=2) AS skipped, SUM(judged=3) AS unclear FROM documents WHERE area<>'mail' AND kind<>'email'"
     ).fetchone()
     return {"documents": r["n"], "waiting": r["waiting"] or 0, "read": r["read"] or 0, "skipped": r["skipped"] or 0, "unclear": r["unclear"] or 0}
 
