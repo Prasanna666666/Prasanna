@@ -304,7 +304,7 @@ def read_image(path: Path) -> dict:
     }
 
 
- # ---- spreadsheets, Word, web pages, JSON ------------------------------------------------------------------------------
+# ---- spreadsheets, Word, web pages, JSON ------------------------------------------------------------------------------
 def _cell(v) -> str:
     if v is None:
         return ""
