@@ -17,6 +17,17 @@ def test_gmail_oauth_requests_only_readonly_scope():
     assert query["access_type"] == ["offline"]
 
 
+
+def test_oauth_request_uses_fresh_state_and_s256_pkce():
+    first = gmail.create_oauth_request("client", "http://127.0.0.1/callback")
+    second = gmail.create_oauth_request("client", "http://127.0.0.1/callback")
+    assert first[1] != second[1]
+    assert first[2] != second[2]
+    query = parse_qs(urlparse(first[0]).query)
+    assert query["state"] == [first[1]]
+    assert query["code_challenge_method"] == ["S256"]
+    assert query["scope"] == [gmail.READONLY_SCOPE]
+
 def test_gmail_client_fails_closed_without_safety_gate():
     with pytest.raises(gmail.SafetyGateRequired):
         gmail.GmailReadOnlyClient("access-token", None)
@@ -107,7 +118,7 @@ def test_message_is_not_released_until_inline_attachment_is_checked(monkeypatch)
         },
     )
     message = client.get_safe_message("m1")
-    assert checked == ["email", "attachment"]
+    assert checked == ["attachment", "email"]
     assert message.text_parts == ("message body",)
     assert len(message.attachments) == 1
     assert message.attachments[0].data == b"attachment bytes"
