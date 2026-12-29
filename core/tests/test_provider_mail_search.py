@@ -300,7 +300,7 @@ def test_batch_attachment_review_safety_checks_parts_beyond_the_fourth():
     message.set_content("Several attachments.")
     for index in range(4):
         message.add_attachment(f"safe-{index}".encode(), maintype="text", subtype="plain", filename=f"safe-{index}.txt")
-    message.add_attachment(b"PK\\x03\\x04malicious", maintype="text", subtype="plain", filename="fifth.txt")
+    message.add_attachment(b"PK\x03\x04malicious", maintype="text", subtype="plain", filename="fifth.txt")
     raw = message.as_bytes()
     checked = []
     original_review = __import__("atlas_core.provider_mail_search", fromlist=["review_selected_attachment"]).review_selected_attachment
