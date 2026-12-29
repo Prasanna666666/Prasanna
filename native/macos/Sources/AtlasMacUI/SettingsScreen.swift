@@ -346,6 +346,14 @@ struct SettingsScreen: View {
 
     private var insightsPage: some View {
         VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
+            group("Dashboards") {
+                Button(model.refreshing ? "Refreshing dashboards…" : "Refresh dashboards now") {
+                    Task { await model.refreshDashboardsNow() }
+                }
+                .disabled(model.refreshing || !model.connected)
+                .buttonStyle(.plain).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.accent)
+                .padding(.vertical, AtlasStyle.rowPadding)
+            }
             group("Today") {
                 toggleRow("Show insights on Today", $showInsights)
                 choiceRow("How often they refresh", $insightRefresh, [(.manual, "Manual"), (.hourly, "Hourly"), (.daily, "Daily")])
