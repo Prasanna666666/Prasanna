@@ -147,7 +147,9 @@ def model_work_left(conn) -> int:
     """Estimate how many local files still waiting will go to the model, based on each collection's history."""
     history = {
         r["area"]: (r["sorted"] or 0, r["skipped"] or 0)
-        for r in conn.execute("SELECT area, SUM(judged=1) AS sorted, SUM(judged=2) AS skipped FROM documents WHERE judged IN (1, 2) AND area<>'mail' AND kind<>'email' GROUP BY area")
+        for r in conn.execute(
+            "SELECT area, SUM(judged=1) AS sorted, SUM(judged=2) AS skipped FROM documents WHERE judged IN (1, 2) AND area<>'mail' AND kind<>'email' GROUP BY area"
+        )
     }
     sorted_all, skipped_all = sum(s for s, _ in history.values()), sum(k for _, k in history.values())
     overall = sorted_all / (sorted_all + skipped_all) if sorted_all + skipped_all else 1.0
