@@ -128,9 +128,7 @@ def refresh_access_token(client_id: str, refresh_token: str, client_secret: str 
 
 def _token_request(values: dict[str, str]) -> dict[str, Any]:
     body = urllib.parse.urlencode(values).encode()
-    request = urllib.request.Request(
-        TOKEN_URL, data=body, headers={"Content-Type": "application/x-www-form-urlencoded"}
-    )
+    request = urllib.request.Request(TOKEN_URL, data=body, headers={"Content-Type": "application/x-www-form-urlencoded"})
     try:
         with urllib.request.urlopen(request, timeout=20) as response:  # noqa: S310
             result = json.loads(response.read())
@@ -165,9 +163,7 @@ def complete_oauth(
     return GmailReadOnlyClient(str(tokens["access_token"]), safety_check)
 
 
-def client_from_keychain(
-    client_id: str, safety_check: SafetyCheck | None = None, client_secret: str | None = None
-) -> GmailReadOnlyClient:
+def client_from_keychain(client_id: str, safety_check: SafetyCheck | None = None, client_secret: str | None = None) -> GmailReadOnlyClient:
     """Create a session from the Keychain refresh token; access tokens remain memory-only."""
     from . import gmail_credentials
 
@@ -192,9 +188,7 @@ def disconnect_gmail() -> None:
 class GmailReadOnlyClient:
     """Minimal Gmail API reader. Every message and attachment requires its own gate."""
 
-    def __init__(
-        self, access_token: str, safety_check: SafetyCheck | None, timeout: int = 20
-    ) -> None:
+    def __init__(self, access_token: str, safety_check: SafetyCheck | None, timeout: int = 20) -> None:
         if not access_token:
             raise ValueError("access_token is required")
         if safety_check is None:
@@ -222,9 +216,7 @@ class GmailReadOnlyClient:
         except (urllib.error.URLError, TimeoutError, ValueError) as exc:
             raise GmailError("Gmail API request failed") from exc
 
-    def list_message_ids(
-        self, query: str | None = None, page_token: str | None = None, max_results: int = 50
-    ) -> tuple[list[str], str]:
+    def list_message_ids(self, query: str | None = None, page_token: str | None = None, max_results: int = 50) -> tuple[list[str], str]:
         """List message IDs only; message content is fetched on demand."""
         if not 1 <= max_results <= MAX_PAGE_SIZE:
             raise ValueError(f"max_results must be between 1 and {MAX_PAGE_SIZE}")
@@ -244,9 +236,7 @@ class GmailReadOnlyClient:
             raise GmailError("Gmail profile did not return a history cursor")
         return value
 
-    def list_history(
-        self, start_history_id: str, page_token: str | None = None, max_results: int = 100
-    ) -> tuple[list[str], str, str]:
+    def list_history(self, start_history_id: str, page_token: str | None = None, max_results: int = 100) -> tuple[list[str], str, str]:
         """Return newly-added message IDs and the provider cursor; never stores the cursor locally."""
         if not start_history_id:
             raise ValueError("start_history_id is required")
@@ -284,13 +274,8 @@ class GmailReadOnlyClient:
     def _decode(data: str) -> bytes:
         return base64.urlsafe_b64decode(data + "=" * (-len(data) % 4))
 
-    def _extract_message_parts(
-        self, message_id: str, payload: dict[str, Any]
-    ) -> tuple[dict[str, str], list[str], list[dict[str, str]], list[GmailAttachment]]:
-        headers = {
-            str(item.get("name", "")).lower(): str(item.get("value", ""))
-            for item in payload.get("headers", [])
-        }
+    def _extract_message_parts(self, message_id: str, payload: dict[str, Any]) -> tuple[dict[str, str], list[str], list[dict[str, str]], list[GmailAttachment]]:
+        headers = {str(item.get("name", "")).lower(): str(item.get("value", "")) for item in payload.get("headers", [])}
         text_parts: list[str] = []
         attachment_refs: list[dict[str, str]] = []
         inline_attachments: list[GmailAttachment] = []
@@ -302,11 +287,13 @@ class GmailReadOnlyClient:
             if filename or attachment_id:
                 safe_name = filename or "attachment"
                 if attachment_id:
-                    attachment_refs.append({
-                        "attachment_id": attachment_id,
-                        "filename": safe_name,
-                        "mime_type": mime_type,
-                    })
+                    attachment_refs.append(
+                        {
+                            "attachment_id": attachment_id,
+                            "filename": safe_name,
+                            "mime_type": mime_type,
+                        }
+                    )
                 elif "data" in body:
                     data = self._decode(str(body["data"]))
                     metadata = {"message_id": message_id, "filename": safe_name, "mime_type": mime_type}
@@ -325,9 +312,7 @@ class GmailReadOnlyClient:
         if not message_id or "/" in message_id:
             raise ValueError("invalid Gmail message id")
         raw = self._get(f"messages/{urllib.parse.quote(message_id, safe='')}", {"format": "full"})
-        headers, text_parts, attachment_refs, inline_attachments = self._extract_message_parts(
-            message_id, raw.get("payload", {})
-        )
+        headers, text_parts, attachment_refs, inline_attachments = self._extract_message_parts(message_id, raw.get("payload", {}))
         message_bytes = json.dumps(
             {"headers": headers, "text_parts": text_parts, "attachment_refs": attachment_refs},
             ensure_ascii=False,
@@ -336,8 +321,7 @@ class GmailReadOnlyClient:
         if not self._safety_check("email", message_bytes, {"message_id": message_id, "headers": headers}):
             raise UnsafeContent(f"Email {message_id} failed its safety check")
         safe_attachments = tuple(inline_attachments) + tuple(
-            self.get_safe_attachment(message_id, item["attachment_id"], item["filename"], item["mime_type"])
-            for item in attachment_refs
+            self.get_safe_attachment(message_id, item["attachment_id"], item["filename"], item["mime_type"]) for item in attachment_refs
         )
         return SafeGmailMessage(
             message_id=message_id,
@@ -349,16 +333,11 @@ class GmailReadOnlyClient:
             attachments=safe_attachments,
         )
 
-    def get_safe_attachment(
-        self, message_id: str, attachment_id: str, filename: str, mime_type: str
-    ) -> GmailAttachment:
+    def get_safe_attachment(self, message_id: str, attachment_id: str, filename: str, mime_type: str) -> GmailAttachment:
         """Fetch one attachment and independently safety-check its bytes before release."""
         if not message_id or not attachment_id:
             raise ValueError("message_id and attachment_id are required")
-        result = self._get(
-            f"messages/{urllib.parse.quote(message_id, safe='')}/attachments/"
-            f"{urllib.parse.quote(attachment_id, safe='')}"
-        )
+        result = self._get(f"messages/{urllib.parse.quote(message_id, safe='')}/attachments/{urllib.parse.quote(attachment_id, safe='')}")
         data = self._decode(str(result.get("data", "")))
         metadata = {"message_id": message_id, "filename": filename, "mime_type": mime_type}
         if not self._safety_check("attachment", data, metadata):
