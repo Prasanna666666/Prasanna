@@ -140,7 +140,7 @@ class ConsentService:
         except DesignationError as error:
             raise _translate(error) from None
         for source in newly_enabled:
-            if self._designation.lifecycle(source) == "enabled" and not self._access.account_held(source):
+            if self._designation.lifecycle(source) == "enabled" and not self._access.account_held(source) and not load_rules().is_provider_backed(source):
                 self._ask_platform(source)
         return self.state()
 
