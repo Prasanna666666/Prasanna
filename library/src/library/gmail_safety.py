@@ -173,7 +173,7 @@ def update_clamav_signatures() -> bool:
             text=True,
             timeout=300,
             check=False,
-        )  # noqa: S603 - fixed executable discovered by shutil.which; no shell or user arguments
+        )
     except (OSError, subprocess.TimeoutExpired):
         return clamav_database_ready()
     return clamav_database_ready()
