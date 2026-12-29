@@ -27,12 +27,15 @@ HISTORY_FILE = (
     Path.home() / "Library" / "Application Support" / "Atlas" / "website-mail-checks.sealed.json"
 )  # protected Atlas storage, not the Documents folder
 
+
 def _e(value: Any) -> str:
     return html.escape(str(value), quote=True)
 
 
+
 def _notice(text: str) -> str:
     return f"<p role='status'><mark>{_e(text)}</mark></p>" if text else ""
+
 
 
 def _page(title: str, body: str) -> bytes:
@@ -69,6 +72,7 @@ HISTORY_NOT_CLEARED = (
 )
 
 
+
 class SealedHistory:
     """The last-check times, sealed (AES-256-GCM) in protected Atlas storage. Reading gives nothing without the key; a save that is not
     durable raises OSError, so a clear is never reported as done when it was not written."""
@@ -90,13 +94,16 @@ class SealedHistory:
             raise OSError("mail_history_not_cleared") from error
 
 
+
 def history_store() -> SealedHistory:
     """Return the sealed history store for mail connections."""
     return SealedHistory(HISTORY_FILE)
 
 
+
 def _disconnect_form(label: str) -> str:
     return f"<form method='post' action='/mail/disconnect'><button type='submit'>{label}</button></form>"
+
 
 
 def connect_page(connect: object, notice: str = "") -> bytes:
@@ -126,6 +133,7 @@ def connect_page(connect: object, notice: str = "") -> bytes:
     return _page("Connect Gmail", body)
 
 
+
 def kept_sign_in(core_data: Path) -> GmailSignIn | None:
     """The Gmail sign-in this website shares with the Core on the same Mac, or None where there is no Keychain."""
     if sys.platform != "darwin":
@@ -134,6 +142,7 @@ def kept_sign_in(core_data: Path) -> GmailSignIn | None:
         return GmailSignIn(KeychainSecrets(KeychainItems(None), connector_installation_scope(core_data)))
     except (KeychainError, OSError, ValueError):
         return None
+
 
 
 def stay_connected(connect: Any, every: float = 45 * 60) -> None:
@@ -145,6 +154,7 @@ def stay_connected(connect: Any, every: float = 45 * 60) -> None:
             time.sleep(every)
 
     threading.Thread(target=keep, daemon=True, name="atlas-gmail").start()
+
 
 
 def start(connect: object, form: dict[str, str]) -> tuple[str, str]:
@@ -162,6 +172,7 @@ def start(connect: object, form: dict[str, str]) -> tuple[str, str]:
     return url, ""
 
 
+
 def forget_history(connect: object) -> str:
     """UC-027: clear the stored last-check time while Gmail is not connected. Returns the notice for the connections page."""
     if connect is None:
@@ -171,6 +182,7 @@ def forget_history(connect: object) -> str:
     except OSError:
         return HISTORY_NOT_CLEARED
     return "Cleared the last successful check for Gmail." if cleared else "The last successful check was not cleared: the Gmail sign-in is connected."
+
 
 
 def disconnect(connect: object) -> str:
