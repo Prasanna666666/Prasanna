@@ -193,7 +193,7 @@ def _check_call(
     return parsed
 
 
-def _verify_sourced_answer(  # noqa: PLR0913 - explicit package fixture paths, runtime, and release gates
+def _verify_sourced_answer(
     data: Path,
     documents: Path,
     manifest: Manifest,
