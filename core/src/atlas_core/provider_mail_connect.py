@@ -255,7 +255,7 @@ class DesktopMailPort:
             raise OSError("mail_connection_unavailable")
         return self._read_selected(owner, provider, operation, body, current)
 
-    def _read_selected(
+    def _read_selected(  # noqa: PLR0912 - each branch is a separately permissioned provider operation
         self,
         owner: str,
         provider: str,
@@ -299,7 +299,7 @@ class DesktopMailPort:
                 if isinstance(choice, dict) and choice.get("status") == "previewed" and isinstance(choice.get("text"), str)
             ) if isinstance(choices, list) else ()
             if attachment_result.get("blocked") or attachment_result.get("omitted") or len(extracts) != len(choices):
-                extracts = extracts + ({"name": "Unreadable or omitted attachment", "text": "", "partial": True},)
+                extracts = (*extracts, {"name": "Unreadable or omitted attachment", "text": "", "partial": True})
             result = self._answer(item.text, item.original_sha256, tuple(extracts), body["question"], still_current)
         elif operation == "compare" and self._compare is not None:
             result = self._compare(item.text, item.original_sha256, body["text"], body["document_sha256"], body["question"], still_current)
