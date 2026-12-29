@@ -2,7 +2,7 @@
 
 A document can stand alone or be one piece among several in several places (a reminder, the receipt, a report that followed). Nothing here knows
 what a "bill" or a "trip" is. Pieces are linked by what they share that is distinctive (a number that appears in only a few of them, an amount, a rare name, the records that
-came in), the pieces of one matter are read together by the model, and every claim it makes must come with a quote that really is in a piece. What cannot be quoted is dropped.
+came in), the pieces of one matter are read together by the model, and every claim it makes must come with a quote that really is in a source document. What cannot be quoted is dropped.
 A matter is understood when it has been read as a whole and its claims check out."""
 
 from __future__ import annotations
@@ -135,7 +135,7 @@ SCHEMA: dict[str, Any] = {
     "required": ["title", "what"],
 }
 PROMPT = (
-    "These are the pieces of ONE matter in someone's papers, from different places (mails, attachments, documents). Read them together. Say what the matter is (title, and what "
+    "These are the local documents that may belong to ONE matter. Read them together. Say what the matter is (title, and what "
     "it is about in one sentence), whether anything about it is still open or pending (open true/false) and its status in a few words, every date that matters and every amount, and "
     "what happens next and when. EVERY date, amount, the status and the next step must come with the number of the piece it is in and a short quote copied exactly from that piece. "
     "Leave out whatever the pieces do not say. Never guess."
