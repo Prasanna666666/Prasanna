@@ -169,24 +169,25 @@ def test_clearing_the_history_does_not_touch_a_connected_sign_in(tmp_path):
     assert session.connected("owner", "gmail") and session.last_check("owner", "gmail") == (WHEN, False)
 
 
-def test_the_card_for_a_core_only_sign_in_shows_no_website_label_check_or_account():
+def test_the_card_shows_one_core_owned_gmail_connector_without_duplicate_sign_ins():
     from atlas_connections_web import Gmail, _gmail_card
 
-    card = _gmail_card(Gmail(site="not_connected", core="connected", account=None, last_check=(None, False)))
+    card = _gmail_card(Gmail(status="connected"))
 
-    assert "<strong>Core sign-in only</strong>" in card and "<strong>Connected</strong>" not in card
-    assert "Website sign-in: not connected." in card and "Core sign-in for answers: connected" in card
-    assert "Last successful check" not in card and "Account:" not in card and "Disconnect Gmail (website and Core)" in card
+    assert "<strong>Connected</strong>" in card
+    assert "Home chat and shared pages" in card
+    assert "Website sign-in:" not in card and "Core sign-in for answers:" not in card
+    assert "Last successful check" not in card and "Account:" not in card
 
 
-def test_the_card_for_a_dual_sign_in_names_each_sign_in_and_only_the_website_has_a_check_time():
+def test_the_card_shows_the_account_and_last_check_returned_by_the_core():
     from atlas_connections_web import Gmail, _gmail_card
 
-    card = _gmail_card(Gmail(site="connected", core="connected", account="owner@example.test", last_check=(WHEN, False)))
+    card = _gmail_card(Gmail(status="connected", account="owner@example.test", last_check=WHEN))
 
-    assert "<strong>Connected</strong>" in card and "Website sign-in: connected." in card
-    assert "Core sign-in for answers: connected." in card and "this page does not record them" in card
-    assert card.count("Last successful check: ") == 1
+    assert "Account: <strong>owner@example.test</strong>" in card
+    assert "Last successful check:" in card
+    assert "Website sign-in:" not in card and "Core sign-in for answers:" not in card
 
 
 def test_the_card_escapes_the_stored_check_address_and_shows_none_when_none_was_named():
