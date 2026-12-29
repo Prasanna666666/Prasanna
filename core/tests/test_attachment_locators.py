@@ -12,7 +12,6 @@ from test_odp_search import _deck, _frame
 from test_ods_search import fixture as ods_fixture
 from test_odt_search import _package as _odt
 from test_presentation_documents import _deck as _pptx
-from test_selected_attachment_web import open_attachment, site  # noqa: F401 - the fixture
 from test_xlsx_search import _package
 
 from atlas_core.attachment_review import SelectedAttachment, _location, _search_reviewed, review_selected_attachment
