@@ -21540,7 +21540,7 @@
           ]
         },
         "account": {
-          "description": "UC-027: the Gmail address the provider named for the current sign-in. Optional; null when the provider did not name one or there is no sign-in.",
+          "description": "The Gmail address the provider named for the current sign-in. Optional; null when the provider did not name one or there is no sign-in.",
           "anyOf": [
             {
               "type": "null"
