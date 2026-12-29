@@ -249,6 +249,7 @@ class DesktopMailPort:
                 part=body.get("part"),
                 owner_current=current,
                 scan_page=body.get("scan_page"),
+                all_parts=body.get("all_parts", False),
             )
         if operation not in {"preview", "ask", "compare", "ask-with-domain"}:
             raise OSError("mail_connection_unavailable")
@@ -278,30 +279,22 @@ class DesktopMailPort:
         if operation == "ask" and self._answer is not None:
             attachment_result, attachment_current = self._sessions.attachments(
                 owner, provider, body["ticket"], body["position"],
-                original_sha256=item.original_sha256, part=None, owner_current=current,
+                original_sha256=item.original_sha256, part=None, owner_current=current, all_parts=True,
             )
             if not attachment_current():
                 raise OSError("mail_evidence_selection_changed")
             choices = attachment_result.get("choices", [])
-            extracts: list[dict[str, Any]] = []
-            if isinstance(choices, list):
-                for choice in choices[:8]:
-                    if not isinstance(choice, dict) or not isinstance(choice.get("part"), str):
-                        continue
-                    reviewed, attachment_fence = self._sessions.attachments(
-                        owner, provider, body["ticket"], body["position"],
-                        original_sha256=item.original_sha256, part=choice["part"], owner_current=current,
-                    )
-                    if not attachment_fence():
-                        raise OSError("mail_evidence_selection_changed")
-                    if reviewed.get("status") == "previewed" and isinstance(reviewed.get("text"), str):
-                        extracts.append({
-                            "name": reviewed.get("name", choice.get("name", "Attachment")),
-                            "text": reviewed["text"],
-                            "partial": bool(reviewed.get("partial")),
-                        })
-                    else:
-                        extracts.append({"name": choice.get("name", "Attachment"), "text": "", "partial": True})
+            extracts = tuple(
+                {
+                    "name": choice.get("name", "Attachment"),
+                    "text": choice["text"],
+                    "partial": bool(choice.get("partial")),
+                }
+                for choice in choices
+                if isinstance(choice, dict) and choice.get("status") == "previewed" and isinstance(choice.get("text"), str)
+            ) if isinstance(choices, list) else ()
+            if attachment_result.get("blocked") or attachment_result.get("omitted") or len(extracts) != len(choices):
+                extracts = extracts + ({"name": "Unreadable or omitted attachment", "text": "", "partial": True},)
             result = self._answer(item.text, item.original_sha256, tuple(extracts), body["question"], still_current)
         elif operation == "compare" and self._compare is not None:
             result = self._compare(item.text, item.original_sha256, body["text"], body["document_sha256"], body["question"], still_current)
