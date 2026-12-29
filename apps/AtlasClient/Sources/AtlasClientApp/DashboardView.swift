@@ -31,8 +31,6 @@ struct DashboardView: View {
                     Text("Refresh failed. Showing the last successful data.")
                         .font(.caption).foregroundStyle(.red)
                 }
-                Button("Refresh now") { Task { await model.loadDashboard() } }
-                    .disabled(model.link != .connected)
             }
             if model.isOwner {
                 Section("Waiting for your approval") { RowList(rows: model.pending) }
