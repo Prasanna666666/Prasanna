@@ -21,17 +21,6 @@ from typing import Any, Protocol
 from kit.db import connect
 
 from .access import AccessCheck
-from .attachment_review import (
-    MAX_REVIEW_MESSAGE_BYTES,
-    AttachmentRefused,
-    AttachmentSnapshotChanged,
-    MailboxAttachmentTarget,
-    ReviewedAttachment,
-    SelectedAttachment,
-    list_selected_attachments,
-    review_selected_attachment,
-    search_mailbox_snapshot,
-)
 from .document_formats import paragraph_blocks
 from .documents import FETCH_CHUNK, TRIAGE_LIMIT, IndexStore, iso_utc, matched, question_terms
 from .evidence import StoredSource, sha256_text
@@ -431,7 +420,7 @@ def useful_mail_facts(
 class MailIndex(IndexStore):
     """Encrypted, restart-safe index for structured local sources only. Provider mail and attachments are live evidence and cannot be indexed here."""
 
-    def __init__(  # noqa: PLR0913 - separate source permissions and selected-attachment authority
+    def __init__(
         self,
         path: Path,
         key: str | None,
