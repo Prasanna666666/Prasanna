@@ -24,7 +24,7 @@ from atlas_core.models import ModelStore
 
 pytestmark = pytest.mark.skipif(sys.platform not in ("linux", "darwin"), reason="peer credentials are implemented for Linux and macOS only")
 class World:
-    def __init__(self, tmp: Path, mail: bool = False, durable_clients: bool = False, bootstrap_code: str | None = None, deep: bool = False) -> None:
+    def __init__(self, tmp: Path, durable_clients: bool = False, bootstrap_code: str | None = None, deep: bool = False) -> None:
         self.durable, self.bootstrap_code = durable_clients, bootstrap_code
         data = json.loads(harness.SET_FILE.read_text(encoding="utf-8"))
         self.tmp, self.clock = tmp, Clock()
