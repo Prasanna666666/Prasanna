@@ -248,6 +248,7 @@ PRACTICE = "/v1/practice"  # UC-064, local owner only; ephemeral
 TASK_PLAN = "/v1/task-plan"  # UC-061 / UC-062, local owner only; plans, never reads or acts
 GOALS, GOAL_SAVE, GOAL_CHANGE = "/v1/goals", "/v1/goals/save", "/v1/goals/change"  # UC-051: owner only, API 1.1, needs the memory store
 MEMORY_PROPOSE, MEMORY_PROPOSAL_DECIDE = "/v1/memory/propose", "/v1/memory/propose/decide"  # PRD-P05: owner only; nothing is saved until the owner accepts
+LEARNING, LEARNING_FEEDBACK = "/v1/learning", "/v1/learning/feedback"  # Continuous Intelligence: owner-only, content-free feedback and aggregate report
 PURCHASE_PREVIEW = "/v1/shopping/purchase-preview"
 BOOKING_PREVIEW = "/v1/travel/booking-preview"
 STATEMENT_RECONCILE = "/v1/finance/statement-reconcile"
@@ -479,6 +480,7 @@ class _ApiPorts(TypedDict, total=False):
     memory: MemoryPort | None
     goals: GoalPort | None
     fact_proposals: ProposalPort | None
+    learning: Any | None
     diagnostics: Callable[[], dict[str, Any]] | None
     sources_status: Callable[[], dict[str, Any]] | None  # GET /v1/sources: the rows, built by the Core from the grant and connector state
     weather: Callable[[], dict[str, Any]] | None  # GET /v1/weather: the WeatherService status; absent means not_configured
@@ -555,6 +557,7 @@ class CoreApi:
         self._erase_versions: dict[str, dict[str, int]] = {}  # approval_id -> the memory versions held for that approval
         self._occasions = ports.get("occasions")
         self._goals, self._fact_proposals = ports.get("goals"), ports.get("fact_proposals")
+        self._learning = ports.get("learning")
         self._task_plan = ports.get("task_plan")
         self._briefing, self._watchers, self._diagnostics = ports.get("briefing"), ports.get("watchers"), ports.get("diagnostics")
         self._obligations = ports.get("obligations")
@@ -726,6 +729,8 @@ class CoreApi:
             UNREADABLE_PAGE: lambda: self._unreadable_page(request, client),
             UNREADABLE_SCAN: lambda: self._unreadable_scan(request, client),
             INSIGHTS: lambda: self._insights(request, client),
+            LEARNING: lambda: self._learning_route(request, client, feedback=False),
+            LEARNING_FEEDBACK: lambda: self._learning_route(request, client, feedback=True),
             LIBRARY_DOCUMENTS: lambda: self._library_documents(request, client),
             MAIL_USEFUL: lambda: self._mail_useful(request, client),
             OCR_DRAFT_SEARCH: lambda: self._ocr_draft_search(request, client),
@@ -2709,6 +2714,30 @@ class CoreApi:
         if decide:
             return self._owner_reply(client, port.settle(client, body, current), "FactProposalOutcome")
         return self._owner_reply(client, port.propose(client, body, current), "FactProposal", status=201)
+
+    def _learning_route(self, request: Request, client: str, *, feedback: bool) -> Response:
+        """Continuous Intelligence: owner-only content-free outcome signals and aggregate workflow learning."""
+        def current() -> bool:
+            return self._active_local_owner(client)
+
+        self._check_current_read(current)
+        port = self._learning
+        if port is None:
+            raise CoreError("not_found")
+        if feedback:
+            if request.method != "POST" or urlsplit(request.target).query:
+                raise _method_error(request) if request.method != "POST" else CoreError("invalid_request")
+            body = self._json_body(request)
+            validate("LearningFeedbackRequest", body, "1.1")
+            result = port.observe(body["workflow"], body["strategy"], body["signal"], current)
+            return self._owner_reply(client, result, "LearningFeedbackReceipt", status=201)
+        if request.method != "GET":
+            raise _method_error(request)
+        query = parse_qs(urlsplit(request.target).query, keep_blank_values=True, strict_parsing=True)
+        if set(query) - {"workflow"} or any(len(values) != 1 for values in query.values()):
+            raise CoreError("invalid_request")
+        workflow = query.get("workflow", [None])[0]
+        return self._owner_reply(client, port.report(workflow), "LearningReport")
 
     def _goal_preview(self, request: Request, client: str) -> Response:
         if request.method != "POST":
