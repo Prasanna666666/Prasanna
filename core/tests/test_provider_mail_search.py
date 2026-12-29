@@ -246,3 +246,47 @@ def test_expired_mail_link_and_result_do_not_return_if_the_clock_moves_back(link
     with pytest.raises(OSError, match="mail_selection_unavailable"):
         session.open("owner", ticket, 1, owner_current=lambda: True)
     assert len(requests) == 1
+
+
+def test_batch_attachment_review_extracts_selected_text_with_one_original_fetch():
+    from email.message import EmailMessage
+
+    message = EmailMessage()
+    message.set_content("The email body mentions an attached invoice.")
+    message.add_attachment(
+        b"Invoice number INV-204. Total due: 45.00 EUR.",
+        maintype="text",
+        subtype="plain",
+        filename="invoice.txt",
+    )
+    original = message.as_bytes()
+    requests = []
+
+    def fixture(method, url, headers, payload, *, require_public, before_send):
+        assert method == "GET" and payload is None and require_public and before_send()
+        requests.append(url)
+        if url.endswith("/messages"):
+            return 200, json.dumps({"value": [{"id": _ID}]}).encode()
+        assert url.endswith(f"/messages/{_ID}/$value")
+        return 200, original
+
+    port = ProviderMailSearch(fixture)
+    selection = port.search("outlook", "syntheticReadToken", "Mail.Read", "generation-1", "invoice", current=lambda: True)
+    result = port.attachments(
+        selection,
+        _ID,
+        "syntheticReadToken",
+        "Mail.Read",
+        "generation-1",
+        original_sha256=hashlib.sha256(original).hexdigest(),
+        part=None,
+        current=lambda: True,
+        all_parts=True,
+    )
+    assert result["status"] == "reviewed"
+    assert len(result["choices"]) == 1
+    attachment = result["choices"][0]
+    assert attachment["status"] == "previewed"
+    assert attachment["name"] == "invoice.txt"
+    assert "45.00 EUR" in attachment["text"]
+    assert len(requests) == 2  # one bounded search and one original fetch, not one fetch per attachment
