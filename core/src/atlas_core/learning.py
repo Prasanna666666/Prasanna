@@ -25,6 +25,7 @@ from .errors import CoreError
 SCHEMA_VERSION = 1
 MIN_PER_STRATEGY = 3
 MIN_TOTAL = 8
+MIN_STRATEGIES = 2
 MAX_LABEL = 48
 _LABEL = re.compile(r"[a-z][a-z0-9_.-]{0,47}\\Z")
 SIGNALS = frozenset({"helpful", "unhelpful", "corrected", "abandoned"})
@@ -150,7 +151,7 @@ class LearningStore:
             item for item in strategies
             if item["observations"] >= MIN_PER_STRATEGY and item["helpful"] + item["unhelpful"] + item["corrected"] >= MIN_PER_STRATEGY
         ]
-        if len(eligible) < 2 or sum(item["observations"] for item in eligible) < MIN_TOTAL:
+        if len(eligible) < MIN_STRATEGIES or sum(item["observations"] for item in eligible) < MIN_TOTAL:
             return None
         ranked = sorted(
             eligible,
