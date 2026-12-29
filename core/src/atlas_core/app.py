@@ -487,6 +487,16 @@ class _ModelChoice:
             self._choice = choice
 
 
+def _purge_legacy_mail_indexes(data_dir: Path) -> None:
+    """Delete legacy provider-mail and attachment index databases; provider mail is now live-only."""
+    rules = load_rules()
+    for source in (rules.mail_index_source, rules.attachment_type):
+        for name in (source, f"own-{source}"):
+            database = data_dir / f"{name}.db"
+            for path in (database, Path(f"{database}-wal"), Path(f"{database}-shm")):
+                path.unlink(missing_ok=True)
+
+
 class Core:
     _weather_provider: WeatherProvider | None = None  # test seam; None uses the same Open-Meteo provider as the home weather
     _place_fetch: Callable[[str], bytes] | None = None  # test seam for the trip map geocoding; None uses the Open-Meteo fetch
@@ -536,6 +546,7 @@ class Core:
 
     def _build_indexes(self, c: CoreConfig) -> dict[str, Any]:
         """One encrypted, guarded index per configured local source type: documents, photos, and structured record sources (one store and one key per type)."""
+        _purge_legacy_mail_indexes(c.data_dir)
         indexes: dict[str, Any] = {}
         try:
             if c.documents is not None:
