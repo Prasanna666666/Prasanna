@@ -565,7 +565,6 @@ def list_documents(conn, kinds: list[str] | None = None, narrow: Narrow | None =
         where += " AND COALESCE(fact_apps, '||') NOT IN ('||', '')"  # everything the model found to be about some app
     if only_understood or source == "documents":
         where += " AND case_id IS NOT NULL"
-    if source == "documents":
     for r in conn.execute(f"SELECT {LIST_COLUMNS} FROM documents WHERE {where} ORDER BY ready", args):
         doc = _as_document(r)
         if not _fits(doc, wanted, area, source, only_understood, app):
