@@ -111,6 +111,11 @@ class ConsentService:
         self._look_now = look_now  # makes a source's folder watcher due at once (the owner's "index now")
         self._requester = requester  # asks the operating system for a source's permission, once, when the owner turns that source on
         self._designation, self._access, self._indexes = designation, access, indexes
+        self._live_mail: Any | None = None
+
+    def set_live_mail(self, live_mail: Any) -> None:
+        """Use the same live provider evidence service as chat for Mail page and dashboard data."""
+        self._live_mail = live_mail
 
     def state(self) -> dict[str, Any]:
         """Return the current consent state, or an error payload when it cannot be read."""
@@ -350,8 +355,10 @@ class ConsentService:
             raise CoreError("source_denied") from None
 
     def list_useful_mail(self, limit: int = 30) -> dict[str, Any]:
-        """Owner-actionable Mail items (bill, appointment or travel, delivery, reply owed, deadline). `not_connected` while no mailbox is configured; no query."""
-        index = self._indexes.get(load_rules().raw["mail_index_source"])  # the mailbox only: other records are kept in the same kind of index
+        """Recent provider mail for owner pages, read on demand; production Gmail never falls back to a local MailIndex."""
+        if self._live_mail is not None:
+            return self._live_mail.list_useful_mail(limit)
+        index = self._indexes.get(load_rules().raw["mail_index_source"])  # legacy/test mailbox only
         if index is None:
             return {"state": "not_connected", "items": []}
         try:
@@ -360,8 +367,10 @@ class ConsentService:
             raise CoreError("source_denied") from None
 
     def list_mail_attachments(self) -> dict[str, Any]:
-        """INS-01 / PAGE-01: read-only attachment facts (name, type, date, sender, amount, due date). Empty while no mailbox or no attachment store is connected."""
-        index = self._indexes.get(load_rules().raw["mail_index_source"])  # the mailbox only: other records are kept in the same kind of index
+        """INS-01 / PAGE-01: content-free facts from safely reviewed provider attachments under both separate grants."""
+        if self._live_mail is not None:
+            return self._live_mail.list_mail_attachments()
+        index = self._indexes.get(load_rules().raw["mail_index_source"])  # legacy/test mailbox only
         if index is None:
             return {"state": "not_connected", "items": []}
         if not index.attachment_store_connected:
