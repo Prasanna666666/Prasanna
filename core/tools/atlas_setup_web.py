@@ -521,6 +521,8 @@ def update_requests(form: dict[str, str]) -> list[dict[str, Any]]:
         return [{"watcher_id": "all", "update_now": True}]
     if source in MORNING and form.get("auto") in ("on", "off"):
         return [{"watcher_id": source, "paused": form["auto"] == "off"}]
+    if source in ("documents", "photos") and form.get("auto") in ("on", "off"):
+        return [{"watcher_id": source, "paused": form["auto"] == "off"}]
     if source == "photos" and form.get("kind") in DETECTS and form.get("look") in ("on", "off"):
         return [{"watcher_id": source, "detects": {form["kind"]: form["look"] == "on"}}]
     if source == "mail" and form.get("files") in ("on", "off"):
@@ -592,7 +594,14 @@ def _folder_row(label: str, kind: str, folder: Any, updated: dict[str, Any] | No
     button = f"<form method='post' action='/setup/choose'><input type='hidden' name='kind' value='{kind}'><button class='soft' type='submit' aria-label='Choose {label.lower()} folder'>Folder</button></form>"
     said = "" if updated is None else f" · {_e(_when(updated))}"
     where = f"<span title='{_e(folder)}'>{_e(Path(str(folder)).name or folder)}</span>{said}"
-    return _row(label, f"<span class='controls'>{button}</span>", where, icon="photo" if kind == "photos" else "file")
+    controls = button
+    if updated is not None and updated.get("state") != "stopped":
+        on = updated.get("state") != "paused"
+        switch = _switch(f"Update {label.lower()} automatically", "/setup/update", on, {"source": kind, "auto": "off" if on else "on"})
+        controls = f"<span class='controls'>{button}{switch}</span>"
+    else:
+        controls = f"<span class='controls'>{button}</span>"
+    return _row(label, controls, where, icon="photo" if kind == "photos" else "file")
 
 
 def _disk_card(storage: dict[str, Any] | None, core: str) -> str:
