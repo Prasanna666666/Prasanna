@@ -2,14 +2,14 @@
 
 > **Historical record (21 Dec 2026):** the requirement and defect IDs in this document (MAC-, S3-, STAGE-3, PRD-2-, NEW-, SEC-0nn, DOC-0nn) belong to the acceptance and defect registers that were deleted. They are kept as a record and are not current requirements. Current status: `docs/REQUIREMENTS.md`.
 
-> **Current review status: [CLOSURE_REGISTER.md](CLOSURE_REGISTER.md). This handover and the older GPT handover are dated evidence only.**
+> **Current review status: [ACCEPTANCE_TEST_MATRIX.md](ACCEPTANCE_TEST_MATRIX.md). This handover and the older GPT handover are dated evidence only.**
 
 > **Owner decision (21 Dec 2026):** this is a dated record. Current status is in `docs/REQUIREMENTS.md`; the live PR is #8. Entries below the first section keep their dates and head SHAs as history, not as current state (audit A-28).
 
 ## Current restart point
 
 - **PR:** [PR #8](https://github.com/Prasanna666666/Prasanna/pull/8), branch `genesis-stage2-foundation`. It is the only PR: draft and unmerged. Do not open another PR, merge, accept a stage or authorise a release from this file.
-- **Counts:** not copied here. Generate them with `python3 scripts/requirements_status.py --check`, which reads `docs/REQUIREMENTS.md`. Independent acceptance counts come only from [CLOSURE_REGISTER.md](CLOSURE_REGISTER.md).
+- **Counts:** not copied here. Generate them with `python3 scripts/requirements_status.py --check`, which reads `docs/REQUIREMENTS.md`. Independent acceptance counts come only from [ACCEPTANCE_TEST_MATRIX.md](ACCEPTANCE_TEST_MATRIX.md).
 - **Owner-only blockers (outside this repository):**
   - Project licence: `core/` and `kit/` declare no licence; owner decision open (see [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md)).
   - Gemma licence files: the Gemma licence text and terms were not archived, and the model manifest needs the licence file and its hash before import (see [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md)).
