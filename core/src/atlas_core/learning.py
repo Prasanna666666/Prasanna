@@ -126,16 +126,18 @@ class LearningStore:
                 total = sum(counts.values())
                 positive = counts.get("helpful", 0)
                 negative = counts.get("unhelpful", 0) + counts.get("corrected", 0)
-                strategies.append({
-                    "strategy": strategy,
-                    "observations": total,
-                    "helpful": positive,
-                    "unhelpful": counts.get("unhelpful", 0),
-                    "corrected": counts.get("corrected", 0),
-                    "abandoned": counts.get("abandoned", 0),
-                    "success_rate": round(positive / (positive + negative), 4) if positive + negative else None,
-                    "confidence_floor": round(_wilson_lower(positive, positive + negative), 4) if positive + negative else None,
-                })
+                strategies.append(
+                    {
+                        "strategy": strategy,
+                        "observations": total,
+                        "helpful": positive,
+                        "unhelpful": counts.get("unhelpful", 0),
+                        "corrected": counts.get("corrected", 0),
+                        "abandoned": counts.get("abandoned", 0),
+                        "success_rate": round(positive / (positive + negative), 4) if positive + negative else None,
+                        "confidence_floor": round(_wilson_lower(positive, positive + negative), 4) if positive + negative else None,
+                    }
+                )
             workflows.append({"workflow": name, "strategies": strategies})
         return {"workflows": workflows}
 
@@ -148,7 +150,8 @@ class LearningStore:
             return None
         strategies = report[0]["strategies"]
         eligible = [
-            item for item in strategies
+            item
+            for item in strategies
             if item["observations"] >= MIN_PER_STRATEGY and item["helpful"] + item["unhelpful"] + item["corrected"] >= MIN_PER_STRATEGY
         ]
         if len(eligible) < MIN_STRATEGIES or sum(item["observations"] for item in eligible) < MIN_TOTAL:
