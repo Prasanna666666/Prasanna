@@ -935,8 +935,8 @@ def submit_learning_feedback(link: Any, form: Mapping[str, str]) -> bool:
     return link.post("/v1/learning/feedback", {"workflow": "chat", "strategy": strategy, "signal": signal}) is not None
 
 
-def learning_insight_block(link: Any) -> str:
-    """Show a conservative, evidence-backed recommendation only after the learning threshold is met."""
+def learning_insight_block(link: Any, task_id: str = "") -> str:
+    """Show a conservative, evidence-backed recommendation and an explicit owner approval action."""
     if link is None or not callable(getattr(link, "fetch", None)):
         return ""
     result = link.fetch("/v1/learning/recommendation?workflow=chat")
@@ -950,12 +950,40 @@ def learning_insight_block(link: Any) -> str:
     if not isinstance(strategy, str) or not isinstance(compared, str) or type(observations) is not int:
         return ""
     confidence_text = f"{confidence * 100:.0f}%" if isinstance(confidence, (int, float)) else "not established"
+    approval = ""
+    if TASK_ID.fullmatch(task_id) and strategy != "passages":
+        models = link.fetch("/v1/model-choice")
+        eligible = models.get("eligible") if isinstance(models, dict) else None
+        if isinstance(eligible, list) and any(isinstance(item, dict) and item.get("model_id") == strategy for item in eligible):
+            approval = (
+                "<form method='post' action='/chat/learning/apply'>"
+                f"<input type='hidden' name='task' value='{_e(task_id)}'>"
+                f"<input type='hidden' name='strategy' value='{_e(strategy)}'>"
+                "<button type='submit'>Use this model</button></form>"
+            )
     return (
         "<section class='learning-insight'><h2>What Atlas is learning</h2>"
         f"<p>Current evidence favours <strong>{_e(strategy)}</strong> over {_e(compared)} "
         f"({observations} observations; conservative confidence floor {confidence_text}).</p>"
-        "<p><small>This is a recommendation, not an automatic change. Atlas will not change settings or permissions by itself.</small></p></section>"
+        f"{approval}"
+        "<p><small>This recommendation is not applied unless you approve it. Atlas never changes permissions or code by itself.</small></p></section>"
     )
+
+
+def apply_learning_recommendation(link: Any, form: Mapping[str, str]) -> bool:
+    """Re-read the current recommendation and eligible local models before an owner-approved model choice."""
+    task_id, strategy = str(form.get("task", "")), str(form.get("strategy", ""))
+    if link is None or not TASK_ID.fullmatch(task_id) or not re.fullmatch(r"[a-z][a-z0-9_.-]{0,47}", strategy):
+        return False
+    recommendation = link.fetch("/v1/learning/recommendation?workflow=chat")
+    proposed = recommendation.get("recommendation") if isinstance(recommendation, dict) else None
+    models = link.fetch("/v1/model-choice")
+    eligible = models.get("eligible") if isinstance(models, dict) else None
+    if not isinstance(proposed, dict) or proposed.get("recommended_strategy") != strategy or not proposed.get("requires_owner_approval"):
+        return False
+    if not isinstance(eligible, list) or not any(isinstance(item, dict) and item.get("model_id") == strategy for item in eligible):
+        return False
+    return link.post("/v1/model-choice", {"choice": strategy}) is not None
 
 
 def _finished(link: Any, task_id: str, record: dict[str, Any], how: str = "", playback: Any = None) -> str:
@@ -975,7 +1003,7 @@ def _finished(link: Any, task_id: str, record: dict[str, Any], how: str = "", pl
         )
         return (
             f"<div class='answer'>{ANSWER_MARK}{made}{words}{_conflicts(answer)}{_source_chips(answer, task_id, link)}{hear}{learning_feedback_block(task_id, answer, bool(record.get('temporary')))}</div>"
-            + learning_insight_block(link)
+            + learning_insight_block(link, task_id)
         )
     found = link.task(task_id, "found")
     if found and found.get("state") in ("results", "partial"):
