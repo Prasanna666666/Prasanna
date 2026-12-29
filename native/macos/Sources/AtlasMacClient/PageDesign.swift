@@ -80,7 +80,7 @@ public struct AtlasPageView: View {
     private let notice: String?
     private let lastUpdated: Date?
     private let connect: () -> Void
-    @Environment(\\.colorScheme) private var colorScheme
+    @Environment(\.colorScheme) private var colorScheme
     @State private var open: PageDetail?
 
     public init(name: CorePage, page: PageSurface?, notice: String? = nil, lastUpdated: Date? = nil, connect: @escaping () -> Void) {
@@ -96,7 +96,7 @@ public struct AtlasPageView: View {
                     if name == .today {
                         Text(Date().formatted(.dateTime.weekday(.wide).day().month(.wide))).font(.footnote.weight(.medium)).foregroundStyle(.secondary)
                     }
-                    Text(theme.title).font(.system(size: 34, weight: .bold)).accessibilityAddTraits(.isHeader)
+                    Text(theme.title).font(.system(size: 34, weight: .bold, design: .serif)).accessibilityAddTraits(.isHeader)
                     if let lastUpdated {
                         Text("Last updated \(lastUpdated.formatted(.dateTime.year().month().day().hour().minute().second()))")
                             .font(.footnote).foregroundStyle(.secondary)
