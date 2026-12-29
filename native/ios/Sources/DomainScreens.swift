@@ -67,10 +67,6 @@ struct MobileSettingsView: View {
     @AppStorage(AtlasPreferences.startScreenKey) private var startScreen = AtlasPreferences.StartScreen.home
     @AppStorage(AtlasPreferences.weatherLineKey) private var weatherLine = true
     @AppStorage(AtlasPreferences.showModelKey) private var showModel = false
-    @AppStorage(AtlasPreferences.routeQuickKey) private var routeQuick = "auto"
-    @AppStorage(AtlasPreferences.routeResearchKey) private var routeResearch = "auto"
-    @AppStorage(AtlasPreferences.routeLongKey) private var routeLong = "auto"
-    @AppStorage(AtlasPreferences.routingKey) private var routing = AtlasPreferences.Routing.auto
     @AppStorage(AtlasPreferences.showInsightsKey) private var showInsights = true
     @AppStorage(AtlasPreferences.densityKey) private var density = AtlasPreferences.Density.comfortable
     @AppStorage(AtlasPreferences.reduceMotionKey) private var reduceMotion = false
@@ -178,12 +174,6 @@ struct MobileSettingsView: View {
                     ValueRow(label: "Internet for answers", value: "Not reported")
                 }
             }
-            MobileGroup("Which model answers") {
-                choiceRow("Routing", $routing, [(.auto, "Auto"), (.quick, "Quick"), (.research, "Research"), (.long, "Long")])
-                choiceRow("Quick questions", $routeQuick, modelOptions)
-                choiceRow("Research questions", $routeResearch, modelOptions)
-                choiceRow("Long answers", $routeLong, modelOptions)
-            }
             MobileGroup("Installed models") {
                 if let eligible = modelChoice?.eligible, !eligible.isEmpty {
                     ForEach(eligible) { descriptor in
@@ -260,7 +250,7 @@ struct MobileSettingsView: View {
                 toggleRow("Reduce motion", $reduceMotion)
             }
             MobileGroup("Opening") {
-                choiceRow("Open on", $startScreen, [(.home, "Home"), (.today, "Today"), (.chat, "Chat")])
+                choiceRow("Open on", $startScreen, [(.home, "Home"), (.today, "Today")])
                 toggleRow("Weather line on Home", $weatherLine)
             }
         }
