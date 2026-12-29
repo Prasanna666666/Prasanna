@@ -273,12 +273,9 @@ class GmailReadOnlyClient:
     def _decode(data: str) -> bytes:
         return base64.urlsafe_b64decode(data + "=" * (-len(data) % 4))
 
-    def get_safe_message(self, message_id: str) -> SafeGmailMessage:
-        """Fetch and safety-check the complete message before exposing any extracted text."""
-        if not message_id or "/" in message_id:
-            raise ValueError("invalid Gmail message id")
-        raw = self._get(f"messages/{urllib.parse.quote(message_id, safe='')}", {"format": "full"})
-        payload = raw.get("payload", {})
+    def _extract_message_parts(
+        self, message_id: str, payload: dict[str, Any]
+    ) -> tuple[dict[str, str], list[str], list[dict[str, str]], list[GmailAttachment]]:
         headers = {
             str(item.get("name", "")).lower(): str(item.get("value", ""))
             for item in payload.get("headers", [])
@@ -294,31 +291,32 @@ class GmailReadOnlyClient:
             if filename or attachment_id:
                 safe_name = filename or "attachment"
                 if attachment_id:
-                    attachment_refs.append(
-                        {
-                            "attachment_id": attachment_id,
-                            "filename": safe_name,
-                            "mime_type": mime_type,
-                        }
-                    )
-                elif "data" in body:
-                    data = self._decode(str(body["data"]))
-                    metadata = {
-                        "message_id": message_id,
+                    attachment_refs.append({
+                        "attachment_id": attachment_id,
                         "filename": safe_name,
                         "mime_type": mime_type,
-                    }
+                    })
+                elif "data" in body:
+                    data = self._decode(str(body["data"]))
+                    metadata = {"message_id": message_id, "filename": safe_name, "mime_type": mime_type}
                     if not self._safety_check("attachment", data, metadata):
                         raise UnsafeContent(f"Attachment {safe_name!r} failed its safety check")
-                    inline_attachments.append(
-                        GmailAttachment(message_id, "", safe_name, mime_type, data)
-                    )
+                    inline_attachments.append(GmailAttachment(message_id, "", safe_name, mime_type, data))
                 else:
                     raise UnsafeContent(f"Attachment {safe_name!r} could not be inspected")
             elif body.get("data") and mime_type in ("text/plain", "text/html"):
                 decoded = self._decode(body["data"])
                 text_parts.append(decoded.decode("utf-8", "replace"))
+        return headers, text_parts, attachment_refs, inline_attachments
 
+    def get_safe_message(self, message_id: str) -> SafeGmailMessage:
+        """Fetch and safety-check the complete message before exposing any extracted text."""
+        if not message_id or "/" in message_id:
+            raise ValueError("invalid Gmail message id")
+        raw = self._get(f"messages/{urllib.parse.quote(message_id, safe='')}", {"format": "full"})
+        headers, text_parts, attachment_refs, inline_attachments = self._extract_message_parts(
+            message_id, raw.get("payload", {})
+        )
         message_bytes = json.dumps(
             {"headers": headers, "text_parts": text_parts, "attachment_refs": attachment_refs},
             ensure_ascii=False,
@@ -326,14 +324,8 @@ class GmailReadOnlyClient:
         ).encode("utf-8")
         if not self._safety_check("email", message_bytes, {"message_id": message_id, "headers": headers}):
             raise UnsafeContent(f"Email {message_id} failed its safety check")
-        # Do not release the message until every attachment has independently passed.
         safe_attachments = tuple(inline_attachments) + tuple(
-            self.get_safe_attachment(
-                message_id,
-                item["attachment_id"],
-                item["filename"],
-                item["mime_type"],
-            )
+            self.get_safe_attachment(message_id, item["attachment_id"], item["filename"], item["mime_type"])
             for item in attachment_refs
         )
         return SafeGmailMessage(
