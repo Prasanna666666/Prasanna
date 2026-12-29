@@ -26,8 +26,7 @@ _CACHE_TTL_SECONDS = 24 * 60 * 60
 _lock = threading.Lock()
 _sync_lock = threading.Lock()
 _recent: deque[tuple[float, dict[str, str]]] = deque(maxlen=_CACHE_LIMIT)
-_last_sync: str | None = None
-_last_recovered = False
+_state: dict[str, Any] = {"last_sync": None, "last_recovered": False}
 
 
 def _checkpoint_path() -> Path:
@@ -59,7 +58,7 @@ def _connector_request(method: str, path: str, payload: dict[str, Any] | None = 
     from kit import sign
 
     body = json.dumps(payload or {}).encode("utf-8") if method == "POST" else None
-    request = urllib.request.Request(
+    request = urllib.request.Request(  # noqa: S310 - fixed internal connector URL and fixed endpoint paths
         base + path,
         data=body,
         method=method,
@@ -115,15 +114,14 @@ def _sync_local(client_id: str) -> tuple[list[dict[str, str]], Any]:
 
 
 def _record_success(fresh: list[dict[str, str]], result: Any) -> dict[str, Any]:
-    global _last_sync, _last_recovered
     now = time.monotonic()
     with _lock:
         _prune(now)
         _recent.extend((now, item) for item in fresh)
-        _last_sync = datetime.now(UTC).isoformat()
-        _last_recovered = result.recovered_expired_history
+        _state["last_sync"] = datetime.now(UTC).isoformat()
+        _state["last_recovered"] = result.recovered_expired_history
         messages = [item for _, item in reversed(_recent)]
-        last_sync = _last_sync
+        last_sync = _state["last_sync"]
     return {
         "connected": True,
         "messages": messages,
@@ -139,8 +137,8 @@ def _record_failure() -> dict[str, Any]:
     with _lock:
         _prune(time.monotonic())
         messages = [item for _, item in reversed(_recent)]
-        last_sync = _last_sync
-        recovered = _last_recovered
+        last_sync = _state["last_sync"]
+        recovered = _state["last_recovered"]
     return {
         "connected": True,
         "messages": messages,
