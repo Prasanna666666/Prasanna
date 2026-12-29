@@ -7,7 +7,7 @@ struct DocumentsScreen: View {
     @ObservedObject var model: WorkspaceModel
 
     var body: some View {
-        AtlasPageView(name: .documents, page: model.pages[.documents]) { model.openNextStep(.settings) }
+        AtlasPageView(name: .documents, page: model.pages[.documents], lastUpdated: model.pageUpdatedAt[.documents]) { model.openNextStep(.settings) }
             .task { await model.keepPage(.documents) }
     }
 }
@@ -18,7 +18,7 @@ struct EnergyScreen: View {
     @ObservedObject var model: WorkspaceModel
 
     var body: some View {
-        AtlasPageView(name: .energy, page: model.pages[.energy]) { model.openNextStep(.settings) }
+        AtlasPageView(name: .energy, page: model.pages[.energy], lastUpdated: model.pageUpdatedAt[.energy]) { model.openNextStep(.settings) }
         .task { await model.keepPage(.energy) }
     }
 }
@@ -97,10 +97,14 @@ struct MailScreen: View {
         CanvasPage {
             VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
                 ScreenHeader(title: "Mail")
+                if let updated = model.mailUpdatedAt {
+                    Text("Last updated \(updated.formatted(.dateTime.year().month().day().hour().minute().second()))")
+                        .font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
+                }
                 content
             }
         }
-        .task { await model.loadMail() }
+        .task { await model.keepMail() }
     }
 
     @ViewBuilder private var content: some View {
