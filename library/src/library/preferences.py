@@ -9,8 +9,6 @@ import os
 from pathlib import Path
 from typing import Any
 
-from images.config import Settings as PhotoSettings
-
 from . import pictures
 
 
