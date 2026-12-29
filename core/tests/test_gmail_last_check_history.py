@@ -109,6 +109,24 @@ def test_disconnect_after_restart_clears_persisted_history_without_an_active_lin
     assert _session(path).last_check("owner", "gmail") == (None, False)
 
 
+def test_failed_disconnect_history_write_after_restart_keeps_the_saved_time_visible(tmp_path):
+    path = tmp_path / "mail-checks.json"
+    _session(path).install("owner", _credentials(), owner_current=lambda: True)
+    restarted = _session(path)
+
+    class Refuses:
+        def load(self):
+            return {}
+
+        def save(self, _rows):
+            raise OSError("synthetic write failure")
+
+    restarted._history = Refuses()
+    assert restarted.disconnect("owner", "gmail") is False
+    assert restarted.last_check("owner", "gmail") == (WHEN, True)
+    assert restarted.history_saved() is False
+
+
 def test_a_damaged_history_file_is_ignored(tmp_path):
     path = tmp_path / "mail-checks.json"
     path.write_text("{not json")
