@@ -12,7 +12,7 @@ from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
-from .finance_calc import MONEY_DOMAIN, CalcError, Tx, total
+from .finance_calc import CalcError, MONEY_DOMAIN, Tx, total
 from .health_calc import HEALTH_DOMAIN
 from .rules import load_rules
 
