@@ -36,6 +36,10 @@ class UnsafeContent(GmailError):
     """The safety checker rejected a message or attachment."""
 
 
+class GmailHistoryExpired(GmailError):
+    """The stored Gmail historyId is no longer valid; a bounded full catch-up is required."""
+
+
 SafetyCheck = Callable[[str, bytes, dict[str, Any]], bool]
 
 
@@ -199,6 +203,8 @@ class GmailReadOnlyClient:
             with urllib.request.urlopen(request, timeout=self._timeout) as response:
                 return json.loads(response.read())
         except urllib.error.HTTPError as exc:
+            if exc.code == 404 and path == "history":
+                raise GmailHistoryExpired("Gmail history checkpoint expired; perform a bounded catch-up") from exc
             if exc.code in (401, 403):
                 raise GmailError("Gmail access denied; reconnect the read-only account") from exc
             raise GmailError(f"Gmail API request failed with HTTP {exc.code}") from exc
@@ -218,6 +224,45 @@ class GmailReadOnlyClient:
             params["pageToken"] = page_token
         result = self._get("messages", params)
         return [item["id"] for item in result.get("messages", [])], result.get("nextPageToken", "")
+
+    def get_profile_history_id(self) -> str:
+        """Read the current history cursor; the caller must persist it outside the message store."""
+        result = self._get("profile")
+        value = str(result.get("historyId") or "")
+        if not value:
+            raise GmailError("Gmail profile did not return a history cursor")
+        return value
+
+    def list_history(
+        self, start_history_id: str, page_token: str = "", max_results: int = 100
+    ) -> tuple[list[str], str, str]:
+        """Return newly-added message IDs and the provider cursor; never stores the cursor locally."""
+        if not start_history_id:
+            raise ValueError("start_history_id is required")
+        if not 1 <= max_results <= MAX_PAGE_SIZE:
+            raise ValueError(f"max_results must be between 1 and {MAX_PAGE_SIZE}")
+        params = {
+            "startHistoryId": start_history_id,
+            "historyTypes": "messageAdded",
+            "maxResults": str(max_results),
+        }
+        if page_token:
+            params["pageToken"] = page_token
+        result = self._get("history", params)
+        message_ids: list[str] = []
+        seen: set[str] = set()
+        for entry in result.get("history", []):
+            for item in entry.get("messagesAdded", []):
+                message_id = str((item.get("message") or {}).get("id") or "")
+                if message_id and message_id not in seen:
+                    seen.add(message_id)
+                    message_ids.append(message_id)
+        return message_ids, str(result.get("nextPageToken") or ""), str(result.get("historyId") or "")
+
+    def search_messages(self, query: str, max_messages: int = 25) -> list[SafeGmailMessage]:
+        """Search and return only messages whose content and every attachment pass the safety gate."""
+        ids, _ = self.list_message_ids(query=query, max_results=max_messages)
+        return [self.get_safe_message(message_id) for message_id in ids]
 
     def _walk_parts(self, part: dict[str, Any]) -> Iterator[dict[str, Any]]:
         yield part
