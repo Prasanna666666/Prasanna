@@ -88,6 +88,8 @@ final class WorkspaceModel: ObservableObject {
     @Published private(set) var weather: WeatherReport?
     @Published private(set) var portfolio: ConnectedPortfolio?
     @Published private(set) var mail: MailUseful?
+    @Published private(set) var mailLastRefreshedAt: Date?
+    @Published private(set) var refreshingMail = false
     @Published private(set) var library: LibraryResult?
     @Published var documentQuery = ""
     @Published var query = ""
@@ -553,11 +555,23 @@ final class WorkspaceModel: ObservableObject {
         do { library = try await core.librarySearch(query, scope: ["documents"]) }
         catch { library = nil; describe(error) }
     }
-    /// Mail: the Core's items to act on, loaded when the Mail screen opens. Only kind, sender, date, amount and due day are kept.
+    /// Mail: live provider facts. No mailbox index is read or updated.
     func loadMail() async {
         guard let core else { return }
-        do { mail = try await core.usefulMail() }
-        catch { mail = nil; describe(error) }
+        do {
+            mail = try await core.usefulMail()
+            mailLastRefreshedAt = Date()
+        } catch { mail = nil; describe(error) }
+    }
+    /// Settings: fetch the latest actionable mail directly from the connected provider.
+    func refreshMail() async {
+        guard let core, !refreshingMail else { return }
+        refreshingMail = true
+        defer { refreshingMail = false }
+        do {
+            mail = try await core.usefulMail()
+            mailLastRefreshedAt = Date()
+        } catch { describe(error) }
     }
     func refreshHistory() async {
         guard let core else { return }; history = nil
