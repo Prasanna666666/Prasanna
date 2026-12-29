@@ -6,7 +6,6 @@ Everything shown is escaped. Sending is unavailable unless an explicitly approve
 from __future__ import annotations
 
 import html
-import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -15,20 +14,15 @@ from urllib.parse import urlencode
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from atlas_shell import PLUG, close_shell, empty_state, open_shell
+from atlas_shell import close_shell, empty_state, open_shell
 from atlas_style import CSS as _CSS  # one stylesheet for every page
 
 from atlas_core import mail_compose as mc
 from atlas_core.actions import ActionGateway, IdempotencyFile
 from atlas_core.macos import KeychainItems
 
-SORT_CHOICES = (("date", "Date"), ("sender", "Sender"), ("subject", "Subject"))
-ORDER_CHOICES = (("desc", "Descending (newest, Z first)"), ("asc", "Ascending (oldest, A first)"))
-MAX_MESSAGE_FIELD = 2000
-PREVIEW_LINES = 200
 DRAFTS_KEY_NAME = "website-drafts"  # the Keychain item for the drafts key, separate from every other store's
 SENDER: mc.Sender | None = None  # MAIL-06: no permitted way to send exists (the Gmail sign-in is read only), so sending is unavailable
-_ISO_DAY = re.compile(r"\d{4}-\d{2}-\d{2}\Z")
 
 
 @dataclass
@@ -68,7 +62,7 @@ def _page(title: str, body: str) -> bytes:
         + _CSS
         + "</style></head><body>"
         + open_shell("mail")
-        + f"<h1>{_e(title)}</h1><nav class='pill-row' aria-label='Mail sections'><a href='/mail'>Mail</a><a href='/mail/drafts'>Drafts</a></nav>{body}"
+        + f"<h1>{_e(title)}</h1><nav class='pill-row' aria-label='Mail sections'><a href='/home'>Home</a><a href='/mail/drafts'>Drafts</a></nav>{body}"
         + close_shell()
         + "</body></html>"
     ).encode()
@@ -78,19 +72,10 @@ NO_SENDER = "Sending is unavailable. Atlas cannot send from this website. Drafts
 
 
 NOT_CONNECTED = empty_state(
-    "Mail is not connected on this computer", "There is nothing to search yet. Your drafts and approvals still work.", "/mail/drafts", "Open drafts", PLUG
-)
-
-
-MAIL_PAGE_NOT_CONNECTED = (
-    empty_state(
-        "Mail is not connected on this computer",
-        "Connect Gmail to ask for mail in the Home chat box. Your drafts and approvals still work.",
-        "/mail/connect",
-        "Connect Gmail",
-        PLUG,
-    )
-    + "<p><a href='/mail/drafts'>Open drafts</a></p>"
+    "Draft storage is unavailable",
+    "The encrypted draft key is not available on this computer. No draft was opened or changed.",
+    "/home",
+    "Return home",
 )
 
 
