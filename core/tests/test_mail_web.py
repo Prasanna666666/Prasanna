@@ -1,6 +1,8 @@
 """The mail pages of the local website, over real HTTP on 127.0.0.1. SYNTHETIC mail, a fake sender (never Apple Mail),
 a test key, and a temporary documents folder."""
 
+# ruff: noqa: I001  (the tools import depends on the test-only sys.path setup)
+
 from __future__ import annotations
 
 import http.server
