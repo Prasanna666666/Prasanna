@@ -1,0 +1,115 @@
+"""Live Gmail evidence is shared by chat and page summaries without a mailbox index."""
+
+from __future__ import annotations
+
+import hashlib
+
+from atlas_core.live_mail_evidence import LiveMailEvidence
+
+
+class Clients:
+    def active_owner(self):
+        return "owner"
+
+    def is_owner(self, owner):
+        return owner == "owner"
+
+
+class Access:
+    def __init__(self, attachments=True):
+        self.grants = {"mail": "mail-grant"}
+        if attachments:
+            self.grants["mail_attachment"] = "attachment-grant"
+
+    def grant_id(self, source):
+        return self.grants.get(source)
+
+    def retain_granted(self, observed):
+        return {source for source, grant in observed.items() if self.grants.get(source) == grant}
+
+
+class ProviderPort:
+    def __init__(self, access=None):
+        self.access = access
+        self.calls = []
+        self.message = b"synthetic original message"
+        self.digest = hashlib.sha256(self.message).hexdigest()
+
+    def request(self, owner, provider, operation, body, current):
+        assert owner == "owner" and provider == "gmail"
+        assert current()
+        self.calls.append(operation)
+        if operation == "search":
+            return {"ticket": "selected-ticket", "count": 1, "partial": False}, current
+        if operation == "preview":
+            return {"text": "Invoice AC-21 is 500 EUR.", "subject": "Invoice", "original_sha256": self.digest}, current
+        if operation == "attachments":
+            return {
+                "original_sha256": self.digest,
+                "choices": [
+                    {"part": "1", "name": "invoice.txt", "status": "previewed", "text": "Invoice due 2027-01-31 is 500 EUR.", "partial": False}
+                ],
+            }, current
+        raise AssertionError(operation)
+
+
+def test_chat_mail_passages_are_provider_backed_and_citations_reopen_the_exact_message():
+    access, port = Access(), ProviderPort()
+    live = LiveMailEvidence(port, Clients(), access, ("gmail",))
+    passages = live.search("mail", "invoice")
+
+    assert len(passages) == 1
+    evidence = passages[0]["evidence"]
+    assert evidence["source_type"] == "mail"
+    source = live.get(evidence["source_id"])
+    assert source is not None and source.text == "Invoice AC-21 is 500 EUR."
+    assert port.calls.count("search") >= 2  # retrieval and exact citation revalidation
+
+
+def test_chat_attachment_passages_require_both_grants_and_use_the_quarantined_preview():
+    access, port = Access(), ProviderPort()
+    live = LiveMailEvidence(port, Clients(), access, ("gmail",))
+    passages = live.search("mail_attachment", "invoice")
+
+    assert len(passages) == 1
+    evidence = passages[0]["evidence"]
+    assert evidence["source_type"] == "mail_attachment"
+    source = live.get(evidence["source_id"])
+    assert source is not None and "500 EUR" in source.text
+    assert port.calls.count("attachments") >= 2
+
+
+def test_attachment_retrieval_fails_closed_without_the_distinct_attachment_grant():
+    access, port = Access(attachments=False), ProviderPort()
+    live = LiveMailEvidence(port, Clients(), access, ("gmail",))
+
+    assert live.search("mail_attachment", "invoice") == []
+    assert "attachments" not in port.calls
+
+
+def test_pages_and_dashboards_use_the_same_live_connector_for_mail_and_attachment_facts():
+    access, port = Access(), ProviderPort()
+    live = LiveMailEvidence(port, Clients(), access, ("gmail",))
+
+    mail = live.list_useful_mail()
+    attachments = live.list_mail_attachments()
+
+    assert mail == {"state": "available", "items": [{"kind": "message"}]}
+    assert attachments["state"] == "available"
+    assert attachments["items"] == [{"name": "invoice.txt", "type": "txt"}]
+
+
+def test_attachment_fact_read_is_withheld_if_the_attachment_grant_changes_during_the_provider_read():
+    access = Access()
+    port = ProviderPort()
+
+    def request(owner, provider, operation, body, current):
+        result, valid = port.request(owner, provider, operation, body, current)
+        if operation == "attachments":
+            access.grants.pop("mail_attachment", None)
+        return result, valid
+
+    port.request = request
+    live = LiveMailEvidence(port, Clients(), access, ("gmail",))
+
+    assert live.list_mail_attachments() == {"state": "denied", "items": []}
