@@ -247,7 +247,7 @@ SCRIPT = r"""
       var next=got.doc.querySelector('.page'),now=document.querySelector('.page');if(mine!==turn||!next||!now)return;
       if(next.innerHTML===(now.__sent||now.innerHTML))return;
       smooth(function(){var sent=next.innerHTML;put(got);var fresh=document.querySelector('.page');fresh.__sent=sent;fresh.classList.add('settled');});
-    }).catch(function(){});
+    }).catch(function(){since=Date.now()-Math.max(0,Number(page.dataset.live)*1000-60000);});
   },1000);
   var first=document.querySelector('.page');if(first)first.__sent=first.innerHTML;
 })();
