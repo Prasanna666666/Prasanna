@@ -154,3 +154,20 @@ def test_page_and_dashboard_delivery_rechecks_both_mail_grant_generations():
         assert error.code == "source_denied"
     else:
         raise AssertionError("a revoked/replaced attachment grant must withhold page output")
+
+
+
+def test_page_attachment_facts_ignore_blocked_or_unreviewed_parts():
+    access, port = Access(), ProviderPort()
+    original_request = port.request
+
+    def request(owner, provider, operation, body, current):
+        result, valid = original_request(owner, provider, operation, body, current)
+        if operation == "attachments":
+            result["choices"][0]["status"] = "blocked"
+        return result, valid
+
+    port.request = request
+    live = LiveMailEvidence(port, Clients(), access, ("gmail",))
+
+    assert live.list_mail_attachments() == {"state": "available", "items": []}
