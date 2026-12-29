@@ -10,8 +10,8 @@ from __future__ import annotations
 
 import hashlib
 import threading
-from dataclasses import dataclass
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
 
 from .attachment_review import AttachmentRefused, bind_review_authority
@@ -43,9 +43,6 @@ class LiveMailEvidence:
         self._providers = tuple(p for p in providers if p in {"gmail", "outlook"})
         self._lock = threading.RLock()
         self._references: dict[str, _Reference] = {}
-
-    def set_port(self, port: Any) -> None:
-        self._port = port
 
     def _owner(self) -> str | None:
         owner = self._clients.active_owner()
