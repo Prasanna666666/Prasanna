@@ -70,9 +70,9 @@ HISTORY_BUNDLE_ITEMS = {
     "paired_device_history": "paired-device-history",
 }
 REPLACEMENT_ANCHOR_FILE = "replacement-designation-anchor"
-_LIVE_SERVICES = frozenset(
-    LIVE_PREFIX + name for name in (*KEY_ITEMS.values(), *BUNDLE_ITEMS.values(), *HISTORY_BUNDLE_ITEMS.values())
-) | frozenset({"atlas-mail-index"})
+_LIVE_SERVICES = frozenset(LIVE_PREFIX + name for name in (*KEY_ITEMS.values(), *BUNDLE_ITEMS.values(), *HISTORY_BUNDLE_ITEMS.values())) | frozenset(
+    {"atlas-mail-index"}
+)
 _JOURNAL_FIELDS = frozenset({"tx", "state", "target", "services", "promoted"})
 _JOURNAL_LENGTH = 16_384
 _TARGET_LENGTH = 4096
