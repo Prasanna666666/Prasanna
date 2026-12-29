@@ -161,31 +161,27 @@ def test_a_round_is_complete_only_when_the_reader_has_gone_through_everything_it
     assert reading._round_complete()  # nothing to compare with: the read is not held
 
 
-def test_each_step_lists_the_counts_in_the_order_it_works_through_them(conn, monkeypatch):
-
-    monkeypatch.setattr(scanstatus, "_found", lambda: {"documents": 1, "mails": 1, "attachments": 1})
+def test_each_step_lists_only_document_counts(conn, monkeypatch):
+    monkeypatch.setattr(scanstatus, "_found", lambda: {"documents": 1})
     steps = scanstatus._steps(conn, {"phase": 4})
-    assert [c["key"] for c in steps[0]["counts"]] == ["mails", "attachments", "documents"]  # reading takes the mail first
-    assert [c["key"] for c in steps[1]["counts"]] == ["documents", "mails", "attachments"]  # sorting takes the documents first
-    assert [c["key"] for c in steps[2]["counts"]] == ["documents", "mails", "attachments"]
-
+    assert all([c["key"] for c in step["counts"]] == ["documents"] for step in steps)
 
 def test_every_counted_file_is_accounted_for_as_read_identical_to_one_read_or_unreadable(conn, monkeypatch):
 
-    monkeypatch.setattr(scanstatus, "_found", lambda: {"documents": 10, "mails": 0, "attachments": 0})
-    monkeypatch.setattr(scanstatus, "_gone_through", lambda: {"documents": 8, "mails": 0, "attachments": 0})
-    monkeypatch.setattr(scanstatus, "_unread", lambda: {"documents": 2, "mails": 0, "attachments": 0})
+    monkeypatch.setattr(scanstatus, "_found", lambda: {"documents": 10})
+    monkeypatch.setattr(scanstatus, "_gone_through", lambda: {"documents": 8})
+    monkeypatch.setattr(scanstatus, "_unread", lambda: {"documents": 2})
     for i in range(6):
         _add(conn, f"f{i}.pdf", "finance", judged=1)  # six different documents held
     conn.commit()
     assert reading._round_complete()  # every counted file was read, or could not be
-    line = next(c for c in scanstatus._steps(conn, {"phase": 2})[0]["counts"] if c["key"] == "documents")
+    line = next(c for c in scanstatus._steps(conn, {"phase": 1})[0]["counts"] if c["key"] == "documents")
     assert (line["done"], line["total"], line["copies"], line["unread"]) == (
-        6,
-        6,
+        8,
+        10,
         2,
         2,
-    )  # one number for the documents (6), the same in every step; 6 + 2 identical + 2 unreadable = the 10 counted, said beside it
+    )  # 8 read, 2 duplicates and 2 unreadable make the 10 counted
     assert scanstatus._steps(conn, {"phase": 2})[0]["state"] == "done"
     live = next(c for c in scanstatus._steps(conn, {"phase": 1})[0]["counts"] if c["key"] == "documents")
     assert live["copies"] == 0  # until the reading is over nothing can be called a copy
@@ -201,7 +197,7 @@ def test_the_files_that_could_not_be_read_are_listed_with_the_reason(tmp_path, m
 
 def test_the_number_of_documents_is_the_same_in_every_step_once_the_reading_is_over(conn, monkeypatch):
 
-    monkeypatch.setattr(scanstatus, "_found", lambda: {"documents": 9, "mails": 0, "attachments": 0})
+    monkeypatch.setattr(scanstatus, "_found", lambda: {"documents": 9})
     for i in range(5):
         _add(conn, f"f{i}.pdf", "finance", judged=0)
     conn.commit()
@@ -209,12 +205,10 @@ def test_the_number_of_documents_is_the_same_in_every_step_once_the_reading_is_o
     assert totals == [5, 5, 5]
 
 
-def test_the_documents_are_shown_as_soon_as_they_are_counted_while_the_mail_is_still_being_counted(conn, monkeypatch):
-
-    monkeypatch.setattr(scanstatus, "_found", lambda: {"documents": 7})  # the reader writes each total as soon as it has it
+def test_the_document_count_is_shown_as_soon_as_it_is_known(conn, monkeypatch):
+    monkeypatch.setattr(scanstatus, "_found", lambda: {"documents": 7})
     counts = {c["key"]: c["known"] for c in scanstatus._steps(conn, {"phase": 1})[0]["counts"]}
-    assert counts == {"mails": False, "attachments": False, "documents": True}
-
+    assert counts == {"documents": True}
 
 def test_no_result_is_dropped_a_small_problem_is_put_right_and_a_damaged_one_is_read_again(conn, tmp_path, monkeypatch):
     import json
@@ -293,7 +287,7 @@ def test_files_that_share_something_the_model_found_in_them_are_shown_to_it_toge
         piece(7, "payslip.pdf", "Employer BV"),
         *[piece(20 + i, f"bill{i}.pdf", "Ziggo") for i in range(6)],  # a supplier with many bills says nothing about which belong together
     ]
-    pairs = {(a, b) for a, b, _ in casebook.candidates(pieces)}
+    pairs = {(a, b) for a, b in casebook.candidates(pieces)}
     assert {(1, 2), (3, 4), (5, 6)} <= pairs  # each matter, whatever it is about
     assert not any(7 in p for p in pairs) and not any(a >= 20 and b >= 20 for a, b in pairs)
 
