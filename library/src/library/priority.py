@@ -1,6 +1,4 @@
-"""The order the apps are served in: the order they are declared in (`apps.py`; `LIBRARY_PRIORITY` overrides it), then the other named folders, then loose files, then mail.
-The reader takes the folders in this order, the model identifies the files in this order, and the groups of an app are read as soon as all of that app's files are in:
-the person has a finished Finance before Health is started, not a little of everything."""
+"""The order the apps are served in: the order they are declared in (`apps.py`; `LIBRARY_PRIORITY` overrides it), then other named folders, loose files and photos."""
 
 from __future__ import annotations
 
@@ -9,7 +7,7 @@ import re
 
 from . import apps
 
-LOOSE, MAIL = "", "mail"
+LOOSE = ""
 
 
 def order() -> list[str]:
@@ -22,15 +20,15 @@ def order() -> list[str]:
 
 
 def rank(area: str) -> int:
-    """Where an area comes in the order: the named apps by their place, other folders next, loose files, then mail and pictures last."""
+    """Where an area comes in the order: named apps, other folders, loose files, then pictures."""
     names = order()
     if area in names:
         return names.index(area)
-    return len(names) + (1 if area == LOOSE else 2 if area in (MAIL, "pictures") else 0)
+    return len(names) + (1 if area == LOOSE else 2 if area == "pictures" else 0)
 
 
 def tiers() -> list[str]:
-    """The same order as conditions for a query: each named app, then other folders, then loose files, then mail and pictures."""
+    """The same order as conditions for a query: named apps, other folders, loose files, then pictures."""
     names = order()
-    listed = ", ".join(f"'{n}'" for n in [*names, LOOSE, MAIL, "pictures"])
-    return [*(f"area='{n}'" for n in names), f"area NOT IN ({listed})", "area=''", "area IN ('mail', 'pictures')"]
+    listed = ", ".join(f"'{n}'" for n in [*names, LOOSE, "pictures"])
+    return [*(f"area='{n}'" for n in names), f"area NOT IN ({listed})", "area=''", "area='pictures'"]
