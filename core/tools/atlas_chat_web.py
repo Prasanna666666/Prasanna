@@ -935,6 +935,29 @@ def submit_learning_feedback(link: Any, form: Mapping[str, str]) -> bool:
     return link.post("/v1/learning/feedback", {"workflow": "chat", "strategy": strategy, "signal": signal}) is not None
 
 
+def learning_insight_block(link: Any) -> str:
+    """Show a conservative, evidence-backed recommendation only after the learning threshold is met."""
+    if link is None or not callable(getattr(link, "fetch", None)):
+        return ""
+    result = link.fetch("/v1/learning/recommendation?workflow=chat")
+    recommendation = result.get("recommendation") if isinstance(result, dict) else None
+    if not isinstance(recommendation, dict) or not recommendation.get("advisory_only"):
+        return ""
+    strategy = recommendation.get("recommended_strategy")
+    compared = recommendation.get("compared_with")
+    observations = recommendation.get("observations")
+    confidence = recommendation.get("confidence_floor")
+    if not isinstance(strategy, str) or not isinstance(compared, str) or type(observations) is not int:
+        return ""
+    confidence_text = f"{confidence * 100:.0f}%" if isinstance(confidence, (int, float)) else "not established"
+    return (
+        "<section class='learning-insight'><h2>What Atlas is learning</h2>"
+        f"<p>Current evidence favours <strong>{_e(strategy)}</strong> over {_e(compared)} "
+        f"({observations} observations; conservative confidence floor {confidence_text}).</p>"
+        "<p><small>This is a recommendation, not an automatic change. Atlas will not change settings or permissions by itself.</small></p></section>"
+    )
+
+
 def _finished(link: Any, task_id: str, record: dict[str, Any], how: str = "", playback: Any = None) -> str:
     """The answer, the found passages, or the reason a finished task ended without either."""
     answer = link.task(task_id, "answer")
@@ -950,7 +973,7 @@ def _finished(link: Any, task_id: str, record: dict[str, Any], how: str = "", pl
         made = _made(
             link, task_id, searched or kinds, f"{_missing(answer)}{uncited}{_details(answer, record, about)}{_answer_facts(link, task_id, answer)}{after}"
         )
-        return f"<div class='answer'>{ANSWER_MARK}{made}{words}{_conflicts(answer)}{_source_chips(answer, task_id, link)}{hear}{learning_feedback_block(task_id, answer, bool(record.get('temporary')))}</div>"
+        return f"<div class='answer'>{ANSWER_MARK}{made}{words}{_conflicts(answer)}{_source_chips(answer, task_id, link)}{hear}{learning_feedback_block(task_id, answer, bool(record.get('temporary')))}</div>" + learning_insight_block(link)
     found = link.task(task_id, "found")
     if found and found.get("state") in ("results", "partial"):
         kinds = [str(hit.get("source_type")) for hit in found.get("results", []) if isinstance(hit, dict)]
