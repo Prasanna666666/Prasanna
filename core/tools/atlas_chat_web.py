@@ -892,6 +892,49 @@ def _source_chips(answer: dict[str, Any], task_id: str, link: Any) -> str:
     return f"<ol class='chips citations' aria-label='Sources'>{chips}</ol>" if chips else ""
 
 
+def learning_strategy(answer: Mapping[str, Any]) -> str:
+    """A bounded strategy label derived from the actual answer route, never from task content."""
+    model = answer.get("model")
+    raw = model.get("model_id") if isinstance(model, dict) else None
+    if not isinstance(raw, str) or not raw.strip():
+        return "passages"
+    label = re.sub(r"[^a-z0-9_.-]+", "-", raw.casefold()).strip("-.")
+    if not label or not label[0].isalpha():
+        return "model-" + label[:42]
+    return label[:48]
+
+
+def learning_feedback_block(task_id: str, answer: Mapping[str, Any], temporary: bool = False) -> str:
+    """Small explicit owner feedback controls; only bounded route labels are submitted."""
+    if temporary or not TASK_ID.fullmatch(task_id):
+        return ""
+    strategy = learning_strategy(answer)
+    return (
+        "<form class='learning-feedback' method='post' action='/chat/feedback'>"
+        f"<input type='hidden' name='task' value='{_e(task_id)}'>"
+        f"<input type='hidden' name='strategy' value='{_e(strategy)}'>"
+        "<small>Was this answer useful?</small> "
+        "<button name='signal' value='helpful' type='submit'>Helpful</button> "
+        "<button name='signal' value='unhelpful' type='submit'>Not helpful</button> "
+        "<button name='signal' value='corrected' type='submit'>Needs correction</button>"
+        "</form>"
+    )
+
+
+def submit_learning_feedback(link: Any, form: Mapping[str, str]) -> bool:
+    """Send only workflow, actual answer route and an explicit signal to the encrypted learning ledger."""
+    task_id, strategy, signal = str(form.get("task", "")), str(form.get("strategy", "")), str(form.get("signal", ""))
+    if link is None or not TASK_ID.fullmatch(task_id) or not re.fullmatch(r"[a-z][a-z0-9_.-]{0,47}", strategy):
+        return False
+    if signal not in ("helpful", "unhelpful", "corrected"):
+        return False
+    record = link.task(task_id, "")
+    answer = link.task(task_id, "answer") if record and record.get("state") in TERMINAL else None
+    if not record or record.get("temporary") or not isinstance(answer, dict) or learning_strategy(answer) != strategy:
+        return False
+    return link.post("/v1/learning/feedback", {"workflow": "chat", "strategy": strategy, "signal": signal}) is not None
+
+
 def _finished(link: Any, task_id: str, record: dict[str, Any], how: str = "", playback: Any = None) -> str:
     """The answer, the found passages, or the reason a finished task ended without either."""
     answer = link.task(task_id, "answer")
@@ -907,7 +950,7 @@ def _finished(link: Any, task_id: str, record: dict[str, Any], how: str = "", pl
         made = _made(
             link, task_id, searched or kinds, f"{_missing(answer)}{uncited}{_details(answer, record, about)}{_answer_facts(link, task_id, answer)}{after}"
         )
-        return f"<div class='answer'>{ANSWER_MARK}{made}{words}{_conflicts(answer)}{_source_chips(answer, task_id, link)}{hear}</div>"
+        return f"<div class='answer'>{ANSWER_MARK}{made}{words}{_conflicts(answer)}{_source_chips(answer, task_id, link)}{hear}{learning_feedback_block(task_id, answer, bool(record.get('temporary')))}</div>"
     found = link.task(task_id, "found")
     if found and found.get("state") in ("results", "partial"):
         kinds = [str(hit.get("source_type")) for hit in found.get("results", []) if isinstance(hit, dict)]
