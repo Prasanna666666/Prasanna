@@ -318,19 +318,16 @@ class DesktopMailPort:
                     attachment_result, attachment_current = {"choices": [], "blocked": 1}, still_current
             if not attachment_current():
                 raise OSError("mail_evidence_selection_changed")
-            choices = attachment_result.get("choices", [])
-            extracts = (
-                tuple(
-                    {
-                        "name": choice.get("name", "Attachment"),
-                        "text": choice["text"],
-                        "partial": bool(choice.get("partial")),
-                    }
-                    for choice in choices
-                    if isinstance(choice, dict) and choice.get("status") == "previewed" and isinstance(choice.get("text"), str)
-                )
-                if isinstance(choices, list)
-                else ()
+            raw_choices = attachment_result.get("choices", [])
+            choices = raw_choices if isinstance(raw_choices, list) else []
+            extracts = tuple(
+                {
+                    "name": choice.get("name", "Attachment"),
+                    "text": choice["text"],
+                    "partial": bool(choice.get("partial")),
+                }
+                for choice in choices
+                if isinstance(choice, dict) and choice.get("status") == "previewed" and isinstance(choice.get("text"), str)
             )
             if attachment_result.get("blocked") or attachment_result.get("omitted") or len(extracts) != len(choices):
                 extracts = (*extracts, {"name": "Unreadable or omitted attachment", "text": "", "partial": True})
