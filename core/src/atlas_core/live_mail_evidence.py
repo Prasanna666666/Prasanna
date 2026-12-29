@@ -226,9 +226,7 @@ class LiveMailEvidence:
 
     def _attachment_passages(self, search: _AttachmentSearch) -> list[tuple[float, dict[str, Any]]] | None:
         attachment_type = load_rules().attachment_type
-        result = self._attachments(
-            search.owner, search.provider, search.ticket, search.position, search.digest, search.current
-        )
+        result = self._attachments(search.owner, search.provider, search.ticket, search.position, search.digest, search.current)
         if not search.current() or (result is None and not search.ticket_current()):
             return None
         if result is None:
@@ -248,8 +246,12 @@ class LiveMailEvidence:
                 continue
             source_id = self._source_id(search.provider, search.message_id, search.digest, attachment_type, part)
             source = StoredSource(
-                source_id, attachment_type, text, parts={"attachment": (0, len(text))},
-                sensitivity=load_rules().sensitivity_of(attachment_type), title=name,
+                source_id,
+                attachment_type,
+                text,
+                parts={"attachment": (0, len(text))},
+                sensitivity=load_rules().sensitivity_of(attachment_type),
+                title=name,
             )
             self._remember(
                 source_id,
@@ -288,8 +290,16 @@ class LiveMailEvidence:
                 continue
             attachment = self._attachment_passages(
                 _AttachmentSearch(
-                    owner, provider, ticket, position, item["original_sha256"], item["message_id"],
-                    query, current, ticket_current, words,
+                    owner,
+                    provider,
+                    ticket,
+                    position,
+                    item["original_sha256"],
+                    item["message_id"],
+                    query,
+                    current,
+                    ticket_current,
+                    words,
                 )
             )
             if attachment is None:
@@ -297,9 +307,7 @@ class LiveMailEvidence:
             found.extend(attachment)
         return found
 
-    def _search_setup(
-        self, source_type: str, query: str
-    ) -> tuple[str, Callable[[], bool], list[str]] | None:
+    def _search_setup(self, source_type: str, query: str) -> tuple[str, Callable[[], bool], list[str]] | None:
         rules = load_rules()
         if source_type not in {rules.mail_index_source, rules.attachment_type}:
             return None
