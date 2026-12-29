@@ -121,6 +121,7 @@ def mail_cards(mail: Mapping[str, Any] | None) -> list[dict[str, str]]:
         cards.append(_card("inbox", "Earliest dated item", dates[0], f"{len(dates)} dated items in the recent provider sample"))
     return cards[:2]
 
+
 def today_candidates(  # noqa: PLR0913 - one named input per source
     *,
     money: Mapping[str, Any] | None = None,
@@ -216,7 +217,6 @@ def today_mix(cards: Sequence[dict[str, str]], order: Sequence[int] | None = Non
     return [dict(ranked[j]) for j in sorted(chosen)[:TODAY_ITEMS]]
 
 
-
 def _words(value: str) -> int:
     """Count whitespace-delimited words in model-proposed display text."""
     return len(value.split())
@@ -266,10 +266,7 @@ def _simple_domain_cards(kind: str, source: Mapping[str, Any] | None) -> list[di
 
 def facts(cards: Sequence[Mapping[str, str]]) -> list[str]:
     """Numbered, content-minimal facts for wording; omit file names, senders and private identifiers."""
-    return [
-        f"{index}|{card['kind']}|{card['title']}|{card['value']}|{card['detail']}"
-        for index, card in enumerate(cards, 1)
-    ]
+    return [f"{index}|{card['kind']}|{card['title']}|{card['value']}|{card['detail']}" for index, card in enumerate(cards, 1)]
 
 
 def apply_wording(cards: Sequence[dict[str, str]], reply: str) -> list[dict[str, str]]:
@@ -293,8 +290,7 @@ def apply_wording(cards: Sequence[dict[str, str]], reply: str) -> list[dict[str,
             or FILE_LIKE.search(detail)
             or URL_LIKE.search(title)
             or URL_LIKE.search(detail)
-            or _numbers(title + " " + detail)
-            - _numbers(" ".join((cards[index]["value"], cards[index]["title"], cards[index]["detail"])))
+            or _numbers(title + " " + detail) - _numbers(" ".join((cards[index]["value"], cards[index]["title"], cards[index]["detail"])))
         ):
             continue
         by_number[index] = (title, detail)
