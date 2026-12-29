@@ -11,7 +11,7 @@ from html import escape
 from typing import Any
 from urllib.parse import urlencode
 
-from atlas_mail_web import _page
+from atlas_page import page as _page
 
 from atlas_core.errors import CoreError
 from atlas_core.speech import MAX_AUDIO_BYTES, MAX_TEXT_CHARS, SpeechInput
