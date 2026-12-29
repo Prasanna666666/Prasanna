@@ -18,7 +18,6 @@ from .attachment_review import AttachmentRefused, bind_review_authority
 from .documents import iso_utc, matched, question_terms
 from .evidence import StoredSource
 from .mail import Parsed, body_runs, source_id_for, to_epoch, useful_mail_facts
-from .mail import body_runs, useful_mail_facts
 from .mail_attachment_facts import attachment_facts, extracted_attachment_entry
 from .rules import load_rules
 
@@ -190,6 +189,8 @@ class LiveMailEvidence:
         for provider in self._providers:
             selected = self._search(owner, provider, query, current)
             if selected is None:
+                if not current():
+                    return []
                 continue
             ticket, count, ticket_current = selected
             for position in range(1, count + 1):
@@ -197,6 +198,8 @@ class LiveMailEvidence:
                     return []
                 preview = self._preview(owner, provider, ticket, position, current)
                 if preview is None:
+                    if not current() or not ticket_current():
+                        return []
                     continue
                 item, still_current = preview
                 digest, message_id = item["original_sha256"], item["message_id"]
@@ -232,6 +235,8 @@ class LiveMailEvidence:
                 if not current():
                     return []
                 if attachments is None:
+                    if not current() or not ticket_current():
+                        return []
                     continue
                 if not attachment_current():
                     return []
@@ -250,7 +255,7 @@ class LiveMailEvidence:
                     if score > 0:
                         passages.append((score, self._passage(source, "attachment", 0, len(text))))
         passages.sort(key=lambda item: item[0], reverse=True)
-        return [passage for _, passage in passages[:_PAGE_MESSAGES]]
+        return [passage for _, passage in passages[:_PAGE_MESSAGES]] if current() else []
 
     def get(self, source_id: str) -> StoredSource | None:  # noqa: C901, PLR0911, PLR0912 - every early return withholds stale citations
         """Resolve one citation against a freshly fetched, byte-identical provider original."""
