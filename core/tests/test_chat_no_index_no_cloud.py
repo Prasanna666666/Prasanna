@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import pytest
 from kit.llm import OllamaClient
+
+
 @pytest.mark.parametrize("address", ["http://api.example.com:11434", "https://models.example.org", "http://8.8.8.8:11434", "http://ollama:11434"])
 def test_the_model_server_is_refused_anywhere_but_this_computer_or_its_private_network(address):
     with pytest.raises(ValueError, match="must be on this computer"):
