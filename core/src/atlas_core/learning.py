@@ -162,6 +162,8 @@ class LearningStore:
             reverse=True,
         )
         winner, runner_up = ranked[0], ranked[1]
+        if winner["confidence_floor"] is None or runner_up["confidence_floor"] is None or winner["confidence_floor"] <= runner_up["confidence_floor"]:
+            return None
         return {
             "workflow": workflow,
             "recommended_strategy": winner["strategy"],
