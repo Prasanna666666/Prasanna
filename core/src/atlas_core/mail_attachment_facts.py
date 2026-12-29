@@ -15,10 +15,10 @@ from typing import Any, Protocol
 MAX_FACTS = 200
 _CONTROL_MIN = 32
 
-_BILL_TERMS = re.compile(r"\\b(invoice|bill|payment due|amount due|pay by|payment reminder|overdue|total due|grand total)\\b", re.I)
-_AMOUNT_TEXT = re.compile(r"(?<![\\w.,])(\\d{1,7}[.,]\\d{2})(?![\\d])")
-_DUE_TERMS = re.compile(r"\\b(due|pay by|payment by|deadline|expires|valid until|payable by)\\b", re.I)
-_ISO_DAY = re.compile(r"(?<!\\d)\\d{4}-\\d{2}-\\d{2}(?!\\d)")
+_BILL_TERMS = re.compile(r"\b(invoice|bill|payment due|amount due|pay by|payment reminder|overdue|total due|grand total)\b", re.I)
+_AMOUNT_TEXT = re.compile(r"(?<![\w.,])(\d{1,7}[.,]\d{2})(?![\d])")
+_DUE_TERMS = re.compile(r"\b(due|pay by|payment by|deadline|expires|valid until|payable by)\b", re.I)
+_ISO_DAY = re.compile(r"(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)")
 
 
 def extracted_attachment_entry(name: str, kind: str, text: str) -> dict[str, Any]:
@@ -57,7 +57,7 @@ def _text(value: object, limit: int = 160) -> str | None:
 
 def _name(value: object) -> str | None:
     name = _text(value)
-    if name is None or name in (".", "..") or "/" in name or "\\" in name:
+    if name is None or name in (".", "..") or "/" in name or "\" in name:
         return None
     return name
 
