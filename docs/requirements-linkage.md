@@ -99,6 +99,7 @@
 - Replaced the parser round orchestrator with a local-documents-only pipeline; removed the parser `--mail` option and all `mailread`/`bulkmail` imports.
 - Removed Apple Mail Docker compose overlay and startup wiring; updated deployment tests to assert the overlay is absent.
 - Removed Mail status rows and attachment-ingestion counters from reader status. The UI status API now reports local Documents and Photos only.
+- Removed the Mail-copy filing capability from the assistant tool schema, confirmation workflow and filing module; only reversible local document moves remain.
 - Excluded legacy mail rows from `store` search sources, document listing, direct document lookup, counts, category suggestions, ready cursors, judging, matter grouping, open matters and status tallies. Legacy mail rows are hidden, not deleted.
 - Updated whole-read, parser, judging, casebook and Docker tests to assert the local-only pipeline. CI has been triggered for successive branch pushes, but all observed runs are queued; no passing result has been observed.
 - Existing DB mail-derived rows and case summaries are not physically purged. The local-only casebook rebuild excludes them; a separate encrypted backup/verified migration is still required before deletion.
