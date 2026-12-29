@@ -7,10 +7,10 @@ import base64
 import hashlib
 import http.client
 import http.server
-import json
 import re
 import sys
 import threading
+from datetime import timedelta
 from pathlib import Path
 from urllib.parse import urlencode
 
@@ -21,7 +21,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import atlas_client
 import atlas_core_link
 import atlas_web
-from atlas_connections_web import _when
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from test_home_devices import REFERENCE, HouseBridge
 from test_operations_api import OpsWorld
