@@ -2,20 +2,10 @@ from __future__ import annotations
 
 import pytest
 
-from library import gmail, gmail_updates, tools
+from library import gmail_updates, tools
 
 
 def test_gmail_tool_retrieves_transiently_and_returns_only_checked_fields(monkeypatch):
-    message = gmail.SafeGmailMessage(
-        message_id="m1",
-        thread_id="t1",
-        history_id="10",
-        internal_date="1700000000000",
-        headers={"From": "sender@example.com", "Subject": "Invoice", "X-Private": "omit"},
-        text_parts=("Please see invoice attached.",),
-        attachments=(gmail.GmailAttachment("m1", "a1", "invoice.pdf", "application/pdf", b"%PDF-checked"),),
-    )
-
     def fake_search(query, limit):
         assert query == "subject:invoice"
         assert limit == 5
