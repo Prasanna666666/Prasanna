@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+MAX_ATTACHMENT_SOURCES = 4
+
 import hashlib
 import math
 import re
@@ -255,7 +257,7 @@ def answer_provider_message_with_attachments(
             title=item.get("name") if isinstance(item.get("name"), str) else None,
         )
         sources.append(_PrivateAttachment(source, authority, uuid.uuid4().hex))
-    partial = partial or len(attachments) > 4
+    partial = partial or len(attachments) > MAX_ATTACHMENT_SOURCES
     if not sources:
         raise CoreError("not_found")
     collection = _PrivateSources(tuple(sources))
