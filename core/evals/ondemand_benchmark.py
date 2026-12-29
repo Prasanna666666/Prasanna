@@ -111,9 +111,7 @@ def mail_lookups() -> list[dict[str, Any]]:
             ticket, count, partial = sessions.search(owner, "gmail", phrase, owner_current=current)
             messages = []
             for position in range(1, count + 1):
-                message, still_current = sessions.open(
-                    owner, ticket, position, provider="gmail", owner_current=current
-                )
+                message, still_current = sessions.open(owner, ticket, position, provider="gmail", owner_current=current)
                 if not still_current():
                     break
                 messages.append(message)
