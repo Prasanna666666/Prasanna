@@ -37,6 +37,20 @@ class _Reference:
     title: str | None = None
 
 
+@dataclass(frozen=True)
+class _AttachmentSearch:
+    owner: str
+    provider: str
+    ticket: Any
+    position: int
+    digest: str
+    message_id: str
+    query: str
+    current: Callable[[], bool]
+    ticket_current: Callable[[], bool]
+    words: list[str]
+
+
 class LiveMailEvidence:
     """One provider-backed evidence path for chat retrieval and owner-facing page summaries."""
 
@@ -210,54 +224,77 @@ class LiveMailEvidence:
             found.append((max(header_scores), passage))
         return found
 
-    def _attachment_passages(
-        self,
-        owner: str,
-        provider: str,
-        ticket: Any,
-        position: int,
-        digest: str,
-        message_id: str,
-        query: str,
-        current: Callable[[], bool],
-        ticket_current: Callable[[], bool],
-        words: list[str],
-    ) -> list[tuple[float, dict[str, Any]]] | None:
+    def _attachment_passages(self, search: _AttachmentSearch) -> list[tuple[float, dict[str, Any]]] | None:
         attachment_type = load_rules().attachment_type
-        result = self._attachments(owner, provider, ticket, position, digest, current)
-        if not current():
+        result = self._attachments(
+            search.owner, search.provider, search.ticket, search.position, search.digest, search.current
+        )
+        if not search.current() or (result is None and not search.ticket_current()):
             return None
         if result is None:
-            return None if not current() or not ticket_current() else []
+            return []
         attachments, attachment_current = result
         if not attachment_current():
             return None
         found: list[tuple[float, dict[str, Any]]] = []
         for choice in attachments["choices"][:4]:
-            if (
-                not isinstance(choice, dict)
-                or choice.get("status") != "previewed"
-                or choice.get("partial")
-                or not isinstance(choice.get("text"), str)
-            ):
+            if not isinstance(choice, dict) or choice.get("status") != "previewed" or choice.get("partial"):
                 continue
-            text = choice["text"]
+            text = choice.get("text")
             part, name = choice.get("part"), choice.get("name")
-            if not isinstance(part, str) or not isinstance(name, str) or not text or not attachment_current():
+            if not isinstance(text, str) or not isinstance(part, str) or not isinstance(name, str):
                 continue
-            source_id = self._source_id(provider, message_id, digest, attachment_type, part)
+            if not text or not attachment_current():
+                continue
+            source_id = self._source_id(search.provider, search.message_id, search.digest, attachment_type, part)
             source = StoredSource(
-                source_id,
-                attachment_type,
-                text,
-                parts={"attachment": (0, len(text))},
-                sensitivity=load_rules().sensitivity_of(attachment_type),
-                title=name,
+                source_id, attachment_type, text, parts={"attachment": (0, len(text))},
+                sensitivity=load_rules().sensitivity_of(attachment_type), title=name,
             )
-            self._remember(source_id, _Reference(provider, query, digest, attachment_type, message_id, part, name))
-            score = matched(words, text)
+            self._remember(
+                source_id,
+                _Reference(search.provider, search.query, search.digest, attachment_type, search.message_id, part, name),
+            )
+            score = matched(search.words, text)
             if score > 0:
                 found.append((score, self._passage(source, "attachment", 0, len(text))))
+        return found
+
+    def _search_provider(
+        self,
+        owner: str,
+        provider: str,
+        source_type: str,
+        query: str,
+        current: Callable[[], bool],
+        words: list[str],
+    ) -> list[tuple[float, dict[str, Any]]] | None:
+        selected = self._search(owner, provider, query, current)
+        if selected is None:
+            return [] if current() else None
+        ticket, count, ticket_current = selected
+        found: list[tuple[float, dict[str, Any]]] = []
+        for position in range(1, count + 1):
+            if not current() or not ticket_current():
+                return None
+            preview = self._preview(owner, provider, ticket, position, current)
+            if preview is None:
+                if not current() or not ticket_current():
+                    return None
+                continue
+            item, still_current = preview
+            if source_type == load_rules().mail_index_source:
+                found.extend(self._mail_passages(provider, query, item, still_current, words))
+                continue
+            attachment = self._attachment_passages(
+                _AttachmentSearch(
+                    owner, provider, ticket, position, item["original_sha256"], item["message_id"],
+                    query, current, ticket_current, words,
+                )
+            )
+            if attachment is None:
+                return None
+            found.extend(attachment)
         return found
 
     def search(self, source_type: str, query: str) -> list[dict[str, Any]]:
@@ -282,33 +319,12 @@ class LiveMailEvidence:
             return []
         passages: list[tuple[float, dict[str, Any]]] = []
         for provider in self._providers:
-            selected = self._search(owner, provider, query, current)
-            if selected is None:
-                if not current():
-                    return []
-                continue
-            ticket, count, ticket_current = selected
-            for position in range(1, count + 1):
-                if not current() or not ticket_current():
-                    return []
-                preview = self._preview(owner, provider, ticket, position, current)
-                if preview is None:
-                    if not current() or not ticket_current():
-                        return []
-                    continue
-                item, still_current = preview
-                if source_type == mail_type:
-                    passages.extend(self._mail_passages(provider, query, item, still_current, words))
-                    continue
-                found = self._attachment_passages(
-                    owner, provider, ticket, position, item["original_sha256"], item["message_id"], query,
-                    current, ticket_current, words,
-                )
-                if found is None:
-                    return []
-                passages.extend(found)
+            found = self._search_provider(owner, provider, source_type, query, current, words)
+            if found is None:
+                return []
+            passages.extend(found)
         passages.sort(key=lambda item: item[0], reverse=True)
-        return [passage for _, passage in passages[:_PAGE_MESSAGES]] if current() else []
+        return [passage for _, passage in passages[:_PAGE_MESSAGES]] if current()
 
     def get(self, source_id: str) -> StoredSource | None:  # noqa: C901, PLR0911, PLR0912 - every early return withholds stale citations
         """Resolve one citation against a freshly fetched, byte-identical provider original."""
