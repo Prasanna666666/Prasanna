@@ -83,7 +83,6 @@ def verify_packaged_public_egress(
                 task_key=secrets.token_hex(32),
                 designation_key=secrets.token_hex(32),
                 documents_key=secrets.token_hex(32),
-                mail_key=secrets.token_hex(32),
                 anchor=InMemoryAnchor(),
                 os_permissions=FakeOSPermissions(),
                 manifest=Manifest(()),
