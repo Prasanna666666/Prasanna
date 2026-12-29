@@ -58,7 +58,7 @@ These decisions are recorded in PR #7 comment 7037299974 and the owner's subsequ
 
 **E. Evidence and answer contracts**
 - Define passage/source references that can represent an exact document page/block and character span, plus Mail message identity and quoted span for future Mail enablement. Stage 2 proves the contract against synthetic fixtures only; actual stored page offsets, extraction changes and immutable provenance migration are a separate approved package.
-- Define answer citations, verification status, language, confidence, limitations and an explicit not-searched/excluded-source list. Include an explicit unsupported-language outcome; do not imply universal OCR/model support. G-019 is the language requirement (numeric zero); G-O19 is the separate source-designation decision (letter O).
+- Define answer citations, verification status, language, confidence, limitations and an explicit not-searched/excluded-source list. Include an explicit unsupported-language outcome; do not imply universal OCR/model support. G-019 is the language requirement (numeric zero). G-O19 is retained only as a historical, superseded source-designation decision; current source access follows `docs/requirements.md`.
 - Reuse deterministic figure/date verification; extend only as necessary to verify citations and exact quotations.
 - No answer may imply that an unavailable, unauthorised or safety-blocked source or attachment was searched or processed.
 
