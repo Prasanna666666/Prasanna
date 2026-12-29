@@ -88,6 +88,7 @@ def _get_pictures_status(state: State, conn, query: dict[str, str]) -> dict:
     engine = _engine_or_fail(state)
     return {**pictures.counts(engine), **pictures.scan_state(engine)}
 
+
 def _get_indexing_settings(state: State, conn, query: dict[str, str]) -> dict:
     return preferences.get_preferences()
 
