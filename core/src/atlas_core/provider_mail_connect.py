@@ -20,6 +20,7 @@ MailAnswer = Callable[[str, str, tuple[dict[str, Any], ...], str, Callable[[], b
 MailCompare = Callable[[str, str, str, str, str, Callable[[], bool]], dict[str, Any]]
 MailDomain = Callable[[str, str, dict[str, Any], Callable[[], bool]], tuple[dict[str, Any], Callable[[], bool]]]
 MailLinkStatus = Literal["unavailable", "waiting", "connected", "not_connected"]
+MailAttachmentAuthority = Callable[[str, Callable[[], bool]], Callable[[], bool] | None]
 _ADDRESS = re.compile(r"[^\s@/]+@[^\s@/]+")  # the same shape as the DirectMailState.account pattern
 _ADDRESS_MIN, _ADDRESS_MAX = 3, 254  # and its length bounds
 
@@ -194,9 +195,11 @@ class DesktopMailPort:
         answer: MailAnswer | None = None,
         compare: MailCompare | None = None,
         domain: MailDomain | None = None,
+        attachment_authority: MailAttachmentAuthority | None = None,
     ) -> None:
         self._client_ids, self._sessions, self._connect = dict(client_ids), sessions, connect
         self._answer, self._compare, self._domain = answer, compare, domain
+        self._attachment_authority = attachment_authority
 
     def close(self) -> None:
         """Close the connection store."""
@@ -240,6 +243,9 @@ class DesktopMailPort:
             ticket, count, partial = self._sessions.search(owner, provider, body["query"], owner_current=current)
             return {"ticket": ticket, "count": count, "partial": partial}, lambda: self._sessions.may_deliver(owner, provider, ticket) and current()
         if operation == "attachments":
+            authority = None if self._attachment_authority is None else self._attachment_authority(owner, current)
+            if authority is None:
+                raise OSError("mail_attachment_unavailable")
             return self._sessions.attachments(
                 owner,
                 provider,
@@ -247,7 +253,7 @@ class DesktopMailPort:
                 body["position"],
                 original_sha256=body["original_sha256"],
                 part=body.get("part"),
-                owner_current=current,
+                owner_current=authority,
                 scan_page=body.get("scan_page"),
                 all_parts=body.get("all_parts", False),
             )
@@ -277,15 +283,19 @@ class DesktopMailPort:
             raise OSError("mail_preview_changed")
         exact_current = still_current
         if operation == "ask" and self._answer is not None:
-            try:
-                attachment_result, attachment_current = self._sessions.attachments(
-                    owner, provider, body["ticket"], body["position"],
-                    original_sha256=item.original_sha256, part=None, owner_current=current, all_parts=True,
-                )
-            except OSError as exc:
-                if str(exc) != "mail_attachment_unavailable":
-                    raise
-                attachment_result, attachment_current = {"choices": [], "blocked": 1}, still_current
+            attachment_current = None if self._attachment_authority is None else self._attachment_authority(owner, still_current)
+            if attachment_current is None:
+                attachment_result, attachment_current = {"choices": [], "blocked": 0}, still_current
+            else:
+                try:
+                    attachment_result, attachment_current = self._sessions.attachments(
+                        owner, provider, body["ticket"], body["position"],
+                        original_sha256=item.original_sha256, part=None, owner_current=attachment_current, all_parts=True,
+                    )
+                except OSError as exc:
+                    if str(exc) != "mail_attachment_unavailable":
+                        raise
+                    attachment_result, attachment_current = {"choices": [], "blocked": 1}, still_current
             if not attachment_current():
                 raise OSError("mail_evidence_selection_changed")
             choices = attachment_result.get("choices", [])
@@ -300,7 +310,8 @@ class DesktopMailPort:
             ) if isinstance(choices, list) else ()
             if attachment_result.get("blocked") or attachment_result.get("omitted") or len(extracts) != len(choices):
                 extracts = (*extracts, {"name": "Unreadable or omitted attachment", "text": "", "partial": True})
-            result = self._answer(item.text, item.original_sha256, tuple(extracts), body["question"], still_current)
+            result = self._answer(item.text, item.original_sha256, tuple(extracts), body["question"], attachment_current)
+            exact_current = attachment_current
         elif operation == "compare" and self._compare is not None:
             result = self._compare(item.text, item.original_sha256, body["text"], body["document_sha256"], body["question"], still_current)
         elif operation == "ask-with-domain" and self._domain is not None:
