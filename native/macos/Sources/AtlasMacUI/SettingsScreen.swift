@@ -208,6 +208,8 @@ struct SettingsScreen: View {
                         updateRow(update)
                         if update.pace == "morning" {
                             toggleRow("Update \(Self.updateName(update.watcherId).lowercased()) every morning", morningUpdate(update.watcherId))
+                        } else if update.watcherId == "documents" || update.watcherId == "photos" {
+                            toggleRow("Automatically index new and changed files", morningUpdate(update.watcherId))
                         }
                         if let detects = update.detects {
                             DisclosureGroup("What to look for in photos") {
@@ -303,8 +305,10 @@ struct SettingsScreen: View {
                 if update.updating == true {
                     Text("Updating").font(AtlasStyle.body).foregroundStyle(AtlasStyle.muted)
                 } else {
-                    Button("Update now") { Task { await model.updateNow(update.watcherId) } }
-                        .buttonStyle(.plain).font(AtlasStyle.body).foregroundStyle(AtlasStyle.accent)
+                    Button(update.watcherId == "documents" || update.watcherId == "photos" ? "Index now" : "Update now") {
+                        Task { await model.updateNow(update.watcherId) }
+                    }
+                    .buttonStyle(.plain).font(AtlasStyle.body).foregroundStyle(AtlasStyle.accent)
                 }
             }
             .padding(.vertical, AtlasStyle.rowPadding)
