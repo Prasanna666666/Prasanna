@@ -2,7 +2,7 @@
 
 It adds no behaviour of its own. It wires what the other modules already guarantee: the owner's designation gates every index and the policy; a revocation purges the index AND
 everything the task store derived from it; the model is reached only through the gateway behind the policy gate; coverage comes from the indexes; the API is served on the owner-only
-socket. Everything platform-specific is injected (the secure-storage anchor, the OS-permission provider, the real mailbox adapter, the MLX runtime, the Keychain-backed keys), so
+socket. Everything platform-specific is injected (the secure-storage anchor, the OS-permission provider, the live Gmail provider, the MLX runtime, the Keychain-backed keys), so
 this file is verified on Linux with the deterministic fakes and the Mac pieces plug into the same seams.
 """
 
