@@ -102,7 +102,7 @@ public struct AtlasMacRoot: View {
         return Button { model.destination = destination } label: {
             HStack(spacing: 12) {
                 Image(systemName: destination.icon).frame(width: 20)
-                    .foregroundStyle(selected ? AtlasStyle.railAccent : AtlasStyle.inkMuted)
+                    .foregroundStyle(destination.railTint)
                 Text(destination.sidebarTitle).font(.system(size: 15, weight: selected ? .semibold : .regular))
                     .foregroundStyle(selected ? AtlasStyle.inkText : AtlasStyle.inkMuted)
                 Spacer()
