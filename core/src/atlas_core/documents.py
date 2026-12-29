@@ -1228,7 +1228,7 @@ class DocumentIndex(IndexStore):
                     else:
                         self._conn.execute(
                             "INSERT OR REPLACE INTO watch_snapshot (rel_path, size, mtime, kind, version) VALUES (?,?,?,?,?)",
-                                (c.rel_path, c.size, c.mtime, c.kind, c.version),
+                            (c.rel_path, c.size, c.mtime, c.kind, c.version),
                         )
                     self._hit("arrival:staged")
                 _check_yield(yield_to)
