@@ -495,6 +495,21 @@ final class WorkspaceModel: ObservableObject {
         guard let core else { return }; briefing = nil
         do { briefing = try await core.briefing() } catch { describe(error) }
     }
+    /// One manual control in Settings refreshes every dashboard surface currently loaded in this session.
+    func refreshDashboardsNow() async {
+        guard core != nil, !refreshing else { return }
+        refreshing = true
+        defer { refreshing = false }
+        let openPages = Array(pages.keys)
+        for page in openPages {
+            await loadPage(page)
+        }
+        if openPages.contains(.today) { await refreshToday() }
+        await refreshWeather()
+        await refreshPortfolio()
+        if destination == .mail { await loadMail() }
+    }
+
     /// Settings (Refresh): Today's insights reload only when the chosen interval has passed. Manual keeps what is shown until the owner asks.
     func loadTodayIfDue() async {
         let interval = AtlasPreferences.insightRefresh.interval
