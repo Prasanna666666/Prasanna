@@ -1,17 +1,9 @@
-"""Legacy local MailIndex (WP3.3), READ-ONLY and BODY-ONLY, behind the platform seam `Mailbox`.
+"""Mail parsing helpers and the legacy adapter-backed index used for structured owner records.
 
-    Explicitly configured mailbox adapter --guard--> parse (strict, bounded) --> MailIndex (own encrypted SQLite) --> Retriever / SourceStore
-
-    Production Gmail does not enter this index: the live provider connector is read through `LiveMailEvidence` and the same chat/page evidence interfaces.
-
-* **Nothing is read from this legacy adapter unless the owner grant AND the platform permission are current.** The adapter is wrapped so that EVERY call (listing, reading) first runs the access guard; the
-  index cannot be built without one. Policy is unchanged: this module only produces and keeps material for the existing gate (`GatedRetrieval`, `ContextBuilder`, `GatedModel`).
-* **Stored fields are trusted fields; message text is not.** Sender, date and subject are the STORED fields of the message record, rendered by the Core as the `headers` part. The body
-  is a separate `body` part, so text inside a body that looks like "From: ..." can never be cited as the sender: a sender/date citation resolves only into the headers part.
-* **Exact evidence.** One passage = one stored header line (locator `message_part: headers`) or one paragraph of the body (locator `message_part: body`), each with its exact span and
-  the hash of the whole stored text as the version. A message that changed or disappeared is unresolvable (re-read and re-hashed on every resolution).
-* **Attachments do not exist in this index.** Only five fields are ever taken from the ordinary adapter (id, sender, date, subject, body); anything else it returns is ignored and never stored. Provider-backed attachment content is read on demand through the same live connector, only under the distinct `mail_attachment` grant and the quarantined extraction functions.
-* **Hostile content is data.** A body can say anything; it widens no scope, changes no grant and triggers nothing (there is no action path here at all).
+Provider email does not enter this index. Gmail messages and their attachments are read live
+through LiveMailEvidence; attachment text is exposed only after the quarantined safety review.
+The index implementation below remains for non-mail record adapters and is not configured
+for the mail source.
 """
 
 from __future__ import annotations
