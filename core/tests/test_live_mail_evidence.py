@@ -252,6 +252,7 @@ def test_every_owner_page_receives_live_mail_and_separately_authorised_attachmen
                 "name": "invoice.txt",
                 "type": "txt",
                 "amount": "500.00",
+                "currency": "EUR",
                 "due": "2027-01-31",
                 "sender": "billing@example.invalid",
                 "date": "2026-12-01T09:00:00+00:00",
