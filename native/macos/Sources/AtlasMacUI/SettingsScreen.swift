@@ -344,7 +344,7 @@ struct SettingsScreen: View {
         VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
             group("Today") {
                 toggleRow("Show insights on Today", $showInsights)
-                row("Dashboard refresh", "Every 60 minutes")
+                row("Dashboard refresh", "Every 5 minutes while open")
             }
             group("Sources for insights") {
                 if model.allowedSources.isEmpty {
