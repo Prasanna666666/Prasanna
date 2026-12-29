@@ -1,7 +1,8 @@
-"""Live provider-mail attachment review under the single Mail grant.
+"""Quarantined attachment extraction for the separately granted provider-backed Mail Attachments source.
 
-Every attachment part is reviewed before extraction or display. This module never creates
-a mailbox or attachment index and never writes attachment contents to persistent storage.
+This consumes one owner-selected, version-bound RFC 822 message snapshot. It never
+downloads an attachment, follows a filename, reads the Mail store itself, or writes
+anything. The caller must grant both the Mail and the distinct attachment authority.
 """
 
 from __future__ import annotations
@@ -10,7 +11,11 @@ import base64
 import binascii
 import hashlib
 import re
+import secrets
+import threading
+import time
 import unicodedata
+from bisect import bisect_right
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC
@@ -20,7 +25,7 @@ from email.parser import BytesParser
 from email.utils import parsedate_to_datetime
 from itertools import islice
 from pathlib import PurePosixPath
-from typing import Any, cast
+from typing import Any, Protocol, cast
 
 from . import attachment_check
 from .document_formats import EXTRACTORS, MAX_BYTES, Extracted, ExtractionError, delimited_location
@@ -28,11 +33,18 @@ from .document_worker import BINARY_FORMATS, extract_binary
 from .errors import CoreError
 
 MAX_REVIEW_MESSAGE_BYTES = 6_000_000
+REVIEW_WINDOW_SECONDS = 180
+REVIEW_DISPLAY_CHARS = 100_000
 _MAX_PARTS = 96
 _MAX_DEPTH = 8
 _MAX_NAME = 160
 _MAX_LINES = 90_000
 _DELIMITERS = {".csv": ",", ".tsv": "\t"}
+_SEARCH_PARTS = 3
+_SEARCH_HITS = 8
+_SEARCH_CONTEXT = 80
+_SEARCH_QUERY = 120
+_SEARCH_BUDGET = 5.0
 _ATTACHMENT_FORMATS = {
     ".txt": "text/plain",
     ".md": "text/markdown",
@@ -59,11 +71,16 @@ _HEIC_STILL_BRANDS = {b"heic", b"heix"}
 _HEIC_SEQUENCE_BRANDS = {b"msf1", b"hevc", b"hevx"}
 _NAME_CONTROLS = re.compile(r"[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069/\\]")
 _SHA256 = re.compile(r"[0-9a-f]{64}\Z")
+_REVIEW_TOKEN = re.compile(r"[0-9a-f]{32}\Z")
 _DELIMITER_CANDIDATE = re.compile(rb"(?m)^--[^\r\n]{1,200}\r?$")
 
 
 class AttachmentRefused(Exception):
     """A closed status code, never a MIME parser error containing private data."""
+
+
+class AttachmentSnapshotChanged(OSError):
+    """A selected file, its containing mailbox or its listed revision changed."""
 
 
 def bind_review_authority(
@@ -73,7 +90,7 @@ def bind_review_authority(
     retain_granted: Callable[[dict[str, str]], set[str]],
     owner_current: Callable[[], bool],
 ) -> Callable[[], bool]:
-    """Freeze the single Mail grant generation (or any explicitly supplied scopes) and verified owner for the entire review."""
+    """Freeze the Mail grant generation and verified owner for an entire review."""
     if not owner_current():
         raise AttachmentRefused("attachment_permission_changed")
     scopes = tuple(dict.fromkeys((body_scope, attachment_scope)))
@@ -114,6 +131,635 @@ class ReviewedAttachment:
         """Return a stable evidence identifier derived from the message digest and part path."""
         identity = self.selection.message_sha256 + ":" + ".".join(str(x) for x in self.selection.part)
         return "att-" + hashlib.sha256(identity.encode()).hexdigest()[:32]
+
+
+@dataclass(frozen=True)
+class MailboxAttachmentTarget:
+    """A mailbox attachment target: its source ID and the body version it was found at."""
+
+    source_id: str
+    body_version: str
+    listing_version: str
+
+
+class ChosenMailReader(Protocol):
+    """Mail reader that finds and reads attachments for review."""
+
+    def attachment_review_available(self, current_authority: Callable[[], bool]) -> bool:
+        """Report whether attachment review can run now under the current authority check."""
+        ...
+
+    def review_attachment_choices(self, source_id: str, expected_body: str, current_authority: Callable[[], bool]) -> dict[str, Any]:
+        """Return the attachment choices in an expected message body, after checking authority."""
+        ...
+
+    def review_attachment(
+        self,
+        source_id: str,
+        expected_body: str,
+        selection: SelectedAttachment,
+        current_authority: Callable[[], bool],
+    ) -> ReviewedAttachment:
+        """Review one attachment of a message and return its reviewed result."""
+        ...
+
+    def attachment_search_targets(self, limit: int, current_authority: Callable[[], bool]) -> tuple[tuple[MailboxAttachmentTarget, ...], bool]:
+        """Return up to a limit of mailbox attachment targets the current authority allows."""
+        ...
+
+    def search_attachment_message(
+        self,
+        target: MailboxAttachmentTarget,
+        pattern: re.Pattern[str],
+        current_authority: Callable[[], bool],
+        before_deadline: Callable[[], bool],
+    ) -> tuple[str, str, list[dict[str, Any]], list[dict[str, Any]], bool]:
+        """Search the mailbox for one message that holds the given attachment."""
+        ...
+
+    def inspect_mailbox_attachment(
+        self,
+        target: MailboxAttachmentTarget,
+        selection: SelectedAttachment,
+        current_authority: Callable[[], bool],
+    ) -> ReviewedAttachment:
+        """Inspect one mailbox attachment and return its review display."""
+        ...
+
+
+@dataclass(frozen=True)
+class _ReviewTicket:
+    ticket: str
+    owner: str
+    source_id: str
+    body_digest: str
+    mime_digest: str
+    paths: frozenset[tuple[int, ...]]
+    labels: tuple[tuple[tuple[int, ...], str], ...]
+    authority: Callable[[], bool]
+    expires: float
+
+
+class ActiveAttachmentReview:
+    """One memory-only review, bound to an exact owner and frozen grants. No bytes are retained."""
+
+    def __init__(self, mail: ChosenMailReader, clock: Callable[[], float] = time.monotonic) -> None:
+        self._mail, self._clock = mail, clock
+        self._lock = threading.RLock()
+        self._search_lock = threading.Lock()
+        self._current: _ReviewTicket | None = None
+        self._epoch = 0
+
+    def begin(self, owner: str, source_id: str, body_digest: str, authority: Callable[[], bool]) -> dict[str, Any]:
+        """Start a review ticket for a source and body digest, checking owner authority and input format first."""
+        _require_authority(authority)
+        if not owner or not source_id or not _SHA256.fullmatch(body_digest):
+            raise AttachmentRefused("attachment_selection_invalid")
+        with self._lock:
+            self._epoch += 1
+            active = self._epoch
+            self._current = None
+
+        def still_open() -> bool:
+            with self._lock:
+                running = self._epoch == active
+            if not running or not authority():
+                return False
+            with self._lock:
+                return self._epoch == active
+
+        found = self._mail.review_attachment_choices(source_id, body_digest, still_open)
+        choices = found["choices"]
+        labels = tuple((tuple(choice["path"]), choice["name"]) for choice in choices)
+        ticket = _ReviewTicket(
+            secrets.token_hex(16),
+            owner,
+            source_id,
+            body_digest,
+            found["message_sha256"],
+            frozenset(path for path, _ in labels),
+            labels,
+            authority,
+            self._clock() + REVIEW_WINDOW_SECONDS,
+        )
+        _require_authority(still_open)
+        with self._lock:
+            if self._epoch != active:
+                raise AttachmentRefused("attachment_selection_invalid")
+            self._current = ticket
+        return {"ticket": ticket.ticket, "choices": choices, "blocked": found["blocked"]}
+
+    def _selected(self, owner: str, token: str, parts: tuple[tuple[int, ...], ...]) -> _ReviewTicket:
+        if not _REVIEW_TOKEN.fullmatch(token):
+            raise AttachmentRefused("attachment_selection_invalid")
+        with self._lock:
+            current = self._current
+            if (
+                current is None
+                or current.owner != owner
+                or not secrets.compare_digest(current.ticket, token)
+                or not all(part in current.paths for part in parts)
+            ):
+                raise AttachmentRefused("attachment_selection_invalid")
+            return current
+
+    def _read_selected(self, current: _ReviewTicket, part: tuple[int, ...]) -> ReviewedAttachment:
+        def valid() -> bool:
+            return self._ticket_is_current(current)
+
+        _require_authority(valid)
+        result = self._mail.review_attachment(current.source_id, current.body_digest, SelectedAttachment(current.mime_digest, part), valid)
+        _require_authority(valid)
+        return result
+
+    def inspect(self, owner: str, ticket: str, part: tuple[int, ...]) -> ReviewedAttachment:
+        """Read the selected attachment part and return its reviewed result."""
+        return self._read_selected(self._selected(owner, ticket, (part,)), part)
+
+    def search(self, owner: str, ticket: str, parts: tuple[tuple[int, ...], ...], query: str) -> dict[str, Any]:
+        """Search only the exact parts explicitly submitted under one still-current review."""
+        literal = query.strip()
+        if not 1 <= len(literal) <= _SEARCH_QUERY or not literal.isprintable() or not 1 <= len(parts) <= _SEARCH_PARTS or len(set(parts)) != len(parts):
+            raise CoreError("invalid_request")
+        current = self._selected(owner, ticket, parts)  # validate all parts before reading one
+        if not self._search_lock.acquire(blocking=False):
+            raise CoreError("conflict")
+        try:
+            return self._search_parts(current, parts, literal)
+        finally:
+            self._search_lock.release()
+
+    def _search_parts(self, current: _ReviewTicket, parts: tuple[tuple[int, ...], ...], literal: str) -> dict[str, Any]:
+        deadline = self._clock() + _SEARCH_BUDGET
+        pattern = re.compile(re.escape(literal), re.IGNORECASE)
+        results: list[dict[str, Any]] = []
+        labels = dict(current.labels)
+        for part in parts:
+            if results and self._clock() >= deadline:
+                break  # one already-running bounded extraction may finish; do not start a slow second part
+            try:
+                result = self._read_selected(current, part)
+                results.append(_search_reviewed(result, pattern))
+            except AttachmentRefused as refused:
+                if str(refused) != "attachment_unsupported_format":
+                    raise
+                _require_authority(lambda: self._ticket_is_current(current))
+                results.append({"path": list(part), "name": labels[part], "status": "unavailable", "matches": [], "limited": False})
+        _require_authority(lambda: self._ticket_is_current(current))
+        return {"parts": results, "remaining": len(parts) - len(results)}
+
+    def _ticket_is_current(self, ticket: _ReviewTicket) -> bool:
+        with self._lock:
+            active = self._current is ticket and self._clock() < ticket.expires
+        if not active or not ticket.authority():
+            return False
+        with self._lock:
+            return self._current is ticket and self._clock() < ticket.expires
+
+    def may_deliver(self, owner: str, token: str) -> bool:
+        """Report whether the ticket is current and may still deliver its result to this owner."""
+        with self._lock:
+            ticket = self._current
+            if ticket is None or ticket.owner != owner or not secrets.compare_digest(ticket.ticket, token):
+                return False
+        return self._ticket_is_current(ticket)
+
+    def clear(self) -> None:
+        """Drop all active review tickets."""
+        with self._lock:
+            self._epoch += 1
+            self._current = None
+
+    def close(self, owner: str, ticket: str) -> None:
+        """Close a review ticket for this owner."""
+        with self._lock:
+            current = self._current
+            if current is None or current.owner != owner or current.ticket != ticket:
+                raise AttachmentRefused("attachment_selection_invalid")
+            self.clear()
+
+
+class MailAttachmentAuthority:
+    """A session-only owner opt-in separate from Ask and tied to the exact Mail grant."""
+
+    def __init__(self, mail: str, attachment: str, body_grant: Callable[[], str | None]) -> None:
+        self._mail, self._attachment, self._body_grant = mail, attachment, body_grant
+        self._current: tuple[str, str] | None = None
+        self._lock = threading.RLock()
+
+    def _active(self) -> dict[str, str]:
+        mail_grant = self._body_grant()
+        with self._lock:
+            if self._current is not None and self._current[0] != mail_grant:
+                self._current = None
+            if mail_grant is None:
+                return {}
+            result = {self._mail: mail_grant}
+            if self._current is not None:
+                result[self._attachment] = self._current[1]
+            return result
+
+    def grant_id(self, scope: str) -> str | None:
+        """Return the grant identifier active for a scope, or None when none is active."""
+        return self._active().get(scope)
+
+    def retain(self, observed: dict[str, str]) -> set[str]:
+        """Return the observed keys whose values still match the active grants."""
+        current = self._active()
+        return {key for key, value in observed.items() if current.get(key) == value}
+
+    def status(self, enabled: bool | None, owner_current: Callable[[], bool]) -> dict[str, bool]:
+        """Report the attachment review status for the owner, given the enabled flag and owner check."""
+        if not owner_current():
+            raise CoreError("forbidden")
+        if enabled is None:
+            current = self._active()
+            return {"enabled": self._attachment in current, "mail_access": self._mail in current}
+        if not enabled:
+            with self._lock:
+                self._current = None
+            return {"enabled": False, "mail_access": self._body_grant() is not None}
+        body = self._body_grant()
+        if body is None:
+            raise CoreError("source_denied")
+        with self._lock:
+            if not owner_current() or self._body_grant() != body:
+                raise CoreError("source_denied")
+            if self._current is None or self._current[0] != body:
+                self._current = (body, secrets.token_hex(16))
+        return {"enabled": True, "mail_access": True}
+
+
+_MAILBOX_MAX_MESSAGES = 40_000
+_MAILBOX_PAGE = 12
+_MAILBOX_HITS_PER_MESSAGE = 4
+_MAILBOX_TTL = 15 * 60
+
+
+@dataclass(frozen=True)
+class _MailboxSearch:
+    token: str
+    owner: str
+    query_digest: str
+    targets: tuple[MailboxAttachmentTarget, ...]
+    partial_index: bool
+    authority: Callable[[], bool]
+    expires: float
+
+
+class ActiveMailboxAttachmentSearch:
+    """One explicit, read-only snapshot of indexed message identities, with no attachment text kept."""
+
+    def __init__(self, mail: ChosenMailReader, clock: Callable[[], float]) -> None:
+        self._mail, self._clock = mail, clock
+        self._lock = threading.RLock()
+        self._busy = threading.Lock()
+        self._session: _MailboxSearch | None = None
+
+    def begin(self, owner: str, query: str, authority: Callable[[], bool]) -> dict[str, Any]:
+        """Start a mailbox search for a query after checking it is a short printable string and the authority holds."""
+        text = query.strip()
+        if not 1 <= len(text) <= _SEARCH_QUERY or not text.isprintable():
+            raise CoreError("invalid_request")
+        if not self._busy.acquire(blocking=False):
+            raise CoreError("conflict")
+        try:
+            _require_authority(authority)
+            targets, partial = self._mail.attachment_search_targets(_MAILBOX_MAX_MESSAGES, authority)
+            session = _MailboxSearch(
+                secrets.token_hex(16), owner, hashlib.sha256(text.encode("utf-8")).hexdigest(), targets, partial, authority, self._clock() + _MAILBOX_TTL
+            )
+            _require_authority(authority)
+            with self._lock:
+                self._session = session
+            return {"ticket": session.token, "indexed_messages": len(targets), "partial_index": partial}
+        finally:
+            self._busy.release()
+
+    def _selected(self, owner: str, ticket: str) -> _MailboxSearch:
+        with self._lock:
+            session = self._session
+            if session is not None and session.expires <= self._clock():
+                self._session = session = None
+            if session is None or session.owner != owner or not _REVIEW_TOKEN.fullmatch(ticket) or not secrets.compare_digest(session.token, ticket):
+                raise AttachmentRefused("attachment_selection_invalid")
+        return session
+
+    def _current(self, session: _MailboxSearch) -> bool:
+        with self._lock:
+            if self._session is not session or session.expires <= self._clock():
+                return False
+        if not session.authority():
+            with self._lock:
+                if self._session is session:
+                    self._session = None
+            return False
+        with self._lock:
+            return self._session is session and self._clock() < session.expires
+
+    def may_deliver(self, owner: str, ticket: str) -> bool:
+        """Report whether a search ticket is still current and may deliver to this owner."""
+        try:
+            return self._current(self._selected(owner, ticket))
+        except AttachmentRefused:
+            return False
+
+    def close(self, owner: str, ticket: str) -> None:
+        """Close a mailbox search ticket for this owner."""
+        with self._lock:
+            self._selected(owner, ticket)
+            self._session = None
+
+    def page(self, owner: str, ticket: str, offset: int, query: str) -> dict[str, Any]:
+        """Return one page of search results from a ticket, filtered by the query."""
+        session = self._selected(owner, ticket)
+        text = query.strip()
+        if (
+            not 1 <= len(text) <= _SEARCH_QUERY
+            or not text.isprintable()
+            or not secrets.compare_digest(session.query_digest, hashlib.sha256(text.encode("utf-8")).hexdigest())
+        ):
+            raise CoreError("invalid_request")
+        if type(offset) is not int or not 0 <= offset < len(session.targets):
+            raise CoreError("invalid_request")
+        if not self._busy.acquire(blocking=False):
+            raise CoreError("conflict")
+        try:
+            return self._search_page(session, offset, re.compile(re.escape(text), re.IGNORECASE))
+        finally:
+            self._busy.release()
+
+    def exact_attachment(self, owner: str, body: dict[str, Any]) -> tuple[ReviewedAttachment, Callable[[], bool]]:
+        """Find the exact attachment in a ticket that matches a request body and return it with an authority check."""
+        session = self._selected(owner, body["ticket"])
+        target = next((row for row in session.targets if row.source_id == body["source_id"] and row.body_version == body["body_version"]), None)
+        if target is None:
+            raise AttachmentRefused("attachment_selection_invalid")
+        selection = SelectedAttachment(body["message_sha256"], tuple(body["path"]))
+
+        def current() -> bool:
+            return self._current(session)
+
+        _require_authority(current)
+        found = self._mail.inspect_mailbox_attachment(target, selection, current)
+        _require_authority(current)
+        return found, current
+
+    def inspect(self, owner: str, body: dict[str, Any]) -> dict[str, Any]:
+        """Return the display form of the exact attachment named in a request body."""
+        found, _ = self.exact_attachment(owner, body)
+        return _review_display(found)
+
+    def _search_page(self, session: _MailboxSearch, offset: int, pattern: re.Pattern[str]) -> dict[str, Any]:
+        deadline = self._clock() + _SEARCH_BUDGET
+        replies, processed, incomplete = [], 0, 0
+
+        def current() -> bool:
+            return self._current(session)
+
+        _require_authority(current)
+        for target in session.targets[offset : offset + _MAILBOX_PAGE]:
+            if processed and self._clock() >= deadline:
+                break
+            processed += 1
+            _require_authority(current)
+            try:
+                subject, digest, found, scans, partial = self._mail.search_attachment_message(
+                    target,
+                    pattern,
+                    current,
+                    lambda: self._clock() < deadline,
+                )
+            except AttachmentRefused as error:
+                if str(error) == "attachment_permission_changed":
+                    raise
+                subject, digest, found, scans, partial = "", "", [], [], True
+            if found or scans:
+                replies.append(
+                    {
+                        "source_id": target.source_id,
+                        "body_version": target.body_version,
+                        "message_sha256": digest,
+                        "subject": subject,
+                        "parts": found,
+                        "scans": scans,
+                    }
+                )
+            incomplete += int(partial)
+        _require_authority(current)
+        next_offset = offset + processed
+        return {
+            "ticket": session.token,
+            "messages": replies,
+            "processed": processed,
+            "incomplete": incomplete,
+            "next_offset": next_offset if next_offset < len(session.targets) else None,
+        }
+
+
+def search_mailbox_snapshot(
+    raw: bytes,
+    pattern: re.Pattern[str],
+    current_authority: Callable[[], bool],
+    before_deadline: Callable[[], bool],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], bool]:
+    """Only decode text under explicit mailbox search. No OCR image bytes leave this operation."""
+    root = _message(raw)
+    choices, blocked = _list_mime_parts(root)
+    message_digest = hashlib.sha256(raw).hexdigest()
+    found: list[dict[str, Any]] = []
+    scans: list[dict[str, Any]] = []
+    partial = bool(blocked)
+    for path, _ in choices:
+        _require_authority(current_authority)
+        if not before_deadline():
+            partial = True
+            break
+        try:
+            selected = _review(_part_from_root(root, path), SelectedAttachment(message_digest, path), current_authority)
+        except AttachmentRefused as error:
+            if str(error) == "attachment_permission_changed":
+                raise
+            partial = True
+            continue
+        except (LookupError, RecursionError, TypeError, ValueError):
+            partial = True
+            continue
+        preview = _search_reviewed(selected, pattern)
+        partial = partial or preview["limited"] or preview["status"] != "extracted"
+        if selected.ocr_bytes is not None and not preview["matches"] and len(scans) < _MAILBOX_HITS_PER_MESSAGE:
+            scans.append(preview)
+        if preview["matches"]:
+            if len(found) >= _MAILBOX_HITS_PER_MESSAGE:
+                partial = True
+                break
+            found.append(preview)
+    _require_authority(current_authority)
+    return found, scans, partial
+
+
+AttachmentQuestion = Callable[[ReviewedAttachment, str, Callable[[], bool]], dict[str, Any]]
+
+
+class SelectedMailReviewPort:
+    """Signed, owner-only API adapter for separately enabled local review."""
+
+    def __init__(
+        self,
+        mail: ChosenMailReader,
+        body_scope: str,
+        attachment_scope: str,
+        grant_id: Callable[[str], str | None],
+        retain_granted: Callable[[dict[str, str]], set[str]],
+        clock: Callable[[], float] = time.monotonic,
+        *,
+        answer: AttachmentQuestion | None = None,
+    ) -> None:
+        self._answer = answer
+        self._active = ActiveAttachmentReview(mail, clock)
+        self._mailbox_search = ActiveMailboxAttachmentSearch(mail, clock)
+        self._mail = mail
+        self._body, self._attachment = body_scope, attachment_scope
+        self._grant_id, self._retain = grant_id, retain_granted
+
+    def answer_available(self) -> bool:
+        """Report whether a reviewed answer is available to deliver."""
+        return self._answer is not None
+
+    def available(self, owner_current: Callable[[], bool]) -> bool:
+        """Report whether the attachment answer service is available while the owner still has authority."""
+        try:
+            current = bind_review_authority(self._body, self._attachment, self._grant_id, self._retain, owner_current)
+            return self._mail.attachment_review_available(current)
+        except AttachmentRefused:
+            return False
+
+    def may_deliver(self, owner: str, ticket: str) -> bool:
+        """Report whether either the active or the search ticket may deliver to this owner."""
+        return self._active.may_deliver(owner, ticket) or self._mailbox_search.may_deliver(owner, ticket)
+
+    def _mailbox_request(self, operation: str, owner: str, body: dict[str, Any], owner_current: Callable[[], bool]) -> dict[str, Any]:
+        if operation == "mailbox_begin":
+            if body.get("confirm_indexed_mailbox") is not True:
+                raise CoreError("invalid_request")
+            authority = bind_review_authority(self._body, self._attachment, self._grant_id, self._retain, owner_current)
+            return self._mailbox_search.begin(owner, body["query"], authority)
+        if operation == "mailbox_close":
+            self._mailbox_search.close(owner, body["ticket"])
+            return {"closed": True}
+        if operation == "mailbox_page":
+            return self._mailbox_search.page(owner, body["ticket"], body["offset"], body["query"])
+        if operation == "mailbox_inspect":
+            return self._mailbox_search.inspect(owner, body)
+        if operation == "mailbox_scan":
+            selected, current = self._mailbox_search.exact_attachment(owner, body)
+            result = _scan_input(selected, body["ticket"], body.get("page"))
+            _require_authority(current)
+            return result
+        if operation == "mailbox_ask":
+            if self._answer is None:
+                raise CoreError("not_found")
+            selected, current = self._mailbox_search.exact_attachment(owner, body)
+            result = self._answer(selected, body["question"], current)
+            _require_authority(current)
+            return {"ticket": body["ticket"], "answer": result}
+        raise CoreError("invalid_request")
+
+    def request(self, operation: str, owner: str, body: dict[str, Any], owner_current: Callable[[], bool]) -> dict[str, Any]:
+        """Dispatch an attachment review operation for the owner and return its result, checking authority first."""
+        try:
+            _require_authority(owner_current)
+            if operation.startswith("mailbox_"):
+                return self._mailbox_request(operation, owner, body, owner_current)
+            if operation == "begin":
+                authority = bind_review_authority(self._body, self._attachment, self._grant_id, self._retain, owner_current)
+                return self._active.begin(owner, body["source_id"], body["expected_body"], authority)
+            if operation == "close":
+                self._active.close(owner, body["ticket"])
+                return {"closed": True}
+            if operation == "search":
+                return self._active.search(owner, body["ticket"], tuple(tuple(part) for part in body["paths"]), body["query"])
+            if operation not in {"inspect", "scan"}:
+                raise CoreError("invalid_request")
+            selected = self._active.inspect(owner, body["ticket"], tuple(body["path"]))
+            _require_authority(owner_current)
+            if operation == "scan":
+                return _scan_input(selected, body["ticket"], body.get("page"))
+            return _review_display(selected)
+        except AttachmentRefused as error:
+            code = {
+                "attachment_permission_changed": "source_denied",
+                "attachment_message_changed": "conflict",
+                "attachment_selection_invalid": "not_found",
+            }.get(str(error), "invalid_request")
+            raise CoreError(code) from None
+
+
+def _review_display(selected: ReviewedAttachment) -> dict[str, Any]:
+    # The reviewed label is inert, and only bounded published text leaves the private worker.
+    state = selected.status
+    if state not in {"extracted", "partial_document_parts", "partial_ocr_required", "ocr_required"}:
+        state = "unavailable"
+    text = selected.extracted.text if selected.extracted is not None and state != "unavailable" else ""
+    reply: dict[str, Any] = {"status": state, "name": selected.name, "text": text[:REVIEW_DISPLAY_CHARS], "truncated": len(text) > REVIEW_DISPLAY_CHARS}
+    if selected.scan_pages and state in {"partial_ocr_required", "ocr_required"}:
+        reply["scan_pages"] = list(selected.scan_pages)
+    return reply
+
+
+def _location(selected: ReviewedAttachment, text: str, position: int) -> dict[str, Any]:
+    """The format's own locator for one character of the text read: a row and cell, a paragraph, a sheet and cell, or a slide."""
+    if (delimiter := _DELIMITERS.get(selected.format)) is not None:
+        row, cell = delimited_location(text, delimiter, position)
+        return {"row": row, "cell": cell}
+    places = selected.extracted.places if selected.extracted is not None else ()
+    found = bisect_right(places, position, key=lambda place: place[0])
+    if not found:
+        return {}
+    _, kind, number, cell = places[found - 1]
+    return {kind: number, "cell": cell} if cell else {kind: number}
+
+
+def _search_reviewed(selected: ReviewedAttachment, pattern: re.Pattern[str]) -> dict[str, Any]:
+    preview = _review_display(selected)
+    snippets: list[dict[str, Any]] = []
+    limited = preview["truncated"]
+    page_starts = selected.extracted.pages if selected.extracted is not None and selected.format == ".pdf" else ()
+    offset = 0
+    for row, raw in enumerate(preview["text"].splitlines(keepends=True), 1):
+        line = raw.rstrip("\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029")
+        if (match := pattern.search(line)) is not None:
+            if len(snippets) >= _SEARCH_HITS:
+                limited = True
+                break
+            lo, hi = max(0, match.start() - _SEARCH_CONTEXT), min(len(line), match.end() + _SEARCH_CONTEXT)
+            snippet = {"line": row, "text": line[lo:hi], "clipped": lo != 0 or hi != len(line)}
+            if page_starts:
+                snippet["page"] = bisect_right(page_starts, offset + match.start())
+            snippet.update(_location(selected, preview["text"], offset + match.start()))
+            snippets.append(snippet)
+        offset += len(raw)
+    return {"path": list(selected.selection.part), "name": selected.name, "status": preview["status"], "matches": snippets, "limited": limited}
+
+
+def _scan_input(selected: ReviewedAttachment, ticket: str, requested_page: object) -> dict[str, Any]:
+    """Return one explicitly requested OCR input to the local UI, never to the model or index."""
+    data = selected.ocr_bytes
+    if data is None or len(data) > MAX_BYTES or selected.status not in {"partial_ocr_required", "ocr_required"}:
+        raise CoreError("not_found")
+    if selected.format == ".pdf":
+        if type(requested_page) is not int or requested_page not in selected.scan_pages:
+            raise CoreError("invalid_request")
+    elif selected.format not in _IMAGE_TYPES or requested_page is not None:
+        raise CoreError("invalid_request")
+    return {
+        "format": selected.format,
+        "page": requested_page,
+        "ticket": ticket,
+        "path": list(selected.selection.part),
+        "payload_digest": selected.body_sha256,
+        "scan_bytes": base64.b64encode(data).decode("ascii"),
+    }
 
 
 def _require_authority(current: Callable[[], bool]) -> None:
@@ -400,7 +1046,7 @@ _UNREAD_KINDS = {"attachment_unsupported_format": "a_kind_atlas_does_not_open", 
 
 def read_attachments(raw: bytes, room: int, current_authority: Callable[[], bool]) -> tuple[str, list[tuple[str, str]]]:
     """The words of the files attached to one message, for the local model, and the files that were not opened as (name, reason). Each file goes through
-    the safety check and the separate parser process. Images are safety-reviewed here but not text-extracted by this path. Nothing is written."""
+    the safety check and the separate parser process. Pictures carry no words here and are passed over. Nothing is written."""
     words: list[str] = []
     unopened: list[tuple[str, str]] = []
     try:
