@@ -247,23 +247,24 @@ def _step_stage(number: int, spec: tuple[str, str, str], counts: dict[str, int],
         or (number == STEP_GROUP and phase in (appstate.PHASE_GROUP, appstate.PHASE_FINISH))
     )
     complete = (number == STEP_READ and counts["taken_in"] == 1) or (total > 0 and done >= total)
+    stage_counts = [] if phase < number else [
+        {
+            "key": "documents",
+            "label": "documents",
+            "done": done,
+            "unread": counts["unread"] if number == STEP_READ else 0,
+            "copies": counts["copies"] if number == STEP_READ else 0,
+            "total": total,
+            "known": number == STEP_READ or bool(counts["held"]),
+        }
+    ]
     return {
         "n": number,
         "name": name,
         "doing": doing,
         "about": about,
         "state": _step_state(running, complete),
-        "counts": [
-            {
-                "key": "documents",
-                "label": "documents",
-                "done": done,
-                "unread": counts["unread"] if number == STEP_READ else 0,
-                "copies": counts["copies"] if number == STEP_READ else 0,
-                "total": total,
-                "known": number == STEP_READ or bool(counts["held"]),
-            }
-        ],
+        "counts": stage_counts,
         "detail": "",
         "percent": _share(done, total),
     }
