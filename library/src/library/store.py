@@ -250,7 +250,6 @@ def _forget(conn, directory: Path, where: str, args: tuple = ()) -> int:
     return len(rows)
 
 
-
 def forget_stale_reads(conn, directory: Path, better_engine: str = "") -> int:
     """Forget what was read with something left out under limits that have since changed (each document records the version of the limits it was read under and which of them cut it),
     and, when a better text recognition is available (`better_engine`), the scanned documents that were read with another one: they are read again, whole. Nothing is named in code:
