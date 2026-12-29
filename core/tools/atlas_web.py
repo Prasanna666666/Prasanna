@@ -1536,7 +1536,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._mail_connect_post()
         if path == "/mail/gmail/answers":
             return self._mail_answers_post()
-        return self._send(303, b"", "text/plain", {"Location": "/mail/connect?notice=" + quote(self._drop_gmail()[:200])})
+        return self._send(303, b"", "text/plain", {"Location": "/connections?notice=" + quote(self._drop_gmail()[:200])})
 
     def _drop_gmail(self) -> str:
         """MAIL-09, UC-027: the owner drops the Gmail sign-in, the picked results and any attachment text kept from it. Only ever removes access."""
@@ -1831,11 +1831,11 @@ class Handler(BaseHTTPRequestHandler):
         url = mail_connect_web.core_sign_in(self.site.core_link)
         if url:
             return self._send(303, b"", "text/plain", {"Location": url})
-        self._send(303, b"", "text/plain", {"Location": "/mail/connect?notice=" + quote("The Core did not start the Gmail sign-in.")})
+        self._send(303, b"", "text/plain", {"Location": "/connections"})
 
     def _mail_connect_post(self) -> None:
         try:
-            form = read_form(self)
+            read_form(self)
         except ValueError:
             return self._send(400, b"The form is too large or not valid.", "text/plain")
         url = mail_connect_web.core_sign_in(self.site.core_link)
