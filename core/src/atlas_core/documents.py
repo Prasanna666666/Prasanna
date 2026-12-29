@@ -65,9 +65,8 @@ _RECORDS = frozenset({".csv", ".tsv"})  # every block is a record of its own
 HASH_CACHE_LIMIT = 4096  # content hashes kept per process (path, size, times -> SHA-256); the cache is cleared when full
 MIN_WORD = 2  # words shorter than this are neither indexed nor searched (except one character of an unspaced script: see _indexable)
 SCHEMA_VERSION = (
-    5  # 2: the postings table (term -> document) that keeps search from reading every document; 3: unspaced scripts indexed as bigrams; 4: page starts (PDF);
+    6  # 2: postings; 3: unspaced-script bigrams; 4: PDF page starts; 5: NFKC matching and folder-arrival journal/snapshot; 6: durable file-version identity in document and watcher rows
 )
-# 5: unspaced scripts also indexed by single character, text matched in NFKC form, and the folder-arrival journal and snapshot (UC-039)
 
 
 # A word is letters and digits plus the combining marks that belong to a letter (Python's \w leaves these out, which cut Hindi, Thai, Hebrew-with-points and Arabic-with-vowels
