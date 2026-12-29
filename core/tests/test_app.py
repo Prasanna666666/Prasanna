@@ -105,7 +105,6 @@ def test_core_never_constructs_a_mailbox_index(tmp_path: Path):
         assert "mail" not in core.indexes
         assert not (world.tmp / "core" / "mail.db").exists()
     finally:
-        core.close()
         world.close()
 
 
