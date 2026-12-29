@@ -272,6 +272,7 @@ def test_money_and_documents_pages_render_attachment_facts_from_the_live_connect
     assert status == 200
     attachments = next(visual for visual in documents["visuals"] if visual["title"] == "Mail attachments")
     assert attachments["items"][0]["label"] == "invoice.txt"
+    assert "EUR 500.00" in attachments["items"][0]["value"]
     assert "due 2027-01-31" in attachments["items"][0]["value"]
 
 
