@@ -1,5 +1,7 @@
 """UC-048, PRD-4-12 and UC-L28 as website workflows over real HTTP on 127.0.0.1. Synthetic documents and web pages only; no Internet access."""
 
+# ruff: noqa: I001  (local tool imports follow the test-only sys.path setup)
+
 from __future__ import annotations
 
 import re
