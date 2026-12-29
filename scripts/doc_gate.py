@@ -321,10 +321,27 @@ def check_traceability() -> list[str]:
                 )
         for name in sorted(names - found):
             problems.append(f"{row['id']}: named test reference not found: {name}")
-    if not cm.OUT.exists() or cm.OUT.read_text(encoding="utf-8") != cm.build():
-        problems.append(
-            "docs/CODE_MAP.md is stale: run scripts/code_map.py after correcting requirement links"
+    expected_map = cm.build()
+    actual_map = cm.OUT.read_text(encoding="utf-8") if cm.OUT.exists() else ""
+    if actual_map != expected_map:
+        actual_lines, expected_lines = actual_map.splitlines(), expected_map.splitlines()
+        mismatch = next(
+            (
+                (number, expected_lines[number - 1] if number <= len(expected_lines) else "<missing>",
+                 actual_lines[number - 1] if number <= len(actual_lines) else "<missing>")
+                for number in range(1, max(len(actual_lines), len(expected_lines)) + 1)
+                if (expected_lines[number - 1] if number <= len(expected_lines) else None)
+                != (actual_lines[number - 1] if number <= len(actual_lines) else None)
+            ),
+            None,
         )
+        if mismatch is None:
+            problems.append("docs/CODE_MAP.md is stale: run scripts/code_map.py")
+        else:
+            number, expected, actual = mismatch
+            problems.append(
+                f"docs/CODE_MAP.md differs at line {number}: expected {expected!r}; found {actual!r}"
+            )
     return problems
 
 
