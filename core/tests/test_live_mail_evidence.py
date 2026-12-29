@@ -63,7 +63,13 @@ class ProviderPort:
             return {
                 "original_sha256": self.digest,
                 "choices": [
-                    {"part": "1", "name": "invoice.txt", "status": "previewed", "text": "Invoice total 500.00 EUR. Payment due by 2027-01-31.", "partial": False}
+                    {
+                        "part": "1",
+                        "name": "invoice.txt",
+                        "status": "previewed",
+                        "text": "Invoice total 500.00 EUR. Payment due by 2027-01-31.",
+                        "partial": False,
+                    }
                 ],
             }, current
         raise AssertionError(operation)
@@ -141,7 +147,17 @@ def test_pages_and_dashboards_use_the_same_live_connector_for_mail_and_attachmen
     }
     assert live.get(mail["items"][0]["source_id"]) is not None
     assert attachments["state"] == "available"
-    assert attachments["items"] == [{"name": "invoice.txt", "type": "txt", "amount": "500.00", "currency": "EUR", "due": "2027-01-31", "sender": "billing@example.invalid", "date": "2026-12-01T09:00:00+00:00"}]
+    assert attachments["items"] == [
+        {
+            "name": "invoice.txt",
+            "type": "txt",
+            "amount": "500.00",
+            "currency": "EUR",
+            "due": "2027-01-31",
+            "sender": "billing@example.invalid",
+            "date": "2026-12-01T09:00:00+00:00",
+        }
+    ]
 
 
 def test_attachment_fact_read_is_withheld_if_the_attachment_grant_changes_during_the_provider_read():
@@ -185,7 +201,6 @@ def test_page_and_dashboard_delivery_rechecks_both_mail_grant_generations():
         assert error.code == "source_denied"
     else:
         raise AssertionError("a revoked/replaced attachment grant must withhold page output")
-
 
 
 def test_page_attachment_facts_ignore_blocked_or_unreviewed_parts():
@@ -244,7 +259,6 @@ def test_every_owner_page_receives_live_mail_and_separately_authorised_attachmen
         ], page
 
 
-
 def _page_harness(tmp_path, *, attachment_grant=True):
     grants = [grant("finance"), grant("mail")]
     if attachment_grant:
@@ -252,9 +266,7 @@ def _page_harness(tmp_path, *, attachment_grant=True):
     harness = Harness(World(tmp_path, grants))
     consent = ConsentService(None, None, {})
     consent.set_live_mail(LiveMailEvidence(ProviderPort(), Clients(), Access(attachments=attachment_grant), ("gmail",)))
-    consent.list_documents = lambda: {
-        "documents": [{"source_id": "d0000000000000000000000000000001", "title": "Plan.pdf", "modified": "2026-12-01T09:00:00Z"}]
-    }
+    consent.list_documents = lambda: {"documents": [{"source_id": "d0000000000000000000000000000001", "title": "Plan.pdf", "modified": "2026-12-01T09:00:00Z"}]}
     harness.api._consent = consent
     harness.w.service.finance_summary = lambda: _money("100.00", "125.50")
     return harness
@@ -284,7 +296,6 @@ def test_money_page_omits_live_attachment_facts_without_the_separate_grant(tmp_p
     assert not any(visual["title"] == "Bills in mail attachments" for visual in money["visuals"])
 
 
-
 def test_partial_attachment_extracts_never_enter_chat_or_page_evidence():
     access, port = Access(), ProviderPort()
     original_request = port.request
@@ -300,7 +311,6 @@ def test_partial_attachment_extracts_never_enter_chat_or_page_evidence():
 
     assert live.search("mail_attachment", "invoice") == []
     assert live.list_mail_attachments() == {"state": "available", "items": []}
-
 
 
 def test_money_attachment_visuals_never_mix_or_assume_currencies():
