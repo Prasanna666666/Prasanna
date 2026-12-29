@@ -431,7 +431,15 @@ def ingest_dir(
         if d is None:
             skipped[status] += 1
             continue
-        area = d["area"] if isinstance(d.get("area"), str) and (d["area"] == "mail" or _COLLECTION.match(d["area"])) else ""
+        # Mail content and mail attachments are never ingested into the local knowledge DB.
+        # Gmail retrieval is transient and safety-gated in the dedicated provider adapter.
+        if d.get("kind") == "email" or d.get("area") == "mail":
+            skipped["rejected"] += 1
+            if on_rejected is not None:
+                on_rejected(d.get("name", f.name), "mail content is not accepted by local document ingestion", "mail")
+            f.unlink(missing_ok=True)
+            continue
+        area = d["area"] if isinstance(d.get("area"), str) and _COLLECTION.match(d["area"]) else ""
         source = d.get("source") or ""
         cur = conn.execute(
             "INSERT OR IGNORE INTO documents (sha256, name, kind, text, area, data, parsed_at, source, promised) VALUES (?,?,?,?,?,?,?,?,?)",
