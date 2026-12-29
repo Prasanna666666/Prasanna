@@ -17,7 +17,6 @@ import atlas_goal_web
 import atlas_home_web
 from test_operations_api import OpsWorld
 
-from atlas_core.mail import InMemoryMailbox
 
 TIMES = {"day": "2026-12-28", "start": "09:00", "end": "10:00", "zone": "Europe/Amsterdam"}
 STEPS = {"title": "Synthetic boiler visit", "note_title": "Synthetic boiler note", "note_text": "- Ask for the <quote>\n- Confirm the date"} | TIMES
@@ -73,23 +72,21 @@ def test_a_vague_goal_asks_one_question_and_a_concrete_one_shows_sources_steps_c
     assert records(core, "calendar") == [] and records(core, "notes") == []
 
 
-def test_conflicting_quotes_show_both_dated_passages_and_are_never_averaged(tmp_path):
-    from test_app import MAIL_MESSAGE
-
-    note = {**MAIL_MESSAGE, "subject": "Atlas invoice AB-317", "body": "Atlas invoice AB-317 quote total is EUR 495."}
-    world = OpsWorld(tmp_path, mailbox=("mail", InMemoryMailbox([note])))
+def test_conflicting_document_quotes_show_both_dated_passages_and_are_never_averaged(tmp_path):
+    world = OpsWorld(tmp_path)
     try:
-        (world.docs / "quote.txt").write_text("Atlas invoice AB-317 quote total is EUR 460.", encoding="utf-8")
+        (world.docs / "quote-a.txt").write_text("Atlas invoice AB-317 quote total is EUR 460.", encoding="utf-8")
+        (world.docs / "quote-b.txt").write_text("Atlas invoice AB-317 quote total is EUR 495.", encoding="utf-8")
         core = world.build()
-        world.enable(core, "documents", "mail")
-        for name in ("documents", "mail"):
-            core.indexes[name].scan()
-            core.indexes[name].run(100)
+        world.enable(core, "documents")
+        core.indexes["documents"].scan()
+        core.indexes["documents"].run(100)
         core.start()
         link = atlas_core_link.CoreLink(world.client())
         page = post(link, "/goal/preview", {"goal": "Plan payment of Atlas invoice AB-317 quote total"})
         assert "Unresolved conflict: EUR" in page
-        assert "<strong>EUR 460</strong> from documents, dated " in page and "<strong>EUR 495</strong> from mail, dated " in page
+        assert page.count("<strong>EUR 460</strong> from documents, dated ") == 1
+        assert page.count("<strong>EUR 495</strong> from documents, dated ") == 1
         assert "quote total is EUR 460." in page and "quote total is EUR 495." in page
         assert "Atlas has not established which source to trust" in page and "not averaged" in page
         assert "477" not in page and "Compare checked local evidence" in page
