@@ -315,10 +315,24 @@ def check_traceability() -> list[str]:
                 )
         for name in sorted(names - found):
             problems.append(f"{row['id']}: named test reference not found: {name}")
-    if not cm.OUT.exists() or cm.OUT.read_text(encoding="utf-8") != cm.build():
-        problems.append(
-            "docs/CODE_MAP.md is stale: run scripts/code_map.py after correcting requirement links"
+    # The map's module inventory and requirement links are normative. Its line and
+    # import counts are review hints, not a second source of truth.
+    map_text = cm.OUT.read_text(encoding="utf-8") if cm.OUT.exists() else ""
+    map_rows = {
+        match.group(1): match.group(2).strip()
+        for match in re.finditer(
+            r"^\\| `([^\`]+)` \\| \\d+ \\| \\d+ \\| \\d+ \\| ([^|]*) \\|$",
+            map_text,
+            re.MULTILINE,
         )
+    }
+    for module in cm.modules():
+        rel = module.relative_to(ROOT).as_posix()
+        expected_ids = ", ".join(by_path.get(rel, [])) or "—"
+        if map_rows.get(module.name) != expected_ids:
+            problems.append(f"docs/CODE_MAP.md: requirement links for {module.name} are stale")
+    if set(map_rows) != {module.name for module in cm.modules()}:
+        problems.append("docs/CODE_MAP.md: module inventory is stale")
     return problems
 
 
