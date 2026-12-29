@@ -196,6 +196,12 @@ class _Handler(BaseHTTPRequestHandler):
             }
         )
 
+    def _gmail_updates(self) -> None:
+        try:
+            self._json(atlas.upstreams.gmail_updates())
+        except (OSError, RuntimeError, ValueError):
+            self._json({"connected": False, "messages": [], "new_messages": 0, "error": "Gmail updates are unavailable"}, HTTPStatus.SERVICE_UNAVAILABLE)
+
     def _indexing_settings(self) -> None:
         self._json(self.atlas.upstreams.indexing_settings())
 
@@ -271,6 +277,7 @@ class _Handler(BaseHTTPRequestHandler):
             "/_atlas/api/settings/indexing": lambda _q: self._indexing_settings(),
             "/_atlas/api/scan": lambda _q: self._json(atlas.upstreams.scan()),
             "/_atlas/api/home": lambda _q: self._json(atlas.upstreams.home()),
+            "/_atlas/api/gmail/updates": lambda _q: self._gmail_updates(),
             "/_atlas/api/suggestions": lambda _q: self._json(atlas.upstreams.suggestions()),
             "/_atlas/api/agenda": lambda _q: self._json(atlas.upstreams.agenda()),
             "/_atlas/api/ai": lambda _q: self._json(atlas.upstreams.ai(atlas.model_url)),
