@@ -334,9 +334,7 @@ def _attachment_reply(
             if not current():
                 raise OSError("mail_connection_unavailable")
             try:
-                selected = review_selected_attachment(
-                    SelectedAttachment(digest, path), read_message_snapshot=lambda: raw, current_authority=current
-                )
+                selected = review_selected_attachment(SelectedAttachment(digest, path), read_message_snapshot=lambda: raw, current_authority=current)
                 reviewed.append(_preview_reply(selected, {"original_sha256": digest, "part": key, "name": name}))
             except AttachmentRefused:
                 reviewed.append({"part": key, "name": name, "status": "unavailable"})
