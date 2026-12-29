@@ -1,31 +1,18 @@
-"""Connect Gmail once; the ordinary Home chat and shared pages read mail on demand.
+"""The website's thin Gmail connection screen.
 
-The OAuth client secret and refresh token are kept in the Mac's Keychain. This
-page does not search or index mail. Disconnect removes the local sign-in.
+The Core owns the only Gmail session, OAuth state, Keychain credentials and
+provider connector. This module only renders the Core's status and forwards
+Connect or Disconnect to its signed API; it never searches or reads mail.
 """
 
 from __future__ import annotations
 
 import html
-import json
-import sys
-import threading
-import time
-from pathlib import Path
 from typing import Any
 
-import atlas_cache_box as cache_box  # SEC-06: sealed with the website's Keychain key; no key, no history is read or written
 from atlas_shell import close_shell, open_shell
 from atlas_style import CSS as _CSS
 
-from atlas_core.gmail_sign_in import GmailSignIn
-from atlas_core.identity import write_durably
-from atlas_core.macos import KeychainError, KeychainItems, KeychainSecrets, connector_installation_scope
-
-HISTORY_NAME = "mail-checks"  # the seal's associated data: this file's blob cannot be moved into another file's place
-HISTORY_FILE = (
-    Path.home() / "Library" / "Application Support" / "Atlas" / "website-mail-checks.sealed.json"
-)  # protected Atlas storage, not the Documents folder
 
 def _e(value: Any) -> str:
     return html.escape(str(value), quote=True)
@@ -48,135 +35,57 @@ def _page(title: str, body: str) -> bytes:
     ).encode()
 
 
-OWNER = "owner"  # the website has one owner
-MAX_CLIENT_ID = 200
-REFUSED = "That client ID was refused. Copy it from Google Cloud; it ends in .apps.googleusercontent.com."
-STATES = {
-    "connected": "Gmail is connected on this computer. Ask your main Atlas chat about your mail; messages and attachments are retrieved live under their separate permissions.",
-    "waiting": "Waiting for Google. Finish the sign-in in the browser tab that opened.",
-    "not_connected": "Gmail is not connected on this computer.",
-    "unavailable": "Gmail sign-in is not available right now.",
-}
-
-
-DISCONNECTED = (
-    "Gmail is disconnected. Atlas dropped the sign-in and its search results. To reconnect, type your client ID again. "
-    "To remove the access at Google as well, use your Google Account's security page."
-)
-REVOKE_NOT_CONFIRMED = "Google did not confirm that the access ended, so it may still be listed there. Remove it on your Google Account's security page."
-HISTORY_NOT_CLEARED = (
-    "The last successful check could not be cleared: the protected storage on this computer did not accept the change, so it is still recorded."
-)
-
-
-class SealedHistory:
-    """The last-check times, sealed (AES-256-GCM) in protected Atlas storage. Reading gives nothing without the key; a save that is not
-    durable raises OSError, so a clear is never reported as done when it was not written."""
-
-    def __init__(self, path: Path) -> None:
-        self._path = path
-
-    def load(self) -> object:
-        """Load the sealed sent-history rows, or None when the file is missing, damaged or locked."""
-        return cache_box.load_json(self._path, HISTORY_NAME)  # None when missing, damaged, moved or locked
-
-    def save(self, rows: dict[str, dict[str, str]]) -> None:
-        """Seal and save the sent-history rows to the private history file."""
-        try:
-            sealed = cache_box.seal(HISTORY_NAME, json.dumps(rows).encode()).decode()
-            self._path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)  # private to the owner when this folder is first created
-            write_durably(self._path, sealed)  # the file itself is created at mode 0600
-        except (cache_box.CacheLocked, OSError) as error:
-            raise OSError("mail_history_not_cleared") from error
-
-
-def history_store() -> SealedHistory:
-    """Return the sealed history store for mail connections."""
-    return SealedHistory(HISTORY_FILE)
-
-
-def _disconnect_form(label: str) -> str:
-    return f"<form method='post' action='/mail/disconnect'><button type='submit'>{label}</button></form>"
-
-
-def connect_page(connect: object, notice: str = "") -> bytes:
-    """Render the mail connection page with its current status and connect form."""
-    status = "unavailable" if connect is None else connect.status(OWNER, "gmail", owner_current=lambda: True)  # type: ignore[attr-defined]  # no Core link: the page says so, never a server error
-    form = (
-        "<form method='post' action='/mail/connect'>"
-        "<label style='display:grid;gap:6px;flex:1 0 100%;margin-bottom:12px'>Google client ID <input name='client_id' required size='60' maxlength='200' "
-        "style='width:100%;max-width:60ch;box-sizing:border-box' "
-        "autocomplete='off' spellcheck='false' placeholder='123456789-abc.apps.googleusercontent.com'></label> "
-        "<label style='display:grid;gap:6px;flex:1 0 100%;margin-bottom:12px'>Client secret <input name='client_secret' type='password' size='60' maxlength='200' "
-        "style='width:100%;max-width:60ch;box-sizing:border-box' autocomplete='off' spellcheck='false'></label> "
-        f"<button type='submit'>{'Reconnect' if status == 'connected' else 'Connect'} Gmail</button></form>"
-    )
-    extra = ""
-    if status == "connected":
-        extra = "<p><a class='btn' href='/home'>Open the Home chat box</a></p>" + _disconnect_form("Disconnect Gmail")
-    elif status == "waiting":
-        extra = "<p><a href='/mail/connect'>Check again</a></p>" + _disconnect_form("Cancel sign-in and disconnect")
-    body = (
-        f"<p>{_e(STATES.get(status, STATES['unavailable']))}</p>"
-        + _notice(notice)
-        + extra
-        + form
-        + "<p>Kept only in this Mac’s Keychain. Disconnect removes it.</p>"
-    )
-    return _page("Connect Gmail", body)
-
-
-def kept_sign_in(core_data: Path) -> GmailSignIn | None:
-    """The Gmail sign-in this website shares with the Core on the same Mac, or None where there is no Keychain."""
-    if sys.platform != "darwin":
+def status(core_link: Any) -> dict[str, Any] | None:
+    """Read the single Core-owned Gmail connection state."""
+    if core_link is None:
         return None
-    try:
-        return GmailSignIn(KeychainSecrets(KeychainItems(None), connector_installation_scope(core_data)))
-    except (KeychainError, OSError, ValueError):
-        return None
+    result = core_link.mail("status", {})
+    return result if isinstance(result, dict) else None
 
 
-def stay_connected(connect: Any, every: float = 45 * 60) -> None:
-    """Keep Gmail connected from the kept sign-in: at the start, and again before each hour of access ends."""
-
-    def keep() -> None:
-        while True:
-            connect.resume(OWNER, owner_current=lambda: True)
-            time.sleep(every)
-
-    threading.Thread(target=keep, daemon=True, name="atlas-gmail").start()
-
-
-def start(connect: object, form: dict[str, str]) -> tuple[str, str]:
-    """Return (Google sign-in address, notice). The address is empty when the sign-in did not start."""
-    client_id = form.get("client_id", "").strip()[:MAX_CLIENT_ID]
-    if not client_id:
-        return "", "Type your Google client ID."
-    if connect is None:
-        return "", REFUSED
-    try:
-        secret = form.get("client_secret", "").strip()[:MAX_CLIENT_ID]
-        url = connect.begin(OWNER, "gmail", client_id, owner_current=lambda: True, **({"client_secret": secret} if secret else {}))  # type: ignore[attr-defined]
-    except OSError:
-        return "", REFUSED
-    return url, ""
-
-
-def forget_history(connect: object) -> str:
-    """UC-027: clear the stored last-check time while Gmail is not connected. Returns the notice for the connections page."""
-    if connect is None:
-        return "Gmail sign-in is not available right now."
-    try:
-        cleared = connect.forget_history(OWNER, "gmail")  # type: ignore[attr-defined]
-    except OSError:
-        return HISTORY_NOT_CLEARED
-    return "Cleared the last successful check for Gmail." if cleared else "The last successful check was not cleared: the Gmail sign-in is connected."
+def connect_page(core_link: Any, notice: str = "") -> bytes:
+    """Show the Core-owned Gmail state and a one-click sign-in action."""
+    current = status(core_link)
+    state = str(current.get("status", "unavailable")) if current else "unavailable"
+    words = {
+        "connected": "Gmail is connected. The Home chat and shared pages retrieve messages and safety-checked attachments live under their separate permissions.",
+        "waiting": "Waiting for Google. Finish the sign-in in the browser tab that opened.",
+        "not_connected": "Gmail is not connected on this computer.",
+        "not_configured": "Gmail is not configured in the Core. The owner must install the approved Gmail client configuration first.",
+        "unavailable": "The Core is not connected, so Gmail cannot be managed here.",
+    }
+    if state == "connected":
+        account = current.get("account")
+        last = current.get("last_check")
+        detail = f"<p>Account: <strong>{_e(account)}</strong></p>" if account else ""
+        detail += f"<p>Last successful check: {_e(last)}</p>" if last else ""
+        actions = "<p><a class='btn' href='/home'>Open Home chat</a></p><form method='post' action='/mail/disconnect'><button type='submit'>Disconnect Gmail</button></form>"
+    elif state == "waiting":
+        detail, actions = "", "<p><a href='/mail/connect'>Check again</a></p><form method='post' action='/mail/disconnect'><button type='submit'>Cancel sign-in</button></form>"
+    elif state == "not_connected":
+        detail, actions = "", "<form method='post' action='/mail/connect'><button type='submit'>Connect Gmail</button></form>"
+    else:
+        detail, actions = "", ""
+    body = f"<p>{_e(words.get(state, words['unavailable']))}</p>" + _notice(notice) + detail + actions
+    return _page("Gmail connection", body)
 
 
-def disconnect(connect: object) -> str:
-    """Drop the Gmail sign-in, and any sign-in still waiting. Returns the notice for the connect page."""
-    if connect is None:
-        return "Gmail sign-in is not available right now."
-    cleared, revoked = connect.disconnect_revoking(OWNER, "gmail")  # type: ignore[attr-defined]
-    notice = DISCONNECTED if revoked else f"{DISCONNECTED} {REVOKE_NOT_CONFIRMED}"
-    return notice if cleared else f"{notice} {HISTORY_NOT_CLEARED}"
+def start(core_link: Any, _form: dict[str, str] | None = None) -> tuple[str, str]:
+    """Start the Core's approved OAuth attempt and return its provider URL."""
+    if core_link is None:
+        return "", "The Core is not connected."
+    result = core_link.mail("begin", {})
+    url = result.get("authorization_url") if isinstance(result, dict) else None
+    if isinstance(url, str) and url.startswith("https://accounts.google.com/"):
+        return url, ""
+    return "", "The Core could not start Gmail sign-in. Check the connection and try again."
+
+
+def disconnect(core_link: Any) -> str:
+    """Disconnect the single Core-owned Gmail session."""
+    if core_link is None:
+        return "The Core is not connected, so Gmail could not be disconnected."
+    result = core_link.mail("disconnect", {})
+    if isinstance(result, dict) and result.get("status") == "not_connected":
+        return "Gmail was disconnected from Atlas."
+    return "The Core did not confirm the Gmail disconnect. Check Connections before relying on the status."
