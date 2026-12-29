@@ -79,6 +79,7 @@ def test_dashboard_refresh_updates_data_without_starting_a_file_scan(running, mo
     refused = running.request("POST", "/_atlas/api/refresh", host, b"", {"X-Atlas": "1"})
     assert refused[0] == 403
 
+
 def start_update(running, origin=True, header=True):
     headers = {}
     if origin:
