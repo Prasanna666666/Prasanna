@@ -21,7 +21,6 @@ import signal
 import sys
 import threading
 from collections.abc import Callable
-from concurrent.futures import Future
 from concurrent.futures import TimeoutError as FutureTimeout
 from datetime import UTC, date, datetime
 from email.policy import default as email_default
@@ -198,16 +197,11 @@ class Site:
         self.sites = compare_web.signed_sites(docs)  # BRW-01..04: owner sign-in to sites; off unless ATLAS_SITE_SIGN_IN=1
         self.speech: SpeechInput | None = None  # the on-device recogniser for voice input; None until one is available on this computer
         self.playback: SpeechPlayback | None = None  # UC-060: the host-qualified local renderer for one current answer; None (no playback) until qualified
-        self.mail: mail_web.MailSite | None = None  # drafts only as launched (main); None when the Keychain key is not available
-        self.mail_connect: ProviderMailConnect | None = None  # the Gmail sign-in of this website; main() sets it
-        self.mail_picks: mail_gmail_web.Picks = {}  # MAIL-09: the listed Gmail results the owner may ask about, in memory only
         self.core_fetch: Callable[[str], dict | None] | None = (
             None  # the signed Core API for Health, Finance and Travel; None until the owner signs this website in
         )
         self.core_post: Callable[[str, dict], dict | None] | None = None  # the signed Core API for sending a Travel comparison; None until signed in
         self.core_link: atlas_core_link.CoreLink | None = None  # the signed link for the consent page; None until the owner signs this website in
-        # CHAT-01: (question, tool catalogue) -> the local model's reply; main() sets it when the Core lists an installed model; None leaves the fixed rules
-        self.tool_model: Callable[[str, str], str] | None = None
         self.host_contact = atlas_host_web.HostContact()
         self.host_plan: atlas_host_plan.HostPlan | None = None
         self.recovery_verification = atlas_recovery_web.Verification()
@@ -221,7 +215,6 @@ class Site:
         self.practice = atlas_practice_web.Practice()  # UC-064: the rehearsal and its notes, in memory only
         self.screen = atlas_screen_web.ScreenPage()  # UC-036: off until the owner turns it on; one capture per request
         self.tasks = atlas_tasks_web.Tasks.from_environment()  # UC-061 / UC-062: both off unless the owner switches them on
-        self.lookups: dict[str, tuple[str, Future[str]]] = {}  # PRD-Q05: task id to (documents grant, what an Ask read just now), in memory only
 
     def _pin(self) -> None:
         """DOC-02: open the chosen folder once and keep its identity (device and inode). Later writes go through this descriptor."""
