@@ -368,7 +368,7 @@ def main() -> int:
     failed = False
     for title, problems in sections.items():
         print(f"{title}: {len(problems)}")
-        limit = 250 if title.startswith("7.") else 40
+        limit = len(problems) if title.startswith("2.") else 250 if title.startswith("7.") else 40
         for line in problems[:limit]:
             print("   ", line)
         if len(problems) > limit:
