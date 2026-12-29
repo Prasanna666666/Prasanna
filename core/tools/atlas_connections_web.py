@@ -19,14 +19,13 @@ from atlas_style import CSS as _CSS  # one stylesheet for every page
 
 ROUTE = "/connections"
 CONNECT, CHECK, DISCONNECT = "/connections/connect", "/connections/check", "/connections/disconnect"
-GMAIL_DISCONNECT, GMAIL_FORGET = "/connections/gmail-disconnect", "/connections/gmail-forget"
-GMAIL_CORE_DISCONNECT = "/connections/gmail-core-disconnect"  # UC-027: the Core's own Gmail sign-in only
+GMAIL_DISCONNECT = "/connections/gmail-disconnect"
 REVOKE_DEVICE, PAIR = "/connections/revoke-device", "/connections/pair"
 ADAPTER_DECLARE, ADAPTER_VERIFY = "/connections/adapter-declare", "/connections/adapter-verify"  # CON-01: owner-registered MCP adapters
 ADAPTER_APPROVE, ADAPTER_INSTALL = "/connections/adapter-approve", "/connections/adapter-install"
 POST_PATHS = frozenset(
     {
-        CONNECT, CHECK, DISCONNECT, GMAIL_DISCONNECT, GMAIL_CORE_DISCONNECT, GMAIL_FORGET, REVOKE_DEVICE, PAIR,
+        CONNECT, CHECK, DISCONNECT, GMAIL_DISCONNECT, REVOKE_DEVICE, PAIR,
         ADAPTER_DECLARE, ADAPTER_VERIFY, ADAPTER_APPROVE, ADAPTER_INSTALL,
     }
 )  # fmt: skip
@@ -59,19 +58,12 @@ STYLE = (
 
 @dataclass(frozen=True)
 class Gmail:
-    """What the website knows about the owner's Gmail sign-ins. Read locally: nothing is sent to Google to show it."""
+    """The Core's single Gmail connector state, read from its signed local API."""
 
-    site: str = "unavailable"  # this website's sign-in: connected, waiting, not_connected or unavailable
-    core: str = ""  # the Core's own sign-in for answers; empty when the Core did not say
-    last_ok: datetime | None = None
-    account: str | None = None  # the address Google named for this sign-in; None when it did not say
-    last_check: tuple[datetime | None, bool] = (None, False)  # the last successful check; True when it is history from before a restart
-    attachment_text: bool = False
-    can_send: bool = False
-    checked_for: str | None = None  # the address the last successful check was made for, as stored; None when none was named
-    core_last_check: tuple[datetime | None, bool] = (None, False)  # UC-027: the Core's own check; True when nothing is connected now
-    core_account: str = ""  # the address the Core's sign-in is for, when the provider named it
-    history_unsaved: bool = False  # a last check time could not be written, by the website or the Core
+    status: str = "unavailable"
+    last_check: datetime | None = None
+    account: str | None = None
+    history_saved: bool = True
 
 
 def _e(value: object) -> str:
@@ -186,84 +178,35 @@ def _service_card(app: Mapping[str, Any]) -> str:
     )
 
 
-def _gmail_history(last_check: tuple[datetime | None, bool], checked_for: str | None = None) -> str:
-    """UC-027: the website sign-in's last successful check while it is not connected. It is history only, never a connection."""
-    value, before_restart = last_check
-    if value is None:
-        return "<p>Last successful check: none recorded for Gmail.</p>"
-    if before_restart:
-        return f"<p>Last successful check: {_e(_when(value))}{_made_for(checked_for)}, before restart; not connected since restart.</p>"
-    return f"<p>Last successful check: {_e(_when(value))}{_made_for(checked_for)}. Not connected now.</p>"
-
-
-def _core_check(gmail: Gmail) -> str:
-    """UC-027: the Core's own account and last successful check, kept apart from the website's."""
-    value, not_connected = gmail.core_last_check
-    who = f" Core account: {_e(gmail.core_account)}." if gmail.core_account else ""
-    if value is None:
-        return who + " The Core makes its own checks, and this page does not record them, so no time is shown for it."
-    note = "stored; not connected now" if not_connected else "its own check"
-    return who + f" Core's last successful check: {_e(_when(value))} ({note})."
-
-
-def _unsaved(gmail: Gmail) -> str:
-    return "<p role='alert'>The last check time could not be stored, so it will not be shown after a restart.</p>" if gmail.history_unsaved else ""
-
-
 _GMAIL_STATES = {
     "connected": ("Connected", "ok"),
     "waiting": ("Waiting for Google", "warn"),
-    "core_connected": ("Core sign-in only", "ok"),
-    "core_waiting": ("Core sign-in waiting for Google", "warn"),
     "not_connected": ("Not connected", ""),
+    "not_configured": ("Not configured", "warn"),
+    "unavailable": ("Unavailable", "warn"),
 }
-_SITE_WORDS = {"connected": "connected", "waiting": "waiting for Google", "not_connected": "not connected"}
-_CORE_WORDS = {"connected": "connected", "waiting": "waiting for Google", "not_connected": "not connected", "not_configured": "not set up"}
 
 
 def _gmail_card(gmail: Gmail) -> str:
-    """UC-027: two separate sign-ins. The website's (its account, its last successful check, its history) and the Core's (answers only, no
-    time shown for it). A Core-only sign-in never takes the website's label, account or check time."""
-    site, core = gmail.site, gmail.core
-    signed_in = site in ("connected", "waiting") or core in ("connected", "waiting")
-    state = site if site in ("connected", "waiting") else f"core_{core}" if core in ("connected", "waiting") else site
-    word, tone = _GMAIL_STATES.get(state, ("Not available", ""))
-    parts = "<p>Search your mail when you ask, and answer from one message you pick. No copy of your mailbox is made.</p>"
-    if signed_in:
-        sending = "Send a draft you approved: asks you each time" if gmail.can_send else "Nothing: Atlas cannot send, change or delete mail"
-        attachments = "Attachment text (kept encrypted here)" if gmail.attachment_text else "Attachment text (off until its separate safety check has passed)"
-        parts += _scopes(["Your mail, read only", attachments], [sending])
-        parts += f"<p><small>Website sign-in: {_e(_SITE_WORDS.get(site, 'not available right now'))}.</small></p>"
-        if site == "connected":
-            who = f"<strong>{_e(gmail.account)}</strong>" if gmail.account else "not named by Google for this sign-in"
-            parts += f"<p><small>Account: {who}</small></p>" + _checked(gmail.last_check[0], checked_for=gmail.checked_for)
-            relink = "<a href='/mail/connect'>Relink Gmail</a>"
-        elif site == "waiting":
-            parts += "<p>Waiting for Google to finish the website sign-in. No check is recorded until it does.</p>"
-            relink = "<a href='/connections'>Check again</a>"
-        else:
-            parts += _gmail_history(gmail.last_check, gmail.checked_for) if gmail.last_check[0] is not None else ""
-            relink = "<a href='/mail/connect'>Connect Gmail on this website</a>"
-        parts += (
-            f"<p><small>Core sign-in for answers: {_e(_CORE_WORDS.get(core, 'not reported by the Core'))}. "
-            + (_core_check(gmail) if core in ("connected", "waiting") or gmail.core_last_check[0] is not None else "")
-            + "</small></p>"
-        )
-        core_only = _button(GMAIL_CORE_DISCONNECT, {}, "Disconnect the Core's Gmail sign-in only") if core in ("connected", "waiting") else ""
-        parts += f"<div class='conn-acts'>{_button(GMAIL_DISCONNECT, {}, 'Disconnect Gmail (website and Core)')}{core_only}{relink}</div>"
-    elif site == "not_connected":
-        clear = _button(GMAIL_FORGET, {}, "Clear last check history", quiet=True) if gmail.last_check[0] is not None else ""
-        parts += (
-            _gmail_history(gmail.last_check, gmail.checked_for)
-            + f"<p><small>Core sign-in for answers: {_e(_CORE_WORDS.get(core, 'not reported by the Core'))}."
-            + (_core_check(gmail) if gmail.core_last_check[0] is not None else "")
-            + "</small></p>"
-            + "<p>Read only. It needs your own Google client ID, and you sign in on Google's page.</p>"
-            + f"<div class='conn-acts'><a class='btn' href='/mail/connect'>Connect Gmail</a>{clear}</div>"
-        )
+    """One Gmail connection, owned and permission-gated by the Core."""
+    word, tone = _GMAIL_STATES.get(gmail.status, _GMAIL_STATES["unavailable"])
+    parts = "<p>One live, read-only Gmail connector serves the Home chat and shared pages. Messages and attachments are not copied into a local index.</p>"
+    if gmail.status == "connected":
+        if gmail.account:
+            parts += f"<p>Account: <strong>{_e(gmail.account)}</strong></p>"
+        parts += _checked(gmail.last_check)
+        actions = _button(GMAIL_DISCONNECT, {}, "Disconnect Gmail")
+    elif gmail.status == "waiting":
+        parts += "<p>Finish the Google sign-in in the browser tab that opened.</p>"
+        actions = _button(GMAIL_DISCONNECT, {}, "Cancel sign-in")
+    elif gmail.status == "not_connected":
+        actions = "<a class='btn' href='/mail/connect'>Connect Gmail</a>"
     else:
-        parts += "<p>Gmail sign-in is not available right now.</p>"
-    return _card("gmail", "Gmail", word, tone, parts + _unsaved(gmail))
+        parts += "<p>Gmail cannot be managed until the Core is connected and configured.</p>"
+        actions = ""
+    if not gmail.history_saved:
+        parts += "<p role='alert'>The last successful check time could not be saved.</p>"
+    return _card("gmail", "Gmail", word, tone, parts + f"<div class='conn-acts'>{actions}</div>")
 
 
 def _device_card(device: Mapping[str, Any]) -> str:
