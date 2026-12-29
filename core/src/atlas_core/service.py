@@ -2272,7 +2272,7 @@ class TaskService:
             answer = skill_calls.refused_answer(answer)  # still asked for after the last allowed round: never shown as the answer
         return answer, context, added, calls, limits, measured
 
-    def _draft_model(self, inputs: _DraftModelInput) -> tuple[Any, ModelContext, list[dict[str, Any]], int, dict[str, Any], list[dict[str, Any]], list[Any]]:
+    def _draft_model(self, inputs: _DraftModelInput) -> tuple[Any, ModelContext, list[dict[str, Any]], int, dict[str, Any], list[dict[str, Any]], int]:
         task_id, token, question = inputs.task_id, inputs.token, inputs.question
         facts, turns, ranked, context = inputs.facts, inputs.turns, inputs.ranked, inputs.context
         background, alone, talk = inputs.background, inputs.alone, inputs.talk
