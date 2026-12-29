@@ -400,7 +400,7 @@
     const renderSettings = () => {
         const wrap = el('div', 'dash');
         const status = el('p', 'sub', 'Dashboards refresh automatically every hour. Refresh all updates dashboard data only.');
-        const refresh = el('button', 'rd-btn', 'Refresh all');
+        const refresh = el('button', 'rd-btn', 'Refresh all dashboards');
         refresh.type = 'button';
         refresh.addEventListener('click', async () => {
             refresh.disabled = true;
