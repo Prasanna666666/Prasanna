@@ -172,7 +172,7 @@ def _read_one(f: Path, label: str, kind: str, digest: str, where: Where, depth: 
 
 
 def _process(f: Path, label: str, where: Where, depth: int = 0, source: str = "") -> None:
-    """One file. ZIP archives and emails are opened and their files processed one by one (bounded; nothing inside an archive is trusted)."""
+    """One local file. ZIP archives are opened and processed one by one; mailbox formats are rejected before extraction."""
     out, area, counts = where.out, where.area, where.counts
     size = f.stat().st_size
     if f.name.lower() in extraction.SKIP_NAMES or size == 0 or size > extraction.MBOX_MAX_BYTES:
@@ -240,20 +240,15 @@ def checkpoint(out: Path) -> bool:
     return (out / control.STOP).exists()
 
 
-_UNREAD = {"documents": 0, "mails": 0, "attachments": 0}  # files and mails this round that could not be read (failed, or too large)
+_UNREAD = {"documents": 0}  # local documents this round that could not be read
 
 
-_PROGRESS = {
-    "documents": 0,
-    "mails": 0,
-    "attachments": 0,
-}  # files gone through in this round, by what they are (every file counts once it has been looked at: read, already known, left out or unreadable)
+_PROGRESS = {"documents": 0}  # local files looked at this round, whether read, already known, left out or unreadable
 
 
-def _progress_add(out: Path, area: str, n: int, group: str = "", unread: int = 0) -> None:
-    key = group or ("mails" if area == "mail" else "documents")
-    _PROGRESS[key] += n
-    _UNREAD[key] += unread
+def _progress_add(out: Path, n: int, unread: int = 0) -> None:
+    _PROGRESS["documents"] += n
+    _UNREAD["documents"] += unread
     _write_progress(out)
 
 
@@ -267,7 +262,7 @@ def _write_progress(out: Path) -> None:
         os.replace(failed, out / ".unread-files")
 
 
-def _read_batch(files: list[Path], label_of, out: Path, area: str, isolated: bool, source_of=None, group: str = "") -> dict[str, int]:
+def _read_batch(files: list[Path], label_of, out: Path, area: str, isolated: bool, source_of=None) -> dict[str, int]:
     """Read these files at the same time (each in its own child process); the totals of what happened."""
     total = {"parsed": 0, "skipped": 0, "failed": 0}
     with _CLAIM_LOCK:
@@ -286,7 +281,7 @@ def _read_batch(files: list[Path], label_of, out: Path, area: str, isolated: boo
             unread += bool(
                 counts["failed"] or counts["skipped"]
             )  # a file counts as read only when it was read fully, without anything failing or being left out
-    _progress_add(out, area, len(files) - unread, group, unread)
+    _progress_add(out, len(files) - unread, unread)
     return total
 
 
