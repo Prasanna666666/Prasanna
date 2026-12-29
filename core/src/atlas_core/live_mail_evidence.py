@@ -283,8 +283,12 @@ class LiveMailEvidence:
                     continue
                 item, _ = preview
                 attachments, attachment_current = self._attachments(owner, provider, ticket, position, item["original_sha256"], current)
-                if attachments is None or not attachment_current():
+                if not current():
+                    return {"state": "denied", "items": []}
+                if attachments is None:
                     continue
+                if not attachment_current():
+                    return {"state": "denied", "items": []}
                 entries = []
                 for choice in attachments["choices"][:4]:
                     if isinstance(choice, dict) and choice.get("status") == "previewed" and isinstance(choice.get("name"), str):
