@@ -1,8 +1,4 @@
-"""Small, content-free attachment facts used by Mail pages.
-
-The store is deliberately an interface: attachment bytes and extracted text are
-owned by the connector/review boundary, never by this presentation helper.
-"""
+"""Content-free facts projected from attachments already safety-reviewed by the live Mail connector."""
 
 from __future__ import annotations
 
@@ -10,7 +6,7 @@ import re
 from collections.abc import Mapping, Sequence
 from datetime import date
 from decimal import Decimal, InvalidOperation
-from typing import Any, Protocol
+from typing import Any
 
 MAX_FACTS = 200
 _CONTROL_MIN = 32
@@ -51,13 +47,6 @@ def extracted_attachment_entry(name: str, kind: str, text: str) -> dict[str, Any
         else:
             entry["due"] = due.group(1)
     return entry
-
-
-class AttachmentStore(Protocol):
-    """A source-version-bound store of already-qualified attachment facts."""
-
-    def stored(self, source_id: str, content_sha: str) -> Sequence[Mapping[str, Any]] | None:
-        """Return facts only for this exact indexed message version."""
 
 
 def _text(value: object, limit: int = 160) -> str | None:
