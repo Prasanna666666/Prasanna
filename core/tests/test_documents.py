@@ -978,7 +978,6 @@ def test_the_core_retriever_rereads_a_changed_file_at_once(tmp_path):
     assert list(retriever.search(index.source_type, "maple")) == []  # a file that is gone is never answered from old text
 
 
-
 def test_initial_scan_detects_same_size_replacement_with_preserved_mtime(tmp_path):
     index = make(tmp_path, {"paper.txt": "maple receipt"})
     try:
