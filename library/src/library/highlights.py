@@ -71,8 +71,8 @@ def documents(conn, state: Any) -> dict[str, Any]:
     if not_read:
         items.append({"label": "Not read", "value": f"{not_read:,}"})
     return {
-        "headline": f"{counts['documents']:,} files and mail",
-        "sub": "read and kept as facts",
+        "headline": f"{counts['documents']:,} files",
+        "sub": "local files read and kept as facts",
         "items": items,
         "tone": "warn" if (counts["waiting"] or not_read) else "good",
         "link": "#/",
