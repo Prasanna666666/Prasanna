@@ -61,6 +61,7 @@ class Gmail:
     """The Core's single Gmail connector state, read from its signed local API."""
 
     status: str = "unavailable"
+    account: str | None = None
 
 
 def _e(value: object) -> str:
