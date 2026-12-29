@@ -2,19 +2,17 @@
 
 from __future__ import annotations
 
+import sys
 import threading
 from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import quote
 
 import pytest
-
-import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
-from atlas_web import COOKIE, Handler, Site
 from atlas_connections_web import GMAIL_CONNECT, GMAIL_DISCONNECT
+from atlas_web import COOKIE, Handler, Site
 
 
 class CoreLink:
