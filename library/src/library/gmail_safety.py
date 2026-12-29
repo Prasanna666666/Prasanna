@@ -167,7 +167,7 @@ def update_clamav_signatures() -> bool:
     if updater is None:
         return False
     try:
-        subprocess.run(
+        subprocess.run(  # noqa: S603 - executable resolved by shutil.which; no shell or user-controlled arguments
             [updater, "--stdout", f"--datadir={_clamav_database()}"],
             capture_output=True,
             text=True,
@@ -190,7 +190,7 @@ def _clamav_scan(content: bytes) -> bool:
         with tempfile.NamedTemporaryFile(prefix="atlas-gmail-", dir="/tmp", delete=False) as stream:
             stream.write(content)
             name = stream.name
-        result = subprocess.run(
+        result = subprocess.run(  # noqa: S603 - executable resolved by shutil.which; no shell or user-controlled arguments
             [scanner, "--no-summary", f"--database={database}", name],
             capture_output=True,
             text=True,
