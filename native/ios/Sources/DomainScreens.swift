@@ -35,7 +35,7 @@ struct MobileDomainView: View {
             .task {
                 while !Task.isCancelled {  // live while it is on the screen
                     await reload()
-                    try? await Task.sleep(for: .seconds(30))
+                    try? await Task.sleep(for: .seconds(300))
                 }
             }
     }
