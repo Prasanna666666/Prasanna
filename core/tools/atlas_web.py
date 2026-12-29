@@ -1823,7 +1823,6 @@ class Handler(BaseHTTPRequestHandler):
             core_last_check=core_checked,
             core_account=core_account,
             history_unsaved=core_unsaved,
-            can_send=False,
         )
 
     def _mail_answers_post(self) -> None:
