@@ -23,7 +23,7 @@ from atlas_core.host import HostUnavailable, _mail_review_qualified
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
-import atlas_core_setup  # noqa: E402
+import atlas_core_setup
 
 
 def _at(extracted, words):
