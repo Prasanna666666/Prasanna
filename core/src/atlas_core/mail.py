@@ -1,8 +1,10 @@
-"""The Core-owned Mail source (WP3.3), READ-ONLY and BODY-ONLY, behind the platform seam `Mailbox`.
+"""Legacy local MailIndex (WP3.3), READ-ONLY and BODY-ONLY, behind the platform seam `Mailbox`.
 
-    Provider mailbox adapter (Gmail connector in the current product; `InMemoryMailbox` synthetic fixtures in tests; no Apple Mail adapter) --guard--> parse (strict, bounded) --> MailIndex (own encrypted SQLite) --> Retriever / SourceStore
+    Explicitly configured mailbox adapter --guard--> parse (strict, bounded) --> MailIndex (own encrypted SQLite) --> Retriever / SourceStore
 
-* **Nothing is read unless the owner grant AND the platform permission are current.** The adapter is wrapped so that EVERY call (listing, reading) first runs the access guard; the
+    Production Gmail does not enter this index: the live provider connector is read through `LiveMailEvidence` and the same chat/page evidence interfaces.
+
+* **Nothing is read from this legacy adapter unless the owner grant AND the platform permission are current.** The adapter is wrapped so that EVERY call (listing, reading) first runs the access guard; the
   index cannot be built without one. Policy is unchanged: this module only produces and keeps material for the existing gate (`GatedRetrieval`, `ContextBuilder`, `GatedModel`).
 * **Stored fields are trusted fields; message text is not.** Sender, date and subject are the STORED fields of the message record, rendered by the Core as the `headers` part. The body
   is a separate `body` part, so text inside a body that looks like "From: ..." can never be cited as the sender: a sender/date citation resolves only into the headers part.
