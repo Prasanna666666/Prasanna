@@ -25,7 +25,8 @@
         auto: 'M12 3a9 9 0 1 0 0 18V3Z',
         plus: 'M12 5v14M5 12h14',
         refresh: 'M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5',
-        settings: 'M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7ZM19.4 13.5l1.2.9-1.2 2.1-1.4-.5a7.8 7.8 0 0 1-1.6.9l-.2 1.5h-2.4l-.2-1.5a7.8 7.8 0 0 1-1.6-.9l-1.4.5-1.2-2.1 1.2-.9a7.2 7.2 0 0 1 0-1.8l-1.2-.9 1.2-2.1 1.4.5a7.8 7.8 0 0 1 1.6-.9l.2-1.5h2.4l.2 1.5a7.8 7.8 0 0 1 1.6.9l1.4-.5 1.2 2.1-1.2.9a7.2 7.2 0 0 1 0 1.8Z',
+        settings:
+            'M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7ZM19.4 13.5l1.2.9-1.2 2.1-1.4-.5a7.8 7.8 0 0 1-1.6.9l-.2 1.5h-2.4l-.2-1.5a7.8 7.8 0 0 1-1.6-.9l-1.4.5-1.2-2.1 1.2-.9a7.2 7.2 0 0 1 0-1.8l-1.2-.9 1.2-2.1 1.4.5a7.8 7.8 0 0 1 1.6-.9l.2-1.5h2.4l.2 1.5a7.8 7.8 0 0 1 1.6.9l1.4-.5 1.2 2.1-1.2.9a7.2 7.2 0 0 1 0 1.8Z',
     };
 
     const DASHBOARD_REFRESH_MS = 60 * 60 * 1000;
@@ -457,9 +458,7 @@
                 data = await response.json();
             }
             const { cards, builds } = data;
-            const shown = HOME_ORDER.filter((id) => cards[id]).map((id) =>
-                state.modules.find((m) => m.id === id)
-            );
+            const shown = HOME_ORDER.filter((id) => cards[id]).map((id) => state.modules.find((m) => m.id === id));
             board.replaceChildren(...shown.filter(Boolean).map((m) => homeCard(m, cards[m.id])));
             if (!shown.length) board.append(firstRun());
             versions.replaceChildren(versionLine(builds || {}));
