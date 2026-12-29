@@ -244,6 +244,13 @@ def test_a_file_that_changed_or_a_missing_folder_name_stops_the_filing(inbox):
     assert not changes.confirm(inbox.state, inbox.conn, out["data"]["change_id"], window["nonce"])["ok"] and inbox.invoice.is_file()
 
 
+
+def test_assistant_filing_tool_has_no_mail_copy_option():
+    tool = tools.BY_NAME["preview_file_documents"]
+    assert set(tool.properties) == {"kind", "folder"}
+    assert "mail" not in tool.description.lower()
+
+
 def test_legacy_mail_source_is_empty_and_local_files_are_listed(inbox):
     names_of = lambda source: {d["name"] for d in store.list_documents(inbox.conn, ["invoice", "insurance"], narrow=store.Narrow(source=source))}  # noqa: E731
     assert names_of("mail") == set() and names_of("files") == {"scan001.pdf", "letter.pdf"}
