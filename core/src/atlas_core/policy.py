@@ -155,7 +155,8 @@ class PolicyEngine:
             return "unknown_source_type", None, None
         if self._rules.deferred_to(source_type):
             return "deferred_decision", None, None
-        verdict = self._grant_verdict(self._grants.grants_for(source_type), sensitivity, now, purpose)
+        grant_source = self._rules.grant_source(source_type)
+        verdict = self._grant_verdict(self._grants.grants_for(grant_source), sensitivity, now, purpose)
         if self._rules.is_restricted(source_type) and verdict[0] in ("no_grant", "sensitivity_exceeds_grant"):
             # G-021: the local model may read owner-authorised Finance and Health data, and only that. A restricted domain is judged like any source (a grant for exactly this domain, for this
             # purpose, current, unrevoked, with a ceiling that reaches "restricted"); a grant for another domain or a lower ceiling never opens it, and the answer says so in one reason.
