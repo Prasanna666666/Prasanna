@@ -57,3 +57,13 @@ def test_extracted_attachment_entry_normalizes_european_and_us_grouped_amounts()
 
     assert european["amount"] == american["amount"] == "1234.56"
     assert european["currency"] == "EUR" and american["currency"] == "USD"
+
+
+
+def test_extracted_attachment_entry_uses_the_date_adjacent_to_the_due_label():
+    entry = extracted_attachment_entry(
+        "invoice.pdf",
+        "pdf",
+        "Invoice date 2026-11-01. Invoice total 500.00 EUR. Due date: 2027-01-31.",
+    )
+    assert entry["due"] == "2027-01-31"
