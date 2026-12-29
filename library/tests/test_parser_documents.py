@@ -101,13 +101,30 @@ def test_a_document_becomes_ready_once_judged_and_an_app_asks_by_kind(conn, tmp_
     )  # nothing new since number 1
 
 
-def test_a_newsletter_is_judged_once_without_the_model_and_a_waiting_document_stays_pending(conn, tmp_path):
-    _put(tmp_path, _doc(name="promo.eml", kind="email", text="Big sale this week only, enjoy our newsletter with many friendly words.", sha256="c" * 64))
-    _put(tmp_path, _doc(name="hotel.eml", kind="email", text="Booking confirmed. Total paid EUR 480,00 for the hotel.", sha256="d" * 64))
-    store.ingest_dir(conn, tmp_path)
-    done = judging.judge_pending(conn, None, None)  # the model is not running
-    assert done["skipped"] == 1 and done["waiting"] == 1 and "Ollama" in done["problem"]
-    assert store.counts(conn)["waiting"] == 1
+def test_mail_payloads_are_rejected_at_the_database_boundary(conn, tmp_path):
+    _put(
+        tmp_path,
+        _doc(
+            name="message.eml",
+            kind="email",
+            text="Private message body",
+            sha256="c" * 64,
+            area="mail",
+        ),
+    )
+    _put(
+        tmp_path,
+        _doc(
+            name="attachment.pdf",
+            kind="pdf",
+            text="Private attachment",
+            sha256="d" * 64,
+            area="mail",
+        ),
+    )
+    result = store.ingest_dir(conn, tmp_path)
+    assert result["new"] == 0 and result["rejected"] == 2
+    assert store.counts(conn)["documents"] == 0
 
 
 def test_a_picture_with_no_text_is_a_photo_and_one_with_text_is_a_document(conn, tmp_path):
@@ -134,9 +151,9 @@ def test_a_picture_with_no_text_is_a_photo_and_one_with_text_is_a_document(conn,
 def test_every_kind_of_file_has_one_reader_in_the_registry():
     from library import sniff
 
-    # every kind of content the sniffer can name has a reader, except mailboxes, which are opened first so that each message is read by the email reader
-    named = {"pdf", "image", "sheet", "doc", "html", "email", "json", "csv", "text", "zip", "binary"}
-    assert set(extraction.PARSERS) == named and sniff.kind_of.__doc__ and all(k in sniff.kind_of.__doc__ for k in named | {"mbox"})
+    # Mail is intentionally not an extraction parser; it is handled only by the Gmail API adapter.
+    named = {"pdf", "image", "sheet", "doc", "html", "json", "csv", "text", "zip", "binary"}
+    assert set(extraction.PARSERS) == named and sniff.kind_of.__doc__ and all(k in sniff.kind_of.__doc__ for k in named | {"email", "mbox"})
 
 
 def test_a_trip_is_found_from_the_tickets_and_bookings_and_everything_in_its_window_belongs_to_it(conn, tmp_path):
