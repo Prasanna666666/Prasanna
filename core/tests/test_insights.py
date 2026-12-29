@@ -66,6 +66,27 @@ def test_source_names_come_from_the_policy_data():
     assert insights.SOURCES == {"money": "finance", "papers": "documents", "inbox": "mail", "travel": "documents", "wellbeing": "health"}
 
 
+def test_mail_cards_include_safety_checked_attachment_due_dates_and_amounts():
+    cards = insights.mail_cards(
+        {
+            "state": "available",
+            "items": [{"kind": "message"}],
+            "attachments": [{"name": "invoice.pdf", "type": "pdf", "amount": "500.00", "due": "2027-01-31"}],
+        }
+    )
+    assert cards[0]["title"] == "Recent mail checked"
+    assert cards[1]["title"] == "Next due"
+    assert cards[1]["value"] == "2027-01-31" and cards[1]["detail"] == "Amount 500.00"
+
+
+def test_mail_cards_can_show_attachment_facts_when_no_message_facts_are_available():
+    cards = insights.mail_cards(
+        {"state": "available", "items": [], "attachments": [{"name": "invoice.pdf", "type": "pdf"}]}
+    )
+    assert len(cards) == 1
+    assert cards[0]["title"] == "Reviewed attachments" and cards[0]["value"] == "1"
+
+
 # -- the model may only word a card --------------------------------------------------------------------------------------------------------
 
 
