@@ -142,4 +142,4 @@ Before any Stage 2 work begins:
 2. **ChatGPT review:** review and accept a bounded Stage 2 work package with objective, scope/non-goals, contracts, acceptance tests, evidence requirements, risks and rollback.
 3. **Explicit owner authorisation:** the owner must expressly approve starting Stage 2 after reviewing the ADR and bounded package.
 
-Documentation sign-off, Stage 0/1 completion, or resolution of G-O18/G-O19 does not satisfy these gates. Until all three gates are met, Claude must not begin Stage 2 work. No code changes, migration, app retirement, data movement or destructive action are authorised.
+Documentation sign-off or Stage 0/1 completion alone does not satisfy the delivery gates. G-O18/G-O19 are historical and superseded by the current canonical requirements; they are not blockers or permission to exclude attachment safety checks. The owner’s explicit 2026-12-29 instruction to fix the audited conflicts authorises corrective work within the current branch, while destructive data migration, irreversible deletion and app retirement still require their own inventory, backup, rollback and approval gates.
