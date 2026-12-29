@@ -86,7 +86,7 @@ def search_gmail(state, conn, a: dict, ask: Ask | None = None) -> Result:
 
         client = client_from_keychain(client_id)
         messages = client.search_messages(query, max_messages=min(max(int(a.get("limit") or 5), 1), 10))
-    except Exception as exc:  # noqa: BLE001 - connection, Keychain and safety failures are surfaced without content
+    except Exception as exc:
         raise ValueError("Gmail retrieval failed or a message/attachment did not pass its safety check") from exc
     rows = []
     for message in messages:
