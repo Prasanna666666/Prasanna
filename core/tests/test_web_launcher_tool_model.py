@@ -13,8 +13,8 @@ import pytest
 from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat
 from test_client import RunScripted
 from test_operations_api import OpsWorld
-from test_web_launcher_drafts import launched
-from test_web_launcher_mail import fakes, mail_asked, sign_in  # noqa: F401 - the fixture and the owner's sign-in steps
+from test_web_launcher_drafts import fakes, launched
+from test_web_launcher_mail import mail_asked, sign_in
 
 from atlas_core.gate import ModelAnswer
 from atlas_core.mlx_runtime import PLAN_INSTRUCTIONS, build_prompt
