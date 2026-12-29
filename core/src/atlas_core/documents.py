@@ -64,9 +64,7 @@ MIN_FUZZY = 5  # a shorter word is searched as it is written
 _RECORDS = frozenset({".csv", ".tsv"})  # every block is a record of its own
 HASH_CACHE_LIMIT = 4096  # content hashes kept per process (path and opaque file-version identity -> SHA-256); cleared when full
 MIN_WORD = 2  # words shorter than this are neither indexed nor searched (except one character of an unspaced script: see _indexable)
-SCHEMA_VERSION = (
-    6  # 2: postings; 3: unspaced-script bigrams; 4: PDF page starts; 5: NFKC matching and folder-arrival journal/snapshot; 6: durable file-version identity in document and watcher rows
-)
+SCHEMA_VERSION = 6  # 2: postings; 3: unspaced-script bigrams; 4: PDF page starts; 5: NFKC matching and folder-arrival journal/snapshot; 6: durable file-version identity in document and watcher rows
 
 
 # A word is letters and digits plus the combining marks that belong to a letter (Python's \w leaves these out, which cut Hindi, Thai, Hebrew-with-points and Arabic-with-vowels
@@ -490,7 +488,9 @@ class Change:
     version: str | None = None
 
 
-Snapshot = dict[str, tuple[int, float | None, str] | tuple[int, float | None, str, str | None]]  # legacy snapshots may omit the version until their next successful look
+Snapshot = dict[
+    str, tuple[int, float | None, str] | tuple[int, float | None, str, str | None]
+]  # legacy snapshots may omit the version until their next successful look
 
 
 class ChangeFeed(Protocol):
@@ -1198,7 +1198,9 @@ class DocumentIndex(IndexStore):
         self._require()
         with self._watch_lock:
             with self._lock:
-                known: Snapshot = {r["rel_path"]: (int(r["size"]), r["mtime"], r["kind"], r["version"]) for r in self._conn.execute("SELECT * FROM watch_snapshot")}
+                known: Snapshot = {
+                    r["rel_path"]: (int(r["size"]), r["mtime"], r["kind"], r["version"]) for r in self._conn.execute("SELECT * FROM watch_snapshot")
+                }
                 cursor = self._meta("feed_cursor") or None
                 baseline = self._untracked_local_files() if self.feed is None else {}
                 known.update(baseline)
@@ -1218,13 +1220,15 @@ class DocumentIndex(IndexStore):
                 for c in changes:
                     _check_yield(yield_to)
                     self._conn.execute(
-                        "INSERT INTO arrivals (rel_path, change, size, mtime, kind, version) VALUES (?,?,?,?,?,?)", (c.rel_path, c.change, c.size, c.mtime, c.kind, c.version)
+                        "INSERT INTO arrivals (rel_path, change, size, mtime, kind, version) VALUES (?,?,?,?,?,?)",
+                        (c.rel_path, c.change, c.size, c.mtime, c.kind, c.version),
                     )
                     if c.change == "removed":
                         self._conn.execute("DELETE FROM watch_snapshot WHERE rel_path=?", (c.rel_path,))
                     else:
                         self._conn.execute(
-                            "INSERT OR REPLACE INTO watch_snapshot (rel_path, size, mtime, kind, version) VALUES (?,?,?,?,?)", (c.rel_path, c.size, c.mtime, c.kind, c.version)
+                            "INSERT OR REPLACE INTO watch_snapshot (rel_path, size, mtime, kind, version) VALUES (?,?,?,?,?)",
+                                (c.rel_path, c.size, c.mtime, c.kind, c.version),
                         )
                     self._hit("arrival:staged")
                 _check_yield(yield_to)
