@@ -34,7 +34,8 @@ def test_attachment_review_keeps_exact_bytes_and_source_reference_but_is_not_a_m
     assert result.status == "extracted" and result.extracted is not None
     assert result.extracted.text == content.decode("utf-8")
     assert result.body_sha256 == hashlib.sha256(content).hexdigest() and result.evidence_id.startswith("att-")
-    assert load_rules().deferred_to("mail_attachment") == "G-O18"
+    assert load_rules().deferred_to("mail_attachment") is None
+    assert load_rules().is_provider_backed("mail_attachment")
     assert _review(raw).evidence_id == result.evidence_id
     assert _review(_snapshot("invoice.txt", content + b" extra")).evidence_id != result.evidence_id
     with pytest.raises(AttachmentRefused, match="attachment_part_unavailable"):
