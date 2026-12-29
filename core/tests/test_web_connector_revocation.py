@@ -586,4 +586,3 @@ def test_uc027_a_core_only_gmail_sign_in_on_the_page_takes_no_website_label_chec
     assert "<strong>Core sign-in only</strong>" in card and "<strong>Connected</strong>" not in card
     assert "Website sign-in: not connected." in card and "Core sign-in for answers: connected" in card
     assert "Last successful check" not in card and "Account:" not in card
-
