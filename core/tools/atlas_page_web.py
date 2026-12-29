@@ -808,11 +808,11 @@ def page(
 
 
 # Dashboard pages re-read live provider evidence while visible; the 05:00 run remains recovery only.
-LIVE_REFRESH_PAGES = frozenset(("today", "money", "health", "energy", "travel"))
+LIVE_REFRESH_PAGES = frozenset(("today", "money", "health", "energy", "travel", "documents"))
 LIVE_REFRESH_SCRIPT = """
 (function(){
   var root=document.querySelector('.page[data-live]');if(!root)return;
-  var pages=['p-today','p-money','p-health','p-energy','p-travel'];
+  var pages=['p-today','p-money','p-health','p-energy','p-travel','p-documents'];
   if(!pages.some(function(name){return root.classList.contains(name);}))return;
   var timer=null,delay=3600000;
   function schedule(ms){if(timer!==null)clearTimeout(timer);timer=setTimeout(refresh,ms);}
