@@ -59,7 +59,10 @@ def connect_page(core_link: Any, notice: str = "") -> bytes:
         detail = f"<p>Account: <strong>{_e(account)}</strong></p>" if isinstance(account, str) and account else ""
         actions = "<p><a class='btn' href='/home'>Open Home chat</a></p><form method='post' action='/mail/disconnect'><button type='submit'>Disconnect Gmail</button></form>"
     elif state == "waiting":
-        detail, actions = "", "<p><a href='/mail/connect'>Check again</a></p><form method='post' action='/mail/disconnect'><button type='submit'>Cancel sign-in</button></form>"
+        detail, actions = (
+            "",
+            "<p><a href='/mail/connect'>Check again</a></p><form method='post' action='/mail/disconnect'><button type='submit'>Cancel sign-in</button></form>",
+        )
     elif state == "not_connected":
         detail, actions = "", "<form method='post' action='/mail/connect'><button type='submit'>Connect Gmail</button></form>"
     else:
