@@ -6,12 +6,12 @@ history page has completed retrieval and safety processing successfully.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import tempfile
 from dataclasses import dataclass
 from datetime import UTC, datetime
-import contextlib
 from pathlib import Path
 
 
