@@ -5,6 +5,7 @@ unsupported or malformed files, active document features, oversized archives,
 and strong prompt-injection indicators. Message bodies remain transient and
 untrusted even after passing this gate.
 """
+
 from __future__ import annotations
 
 import json
