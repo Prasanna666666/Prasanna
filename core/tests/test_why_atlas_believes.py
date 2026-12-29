@@ -1,6 +1,5 @@
-"""UC-007 Why Atlas believes it: every citation, whatever its source type (a PDF page, a Word paragraph, a text note, a message, a Finance or Calendar record), is served over the existing
-citations route with one consistent source location, the version of the source (its content hash and its modification or own date) and a short deterministic account of why the
-answer rests on it: which cited passages and which of the answer's figures and dates support it, and that code checked them. Real indexes over SYNTHETIC files and records only."""
+"""UC-007: consistent, checked citation explanations for documents and non-mail records. Live mail citations are verified in the ephemeral evidence tests."""
+
 
 from __future__ import annotations
 
