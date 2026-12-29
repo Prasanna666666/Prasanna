@@ -1,6 +1,5 @@
 """Chat automatically includes attachments only under the owner's separate attachment grant."""
 
-
 from __future__ import annotations
 
 from conftest import World, grant, request
@@ -41,12 +40,14 @@ def test_paired_device_does_not_inherit_the_owners_attachment_grant(tmp_path):
     assert status == 201
     assert world.service.get(created["task_id"])["source_scope"] == ["mail"]
 
+
 def test_attachment_disclosure_depends_on_the_separate_attachment_source():
     from atlas_core.rules import load_rules
 
     rules = load_rules()
     assert rules.discloses_attachments(["mail"])
     assert not rules.discloses_attachments(["mail", "mail_attachment"])
+
 
 def test_live_provider_mail_grant_does_not_depend_on_an_os_mail_permission(tmp_path):
     class Designations:
