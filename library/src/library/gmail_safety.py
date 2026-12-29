@@ -9,7 +9,12 @@ untrusted even after passing this gate.
 from __future__ import annotations
 
 import json
+import os
 import re
+import shutil
+import subprocess
+import tempfile
+import time
 import zipfile
 from io import BytesIO
 from pathlib import PurePosixPath
@@ -142,10 +147,74 @@ def inspect_attachment(content: bytes, metadata: dict[str, Any]) -> bool:
     return _inspect_payload(content, mime_type)
 
 
+def _clamav_database() -> Path:
+    return Path(os.environ.get("ATLAS_GMAIL_CLAMAV_DB", "/var/lib/clamav"))
+
+
+def clamav_database_ready(max_age_seconds: int = 48 * 60 * 60) -> bool:
+    database = _clamav_database()
+    now = time.time()
+    return any(
+        item.suffix.lower() in (".cvd", ".cld") and now - item.stat().st_mtime <= max_age_seconds
+        for item in database.glob("*")
+        if item.is_file()
+    )
+
+
+def update_clamav_signatures() -> bool:
+    """Update the local virus definitions; never accept a missing or stale database."""
+    updater = shutil.which("freshclam")
+    if updater is None:
+        return False
+    try:
+        result = subprocess.run(
+            [updater, "--stdout", f"--datadir={_clamav_database()}"],
+            capture_output=True,
+            text=True,
+            timeout=300,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return clamav_database_ready()
+    return result.returncode == 0 or clamav_database_ready()
+
+
+def _clamav_scan(content: bytes) -> bool:
+    """Run ClamAV on a private temporary file; scanner errors fail closed."""
+    scanner = shutil.which("clamscan")
+    database = _clamav_database()
+    if scanner is None or not clamav_database_ready() or not content:
+        return False
+    name = ""
+    try:
+        with tempfile.NamedTemporaryFile(prefix="atlas-gmail-", dir="/tmp", delete=False) as stream:
+            stream.write(content)
+            name = stream.name
+        result = subprocess.run(
+            [scanner, "--no-summary", f"--database={database}", name],
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+        )
+        return result.returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    finally:
+        if name:
+            Path(name).unlink(missing_ok=True)
+
+
 def safety_check(kind: str, content: bytes, metadata: dict[str, Any]) -> bool:
-    """Callable supplied to GmailReadOnlyClient; unknown content types always fail closed."""
+    """Structural inspection plus mandatory ClamAV scanning in the deployed connector."""
     if kind == "email":
-        return inspect_email(content)
-    if kind == "attachment":
-        return inspect_attachment(content, metadata)
-    return False
+        structurally_safe = inspect_email(content)
+    elif kind == "attachment":
+        structurally_safe = inspect_attachment(content, metadata)
+    else:
+        return False
+    if not structurally_safe:
+        return False
+    if os.environ.get("ATLAS_GMAIL_CLAMAV_REQUIRED") == "1":
+        return _clamav_scan(content)
+    return True
