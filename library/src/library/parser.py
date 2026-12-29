@@ -1,4 +1,4 @@
-"""The isolated parser: turns untrusted files (PDF incl. scans, images, spreadsheets, Word, web pages, emails, JSON, ZIP, CSV, text) into one plain JSON shape. It is the only code that opens them.
+"""The isolated parser: turns untrusted local files (PDF, images, spreadsheets, Word, web pages, JSON, ZIP, CSV, text) into one plain JSON shape. It is the only code that opens them.
 
 Runs in its own container with NO network, the inbox mounted read-only, and a single writable output folder that the
 app mounts read-only. Each file is parsed in a throw-away subprocess with CPU, memory and time limits, so a hostile or
@@ -32,11 +32,6 @@ def _arguments() -> argparse.ArgumentParser:
         default=[c for c in os.environ.get("LIBRARY_COLLECTIONS", "").split(",") if c],
         help="NAME=PATH: a folder you keep for one purpose (finance=/finance, health=/health), read-only; its files are always read and carry that name",
     )
-    ap.add_argument(
-        "--mail",
-        default=os.environ.get("ATLAS_MAIL", ""),
-        help="Apple Mail's own folder (read-only): only the mailboxes declared in mailboxes.json (Inbox and Sent)",
-    )
     ap.add_argument("--watch", action="store_true")
     ap.add_argument("--once", action="store_true")
     ap.add_argument("--extract-one", metavar="FILE", help=argparse.SUPPRESS)
@@ -54,7 +49,6 @@ def _arguments() -> argparse.ArgumentParser:
 def _one_round(a: argparse.Namespace, out: Path) -> dict:
     """One round of reading: wait for the person's request when watching, read everything, leave what could not be read for the report."""
     out.mkdir(parents=True, exist_ok=True)
-    batch.forget_legacy_state(out)
     with contextlib.suppress(OSError):
         (out / ".ocr-engine").write_text(
             "apple" if readers.apple_ocr_running() else "tesseract"
