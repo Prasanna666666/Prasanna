@@ -1,9 +1,7 @@
-"""Mail parsing helpers and the legacy adapter-backed index used for structured owner records.
+"""Mail parsing helpers and the generic encrypted index adapter for structured local records.
 
-Provider email does not enter this index. Gmail messages and their attachments are read live
-through LiveMailEvidence; attachment text is exposed only after the quarantined safety review.
-The index implementation below remains for non-mail record adapters and is not configured
-for the mail source.
+Provider email and attachments are live evidence through LiveMailEvidence; they are never
+stored or searched through this module. The index adapter below serves non-mail record sources.
 """
 
 from __future__ import annotations
@@ -365,26 +363,7 @@ class _Guarded:
         self._guard()
         return message
 
-    def supports_attachment_snapshot(self) -> bool:
-        """Report whether the underlying mailbox can provide attachment snapshots."""
-        return callable(getattr(self._mailbox, "attachment_snapshot", None))
-
-    def review_snapshot(self, message_id: str, version: str, checkpoint: Callable[[], None]) -> bytes:
-        """Separate capability; ordinary listing and reading cannot call it."""
-        self._guard()
-        checkpoint()
-        reader = getattr(self._mailbox, "attachment_snapshot", None)
-        if not callable(reader):
-            raise AttachmentRefused("attachment_message_unavailable")
-        raw = reader(message_id, version, checkpoint=checkpoint)
-        checkpoint()
-        self._guard()
-        if not isinstance(raw, bytes) or not 0 < len(raw) <= MAX_REVIEW_MESSAGE_BYTES:
-            raise AttachmentRefused("attachment_message_oversized")
-        return raw
-
-
-_SCHEMA = """
+    _SCHEMA = """
 CREATE TABLE IF NOT EXISTS msgs (
   message_id TEXT PRIMARY KEY, source_id TEXT UNIQUE NOT NULL, status TEXT NOT NULL, reason TEXT, version TEXT, content_sha TEXT, sort_ts REAL,
   sender TEXT, date TEXT, subject TEXT, body TEXT, seen_gen INTEGER NOT NULL DEFAULT 0);
@@ -837,34 +816,6 @@ class MailIndex(IndexStore):
         return out
 
     @property
-    def attachment_store_connected(self) -> bool:
-        """INS-01 / PAGE-01: whether an attachment index is connected here. False means the attachment facts are not built (status not_built)."""
-        return self._attachment_store is not None
-
-    def list_attachment_facts(self, limit: int = MAX_FACTS) -> list[dict[str, Any]]:
-        """INS-01 / PAGE-01: read-only facts about the attachments of indexed messages (name, type, date, sender, amount, due date), newest message first.
-        Empty unless the mail grant and the mail-attachment grant both hold now and an attachment store is connected. No text, no mailbox id."""
-        self._require()
-        if self._attachment_store is None or not self._attachment_allowed(lambda: True):
-            return []
-        with self._lock:
-            rows = self._conn.execute(
-                "SELECT source_id, content_sha, sender, sort_ts FROM msgs WHERE status='indexed' AND content_sha IS NOT NULL "
-                "ORDER BY sort_ts DESC, source_id LIMIT ?",
-                (USEFUL_SCAN_LIMIT,),
-            ).fetchall()
-        out: list[dict[str, Any]] = []
-        cap = max(0, min(limit, MAX_FACTS))
-        for r in rows:
-            if len(out) >= cap:
-                break
-            entries = self._attachment_store.stored(str(r["source_id"]), str(r["content_sha"]))
-            for fact in attachment_facts(entries or [], sender=str(r["sender"] or ""), sent=iso_utc(r["sort_ts"]) or ""):
-                if len(out) >= cap:
-                    break
-                out.append(fact)
-        return out
-
     def fingerprints(self) -> dict[str, tuple[str, str | None]] | None:
         """UC-005: every indexed item's content hash and date, by source id (no content). None while this source is not permitted."""
         if not self._access.permitted(self.source_type):
@@ -897,136 +848,6 @@ class MailIndex(IndexStore):
         if parsed is None or not self._access.permitted(self.source_type):
             return None
         return parsed.subject, parsed.date, str(row["content_sha"])
-
-    def attachment_review_available(self, current_authority: Callable[[], bool]) -> bool:
-        """Report whether attachment review is possible, given the mailbox and the current authority."""
-        return self._mailbox.supports_attachment_snapshot() and self._attachment_allowed(current_authority)
-
-    def review_attachment_choices(self, source_id: str, expected_body: str, current_authority: Callable[[], bool]) -> dict[str, Any]:
-        """Owner request only: list one chosen message's quarantined choices; never add them to the index."""
-        raw = self._attachment_bytes(source_id, expected_body, current_authority)
-        choices, blocked = list_selected_attachments(raw)
-        self._require_attachment(current_authority)
-        return {
-            "message_sha256": hashlib.sha256(raw).hexdigest(),
-            "choices": [{"path": list(path), "name": label} for path, label in choices],
-            "blocked": blocked,
-        }
-
-    def review_attachment(
-        self,
-        source_id: str,
-        expected_body: str,
-        selection: SelectedAttachment,
-        current_authority: Callable[[], bool],
-    ) -> ReviewedAttachment:
-        """Read only one exact selected MIME part with an independent, still-current review grant."""
-        return review_selected_attachment(
-            selection,
-            read_message_snapshot=lambda: self._attachment_bytes(source_id, expected_body, current_authority),
-            current_authority=lambda: self._attachment_allowed(current_authority),
-        )
-
-    def attachment_search_targets(self, limit: int, current_authority: Callable[[], bool]) -> tuple[tuple[MailboxAttachmentTarget, ...], bool]:
-        """Return up to limit attachment search targets that the current authority allows."""
-        self._require_attachment(current_authority)
-        with self._lock:
-            rows = self._conn.execute(
-                "SELECT source_id,content_sha,version FROM msgs WHERE status='indexed' AND content_sha IS NOT NULL AND version IS NOT NULL "
-                "ORDER BY sort_ts DESC,message_id LIMIT ?",
-                (limit + 1,),
-            ).fetchall()
-        self._require_attachment(current_authority)
-        partial = len(rows) > limit or not self.coverage()["complete"]
-        return tuple(MailboxAttachmentTarget(str(row["source_id"]), str(row["content_sha"]), str(row["version"])) for row in rows[:limit]), partial
-
-    def search_attachment_message(
-        self,
-        target: MailboxAttachmentTarget,
-        pattern: re.Pattern[str],
-        current_authority: Callable[[], bool],
-        before_deadline: Callable[[], bool],
-    ) -> tuple[str, str, list[dict[str, Any]], list[dict[str, Any]], bool]:
-        """Search one message's attachment for the pattern and return the matches and scan counts."""
-        raw = self._attachment_bytes(target.source_id, target.body_version, current_authority, expected_listing=target.listing_version)
-        found, scans, partial = search_mailbox_snapshot(raw, pattern, lambda: self._attachment_allowed(current_authority), before_deadline)
-        row = self._attachment_row(target.source_id)
-        self._require_attachment(current_authority)
-        if row is None or row["content_sha"] != target.body_version or row["version"] != target.listing_version:
-            raise AttachmentRefused("attachment_message_changed")
-        return str(row["subject"] or ""), hashlib.sha256(raw).hexdigest(), found, scans, partial
-
-    def inspect_mailbox_attachment(
-        self,
-        target: MailboxAttachmentTarget,
-        selection: SelectedAttachment,
-        current_authority: Callable[[], bool],
-    ) -> ReviewedAttachment:
-        """Review the selected attachment of a mailbox message from a snapshot of its bytes."""
-        return review_selected_attachment(
-            selection,
-            read_message_snapshot=lambda: self._attachment_bytes(
-                target.source_id,
-                target.body_version,
-                current_authority,
-                expected_listing=target.listing_version,
-            ),
-            current_authority=lambda: self._attachment_allowed(current_authority),
-        )
-
-    def _attachment_allowed(self, current_authority: Callable[[], bool]) -> bool:
-        # The caller binds the active owner and the grant generations; the
-        # data layer also requires both scopes independently at every byte boundary.
-        return (
-            self._attachment_scope is not None
-            and current_authority()
-            and self._access.permitted(self.source_type)
-            and (self._attachment_permitted() if self._attachment_permitted is not None else self._access.permitted(self._attachment_scope))
-        )
-
-    def _require_attachment(self, current_authority: Callable[[], bool]) -> None:
-        if not self._attachment_allowed(current_authority):
-            raise AttachmentRefused("attachment_permission_changed")
-
-    def _attachment_row(self, source_id: str):
-        with self._lock:
-            return self._conn.execute("SELECT * FROM msgs WHERE source_id=? AND status='indexed'", (source_id,)).fetchone()
-
-    def _attachment_bytes(
-        self,
-        source_id: str,
-        expected_body: str,
-        current_authority: Callable[[], bool],
-        *,
-        expected_listing: str | None = None,
-    ) -> bytes:
-        def checkpoint() -> None:
-            self._require_attachment(current_authority)
-
-        checkpoint()
-        row = self._attachment_row(source_id)
-        if (
-            row is None
-            or row["content_sha"] != expected_body
-            or not row["version"]
-            or (expected_listing is not None and row["version"] != expected_listing)
-            or self._current(row) is None
-        ):
-            checkpoint()
-            raise AttachmentRefused("attachment_message_changed")
-        try:
-            raw = self._mailbox.review_snapshot(row["message_id"], row["version"], checkpoint)
-        except PermissionRevoked:
-            raise AttachmentRefused("attachment_permission_changed") from None
-        except AttachmentSnapshotChanged:
-            raise AttachmentRefused("attachment_message_changed") from None
-        except OSError:
-            raise AttachmentRefused("attachment_message_unavailable") from None
-        if self._current(row) is None or self._attachment_row(source_id) != row:
-            checkpoint()
-            raise AttachmentRefused("attachment_message_changed")
-        checkpoint()
-        return raw
 
     def _current(self, row: Any) -> Parsed | None:
         try:
