@@ -393,7 +393,8 @@
     "SourcesList",
     "LearningFeedbackRequest",
     "LearningFeedbackReceipt",
-    "LearningReport"
+    "LearningReport",
+    "LearningRecommendationResult"
   ],
   "$defs": {
     "HandoffControl": {
@@ -28738,6 +28739,64 @@
         }
       },
       "description": "Aggregate counts only; individual feedback events and personal content are never returned."
+    },
+    "LearningRecommendationResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "recommendation"
+      ],
+      "properties": {
+        "recommendation": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "workflow",
+                "recommended_strategy",
+                "observations",
+                "confidence_floor",
+                "compared_with",
+                "advisory_only",
+                "requires_owner_approval"
+              ],
+              "properties": {
+                "workflow": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_.-]{0,47}$"
+                },
+                "recommended_strategy": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_.-]{0,47}$"
+                },
+                "observations": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "confidence_floor": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "compared_with": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_.-]{0,47}$"
+                },
+                "advisory_only": {
+                  "const": true
+                },
+                "requires_owner_approval": {
+                  "const": true
+                }
+              }
+            }
+          ]
+        }
+      }
     }
   }
 }
