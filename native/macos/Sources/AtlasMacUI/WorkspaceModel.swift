@@ -179,6 +179,29 @@ final class WorkspaceModel: ObservableObject {
         await refreshPortfolio()
     }
 
+    /// Keep the native app attached to its existing owner identity. A Core restart never creates a new enrolment.
+    /// The lightweight signed consent read detects loss; a successful retry reloads model choice and visible work.
+    func monitorConnection() async {
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(15))
+            guard !Task.isCancelled, let core else { continue }
+            do {
+                _ = try await core.consent()
+                if !connected { await refreshConnection() }
+            } catch {
+                guard connected else { continue }
+                connected = false
+                allowedSources = []
+                selectedSources = []
+                modelChoice = nil
+                portfolio = nil
+                await continuity?.markOffline()
+                for index in turns.indices { turns[index].freshness = .offline }
+                describe(error)
+            }
+        }
+    }
+
     /// "Internet for answers": the Core's owner switch, shown on Settings and beside the Ask field. Nil when the Core cannot be asked.
     func loadInternetForAnswers() async {
         guard let core else { internetForAnswers = nil; return }
