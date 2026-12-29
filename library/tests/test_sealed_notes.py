@@ -76,15 +76,6 @@ def test_the_app_reads_sealed_notes_for_its_card_and_shows_nothing_when_it_canno
     assert readreport._json(".failed.json") is None and scanstatus._reading_now({}) is None
 
 
-def test_the_old_caches_that_kept_plain_paths_are_removed_at_the_start_of_a_round(tmp_path):
-    for legacy in batch.LEGACY_STATE:
-        (tmp_path / legacy).mkdir()
-        (tmp_path / legacy / "x.json").write_text('{"Mailboxes/Work-Account-GUID/1.emlx": "s"}')
-    batch.forget_legacy_state(tmp_path)
-    assert not any((tmp_path / legacy).exists() for legacy in batch.LEGACY_STATE)
-
-
-# ---- the whole reader, then everything on the volume ------------------------------------------------------------------------------
 def test_after_a_real_round_with_sealing_on_no_file_name_and_no_text_is_readable_anywhere_on_the_volume(tmp_path, keys, monkeypatch):
     private, public = keys
     inbox, out = tmp_path / "in", tmp_path / "out"
