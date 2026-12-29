@@ -8,11 +8,11 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping, Sequence
-from datetime import date
+from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
-from .finance_calc import MONEY_DOMAIN
+from .finance_calc import MONEY_DOMAIN, CalcError, Tx, total
 from .health_calc import HEALTH_DOMAIN
 from .rules import load_rules
 
@@ -234,13 +234,17 @@ def compute_cards(
     mail: Mapping[str, Any] | None = None,
     travel: Mapping[str, Any] | None = None,
     health: Mapping[str, Any] | None = None,
+    trips: Sequence[Mapping[str, Any]] | None = None,
 ) -> list[dict[str, str]]:
     """Build at most five deterministic cards, with no more than two per granted area."""
+    travel_cards = _simple_domain_cards("travel", travel)[:2]
+    if trips:
+        travel_cards = [_card("travel", "Trips on file", str(len(trips)), "Connected travel records"), *travel_cards][:2]
     groups = (
         money_cards(money)[:2],
         document_cards(documents)[:2],
         mail_cards(mail)[:2],
-        _simple_domain_cards("travel", travel)[:2],
+        travel_cards,
         _simple_domain_cards("wellbeing", health)[:2],
     )
     cards: list[dict[str, str]] = []
@@ -267,6 +271,21 @@ def _simple_domain_cards(kind: str, source: Mapping[str, Any] | None) -> list[di
 def facts(cards: Sequence[Mapping[str, str]]) -> list[str]:
     """Numbered, content-minimal facts for wording; omit file names, senders and private identifiers."""
     return [f"{index}|{card['kind']}|{card['title']}|{card['value']}|{card['detail']}" for index, card in enumerate(cards, 1)]
+
+
+def spending_split(items: Sequence[Tx], today: date) -> tuple[str, Decimal, Decimal]:
+    """Return today's expenses and the mean daily expense over the preceding fixed window, in one currency."""
+    expenses = [item for item in items if item.kind == "expense"]
+    currencies = {item.currency for item in expenses}
+    if len(currencies) > 1:
+        raise CalcError("mixed_currency")
+    currency = next(iter(currencies), items[0].currency if items else "EUR")
+    today_key = today.isoformat()
+    start_key = (today - timedelta(days=SPENDING_WINDOW)).isoformat()
+    spent_today = total([item for item in expenses if item.day == today_key])
+    prior = total([item for item in expenses if start_key <= item.day < today_key])
+    usual = (prior / Decimal(SPENDING_WINDOW)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    return currency, spent_today, usual
 
 
 def apply_wording(cards: Sequence[dict[str, str]], reply: str) -> list[dict[str, str]]:
