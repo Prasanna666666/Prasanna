@@ -8,10 +8,13 @@ from __future__ import annotations
 
 import json
 import os
+import threading
+import time
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from kit import sign
 
+from . import gmail_credentials, gmail_safety
 from .gmail import client_from_keychain
 from .gmail_updates import refresh_gmail_updates
 
@@ -84,9 +87,24 @@ class GmailServiceHandler(BaseHTTPRequestHandler):
         return
 
 
+def _update_signatures_periodically() -> None:
+    while True:
+        time.sleep(6 * 60 * 60)
+        gmail_safety.update_clamav_signatures()
+
+
 def serve(host: str = "0.0.0.0", port: int = 8503) -> int:
     if sign.required() and sign.key() is None:
         raise RuntimeError("The Gmail connector requires the platform signing key")
+    client_id = os.environ.get("ATLAS_GMAIL_CLIENT_ID", "").strip()
+    try:
+        has_refresh_token = bool(gmail_credentials.load_refresh_token())
+    except gmail_credentials.CredentialStoreUnavailable:
+        has_refresh_token = False
+    if client_id and has_refresh_token:
+        if not gmail_safety.update_clamav_signatures():
+            raise RuntimeError("Gmail connector cannot start without current ClamAV definitions")
+        threading.Thread(target=_update_signatures_periodically, name="gmail-clamav-updates", daemon=True).start()
     server = ThreadingHTTPServer((host, port), GmailServiceHandler)
     print(f"Gmail connector is listening on {host}:{port}", flush=True)
     try:
