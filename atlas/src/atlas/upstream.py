@@ -423,6 +423,19 @@ class Upstreams:
         self.crosschecker.start(matters, [i for i in items if i.get("kind") != "matter"])  # in the background; the calendar uses what is known now
         return dots.agenda(items, datetime.now().astimezone().date().isoformat(), days, self.crosschecker.known(matters))
 
+    def gmail_updates(self) -> dict[str, Any]:
+        """Poll the Documents service's transient Gmail history feed; message content is never persisted."""
+        module = self.modules.get("documents")
+        if module is None:
+            return {"connected": False, "messages": [], "new_messages": 0, "error": None}
+        status, body = self._authed(module, "GET", "/api/gmail/updates", 35.0)
+        if status != HTTPStatus.OK:
+            raise RuntimeError("Gmail updates could not be retrieved from Documents")
+        result = json.loads(body)
+        if not isinstance(result, dict):
+            raise ValueError("Gmail updates returned an invalid response")
+        return result
+
     def home(self) -> dict[str, Any]:
         """Fetch every available dashboard card and report whether the whole refresh succeeded."""
         targets = [m for m in self.modules.values() if m.highlights]
@@ -446,6 +459,19 @@ class Upstreams:
         health = self.health()
         builds = {"atlas": os.environ.get("ATLAS_BUILD", "unknown")[:12], **{m: h["build"] for m, h in health.items() if h.get("build")}}
         found = {m.id: card for m, card in zip(targets, cards, strict=True) if card is not None}
+        if "documents" in self.modules and "documents" in found:
+            try:
+                mail = self.gmail_updates()
+                found["documents"]["mail"] = mail
+                mail_items = [
+                    {"label": str(item.get("subject") or "(no subject)")[:80], "value": str(item.get("from") or "")[:80], "kind": "mail"}
+                    for item in mail.get("messages", [])[:3]
+                ]
+                found["documents"]["items"] = [*mail_items, *found["documents"].get("items", [])][:5]
+                if mail.get("error"):
+                    errors["gmail"] = str(mail["error"])
+            except (OSError, http.client.HTTPException, ValueError, RuntimeError):
+                errors["gmail"] = "Gmail could not be refreshed"
         if "calendar" in self.modules:
             found["calendar"] = self._calendar_card()
         complete = not errors
