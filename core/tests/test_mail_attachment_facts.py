@@ -38,7 +38,7 @@ def test_extracted_attachment_entry_reads_only_conservative_bill_amount_and_due_
         "pdf",
         "Invoice total 500.00 EUR. Payment due by 2027-01-31.",
     )
-    assert entry == {"name": "invoice.pdf", "type": "pdf", "amount": "500.00", "due": "2027-01-31"}
+    assert entry == {"name": "invoice.pdf", "type": "pdf", "amount": "500.00", "currency": "EUR", "due": "2027-01-31"}
 
 
 def test_extracted_attachment_entry_ignores_unqualified_numbers_and_invalid_dates():
