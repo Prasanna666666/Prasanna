@@ -52,7 +52,7 @@ def test_live_provider_mail_grant_does_not_depend_on_an_os_mail_permission(tmp_p
             pass
 
         def source_configured(self, source):
-            return source == "mail"
+            return source in {"mail", "mail_attachment"}
 
         def grants_for(self, source):
             return [{"revoked": False, "id": "mail-grant"}]
@@ -61,6 +61,7 @@ def test_live_provider_mail_grant_does_not_depend_on_an_os_mail_permission(tmp_p
         def current(self, source):
             raise AssertionError("live Gmail must use its provider sign-in, not an OS Mail permission")
 
-    access = SourceAccess(Designations(), NoOSPermission(), provider_backed={"mail"})
+    access = SourceAccess(Designations(), NoOSPermission(), provider_backed={"mail", "mail_attachment"})
 
     assert access._grants_for("mail") == [{"revoked": False, "id": "mail-grant"}]
+    assert access._grants_for("mail_attachment") == [{"revoked": False, "id": "mail-grant"}]
