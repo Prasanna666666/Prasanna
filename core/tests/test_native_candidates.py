@@ -368,5 +368,9 @@ def test_native_settings_remove_duplicate_model_routing_and_redundant_start_choi
     for settings in (mac_settings, ios_settings):
         assert '(.chat, "Chat")' not in settings
         assert "Which model answers" not in settings
+        assert "Installed models" not in settings
+        assert "Answering now" not in settings
+        assert "Show the model in answers" not in settings
+    assert "showModelKey" not in mac_preferences and "showModelKey" not in ios_preferences
     assert "Run the welcome steps again" not in mac_settings
     assert "func restartWelcome()" not in mac_workspace
