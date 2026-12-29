@@ -80,6 +80,22 @@ def test_dashboard_refresh_updates_data_without_starting_a_file_scan(running, mo
     assert refused[0] == 403
 
 
+def test_dashboard_refresh_does_not_advance_timestamp_when_incomplete(running, monkeypatch):
+    monkeypatch.setattr(
+        running.atlas.upstreams,
+        "home",
+        lambda: {"complete": False, "refreshed_at": None, "errors": {"documents": "Documents did not refresh"}},
+    )
+    host = f"atlas.localhost:{running.port}"
+    headers = {"Origin": f"http://{host}", "X-Atlas": "1"}
+    status, _, body = running.request("POST", "/_atlas/api/refresh", host, b"", headers)
+    result = json.loads(body)
+    assert status == 200
+    assert result["ok"] is False
+    assert result["refreshed_at"] is None
+    assert result["errors"] == {"documents": "Documents did not refresh"}
+
+
 def start_update(running, origin=True, header=True):
     headers = {}
     if origin:
