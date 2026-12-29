@@ -103,8 +103,10 @@ def test_attachment_fact_read_is_withheld_if_the_attachment_grant_changes_during
     access = Access()
     port = ProviderPort()
 
+    original_request = port.request
+
     def request(owner, provider, operation, body, current):
-        result, valid = port.request(owner, provider, operation, body, current)
+        result, valid = original_request(owner, provider, operation, body, current)
         if operation == "attachments":
             access.grants.pop("mail_attachment", None)
         return result, valid
