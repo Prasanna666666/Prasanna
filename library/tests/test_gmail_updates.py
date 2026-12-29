@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from pathlib import Path
-
 from library import gmail_updates
 from library.gmail import SafeGmailMessage
 
