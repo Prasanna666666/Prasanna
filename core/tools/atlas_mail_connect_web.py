@@ -16,7 +16,7 @@ from typing import Any
 import atlas_cache_box as cache_box  # SEC-06: sealed with the website's Keychain key; no key, no history is read or written
 from atlas_mail_web import _e, _notice, _page  # the mail pages' own layout and escaping
 
-from atlas_core.gmail_mailbox import GmailSignIn
+from atlas_core.gmail_sign_in import GmailSignIn
 from atlas_core.identity import write_durably
 from atlas_core.macos import KeychainError, KeychainItems, KeychainSecrets, connector_installation_scope
 
@@ -29,7 +29,7 @@ OWNER = "owner"  # the website has one owner
 MAX_CLIENT_ID = 200
 REFUSED = "That client ID was refused. Copy it from Google Cloud; it ends in .apps.googleusercontent.com."
 STATES = {
-    "connected": "Gmail is connected on this computer. Ask for mail in the chat box on Home: tick Also look in my Gmail and type, for example, emails about the boiler.",
+    "connected": "Gmail is connected on this computer. Ask your main Atlas chat about your mail; messages and attachments are retrieved live under their separate permissions.",
     "waiting": "Waiting for Google. Finish the sign-in in the browser tab that opened.",
     "not_connected": "Gmail is not connected on this computer.",
     "unavailable": "Gmail sign-in is not available right now.",
