@@ -37,6 +37,7 @@ final class WorkspaceModel: ObservableObject {
     }
     struct Turn: Identifiable {
         let taskID: String; let question: String; var state: TaskPhase; var answer: AnswerEnvelope?
+        let temporary: Bool
         var freshness: ContinuityFreshness = .current
         /// The answer as the Core streams it (partial_answer events), shown as the answer until the final one replaces it.
         var streamed = StreamedAnswer()
@@ -60,6 +61,8 @@ final class WorkspaceModel: ObservableObject {
     @Published private(set) var sourceUpdates: [SourceUpdate] = []
     @Published var temporary = false
     @Published private(set) var turns: [Turn] = []
+    @Published private(set) var learningFeedbackSubmitted: Set<String> = []
+    @Published private(set) var learningRecommendation: LearningRecommendation?
     @Published private(set) var activeTaskID: String?
     @Published private(set) var submitting = false
     @Published private(set) var waitingForRetry = false
@@ -382,7 +385,7 @@ final class WorkspaceModel: ObservableObject {
             let task = try await core.submit(request)
             waitingForRetry = false; self.request = nil; draft = ""
             if !turns.contains(where: { $0.taskID == task.taskId }) {
-                turns.append(Turn(taskID: task.taskId, question: request.objective, state: task.state, answer: nil))
+                turns.append(Turn(taskID: task.taskId, question: request.objective, state: task.state, answer: nil, temporary: request.temporary))
             }
             lastConversationTask = task.taskId; activeTaskID = task.taskId
             continuity = ContinuitySession(core: core, selection: .owned(taskID: task.taskId, conversationID: task.conversationId))
@@ -468,6 +471,22 @@ final class WorkspaceModel: ObservableObject {
     func replyToAgentRun() async {
         guard let core, let id = activeTaskID, !reply.isEmpty else { return }
         do { try await core.replyToAgentRun(id, answer: reply); reply = ""; watch(id) } catch { describe(error) }
+    }
+
+    /// Record explicit feedback on a completed answer. Only the actual model route and rating leave this view.
+    func recordLearningFeedback(taskID: String, answer: AnswerEnvelope, signal: String) async {
+        guard let core, !learningFeedbackSubmitted.contains(taskID),
+              let turn = turns.first(where: { $0.taskID == taskID }), !turn.temporary else { return }
+        let raw = answer.model?.modelId ?? "passages"
+        var strategy = raw.lowercased().map { $0.isLetter || $0.isNumber || "_.-".contains($0) ? $0 : "-" }.reduce(into: "") { $0.append($1) }
+        strategy = String(strategy.prefix(48)).trimmingCharacters(in: CharacterSet(charactersIn: ".-"))
+        if strategy.isEmpty || strategy.first?.isLetter != true { strategy = "model-" + String(strategy.prefix(42)) }
+        do {
+            _ = try await core.recordLearningFeedback(strategy: strategy, signal: signal)
+            learningFeedbackSubmitted.insert(taskID)
+            learningRecommendation = try? await core.learningRecommendation(workflow: "chat")
+            message = "Thanks. Atlas will use this feedback to compare future approaches."
+        } catch { describe(error) }
     }
 
     func openSource(taskID: String, index: Int, citation: AnswerEnvelope.Citation) async {
