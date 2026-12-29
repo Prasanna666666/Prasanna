@@ -93,6 +93,13 @@ def _get_indexing_settings(state: State, conn, query: dict[str, str]) -> dict:
     return preferences.get_preferences()
 
 
+def _get_gmail_updates(state: State, conn, query: dict[str, str]) -> dict:
+    """Fetch new Gmail history transiently; only a metadata cursor is persisted."""
+    from .gmail_updates import refresh_gmail_updates
+
+    return refresh_gmail_updates()
+
+
 def _post_indexing_settings(state: State, conn, body: dict) -> dict:
     try:
         return {"ok": True, **preferences.set_preferences(body)}
@@ -294,6 +301,7 @@ GET_ROUTES = {
     "/api/pictures": _get_pictures,
     "/api/pictures/status": _get_pictures_status,
     "/api/settings/indexing": _get_indexing_settings,
+    "/api/gmail/updates": _get_gmail_updates,
     "/api/scan": scanstatus._scan_status,
     "/api/trace": _get_trace,
     "/api/highlights": _get_highlights,
