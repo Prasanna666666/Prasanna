@@ -425,11 +425,6 @@ struct SettingsScreen: View {
                     row("Updates", "Not managed by this Core")
                 }
             }
-            group("About") {
-                row("Version", model.update?.installed ?? "Not reported")
-                row("Connection", "This Mac only")
-                row("Internet", "Only when you ask")
-            }
         }
     }
 
