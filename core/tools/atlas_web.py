@@ -973,6 +973,18 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"notice": "The Core did not take the question."})})
         self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"task": task_id})})
 
+    def _learning_feedback_post(self) -> None:
+        """Record the owner's explicit rating of one completed, non-temporary chat answer."""
+        try:
+            form = {key: str(value) for key, value in read_form(self).items()}
+        except ValueError:
+            return self._send(400, b"The form is too large or not valid.", "text/plain")
+        task_id = form.get("task", "")
+        recorded = chat_web.submit_learning_feedback(self.site.core_link, form)
+        notice = "Thanks. Atlas will use this feedback to compare future approaches." if recorded else "Feedback was not recorded. Reopen the answer and try again."
+        target = "/home?" + urlencode({"task": task_id, "notice": notice})
+        return self._send(303, b"", "text/plain", {"Location": target})
+
     def _lookup_post(self) -> None:
         """UC-L07: the owner's explicit public lookup, shown on Home with the answer that was there."""
         try:
@@ -1491,6 +1503,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._desktop_post()
         if parts.path in atlas_screen_web.POST_PATHS:  # UC-036
             return self._send(200, atlas_screen_web.handle(parts.path, self.site.screen))
+        if parts.path == "/chat/feedback":
+            return self._learning_feedback_post()
         if parts.path == "/chat/stop":
             return self._chat_stop()
         if parts.path in ("/chat/pause", "/chat/resume"):  # UC-004
