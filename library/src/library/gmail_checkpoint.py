@@ -6,7 +6,6 @@ history page has completed retrieval and safety processing successfully.
 
 from __future__ import annotations
 
-import contextlib
 import json
 import os
 import tempfile
@@ -77,7 +76,9 @@ def save_checkpoint(path: Path, history_id: str, expected_previous: str | None =
         finally:
             os.close(directory_fd)
     except OSError as exc:
-        with contextlib.suppress(OSError):
+        try:
             os.unlink(temporary)
+        except OSError:
+            pass
         raise CheckpointError("Gmail checkpoint could not be saved") from exc
     return checkpoint
