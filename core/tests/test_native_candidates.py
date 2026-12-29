@@ -374,3 +374,6 @@ def test_native_settings_remove_duplicate_model_routing_and_redundant_start_choi
     assert "showModelKey" not in mac_preferences and "showModelKey" not in ios_preferences
     assert "Run the welcome steps again" not in mac_settings
     assert "func restartWelcome()" not in mac_workspace
+    assert "case general, data, notifications, more" in mac_settings
+    assert "case general, data, notifications, more" in ios_settings
+    assert 'group("About")' not in mac_settings
