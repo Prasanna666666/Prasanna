@@ -2,8 +2,12 @@
 
 from types import SimpleNamespace
 
+import pytest
+
 from atlas_core.app import Core, _purge_legacy_mail_indexes
 from atlas_core.rules import load_rules
+from atlas_core.access import AllowAll
+from atlas_core.mail import InMemoryMailbox, MailIndex
 
 
 def test_startup_migration_removes_legacy_mail_and_attachment_database_files(tmp_path):
@@ -43,3 +47,10 @@ def test_core_index_builder_skips_mail_sources_even_if_the_host_still_supplies_t
     assert core._build_indexes(config) == {}
     assert not (tmp_path / f"{rules.mail_index_source}.db").exists()
     assert not (tmp_path / f"{rules.attachment_type}.db").exists()
+
+
+def test_mail_and_attachment_sources_are_rejected_by_the_generic_index_constructor(tmp_path):
+    rules = load_rules()
+    for source in (rules.mail_index_source, rules.attachment_type):
+        with pytest.raises(ValueError, match="provider_mail_is_live_only"):
+            MailIndex(tmp_path / f"{source}.db", "key", InMemoryMailbox(), source, access=AllowAll())
