@@ -122,6 +122,38 @@ def mail_cards(mail: Mapping[str, Any] | None) -> list[dict[str, str]]:
     return cards[:2]
 
 
+def _today_spending_card(spending: Mapping[str, Any] | None) -> dict[str, str] | None:
+    """Show only the exact, code-computed daily spend and comparison returned by Finance."""
+    if not spending or spending.get("state") != "ready":
+        return None
+    currency = spending.get("currency")
+    if not isinstance(currency, str) or not re.fullmatch(r"[A-Z]{3}", currency):
+        return None
+    try:
+        spent = Decimal(str(spending["today"]))
+        usual = Decimal(str(spending["usual"]))
+    except (KeyError, ArithmeticError, ValueError):
+        return None
+    if not spent.is_finite() or not usual.is_finite() or spent < 0 or usual < 0:
+        return None
+    return _card(
+        "money",
+        "Spent today",
+        f"{currency} {spent.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)}",
+        f"Usual day: {currency} {usual.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)}",
+    )
+
+
+def _health_week_card(health_week: Mapping[str, Any] | None) -> dict[str, str] | None:
+    """Show the count of recent readings, never an interpretation or health recommendation."""
+    if not health_week or health_week.get("state") != "ready":
+        return None
+    count = health_week.get("reading_count")
+    if type(count) is not int or count <= 0:
+        return None
+    return _card("wellbeing", "Health readings this week", str(count), "Recorded in the last seven days")
+
+
 def today_candidates(  # noqa: PLR0913 - one named input per source
     *,
     money: Mapping[str, Any] | None = None,
@@ -136,12 +168,23 @@ def today_candidates(  # noqa: PLR0913 - one named input per source
 ) -> list[dict[str, str]]:
     """Every card the Today page may choose from, across the granted inputs only (an ungranted or missing input contributes nothing).
     `spending` (money grant), `health_week` (Health grant) and `today` (the owner's date) are optional; without them their cards are not made."""
-    # Keep this candidate builder deterministic and limited to the inputs this module can
-    # validate. Richer domain cards are added by their owning domain services.
+    money_group = money_cards(money)
+    spending_card = _today_spending_card(spending)
+    if spending_card is not None:
+        money_group = [spending_card, *money_group]
+    travel_group = _simple_domain_cards("travel", travel)
+    if trips:
+        travel_group = [_card("travel", "Trips on file", str(len(trips)), "Connected travel records"), *travel_group]
+    health_group = _simple_domain_cards("wellbeing", health)
+    health_card = _health_week_card(health_week)
+    if health_card is not None:
+        health_group = [health_card, *health_group]
     groups = (
-        money_cards(money)[:2],
-        document_cards(documents)[:2],
-        mail_cards(mail)[:2],
+        money_group[:TODAY_PER_KIND],
+        document_cards(documents)[:TODAY_PER_KIND],
+        mail_cards(mail)[:TODAY_PER_KIND],
+        travel_group[:TODAY_PER_KIND],
+        health_group[:TODAY_PER_KIND],
     )
     return [card for group in groups for card in group]
 
