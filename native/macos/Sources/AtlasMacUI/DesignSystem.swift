@@ -65,7 +65,6 @@ enum AtlasPreferences {
     }
     /// The weather line on Home is on by default.
     static var weatherLine: Bool { UserDefaults.standard.object(forKey: weatherLineKey) as? Bool ?? true }
-    static let showModelKey = "atlas.settings.showModel"
     /// Insights: sources left out of Today's insights and whether they show on Today.
     static let insightSourcesOffKey = "atlas.settings.insightSourcesOff"
     static let showInsightsKey = "atlas.settings.showInsights"
