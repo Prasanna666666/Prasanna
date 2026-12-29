@@ -134,6 +134,7 @@ def test_pages_and_dashboards_use_the_same_live_connector_for_mail_and_attachmen
             }
         ],
     }
+    assert live.get(mail["items"][0]["source_id"]) is not None
     assert attachments["state"] == "available"
     assert attachments["items"] == [{"name": "invoice.txt", "type": "txt", "amount": "500.00", "due": "2027-01-31", "sender": "billing@example.invalid", "date": "2026-12-01T09:00:00+00:00"}]
 
