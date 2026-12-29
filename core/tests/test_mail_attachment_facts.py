@@ -48,3 +48,12 @@ def test_extracted_attachment_entry_ignores_unqualified_numbers_and_invalid_date
         "Reference 500.00. Deadline is 2027-02-31.",
     )
     assert entry == {"name": "notes.txt", "type": "txt"}
+
+
+
+def test_extracted_attachment_entry_normalizes_european_and_us_grouped_amounts():
+    european = extracted_attachment_entry("eu.pdf", "pdf", "Invoice total 1.234,56 EUR.")
+    american = extracted_attachment_entry("us.pdf", "pdf", "Invoice total USD 1,234.56.")
+
+    assert european["amount"] == american["amount"] == "1234.56"
+    assert european["currency"] == "EUR" and american["currency"] == "USD"
