@@ -16,12 +16,14 @@ from atlas_core.live_mail_evidence import LiveMailEvidence
 from atlas_core.pages import attachments_visual
 
 
+
 class Clients:
     def active_owner(self):
         return "owner"
 
     def is_owner(self, owner):
         return owner == "owner"
+
 
 
 class Access:
@@ -33,6 +35,7 @@ class Access:
 
     def retain_granted(self, observed):
         return {source for source, grant in observed.items() if self.grant_id(source) == grant}
+
 
 
 class ProviderPort:
@@ -76,6 +79,7 @@ class ProviderPort:
         return self.request(owner, provider, "preview", {"ticket": ticket, "position": position}, current)
 
 
+
 def test_chat_mail_passages_are_provider_backed_and_citations_reopen_the_exact_message():
     access, port = Access(), ProviderPort()
     live = LiveMailEvidence(port, Clients(), access, ("gmail",))
@@ -92,6 +96,7 @@ def test_chat_mail_passages_are_provider_backed_and_citations_reopen_the_exact_m
     source = sources.get(evidence["source_id"])
     assert source is not None and "Invoice AC-21 is 500 EUR." in source.text
     assert port.calls.count("search") >= 2  # retrieval and exact citation revalidation
+
 
 
 def test_chat_attachment_passages_use_the_mail_grant_and_quarantined_preview():
@@ -111,12 +116,14 @@ def test_chat_attachment_passages_use_the_mail_grant_and_quarantined_preview():
     assert port.calls.count("attachments") >= 2
 
 
+
 def test_attachment_retrieval_needs_no_separate_attachment_grant():
     access, port = Access(), ProviderPort()
     live = LiveMailEvidence(port, Clients(), access, ("gmail",))
 
     assert len(live.search("mail_attachment", "invoice")) == 1
     assert "attachments" in port.calls
+
 
 
 def test_pages_and_dashboards_use_the_same_live_connector_for_mail_and_attachment_facts():
@@ -158,6 +165,7 @@ def test_pages_and_dashboards_use_the_same_live_connector_for_mail_and_attachmen
     ]
 
 
+
 def test_attachment_fact_read_is_withheld_if_the_mail_grant_changes_during_the_provider_read():
     access = Access()
     port = ProviderPort()
@@ -174,6 +182,7 @@ def test_attachment_fact_read_is_withheld_if_the_mail_grant_changes_during_the_p
     live = LiveMailEvidence(port, Clients(), access, ("gmail",))
 
     assert live.list_mail_attachments() == {"state": "not_connected", "items": []}
+
 
 
 def test_page_and_dashboard_delivery_rechecks_the_single_mail_grant():
@@ -201,6 +210,7 @@ def test_page_and_dashboard_delivery_rechecks_the_single_mail_grant():
         raise AssertionError("a revoked/replaced Mail grant must withhold page output")
 
 
+
 def test_page_attachment_facts_ignore_blocked_or_unreviewed_parts():
     access, port = Access(), ProviderPort()
     original_request = port.request
@@ -215,6 +225,7 @@ def test_page_attachment_facts_ignore_blocked_or_unreviewed_parts():
     live = LiveMailEvidence(port, Clients(), access, ("gmail",))
 
     assert live.list_mail_attachments() == {"state": "available", "items": []}
+
 
 
 def test_every_owner_page_receives_live_mail_and_separately_authorised_attachment_facts():
@@ -258,6 +269,7 @@ def test_every_owner_page_receives_live_mail_and_separately_authorised_attachmen
         ], page
 
 
+
 def _page_harness(tmp_path):
     grants = [grant("finance"), grant("mail")]
     harness = Harness(World(tmp_path, grants))
@@ -267,6 +279,7 @@ def _page_harness(tmp_path):
     harness.api._consent = consent
     harness.w.service.finance_summary = lambda: _money("100.00", "125.50")
     return harness
+
 
 
 def test_money_and_documents_pages_render_attachment_facts_from_the_live_connector(tmp_path):
@@ -285,12 +298,14 @@ def test_money_and_documents_pages_render_attachment_facts_from_the_live_connect
     assert "due 2027-01-31" in attachments["items"][0]["value"]
 
 
+
 def test_money_page_includes_live_attachment_facts_under_the_mail_grant(tmp_path):
     harness = _page_harness(tmp_path)
     status, money = harness.json("GET", "/v1/pages/money", version="1.1")
 
     assert status == 200
     assert any(visual["title"] == "Bills in mail attachments (EUR)" for visual in money["visuals"])
+
 
 
 def test_partial_attachment_extracts_never_enter_chat_or_page_evidence():
@@ -310,6 +325,7 @@ def test_partial_attachment_extracts_never_enter_chat_or_page_evidence():
     assert live.list_mail_attachments() == {"state": "available", "items": []}
 
 
+
 def test_money_attachment_visuals_never_mix_or_assume_currencies():
     visuals = attachments_visual(
         "money",
@@ -325,6 +341,7 @@ def test_money_attachment_visuals_never_mix_or_assume_currencies():
         ("Bills in mail attachments (USD)", "USD 200.00"),
         ("Bills in mail attachments", "1 amounts; currency not identified"),
     ]
+
 
 def test_chat_never_falls_back_to_a_local_mailbox_index():
     from types import SimpleNamespace
