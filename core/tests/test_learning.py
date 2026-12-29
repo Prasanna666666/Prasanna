@@ -58,6 +58,13 @@ def test_recommendation_waits_for_two_strategies_and_minimum_evidence(store):
     assert result["requires_owner_approval"] is True
 
 
+def test_recommendation_is_withheld_when_strategies_have_equal_evidence(store):
+    for _ in range(4):
+        store.observe("summarise", "brief", "helpful", lambda: True)
+        store.observe("summarise", "detailed", "helpful", lambda: True)
+    assert store.recommend("summarise") is None
+
+
 def test_abandoned_runs_are_neutral_not_successes(store):
     for _ in range(4):
         store.observe("summarise", "brief", "abandoned", lambda: True)
