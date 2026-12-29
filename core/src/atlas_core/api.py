@@ -249,6 +249,7 @@ TASK_PLAN = "/v1/task-plan"  # UC-061 / UC-062, local owner only; plans, never r
 GOALS, GOAL_SAVE, GOAL_CHANGE = "/v1/goals", "/v1/goals/save", "/v1/goals/change"  # UC-051: owner only, API 1.1, needs the memory store
 MEMORY_PROPOSE, MEMORY_PROPOSAL_DECIDE = "/v1/memory/propose", "/v1/memory/propose/decide"  # PRD-P05: owner only; nothing is saved until the owner accepts
 LEARNING, LEARNING_FEEDBACK = "/v1/learning", "/v1/learning/feedback"  # Continuous Intelligence: owner-only, content-free feedback and aggregate report
+LEARNING_RECOMMENDATION = "/v1/learning/recommendation"
 PURCHASE_PREVIEW = "/v1/shopping/purchase-preview"
 BOOKING_PREVIEW = "/v1/travel/booking-preview"
 STATEMENT_RECONCILE = "/v1/finance/statement-reconcile"
@@ -731,6 +732,7 @@ class CoreApi:
             INSIGHTS: lambda: self._insights(request, client),
             LEARNING: lambda: self._learning_route(request, client, feedback=False),
             LEARNING_FEEDBACK: lambda: self._learning_route(request, client, feedback=True),
+            LEARNING_RECOMMENDATION: lambda: self._learning_recommendation(request, client),
             LIBRARY_DOCUMENTS: lambda: self._library_documents(request, client),
             MAIL_USEFUL: lambda: self._mail_useful(request, client),
             OCR_DRAFT_SEARCH: lambda: self._ocr_draft_search(request, client),
@@ -2739,6 +2741,19 @@ class CoreApi:
             raise CoreError("invalid_request")
         workflow = query.get("workflow", [None])[0]
         return self._owner_reply(client, port.report(workflow), "LearningReport")
+
+    def _learning_recommendation(self, request: Request, client: str) -> Response:
+        """Return a confidence-qualified workflow recommendation without applying it."""
+        self._check_current_read(lambda: self._active_local_owner(client))
+        if self._learning is None:
+            raise CoreError("not_found")
+        if request.method != "GET":
+            raise _method_error(request)
+        query = parse_qs(urlsplit(request.target).query, keep_blank_values=True, strict_parsing=True)
+        if set(query) != {"workflow"} or len(query["workflow"]) != 1:
+            raise CoreError("invalid_request")
+        recommendation = self._learning.recommend(query["workflow"][0])
+        return self._owner_reply(client, {"recommendation": recommendation}, "LearningRecommendationResult")
 
     def _goal_preview(self, request: Request, client: str) -> Response:
         if request.method != "POST":
