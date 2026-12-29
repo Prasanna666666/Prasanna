@@ -506,7 +506,7 @@ def test_packaged_local_model_cannot_select_a_weaker_or_alternate_worker(monkeyp
         return real_engine(name, **options)
 
     monkeypatch.setattr(host, "IsolatedEngine", remember)
-    opts = HostOptions(documents=None, mail=None, require_strict_local_model=True)
+    opts = HostOptions(documents=None, require_strict_local_model=True)
     host._model_configuration(tmp_path, opts, HostEnv())
     assert selected == [("mlx", True)]
     opts.allow_signed_gguf = True
