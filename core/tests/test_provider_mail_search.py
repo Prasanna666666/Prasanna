@@ -50,6 +50,7 @@ def test_on_demand_uses_provider_search_then_fetches_one_selected_original(provi
     assert checked.original_sha256 == hashlib.sha256(_MESSAGE).hexdigest() and len(seen) == 2
 
 
+
 def test_provider_access_stops_before_transport_or_delivery_and_never_uses_write_access():
     calls = []
     active = True
@@ -69,6 +70,7 @@ def test_provider_access_stops_before_transport_or_delivery_and_never_uses_write
     with pytest.raises(OSError, match="mail_connection_unavailable"):
         port.search("outlook", "syntheticReadToken", "Mail.Read", "connected", "train", current=lambda: active)
     assert len(calls) == 1
+
 
 
 def test_mail_session_selects_only_opaque_owner_tickets_and_fences_results_after_disconnect():
@@ -116,6 +118,7 @@ def test_a_non_unique_oversized_or_direction_changing_subject_never_labels_mail(
     original = header + b"Content-Type: text/plain; charset=utf-8\r\n\r\nActual body."
     preview = read_plain_exported_message(original, include_subject=True)
     assert "subject" not in preview and preview["text"] == "Actual body."
+
 
 
 def test_repeated_searches_evict_oldest_ticket_without_reusing_or_delivering_stale_results():
@@ -246,6 +249,7 @@ def test_expired_mail_link_and_result_do_not_return_if_the_clock_moves_back(link
     with pytest.raises(OSError, match="mail_selection_unavailable"):
         session.open("owner", ticket, 1, owner_current=lambda: True)
     assert len(requests) == 1
+
 
 
 def test_batch_attachment_review_extracts_selected_text_with_one_original_fetch():
