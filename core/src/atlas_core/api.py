@@ -1059,9 +1059,7 @@ class CoreApi:
         granted.append(source)
         return found
 
-    def _insight_card_inputs(
-        self, owner: bool, names: dict[str, str], granted: list[str]
-    ) -> dict[str, Any]:
+    def _insight_card_inputs(self, owner: bool, names: dict[str, str], granted: list[str]) -> dict[str, Any]:
         money = self._allowed(self._service.finance_summary, names["money"], granted)
         health = self._allowed(lambda: self._service.health_summary(None), names["wellbeing"], granted)
         docs: list[dict[str, Any]] | None = None
