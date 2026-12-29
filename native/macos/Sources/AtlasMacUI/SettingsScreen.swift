@@ -136,7 +136,6 @@ struct SettingsScreen: View {
     private var assistantPage: some View {
         VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
             group("Model") {
-                row("Answering now", model.modelChoice.map { display($0.choice) } ?? "Not reported")
                 choiceRow("Default model", modelSelection, modelOptions)
             }
             group("Internet") {
@@ -144,15 +143,6 @@ struct SettingsScreen: View {
                     toggleRow("Internet for answers", internetForAnswersBinding)
                 } else {
                     row("Internet for answers", "Not reported")
-                }
-            }
-            group("Installed models") {
-                if let eligible = model.modelChoice?.eligible, !eligible.isEmpty {
-                    ForEach(eligible) { descriptor in
-                        row(descriptor.modelId, "\(descriptor.role), \(descriptor.runtime)")
-                    }
-                } else {
-                    row("Installed models", "None yet")
                 }
             }
         }
