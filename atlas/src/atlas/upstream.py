@@ -466,6 +466,45 @@ class Upstreams:
             ]
         return {"suggestions": found[:20]}
 
+    def indexing_settings(self) -> dict[str, Any]:
+        """Read document/photo indexing preferences from the Documents service."""
+        module = self.modules.get("documents")
+        if module is None:
+            return {"ok": False, "error": "Documents service is unavailable"}
+        try:
+            status, body = self._authed(module, "GET", "/api/settings/indexing", HEALTH_SECONDS * 2)
+            raw = json.loads(body) if status == HTTPStatus.OK else {}
+            return {"ok": status == HTTPStatus.OK, **(raw if isinstance(raw, dict) else {})}
+        except (OSError, http.client.HTTPException, ValueError):
+            return {"ok": False, "error": "Indexing settings could not be read"}
+
+    def update_indexing_settings(self, values: dict[str, Any]) -> dict[str, Any]:
+        """Persist only the supported document/photo automatic-indexing switches."""
+        module = self.modules.get("documents")
+        if module is None:
+            return {"ok": False, "error": "Documents service is unavailable"}
+        payload = {key: values[key] for key in ("documents_auto", "photos_auto") if isinstance(values.get(key), bool)}
+        try:
+            status, body, _ = self._authed_full(module, "POST", "/api/settings/indexing", HEALTH_SECONDS * 2, json.dumps(payload).encode())
+            raw = json.loads(body) if status == HTTPStatus.OK else {}
+            return {"ok": status == HTTPStatus.OK, **(raw if isinstance(raw, dict) else {})}
+        except (OSError, http.client.HTTPException, ValueError):
+            return {"ok": False, "error": "Indexing settings could not be saved"}
+
+    def index_now(self, target: str) -> dict[str, Any]:
+        """Request incremental catch-up for Documents or Photos; never a full rebuild."""
+        if target not in ("documents", "photos"):
+            return {"ok": False, "error": "Unknown indexing target"}
+        module = self.modules.get("documents")
+        if module is None:
+            return {"ok": False, "error": "Documents service is unavailable"}
+        try:
+            status, body, _ = self._authed_full(module, "POST", f"/api/index/{target}", HEALTH_SECONDS * 4, b"{}")
+            raw = json.loads(body) if status == HTTPStatus.OK else {}
+            return {"ok": status == HTTPStatus.OK, **(raw if isinstance(raw, dict) else {})}
+        except (OSError, http.client.HTTPException, ValueError):
+            return {"ok": False, "error": "Indexing could not be started"}
+
     def accept(self, module_id: str, kind: str) -> dict[str, Any]:
         """Make an app for a suggested category, in the app that suggested it."""
         module = self.modules.get(module_id)
