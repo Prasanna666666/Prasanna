@@ -47,7 +47,10 @@ def test_live_provider_mail_grant_does_not_depend_on_an_os_mail_permission(tmp_p
             return source == "mail"
 
         def grants_for(self, source):
-            return [{"revoked": False, "id": "mail-grant"}]
+            return [grant("mail")] if source == "mail" else []
+
+        def active_grant_ids(self, now):
+            return {"mail": "grant-mail-01"}
 
     class NoOSPermission:
         def current(self, source):
