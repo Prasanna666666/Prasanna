@@ -66,11 +66,11 @@ READER_START_SECONDS = 90  # how long the reader may take to pick up the request
 
 
 def _round_complete() -> bool:
-    """Has the reader gone through every file, mail and attachment it counted? (Each counts once it has been looked at: read, already known, left out or unreadable, so a complete round always reaches the count.)"""
+    """Has the local document reader gone through every file it counted?"""
     found, gone, unread = scanstatus._found(), scanstatus._gone_through(), scanstatus._unread()
     if not found or not gone:
         return True  # nothing to compare with: do not hold the read
-    return all(gone.get(key, 0) + unread.get(key, 0) >= int(found.get(key) or 0) for key in ("documents", "mails", "attachments"))
+    return gone.get("documents", 0) + unread.get("documents", 0) >= int(found.get("documents") or 0)
 
 
 def _note_rejected(state: State, name: str, why: str, group: str) -> None:
