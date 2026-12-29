@@ -12,6 +12,7 @@ import threading
 import time
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
 from kit import sign
 
 from . import gmail_credentials, gmail_safety
@@ -95,7 +96,7 @@ def _update_signatures_periodically() -> None:
         gmail_safety.update_clamav_signatures()
 
 
-def serve(host: str = "0.0.0.0", port: int = 8503) -> int:
+def serve(host: str = "0.0.0.0", port: int = 8503) -> int:  # noqa: S104 - internal Docker-only connector, protected by platform HMAC
     if sign.required() and sign.key() is None:
         raise RuntimeError("The Gmail connector requires the platform signing key")
     client_id = os.environ.get("ATLAS_GMAIL_CLIENT_ID", "").strip()
