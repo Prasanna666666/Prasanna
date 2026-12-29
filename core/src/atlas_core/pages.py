@@ -302,7 +302,11 @@ def attachments_visual(page: str, attachments: Sequence[Mapping[str, Any]], _cur
                 for part in (
                     a.get("sender"),
                     a.get("date"),
-                    f"{a['currency']} {a['amount']}" if a.get("amount") and a.get("currency") else f"amount {a['amount']} (currency not identified)" if a.get("amount") else None,
+                    f"{a['currency']} {a['amount']}"
+                    if a.get("amount") and a.get("currency")
+                    else f"amount {a['amount']} (currency not identified)"
+                    if a.get("amount")
+                    else None,
                     f"due {a['due']}" if a.get("due") else None,
                 )
                 if part
@@ -311,6 +315,7 @@ def attachments_visual(page: str, attachments: Sequence[Mapping[str, Any]], _cur
         for a in attachments
     ]
     return _keep(_visual("list", "Mail attachments", str(len(attachments)), rows))
+
 
 def trips_visual(records: Sequence[Mapping[str, Any]], facts: Sequence[Mapping[str, Any]] = ()) -> dict[str, Any] | None:
     """The planned trip records as trip cards: destination, start date, and the weather at the destination where the weather fact exists.
