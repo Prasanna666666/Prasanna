@@ -490,7 +490,7 @@ class Change:
     version: str | None = None
 
 
-Snapshot = dict[str, tuple[int, float | None, str, str | None]]  # rel_path -> (size, mtime, kind, file-version identity)
+Snapshot = dict[str, tuple[int, float | None, str] | tuple[int, float | None, str, str | None]]  # legacy snapshots may omit the version until their next successful look
 
 
 class ChangeFeed(Protocol):
@@ -516,12 +516,16 @@ def diff_snapshot(known: Snapshot, found: Sequence[Found], cut_off: bool, *, yie
         _check_yield(yield_to)
         seen.add(item.rel_path)
         before, now = known.get(item.rel_path), (item.size, item.mtime, item.kind, item.version)
+        if before is not None and len(before) == 3:  # pre-version snapshots are compared once, then upgraded durably
+            before = (*before, None)
         if before is None or tuple(before) != now:
             out.append(Change(item.rel_path, "added" if before is None else "changed", item.size, item.mtime, item.kind, item.version))
     blocked = {item.rel_path for item in found if item.kind == "unreadable_directory"}
     for rel in sorted(set(known) - seen):
         _check_yield(yield_to)
-        size, mtime, kind, version = known[rel]
+        previous = known[rel]
+        size, mtime, kind = previous[:3]
+        version = previous[3] if len(previous) == 4 else None
         if _unobserved(rel, blocked, cut_off):
             if kind != "unobserved":
                 out.append(Change(rel, "withheld", size, mtime, "unobserved", version))
