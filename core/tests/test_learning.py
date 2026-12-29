@@ -5,6 +5,8 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from conftest import KEY
+from test_operations_api import OpsWorld
 
 from atlas_core.errors import CoreError
 from atlas_core.learning import LearningStore
@@ -91,3 +93,44 @@ def test_recommendation_is_not_available_with_insufficient_or_single_strategy_ev
     for _ in range(20):
         store.observe("email_triage", "group_by_sender", "helpful", lambda: True)
     assert store.recommend("email_triage") is None
+
+
+class LearningWorld(OpsWorld):
+    def __init__(self, tmp):
+        super().__init__(tmp, memory_key=KEY + "learning")
+
+
+@pytest.fixture
+def learning_world(tmp_path):
+    world = LearningWorld(tmp_path)
+    world.build().start()
+    yield world
+    world.close()
+
+
+def test_owner_feedback_api_returns_aggregate_report_and_survives_restart(learning_world):
+    owner = learning_world.client()
+    for _ in range(4):
+        owner.record_learning_feedback("email_triage", "group_by_sender", "helpful")
+        owner.record_learning_feedback("email_triage", "sort_by_date", "corrected")
+    report = owner.learning_report("email_triage")
+    assert report["workflows"][0]["workflow"] == "email_triage"
+    assert {item["strategy"]: item["observations"] for item in report["workflows"][0]["strategies"]} == {
+        "group_by_sender": 4,
+        "sort_by_date": 4,
+    }
+    learning_world.close()
+    learning_world.cores.clear()
+    learning_world.build().start()
+    after = learning_world.client().learning_report("email_triage")
+    assert after == report
+
+
+def test_paired_device_cannot_submit_or_read_learning_feedback(learning_world):
+    device = learning_world.device()
+    with pytest.raises(atlas_client.ClientError) as denied_write:
+        device.record_learning_feedback("email_triage", "group_by_sender", "helpful")
+    assert denied_write.value.code == "forbidden"
+    with pytest.raises(atlas_client.ClientError) as denied_read:
+        device.learning_report()
+    assert denied_read.value.code == "forbidden"
