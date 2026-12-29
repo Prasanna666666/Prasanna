@@ -106,10 +106,6 @@ def mail_cards(mail: Mapping[str, Any] | None) -> list[dict[str, str]]:
         cards = []
     dates = sorted(str(item["date"])[:10] for item in items if item.get("date"))
     owed = sorted([(str(item["due"]), str(item.get("amount") or ""), str(item.get("currency") or "")) for item in items + attachments if item.get("due")])
-            for item in items + attachments
-            if item.get("due")
-        ]
-    )
     if owed:
         due, amount, currency = owed[0]
         amount_label = f"{currency} {amount}".strip()
