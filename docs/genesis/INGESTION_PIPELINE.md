@@ -1,6 +1,6 @@
 # Atlas — Ingestion and Durable Processing
 
-**Status:** Target pipeline; replaces neither current behaviour nor data until migration is approved
+**Status:** Target pipeline for local documents and photographs; Mail retrieval is specified separately in [canonical requirements](../requirements.md)
 
 ## 1. Problem statement
 
@@ -10,6 +10,10 @@ The stage names are not the architecture. Preserve useful concepts, redesign int
 
 ## 2. Target pipeline
 
+This pipeline applies to local documents and photographs only. After initial setup, processing is incremental: discover new/changed files and reconcile moves/deletions. Manual Index now is an incremental catch-up, never a full rebuild. Settings expose separate automatic-indexing controls for documents and photos.
+
+**Mail is explicitly outside this ingestion pipeline.** Do not walk Apple Mail folders, import `.emlx`/`.mbox` files as the normal live-mail path, copy mailbox bodies, or create mail embeddings/search indexes. Mail is retrieved on demand from authorised provider connectors, kept transient, and refreshed according to R-MAIL-04..05. Every retrieved email and each attachment independently passes its safety gate before any use. See [requirements](../requirements.md) R-MAIL-01..09.
+
 ```
 Discover / capture
   -> identify source and version
@@ -17,11 +21,11 @@ Discover / capture
   -> interpret / classify / structure
   -> verify / reconcile
   -> link entities and related evidence
-  -> index / publish
-  -> monitor changes and maintain
+  -> index / publish local document/photo outputs
+  -> monitor local file changes and maintain
 ```
 
-Each stage is independently versioned and can be retried. A source may be partially complete; that state must be explicit and must not be represented as complete.
+Each stage is independently versioned and can be retried. A document/photo source may be partially complete; that state must be explicit and must not be represented as complete. Mail retrieval does not create durable ingestion/index jobs for message content.
 
 ## 3. Durable job model
 
