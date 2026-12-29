@@ -208,12 +208,6 @@ def _valid(d: Any, stem: str) -> bool:
     )
 
 
-def _promised(d: dict) -> int:
-    meta = d.get("meta") if d.get("kind") == "email" and isinstance(d.get("meta"), dict) else {}
-    count = (meta or {}).get("attachments")
-    return count if isinstance(count, int) and not isinstance(count, bool) and 0 <= count <= limits.get("max_promised_attachments") else 0
-
-
 def _structured(d: dict) -> str:
     keep = {
         k: d["data"][k]
