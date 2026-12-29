@@ -451,7 +451,7 @@ def useful_mail_facts(
 
 
 class MailIndex(IndexStore):
-    """The encrypted, restart-safe index of one mailbox. A message's state change (and its stored fields) commits as ONE transaction; re-running any step is harmless."""
+    """Encrypted, restart-safe index for structured local sources only. Provider mail and attachments are live evidence and cannot be indexed here."""
 
     def __init__(  # noqa: PLR0913 - separate source permissions and selected-attachment authority
         self,
@@ -467,6 +467,8 @@ class MailIndex(IndexStore):
         attachment_store: AttachmentStore | None = None,
     ) -> None:
         rules = rules or load_rules()
+        if source_type in {rules.mail_index_source, rules.attachment_type}:
+            raise ValueError("provider_mail_is_live_only")
         label = sensitivity or rules.sensitivity_of(source_type)
         if label not in rules.raw["sensitivity_order"]:
             raise ValueError("unknown sensitivity")
