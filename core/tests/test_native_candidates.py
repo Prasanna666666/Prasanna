@@ -51,6 +51,9 @@ def test_native_page_design_tracks_website_territory_palette_and_refresh_cadence
     assert "cornerRadius: 24" in design and "0xDBE0DB" in design and "0x323C39" in design
     assert ".seconds(300)" in mobile and ".seconds(300)" in workspace
     assert "design: .serif" in design
+    assert "lastUpdated: lastUpdated" in mobile
+    assert "lastUpdated = Date()" in mobile
+    assert 'Text("Updated at \\(lastUpdated.formatted(date: .omitted, time: .shortened))")' in design
     mac_workspace = (ROOT / "native/macos/Sources/AtlasMacUI/WorkspaceModel.swift").read_text()
     mac_root = (ROOT / "native/macos/Sources/AtlasMacUI/AtlasMacRoot.swift").read_text()
     assert "var railTint: Color" in mac_workspace
@@ -69,6 +72,9 @@ def test_native_settings_no_longer_offer_obsolete_dashboard_refresh_intervals():
     assert "Every 5 minutes while open" in ios_settings
     assert "Every 5 minutes while open" in mac_settings
     assert ".hourly" not in ios and ".daily" not in ios
+    mac_mail = (ROOT / "native/macos/Sources/AtlasMacUI/DomainScreens.swift").read_text()
+    assert 'Text("Updated at \\(updated.formatted(date: .omitted, time: .shortened))")' in mac_mail
+    assert 'Text("Updated at \\(lastUpdated.formatted(date: .omitted, time: .shortened))")' in ios_settings
 
 
 def test_ios_native_app_xcode_scheme_references_real_project_targets():
