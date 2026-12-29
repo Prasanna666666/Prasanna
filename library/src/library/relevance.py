@@ -1,8 +1,6 @@
-"""Which documents are worth the model's time.
+"""Which photo-derived documents are worth the model's time.
 
-The model decides what a document IS. This only decides whether it is worth asking, so that a mailbox with thousands of newsletters does not cost a model call each.
-A mail attachment (a PDF, a scan, a spreadsheet) always is; the text of an email is when it shows an amount of money together with a word an app declares as
-signalling a document about it (`apps.json`: no word is in the code). Anything the model then finds to be about no app is remembered as read, so each is looked at once.
+Local document files are always judged. Text extracted from photographs is judged when it contains a monetary amount and a term declared by an app (`apps.json`); unrelated photographs are not sent to the model.
 """
 
 from __future__ import annotations
@@ -18,10 +16,12 @@ AMOUNT = re.compile(r"(?:€|\$|£|₹|\b(?:eur|usd|gbp|inr|rs\.?)\s?)\s?\d[\d.,
 
 
 def worth_reading(name: str, kind: str, text: str) -> bool:
-    """Is this document worth asking the model about? (A cheap gate that keeps thousands of newsletters away from a small model. ATLAS_MAIL_GATE=off sends everything: slower.)"""
-    if os.environ.get("ATLAS_MAIL_GATE", "on").lower() == "off":
+    """Is text extracted from a photograph worth asking the model about?"""
+    if os.environ.get("ATLAS_PICTURE_GATE", "on").lower() == "off":
         return len(text.strip()) >= MIN_TEXT
-    if kind in ATTACHMENT_KINDS:  # a PDF, scan, sheet or Word file: worth reading when it has text (mail attachments and loose files alike)
+    if kind in ATTACHMENT_KINDS:  # local PDFs, scans, sheets and Word files are worth reading when they have text
+        return len(text.strip()) >= MIN_TEXT
+    if kind not in {"picture", "email"}:
         return len(text.strip()) >= MIN_TEXT
     if not AMOUNT.search(text):
         return False
