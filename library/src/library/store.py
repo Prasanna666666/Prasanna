@@ -714,13 +714,13 @@ def category_suggestions(conn, threshold: int | None = None) -> list[dict[str, A
     """The kinds of file the model found that are about none of the apps and are many enough to deserve an app: [{kind, count, examples}], the biggest first."""
     limit = threshold if threshold is not None else apps.threshold()
     rows = conn.execute(
-        "SELECT LOWER(TRIM(fact_kind)) AS kind, COUNT(*) AS n FROM documents WHERE judged=1 AND TRIM(COALESCE(fact_kind, ''))<>'' AND COALESCE(fact_apps, '||') IN ('||', '') "
+        "SELECT LOWER(TRIM(fact_kind)) AS kind, COUNT(*) AS n FROM documents WHERE judged=1 AND area<>'mail' AND kind<>'email' AND TRIM(COALESCE(fact_kind, ''))<>'' AND COALESCE(fact_apps, '||') IN ('||', '') "
         "GROUP BY LOWER(TRIM(fact_kind)) HAVING n>? ORDER BY n DESC LIMIT 20",
         (limit,),
     ).fetchall()
     out = []
     for r in rows:
-        names = [e["name"] for e in conn.execute("SELECT name FROM documents WHERE judged=1 AND LOWER(TRIM(fact_kind))=? ORDER BY id LIMIT 3", (r["kind"],))]
+        names = [e["name"] for e in conn.execute("SELECT name FROM documents WHERE judged=1 AND area<>'mail' AND kind<>'email' AND LOWER(TRIM(fact_kind))=? ORDER BY id LIMIT 3", (r["kind"],))]
         out.append({"kind": r["kind"], "count": r["n"], "examples": names})
     return out
 
@@ -778,7 +778,7 @@ def name_kinds(conn, client, model, control: Callable[[], str] | None = None) ->
     todo = [
         r["kind"]
         for r in conn.execute(
-            "SELECT LOWER(TRIM(fact_kind)) AS kind FROM documents WHERE judged=1 AND TRIM(COALESCE(fact_kind, ''))<>'' GROUP BY LOWER(TRIM(fact_kind)) ORDER BY COUNT(*) DESC"
+            "SELECT LOWER(TRIM(fact_kind)) AS kind FROM documents WHERE judged=1 AND area<>'mail' AND kind<>'email' AND TRIM(COALESCE(fact_kind, ''))<>'' GROUP BY LOWER(TRIM(fact_kind)) ORDER BY COUNT(*) DESC"
         )
         if _kind_key(r["kind"]) not in known
     ]
@@ -805,7 +805,7 @@ def name_kinds(conn, client, model, control: Callable[[], str] | None = None) ->
             known[_kind_key(kind)] = plain[:40]
             named += 1
     if named:
-        top = conn.execute("SELECT COALESCE(MAX(ready), 0) FROM documents").fetchone()[0]
+        top = conn.execute("SELECT COALESCE(MAX(ready), 0) FROM documents WHERE area<>'mail' AND kind<>'email'").fetchone()[0]
         conn.execute(
             "UPDATE documents SET ready = ready + ? WHERE judged=1 AND ready > 0 AND TRIM(COALESCE(fact_kind, ''))<>''", (top,)
         )  # handed to the apps again, with the plain names
