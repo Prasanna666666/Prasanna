@@ -159,7 +159,7 @@ MIGRATIONS = (
     END;
     """,
     """
-    ALTER TABLE documents ADD COLUMN promised INTEGER NOT NULL DEFAULT 0;   -- retained only for compatibility with legacy database rows; new ingestion always stores zero
+    ALTER TABLE documents ADD COLUMN promised INTEGER NOT NULL DEFAULT 0;   -- for a mail: how many attachments it says it carried (so the number of documents in mails is known before they are all taken out)
     """,
     """
     ALTER TABLE documents ADD COLUMN sig TEXT;   -- (not used any more)
