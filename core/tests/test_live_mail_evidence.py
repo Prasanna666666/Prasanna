@@ -25,16 +25,14 @@ class Clients:
 
 
 class Access:
-    def __init__(self, attachments=True):
+    def __init__(self):
         self.grants = {"mail": "mail-grant"}
-        if attachments:
-            self.grants["mail_attachment"] = "attachment-grant"
 
     def grant_id(self, source):
-        return self.grants.get(source)
+        return self.grants.get("mail") if source in {"mail", "mail_attachment"} else self.grants.get(source)
 
     def retain_granted(self, observed):
-        return {source for source, grant in observed.items() if self.grants.get(source) == grant}
+        return {source for source, grant in observed.items() if self.grant_id(source) == grant}
 
 
 class ProviderPort:
@@ -96,7 +94,7 @@ def test_chat_mail_passages_are_provider_backed_and_citations_reopen_the_exact_m
     assert port.calls.count("search") >= 2  # retrieval and exact citation revalidation
 
 
-def test_chat_attachment_passages_require_both_grants_and_use_the_quarantined_preview():
+def test_chat_attachment_passages_use_the_mail_grant_and_quarantined_preview():
     access, port = Access(), ProviderPort()
     live = LiveMailEvidence(port, Clients(), access, ("gmail",))
     retriever = _Retriever({})
@@ -113,12 +111,12 @@ def test_chat_attachment_passages_require_both_grants_and_use_the_quarantined_pr
     assert port.calls.count("attachments") >= 2
 
 
-def test_attachment_retrieval_fails_closed_without_the_distinct_attachment_grant():
-    access, port = Access(attachments=False), ProviderPort()
+def test_attachment_retrieval_needs_no_separate_attachment_grant():
+    access, port = Access(), ProviderPort()
     live = LiveMailEvidence(port, Clients(), access, ("gmail",))
 
-    assert live.search("mail_attachment", "invoice") == []
-    assert "attachments" not in port.calls
+    assert len(live.search("mail_attachment", "invoice")) == 1
+    assert "attachments" in port.calls
 
 
 def test_pages_and_dashboards_use_the_same_live_connector_for_mail_and_attachment_facts():
@@ -169,7 +167,7 @@ def test_attachment_fact_read_is_withheld_if_the_attachment_grant_changes_during
     def request(owner, provider, operation, body, current):
         result, valid = original_request(owner, provider, operation, body, current)
         if operation == "attachments":
-            access.grants.pop("mail_attachment", None)
+            access.grants.pop("mail", None)
         return result, valid
 
     port.request = request
@@ -181,11 +179,11 @@ def test_attachment_fact_read_is_withheld_if_the_attachment_grant_changes_during
 def test_page_and_dashboard_delivery_rechecks_both_mail_grant_generations():
     class Service:
         def __init__(self):
-            self.grants = {"mail": "mail-v1", "mail_attachment": "attachment-v1"}
+            self.grants = {"mail": "mail-v1"}
 
         def source_read_stamp(self, scope):
             source = scope[0]
-            grant = self.grants.get(source)
+            grant = self.grants.get("mail" if source == "mail_attachment" else source)
             return () if grant is None else ((source, (grant,)),)
 
     api = object.__new__(CoreApi)
@@ -260,13 +258,11 @@ def test_every_owner_page_receives_live_mail_and_separately_authorised_attachmen
         ], page
 
 
-def _page_harness(tmp_path, *, attachment_grant=True):
+def _page_harness(tmp_path):
     grants = [grant("finance"), grant("mail")]
-    if attachment_grant:
-        grants.append(grant("mail_attachment"))
     harness = Harness(World(tmp_path, grants))
     consent = ConsentService(None, None, {})
-    consent.set_live_mail(LiveMailEvidence(ProviderPort(), Clients(), Access(attachments=attachment_grant), ("gmail",)))
+    consent.set_live_mail(LiveMailEvidence(ProviderPort(), Clients(), Access(), ("gmail",)))
     consent.list_documents = lambda: {"documents": [{"source_id": "d0000000000000000000000000000001", "title": "Plan.pdf", "modified": "2026-12-01T09:00:00Z"}]}
     harness.api._consent = consent
     harness.w.service.finance_summary = lambda: _money("100.00", "125.50")
@@ -289,12 +285,12 @@ def test_money_and_documents_pages_render_attachment_facts_from_the_live_connect
     assert "due 2027-01-31" in attachments["items"][0]["value"]
 
 
-def test_money_page_omits_live_attachment_facts_without_the_separate_grant(tmp_path):
-    harness = _page_harness(tmp_path, attachment_grant=False)
+def test_money_page_includes_live_attachment_facts_under_the_mail_grant(tmp_path):
+    harness = _page_harness(tmp_path)
     status, money = harness.json("GET", "/v1/pages/money", version="1.1")
 
     assert status == 200
-    assert not any(visual["title"] == "Bills in mail attachments" for visual in money["visuals"])
+    assert any(visual["title"] == "Bills in mail attachments (EUR)" for visual in money["visuals"])
 
 
 def test_partial_attachment_extracts_never_enter_chat_or_page_evidence():
