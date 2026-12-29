@@ -420,7 +420,7 @@ class LiveMailEvidence:
         return (facts, True) if current() else None
 
     def list_mail_attachments(self) -> dict[str, Any]:
-        """Live, content-free attachment facts, read only under both current grants."""
+        """Live, content-free attachment facts, read under the current Mail grant and attachment safety review."""
         owner = self._owner()
         if owner is None:
             return {"state": "not_connected", "items": []}
