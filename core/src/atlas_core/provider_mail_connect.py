@@ -217,7 +217,7 @@ class DesktopMailPort:
         client_id = self._client_ids.get(provider)
         if operation == "status":
             state = "not_configured" if not client_id else self._connect.status(owner, provider, owner_current=current)
-            return {"status": state}, current
+            return {"status": state, "account": self._sessions.account(owner, provider)}, current
         if not client_id:
             raise OSError("mail_connection_unavailable")
         if operation == "begin":
