@@ -209,8 +209,9 @@ class ProviderMailSearch:
         part: str | None,
         current: Callable[[], bool],
         scan_page: int | None = None,
+        all_parts: bool = False,
     ) -> dict[str, Any]:
-        """Prepare only the explicitly chosen original and optionally one qualified attachment."""
+        """Prepare the selected original and optionally review its bounded set of qualified attachments."""
         if (part is not None and not _MIME_PART_PATH.fullmatch(part)) or (scan_page is not None and part is None):
             raise OSError("mail_attachment_selection_invalid")
         raw = self._fetch_original(selection, identity, token, scope, generation, current=current)
@@ -219,7 +220,7 @@ class ProviderMailSearch:
         if not current():
             raise OSError("mail_connection_unavailable")
         try:
-            response = _attachment_reply(raw, original_sha256, part, current, scan_page=scan_page)
+            response = _attachment_reply(raw, original_sha256, part, current, scan_page=scan_page, all_parts=all_parts)
         except AttachmentRefused:
             raise OSError("mail_attachment_unavailable") from None
         if not current():
@@ -306,17 +307,30 @@ def _attachment_reply(
     current: Callable[[], bool],
     *,
     scan_page: int | None = None,
+    all_parts: bool = False,
 ) -> dict[str, Any]:
     choices, blocked = list_selected_attachments(raw)
     # A provider preview is a full message, not a root-level attached-file export.
     qualified = {".".join(map(str, path)): (path, name) for path, name in choices if path}
     if part is None:
-        return {
-            "status": "listed",
+        labels = {
             "original_sha256": digest,
             "blocked": blocked + len(choices) - len(qualified),
-            "choices": [{"part": key, "name": item[1]} for key, item in qualified.items()],
         }
+        if not all_parts:
+            return labels | {"status": "listed", "choices": [{"part": key, "name": item[1]} for key, item in qualified.items()]}
+        reviewed: list[dict[str, Any]] = []
+        for key, (path, name) in list(qualified.items())[:8]:
+            if not current():
+                raise OSError("mail_connection_unavailable")
+            try:
+                selected = review_selected_attachment(
+                    SelectedAttachment(digest, path), read_message_snapshot=lambda: raw, current_authority=current
+                )
+                reviewed.append(_preview_reply(selected, {"original_sha256": digest, "part": key, "name": name}))
+            except AttachmentRefused:
+                reviewed.append({"part": key, "name": name, "status": "unavailable"})
+        return labels | {"status": "reviewed", "choices": reviewed, "omitted": max(0, len(qualified) - 8)}
     if part not in qualified:
         raise AttachmentRefused("attachment_selection_invalid")
     path, _ = qualified[part]
