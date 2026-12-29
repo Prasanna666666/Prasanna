@@ -43,15 +43,11 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: pip install -e "../kit[secure]" -e ".[dev]"
-      - name: Temporary import-order diagnostic
-        run: |
-          ruff check --fix tests/test_live_mail_evidence.py
-          git diff -- tests/test_live_mail_evidence.py
       - run: ruff check .
       - name: Temporary formatter diagnostic
         run: |
           ruff format .
-          git diff -- src tests tools
+          git diff -- .
       - run: ruff format --check .
       - run: mypy src
       - name: Install the browser the engine drives (Playwright Chromium)
