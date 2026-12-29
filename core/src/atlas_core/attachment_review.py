@@ -1,4 +1,4 @@
-"""Separate attachment review package (G-O18), not enabled as a Mail or Ask data source.
+"""Quarantined attachment extraction for the separately granted provider-backed Mail Attachments source.
 
 This consumes one owner-selected, version-bound RFC 822 message snapshot. It never
 downloads an attachment, follows a filename, reads the Mail store itself, or writes
