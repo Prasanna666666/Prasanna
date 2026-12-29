@@ -981,7 +981,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(400, b"The form is too large or not valid.", "text/plain")
         task_id = form.get("task", "")
         recorded = chat_web.submit_learning_feedback(self.site.core_link, form)
-        notice = "Thanks. Atlas will use this feedback to compare future approaches." if recorded else "Feedback was not recorded. Reopen the answer and try again."
+        notice = (
+            "Thanks. Atlas will use this feedback to compare future approaches." if recorded else "Feedback was not recorded. Reopen the answer and try again."
+        )
         target = "/home?" + urlencode({"task": task_id, "notice": notice})
         return self._send(303, b"", "text/plain", {"Location": target})
 
