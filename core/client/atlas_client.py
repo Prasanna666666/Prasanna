@@ -362,6 +362,15 @@ class AtlasClient:
         """The content-free audit of memory deletions."""
         return self._json("GET", "/v1/memory/deletions")
 
+    def record_learning_feedback(self, workflow: str, strategy: str, signal: str) -> dict[str, Any]:
+        """Record a content-free owner feedback signal for one workflow strategy."""
+        return self._json("POST", "/v1/learning/feedback", {"workflow": workflow, "strategy": strategy, "signal": signal})
+
+    def learning_report(self, workflow: str | None = None) -> dict[str, Any]:
+        """Read aggregate continuous-intelligence feedback statistics."""
+        query = "" if workflow is None else "?workflow=" + quote(workflow, safe="")
+        return self._json("GET", "/v1/learning" + query)
+
     def attention(self) -> list[dict[str, Any]]:
         """What needs the owner's attention (API 1.1; owner client only): today, overlapping calendar events."""
         return list(self._json("GET", "/v1/attention")["items"])
