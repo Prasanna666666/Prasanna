@@ -324,7 +324,7 @@ class LiveMailEvidence:
                 return []
             passages.extend(found)
         passages.sort(key=lambda item: item[0], reverse=True)
-        return [passage for _, passage in passages[:_PAGE_MESSAGES]] if current()
+        return [passage for _, passage in passages[:_PAGE_MESSAGES]] if current() else []
 
     def get(self, source_id: str) -> StoredSource | None:  # noqa: C901, PLR0911, PLR0912 - every early return withholds stale citations
         """Resolve one citation against a freshly fetched, byte-identical provider original."""
