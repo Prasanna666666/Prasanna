@@ -1,4 +1,7 @@
-# Standing decisions (from the owner)
+# Historical standing-decision log (implementation-era; superseded where noted)
+
+> **Historical record — not the current requirements source of truth.** This file preserves owner instructions and implementation-era decisions from an earlier Atlas design. Some entries below (especially offline Apple Mail export, local mailbox walking, bulk mail indexing/reading and the combined Update flow) are superseded and conflict with [current requirements](requirements.md), particularly R-MAIL-01..09 and R-DASH-01..06. Do not implement from this file without checking the current requirements and [linkage audit](requirements-linkage.md). Retained for historical traceability; not silently deleted.
+
 
 Every change is checked against this list before it is called done. It records what the owner has already said, so it is never asked twice.
 If something here is wrong, the owner says so once and it is changed here.
