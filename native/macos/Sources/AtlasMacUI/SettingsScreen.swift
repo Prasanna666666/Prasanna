@@ -3,9 +3,8 @@ import AtlasMacClient
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Settings, as a personal app: an account header, six rows (Assistant, Your data, Insights, Appearance, Notifications, More).
-/// Each row opens one page of toggles and choices. Choices are kept on this Mac (AtlasPreferences). Source grants and
-/// connectors change only through the Core's existing owner routes.
+/// Settings: four sections shared with iPhone (General, Your data, Notifications, More).
+/// General groups assistant, appearance and insight preferences. Source grants and connectors change only through the Core's owner routes.
 @MainActor
 struct SettingsScreen: View {
     @ObservedObject var model: WorkspaceModel
