@@ -98,8 +98,10 @@ class Rules:
         return str(self.raw["disclosures"]["attachment_type"])
 
     def discloses_attachments(self, requested: Sequence[str]) -> bool:
-        """Attachment contents are not searched whenever any of these source types was asked for; the answer must say so."""
-        return any(t in self.raw["disclosures"]["attachments_not_searched_when_requested"] for t in requested)
+        """Disclose when Mail was requested but the separately granted Mail Attachments source was not."""
+        return self.attachment_type not in requested and any(
+            t in self.raw["disclosures"]["attachments_not_searched_when_requested"] for t in requested
+        )
 
     @property
     def measured_languages(self) -> frozenset[str]:
