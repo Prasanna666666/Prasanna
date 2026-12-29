@@ -928,7 +928,7 @@ class Handler(BaseHTTPRequestHandler):
         self.site.home_kept.keep(draft=str(form.get("draft", "")))
         self._send(204, b"", "text/plain")
 
-    def _chat_post(self) -> None:  # noqa: C901, PLR0911, PLR0912  (one branch per way of asking)
+    def _chat_post(self) -> None:  # noqa: PLR0911, PLR0912  (one branch per way of asking)
         try:
             # keep_blank: an emptied words box is submitted as attached_text= and must clear the saved correction, not vanish as an absent field (PRD-4-06)
             form = read_form(self, attach_web.MAX_FORM, keep_blank=True)
@@ -2145,7 +2145,7 @@ def _open_sign_in_link(options, link: str) -> None:
         webbrowser.open(link.replace("/?token=", "/settings?token=") if options.setup else link)
 
 
-def main() -> int:  # noqa: PLR0915 - the start-up steps in order
+def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--docs", default="atlas-docs", help="folder for your documents (created if missing)")
     parser.add_argument("--no-index", action="store_true", help="do not save visual and text-in-picture data (every search reads the photos again)")
