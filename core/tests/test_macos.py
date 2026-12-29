@@ -257,60 +257,20 @@ def test_a_value_that_is_not_plain_is_encoded_before_it_reaches_the_security_com
     assert sent[1].rstrip().endswith(" -w " + "a" * 64) and box.read("svc") == "a" * 64
 
 
-OTHER = (
-    b"From: Eve <eve@example.invalid>\nSubject: SWAPPED-IN-BODY-4417\nMessage-ID: <other@example.invalid>\nDate: Sat, 14 Mar 2026 09:30:00 +0000\n\n"
-    b"SWAPPED-IN-BODY-4417 belongs to a different message.\n"
-)
+def test_scheduled_backup_engine_requires_an_explicit_keychain_phrase_and_does_not_rotate_it(tmp_path):
+    from atlas_core.backup import BackupError
+    from atlas_core.maintenance import BACKUP_PHRASE_ITEM, configure_backup_phrase
 
-
-def _mixed(attachment_first: bool = False, padding: int = 20_000) -> bytes:
-    text = b"Content-Type: text/plain; charset=utf-8\n\nThe total due is 1250.50 euro.\n"
-    attach = (
-        b'Content-Type: application/pdf\nContent-Disposition: attachment; filename="a.pdf"\nContent-Transfer-Encoding: base64\n\n'
-        + (b"QUJD" * 19 + b"\n") * (padding // 77)  # filler, so the sentinel lies well beyond the first chunk of the attachment
-        + SENT
-        + b"\n"
-    )
-    parts = [attach, text] if attachment_first else [text, attach]
-    body = b"".join(b"--B\n" + part + b"\n" for part in parts) + b"--B--\n"
-    return (
-        b"From: Alice <alice@example.invalid>\nSubject: With attachment\nMessage-ID: <big@example.invalid>\nDate: Sat, 14 Mar 2026 09:30:00 +0000\nMIME-Version: 1.0\nContent-Type: multipart/mixed; boundary=B\n\n"
-        + body
-    )
-
-
-class _Reads:
-    """Records every byte the reader gets from the operating system."""
-
-    def __init__(self, monkeypatch):
-        self.chunks: list[bytes] = []
-        real = os.read
-
-        def read(fd, n):
-            data = real(fd, n)
-            self.chunks.append(data)
-            return data
-
-        monkeypatch.setattr("atlas_core.macos.os.read", read)
-
-    @property
-    def everything(self) -> bytes:
-        return b"".join(self.chunks)
-
-
-def _small_attachment_after_short_text() -> bytes:
-    """A short text body immediately followed by a SMALL attachment: both lie inside one 4 KiB window, which is where a fixed-size read-ahead would swallow attachment bytes."""
-    return (
-        b"From: Alice <alice@example.invalid>\nSubject: Short\nMessage-ID: <short@example.invalid>\nDate: Sat, 14 Mar 2026 09:30:00 +0000\nMIME-Version: 1.0\nContent-Type: multipart/mixed; boundary=B\n\n"
-        b"--B\nContent-Type: text/plain; charset=utf-8\n\nThe total due is 1250.50 euro.\n--B\n"
-        b'Content-Type: application/pdf\nContent-Disposition: attachment; filename="a.pdf"\nContent-Transfer-Encoding: base64\n\n' + SENT + b"\n--B--\n"
-    )
-
-
-def _count_prefix(message: bytes) -> int:
-    return len(str(len(message)).encode()) + 1  # the byte-count line before the message
-
-
+    data = tmp_path / "atlas"
+    lock = tmp_path / "account-lock"
+    security = FakeSecurity()
+    env = HostEnv("darwin", security, "owner", runtime=object(), restore_lock=lock)
+    config = build_config(data, tmp_path / "socket", None, env=env)
+    items = KeychainItems("owner", security)
+    try:
+        assert config.backups is not None
+        assert items.read(BACKUP_PHRASE_ITEM) is None
+        folder = tmp_path / "backups"
         with pytest.raises(BackupError) as missing:
             config.backups.make(folder)
         assert missing.value.code == "recovery_phrase_not_set" and not folder.exists()
@@ -400,6 +360,7 @@ def test_public_search_host_has_no_default_and_only_configures_explicit_endpoint
             close()
 
 
+def test_connectors_use_local_keychain_scope_and_never_adopt_old_credentials_on_replacement(tmp_path):
     from atlas_core.macos import KeychainSecrets, connector_installation_scope
 
     keychain = KeychainItems("owner", FakeSecurity())
