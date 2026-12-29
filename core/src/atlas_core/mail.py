@@ -431,7 +431,7 @@ def useful_kind(subject: str, body: str) -> str | None:
     return None
 
 
-def useful_mail_facts(message_id: str, sender: str | None, date: str | None, subject: str | None, body: str) -> dict[str, Any] | None:
+def useful_mail_facts(message_id: str, sender: str | None, date: str | None, subject: str | None, body: str, *, provider: str | None = None) -> dict[str, Any] | None:
     """Project the same deterministic, content-free actionable facts for a live provider message as the legacy MailIndex."""
     kind = useful_kind(subject or "", body)
     if kind is None:
@@ -445,7 +445,7 @@ def useful_mail_facts(message_id: str, sender: str | None, date: str | None, sub
     amount = _AMOUNT.search(body) if kind == "bill" else None
     due = _ISO_DAY.search(body)
     return {
-        "source_id": source_id_for(message_id),
+        "source_id": source_id_for(f"{provider}:{message_id}" if provider else message_id),
         "kind": kind,
         "sender": sender or "",
         "date": sent,
