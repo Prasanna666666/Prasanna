@@ -102,4 +102,3 @@ def test_uc_l28_a_looked_up_web_page_is_shown_as_text_and_causes_nothing(tmp_pat
     finally:
         web.close()
         world.close()
-
