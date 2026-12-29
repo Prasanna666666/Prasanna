@@ -393,8 +393,8 @@ TOOLS = (
     ),
     Tool(
         "preview_file_documents",
-        "Prepare filing the person's original documents into a folder of their inbox (moved), or, with mail true, copying mail messages into a folder (the mail stays "
-        "where it is). This changes NOTHING: a confirmation window opens for the person, who reviews the list and presses Confirm themselves. You cannot confirm. "
+        "Prepare moving the person's original local documents into a folder of their inbox. "
+        "This changes NOTHING: a confirmation window opens for the person, who reviews the list and presses Confirm themselves. You cannot confirm. "
         "Bank statements are never touched.",
         {
             "kind": _str("What the document is, in a word or two"),
