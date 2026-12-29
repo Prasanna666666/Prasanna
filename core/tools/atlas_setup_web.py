@@ -660,7 +660,7 @@ def settings_page(  # noqa: PLR0913 - one named input per group
             + _row("Internet for answers", answers, "Your data never leaves", icon="globe")
             + _row("Public lookups", lookups, icon="search")
             + _row("Theme", themes, icon="theme")
-            + "</div><div class='lines'>"
+            + "</div><div class='lines'><div><strong>Dashboards</strong><p class='muted'>Refresh open dashboards immediately.</p><button class='btn' type='button' id='atlas-refresh-dashboards'>Refresh now</button></div></div><div class='lines'>"
             + _row("Memory", href="/memory", icon="memory")
             + _row("Practice a conversation", href="/home?practice=1", icon="talk")
             + "</div>",
@@ -707,6 +707,7 @@ def settings_page(  # noqa: PLR0913 - one named input per group
         + f"<h1>Settings</h1>{alert}<div class='settings'>{body}</div>"
         + close_shell()
         + SETTINGS_SCRIPT
+        + "<script>document.getElementById('atlas-refresh-dashboards')?.addEventListener('click',function(){if(typeof BroadcastChannel==='function'){const channel=new BroadcastChannel('atlas-dashboard-refresh');channel.postMessage('refresh');channel.close()}this.textContent='Refresh requested'})</script>"
         + "</body></html>"
     )
     return page.encode()
