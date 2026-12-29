@@ -2,7 +2,8 @@
 
 | Document | What it is |
 |---|---|
-| [requirements.md](requirements.md) | What Atlas must do and be, with IDs and how each is verified |
+| [requirements.md](requirements.md) | Canonical current product requirements and acceptance criteria |
+| [requirements-linkage.md](requirements-linkage.md) | Requirement-to-document/code/test linkage audit, contradictions and follow-through |
 | [design.md](design.md) | Layers, data flows, the safety design of the assistant, encryption, migrations |
 | [decisions.md](decisions.md) | The decision log (including the review round at its end) |
 | [architecture.md](architecture.md) | The layer map |
@@ -32,6 +33,6 @@ The following documents define the evolved product direction. They are target-st
 - [Decision register](genesis/DECISIONS.md)
 - [Project handover](genesis/HANDOVER.md)
 
-**Important:** Existing documents describe the current implementation and review evidence. Genesis documents describe the evolved target. Reconcile differences explicitly; do not silently replace historical decisions or test evidence.
+**Authority:** `requirements.md` is the canonical current product-behaviour specification. Genesis documents define target architecture and decisions but must link to and remain consistent with it. Code and current executable tests establish implementation status. Legacy documents (including `decisions.md`, `architecture.md`, `design.md` and historical test/review records) are evidence only where explicitly mapped; they are not competing current requirements. See [requirements linkage audit](requirements-linkage.md).
 
 Read in this order if you have ten minutes: `defects.md` (what was wrong), `design.md` (how the assistant is kept safe), `ui-review.md` (what it looks like).
