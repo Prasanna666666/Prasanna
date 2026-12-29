@@ -28,8 +28,9 @@ from pathlib import PurePosixPath
 from typing import Any, Protocol, cast
 
 from . import attachment_check
-from .document_formats import EXTRACTORS, MAX_BYTES, Extracted, ExtractionError
+from .document_formats import EXTRACTORS, MAX_BYTES, Extracted, ExtractionError, delimited_location
 from .document_worker import BINARY_FORMATS, extract_binary
+from .errors import CoreError
 
 MAX_REVIEW_MESSAGE_BYTES = 6_000_000
 REVIEW_WINDOW_SECONDS = 180
