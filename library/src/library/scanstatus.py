@@ -22,14 +22,13 @@ def _get_status(state: State, conn, query: dict[str, str]) -> dict:
 
 
 def _found() -> dict[str, Any]:
-    """What the reader has counted so far in its folders: each total is there as soon as it is known (the documents first, then the mails and what they carry)."""
+    """What the local reader has counted in its folders."""
     try:
         data = json.loads(seal.read_note(appstate.parsed_dir() / ".found"))
         found: dict[str, Any] = {
-            "mail_connected": data.get("mail_connected") is True,
             "by_folder": {str(k)[:20]: int(v) for k, v in (data.get("by_folder") or {}).items()},
         }
-        for key in ("documents", "mails", "attachments"):
+        for key in ("documents",):
             if key in data:
                 found[key] = int(data[key])
         return found
@@ -45,16 +44,16 @@ def _progress() -> dict[str, Any]:
 
 
 def _gone_through() -> dict[str, int]:
-    """How many of the counted files, mails and attachments the reader has read fully and successfully in this round (a file read before, or identical to one read, counts: it is read)."""
+    """How many counted local documents the reader has completed in this round."""
     data = _progress()
     try:
-        return {k: int(data[k]) for k in ("documents", "mails", "attachments")}
+        return {"documents": int(data.get("documents", 0))}
     except (KeyError, TypeError, ValueError):
         return {}
 
 
 def _unread_files() -> list[str]:
-    """The files (and mails) the reader could not read in its last round, each with the reason: the reader writes them down, the card names them."""
+    """The local files the reader could not read in its last round."""
     try:
         raw = json.loads(seal.read_note(appstate.parsed_dir() / ".unread-files"))
     except (OSError, ValueError):
@@ -66,7 +65,7 @@ def _unread() -> dict[str, int]:
     """How many it could not read: failed, or too large. They are said, never counted as read."""
     raw = _progress().get("unread")
     try:
-        return {k: int(raw[k]) for k in ("documents", "mails", "attachments")} if isinstance(raw, dict) else {}
+        return {"documents": int(raw.get("documents", 0))} if isinstance(raw, dict) else {}
     except (KeyError, TypeError, ValueError):
         return {}
 
@@ -172,33 +171,32 @@ def _understood(conn, where: str) -> str:
 
 def _parts_now(state: State, conn) -> list[dict[str, Any]]:
     found = _found()
-    files = conn.execute(f"SELECT COUNT(DISTINCT {_FILE_OF}) FROM documents WHERE area NOT IN ('mail','pictures')").fetchone()[0]
-    mails = conn.execute(f"SELECT COUNT(DISTINCT {_FILE_OF}) FROM documents WHERE area='mail'").fetchone()[0]
-    mail_row = _row("Mails", mails, found.get("mails"), "mails")
-    if found and not found.get("mail_connected") and not mails and not found.get("mails"):
-        mail_row = {"name": "Mails", "detail": "not connected: Apple Mail was not given to Atlas (see the README, Mail)"}
+    files = conn.execute(
+        f"SELECT COUNT(DISTINCT {_FILE_OF}) FROM documents WHERE area NOT IN ('mail','pictures') AND kind<>'email'"
+    ).fetchone()[0]
     docs_row = _row("Documents", files, found.get("documents"), "files")
-    docs_row["detail"] += _understood(conn, "area NOT IN ('mail','pictures')")
-    docs_row["percent"] = _need_share(_states(conn, "area NOT IN ('mail','pictures')"))
-    if mail_row.get("detail", "").find("not connected") < 0:
-        mail_row["detail"] += _understood(conn, "area='mail'")
-        mail_row["percent"] = _need_share(_states(conn, "area='mail'"))
+    docs_row["detail"] += _understood(conn, "area NOT IN ('mail','pictures') AND kind<>'email'")
+    docs_row["percent"] = _need_share(_states(conn, "area NOT IN ('mail','pictures') AND kind<>'email'"))
     shares = [
-        f"{'Other' if k == 'inbox' else k.capitalize()} {v:,}" for k, v in found.get("by_folder", {}).items() if v
-    ]  # where the number comes from; empty folders are left out
+        f"{'Other' if key == 'inbox' else key.capitalize()} {value:,}"
+        for key, value in found.get("by_folder", {}).items()
+        if value
+    ]
     if len(shares) > 1:
         docs_row["detail"] += " · " + " · ".join(shares)
     not_read = sum(readreport.unread_counts().values())
     if not_read:
         docs_row["detail"] += f" · {not_read:,} not read (ask Atlas why)"
-    rows = [docs_row, mail_row]
     engine = state.engine()
     if engine is None:
-        rows.insert(1, {"name": "Photos", "detail": "not connected: the photo drive was not found when Documents started"})
+        photo_row = {"name": "Photos", "detail": "not connected: the photo drive was not found when Documents started"}
     else:
-        c = pictures.counts(engine)
-        rows.insert(1, {**_row("Photos", c["indexed"], c["pictures"], "photos"), "percent": _share(c["indexed"], c["pictures"])})
-    return rows
+        counts = pictures.counts(engine)
+        photo_row = {
+            **_row("Photos", counts["indexed"], counts["pictures"], "photos"),
+            "percent": _share(counts["indexed"], counts["pictures"]),
+        }
+    return [docs_row, photo_row]
 
 
 def _control(state: State, action: str) -> dict:
@@ -219,11 +217,12 @@ def _control(state: State, action: str) -> dict:
 
 
 def backlog(conn) -> int:
-    """Files known to be waiting: documents read but not understood yet, plus what the last count found beyond what is already stored (0 when there has been no count)."""
+    """Local files known to be waiting: counted but not yet stored, plus documents waiting for interpretation."""
     found = _found()
-    stored = conn.execute(f"SELECT COUNT(DISTINCT {_FILE_OF}) FROM documents WHERE area NOT IN ('mail','pictures')").fetchone()[0]
-    stored_mail = conn.execute(f"SELECT COUNT(DISTINCT {_FILE_OF}) FROM documents WHERE area='mail'").fetchone()[0]
-    unread = max(0, found.get("documents", 0) - stored) + max(0, found.get("mails", 0) - stored_mail)
+    stored = conn.execute(
+        f"SELECT COUNT(DISTINCT {_FILE_OF}) FROM documents WHERE area NOT IN ('mail','pictures') AND kind<>'email'"
+    ).fetchone()[0]
+    unread = max(0, found.get("documents", 0) - stored)
     return unread + store.counts(conn)["waiting"]
 
 
@@ -231,11 +230,6 @@ def _step_state(running: bool, done: bool) -> str:
     return "running" if running else "done" if done else "waiting"
 
 
-SORT_ORDER = (
-    "documents",
-    "mails",
-    "attachments",
-)  # sorting and grouping: the files in your folders first, then the mail and what it carries (the reader takes the mail first)
 STEP_WORDS = (
     ("Read", "Reading files", "Get the text out of every file"),
     ("Sort", "Sorting files", "Find out what each file is"),
@@ -243,151 +237,66 @@ STEP_WORDS = (
 )
 
 
-def _steps_for_now(s: dict[str, Any]) -> list[dict[str, Any]]:
-    """The three steps with no numbers yet: shown at once while the counts are being worked out, so the card is never empty."""
-    phase = s.get("phase")
-    running = [
-        phase == appstate.PHASE_READ or (appstate.parsed_dir() / ".busy").exists(),
-        phase == appstate.PHASE_SORT,
-        phase in (appstate.PHASE_GROUP, appstate.PHASE_FINISH),
-    ]
-    return [
-        {"n": n, "name": name, "doing": doing, "about": text, "state": "running" if running[n - 1] else "waiting", "counts": [], "detail": "", "percent": 0.0}
-        for n, (name, doing, text) in enumerate(STEP_WORDS, 1)
-    ]
-
-
-def _copies(n: int, taken_in: bool, total: int, held: int, unread: int) -> int:
-    """Counted files that are the same as another one (a logo in a hundred mails is one document): once the reading is over every counted file is held, copied or unreadable."""
-    return max(0, total - held - unread) if n == 1 and taken_in else 0
-
-
-def _done_count(c: _Context, n: int, key: str, where: str, total: int) -> int:
-    held, taken_in, gone_through = c.tally[key], c.taken_in, c.gone_through
-    if (c.s.get("phase") or 1) < n:
-        return 0  # a step that has not begun has done nothing, whatever state the files are already in
-    if n == 1:
-        return (
-            min(total, max(held["present"], gone_through.get(key, 0))) if not taken_in else min(total, held["present"])
-        )  # what is held: each different document once
-    return held[where]
-
-
-def _tally(conn) -> dict[str, dict[str, int]]:
-    """How far the files have got, in one pass over the database: for the documents (files in the folders, counted by the file they came from), the mails and the documents in mails,
-    how many are in, sorted and understood, and how many attachments the mails say they carried."""
-    out = {g: {"present": 0, "sorted": 0, "understood": 0, "promised": 0} for g in ("documents", "mails", "attachments")}
-    rows = conn.execute(
-        f"""SELECT g, COUNT(DISTINCT f) AS present,
-                   COUNT(DISTINCT CASE WHEN judged IN (1, 2) THEN f END) AS sorted,
-                   COUNT(DISTINCT CASE WHEN judged=2 OR (judged=1 AND case_id IS NOT NULL) THEN f END) AS understood,
-                   COALESCE(SUM(promised), 0) AS promised
-            FROM (SELECT CASE WHEN area='mail' AND kind='email' THEN 'mails' WHEN area='mail' THEN 'attachments' ELSE 'documents' END AS g,
-                         CASE WHEN area='mail' THEN CAST(id AS TEXT) ELSE {_FILE_OF} END AS f, judged, case_id, promised
-                  FROM documents WHERE area<>'pictures')
-            GROUP BY g"""
-    )
-    for r in rows:
-        out[r["g"]] = {k: int(r[k]) for k in ("present", "sorted", "understood", "promised")}
-    out["attachments"]["promised"] = out["mails"]["promised"]  # carried by the mails
-    return out
-
-
-@dataclass
-class _Context:
-    """What every count of every step is worked out from, gathered once per request."""
-
-    s: dict[str, Any]
-    found: dict[str, Any]
-    tally: dict[str, dict[str, int]]
-    promised: int  # every mail says how many attachments it carried: that is how many documents in mails there are to read, taken out yet or not
-    known: dict[str, Any]  # what the reader counted before it started, per group
-    gone_through: dict[str, int]
-    unread: dict[str, int]
-    taken_in: bool  # step 1 is over
-
-
-LABELS = {
-    "mails": "mails",
-    "attachments": "documents in mails",
-    "documents": "documents",
-}  # in the order they are read: the mails, what they carry, then the documents
-
-
-def _context(conn, s: dict[str, Any]) -> _Context:
+def _steps(conn, state: dict[str, Any]) -> list[dict[str, Any]]:
+    """Three local-document processing stages, with no Mail counts or attachment-ingestion stage."""
     found = _found()
-    tally = _tally(conn)
-    promised = tally["attachments"]["promised"]
-    known = {key: found.get(key) for key in LABELS}  # the reader counts all three before it starts
-    gone_through = _gone_through()
-    unread = _unread()
-    for group, n in (s.get("rejected") or {}).items():
-        unread[group] = unread.get(group, 0) + n  # results the service would not take in are not read either
-    mails_read = bool(found) and gone_through.get("mails", 0) + unread.get("mails", 0) >= int(found.get("mails") or 0)
-    gone_through = {
-        **gone_through,
-        "attachments": gone_through.get("attachments", 0) + (promised if mails_read else 0),
-    }  # the ones inside the messages are read with their mail
-    return _Context(s, found, tally, promised, known, gone_through, unread, (s.get("phase") or 0) >= appstate.PHASE_SORT)
-
-
-def _count_line(c: _Context, n: int, key: str, label: str, where: str) -> dict[str, Any]:
-    """One count of one step. Step 1 counts the files the reader counted, each once it has been gone through (read, already known, or left out); sorting and grouping count what is held."""
-    held = c.tally[key]["present"]
-    total = held  # sorting and grouping count what is held
-    if n == 1:
-        counted = (c.known[key] or 0) + (
-            c.promised if key == "attachments" else 0
-        )  # for the documents in mails: those Mail keeps as files of their own, plus the ones inside the messages
-        total = max(held, counted)
-    copies = _copies(n, c.taken_in, total, held, c.unread.get(key, 0))
-    if n == 1 and c.taken_in:
-        total = held  # once the reading is over there is one number for the documents: the different ones held, the same in every step (copies and unreadable files are said beside it)
-    return {
-        "key": key,
-        "label": label,
-        "done": _done_count(c, n, key, where, total),
-        "unread": c.unread.get(key, 0) if n == 1 else 0,
-        "copies": copies,
-        "total": total,
-        "known": c.taken_in or key in c.found,  # each gives its number as soon as its total is known; until then it says it is counting
-    }
-
-
-def _step(c: _Context, n: int, words: tuple[str, str, str], where: str, running: bool) -> dict[str, Any]:
-    name, doing, text = words
-    items = (
-        LABELS.items() if n == 1 else sorted(LABELS.items(), key=lambda kv: SORT_ORDER.index(kv[0]))
-    )  # each step lists them in the order it works through them
-    every = [_count_line(c, n, key, label, where) for key, label in items]
-    begun = n == 1 or (c.s.get("phase") or 1) >= n  # a step that has not begun shows no numbers: they would only disagree with the step still running
-    counts = every if begun else []
-    shown = [x for x in counts if x["known"]]
-    done, total = sum(int(x["done"]) for x in shown), sum(int(x["total"]) for x in shown)
-    everything = (n == 1 and c.taken_in) or (bool(sum(int(x["total"]) for x in every)) and all(int(x["done"]) >= int(x["total"]) for x in every if x["total"]))
-    return {
-        "n": n,
-        "name": name,
-        "doing": doing,
-        "about": text,
-        "state": _step_state(running, everything),
-        "counts": counts,
-        "detail": "",
-        "percent": _share(done, total),
-    }
-
-
-def _steps(conn, s: dict[str, Any]) -> list[dict[str, Any]]:
-    """The three steps of a read. 1 Read: the text of every file is taken out. 2 Sort: every file is sorted or, when the model has no use for it, dealt with. 3 Group: related
-    files are connected and read together. Each step counts three things apart, the way the person knows them: the documents (files in the folders), the mails, and the documents
-    inside mails. A step is done when all of them are."""
-    c = _context(conn, s)
-    stages = (
-        ("present", (appstate.parsed_dir() / ".busy").exists() or s.get("phase") == 1),
-        ("sorted", s.get("phase") == appstate.PHASE_SORT),
-        ("understood", s.get("phase") in (3, 4)),
-    )
-    return [_step(c, n, words, where, running) for n, (words, (where, running)) in enumerate(zip(STEP_WORDS, stages, strict=True), 1)]
+    tally = conn.execute(
+        f"""SELECT COUNT(DISTINCT {_FILE_OF}) AS present,
+                   COUNT(DISTINCT CASE WHEN judged IN (1, 2) THEN {_FILE_OF} END) AS sorted,
+                   COUNT(DISTINCT CASE WHEN judged=2 OR (judged=1 AND case_id IS NOT NULL) THEN {_FILE_OF} END) AS understood
+            FROM documents WHERE area NOT IN ('mail','pictures') AND kind<>'email'"""
+    ).fetchone()
+    held = int(tally["present"] or 0)
+    sorted_count = int(tally["sorted"] or 0)
+    understood = int(tally["understood"] or 0)
+    gone = _gone_through().get("documents", 0)
+    unread = _unread().get("documents", 0) + int((state.get("rejected") or {}).get("documents", 0))
+    phase = state.get("phase") or 0
+    taken_in = phase >= appstate.PHASE_SORT
+    known_total = max(held, int(found.get("documents") or 0))
+    copies = max(0, known_total - held - unread) if not taken_in else 0
+    stages = []
+    for number, (name, doing, about) in enumerate(STEP_WORDS, 1):
+        if number == 1:
+            total = held if taken_in else known_total
+            done = min(total, held if taken_in else max(held, gone))
+            stage_unread = unread
+            stage_copies = copies
+        else:
+            total = held
+            done = sorted_count if number == 2 else understood
+            stage_unread = stage_copies = 0
+        if phase < number:
+            done = 0
+        running = (
+            number == 1 and (phase == appstate.PHASE_READ or (appstate.parsed_dir() / ".busy").exists())
+        ) or (number == 2 and phase == appstate.PHASE_SORT) or (
+            number == 3 and phase in (appstate.PHASE_GROUP, appstate.PHASE_FINISH)
+        )
+        complete = (number == 1 and taken_in) or (total > 0 and done >= total)
+        stages.append(
+            {
+                "n": number,
+                "name": name,
+                "doing": doing,
+                "about": about,
+                "state": _step_state(running, complete),
+                "counts": [
+                    {
+                        "key": "documents",
+                        "label": "documents",
+                        "done": done,
+                        "unread": stage_unread,
+                        "copies": stage_copies,
+                        "total": total,
+                        "known": number == 1 or bool(held),
+                    }
+                ],
+                "detail": "",
+                "percent": _share(done, total),
+            }
+        )
+    return stages
 
 
 def _reading_now(s: dict[str, Any]) -> dict[str, Any] | None:
