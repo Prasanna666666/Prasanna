@@ -973,7 +973,10 @@ def _finished(link: Any, task_id: str, record: dict[str, Any], how: str = "", pl
         made = _made(
             link, task_id, searched or kinds, f"{_missing(answer)}{uncited}{_details(answer, record, about)}{_answer_facts(link, task_id, answer)}{after}"
         )
-        return f"<div class='answer'>{ANSWER_MARK}{made}{words}{_conflicts(answer)}{_source_chips(answer, task_id, link)}{hear}{learning_feedback_block(task_id, answer, bool(record.get('temporary')))}</div>" + learning_insight_block(link)
+        return (
+            f"<div class='answer'>{ANSWER_MARK}{made}{words}{_conflicts(answer)}{_source_chips(answer, task_id, link)}{hear}{learning_feedback_block(task_id, answer, bool(record.get('temporary')))}</div>"
+            + learning_insight_block(link)
+        )
     found = link.task(task_id, "found")
     if found and found.get("state") in ("results", "partial"):
         kinds = [str(hit.get("source_type")) for hit in found.get("results", []) if isinstance(hit, dict)]
