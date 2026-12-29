@@ -203,7 +203,7 @@ def _core_session(path, key=CORE_KEY) -> ProviderMailSession:
 
 def test_the_core_status_reply_after_a_restart_carries_the_sealed_time_and_account(tmp_path):
     from atlas_core import contracts
-    from atlas_core.provider_mail_connect import DesktopMailPort
+    from atlas_core.provider_mail_connect import DesktopMailPort, ProviderMailConnect
 
     path = tmp_path / "core-mail-checks.sealed"
     session = _core_session(path)
@@ -212,7 +212,7 @@ def test_the_core_status_reply_after_a_restart_carries_the_sealed_time_and_accou
     session._remember("owner", "gmail", WHEN, ADDRESS)
     restarted = _core_session(path)
 
-    body, _ = DesktopMailPort({"gmail": "fixture-client"}, restarted, _Connect("not_connected")).request("owner", "gmail", "status", {}, lambda: True)
+    body, _ = DesktopMailPort({"gmail": "fixture-client"}, restarted, ProviderMailConnect(restarted)).request("owner", "gmail", "status", {}, lambda: True)
 
     assert body == {"status": "not_connected", "last_check": WHEN.isoformat(), "account": ADDRESS}
     contracts.validate("DirectMailState", body, "1.1")
@@ -232,7 +232,7 @@ def test_a_check_that_cannot_be_stored_is_reported_on_the_status_reply_and_the_c
     (tmp_path / "blocked").write_text("a file where the folder should be", encoding="utf-8")
     session = _core_session(tmp_path / "blocked" / "checks.sealed")
     session.install("owner", _credentials(), owner_current=lambda: True)
-    body, _ = DesktopMailPort({"gmail": "fixture-client"}, session, _Connect("connected")).request("owner", "gmail", "status", {}, lambda: True)
+    body, _ = DesktopMailPort({"gmail": "fixture-client"}, session, ProviderMailConnect(session)).request("owner", "gmail", "status", {}, lambda: True)
 
     assert body["last_check_saved"] is False and session.history_saved() is False
     contracts.validate("DirectMailState", body, "1.1")
