@@ -76,7 +76,7 @@
   "undated_sources": ["notes", "contacts", "finance", "health"],
   "mail_index_source": "mail",
   "account_bound_sources": ["mail", "calendar", "contacts", "notes", "photos"],
-  "cache_rebuild_sources": ["documents", "mail"],
+  "cache_rebuild_sources": ["documents"],
   "device_task_sources": [
     "documents",
     "mail"
