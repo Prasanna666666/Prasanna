@@ -44,10 +44,6 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: pip install -e "../kit[secure]" -e ".[dev]"
       - run: ruff check .
-      - name: Temporary formatter diagnostic
-        run: |
-          ruff format .
-          git diff -- tests tools
       - run: ruff format --check .
       - run: mypy src
       - name: Install the browser the engine drives (Playwright Chromium)
