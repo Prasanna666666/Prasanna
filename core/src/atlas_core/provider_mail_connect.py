@@ -116,17 +116,9 @@ class ProviderMailConnect:
         """UC-027: when the provider last answered the current sign-in; None when it is not connected."""
         return self._sessions.last_ok(owner, provider)
 
-    def last_check(self, owner: str, provider: str) -> tuple[datetime | None, bool]:
-        """UC-027: the last successful check, and whether it is history from before the restart (no current sign-in)."""
-        return self._sessions.last_check(owner, provider)
-
     def account(self, owner: str, provider: str) -> str | None:
         """UC-027: the address the provider named for the current sign-in; None when it did not say."""
         return self._sessions.account(owner, provider)
-
-    def last_check_account(self, owner: str, provider: str) -> str | None:
-        """UC-027: the address the last successful check was made for; None when not named."""
-        return self._sessions.last_check_account(owner, provider)
 
     def find(self, owner: str, provider: str, phrase: str, *, owner_current: Callable[[], bool]) -> tuple[str, int, bool]:
         """One provider search for the owner's connected account: (ticket, count, partial). Only a connected account can be searched."""
@@ -141,14 +133,6 @@ class ProviderMailConnect:
         """One picked result as (message id, original bytes, delivery fence), for exact local matching."""
         identity, raw, _ = self._sessions.original(owner, provider, ticket, position, owner_current=owner_current)
         return identity, raw, lambda: self._sessions.may_deliver(owner, provider, ticket) and owner_current()
-
-    def history_saved(self) -> bool:
-        """Return whether the connection history has been saved."""
-        return self._sessions.history_saved()
-
-    def forget_history(self, owner: str, provider: str) -> bool:
-        """UC-027: clear the stored last-check time while no sign-in is connected. False while connected (nothing changed); OSError when not durable."""
-        return self._sessions.forget_history(owner, provider)
 
     def disconnect(self, owner: str, provider: str) -> bool:
         """Ends the sign-in and any sign-in still waiting. False when the stored last-check time could not be cleared durably."""
@@ -219,17 +203,6 @@ class DesktopMailPort:
             "date": item.date,
         }, still_current
 
-    def _check_fields(self, owner: str, provider: str) -> dict[str, Any]:
-        """UC-027: the Core's own last check time and account for the status reply (both null when unknown). The account is sent only when it has the address shape the contract allows."""
-        when, _history = self._sessions.last_check(owner, provider)
-        account = self._sessions.last_check_account(owner, provider)  # after a restart, the address the stored check was made for
-        if account is not None and (not _ADDRESS_MIN <= len(account) <= _ADDRESS_MAX or not _ADDRESS.fullmatch(account)):
-            account = None
-        fields: dict[str, Any] = {"last_check": when.isoformat() if when is not None else None, "account": account}
-        if not self._sessions.history_saved():
-            fields["last_check_saved"] = False  # the time will not survive a restart; the owner is told
-        return fields
-
     def request(
         self,
         owner: str,
@@ -244,7 +217,7 @@ class DesktopMailPort:
         client_id = self._client_ids.get(provider)
         if operation == "status":
             state = "not_configured" if not client_id else self._connect.status(owner, provider, owner_current=current)
-            return {"status": state, **self._check_fields(owner, provider)}, current
+            return {"status": state}, current
         if not client_id:
             raise OSError("mail_connection_unavailable")
         if operation == "begin":
