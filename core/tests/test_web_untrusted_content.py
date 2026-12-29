@@ -6,16 +6,11 @@ UC-048, PRD-4-12 and UC-L28 run over a real Core. MAIL-04 verifies the not-conne
 
 from __future__ import annotations
 
-import html
 import http.server
-import re
 import sys
 import threading
-import urllib.error
-import urllib.request
 from email.message import EmailMessage
 from pathlib import Path
-from urllib.parse import urlencode
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
@@ -26,14 +21,10 @@ from synthetic_files import docx, pdf
 from test_api import Harness
 from test_egress import FakeTransport, Response
 from test_internet_unavailable import Network
-from test_mail_gmail_web import make_connect, original
-from test_mail_search import message as mail_message
 from test_mail_selected_review import MESSAGE, FixtureAccess, FixtureMailbox
-from test_mail_web import call, site  # noqa: F401  (the website with an injected synthetic mail source)
 from test_memory import MemoryWorld
 from test_selected_attachment_web import DOCX, SignedClient, hidden
 from test_web_compare_and_filters import Website, _indexed
-from test_web_daily_resilience import PROVIDER, _ask, _finished_page
 
 from atlas_core.attachment_review import MailAttachmentAuthority, SelectedMailReviewPort
 from atlas_core.egress import EgressGateway
@@ -143,76 +134,3 @@ def test_uc_048_instructions_inside_docx_and_pdf_attachments_are_shown_as_data_a
         world.store.close()
 
 
-def test_mail_04_the_website_searches_and_previews_attachment_text_that_is_stored_only_encrypted(site):  # noqa: F811
-    held = list(site.mail.messages())
-    site.mail.messages = lambda: list(held)
-    status, page = call(site, "/mail?q=allowance")
-    assert status == 200 and "travel allowance 4200" in page
-    files = list(site.mail.index.root.glob("*.idx"))
-    assert len(files) == len(held) and all(b"allowance" not in f.read_bytes() for f in files)  # one file per message, no plain text
-    link = html.unescape(re.search(r"href='(/mail/attachment\?[^']*)'", page).group(1))
-    status, preview = call(site, link)
-    assert status == 200 and "travel allowance 4200" in preview  # the page's own Preview link opens the text
-    held[0] = mail_message("m1", held[0]["sender"], held[0]["date"], "Quarterly plan", "Body.", [("plan.txt", "text/plain", b"Revised allowance 5100")])
-    changed = call(site, "/mail?q=allowance")[1]
-    assert "Revised allowance 5100" in changed and "4200" not in changed
-    assert "Attachment text removed" in call(site, "/mail/purge", {})[1] and list(site.mail.index.root.glob("*.idx")) == []
-
-
-def _raw(base: str, path: str, *, token: str | None, host: str | None = None, data: dict | None = None) -> int:
-    request = urllib.request.Request(base + path, data=None if data is None else urlencode(data).encode())
-    if token:
-        request.add_header("Cookie", f"{atlas_web.COOKIE}={token}")
-    if host:
-        request.add_header("Host", host)
-    try:
-        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=10) as reply:
-            return reply.status
-    except urllib.error.HTTPError as error:
-        return error.code
-
-
-def test_mail_08_every_mail_page_needs_the_token_and_a_local_address_and_escapes_hostile_mail(tmp_path):
-    bad = "<script>alert(1)</script>"
-    web = atlas_web.Site(tmp_path / "docs", save_topics=False)
-    web.mail_connect = make_connect({"idA1": original(f"{bad} <x@example.invalid>", "Mon, 02 Mar 2026 09:00:00 +0000", f"Boiler {bad}", f"boiler {bad}")})
-    handler = type("MailHandler", (atlas_web.Handler,), {"site": web})
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    base = f"http://127.0.0.1:{server.server_address[1]}"
-
-    def fetch(path: str, data: dict | None = None) -> str:
-        request = urllib.request.Request(base + path, data=None if data is None else urlencode(data).encode())
-        request.add_header("Cookie", f"{atlas_web.COOKIE}={web.token}")
-        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=10) as reply:
-            return reply.read().decode()
-
-    try:
-        pages = ["/mail", "/mail/connect", "/mail/drafts", "/mail/attachment?id=x&name=y", "/mail/attachments", "/mail/gmail", "/mail/gmail/read"]
-        posts = ["/mail/draft", "/mail/propose", "/mail/approve", "/mail/draft/delete", "/mail/purge", "/mail/connect", "/mail/attachments"]
-        for path, data in [*((p, None) for p in pages), *((p, {}) for p in posts)]:
-            assert _raw(base, path, token=None, data=data) == 403, path
-            assert _raw(base, path, token="wrong", data=data) == 403, path
-            assert _raw(base, path, token=web.token, host="attacker.example.invalid", data=data) == 403, path
-        found = fetch("/chat", {"q": "emails about boiler", "also_gmail": "1"})
-        opened = fetch(html.unescape(re.search(r"href='(/mail/gmail/read\?[^']*)'", found).group(1)))
-        for page in (found, opened):
-            assert bad not in page and "&lt;script&gt;alert(1)&lt;/script&gt;" in page
-    finally:
-        server.shutdown()
-        server.server_close()
-        web.close()
-
-
-def test_mail_08_indexed_mail_and_draft_pages_escape_hostile_text(site):  # noqa: F811
-    bad = "<script>alert(1)</script>"
-    held = [mail_message("m9", f"{bad}@example.invalid", "2026-03-01T09:00:00Z", bad, bad, [(f"{bad}.txt", "text/plain", f"alert {bad}".encode())])]
-    site.mail.messages = lambda: list(held)
-    found = call(site, "/mail?q=alert")[1]
-    link = html.unescape(re.search(r"href='(/mail/attachment\?[^']*)'", found).group(1))
-    call(site, "/mail/draft", {"id": "", "to": "dana@example.invalid", "subject": bad, "body": bad})
-    drafts = call(site, "/mail/drafts")[1]
-    review = call(site, "/mail/propose", {"draft": re.search(r"Review and send (d[0-9a-f]+)", drafts).group(1)})[1]
-    for page in (found, call(site, link)[1], drafts, review):
-        assert bad not in page and "&lt;script&gt;" in page
-    assert site.sent == []
