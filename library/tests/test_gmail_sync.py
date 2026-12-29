@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from library.gmail import SafeGmailMessage, UnsafeContent
+from library.gmail import GmailHistoryExpired, SafeGmailMessage, UnsafeContent
 from library.gmail_checkpoint import load_checkpoint, save_checkpoint
 from library.gmail_sync import sync_gmail
 
@@ -14,13 +14,22 @@ class FakeGmail:
         self.history_calls = []
         self.messages = {}
         self.pages = []
+        self.message_pages = []
+        self.message_calls = []
 
     def get_profile_history_id(self):
         return "100"
 
     def list_history(self, start_history_id, page_token=None):
         self.history_calls.append((start_history_id, page_token))
-        return self.pages.pop(0)
+        page = self.pages.pop(0)
+        if isinstance(page, Exception):
+            raise page
+        return page
+
+    def list_message_ids(self, query, page_token=None, max_results=100):
+        self.message_calls.append((query, page_token, max_results))
+        return self.message_pages.pop(0)
 
     def get_safe_message(self, message_id):
         value = self.messages[message_id]
@@ -77,3 +86,46 @@ def test_page_limit_does_not_advance_cursor(tmp_path: Path):
     with pytest.raises(RuntimeError, match="page limit"):
         sync_gmail(client, path, lambda _: None, max_pages=1)
     assert load_checkpoint(path).history_id == "100"
+
+
+def test_expired_history_uses_bounded_recent_catch_up_and_advances_cursor(tmp_path: Path):
+    path = tmp_path / "gmail-cursor.json"
+    save_checkpoint(path, "50")
+    client = FakeGmail()
+    client.pages = [GmailHistoryExpired("expired")]
+    client.message_pages = [(["m1", "m2"], "page-2"), (["m3"], "")]
+    client.messages = {key: message(key) for key in ("m1", "m2", "m3")}
+    consumed = []
+    result = sync_gmail(client, path, consumed.append)
+    assert result.recovered_expired_history
+    assert result.messages_processed == 3
+    assert result.history_id == "100"
+    assert [item.message_id for item in consumed] == ["m1", "m2", "m3"]
+    assert client.message_calls == [
+        ("newer_than:30d", None, 100),
+        ("newer_than:30d", "page-2", 100),
+    ]
+    assert load_checkpoint(path).history_id == "100"
+
+
+def test_expired_history_safety_failure_keeps_old_cursor(tmp_path: Path):
+    path = tmp_path / "gmail-cursor.json"
+    save_checkpoint(path, "50")
+    client = FakeGmail()
+    client.pages = [GmailHistoryExpired("expired")]
+    client.message_pages = [(["m1"], "")]
+    client.messages = {"m1": UnsafeContent("attachment rejected")}
+    with pytest.raises(UnsafeContent):
+        sync_gmail(client, path, lambda _: None)
+    assert load_checkpoint(path).history_id == "50"
+
+
+def test_expired_history_page_limit_keeps_old_cursor(tmp_path: Path):
+    path = tmp_path / "gmail-cursor.json"
+    save_checkpoint(path, "50")
+    client = FakeGmail()
+    client.pages = [GmailHistoryExpired("expired")]
+    client.message_pages = [(["m1"], "next")]
+    with pytest.raises(RuntimeError, match="expired-history recovery"):
+        sync_gmail(client, path, lambda _: None, max_pages=1)
+    assert load_checkpoint(path).history_id == "50"
