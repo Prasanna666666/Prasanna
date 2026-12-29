@@ -120,6 +120,9 @@ def test_owner_feedback_api_returns_aggregate_report_and_survives_restart(learni
         "group_by_sender": 4,
         "sort_by_date": 4,
     }
+    recommendation = owner.learning_recommendation("email_triage")["recommendation"]
+    assert recommendation["recommended_strategy"] == "group_by_sender"
+    assert recommendation["advisory_only"] and recommendation["requires_owner_approval"]
     learning_world.close()
     learning_world.cores.clear()
     learning_world.build().start()
