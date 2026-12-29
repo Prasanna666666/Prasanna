@@ -330,7 +330,7 @@ def _attachment_reply(
         if not all_parts:
             return labels | {"status": "listed", "choices": [{"part": key, "name": item[1]} for key, item in qualified.items()]}
         reviewed: list[dict[str, Any]] = []
-        for key, (path, name) in list(qualified.items())[:4]:
+        for key, (path, name) in qualified.items():
             if not current():
                 raise OSError("mail_connection_unavailable")
             try:
@@ -338,7 +338,7 @@ def _attachment_reply(
                 reviewed.append(_preview_reply(selected, {"original_sha256": digest, "part": key, "name": name}))
             except AttachmentRefused:
                 reviewed.append({"part": key, "name": name, "status": "unavailable"})
-        return labels | {"status": "reviewed", "choices": reviewed, "omitted": max(0, len(qualified) - 4)}
+        return labels | {"status": "reviewed", "choices": reviewed, "omitted": 0}
     if part not in qualified:
         raise AttachmentRefused("attachment_selection_invalid")
     path, _ = qualified[part]
