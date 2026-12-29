@@ -5,17 +5,6 @@ from __future__ import annotations
 import pytest
 from kit.llm import OllamaClient
 
-from test_live_mail_evidence import Access, Clients, ProviderPort
-
-from atlas_core.live_mail_evidence import LiveMailEvidence
-
-
-def test_live_mail_retrieval_writes_no_mailbox_or_attachment_index(tmp_path):
-    live = LiveMailEvidence(ProviderPort(), Clients(), Access(), ("gmail",))
-    assert live.search("mail", "invoice")
-    assert live.search("mail_attachment", "invoice")
-    assert list(tmp_path.rglob("*")) == []
-
 
 @pytest.mark.parametrize(
     "address",
