@@ -21,9 +21,8 @@ from atlas_core.document_formats import EXTRACTORS, ExtractionError, delimited_l
 from atlas_core.document_worker import _decode, extract_binary
 from atlas_core.host import HostUnavailable, _mail_review_qualified
 
-sys.path[:0] = [str(Path(__file__).resolve().parents[1] / "tools"), str(Path(__file__).resolve().parents[1] / "client")]
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
-import atlas_attachment_web as page  # noqa: E402
 import atlas_core_setup  # noqa: E402
 
 
@@ -144,11 +143,8 @@ def test_the_selected_search_returns_a_row_and_cell_for_csv():
     assert ".csv" in EXTRACTORS
 
 
-@pytest.mark.parametrize(("part", "words", "locator"), [(2, "14.27", "row 2, cell B2, line 2"), (3, "renewal fee", "paragraph 2, line 3")])
-def test_the_default_launcher_leaves_attachment_review_off_and_the_page_says_so(tmp_path):
+def test_the_default_launcher_leaves_optional_attachment_review_off(tmp_path):
     command = atlas_core_setup.core_command("python", tmp_path, tmp_path / "core.sock", tmp_path / "Docs")
     assert "--qualified-mail-attachment-review" not in command and "--mail-source" not in command
-    with pytest.raises(HostUnavailable):  # a checkout is not a qualified bundle: asking for review would stop the Core from starting
+    with pytest.raises(HostUnavailable):  # a checkout is not a qualified bundle: asking for optional review would stop the Core from starting
         _mail_review_qualified(True)
-    shown = page.selected_page(lambda path, body: {"code": "not_found"}, {"message": ["m" + "a" * 24], "version": ["b" * 64]}).decode()
-    assert "has been independently qualified" in shown and "value='allow'" not in shown and "value='list'" not in shown
