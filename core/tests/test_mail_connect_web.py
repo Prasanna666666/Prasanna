@@ -111,12 +111,14 @@ def test_connect_and_disconnect_use_the_core_owned_sign_in(server):
     assert site.core_link.actions.count("disconnect") == 1
 
 
-def test_legacy_mail_pages_redirect_to_home_or_connections(server):
+def test_retired_browser_mail_search_and_connect_routes_are_gone(server):
     port, site = server
     status, _, location = send(port, "GET", "/mail", cookie=site.token)
     assert status == 303 and location == "/home"
-    status, _, location = send(port, "GET", "/mail/connect", cookie=site.token)
-    assert status == 303 and location == "/connections"
+    for path in ("/mail/gmail", "/mail/connect"):
+        assert send(port, "GET", path, cookie=site.token)[0] == 404
+    for path in ("/mail/connect", "/mail/disconnect", "/mail/gmail/ask", "/mail/gmail/answers"):
+        assert send(port, "POST", path, cookie=site.token)[0] == 404
 
 
 def test_gmail_connect_and_disconnect_require_the_sign_in_cookie(server):
