@@ -14,7 +14,7 @@ Code links: the Evidence cell's `code:` list names the core modules and tool scr
 
 A row is Built only when every test file in its Evidence column passes on the current tree; a missing evidence file fails the check. Targets, such as the latency numbers in the PRD, are requirements until they are measured on the target machine.
 
-Delivery-gate criteria from the acceptance register (stage exit checks, CI and release gates) are not product requirements and are not listed here. They remain in git history at commit `11ea9357`.
+Delivery-gate criteria (stage exit checks, CI and release gates) are not product requirements and are deliberately excluded from this list.
 
 > **Requirements owner (24 Dec 2026):** The independent reviewer owns normative definitions, amendments and independent requirement/feature acceptance; Claude implements and reports exact ordinary workflow evidence. The owner decides scope changes. Prior reviewer-approved narrow evidence is historical and cannot automatically approve broadened scope. See DECISIONS.md and the purpose-led audit.
 
