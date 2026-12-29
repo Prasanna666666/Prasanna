@@ -16,7 +16,7 @@ struct DevicesView: View {
         List {
             if model.isOwner {
                 Section("Pair a new device") {
-                    TextField("This Mac's private address and relay port", text: $address).autocorrectionDisabled()
+                    TextField("This Mac's Tailscale address and relay port", text: $address).autocorrectionDisabled()
                     Button("Make invite") { Task { await model.makeInvite(address: address) } }
                     if let invite = model.invite {
                         Text(invite).textSelection(.enabled)
