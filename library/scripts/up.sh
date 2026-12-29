@@ -1,5 +1,5 @@
 #!/bin/bash
-# Start Documents: the one reader and store for every file and mail. The database key lives in the macOS Keychain (created on first run); you never type it.
+# Start the local document/photo reader and service. The database key lives in the macOS Keychain (created on first run); you never type it.
 #   ./scripts/up.sh            start / rebuild
 #   ./scripts/up.sh --show-key print the key once so you can back it up (lose the key = lose the documents' index; your original files are untouched)
 set -euo pipefail
@@ -28,7 +28,6 @@ if scripts/apple-ocr.sh start; then
   if docker run --rm --entrypoint ls -v "$ATLAS_OCR_DIR:/ocr" alpine/socat:1.8.0.0 /ocr >/dev/null 2>&1; then FILES+=(-f docker-compose.ocr.yml)
   else echo "Apple text recognition: Docker cannot use its memory disk, so scanned pages are read with the usual reader."; scripts/apple-ocr.sh stop; fi
 fi   # scanned pages are read on the Mac's own chip when it can (sandboxed, memory only); otherwise as before
-[ -d "${ATLAS_MAIL_DIR:-$HOME/Library/Mail}" ] && [ "${ATLAS_NO_MAIL:-}" != 1 ] && FILES+=(-f docker-compose.mail.yml)   # the Update button also reads Apple Mail (ATLAS_NO_MAIL=1 to turn off)
 DRIVE="${APERTURE_HOST_DRIVE:-}"   # the drive that holds the photos: named by you, or the first connected drive that has a Photos folder and the picture models (Aperture/models)
 if [ -z "$DRIVE" ]; then
   for volume in /Volumes/*/; do
@@ -46,4 +45,4 @@ if [ ! -f "$HOME/.atlas-migrated-documents" ]; then   # containers of the earlie
   touch "$HOME/.atlas-migrated-documents"
 fi
 docker compose "${FILES[@]}" up -d $([ "${ATLAS_NO_BUILD:-}" = 1 ] || echo --build)   # ATLAS_NO_BUILD=1: start what is already built
-echo "Folders read (read-only): ~/AtlasInbox, $ATLAS_FINANCE_DIR, ~/AtlasHealth, ~/AtlasTravel and the ones listed in ~/AtlasFolders.txt. Mail is read from Apple Mail, read-only."
+echo "Local folders read (read-only): ~/AtlasInbox, $ATLAS_FINANCE_DIR, ~/AtlasHealth, ~/AtlasTravel and the ones listed in ~/AtlasFolders.txt. Mail is handled separately by the authorised Gmail connector."
