@@ -71,6 +71,8 @@ final class WorkspaceModel: ObservableObject {
     @Published private(set) var modelChoice: ModelChoice?
     @Published private(set) var internetForAnswers: Bool?
     @Published private(set) var storage: StorageStatus?
+    @Published private(set) var backup: BackupState?
+    @Published private(set) var backingUp = false
     @Published private(set) var sourceUpdates: [SourceUpdate] = []
     @Published var temporary = false
     @Published private(set) var turns: [Turn] = []
@@ -231,6 +233,23 @@ final class WorkspaceModel: ObservableObject {
     func loadStorage() async {
         guard let core else { storage = nil; return }
         storage = try? await core.storage()
+    }
+
+    /// UC-L15: expose the Core-verified backup state in Settings.
+    func loadBackup() async {
+        guard let core else { backup = nil; return }
+        backup = try? await core.backup()
+    }
+
+    /// UC-L15: run one owner-requested backup and then read the Core-confirmed outcome.
+    func runBackup() async {
+        guard let core, !backingUp else { return }
+        backingUp = true
+        defer { backingUp = false }
+        do {
+            try await core.backUpNow()
+            await loadBackup()
+        } catch { describe(error) }
     }
 
     func loadSourceUpdates() async {
