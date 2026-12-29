@@ -64,7 +64,6 @@ class Gmail:
     core_last_check: tuple[datetime | None, bool] = (None, False)
     core_account: str = ""
     history_unsaved: bool = False
-    can_send: bool = False
 
 
 def _e(value: object) -> str:
