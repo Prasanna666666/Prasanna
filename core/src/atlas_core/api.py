@@ -2717,6 +2717,7 @@ class CoreApi:
 
     def _learning_route(self, request: Request, client: str, *, feedback: bool) -> Response:
         """Continuous Intelligence: owner-only content-free outcome signals and aggregate workflow learning."""
+
         def current() -> bool:
             return self._active_local_owner(client)
 
