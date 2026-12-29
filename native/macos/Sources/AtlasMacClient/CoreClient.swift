@@ -202,6 +202,25 @@ public struct NativeCoreClient: Sendable {
         let body = try JSONEncoder().encode(["answer": answer])
         _ = try await wire("POST", "/v1/agent-runs/\(requested)/reply", body: body)
     }
+    /// Record explicit owner feedback without sending the question, answer or source text.
+    public func recordLearningFeedback(strategy: String, signal: String) async throws -> LearningFeedbackReceipt {
+        try ownerOnly()
+        guard strategy.range(of: "^[a-z][a-z0-9_.-]{0,47}$", options: .regularExpression) != nil,
+              ["helpful", "unhelpful", "corrected"].contains(signal) else { throw NativeCoreError.invalidInput }
+        return try await post(
+            LearningFeedbackReceipt.self,
+            "/v1/learning/feedback",
+            LearningFeedbackRequest(workflow: "chat", strategy: strategy, signal: signal)
+        )
+    }
+    /// Read the evidence-qualified recommendation; this never changes model routing or settings.
+    public func learningRecommendation(workflow: String) async throws -> LearningRecommendation? {
+        try ownerOnly()
+        guard workflow.range(of: "^[a-z][a-z0-9_.-]{0,47}$", options: .regularExpression) != nil else { throw NativeCoreError.invalidInput }
+        let result = try await get(LearningRecommendationEnvelope.self, "/v1/learning/recommendation?workflow=\\(workflow)")
+        return result.recommendation
+    }
+
     public func answer(_ id: String) async throws -> AnswerEnvelope {
         let requested = try opaque(id)
         let answer = try await get(AnswerEnvelope.self, "/v1/tasks/\(requested)/answer")
