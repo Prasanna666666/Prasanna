@@ -196,13 +196,6 @@ final class WorkspaceModel: ObservableObject {
         sourceUpdates = (try? await core.sourceUpdates())?.filter { $0.pace != nil || $0.watcherId == "documents" || $0.watcherId == "photos" } ?? []
     }
 
-    /// UC-038: one look at a source, now. The row says "Updating" until the Core reports it finished.
-    func updateNow(_ source: String) async {
-        guard let core else { return }
-        do { try await core.updateNow(source) } catch { describe(error) }
-        await loadSourceUpdates()
-    }
-
     /// SET-01: one global action refreshes every connected, non-stopped source.
     func refreshAll() async {
         guard let core else { return }
