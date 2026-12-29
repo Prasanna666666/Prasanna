@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 import threading
 from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
@@ -10,7 +11,6 @@ from urllib.parse import urlencode
 
 import pytest
 
-import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
