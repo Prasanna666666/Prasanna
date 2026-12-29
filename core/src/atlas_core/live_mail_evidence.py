@@ -297,26 +297,32 @@ class LiveMailEvidence:
             found.extend(attachment)
         return found
 
-    def search(self, source_type: str, query: str) -> list[dict[str, Any]]:
-        """Search live provider mail or its separately authorised attachments for one chat query."""
+    def _search_setup(
+        self, source_type: str, query: str
+    ) -> tuple[str, Callable[[], bool], list[str]] | None:
         rules = load_rules()
-        mail_type, attachment_type = rules.mail_index_source, rules.attachment_type
-        if source_type not in {mail_type, attachment_type}:
-            return []
+        if source_type not in {rules.mail_index_source, rules.attachment_type}:
+            return None
         owner = self._owner()
         if owner is None:
-            return []
+            return None
         current = self._mail_authority(owner)
         if current is None:
-            return []
-        if source_type == attachment_type:
+            return None
+        if source_type == rules.attachment_type:
             try:
                 current = self._attachment_authority(owner)
             except AttachmentRefused:
-                return []
+                return None
         words = question_terms(query)
-        if not words:
+        return (owner, current, words) if words else None
+
+    def search(self, source_type: str, query: str) -> list[dict[str, Any]]:
+        """Search live provider mail or its separately authorised attachments for one chat query."""
+        prepared = self._search_setup(source_type, query)
+        if prepared is None:
             return []
+        owner, current, words = prepared
         passages: list[tuple[float, dict[str, Any]]] = []
         for provider in self._providers:
             found = self._search_provider(owner, provider, source_type, query, current, words)
