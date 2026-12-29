@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-import json
 import os
 import threading
 import time
 
 from kit import log
 
-from . import appstate, bulkmail, concepts, flags, judging, pictures, scanstatus, store, trace
+from . import appstate, concepts, flags, judging, pictures, scanstatus, store, trace
 from .appstate import State
 from .trace import Hooks
 
@@ -63,7 +62,6 @@ def _finish(state: State, conn, client, model, followed: trace.Trace) -> None:
         state.scan["summary"] += ". " + judging.audit_line(judging.audit(conn))
 
 
-MAIL_SCOPE_MARK = ".mail-scope"  # holds the rules the mail held here was read under
 MAX_READER_ROUNDS = 5  # how often a round that stopped short is asked for again
 READER_START_SECONDS = 90  # how long the reader may take to pick up the request before it is called not running
 
