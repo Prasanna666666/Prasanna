@@ -1,8 +1,9 @@
 """Watchers over the owner's authorised local sources (UC-038), with a visible cadence and budget and a disconnect/revoke lifecycle.
 
-One watcher per source the Core indexes (documents, Mail, the record domains). It decides WHEN the Core looks at that source again for changes (its
-cadence), HOW OFTEN it may in one local day (its budget), and what changed since the last look (deduplicated: the same change is reported once, also
-across a restart). It never reaches the network: every source here is local, read through its own guarded index.
+One watcher per indexed local source (documents, photos and structured record domains). It decides WHEN the Core looks at that source again for
+changes (its cadence), HOW OFTEN it may in one local day (its budget), and what changed since the last look (deduplicated: the same change is reported
+once, also across a restart). It never reaches the network: each source is read through its own guarded local index. Provider mail is not a watcher
+source and is never indexed; it is retrieved live from the provider when requested.
 
 Lifecycle: a source that is not permitted now (grant withdrawn, platform permission gone) has its watcher stopped BEFORE any further read: `due` answers
 False and the Core does not look. A withdrawn grant (the index is purged) also forgets the watcher's baseline, so a new grant starts from what the source
