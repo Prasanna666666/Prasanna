@@ -338,3 +338,25 @@ def test_uc_l16_native_clients_read_the_cache_ruling_and_purge_on_it():
         "testOwnerRevokeReturnsTheRulingThatNowApplies",
     ):
         assert f"func {name}" in tests
+
+
+
+def test_native_settings_remove_duplicate_model_routing_and_redundant_start_choice():
+    """One Auto/default model decision per device; Home is not duplicated as Chat."""
+    mac_settings = (ROOT / "native/macos/Sources/AtlasMacUI/SettingsScreen.swift").read_text()
+    ios_settings = (ROOT / "native/ios/Sources/DomainScreens.swift").read_text()
+    mac_preferences = (ROOT / "native/macos/Sources/AtlasMacUI/DesignSystem.swift").read_text()
+    ios_preferences = (ROOT / "native/ios/Sources/AtlasIOSApp.swift").read_text()
+    mac_workspace = (ROOT / "native/macos/Sources/AtlasMacUI/WorkspaceModel.swift").read_text()
+    mobile_state = (ROOT / "native/ios/Sources/MobileState.swift").read_text()
+    for source in (mac_settings, ios_settings, mac_preferences, ios_preferences, mac_workspace, mobile_state):
+        assert "routeQuickKey" not in source
+        assert "routeResearchKey" not in source
+        assert "routeLongKey" not in source
+        assert "routedModel(" not in source
+        assert "applyRouting()" not in source
+    for settings in (mac_settings, ios_settings):
+        assert '(.chat, "Chat")' not in settings
+        assert "Which model answers" not in settings
+    assert "Run the welcome steps again" not in mac_settings
+    assert "func restartWelcome()" not in mac_workspace
