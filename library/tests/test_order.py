@@ -94,8 +94,8 @@ def test_the_apps_and_their_words_come_from_the_file_not_from_the_code(tmp_path,
     monkeypatch.setenv("LIBRARY_APPS", str(declared))
     monkeypatch.delenv("LIBRARY_PRIORITY", raising=False)
     assert priority.order() == ["garden", "pets"] and apps.describe() == {"garden": "the garden", "pets": "the pets"}
-    assert relevance.worth_reading("note.txt", "text", "Your tulips order: 12,50 euro")  # a word an app declares
-    assert not relevance.worth_reading("note.txt", "text", "Your invoice: 12,50 euro")  # "invoice" is in no declared app here: no word is in the code
+    assert relevance.worth_reading("gmail-message", "email", "Your tulips order: 12,50 euro")  # a word an app declares
+    assert not relevance.worth_reading("gmail-message", "email", "Your invoice: 12,50 euro")  # "invoice" is in no declared app here: no word is in the code
 
 
 def test_once_step_one_is_over_it_is_done_and_the_totals_are_what_is_held(conn, monkeypatch):
