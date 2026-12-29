@@ -205,6 +205,24 @@ class DesktopMailPort:
         """Close the connection store."""
         self._connect.close()
 
+    def evidence_preview(
+        self, owner: str, provider: str, ticket: str, position: int, current: Callable[[], bool]
+    ) -> tuple[dict[str, Any], Callable[[], bool]]:
+        """Internal evidence read: checked MIME text and inert headers for chat/pages, never a public API response."""
+        item, still_current = self._sessions.open(
+            owner, ticket, position, provider=provider, owner_current=current, allow_attachment_only=True
+        )
+        if not still_current():
+            raise OSError("mail_evidence_selection_changed")
+        return {
+            "message_id": item.message_id,
+            "original_sha256": item.original_sha256,
+            "text": item.text,
+            "subject": item.subject,
+            "sender": item.sender,
+            "date": item.date,
+        }, still_current
+
     def _check_fields(self, owner: str, provider: str) -> dict[str, Any]:
         """UC-027: the Core's own last check time and account for the status reply (both null when unknown). The account is sent only when it has the address shape the contract allows."""
         when, _history = self._sessions.last_check(owner, provider)
