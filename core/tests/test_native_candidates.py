@@ -19,6 +19,25 @@ def test_mac_candidate_is_a_native_package_and_exposes_a_separate_foundation_cli
     assert (mac / "Sources/AtlasMacClient/Continuity.swift").is_file()
 
 
+def test_native_mac_launch_reuses_owner_and_recovers_the_same_connection():
+    """Portable source guard only; it does not qualify an Apple build or real Core restart."""
+    app = (ROOT / "native/macos/Sources/AtlasMacApp/AtlasMacApp.swift").read_text()
+    supervisor = (ROOT / "native/macos/Sources/AtlasMacApp/CoreSupervisor.swift").read_text()
+    root = (ROOT / "native/macos/Sources/AtlasMacUI/AtlasMacRoot.swift").read_text()
+    workspace = (ROOT / "native/macos/Sources/AtlasMacUI/WorkspaceModel.swift").read_text()
+    assert "OwnerEnrolment.enrolled.load()" in app and "OwnerEnrolment.fromSetup()" in app
+    assert "if OwnerEnrolment.enrolmentDoneFor != pending.clientID" in app
+    assert "CoreSupervisor.shared.ensureRunning()" in app
+    assert '"KeepAlive": true' in supervisor and '"RunAtLoad": true' in supervisor
+    assert "if Self.socketAnswers() { return true }" in supervisor
+    assert "await model.monitorConnection()" in root
+    assert "func monitorConnection() async" in workspace
+    assert "try await core.consent()" in workspace
+    assert "Task.sleep(for: .seconds(15))" in workspace
+    assert "modelChoice = try await core.modelChoice()" in workspace
+    assert "Task.sleep(for: .seconds(300))" in workspace
+
+
 def test_ios_native_app_xcode_scheme_references_real_project_targets():
     ios = ROOT / "native/ios"
     project = (ios / "AtlasIOS.xcodeproj/project.pbxproj").read_text()
