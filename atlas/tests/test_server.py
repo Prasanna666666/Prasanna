@@ -68,7 +68,7 @@ def test_an_app_that_is_down_adds_nothing_to_search_and_shows_a_plain_page(runni
 
 def test_dashboard_refresh_updates_data_without_starting_a_file_scan(running, monkeypatch):
     calls = []
-    monkeypatch.setattr(running.atlas.upstreams, "home", lambda: calls.append("home") or {})
+    monkeypatch.setattr(running.atlas.upstreams, "home", lambda: calls.append("home") or {"complete": True, "refreshed_at": "2026-12-29T00:00:00+00:00", "errors": {}})
     host = f"atlas.localhost:{running.port}"
     headers = {"Origin": f"http://{host}", "X-Atlas": "1"}
     status, _, body = running.request("POST", "/_atlas/api/refresh", host, b"", headers)
