@@ -488,6 +488,7 @@ class Change:
     size: int
     mtime: float | None
     kind: str
+    version: str | None = None
 
 
 Snapshot = dict[str, tuple[int, float | None, str, str | None]]  # rel_path -> (size, mtime, kind, file-version identity)
@@ -517,16 +518,16 @@ def diff_snapshot(known: Snapshot, found: Sequence[Found], cut_off: bool, *, yie
         seen.add(item.rel_path)
         before, now = known.get(item.rel_path), (item.size, item.mtime, item.kind, item.version)
         if before is None or tuple(before) != now:
-            out.append(Change(item.rel_path, "added" if before is None else "changed", item.size, item.mtime, item.kind))
+            out.append(Change(item.rel_path, "added" if before is None else "changed", item.size, item.mtime, item.kind, item.version))
     blocked = {item.rel_path for item in found if item.kind == "unreadable_directory"}
     for rel in sorted(set(known) - seen):
         _check_yield(yield_to)
-        size, mtime, kind = known[rel]
+        size, mtime, kind, version = known[rel]
         if _unobserved(rel, blocked, cut_off):
             if kind != "unobserved":
-                out.append(Change(rel, "withheld", size, mtime, "unobserved"))
+                out.append(Change(rel, "withheld", size, mtime, "unobserved", version))
         else:
-            out.append(Change(rel, "removed", 0, None, kind))
+            out.append(Change(rel, "removed", 0, None, kind, version))
     return out
 
 
@@ -977,7 +978,7 @@ class DocumentIndex(IndexStore):
         with self._lock:
             self._conn.executescript(_SCHEMA)
             self._ensure_readable_schema()
-        self._ensure_version_columns()
+            self._ensure_version_columns()
             if "details" not in {r["name"] for r in self._conn.execute("PRAGMA table_info(docs)")}:
                 self._conn.execute("ALTER TABLE docs ADD COLUMN details TEXT")  # every detail the file holds (document_details.py); one atomic statement
             if "pages" not in {r["name"] for r in self._conn.execute("PRAGMA table_info(docs)")}:
@@ -1179,7 +1180,7 @@ class DocumentIndex(IndexStore):
     def _untracked_local_files(self) -> Snapshot:
         """A previous full scan may have known files before the default watcher ran."""
         rows = self._conn.execute(
-            "SELECT d.rel_path, d.size, d.mtime, CASE WHEN d.status='unobserved' THEN d.status "
+            SELECT d.rel_path, d.size, d.mtime, d.version, CASE WHEN d.status='unobserved' THEN d.status "
             "WHEN d.reason IN ('symlink_refused','unreadable_entry','unreadable_directory','unsupported_entry') "
             "THEN d.reason ELSE 'file' END AS kind FROM docs d "
             "WHERE NOT EXISTS (SELECT 1 FROM watch_snapshot w WHERE w.rel_path=d.rel_path) "
@@ -1208,7 +1209,7 @@ class DocumentIndex(IndexStore):
 
             def record() -> None:
                 self._conn.executemany(
-                    "INSERT OR IGNORE INTO watch_snapshot (rel_path, size, mtime, kind) VALUES (?,?,?,?)",
+                    "INSERT OR IGNORE INTO watch_snapshot (rel_path, size, mtime, kind, version) VALUES (?,?,?,?,?)",
                     [(name, *metadata) for name, metadata in baseline.items()],
                 )
                 for c in changes:
