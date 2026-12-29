@@ -239,7 +239,7 @@ def answer_provider_message_with_attachments(
     if text.strip():
         sources.append(_pair_part(text, "email-" + original_sha256[:32], mail_kind, authority, rules))
     partial = False
-    for index, item in enumerate(attachments[:8]):
+    for index, item in enumerate(attachments[:4]):
         content = item.get("text")
         if not isinstance(content, str) or not content.strip():
             partial = True
@@ -255,12 +255,12 @@ def answer_provider_message_with_attachments(
             title=item.get("name") if isinstance(item.get("name"), str) else None,
         )
         sources.append(_PrivateAttachment(source, authority, uuid.uuid4().hex))
-    partial = partial or len(attachments) > 8
+    partial = partial or len(attachments) > 4
     if not sources:
         raise CoreError("not_found")
     collection = _PrivateSources(tuple(sources))
     kinds = tuple(dict.fromkeys(source.source.source_type for source in sources))
-    passages = [passage for source in sources for passage in _passages(source.source, query)[:3]]
+    passages = [passage for source in sources for passage in _passages(source.source, query)[:1]]
     try:
         draft, context = answer_ephemeral_sources(
             model, SourceLabels(collection, rules), PolicyEngine(collection, rules), rules, kinds, query, passages, clock=clock
