@@ -1,0 +1,295 @@
+"""Live, owner-granted Gmail evidence shared by chat, pages and dashboards.
+
+No mailbox index or attachment database is created. Search tickets and source references
+are memory-only; citation resolution re-reads the exact provider message and checks its
+original digest. Attachment text is exposed only under both the Mail and Mail Attachments
+grants and through the existing quarantined attachment extractor.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import threading
+from dataclasses import dataclass
+from typing import Any
+
+from .attachment_review import bind_review_authority
+from .documents import matched, question_terms
+from .evidence import StoredSource, sha256_text
+from .mail_attachment_facts import attachment_facts
+from .rules import load_rules
+
+_PAGE_QUERY = "newer_than:30d"
+_PAGE_MESSAGES = 8
+_CACHE_LIMIT = 256
+
+
+@dataclass(frozen=True)
+class _Reference:
+    provider: str
+    query: str
+    original_sha256: str
+    source_type: str
+    part: str | None = None
+    title: str | None = None
+
+
+class LiveMailEvidence:
+    """One provider-backed evidence path for chat retrieval and owner-facing page summaries."""
+
+    def __init__(self, port: Any, clients: Any, access: Any, providers: tuple[str, ...]) -> None:
+        self._port, self._clients, self._access = port, clients, access
+        self._providers = tuple(p for p in providers if p in {"gmail", "outlook"})
+        self._lock = threading.RLock()
+        self._references: dict[str, _Reference] = {}
+
+    def set_port(self, port: Any) -> None:
+        self._port = port
+
+    def _owner(self) -> str | None:
+        owner = self._clients.active_owner()
+        return owner if isinstance(owner, str) and self._clients.is_owner(owner) else None
+
+    def _owner_current(self, owner: str):
+        return lambda: self._clients.is_owner(owner)
+
+    def _mail_authority(self, owner: str):
+        grant = self._access.grant_id(load_rules().mail_index_source)
+        if grant is None:
+            return None
+        def current() -> bool:
+            return self._owner_current(owner)() and self._access.retain_granted({load_rules().mail_index_source: grant}) == {load_rules().mail_index_source}
+        return current
+
+    def _attachment_authority(self, owner: str):
+        return bind_review_authority(
+            load_rules().mail_index_source,
+            load_rules().attachment_type,
+            self._access.grant_id,
+            self._access.retain_granted,
+            self._owner_current(owner),
+        )
+
+    def _request(self, owner: str, provider: str, operation: str, body: dict[str, Any], current):
+        if not current():
+            return None, None
+        try:
+            result, valid = self._port.request(owner, provider, operation, body, current)
+        except (OSError, ValueError, RecursionError):
+            return None, None
+        if not current() or not valid():
+            return None, None
+        return result, valid
+
+    def _search(self, owner: str, provider: str, query: str, current):
+        result, valid = self._request(owner, provider, "search", {"query": query}, current)
+        if result is None:
+            return None
+        ticket, count = result.get("ticket"), result.get("count")
+        if not isinstance(ticket, str) or type(count) is not int or count < 0:
+            return None
+        return ticket, min(count, _PAGE_MESSAGES), valid
+
+    def _preview(self, owner: str, provider: str, ticket: str, position: int, current):
+        result, valid = self._request(owner, provider, "preview", {"ticket": ticket, "position": position}, current)
+        if result is None or not isinstance(result.get("original_sha256"), str) or not isinstance(result.get("text"), str):
+            return None
+        return result, valid
+
+    def _attachments(self, owner: str, provider: str, ticket: str, position: int, digest: str, current):
+        result, valid = self._request(
+            owner, provider, "attachments",
+            {"ticket": ticket, "position": position, "original_sha256": digest, "all_parts": True},
+            current,
+        )
+        return (result, valid) if result is not None and isinstance(result.get("choices"), list) else (None, None)
+
+    def _remember(self, source_id: str, reference: _Reference) -> None:
+        with self._lock:
+            if source_id not in self._references and len(self._references) >= _CACHE_LIMIT:
+                self._references.pop(next(iter(self._references)))
+            self._references[source_id] = reference
+
+    @staticmethod
+    def _source_id(provider: str, digest: str, source_type: str, part: str | None) -> str:
+        identity = f"{provider}:{digest}:{source_type}:{part or ''}"
+        prefix = "att-" if source_type == load_rules().attachment_type else "pm-"
+        return prefix + hashlib.sha256(identity.encode()).hexdigest()[:32]
+
+    @staticmethod
+    def _passage(source: StoredSource, part: str, start: int, end: int) -> dict[str, Any]:
+        return {
+            "evidence": {
+                "source_id": source.source_id,
+                "source_type": source.source_type,
+                "version_sha256": source.version_sha256,
+                "locator": {"kind": "message_part", "message_part": part},
+                "span": {"start": start, "end": end},
+            },
+            "text": source.text[start:end],
+        }
+
+    def search(self, source_type: str, query: str) -> list[dict[str, Any]]:
+        """Search live provider mail or its separately authorised attachments for one chat query."""
+        rules = load_rules()
+        mail_type, attachment_type = rules.mail_index_source, rules.attachment_type
+        if source_type not in {mail_type, attachment_type}:
+            return []
+        owner = self._owner()
+        if owner is None:
+            return []
+        current = self._mail_authority(owner)
+        if current is None:
+            return []
+        if source_type == attachment_type:
+            try:
+                current = self._attachment_authority(owner)
+            except Exception:
+                return []
+        words = question_terms(query)
+        if not words:
+            return []
+        passages: list[tuple[float, dict[str, Any]]] = []
+        for provider in self._providers:
+            selected = self._search(owner, provider, query, current)
+            if selected is None:
+                continue
+            ticket, count, ticket_current = selected
+            for position in range(1, count + 1):
+                if not current() or not ticket_current():
+                    return []
+                preview = self._preview(owner, provider, ticket, position, current)
+                if preview is None:
+                    continue
+                item, still_current = preview
+                digest = item["original_sha256"]
+                if source_type == mail_type:
+                    text = item["text"]
+                    if not text or not still_current():
+                        continue
+                    source_id = self._source_id(provider, digest, mail_type, None)
+                    source = StoredSource(source_id, mail_type, text, parts={"body": (0, len(text))}, sensitivity=rules.sensitivity_of(mail_type), title=item.get("subject"))
+                    self._remember(source_id, _Reference(provider, query, digest, mail_type, title=item.get("subject")))
+                    score = matched(words, text)
+                    if score > 0:
+                        passages.append((score, self._passage(source, "body", 0, len(text))))
+                    continue
+                attachments, attachment_current = self._attachments(owner, provider, ticket, position, digest, current)
+                if attachments is None or not attachment_current():
+                    continue
+                for choice in attachments["choices"][:4]:
+                    if not isinstance(choice, dict) or choice.get("status") != "previewed" or not isinstance(choice.get("text"), str):
+                        continue
+                    text = choice["text"]
+                    part = choice.get("part")
+                    name = choice.get("name")
+                    if not isinstance(part, str) or not isinstance(name, str) or not text or not attachment_current():
+                        continue
+                    source_id = self._source_id(provider, digest, attachment_type, part)
+                    source = StoredSource(source_id, attachment_type, text, parts={"attachment": (0, len(text))}, sensitivity=rules.sensitivity_of(attachment_type), title=name)
+                    self._remember(source_id, _Reference(provider, query, digest, attachment_type, part, name))
+                    score = matched(words, text)
+                    if score > 0:
+                        passages.append((score, self._passage(source, "attachment", 0, len(text))))
+        passages.sort(key=lambda item: item[0], reverse=True)
+        return [passage for _, passage in passages[:_PAGE_MESSAGES]]
+
+    def get(self, source_id: str) -> StoredSource | None:
+        """Resolve one citation against a freshly fetched, byte-identical provider original."""
+        with self._lock:
+            reference = self._references.get(source_id)
+        if reference is None:
+            return None
+        owner = self._owner()
+        if owner is None:
+            return None
+        current = self._mail_authority(owner)
+        if current is None:
+            return None
+        if reference.source_type == load_rules().attachment_type:
+            try:
+                current = self._attachment_authority(owner)
+            except Exception:
+                return None
+        selected = self._search(owner, reference.provider, reference.query, current)
+        if selected is None:
+            return None
+        ticket, count, ticket_current = selected
+        for position in range(1, count + 1):
+            if not current() or not ticket_current():
+                return None
+            preview = self._preview(owner, reference.provider, ticket, position, current)
+            if preview is None:
+                continue
+            item, still_current = preview
+            if item["original_sha256"] != reference.original_sha256:
+                continue
+            if reference.source_type == load_rules().mail_index_source:
+                text = item["text"]
+                if not text or not still_current():
+                    return None
+                return StoredSource(source_id, reference.source_type, text, parts={"body": (0, len(text))}, sensitivity=load_rules().sensitivity_of(reference.source_type), title=reference.title)
+            attachments, attachment_current = self._attachments(owner, reference.provider, ticket, position, reference.original_sha256, current)
+            if attachments is None or not attachment_current():
+                return None
+            for choice in attachments["choices"][:4]:
+                if isinstance(choice, dict) and choice.get("part") == reference.part and choice.get("status") == "previewed" and isinstance(choice.get("text"), str):
+                    text = choice["text"]
+                    if attachment_current():
+                        return StoredSource(source_id, reference.source_type, text, parts={"attachment": (0, len(text))}, sensitivity=load_rules().sensitivity_of(reference.source_type), title=reference.title)
+            return None
+        return None
+
+    def list_useful_mail(self, limit: int = 30) -> dict[str, Any]:
+        """Live recent-message facts for pages; no body, sender, subject or mailbox inventory is retained."""
+        owner = self._owner()
+        if owner is None or self._mail_authority(owner) is None:
+            return {"state": "denied", "items": []}
+        items: list[dict[str, Any]] = []
+        for provider in self._providers:
+            current = self._mail_authority(owner)
+            if current is None:
+                continue
+            selected = self._search(owner, provider, _PAGE_QUERY, current)
+            if selected is None:
+                continue
+            ticket, count, ticket_current = selected
+            for position in range(1, min(count, limit) + 1):
+                preview = self._preview(owner, provider, ticket, position, current)
+                if preview is not None and preview[1]() and preview[0].get("original_sha256"):
+                    items.append({"kind": "message"})
+        return {"state": "available" if items else "not_connected", "items": items}
+
+    def list_mail_attachments(self) -> dict[str, Any]:
+        """Live, content-free attachment names and formats, read only under both current grants."""
+        owner = self._owner()
+        if owner is None or self._mail_authority(owner) is None:
+            return {"state": "denied", "items": []}
+        try:
+            current = self._attachment_authority(owner)
+        except Exception:
+            return {"state": "denied", "items": []}
+        facts: list[dict[str, Any]] = []
+        for provider in self._providers:
+            selected = self._search(owner, provider, _PAGE_QUERY, current)
+            if selected is None:
+                continue
+            ticket, count, ticket_current = selected
+            for position in range(1, count + 1):
+                if not current() or not ticket_current():
+                    return {"state": "denied", "items": []}
+                preview = self._preview(owner, provider, ticket, position, current)
+                if preview is None:
+                    continue
+                item, still_current = preview
+                attachments, attachment_current = self._attachments(owner, provider, ticket, position, item["original_sha256"], current)
+                if attachments is None or not attachment_current():
+                    continue
+                entries = []
+                for choice in attachments["choices"][:4]:
+                    if isinstance(choice, dict) and choice.get("status") == "previewed" and isinstance(choice.get("name"), str):
+                        name = choice["name"]
+                        suffix = name.rsplit(".", 1)[-1].lower() if "." in name else ""
+                        entries.append({"name": name, "type": suffix or "file"})
+                facts.extend(attachment_facts(entries, sender="", sent=""))
+        return {"state": "available", "items": facts[:200]}
