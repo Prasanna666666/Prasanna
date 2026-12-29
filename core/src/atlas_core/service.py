@@ -1162,6 +1162,20 @@ class _DraftRound:
     choice: Any
 
 
+@dataclass(frozen=True)
+class _DraftModelInput:
+    task_id: str
+    token: PermitToken
+    question: str
+    facts: tuple[str, ...]
+    turns: tuple[tuple[str, str], ...]
+    ranked: list[dict[str, Any]]
+    context: ModelContext
+    background: bool
+    alone: bool
+    talk: bool
+
+
 def _finance_empty(txs: list[Any], blank: dict[str, Any], records: list[Any], statements: list[dict[str, Any]], omitted_statements: int) -> dict[str, Any]:
     return {
         "state": "empty",
@@ -2259,19 +2273,11 @@ class TaskService:
         return answer, context, added, calls, limits, measured
 
     def _draft_model(
-        self,
-        task_id: str,
-        token: PermitToken,
-        question: str,
-        facts: tuple[str, ...],
-        turns: tuple[tuple[str, str], ...],
-        ranked: list[dict[str, Any]],
-        context: ModelContext,
-        *,
-        background: bool,
-        alone: bool,
-        talk: bool,
+        self, inputs: _DraftModelInput
     ) -> tuple[Any, ModelContext, list[dict[str, Any]], int, dict[str, Any], list[dict[str, Any]], list[Any]]:
+        task_id, token, question = inputs.task_id, inputs.token, inputs.question
+        facts, turns, ranked, context = inputs.facts, inputs.turns, inputs.ranked, inputs.context
+        background, alone, talk = inputs.background, inputs.alone, inputs.talk
         d = self._d
         d.log.emit("model.requested", "gate", task_id, count=len(context.passages))
         saved = d.store.checkpoint(task_id)[1]
@@ -2326,8 +2332,7 @@ class TaskService:
         )
         try:
             answer, context, added, calls, limits, measured, web_calls = self._draft_model(
-                task_id, token, question, facts, turns, ranked, context,
-                background=background, alone=alone, talk=talk,
+                _DraftModelInput(task_id, token, question, facts, turns, ranked, context, background, alone, talk)
             )
         except ModelUnavailable:
             if alone:
