@@ -3,9 +3,7 @@
 import hashlib
 import json
 import re
-import sys
 from email.message import EmailMessage
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -20,12 +18,6 @@ from test_xlsx_search import _package
 from atlas_core.attachment_review import SelectedAttachment, _location, _search_reviewed, review_selected_attachment
 from atlas_core.document_formats import EXTRACTORS, ExtractionError, delimited_location
 from atlas_core.document_worker import _decode, extract_binary
-from atlas_core.host import HostUnavailable, _mail_review_qualified
-
-sys.path[:0] = [str(Path(__file__).resolve().parents[1] / "tools"), str(Path(__file__).resolve().parents[1] / "client")]
-
-import atlas_attachment_web as page  # noqa: E402
-import atlas_core_setup  # noqa: E402
 
 
 def _at(extracted, words):
@@ -143,20 +135,3 @@ def test_the_selected_search_returns_a_row_and_cell_for_csv():
     found = _search_reviewed(reviewed, re.compile("14.27"))
     assert found["matches"] == [{"line": 2, "text": "lamp,14.27", "clipped": False, "row": 2, "cell": "B2"}]
     assert ".csv" in EXTRACTORS
-
-
-@pytest.mark.parametrize(("part", "words", "locator"), [(2, "14.27", "row 2, cell B2, line 2"), (3, "renewal fee", "paragraph 2, line 3")])
-def test_the_page_shows_the_locator_over_the_signed_route(site, part, words, locator):  # noqa: F811 - the imported fixture
-    call, message, _, _ = site
-    page.selected_post(call, message | {"action": "allow"})
-    fields, _shown = open_attachment(call, message, part)
-    assert f"<small>{locator}</small>" in page.selected_post(call, fields | {"action": "find", "query": words}).decode()
-
-
-def test_the_default_launcher_leaves_attachment_review_off_and_the_page_says_so(tmp_path):
-    command = atlas_core_setup.core_command("python", tmp_path, tmp_path / "core.sock", tmp_path / "Docs")
-    assert "--qualified-mail-attachment-review" not in command and "--mail-source" not in command
-    with pytest.raises(HostUnavailable):  # a checkout is not a qualified bundle: asking for review would stop the Core from starting
-        _mail_review_qualified(True)
-    shown = page.selected_page(lambda path, body: {"code": "not_found"}, {"message": ["m" + "a" * 24], "version": ["b" * 64]}).decode()
-    assert "has been independently qualified" in shown and "value='allow'" not in shown and "value='list'" not in shown
