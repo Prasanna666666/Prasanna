@@ -113,6 +113,11 @@ DROPPED_PLATFORM: set[str] = (
 # Direct implementation links for entrypoint-driven tests which use a shared fixture
 # or an HTTP route rather than importing the implementation directly.
 EXPLICIT = {
+    "LEARN-01": [
+        "core/src/atlas_core/learning.py",
+        "core/src/atlas_core/api.py",
+        "core/src/atlas_core/app.py",
+    ],
     "TRV-01": ["core/src/atlas_core/trip_compare.py"],
     "PRD-P02": [
         "core/src/atlas_core/api.py",
