@@ -106,15 +106,21 @@ def mail_cards(mail: Mapping[str, Any] | None) -> list[dict[str, str]]:
         cards = []
     dates = sorted(str(item["date"])[:10] for item in items if item.get("date"))
     owed = sorted(
-        [(str(item["due"]), str(item.get("amount") or "")) for item in items if item.get("due")]
-        + [(str(item["due"]), str(item.get("amount") or "")) for item in attachments if item.get("due")]
+        [
+            (str(item["due"]), str(item.get("amount") or ""), str(item.get("currency") or ""))
+            for item in items + attachments
+            if item.get("due")
+        ]
     )
     if owed:
-        cards.append(_card("inbox", "Next due", owed[0][0], f"Amount {owed[0][1]}" if owed[0][1] else "Due date in the recent provider sample"))
+        due, amount, currency = owed[0]
+        amount_label = f"{currency} {amount}".strip()
+        cards.append(_card("inbox", "Next due", due, f"Amount {amount_label}" if amount else "Due date in the recent provider sample"))
     elif attachments:
-        amounts = [str(item["amount"]) for item in attachments if item.get("amount")]
+        amounts = [(str(item["amount"]), str(item.get("currency") or "")) for item in attachments if item.get("amount")]
         if amounts:
-            cards.append(_card("inbox", "Attachment amount", amounts[0], f"{len(amounts)} extracted amounts in reviewed attachments"))
+            amount, currency = amounts[0]
+            cards.append(_card("inbox", "Attachment amount", f"{currency} {amount}".strip(), f"{len(amounts)} extracted amounts in reviewed attachments"))
         else:
             cards.append(_card("inbox", "Reviewed attachments", str(len(attachments)), "Safety-checked recent mail attachments"))
     elif dates:
