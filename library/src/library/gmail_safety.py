@@ -122,11 +122,11 @@ def inspect_attachment(content: bytes, metadata: dict[str, Any]) -> bool:
     if mime_type == "application/pdf":
         return content.startswith(b"%PDF-") and not any(marker in content for marker in ACTIVE_PDF_MARKERS)
     if mime_type in OOXML_TYPES:
-        return content.startswith(b"PK\\x03\\x04") and _inspect_ooxml(content, mime_type)
+        return content.startswith(b"PK\x03\x04") and _inspect_ooxml(content, mime_type)
     if mime_type == "image/png":
-        return content.startswith(b"\\x89PNG\\r\\n\\x1a\\n")
+        return content.startswith(b"\x89PNG\r\n\x1a\n")
     if mime_type == "image/jpeg":
-        return content.startswith(b"\\xff\\xd8\\xff")
+        return content.startswith(b"\xff\xd8\xff")
     if mime_type == "image/webp":
         return len(content) >= 12 and content[:4] == b"RIFF" and content[8:12] == b"WEBP"
     return False
