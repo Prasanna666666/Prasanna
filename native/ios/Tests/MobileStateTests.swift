@@ -202,3 +202,15 @@ final class PhoneBehaviourTests: XCTestCase {
         XCTAssertNil(LocalNotifier.notice(forInsightKind: "papers"))
     }
 }
+
+final class TailscaleEndpointTests: XCTestCase {
+    func testAcceptsTailscaleMagicDNSAndTailnetIPv4() {
+        XCTAssertTrue(isTailscaleAddress("https://atlas-host.tailnet-name.ts.net"))
+        XCTAssertTrue(isTailscaleAddress("http://100.90.12.4:8000"))
+    }
+    func testRejectsOrdinaryLANAndPublicHosts() {
+        XCTAssertFalse(isTailscaleAddress("http://192.168.1.20:8000"))
+        XCTAssertFalse(isTailscaleAddress("https://example.com"))
+        XCTAssertFalse(isTailscaleAddress("https://evilts.net"))
+    }
+}

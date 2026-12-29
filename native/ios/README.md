@@ -13,3 +13,8 @@ What is particular to the phone:
 * **Rights.** A paired phone sees what the owner allows it. Approvals and the choice of model stay on the Mac.
 * **Privacy on screen.** The app switcher shows a cover. Shown answers are cleared when the app leaves the screen and are asked for again on return.
 * **Away from the Mac.** The app says that the Mac cannot be reached. It shows no old answer as if it were new.
+
+
+## Shared client and iPad
+
+The iPhone and iPad use the same `AtlasCoreShared` Swift package as macOS. The iOS target supports device families 1 and 2. Pairing accepts only a Tailscale MagicDNS `*.ts.net` endpoint or a Tailscale IPv4 address in `100.64.0.0/10`; signed requests and the pinned reply fingerprint remain mandatory. Ordinary LAN and public host addresses are rejected.
