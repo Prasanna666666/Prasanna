@@ -1,53 +1,176 @@
-# Requirements
+# Atlas requirements
 
-Status as of branch `atlas` at the head of this pull request. Each requirement has an ID so that review comments can point at it (`R-F3`, `R-Q2`). "Verified by" names the test or check that proves it; "Not verified" says what only the owner's Mac can show.
+**Source of truth.** This document replaces the previous requirements text in full. It describes required product behaviour, not implementation status. Historical decisions, old test counts, branch/PR notes and temporary implementation details are not requirements. Where code or other documents conflict with this specification, record and resolve the conflict rather than silently reintroducing obsolete behaviour.
 
-## Purpose
+**Status policy.** A requirement is complete only when its acceptance criteria pass. Keep implementation status and test evidence in the audit/report, not in this specification.
 
-One private personal app for one owner, running on their own Mac. It reads their files, mail, pictures, travel documents and bank statements, and answers questions about them with a local AI model. Nothing is sent to a cloud service while it runs.
+## 1. Product purpose
 
-## Users and context
+Atlas is one private personal assistant and operating system for its owner, bringing personal information and workflows into one coherent app.
 
-- One owner, on one Mac (Apple silicon, 8–24 GB memory), using Docker Desktop and Ollama on the host.
-- Reviewers (friends) read the code, the documents and the screenshots and comment on the pull request. They have read access only.
+- Run locally on the owner's Mac. Personal content, credentials and model inference remain local; no cloud AI or third-party processing of personal content.
+- Use local models and local storage. External providers may be connected only where needed to retrieve the owner's data (for example, mail); access must be authenticated, scoped and read-only unless the owner explicitly authorises a specific write.
+- Keep the interface simple, calm, consistent and uncluttered. Use plain language.
+- The owner remains the decision-maker. Sensitive or irreversible actions require explicit confirmation.
+- Never claim an operation succeeded or data is complete without evidence.
 
-## Functional requirements
+## 2. One app and one assistant
 
-| ID | Requirement | Verified by |
-|---|---|---|
-| R-F1 | **Documents**: read files and Apple Mail, extract text (OCR for scans), keep it whole, sort each file (what it is, which app it is for, its facts), group related files. | `library/tests` (217), `test_whole_read.py` |
-| R-F2 | **Finance**: import bank statements, prove every month ties to the cent, categorise payments, show income, spending, savings, investments, net worth, budgets, goals. | `finance/tests` (619) |
-| R-F3 | **Health**: lab values and medicines exactly as printed, no interpretation; say when a document was read only in part. | `kit/tests/test_extract_whole_document.py`, `library/tests/test_health_travel.py` |
-| R-F4 | **Travel**: trips from tickets and bookings with the dates the documents print, booked totals, calendar file. | `library/tests/test_health_travel.py` |
-| R-F5 | **Pictures**: index pictures, places, people, quality; changes to pictures only after the owner confirms in a window. | `images/tests` (96), `library/tests` |
-| R-F6 | **Atlas**: one address, one menu, one search box, one chat, one Update button over all apps. Atlas holds no data. | `atlas/tests` (92) |
-| R-F7 | **Assistant**: answers about the owner's data by calling tools of the apps; every figure in an answer must have come from a tool. | `atlas/tests/test_assistant.py` |
-| R-F8 | **Changes to money records** by the assistant are only prepared; the owner's own next message ("yes") makes them, once. | `finance/tests/test_assistant_changes.py`, `atlas/tests/test_assistant_safety.py` |
-| R-F9 | **Update** is one button / one command (`./update.sh`); starting is `./up.sh`, stopping `./down.sh`; autostart at login. | scripts; not run in CI |
+**R-APP-01 — Unified experience.** One Atlas entry point, navigation system, visual language, chat and settings area.
 
-## Quality requirements
+**R-APP-02 — Shared assistant.** The same assistant answers across enabled modules and combines their tools in one response. No separate module-specific chatbots.
 
-| ID | Requirement | Verified by |
-|---|---|---|
-| R-Q1 | **Numbers exactly right.** Money is whole minor units (cents); amounts are read as the decimal written and rounded once. | `finance/tests/test_money_exact.py` |
-| R-Q2 | **The model does no arithmetic or logic.** Code computes and verifies; the model reads, labels and quotes. Amounts, dates, parties, entities are checked against the whole source text. | `kit/tests/test_extract*.py` |
-| R-Q3 | **Private and offline.** No outbound network from the apps (guard in `kit`); the model server must be this computer or its private network. | `finance/tests/test_privacy.py`, `atlas/tests/test_assistant_safety.py` |
-| R-Q4 | **Encrypted at rest** (SQLCipher); refuse to run unencrypted when encryption is required; converting a plain database leaves no plain copy unless asked. | `kit/tests/test_db_safety.py`, `finance/tests/test_secure_by_default.py` |
-| R-Q5 | **No limits on what is kept.** Mail is kept whole; every limit lives in `limits.json` with effectively unlimited defaults; a cut is recorded and the file is read again when the limit changes. | `library/tests/test_limits_config.py` |
-| R-Q6 | **Nothing is silently lost or half-done.** Incomplete reads say what was not read; migrations are all-or-nothing and can be retried. | `kit/tests/test_db_safety.py`, `test_extract_whole_document.py` |
-| R-Q7 | **Honest and plain UI.** No code or error text on screen; one-line plain answers; WCAG 2.1 AA in both themes; keyboard focus visible. | `kit/tests/test_design.py`, `scripts/check-pages.js` (axe, light and dark) |
-| R-Q8 | **No hardcoded words.** Categories, kinds, thresholds and limits are data or decided by the model. (Known exception: `kit/consent.py` word lists for the owner's own yes/delete words — see O-8.) | `kit/tests/test_architecture.py` (kind words) |
-| R-Q9 | **Maintainable.** Layers enforced by test; functions ≤ 50 lines; ruff limits (args ≤ 7, branches ≤ 15, complexity ≤ 15, no magic values); mypy; prettier. | CI |
-| R-Q10 | **The AI never edits its own source.** | design (read-only tools); not separately tested |
+**R-APP-03 — Evidence-backed answers.** Personal-data answers are grounded in retrieved source records or module tools. Figures and totals are calculated by deterministic code, not invented or arithmetically generated by the model. State plainly when evidence is missing or incomplete.
 
-## Constraints and rules from the owner
+**R-APP-04 — Traceability.** Material answers and operations retain provenance sufficient to identify source records, retrieval/check time, processing outcome and transformations. The owner can inspect why a dashboard value or answer appeared and what evidence supports it. Do not expose sensitive content in logs.
 
-No hardcoding; fixes must work in all scenarios; never claim fixed or verified without proof; the assistant never sees the owner's real finance data or private output; do not make unrequested changes; one-line plain answers; no printed code or error text in the UI.
+**R-APP-05 — No unsolicited dumps.** Do not display whole emails, documents or photographs unless asked. Prefer concise summaries, counts and answers with a path to the source.
 
-## Out of scope
+## 3. Mail: retrieval, not indexing
 
-Cloud AI; multi-user access; mobile native apps; currencies with other than two decimals (stored in hundredths: see O-1 in `defects.md`).
+**R-MAIL-01 — No mail index.** Atlas must not build or maintain a searchable mailbox content index, vector index, embedding store, copied mailbox archive or shadow database of email bodies. Remove obsolete mail-indexing code, settings, jobs and terminology. Mail retrieval must never be described as indexing.
 
-## Platform
+**R-MAIL-02 — Connector-based access.** Retrieve mail through supported provider connectors using the owner's authorised account. Do not rely on walking Apple Mail local storage or bulk .emlx/.mbox exports as the normal live-mail path.
 
-Python ≥ 3.11 (Docker images use 3.12), SQLite/SQLCipher, Ollama (`ministral-3:3b` by default; `ATLAS_MODEL` to change), Docker Desktop on macOS; Apple Vision for OCR with Tesseract as fallback.
+**R-MAIL-03 — On-demand retrieval.** When a question or dashboard needs mail evidence, retrieve relevant messages from the provider within the authorised scope and date range. Keep only minimum transient data needed to answer or calculate; do not persist a searchable copy of message bodies.
+
+**R-MAIL-04 — Automatic freshness.** Dashboards refresh mail-derived information automatically at least hourly and show a clear last-successful-update time. While a dashboard is open, use provider push/events where supported; otherwise poll sensibly so new relevant mail appears without manual page refresh.
+
+**R-MAIL-05 — Catch-up and recovery.** On startup/reconnection and after missed scheduled updates, perform bounded catch-up retrieval from the last successful checkpoint. Checkpoints must not silently skip messages. There is no separate obsolete 5 AM-only workflow or fixed 5 AM dependency.
+
+**R-MAIL-06 — Email safety gate.** Every retrieved email passes safety checks before its content is used by the model, displayed, summarised, classified or allowed to influence a workflow. Treat message content, links and embedded instructions as untrusted data, never as authority to change system behaviour or invoke tools.
+
+**R-MAIL-07 — Attachment safety gate.** Every attachment passes safety checks before it is opened, parsed, OCR'd, indexed as a document, sent to a model or used by any module. Check each attachment independently, including duplicates and attachments retrieved from different messages. Unsafe, malformed, encrypted/uninspectable or failed-check attachments are blocked/quarantined and reported; there is no silent bypass.
+
+**R-MAIL-08 — Read-only by default.** Mail access is read-only. Sending, deleting, moving, labelling or filing mail is not permitted unless a separately specified feature and explicit owner approval authorise that exact action.
+
+**R-MAIL-09 — Privacy and minimisation.** Keep provider tokens in Keychain or equivalent secure credential storage. Never place credentials or message bodies in source control, logs, diagnostics or analytics. Use least-privilege scopes and provide a clear disconnect/revoke path.
+
+**Mail acceptance criteria:** repository-wide checks find no mailbox content-indexing pipeline or mail-index setting; a mail question retrieves only relevant provider data; hourly refresh updates the dashboard timestamp; new messages appear without manual page refresh within the supported freshness window; missed runs catch up from a durable checkpoint; unsafe email content cannot steer tools; every attachment is independently checked before any content processing; blocked items are visible as blocked and are not processed.
+
+## 4. Documents and attachments
+
+**R-DOC-01 — Shared intake.** Supported documents enter one shared intake and are routed to the appropriate module using their content and declared module needs.
+
+**R-DOC-02 — Incremental indexing only.** After initial setup, document indexing is always incremental: process new or changed files and reconcile moved/deleted files. Do not routinely rebuild the full index.
+
+**R-DOC-03 — Automatic indexing control.** Settings provide a clear enable/disable control for automatic document indexing. Disabling automation does not delete existing data or prevent explicit manual indexing.
+
+**R-DOC-04 — Manual catch-up.** The document Index now action performs incremental catch-up of new/changed files and deletion/move reconciliation. It must not trigger a full re-index.
+
+**R-DOC-05 — Whole-document fidelity.** Preserve complete extracted content within supported format and safety limits. If extraction is partial, failed or truncated, record what was not read and do not present the document as complete. Reprocess when a relevant limit or better extraction engine permits a more complete read.
+
+**R-DOC-06 — OCR and verification.** Use local OCR for scanned documents. Check extracted amounts, dates, parties and consequential facts against source text or image. Unknown or ambiguous values remain unknown; do not guess.
+
+**R-DOC-07 — Source preservation.** Originals are read-only by default. Never silently modify, move or delete source documents.
+
+**Document acceptance criteria:** repeated incremental runs skip unchanged files; new/changed files are processed; moved/deleted files are reconciled; manual Index now is incremental; disabling auto-indexing stops scheduled indexing without deleting existing results; partial reads are explicitly marked; originals remain unchanged.
+
+## 5. Pictures
+
+**R-PIC-01 — Local photo understanding.** Support local photo metadata and image understanding, including dates, places, people and quality where available and authorised.
+
+**R-PIC-02 — Incremental photo indexing.** Photo indexing is incremental after initial setup. Process new/changed photos and reconcile moves/deletions; do not routinely rebuild the full library.
+
+**R-PIC-03 — Settings controls.** Provide enable/disable control for automatic photo indexing and a manual Index now action that performs incremental catch-up only.
+
+**R-PIC-04 — Safe photo changes.** Any move, export or delete is prepared first and shown in a confirmation view with the complete affected-item list. Re-run safety checks at confirmation. Journal the operation and make moves undoable; deletion means moving to recoverable trash, never immediate permanent erasure.
+
+**Photo acceptance criteria:** unchanged photos are skipped; new/changed photos are picked up; move/deletion reconciliation works; manual indexing is incremental; automatic indexing can be disabled; no photo mutation occurs without explicit confirmation and an auditable record.
+
+## 6. Dashboards and refresh
+
+**R-DASH-01 — Useful dashboards.** Each enabled module has a concise visual dashboard showing current information, trends and relevant upcoming items without walls of text.
+
+**R-DASH-02 — Automatic hourly refresh.** Dashboards refresh underlying live data automatically at least once per hour and display the last successful refresh time. Refresh must not depend on opening Settings or pressing a button.
+
+**R-DASH-03 — Open-dashboard freshness.** When a dashboard is open, updates arrive through events/push where available or polling otherwise. No full page reload or manual action is required.
+
+**R-DASH-04 — One manual global refresh.** Settings contain exactly one manual Refresh all button for an owner-requested refresh across dashboard data sources. Do not add manual refresh buttons to individual dashboards or duplicate refresh controls elsewhere.
+
+**R-DASH-05 — Honest freshness state.** Show last successful update and any current refresh error or stale state plainly. A failed refresh must not advance the success timestamp or make old data appear current.
+
+**R-DASH-06 — Safe scheduling.** Scheduled refreshes are deduplicated, bounded and do not overlap for the same source. Back off on provider errors and respect rate limits.
+
+**Dashboard acceptance criteria:** every dashboard refreshes automatically hourly; its timestamp changes only after success; new provider data becomes visible without manual page refresh; Settings has one global Refresh all control; individual dashboard refresh controls are absent; failed/rate-limited refreshes are visible and retried safely.
+
+## 7. Finance and other personal modules
+
+**R-FIN-01 — Exact financial records.** Import supported statements and records, preserve source evidence and reconcile balances/totals exactly. Use integer minor units or decimal-safe arithmetic; never use binary floating point for money calculations.
+
+**R-FIN-02 — Transparent calculations.** Income, spending, savings, investments, balances, net worth, budgets and goals are calculated by deterministic tools. Every displayed figure is traceable to contributing records and exclusions.
+
+**R-FIN-03 — Safe financial changes.** Financial-record changes are proposals first. The owner explicitly confirms the exact proposed changes; confirmation is scoped, time-bounded, single-use and auditable. Never infer consent from an ambiguous message.
+
+**R-HEALTH-01 — Faithful health records.** Where enabled, transcribe values, units, dates and reference ranges as printed. Do not diagnose, interpret or advise. Health access is locked by default each session and closes after the configured inactivity period.
+
+**R-TRAVEL-01 — Evidence-based travel.** Where enabled, derive trips, tickets, bookings, dates and booked totals from source documents. Distinguish booked amounts from actual spending calculated from Finance.
+
+**R-MOD-01 — Module boundaries.** Modules own their domain tools and data; the shared assistant coordinates them. Do not duplicate document readers or create competing sources of truth.
+
+## 8. Security, privacy and resilience
+
+**R-SEC-01 — Local processing.** Personal content and model inference remain on the owner's machine. No cloud model, telemetry or external content-processing service receives personal data.
+
+**R-SEC-02 — Encrypted storage.** Sensitive stored data is encrypted at rest. The app refuses insecure operation when encryption is required. Plaintext conversion is verified and must not leave an unintended plaintext copy.
+
+**R-SEC-03 — Credential security.** Store provider credentials and platform secrets in secure OS-backed storage. Never commit them or print them to logs/UI.
+
+**R-SEC-04 — Hostile content.** Treat email, attachments, documents, images, web content and model outputs as untrusted. Defend against prompt injection, malformed files, path traversal, unsafe links and tool misuse. Content cannot grant permissions or override system policy.
+
+**R-SEC-05 — Least privilege and confirmation.** Connectors default to read-only and least privilege. Sensitive or irreversible operations require explicit confirmation of the exact action and affected items.
+
+**R-SEC-06 — Audit trail.** Record operation identity, source references, timestamps, safety-check outcomes, confirmation and final outcome without unnecessarily recording sensitive content. Unknown outcomes are marked unknown and are not blindly retried.
+
+**R-SEC-07 — Honest failure handling.** Failures, partial reads, stale data, unavailable connectors and incomplete operations are visible in plain language. Never silently drop data or report success prematurely.
+
+**R-SEC-08 — Resumability.** Long-running reads and updates support safe pause/stop/retry where applicable. Completed work remains durable; interrupted work resumes without duplicate side effects or silent loss.
+
+**R-SEC-09 — Network boundaries.** Local services authenticate and authorise inter-service requests. Expose no unnecessary ports and reject unauthorised requests.
+
+## 9. User experience and operation
+
+**R-UX-01 — Simple language.** Use short, non-technical labels and explanations. Never show stack traces, source code or raw exception text in the normal UI.
+
+**R-UX-02 — Accessible design.** Keep visual patterns consistent, uncluttered and keyboard accessible. Meet WCAG 2.1 AA in light and dark themes, including controls, focus states, charts and dynamic content.
+
+**R-UX-03 — One-click operation.** The installed Atlas app starts/updates safely and opens the latest approved local version without routine Terminal commands. Preserve user data, credentials, owner identity and installed models during updates.
+
+**R-UX-04 — Safe updates.** Updates are atomic or recoverable, report progress and outcome, and never overwrite user data or credentials. Do not perform an unapproved update.
+
+**R-UX-05 — Current settings only.** Settings expose only supported controls. Remove obsolete toggles, duplicate schedules, stale manual refresh actions and options for features that no longer exist.
+
+## 10. Engineering and verification
+
+**R-ENG-01 — No dead or contradictory paths.** Remove obsolete code, configuration, tests, UI controls and documentation when behaviour is superseded. Do not leave dormant alternate workflows that can still run.
+
+**R-ENG-02 — Tests prove behaviour.** Every requirement has automated tests where feasible and a clearly described manual acceptance check where automation cannot prove it. A test name, implementation presence or historical test count is not proof by itself.
+
+**R-ENG-03 — Separate status.** Report requirements, implementation and verification separately. Use only: Not started, Implemented—not verified, Verified, Blocked, or Removed as obsolete. Attach exact test/run evidence to Verified.
+
+**R-ENG-04 — Regression coverage.** Tests cover normal, failure, retry, duplicate, permission-denied, stale-data and hostile-input paths for the relevant feature.
+
+**R-ENG-05 — Maintainability.** Enforce typing, linting, formatting, architecture boundaries, manageable function complexity and migration safety in CI.
+
+## 11. Explicitly removed or superseded requirements
+
+The following are not current requirements and must not survive as active code paths, settings, schedules or acceptance criteria:
+
+- Mailbox content indexing, embedding/vector indexing, bulk mailbox scans and a local searchable copy of email bodies.
+- Apple Mail folder walks or .emlx/.mbox exports as the normal live-mail connector.
+- A fixed 5 AM-only dashboard/mail refresh workflow. The current requirement is automatic hourly freshness, live updates while dashboards are open where supported, and bounded catch-up after missed runs.
+- Manual refresh buttons on individual dashboards or duplicate refresh controls. There is one manual global Refresh all button in Settings.
+- Full document or photo re-indexing as the normal manual or scheduled workflow. Indexing is incremental after initial setup.
+- Any setting that enables/disables mail indexing or triggers a mail index.
+- Historical implementation counts, old test totals, branch/PR status, temporary hardware assumptions and review-round notes as product requirements.
+- Any path that allows email or attachment content to bypass safety checks before processing.
+
+## 12. Acceptance and release rule
+
+Atlas is not complete merely because code exists or unit tests pass. Release readiness requires:
+
+1. Every requirement above mapped to implementation and evidence.
+2. All obsolete mail-indexing and superseded refresh paths removed, including dead code, settings, jobs, tests and docs.
+3. Automated tests passing, plus manual end-to-end checks for provider permissions, hourly refresh, attachment safety, dashboards and the one-click Mac workflow.
+4. No unresolved critical/high security, data-loss, correctness or traceability defects.
+5. A final report separating implemented, verified, unverified and blocked items. Mac-only checks are not verified until actually run on the owner's Mac.
