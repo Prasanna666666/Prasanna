@@ -973,6 +973,18 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"notice": "The Core did not take the question."})})
         self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"task": task_id})})
 
+    def _learning_apply_post(self) -> None:
+        """The owner's explicit approval of a learned model route; the current recommendation is rechecked."""
+        try:
+            form = {key: str(value) for key, value in read_form(self).items()}
+        except ValueError:
+            return self._send(400, b"The form is too large or not valid.", "text/plain")
+        task_id = form.get("task", "")
+        applied = chat_web.apply_learning_recommendation(self.site.core_link, form)
+        notice = "Applied your approved model choice." if applied else "The recommendation is no longer eligible. Nothing was changed."
+        target = "/home?" + urlencode({"task": task_id, "notice": notice})
+        return self._send(303, b"", "text/plain", {"Location": target})
+
     def _learning_feedback_post(self) -> None:
         """Record the owner's explicit rating of one completed, non-temporary chat answer."""
         try:
@@ -1505,6 +1517,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._desktop_post()
         if parts.path in atlas_screen_web.POST_PATHS:  # UC-036
             return self._send(200, atlas_screen_web.handle(parts.path, self.site.screen))
+        if parts.path == "/chat/learning/apply":
+            return self._learning_apply_post()
         if parts.path == "/chat/feedback":
             return self._learning_feedback_post()
         if parts.path == "/chat/stop":
