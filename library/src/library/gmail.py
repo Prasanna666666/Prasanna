@@ -74,9 +74,7 @@ def create_oauth_request(client_id: str, redirect_uri: str) -> tuple[str, str, s
     return authorization_url(client_id, redirect_uri, state, challenge), state, verifier
 
 
-def authorization_url(
-    client_id: str, redirect_uri: str, state: str, code_challenge: str
-) -> str:
+def authorization_url(client_id: str, redirect_uri: str, state: str, code_challenge: str) -> str:
     """Build a Google OAuth authorization URL using PKCE and read-only scope."""
     if not all((client_id, redirect_uri, state, code_challenge)):
         raise ValueError("client_id, redirect_uri, state and code_challenge are required")
@@ -96,9 +94,7 @@ def authorization_url(
     return f"{AUTH_URL}?{query}"
 
 
-def exchange_authorization_code(
-    client_id: str, code: str, redirect_uri: str, code_verifier: str, client_secret: str | None = None
-) -> dict[str, Any]:
+def exchange_authorization_code(client_id: str, code: str, redirect_uri: str, code_verifier: str, client_secret: str | None = None) -> dict[str, Any]:
     """Exchange a PKCE code. The caller must store refresh_token in Keychain."""
     return _token_request(
         {
@@ -137,7 +133,6 @@ def _token_request(values: dict[str, str]) -> dict[str, Any]:
     if "access_token" not in result:
         raise GmailError("Google OAuth did not return an access token")
     return result
-
 
 
 def complete_oauth(
