@@ -117,7 +117,14 @@ class LiveMailEvidence:
             {"ticket": ticket, "position": position, "original_sha256": digest, "all_parts": True},
             current,
         )
-        return (result, valid) if result is not None and valid is not None and isinstance(result.get("choices"), list) else None
+        if result is None or valid is None or not isinstance(result.get("choices"), list):
+            return None
+        # The provider adapter deliberately bounds extraction. Never present the
+        # reviewed subset as complete when additional MIME parts were omitted.
+        omitted = result.get("omitted", 0)
+        if type(omitted) is not int or omitted < 0 or omitted:
+            return None
+        return result, valid
 
     def _remember(self, source_id: str, reference: _Reference) -> None:
         with self._lock:
