@@ -35,7 +35,8 @@ def test_a_prepared_goal_step_that_is_still_running_offers_a_refresh_link_and_no
 def test_open_dashboard_reloads_live_evidence_on_a_bounded_visible_only_poll():
     shown = atlas_page_web.page(None, "today").decode()
     assert "setTimeout(refresh,ms)" in shown
-    assert "delay=60000" in shown
+    assert "delay=3600000" in shown
+    assert "Last updated " in shown
     assert "document.visibilityState==='visible'" in shown
     assert "window.location.reload()" in shown
 
