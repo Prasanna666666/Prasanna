@@ -574,7 +574,7 @@ class Handler(BaseHTTPRequestHandler):
     def _dashboard_refresh(self, body: bytes) -> bytes:
         """Refresh data-backed dashboard pages hourly; the timestamp is emitted only with a successful page response."""
         path = urlsplit(self.path).path
-        if path not in self.DASHBOARD_REFRESH_PATHS and not (path.startswith("/pages/") and path[len("/pages/"):] in atlas_page_web.PAGE_NAMES):
+        if path not in self.DASHBOARD_REFRESH_PATHS and not (path.startswith("/pages/") and path[len("/pages/") :] in atlas_page_web.PAGE_NAMES):
             return body
         updated = datetime.now().astimezone().isoformat(timespec="seconds")
         panel = (
