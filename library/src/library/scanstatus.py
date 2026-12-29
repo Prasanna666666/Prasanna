@@ -71,13 +71,13 @@ def _unread() -> dict[str, int]:
 
 
 def _row(name: str, read: int, total: int | None, noun: str) -> dict[str, Any]:
-    """One line of the Update, in files (or mails), the way the person counts them: "12 of 36 files" while reading, "36 files" when done."""
+    """One line of the Update, in files: "12 of 36 files" while reading, "36 files" when done."""
     if total is not None and read < total:
         return {"name": name, "detail": f"{read:,} of {total:,} {noun}"}
     return {"name": name, "detail": f"{max(read, total or 0):,} {noun}"}
 
 
-# One file can become many documents (an archive, a mail with attachments), so files are counted by the name of the file they came from.
+# One local archive can become many documents, so files are counted by the name of the source file.
 _FILE_OF = "area || '|' || substr(name, 1, instr(name || '/', '/') - 1)"
 
 
