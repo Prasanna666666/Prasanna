@@ -217,17 +217,15 @@ def lookup_block(link: Any, query: str) -> str:
     )
 
 
-RESEARCH_CONTROL = (  # PRD-Q05: offered only while the Internet switch is on, unticked on every page
-    "<p><label><input form='home-ask' type='checkbox' name='also_web' value='1'> Also search the public web, and give one cited answer</label><br>"
-    "<small>For this question only. Your local model picks the public words from your question; only those words are sent to your search service.</small></p>"
-)
+RESEARCH_CONTROL = ""  # Internet access is controlled once in Settings, not by a second chat mode.
 
 
-START_NOTE = (  # PRD-Q05: what runs when, said where the owner asks
-    "<p><small>Opening this page starts no scan. Search only reads your documents folder when you press it. "
-    "Ask uses the Core's index of the sources you allowed (mail too, if allowed). "
-    "While no file or mail is indexed, Ask with the Core also reads your documents folder for that question, within stated limits. "
-    "No file or mail is indexed until you ask for indexing or save a running watcher.</small></p>"
+START_NOTE = (
+    "<p><small>Opening this page starts no scan. Search reads your documents folder only when you ask. "
+    "The one Home chat uses the Core's shared, consent-gated evidence path: allowed documents are searched locally, "
+    "and Gmail messages plus safety-checked attachments are read live when relevant. "
+    "Mail and attachment bodies are never stored in a local index. Documents and photos follow their own incremental indexing controls; "
+    "public web access is controlled in Settings.</small></p>"
 )
 
 
