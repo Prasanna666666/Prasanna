@@ -102,7 +102,7 @@ class Rules:
         return str(self.raw["disclosures"]["attachment_type"])
 
     def discloses_attachments(self, requested: Sequence[str]) -> bool:
-        """Disclose when Mail was requested but the separately granted Mail Attachments source was not."""
+        """Disclose when Mail was requested but the attachment evidence scope was not included."""
         return self.attachment_type not in requested and any(t in self.raw["disclosures"]["attachments_not_searched_when_requested"] for t in requested)
 
     @property
