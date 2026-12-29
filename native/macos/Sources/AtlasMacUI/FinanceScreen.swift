@@ -7,7 +7,7 @@ struct FinanceScreen: View {
     @ObservedObject var model: WorkspaceModel
 
     var body: some View {
-        AtlasPageView(name: .money, page: model.pages[.money]) { model.openNextStep(.settings) }
+        AtlasPageView(name: .money, page: model.pages[.money], lastUpdated: model.pageUpdatedAt[.money]) { model.openNextStep(.settings) }
         .task { await model.keepPage(.money) }
     }
 }
