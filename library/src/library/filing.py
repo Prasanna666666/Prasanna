@@ -48,11 +48,7 @@ def _locate(root: Path, doc: dict, folders: dict[str, list[Path]]) -> Path | Non
     """Find exactly one original inbox file by name and content hash; never follow a guessed path."""
     if "/" in doc["name"]:
         return None
-    found = [
-        path
-        for path in folders.get(doc["name"], [])
-        if path.relative_to(root).parts[0] != "mail" and _digest(path) == doc["sha256"]
-    ]
+    found = [path for path in folders.get(doc["name"], []) if path.relative_to(root).parts[0] != "mail" and _digest(path) == doc["sha256"]]
     return found[0] if len(found) == 1 else None
 
 
@@ -86,8 +82,7 @@ def prepare(conn, args: dict) -> tuple[list[list], str, str, list[str]]:
             entries.append([doc["id"], str(src), str(dest / src.name), *_stamp(src)])
     if not entries:
         raise ValueError(
-            "no matching original local file could be found to file"
-            + (f" ({len(missing)} documents have no file of their own)" if missing else "")
+            "no matching original local file could be found to file" + (f" ({len(missing)} documents have no file of their own)" if missing else "")
         )
     return entries[:MAX_FILES], MOVE, str(dest), missing
 
