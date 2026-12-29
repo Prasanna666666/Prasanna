@@ -487,7 +487,6 @@ class _ApiPorts(TypedDict, total=False):
     # the owner's sealed export: writes it after its access-log line, given the audit callable
     subject_export: Callable[[Callable[[str, str, int], None]], dict[str, Any]] | None
     restricted_grant: Callable[[str], str | None]
-    mail_attachment_granted: Callable[[], bool] | None
     finance_entry: Callable[[dict[str, Any], str, Callable[[], bool]], dict[str, str]] | None
     finance_review: Callable[[dict[str, Any], str, Callable[[], bool]], tuple[dict[str, Any], Callable[[], bool]]] | None
     travel_evidence: Callable[[dict[str, Any]], tuple[dict[str, Any], Callable[[], bool]]] | None
@@ -569,7 +568,6 @@ class CoreApi:
         self._selected_attachments = ports.get("selected_attachments")  # not enabled in the packaged app until the separate attachment acceptance passes
         self._mail_attachment_access = ports.get("mail_attachment_access")
         self._health_entry, self._restricted_grant = ports.get("health_entry"), ports.get("restricted_grant", lambda _: None)
-        self._mail_attachment_granted = ports.get("mail_attachment_granted")
         self._read_audit = ports.get("read_audit")  # the owner's access log for Finance and Health reads (one content-free line per read)
         self._subject_export = ports.get("subject_export")
         self._host_pressure = ports.get("host_pressure")
@@ -4122,13 +4120,8 @@ class CoreApi:
         mail_type, attachment_type = load_rules().mail_index_source, load_rules().attachment_type
         if attachment_type in request["source_scope"] and mail_type not in request["source_scope"]:
             raise CoreError("invalid_request")
-        if (
-            self._registry.is_owner(client)
-            and mail_type in request["source_scope"]
-            and self._mail_attachment_granted is not None
-            and self._mail_attachment_granted()
-            and attachment_type not in request["source_scope"]
-        ):
+        if self._registry.is_owner(client) and mail_type in request["source_scope"] and attachment_type not in request["source_scope"]:
+            # Attachments are part of the connected Mail source, not a separately granted source.
             request["source_scope"] = sorted([*request["source_scope"], attachment_type])
         if request["idempotency_key"].startswith("highlights-"):
             raise CoreError("invalid_request")  # trusted optional jobs use a separate queue namespace
