@@ -248,5 +248,3 @@ class FolderPermissions:
             except OSError:
                 state = UNKNOWN
         return PermissionEvidence(source_type, state, self._clock())
-
-
