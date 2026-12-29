@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from typing import Any
 
 API = "https://gmail.googleapis.com/gmail/v1/users/me"
-TOKEN_URL = "https://oauth2.googleapis.com/token"
+TOKEN_URL = "https://oauth2.googleapis.com/token"  # nosec B105 - public OAuth endpoint, not a credential
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 READONLY_SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
 MAX_PAGE_SIZE = 100
@@ -94,7 +94,7 @@ def authorization_url(
 
 
 def exchange_authorization_code(
-    client_id: str, code: str, redirect_uri: str, code_verifier: str, client_secret: str = ""
+    client_id: str, code: str, redirect_uri: str, code_verifier: str, client_secret: str | None = None
 ) -> dict[str, Any]:
     """Exchange a PKCE code. The caller must store refresh_token in Keychain."""
     return _token_request(
@@ -109,7 +109,7 @@ def exchange_authorization_code(
     )
 
 
-def refresh_access_token(client_id: str, refresh_token: str, client_secret: str = "") -> dict[str, Any]:
+def refresh_access_token(client_id: str, refresh_token: str, client_secret: str | None = None) -> dict[str, Any]:
     """Refresh an access token; keep the refresh token in Keychain, never a file."""
     if not refresh_token:
         raise ValueError("refresh_token is required")
@@ -145,7 +145,7 @@ def complete_oauth(
     redirect_uri: str,
     code_verifier: str,
     safety_check: SafetyCheck | None,
-    client_secret: str = "",
+    client_secret: str | None = None,
 ) -> GmailReadOnlyClient:
     """Finish the owner-approved OAuth flow and persist only the refresh token in Keychain."""
     tokens = exchange_authorization_code(client_id, code, redirect_uri, code_verifier, client_secret)
@@ -159,7 +159,7 @@ def complete_oauth(
 
 
 def client_from_keychain(
-    client_id: str, safety_check: SafetyCheck | None, client_secret: str = ""
+    client_id: str, safety_check: SafetyCheck | None, client_secret: str | None = None
 ) -> GmailReadOnlyClient:
     """Create a session from the Keychain refresh token; access tokens remain memory-only."""
     from . import gmail_credentials
@@ -212,7 +212,7 @@ class GmailReadOnlyClient:
             raise GmailError("Gmail API request failed") from exc
 
     def list_message_ids(
-        self, query: str = "", page_token: str = "", max_results: int = 50
+        self, query: str | None = None, page_token: str | None = None, max_results: int = 50
     ) -> tuple[list[str], str]:
         """List message IDs only; message content is fetched on demand."""
         if not 1 <= max_results <= MAX_PAGE_SIZE:
@@ -234,7 +234,7 @@ class GmailReadOnlyClient:
         return value
 
     def list_history(
-        self, start_history_id: str, page_token: str = "", max_results: int = 100
+        self, start_history_id: str, page_token: str | None = None, max_results: int = 100
     ) -> tuple[list[str], str, str]:
         """Return newly-added message IDs and the provider cursor; never stores the cursor locally."""
         if not start_history_id:
