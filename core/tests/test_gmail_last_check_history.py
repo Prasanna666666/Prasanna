@@ -96,6 +96,19 @@ def test_disconnect_forgets_the_history(tmp_path):
     assert _session(path).last_check("owner", "gmail") == (None, False)
 
 
+def test_disconnect_after_restart_clears_persisted_history_without_an_active_link(tmp_path):
+    path = tmp_path / "mail-checks.json"
+    _session(path).install("owner", _credentials(), owner_current=lambda: True)
+
+    restarted = _session(path)
+    assert restarted.connected("owner", "gmail") is False
+    assert restarted.last_check("owner", "gmail") == (WHEN, True)
+
+    assert restarted.disconnect("owner", "gmail") is True
+    assert restarted.last_check("owner", "gmail") == (None, False)
+    assert _session(path).last_check("owner", "gmail") == (None, False)
+
+
 def test_a_damaged_history_file_is_ignored(tmp_path):
     path = tmp_path / "mail-checks.json"
     path.write_text("{not json")
