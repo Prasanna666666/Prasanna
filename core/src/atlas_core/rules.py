@@ -74,6 +74,10 @@ class Rules:
         """A source whose only permission is the owner's consent (no operating-system permission exists for it, e.g. public web)."""
         return bool(self.raw["source_types"].get(source_type, {}).get("consent_only", False))
 
+    def is_provider_backed(self, source_type: str) -> bool:
+        """Return whether the source is read through an explicitly connected provider rather than an operating-system file permission."""
+        return bool(self.raw["source_types"].get(source_type, {}).get("provider_backed", False))
+
     def deferred_to(self, source_type: str) -> str | None:
         """Return the decision a source type is deferred to, or None when it is not deferred."""
         decision = self.raw["deferred"].get(source_type)
