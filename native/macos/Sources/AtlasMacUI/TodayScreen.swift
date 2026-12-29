@@ -7,12 +7,7 @@ struct TodayScreen: View {
     @ObservedObject var model: WorkspaceModel
 
     var body: some View {
-        AtlasPageView(name: .today, page: model.pages[.today]) { model.openNextStep(.settings) }
-        .task {
-            while !Task.isCancelled {  // the owner's own refresh interval decides when it is asked again
-                await model.loadTodayIfDue()
-                try? await Task.sleep(for: .seconds(30))
-            }
-        }
+        AtlasPageView(name: .today, page: model.pages[.today], lastUpdated: model.pageUpdatedAt[.today]) { model.openNextStep(.settings) }
+        .task { await model.keepPage(.today) }
     }
 }
