@@ -202,8 +202,13 @@ def _gmail_card(gmail: Gmail) -> str:
         "every attachment is safety-reviewed before extraction or display. No mailbox or attachment index is created, and Atlas cannot send mail.</p>"
     )
     if state == "connected":
-        who = f"<strong>{_e(gmail.core_account)}</strong>" if gmail.core_account else "not named by Google"
-        parts += f"<p><small>Connected account: {who}.</small></p>" + _core_check(gmail)
+        if gmail.core_account:
+            parts += f"<p><small>Connected account: <strong>{_e(gmail.core_account)}</strong>.</small></p>"
+    elif state == "not_connected" and gmail.core_account:
+        parts += f"<p><small>Last connected account: <strong>{_e(gmail.core_account)}</strong>.</small></p>"
+    if gmail.core_last_check[0]:
+        parts += _core_check(gmail)
+    if state == "connected":
         controls = _button(GMAIL_DISCONNECT, {}, "Disconnect Gmail")
     elif state == "waiting":
         parts += "<p>Waiting for Google to finish the sign-in. No mail is read until the Core confirms the connection.</p>"
