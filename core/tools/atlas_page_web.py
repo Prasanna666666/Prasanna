@@ -814,7 +814,7 @@ LIVE_REFRESH_SCRIPT = """
   var root=document.querySelector('.page[data-live]');if(!root)return;
   var pages=['p-today','p-money','p-health','p-energy','p-travel','p-documents'];
   if(!pages.some(function(name){return root.classList.contains(name);}))return;
-  var timer=null,delay=3600000;
+  var timer=null,delay=300000;
   function schedule(ms){if(timer!==null)clearTimeout(timer);timer=setTimeout(refresh,ms);}
   function refresh(){if(document.visibilityState==='visible')window.location.reload();else schedule(delay);}
   document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible')schedule(1000);});
