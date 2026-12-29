@@ -187,6 +187,13 @@ def ask_link(browser: Browser, subject: str) -> str:
     return re.search(r"href='(/mail/gmail/ask\?[^']+)'", row)[1].replace("&amp;", "&")
 
 
+def test_mail_questions_are_left_to_the_single_core_chat(monkeypatch):
+    handler = object.__new__(atlas_web.Handler)
+    handler.site = type("Site", (), {"core_link": None})()
+    monkeypatch.setattr(atlas_web.travel_web, "trip_destination_reply", lambda *_: None)
+    assert handler._looked_up("emails about boiler", {"also_gmail": "1"}) is False
+
+
 def form_of(path: str, question: str = "What is the boiler deposit?") -> dict[str, str]:
     values = parse_qs(urlsplit(path).query)
     return {"ticket": values["ticket"][0], "n": values["n"][0], "question": question}
