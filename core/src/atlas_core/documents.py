@@ -669,7 +669,7 @@ class IndexStore:
     _lock: threading.RLock
     _triage_revision: int = 0
     _coverage_cache: tuple[int, dict[str, Any]] | None = None
-    _hash_cache: dict[tuple[str, int, int, int], str]
+    _hash_cache: dict[tuple[str, str], str]
     hook: Callable[[str], None] | None = None
     _write_guard: Callable[[], None] | None = None  # the access check that must pass INSIDE every write (see _transaction)
 
@@ -958,7 +958,7 @@ class DocumentIndex(IndexStore):
             raise ValueError("unknown sensitivity")
         self.source_type, self.label, self._access, self._automatic_ocr = source_type, label, access, automatic_ocr
         self._folder_file = folder_file
-        self._hash_cache = {}  # (path, size, mtime, ctime) -> content SHA-256, for this process only
+        self._hash_cache = {}  # (path, opaque file-version identity) -> content SHA-256, for this process only
         self.scanner = Scanner(root, guard=self._require)
         self._write_guard = self._require
         self.hook: Callable[[str], None] | None = None  # tests: called at each boundary; an exception inside a transaction rolls it back (a simulated crash)
