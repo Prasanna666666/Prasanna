@@ -12,7 +12,7 @@ The stage names are not the architecture. Preserve useful concepts, redesign int
 
 This pipeline applies to local documents and photographs only. After initial setup, processing is incremental: discover new/changed files and reconcile moves/deletions. Manual Index now is an incremental catch-up, never a full rebuild. Settings expose separate automatic-indexing controls for documents and photos.
 
-**Mail is explicitly outside this ingestion pipeline.** Do not walk Apple Mail folders, import `.emlx`/`.mbox` files as the normal live-mail path, copy mailbox bodies, or create mail embeddings/search indexes. Mail is retrieved on demand from authorised provider connectors, kept transient, and refreshed according to R-MAIL-04..05. Every retrieved email and each attachment independently passes its safety gate before any use. See [requirements](../requirements.md) R-MAIL-01..09.
+**Mail is explicitly outside this ingestion pipeline.** Do not walk Apple Mail folders, import `.emlx`/`.mbox` files as the normal live-mail path, copy mailbox bodies, or create mail embeddings/search indexes. Mail is initially Gmail-only: retrieve on demand through Google OAuth and the Gmail API with `gmail.readonly`, keep message content transient, and refresh according to R-MAIL-04..05. Store the refresh token in macOS Keychain; do not persist message bodies. Every retrieved email and each attachment independently passes its safety gate before any use. See [requirements](../requirements.md) R-MAIL-01..09.
 
 ```
 Discover / capture
