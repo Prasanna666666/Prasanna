@@ -329,3 +329,23 @@ def test_money_attachment_visuals_never_mix_or_assume_currencies():
         ("Bills in mail attachments (USD)", "USD 200.00"),
         ("Bills in mail attachments", "1 amounts; currency not identified"),
     ]
+
+def test_chat_never_falls_back_to_a_local_mailbox_index():
+    from types import SimpleNamespace
+
+    class LegacyMailbox:
+        def search(self, source_type, query):
+            return [{"source_type": source_type, "text": "stale indexed mail"}]
+
+        def get(self, source_id):
+            return SimpleNamespace(source_type="mail", text="stale indexed mail")
+
+    mailbox = LegacyMailbox()
+    retriever = _Retriever({"mail": mailbox, "mail_attachment": mailbox})
+    sources = _Sources({"mail": mailbox, "mail_attachment": mailbox})
+
+    assert list(retriever.search("mail", "invoice")) == []
+    assert list(retriever.search("mail_attachment", "invoice")) == []
+    assert retriever.result_limit("mail") == 8
+    assert retriever.result_limit("mail_attachment") == 8
+    assert sources.get("stale-mail-id") is None
