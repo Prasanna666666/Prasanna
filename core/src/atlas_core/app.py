@@ -277,7 +277,6 @@ class CoreConfig:
     task_key: str
     designation_key: str
     documents_key: str
-    mail_key: str
     anchor: RollbackAnchor
     os_permissions: OSPermissionProvider
     manifest: Manifest
@@ -294,7 +293,6 @@ class CoreConfig:
     documents: tuple[str, Path] | None = None  # (source type name from the policy rules, folder)
     documents_folder_file: Path | None = None  # the Settings file that names the folder; followed before each search
     photos: tuple[str, Path] | None = None  # (source type name, the photos folder: metadata index only)
-    mailbox: tuple[str, Mailbox] | None = None  # (source type name, the read-only Mailbox adapter; Gmail stays at the provider)
     qualified_mail_attachment_review: bool = False  # the separately qualified exact-attachment review package
     photo_look: Look | None = None  # PHO-04: says what a photo shows, on this Mac; None where the computer has no image recognition
     photos_key: str | None = None  # the photos index key, derived from the documents key by the host
