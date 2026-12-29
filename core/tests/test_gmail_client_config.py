@@ -94,3 +94,10 @@ def test_readme_documents_the_client_file():
     assert host.GMAIL_CLIENT_FILE in readme
     assert "~/Library/Application Support/Atlas/Core/gmail_client.json" in readme
     assert "client secret" in readme  # the paragraph says no secret is used
+
+
+
+def test_gmail_is_not_adapted_to_a_local_mailbox_index():
+    mailbox, sign_in = host._mail_source(host.HostOptions(), None)
+    assert mailbox is None
+    assert sign_in is None
