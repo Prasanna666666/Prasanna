@@ -286,7 +286,7 @@ class LiveMailEvidence:
                 passages.append((score, self._passage(source, "attachment", 0, len(text))))
         return passages
 
-    def get(self, source_id: str) -> StoredSource | None:  # noqa: C901, PLR0911, PLR0912 - every early return withholds stale citations
+    def get(self, source_id: str) -> StoredSource | None:  # noqa: C901, PLR0911 - every early return withholds stale citations
         """Resolve one citation against a freshly fetched, byte-identical provider original."""
         with self._lock:
             reference = self._references.get(source_id)
