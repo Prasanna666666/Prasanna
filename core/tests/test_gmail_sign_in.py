@@ -90,6 +90,20 @@ def google():
 
 
 
+def test_sign_in_renews_a_lapsed_access_and_surfaces_provider_failure(google):
+    kept = GmailSignIn(Keychain(), transport=google)
+    kept.keep(CLIENT, "syntheticSecret", "syntheticRenewal")
+    first = kept.credentials()
+    kept.lapsed()
+    second = kept.credentials()
+    assert first.access_token != second.access_token
+
+    google.down = True
+    kept.lapsed()
+    with pytest.raises(OSError, match="offline"):
+        kept.credentials()
+
+
 def test_a_finished_sign_in_is_kept_only_in_the_keychain_and_removed_on_disconnect(google):
     chain = Keychain()
     kept = GmailSignIn(chain, transport=google)
