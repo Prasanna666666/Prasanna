@@ -933,7 +933,7 @@ class Core:
         try:
             return bind_review_authority(
                 load_rules().mail_index_source,
-                load_rules().attachment_type,
+                load_rules().mail_index_source,
                 self.access.grant_id,
                 self.access.retain_granted,
                 lambda: owner_current() and self.clients.is_owner(owner),
