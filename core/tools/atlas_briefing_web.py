@@ -1169,7 +1169,7 @@ GOAL_ASK = (
 
 
 def today_page(link: Any, today: date, extra: str = "", step: str = "") -> bytes:
-    """Today, from real records only; live evidence is re-read hourly while this dashboard stays open."""
+    """Today, from real records only; live evidence is re-read every five minutes while this dashboard stays open."""
     body = (
         "<p role='status'>The Core is not connected, so nothing from your records is shown.</p>" if link is None else _today_body(link, today, step) + GOAL_ASK
     )
@@ -1182,7 +1182,7 @@ def today_page(link: Any, today: date, extra: str = "", step: str = "") -> bytes
 (function(){
   var started=Date.now();
   function refreshIfDue(){
-    if(Date.now()-started<3600000||document.visibilityState!=='visible')return;
+    if(Date.now()-started<300000||document.visibilityState!=='visible')return;
     var draft=Array.from(document.querySelectorAll('input:not([type=hidden]),textarea')).some(function(field){return field.value.trim().length>0;});
     if(!draft)window.location.reload();
   }
