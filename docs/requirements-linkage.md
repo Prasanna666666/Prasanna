@@ -1,6 +1,6 @@
 # Requirements linkage audit
 
-**Audit date:** 2026-12-29 (remediation pass 2; Gmail provider decision recorded)  
+**Audit date:** 2026-12-29 (remediation pass 3; local Mail pipeline retired)  
 **Branch:** `genesis-architecture`  
 **Baseline:** requirements commit `36f6eb93d4e6f8aec5a7469d34f4bb428aed21f6`  
 **Scope:** documentation links, requirement-to-architecture mapping, and discoverable implementation/test references. This is a repository inspection, not a claim that the requirements are implemented or verified.
@@ -34,7 +34,7 @@
 
 ### C-02 — Genesis first-slice Mail design conflicts with current Mail requirements — RESOLVED IN DOCUMENTATION
 
-`genesis/PRD.md` §4.3a and `genesis/TARGET_ARCHITECTURE.md` §§11, 14 describe local Mail retrieval, separate default-deny source designation, and exclusion of attachment contents until G-O18 is resolved. `genesis/DECISIONS.md` G-O18/G-O19 repeats those gates. The current requirements instead require authorised provider connectors, no mailbox content index, and a safety gate for every attachment before any permitted processing. **Documentation remediation completed:** PRD, target architecture, ingestion pipeline, decision register, Stage 2 package and handover now use the current provider/no-index/per-attachment-safety requirements. Historical G-O18/G-O19 references are explicitly superseded. Code remains to be corrected.
+`genesis/PRD.md` §4.3a and `genesis/TARGET_ARCHITECTURE.md` §§11, 14 describe local Mail retrieval, separate default-deny source designation, and exclusion of attachment contents until G-O18 is resolved. `genesis/DECISIONS.md` G-O18/G-O19 repeats those gates. The current requirements instead require authorised provider connectors, no mailbox content index, and a safety gate for every attachment before any permitted processing. **Documentation remediation completed:** PRD, target architecture, ingestion pipeline, decision register, Stage 2 package and handover now use the current provider/no-index/per-attachment-safety requirements. Historical G-O18/G-O19 references are explicitly superseded. The legacy local-Mail code path has since been retired; Gmail app integration remains open.
 
 ### C-03 — Genesis documentation authority is not connected to the new canonical requirements — RESOLVED
 
