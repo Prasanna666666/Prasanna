@@ -1271,14 +1271,14 @@ class CoreApi:
             return None
 
     def _mail_source_stamps(self, owner: bool) -> dict[str, tuple[tuple[str, tuple[str, ...]], ...]]:
-        """Capture both live-mail grants before a page/dashboard read so revocation cannot race model wording or delivery."""
+        """Capture the single Mail grant before a page/dashboard read so revocation cannot race model wording or delivery."""
         if not owner:
             return {}
         rules = load_rules()
-        return {source: self._service.source_read_stamp([source]) for source in dict.fromkeys((rules.mail_index_source, rules.attachment_type))}
+        return {rules.mail_index_source: self._service.source_read_stamp([rules.mail_index_source])}
 
     def _check_mail_source_stamps(self, stamps: dict[str, tuple[tuple[str, tuple[str, ...]], ...]]) -> None:
-        """Refuse page/dashboard output if either live-mail grant changed after its source was read."""
+        """Refuse page/dashboard output if the Mail grant changed after live evidence was read."""
         for source, before in stamps.items():
             if self._service.source_read_stamp([source]) != before:
                 raise CoreError("source_denied")
