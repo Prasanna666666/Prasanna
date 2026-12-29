@@ -3,6 +3,7 @@ install() a read or a check interleaves with (core/src/atlas_core/connectors.py 
 
 from __future__ import annotations
 
+import contextlib
 import sys
 import threading
 from pathlib import Path
