@@ -21552,7 +21552,7 @@
               "pattern": "^[^\\s@/]+@[^\\s@/]+$"
             }
           ]
-        },
+        }
       }
     },
     "DirectMailAuthorization": {
