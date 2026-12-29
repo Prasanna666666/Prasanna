@@ -206,10 +206,8 @@ struct SettingsScreen: View {
                 group("Updates") {
                     ForEach(shownUpdates) { update in
                         updateRow(update)
-                        if update.pace == "morning" {
-                            toggleRow("Update \(Self.updateName(update.watcherId).lowercased()) every morning", morningUpdate(update.watcherId))
-                        } else if update.watcherId == "documents" || update.watcherId == "photos" {
-                            toggleRow("Automatically index new and changed files", morningUpdate(update.watcherId))
+                        if update.watcherId == "documents" || update.watcherId == "photos" {
+                            toggleRow("Automatically index new and changed files", automaticIndexing(update.watcherId))
                         }
                         if let detects = update.detects {
                             DisclosureGroup("What to look for in photos") {
@@ -260,7 +258,7 @@ struct SettingsScreen: View {
         .padding(.vertical, AtlasStyle.rowPadding)
     }
 
-    /// Mail and notes update each morning; documents and photos only from their button (UC-038).
+    /// Mail refresh is owner-triggered; document and photo indexing can run incrementally in the background.
     private var shownUpdates: [SourceUpdate] {
         ["mail", "notes", "documents", "photos"].compactMap { id in model.sourceUpdates.first { $0.watcherId == id && $0.state != "stopped" } }
     }
@@ -270,7 +268,7 @@ struct SettingsScreen: View {
         source == "notes" ? "Notes, reminders and calendar" : source.prefix(1).uppercased() + source.dropFirst()
     }
 
-    private func morningUpdate(_ source: String) -> Binding<Bool> {
+    private func automaticIndexing(_ source: String) -> Binding<Bool> {
         Binding(
             get: { model.sourceUpdates.contains { $0.watcherId == source && $0.state != "paused" } },
             set: { on in Task { await model.setMorningUpdate(source, on) } }
