@@ -17,8 +17,8 @@ import time
 import unicodedata
 from bisect import bisect_right
 from collections.abc import Callable
-from datetime import UTC
 from dataclasses import dataclass
+from datetime import UTC
 from email import policy
 from email.message import EmailMessage
 from email.parser import BytesParser

@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-MAX_ATTACHMENT_SOURCES = 4
-
 import hashlib
 import math
 import re
@@ -35,6 +33,7 @@ from .gate import (
 from .policy import PURPOSE, PolicyEngine, PolicyViolation
 from .rules import Rules, load_rules
 
+MAX_ATTACHMENT_SOURCES = 4
 MAX_QUESTION = 400
 _MAX_REVIEWED_TEXT_BYTES = 12_000
 MAX_SECTIONS = 8

@@ -47,7 +47,6 @@ from .api import CoreApi
 from .apple_actions import AppleDriver, register_apple_actions
 from .asked_photo import AskedPhotos
 from .attachment_answer import (
-    answer_attachment_question,
     answer_offline_sample,
     answer_picked_text,
     answer_provider_message_with_attachments,
@@ -560,7 +559,7 @@ class Core:
                 # while the distinct mail_attachment grant is current; the ordinary Mail
                 # index still stores only the message's permitted understood facts/body.
                 if hasattr(mailbox, "attachments_allowed"):
-                    setattr(mailbox, "attachments_allowed", lambda: self.access.permitted(load_rules().attachment_type))
+                    setattr(mailbox, "attachments_allowed", lambda: self.access.permitted(load_rules().attachment_type))  # noqa: B010 - optional connector hook
                 indexes[name] = MailIndex(c.data_dir / f"{name}.db", c.mail_key, mailbox, name, access=self.access)
             for name, (source, key) in c.records.items():
                 readable = WithMonthFigures(source) if name == MONEY_DOMAIN and inspect.getattr_static(source, "records", None) is not None else source

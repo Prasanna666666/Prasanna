@@ -74,8 +74,8 @@ def test_a_stop_request_ends_the_serving_loop_so_the_server_can_close():
 
 def test_every_bridge_server_has_a_socket_timeout(tmp_path):
     from atlas_core.desktop_bridge import DesktopBridge
-    from atlas_core.local_files_bridge import LocalFilesBridge  # noqa: I001
-    from atlas_core.mail_bridge import MailBridge  # noqa: I001
+    from atlas_core.local_files_bridge import LocalFilesBridge
+    from atlas_core.mail_bridge import MailBridge
 
     bridges = [
         DesktopBridge(lister=list),

@@ -165,7 +165,7 @@ class LiveMailEvidence:
             "text": source.text[start:end],
         }
 
-    def search(self, source_type: str, query: str) -> list[dict[str, Any]]:  # noqa: PLR0911, PLR0912, PLR0915 - explicit fail-closed provider and permission boundaries
+    def search(self, source_type: str, query: str) -> list[dict[str, Any]]:  # noqa: C901, PLR0911, PLR0912, PLR0915 - explicit fail-closed provider and permission boundaries
         """Search live provider mail or its separately authorised attachments for one chat query."""
         rules = load_rules()
         mail_type, attachment_type = rules.mail_index_source, rules.attachment_type
@@ -363,7 +363,7 @@ class LiveMailEvidence:
                 entries.append(extracted_attachment_entry(name, suffix or "file", choice["text"]))
         return entries
 
-    def _provider_attachment_facts(self, owner: str, provider: str, current: Callable[[], bool]) -> tuple[list[dict[str, Any]], bool] | None:
+    def _provider_attachment_facts(self, owner: str, provider: str, current: Callable[[], bool]) -> tuple[list[dict[str, Any]], bool] | None:  # noqa: PLR0911 - fail closed on every authority boundary
         """Read one bounded provider result set; None means authority changed and the whole page must be withheld."""
         selected = self._search(owner, provider, _PAGE_QUERY, current)
         if selected is None:

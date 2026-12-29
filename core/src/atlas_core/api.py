@@ -31,6 +31,7 @@ from .errors import CoreError, UpdateError, status_of, user_error
 from .events import SafeLog, new_id
 from .identity import H_VERSION, BootstrapGate, ClientRegistry, VerifiedClient
 from .read_audit import count_of
+from .rules import load_rules
 from .reply_proof import PUBLIC_KEY, SIGNATURE, canonical_reply, request_binding
 from .service import (
     AGENT_PREFIX,
@@ -4123,9 +4124,14 @@ class CoreApi:
         mail_type, attachment_type = load_rules().mail_index_source, load_rules().attachment_type
         if attachment_type in request["source_scope"] and mail_type not in request["source_scope"]:
             raise CoreError("invalid_request")
-        if self._registry.is_owner(client) and mail_type in request["source_scope"] and self._mail_attachment_granted is not None:
-            if self._mail_attachment_granted() and attachment_type not in request["source_scope"]:
-                request["source_scope"] = sorted([*request["source_scope"], attachment_type])
+        if (
+            self._registry.is_owner(client)
+            and mail_type in request["source_scope"]
+            and self._mail_attachment_granted is not None
+            and self._mail_attachment_granted()
+            and attachment_type not in request["source_scope"]
+        ):
+            request["source_scope"] = sorted([*request["source_scope"], attachment_type])
         if request["idempotency_key"].startswith("highlights-"):
             raise CoreError("invalid_request")  # trusted optional jobs use a separate queue namespace
         if not self._registry.is_owner(client) and not self._service.device_may_ask(request["source_scope"]):

@@ -35,6 +35,7 @@ TODAY_INSTRUCTION = (
     "using only that line's facts. Reply with one line per pick: the line number, a pipe, then the headline. Nothing else."
 )
 MAX_WORDS = 11  # each reworded field stays under 12 words
+WORDING_PARTS = 3
 NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
 _RULES = load_rules().raw  # the source names are policy data, never written here
 KINDS = ("money", "papers", "inbox", "travel", "wellbeing")
@@ -277,7 +278,7 @@ def apply_wording(cards: Sequence[dict[str, str]], reply: str) -> list[dict[str,
     by_number: dict[int, tuple[str, str]] = {}
     for line in reply.splitlines():
         parts = line.split("|", 2)
-        if len(parts) != 3 or not parts[0].strip().isdigit():
+        if len(parts) != WORDING_PARTS or not parts[0].strip().isdigit():
             continue
         index = int(parts[0].strip()) - 1
         title, detail = parts[1].strip(), parts[2].strip()
