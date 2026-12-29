@@ -11,13 +11,13 @@ def test_the_hub_page_and_its_menu_are_served_under_one_name(running):
     assert all("upstream" not in m for m in modules)
 
 
-
 def test_the_only_dashboard_refresh_control_is_in_settings_and_is_hourly(running):
     status, _, script = running.shell("/_atlas/static/atlas.js")
     assert status == 200
     assert script.count(b"Refresh all dashboards") == 1
     assert b"href = '#/settings'" in script
     assert b"DASHBOARD_REFRESH_MS = 60 * 60 * 1000" in script
+
 
 def test_unknown_names_and_ports_are_refused_and_plain_addresses_are_sent_to_the_one_name(running):
     assert running.request("GET", "/", "evil.example")[0] == 421
