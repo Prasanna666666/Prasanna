@@ -264,7 +264,7 @@ class DesktopMailPort:
         current: Callable[[], bool],
     ) -> tuple[dict[str, Any], Callable[[], bool]]:
         item, still_current = self._sessions.open(
-            owner, body["ticket"], body["position"], provider=provider, owner_current=current, allow_attachment_only=operation == "preview"
+            owner, body["ticket"], body["position"], provider=provider, owner_current=current, allow_attachment_only=operation in {"preview", "ask"}
         )
         if operation == "preview":
             info: dict[str, Any] = {"text": item.text, "original_sha256": item.original_sha256}
