@@ -557,14 +557,10 @@ def test_a_connected_card_shows_only_the_account_and_last_check_returned_by_the_
     assert "made for" not in card and "Website sign-in:" not in card
 
 
-def test_a_connected_card_shows_the_address_its_last_check_was_made_for(tmp_path):
-    """CON-01 (identity, card): while connected, the card shows the address the stored check was made for; none is shown when none was named."""
+def test_connected_card_escapes_the_account_address_returned_by_the_core():
     from atlas_connections_web import Gmail, _gmail_card
 
-    card = _gmail_card(Gmail(site="connected", account="owner@example.test", last_check=(WHEN, False), checked_for="owner@example.test"))
-    assert "Last successful check: " in card and "made for <strong>owner@example.test</strong>." in card
-    assert "made for" not in _gmail_card(Gmail(site="connected", account="owner@example.test", last_check=(WHEN, False)))
-    assert "made for" not in _gmail_card(Gmail(site="connected", account="owner@example.test", last_check=(None, False), checked_for="owner@example.test"))
     hostile = "<img src=x>@example.test"
-    card = _gmail_card(Gmail(site="connected", account="owner@example.test", last_check=(WHEN, False), checked_for=hostile))
-    assert "<img" not in card and "made for <strong>&lt;img src=x&gt;@example.test</strong>" in card
+    card = _gmail_card(Gmail(status="connected", account=hostile, last_check=WHEN))
+    assert "<img" not in card
+    assert "Account: <strong>&lt;img src=x&gt;@example.test</strong>" in card
