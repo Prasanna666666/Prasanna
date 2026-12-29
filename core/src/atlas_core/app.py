@@ -144,7 +144,7 @@ from .photo_timeline import timeline as photos_timeline
 from .policy import PermissionRevoked, PolicyEngine, PolicyViolation
 from .provider_mail_connect import DesktopMailPort, ProviderMailConnect
 from .provider_mail_search import ProviderMailSearch
-from .provider_mail_session import ProviderMailSession, SealedFileHistory
+from .provider_mail_session import ProviderMailSession
 from .read_audit import ReadAuditFile
 from .record_actions import register_conversation_erase, register_record_actions
 from .records import DOCUMENT_REF, LOCAL_EDIT_DOMAINS, Record
@@ -813,9 +813,7 @@ class Core:
         )
         # CON-01: the owner's MCP adapter registration (declare, verify, approve, install) is served only where the connector hub exists
         self.mcp_adapters = None if self.connectors is None else McpOwnerPort(McpServers(), self.connectors)
-        # UC-027: the Core's own last-check time is sealed in the data folder, keyed from the mail index key (its own derived label)
-        check_key = hmac.new(c.mail_key.encode(), b"atlas mail check history v1", hashlib.sha256).digest()
-        mail_sessions = ProviderMailSession(ProviderMailSearch(), history=SealedFileHistory(c.data_dir / "core-mail-checks.sealed", check_key))
+        mail_sessions = ProviderMailSession(ProviderMailSearch())
         self.direct_mail = DesktopMailPort(
             c.mail_public_clients,
             mail_sessions,
