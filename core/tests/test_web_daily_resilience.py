@@ -22,6 +22,18 @@ from test_memory import MemoryWorld
 from test_web_compare_and_filters import Website, _indexed
 
 from atlas_core.egress import EgressGateway
+from atlas_core.storage import GIB
+
+
+class Disk:
+    """Mutable synthetic disk usage for host-pressure and cache-rebuild tests."""
+
+    def __init__(self) -> None:
+        self.free = 900 * GIB
+
+    def __call__(self, _path: Path) -> tuple[int, int, int]:
+        return 1000 * GIB, 1000 * GIB - self.free, self.free
+
 
 PROVIDER = "https://search.example.invalid/?q={query}"
 QUESTION = "synthetic boiler service cost?"
