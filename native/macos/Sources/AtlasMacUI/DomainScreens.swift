@@ -98,7 +98,7 @@ struct MailScreen: View {
             VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
                 ScreenHeader(title: "Mail")
                 if let updated = model.mailUpdatedAt {
-                    Text("Last updated \(updated.formatted(.dateTime.year().month().day().hour().minute().second()))")
+                    Text("Updated at \(updated.formatted(date: .omitted, time: .shortened))")
                         .font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
                 }
                 content
