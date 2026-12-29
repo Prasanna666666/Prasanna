@@ -22,6 +22,16 @@ public struct PairingInvite: Equatable {
         return PairingInvite.parse(invite.text) == nil ? nil : invite  // only an invite a phone would accept is shown
     }
 
+    /// Mobile pairing accepts only Tailscale MagicDNS or tailnet IP addresses.
+    public static func isTailscaleAddress(_ address: String) -> Bool {
+        guard let c = URLComponents(string: address), let scheme = c.scheme?.lowercased(), ["https", "http"].contains(scheme), let host = c.host?.lowercased(), !host.isEmpty, c.user == nil, c.password == nil, c.query == nil, c.fragment == nil else { return false }
+        if host.hasSuffix(".ts.net") || host.hasPrefix("fd7a:115c:a1e0:") { return true }
+        let parts = host.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 4 else { return false }
+        let octets = parts.compactMap { UInt8($0) }
+        return octets.count == 4 && octets[0] == 100 && (64...127).contains(octets[1])
+    }
+
     /// `atlas://pair?code=…&fp=…&addr=…`: what the Mac shows (as text or a QR code) and the phone reads. Anything malformed is not an invite.
     public static func parse(_ text: String) -> PairingInvite? {
         guard let components = URLComponents(string: text.trimmingCharacters(in: .whitespacesAndNewlines)), components.scheme == "atlas", components.host == "pair" else { return nil }
@@ -33,7 +43,7 @@ public struct PairingInvite: Equatable {
         let fpOK = fp.range(of: "^[0-9a-f]{64}$", options: .regularExpression) != nil
         let tls = items["tls"]
         let tlsOK = tls.map { $0.range(of: "^[0-9a-f]{64}$", options: .regularExpression) != nil && addr.lowercased().hasPrefix("https://") } ?? true
-        guard codeOK, fpOK, tlsOK, RemoteHTTP(address: addr) != nil else { return nil }
+        guard codeOK, fpOK, tlsOK, isTailscaleAddress(addr), RemoteHTTP(address: addr) != nil else { return nil }
         return PairingInvite(code: code, fingerprint: fp, address: addr, certificate: tls)
     }
 

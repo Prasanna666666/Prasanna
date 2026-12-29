@@ -34,6 +34,19 @@ final class SigningTests: XCTestCase {
         XCTAssertNotNil(RemoteHTTP(address: "https://example.com"))
     }
 
+    func testMobilePairingAcceptsOnlyTailscaleEndpoints() {
+        let fingerprint = String(repeating: "a", count: 64)
+        let magicDNS = PairingInvite(code: "abcdefgh", fingerprint: fingerprint, address: "https://atlas.tailnet.ts.net")
+        let tailnetIP = PairingInvite(code: "abcdefgh", fingerprint: fingerprint, address: "http://100.90.1.2:8765")
+        let lan = PairingInvite(code: "abcdefgh", fingerprint: fingerprint, address: "http://192.168.1.2:8765")
+        let publicHost = PairingInvite(code: "abcdefgh", fingerprint: fingerprint, address: "https://example.com")
+        XCTAssertNotNil(PairingInvite.parse(magicDNS.text))
+        XCTAssertNotNil(PairingInvite.parse(tailnetIP.text))
+        XCTAssertNil(PairingInvite.parse(lan.text))
+        XCTAssertNil(PairingInvite.parse(publicHost.text))
+        XCTAssertFalse(PairingInvite.isTailscaleAddress("https://evilts.net"))
+    }
+
     func testAResentQuestionKeepsItsKeyAndAnApprovalGivesOneKey() throws {
         let body = try CoreClient.questionBody("q", scope: ["documents"])
         var state = ClientState()

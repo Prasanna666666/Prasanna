@@ -28,17 +28,6 @@ struct PairedCoreConnection: SignedAtlasCoreConnection {
 }
 
 /// The pairing kept on this iPhone (NA-62): one Keychain item, this device only, never backed up or synchronised.
-func isTailscaleAddress(_ address: String) -> Bool {
-    guard let c = URLComponents(string: address), let scheme = c.scheme?.lowercased(), ["https", "http"].contains(scheme), let host = c.host?.lowercased(), !host.isEmpty, c.user == nil, c.password == nil, c.query == nil, c.fragment == nil else { return false }
-    if host.hasSuffix(".ts.net") { return true }
-    // Tailscale stable ULA prefix: fd7a:115c:a1e0::/48.
-    if host.hasPrefix("fd7a:115c:a1e0:") { return true }
-    let parts = host.split(separator: ".", omittingEmptySubsequences: false)
-    guard parts.count == 4 else { return false }
-    let octets = parts.compactMap { UInt8($0) }
-    return octets.count == 4 && octets[0] == 100 && (64...127).contains(octets[1])
-}
-
 enum PairedMac {
     /// The phone is an ordinary member client. The ceiling is the same as the Mac-side paired role; the Core still checks every request.
     static let sourceCeiling: Set<String> = ["documents", "mail"]
@@ -50,7 +39,7 @@ enum PairedMac {
     }
 
     static func session(from enrolment: Enrolment) -> MobileSession? {
-        guard enrolment.role == .member, let address = enrolment.address, isTailscaleAddress(address), let fingerprint = enrolment.fingerprint,
+        guard enrolment.role == .member, let address = enrolment.address, PairingInvite.isTailscaleAddress(address), let fingerprint = enrolment.fingerprint,
               let signer = try? Curve25519.Signing.PrivateKey(rawRepresentation: enrolment.keyBytes) else { return nil }
         let connection = PairedCoreConnection(address: address, fingerprint: fingerprint, certificate: enrolment.certificate,
                                               signer: signer, clientID: enrolment.clientID)
