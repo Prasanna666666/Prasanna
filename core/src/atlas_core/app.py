@@ -390,9 +390,9 @@ class _Retriever:
         self._live_mail = live_mail
 
     def search(self, source_type: str, query: str) -> Iterable[dict[str, Any]]:
-        """Search the index for one source type and yield the matching records."""
-        if self._live_mail is not None and source_type in {load_rules().mail_index_source, load_rules().attachment_type}:
-            return self._live_mail.search(source_type, query)
+        """Search local sources, but always read Mail and Mail Attachments from the live provider."""
+        if source_type in {load_rules().mail_index_source, load_rules().attachment_type}:
+            return [] if self._live_mail is None else self._live_mail.search(source_type, query)
         index = self._indexes.get(source_type)
         if index is None:
             return []
@@ -417,7 +417,7 @@ class _Retriever:
 
     def result_limit(self, source_type: str) -> int | None:
         """PRD-Q09: the most one search of this source returns, so the gate can report a search that hit it."""
-        if self._live_mail is not None and source_type in {load_rules().mail_index_source, load_rules().attachment_type}:
+        if source_type in {load_rules().mail_index_source, load_rules().attachment_type}:
             return 8
         return getattr(self._indexes.get(source_type), "result_limit", None)
 
@@ -434,15 +434,15 @@ class _Sources:
         self._live_mail = live_mail
 
     def get(self, source_id: str) -> StoredSource | None:
-        """Return the stored source with a given ID from any index, or None if no index holds it."""
+        """Resolve live mail first; never reopen a mailbox copy from a local index."""
+        if self._live_mail is not None and (found := self._live_mail.get(source_id)) is not None:
+            return found
+        mail_types = {load_rules().mail_index_source, load_rules().attachment_type}
         for index in self._indexes.values():
-            found = (
-                index.stored_source(source_id) if hasattr(index, "stored_source") else index.get(source_id)
-            )  # a photo's citable text is its stored_source (PHO-02)
-            if found is not None:
+            found = index.stored_source(source_id) if hasattr(index, "stored_source") else index.get(source_id)
+            if found is not None and getattr(found, "source_type", None) not in mail_types:
                 return found
-        found = next((found for one in self._live if (found := one.get(source_id)) is not None), None)
-        return found if found is not None or self._live_mail is None else self._live_mail.get(source_id)
+        return next((found for one in self._live if (found := one.get(source_id)) is not None), None)
 
 
 class _Mode:
