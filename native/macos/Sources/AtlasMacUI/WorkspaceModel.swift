@@ -344,12 +344,6 @@ final class WorkspaceModel: ObservableObject {
         } catch { describe(error) }
     }
 
-    /// Settings: run the first-run welcome again (Home shows Get Started while the default grant has not been recorded).
-    func restartWelcome() {
-        UserDefaults.standard.set(false, forKey: Self.defaultSourcesGrantedKey)
-        objectWillChange.send()
-    }
-
     /// Settings (More): one row per source. If the Core does not answer, every known source shows as not connected.
     func loadSources() async {
         guard let core else { sources = .notConnected; return }
