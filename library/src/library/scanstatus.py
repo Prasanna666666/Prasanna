@@ -243,15 +243,15 @@ STEP_WORDS = (
 def _step_stage(number: int, spec: tuple[str, str, str], counts: dict[str, int], phase: int) -> dict[str, Any]:
     name, doing, about = spec
     total = counts["total"] if number == STEP_READ else counts["held"]
-    done = counts["done"] if number == 1 else counts["sorted"] if number == STEP_SORT else counts["understood"]
+    done = counts["done"] if number == STEP_READ else counts["sorted"] if number == STEP_SORT else counts["understood"]
     if phase < number:
         done = 0
     running = (
-        number == 1 and (phase == appstate.PHASE_READ or (appstate.parsed_dir() / ".busy").exists())
-    ) or (number == 2 and phase == appstate.PHASE_SORT) or (
+        number == STEP_READ and (phase == appstate.PHASE_READ or (appstate.parsed_dir() / ".busy").exists())
+    ) or (number == STEP_SORT and phase == appstate.PHASE_SORT) or (
         number == STEP_GROUP and phase in (appstate.PHASE_GROUP, appstate.PHASE_FINISH)
     )
-    complete = (number == 1 and counts["taken_in"] == 1) or (total > 0 and done >= total)
+    complete = (number == STEP_READ and counts["taken_in"] == 1) or (total > 0 and done >= total)
     return {
         "n": number,
         "name": name,
@@ -262,10 +262,10 @@ def _step_stage(number: int, spec: tuple[str, str, str], counts: dict[str, int],
             "key": "documents",
             "label": "documents",
             "done": done,
-            "unread": counts["unread"] if number == 1 else 0,
-            "copies": counts["copies"] if number == 1 else 0,
+            "unread": counts["unread"] if number == STEP_READ else 0,
+            "copies": counts["copies"] if number == STEP_READ else 0,
             "total": total,
-            "known": number == 1 or bool(counts["held"]),
+            "known": number == STEP_READ or bool(counts["held"]),
         }],
         "detail": "",
         "percent": _share(done, total),
