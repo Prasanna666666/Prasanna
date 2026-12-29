@@ -88,6 +88,7 @@ def google():
         }
     )
 
+
 def test_sign_in_renews_a_lapsed_access_and_surfaces_provider_failure(google):
     kept = GmailSignIn(Keychain(), transport=google)
     kept.keep(CLIENT, "syntheticSecret", "syntheticRenewal")
