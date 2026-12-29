@@ -302,15 +302,6 @@ final class MobileState: ObservableObject {
         sharedFollowUp = taskID
     }
 
-    /// Settings (Routing): the paired Core's model choice is set to the routed model before the question goes, through the existing
-    /// model-choice route. Auto sends "auto". A refused change leaves the Core's current choice in place.
-    private func applyRouting() async {
-        guard let client = nativeClient else { return }
-        let target = AtlasPreferences.routedModel(for: AtlasPreferences.routing)
-        let current = try? await client.modelChoice()
-        if current?.choice != target { _ = try? await client.chooseModel(target) }
-    }
-
     /// "Internet for answers": reads the Core's owner switch (the same value as the Mac and the website). Nil when it cannot be read here.
     func loadInternetForAnswers() async {
         guard let client = nativeClient else { internetForAnswers = nil; return }
@@ -338,7 +329,6 @@ final class MobileState: ObservableObject {
             draft = ""
             return
         }
-        await applyRouting()
         let prior: String?
         if let latest = currentTurns.last?.task, latest.state.hasAnswer { prior = latest.taskId }
         else { prior = nil }
