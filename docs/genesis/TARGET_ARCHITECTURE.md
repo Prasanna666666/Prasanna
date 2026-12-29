@@ -143,7 +143,7 @@ Native iOS delivery, secure remote connectivity, push-notification privacy, offl
 
 ## 11. Unified delivery and migration roadmap
 
-This is the single ordered roadmap. Sections 12.8 and 14 define workforce sequencing and first-proof criteria; they do not create competing migration sequences. Stages 1–3 are the only near-term committed delivery scope until the read-only slice is demonstrated on the real target hardware and accepted. Later stages remain target direction, not parallel implementation commitments. The roadmap is not implementation authorisation: Stage 2 requires the G-O17 runtime ADR, ChatGPT review of a bounded Stage 2 package, and the owner's explicit authorisation. Resolving G-O18 or G-O19 alone does not authorise Stage 2.
+This is the single ordered roadmap. Sections 12.8 and 14 define workforce sequencing and first-proof criteria; they do not create competing migration sequences. Stages 1–3 are the only near-term committed delivery scope until the read-only slice is demonstrated on the real target hardware and accepted. Later stages remain target direction, not parallel implementation commitments. The roadmap is not a claim of release acceptance. The owner's 2026-12-29 instruction authorises corrective work for the audited conflicts on this branch. Historical G-O18/G-O19 gates are superseded; their resolution is not a prerequisite for the current mail safety and retrieval requirements. Broader stage/release acceptance remains subject to the delivery protocol and evidence.
 
 | Order | Stage | Required work | What is proven before proceeding |
 |---:|---|---|---|
