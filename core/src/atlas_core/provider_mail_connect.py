@@ -11,7 +11,7 @@ from datetime import datetime
 from typing import Any, Literal
 from urllib.parse import parse_qs, urlsplit
 
-from .gmail_mailbox import GmailSignIn
+from .gmail_sign_in import GmailSignIn
 from .provider_mail_loopback import MailCallback
 from .provider_mail_oauth import DesktopMailOAuth
 from .provider_mail_session import ProviderMailSession
