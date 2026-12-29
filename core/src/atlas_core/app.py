@@ -535,7 +535,7 @@ class Core:
         )
 
     def _build_indexes(self, c: CoreConfig) -> dict[str, Any]:
-        """One encrypted, guarded index per configured local source type: documents, optional legacy Mail adapters, and the Stage 5 domains (one store and one key per type)."""
+        """One encrypted, guarded index per configured local source type: documents, photos, and structured record sources (one store and one key per type)."""
         indexes: dict[str, Any] = {}
         try:
             if c.documents is not None:
