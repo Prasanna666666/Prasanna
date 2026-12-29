@@ -1276,16 +1276,16 @@ def test_uc033_device_state_is_optional_so_a_payload_without_it_still_parses():
     bad("DeviceList", {"devices": [{**row, "state": None}]}, "1.1")
 
 
-# ---- UC-027: DirectMailState carries the Core's own last check time and account; the old status-only shape stays valid -------------------------------
+# ---- DirectMailState carries status and current account only; no persisted check history -------------------------------
 def test_direct_mail_state_old_status_only_shape_is_still_valid_in_1_1():
     for status in ("unavailable", "not_configured", "not_connected", "waiting", "connected"):
         ok("DirectMailState", {"status": status})
 
 
-def test_direct_mail_state_accepts_the_last_check_and_account_and_null_for_both():
-    ok("DirectMailState", {"status": "connected", "last_check": T, "account": "owner@example.test"})
-    ok("DirectMailState", {"status": "not_connected", "last_check": T, "account": None})
-    ok("DirectMailState", {"status": "not_configured", "last_check": None, "account": None})
+def test_direct_mail_state_accepts_current_account_but_not_persisted_check_history():
+    ok("DirectMailState", {"status": "connected", "account": "owner@example.test"})
+    ok("DirectMailState", {"status": "not_connected", "account": None})
+    bad("DirectMailState", {"status": "connected", "last_check": T})
 
 
 @pytest.mark.parametrize(
