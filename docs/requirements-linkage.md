@@ -75,13 +75,13 @@
 
 ### Code changes made on this branch
 
-- Added `library/src/library/gmail.py`: Google OAuth URL/code exchange with PKCE, refresh-token lifecycle entry points, Gmail API message-ID lookup, on-demand full-message retrieval, and a mandatory injected safety callback. The message is not returned unless its email safety check and every attachment safety check pass. Uninspectable attachments fail closed. Message/attachment content is returned in memory only.
+- Added `library/src/library/gmail.py`: Google OAuth URL/code exchange with PKCE, refresh-token lifecycle entry points, Gmail API message-ID lookup, on-demand full-message retrieval, provider history cursor/history-list methods for incremental catch-up, and a mandatory injected safety callback. The message is not returned unless its email safety check and every attachment safety check pass. Uninspectable attachments fail closed. Message/attachment content is returned in memory only.
 - Added `library/src/library/gmail_credentials.py` and the optional `gmail` dependency for macOS Keychain-backed refresh-token storage. It refuses non-macOS credential backends.
 - Blocked `.eml`, `.emlx`, `.mbox` and content-detected email/mailbox files in `library/src/library/batch.py`; `library/src/library/extraction.py` also refuses email and mailbox extraction.
 - Added a second guard in `library/src/library/store.py`: email-kind and `area=mail` handovers are rejected instead of entering the local knowledge database.
 - Removed the legacy Apple Mail export CLI, Apple Mail exporter, local mailbox walker, bulk-mail filtering module, mailbox configuration, email extraction helpers, and tests whose assertions required mailbox indexing.
 - Removed the old mail-scope lifecycle from `library/src/library/reading.py`; changing local OCR/parser settings no longer invokes `store.forget_mail` or deletes existing mail-derived records.
-- Added `library/tests/test_gmail_readonly.py` and updated parser tests to assert that local mail ingestion is rejected.
+- Added `library/tests/test_gmail_readonly.py` and updated parser, whole-read, judging, filing, casebook, status and Docker tests to assert that local mail ingestion is rejected.
 
 ### Still open — do not mark Gmail complete
 
