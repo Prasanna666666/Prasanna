@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
 import atlas_chat_web
 import atlas_core_link
+import atlas_web
 from test_app import atlas_client
 from test_internet_unavailable import PUBLIC, Network
 from test_memory import MemoryWorld
