@@ -228,7 +228,7 @@ class LiveMailEvidence:
         if not current():
             return None
         if result is None:
-            return None if not ticket_current() else []
+            return None if not current() or not ticket_current() else []
         attachments, attachment_current = result
         if not attachment_current():
             return None
