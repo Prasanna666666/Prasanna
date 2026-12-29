@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import hashlib
 
+from atlas_core.api import CoreApi
 from atlas_core.app import _Retriever, _Sources
 from atlas_core.consent import ConsentService
+from atlas_core.errors import CoreError
 from atlas_core.live_mail_evidence import LiveMailEvidence
 
 
@@ -127,3 +129,27 @@ def test_attachment_fact_read_is_withheld_if_the_attachment_grant_changes_during
     live = LiveMailEvidence(port, Clients(), access, ("gmail",))
 
     assert live.list_mail_attachments() == {"state": "denied", "items": []}
+
+
+def test_page_and_dashboard_delivery_rechecks_both_mail_grant_generations():
+    class Service:
+        grants = {"mail": "mail-v1", "mail_attachment": "attachment-v1"}
+
+        def source_read_stamp(self, scope):
+            source = scope[0]
+            grant = self.grants.get(source)
+            return () if grant is None else ((source, (grant,)),)
+
+    api = object.__new__(CoreApi)
+    api._service = Service()
+    stamps = api._mail_source_stamps(True)
+
+    api._check_mail_source_stamps(stamps)
+    api._service.grants["mail_attachment"] = "attachment-v2"
+
+    try:
+        api._check_mail_source_stamps(stamps)
+    except CoreError as error:
+        assert error.code == "source_denied"
+    else:
+        raise AssertionError("a revoked/replaced attachment grant must withhold page output")
