@@ -89,7 +89,7 @@ def _inspect_text(content: bytes) -> bool:
         decoded = content.decode("utf-8-sig")
     except UnicodeDecodeError:
         return False
-    return "\\x00" not in decoded and not _has_injection(decoded.encode("utf-8"))
+    return "\x00" not in decoded and not _has_injection(decoded.encode("utf-8"))
 
 
 def _inspect_payload(content: bytes, mime_type: str) -> bool:
@@ -99,10 +99,10 @@ def _inspect_payload(content: bytes, mime_type: str) -> bool:
         lowered = content.lower()
         return content.startswith(b"%PDF-") and not any(marker.lower() in lowered for marker in ACTIVE_PDF_MARKERS)
     if mime_type in OOXML_TYPES:
-        return content.startswith(b"PK\\x03\\x04") and _inspect_ooxml(content, mime_type)
+        return content.startswith(b"PK\x03\x04") and _inspect_ooxml(content, mime_type)
     signatures = {
-        "image/png": b"\\x89PNG\\r\\n\\x1a\\n",
-        "image/jpeg": b"\\xff\\xd8\\xff",
+        "image/png": b"\x89PNG\r\n\x1a\n",
+        "image/jpeg": b"\xff\xd8\xff",
     }
     if mime_type == "image/webp":
         return len(content) >= WEBP_HEADER_LENGTH and content[:4] == b"RIFF" and content[8:12] == b"WEBP"
