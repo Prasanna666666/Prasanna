@@ -175,14 +175,6 @@ def _summarise(state: State, conn, totals: dict[str, int]) -> bool:
     return state.control != "stop" and not (appstate.parsed_dir() / flags.AUTO_CAPPED).exists()
 
 
-def _mail_scope() -> str:
-    """A fingerprint of the rules for which mail is read (`mailboxes.json`, or LIBRARY_MAILBOXES): when it changes, the mail read under the old rules is forgotten."""
-    import hashlib
-
-    rules = json.dumps([sorted(bulkmail.mailboxes_read()), sorted(bulkmail._bulk_headers().items()), MAIL_KEEPS])
-    return hashlib.sha256(rules.encode()).hexdigest()[:16]
-
-
 def _forget_last_read() -> None:
     """The last read's counts, progress, current file and unreadable files are not this read's: the reader counts again, and until it has the card says counting."""
     for name in (".now", ".found", ".progress", ".unread-files"):
