@@ -43,8 +43,8 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: pip install -e "../kit[secure]" -e ".[dev]"
-      - run: ruff check --fix . && git diff -- src/atlas_core/insights.py tests/test_insights.py
-      - run: ruff format --diff .
+      - run: ruff check .
+      - run: ruff format --check .
       - run: mypy src
       - name: Install the browser the engine drives (Playwright Chromium)
         run: python -m playwright install --with-deps chromium
