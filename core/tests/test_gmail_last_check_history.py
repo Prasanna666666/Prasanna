@@ -245,8 +245,8 @@ def test_a_check_that_cannot_be_stored_is_reported_on_the_status_reply_and_the_c
     assert "could not be saved" in card and "Last successful check:" in card
 
 
-def test_the_gmail_card_shows_the_cores_time_and_account_apart_from_the_websites():
-    import atlas_mail_gmail_web as gmail_web
+def test_the_single_core_owned_gmail_card_shows_its_time_and_account():
+    import atlas_mail_connect_web as gmail_web
     from atlas_connections_web import Gmail, _gmail_card
 
     class Link:
@@ -256,8 +256,8 @@ def test_the_gmail_card_shows_the_cores_time_and_account_apart_from_the_websites
     checked, account, unsaved = gmail_web.core_check(Link())
     assert (checked, account, unsaved) == ((WHEN, True), ADDRESS, False) and gmail_web.core_check(None) == ((None, False), "", False)
     card = _gmail_card(Gmail(core="not_connected", core_last_check=checked, core_account=account))
-    assert card.count("Last successful check: ") == 1 and f"Core account: {ADDRESS}." in card
-    assert "Core's last successful check: " in card and "stored; not connected now" in card
+    assert card.count("Last successful check: ") == 1 and f"Last connected account: <strong>{ADDRESS}</strong>." in card
+    assert "before restart; not checked since restart" in card and "Website sign-in" not in card
 
 
 def test_a_connected_card_shows_the_address_its_last_check_was_made_for():
