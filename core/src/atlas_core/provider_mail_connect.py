@@ -277,10 +277,15 @@ class DesktopMailPort:
             raise OSError("mail_preview_changed")
         exact_current = still_current
         if operation == "ask" and self._answer is not None:
-            attachment_result, attachment_current = self._sessions.attachments(
-                owner, provider, body["ticket"], body["position"],
-                original_sha256=item.original_sha256, part=None, owner_current=current, all_parts=True,
-            )
+            try:
+                attachment_result, attachment_current = self._sessions.attachments(
+                    owner, provider, body["ticket"], body["position"],
+                    original_sha256=item.original_sha256, part=None, owner_current=current, all_parts=True,
+                )
+            except OSError as exc:
+                if str(exc) != "mail_attachment_unavailable":
+                    raise
+                attachment_result, attachment_current = {"choices": [], "blocked": 1}, still_current
             if not attachment_current():
                 raise OSError("mail_evidence_selection_changed")
             choices = attachment_result.get("choices", [])
