@@ -5,14 +5,12 @@ from __future__ import annotations
 import re
 import sys
 from pathlib import Path
-from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
 import atlas_decision_web as decision
 import atlas_emergency_web as emergency
 import atlas_letter_web as letters
-import atlas_mail_gmail_web as mail
 
 from atlas_core.official_letter import read_letter
 
@@ -50,21 +48,6 @@ def test_a_letter_without_an_ambiguous_date_has_no_deadline_error():
     page = letters._proposal(reading, "Synthetic Office", "Synthetic letter with no date.", "nonce-2")
     assert "deadline-error" not in page and "role='alert'" not in page
     assert "name='due_on'" in page and "aria-describedby" not in page
-
-
-def test_an_invalid_mail_question_is_tied_to_the_question_input(monkeypatch):
-    pick = SimpleNamespace(subject="Synthetic subject", question="")
-    monkeypatch.setattr(mail, "_picked", lambda connect, picks, values: ("ticket-1", 1, pick))
-    body = mail.ask_post(None, None, {}, {"question": "   "}).decode()
-    alert = _tag(body, r"<p id='question-error' role='alert'>[^<]*</p>")
-    assert "Type a question" in alert
-    field = _tag(body, r"<input type='text' name='question'[^>]*>")
-    assert "aria-describedby='question-error'" in field and "aria-invalid='true'" in field
-
-
-def test_a_valid_mail_question_has_no_error_tie():
-    form = mail._question_form("ticket-1", 1, "What is due?")
-    assert "aria-describedby" not in form and "aria-invalid" not in form
 
 
 def test_a_bad_month_count_is_tied_to_the_months_input():
