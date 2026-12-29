@@ -61,6 +61,13 @@ def home_panel(link):
     return web.panel(link.fetch(web.BRIEFING))
 
 
+def test_today_dashboard_shows_exact_last_updated_and_refreshes_hourly():
+    page = web.today_page(None, NOW.date()).decode()
+    assert re.search(r"Last updated \\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}", page)
+    assert "Date.now()-started<3600000" in page
+    assert "window.location.reload()" in page
+
+
 def schedule_form(cadence="daily", moment="12:30", areas=AREAS):
     return {"cadence": cadence, "time": moment, "weekday": "0", **{f"area_{area}": "1" for area in areas}}
 
