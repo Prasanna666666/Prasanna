@@ -22,7 +22,7 @@ import atlas_mail_web
 import atlas_web
 from test_memory import MemoryWorld
 
-from atlas_core import mail_compose, mail_search
+from atlas_core import mail_compose
 from atlas_core.actions import ActionGateway
 
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -159,7 +159,7 @@ def test_uc_l13_a_mail_send_with_an_unknown_outcome_is_never_reported_as_not_sen
     gateway = ActionGateway()
     mail_compose.register_send(gateway, lost)
     drafts = mail_compose.DraftStore(tmp_path / "drafts", key)
-    mail = atlas_mail_web.MailSite(messages=list, index=mail_search.AttachmentIndex(tmp_path / "idx", key), drafts=drafts, gateway=gateway)
+    mail = atlas_mail_web.MailSite(drafts=drafts, gateway=gateway)
     drafts.save("d1", {"to": ["dana@example.invalid"], "subject": "Meeting", "body": "Tuesday?"})
     atlas_mail_web.propose_page(mail, "d1")
     [approval] = mail.proposals
