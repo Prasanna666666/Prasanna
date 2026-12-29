@@ -75,8 +75,11 @@ def sync_gmail(
     try:
         message_ids, final_history_id = _collect_history(client, previous, max_pages)
         recovered = False
-    except GmailHistoryExpired:
-        message_ids, final_history_id = _catch_up_recent(client, max_pages)
+    except GmailHistoryExpired as expired:
+        try:
+            message_ids, final_history_id = _catch_up_recent(client, max_pages)
+        except RuntimeError as recovery_error:
+            raise recovery_error from expired
         recovered = True
 
     unique_ids = list(dict.fromkeys(message_ids))
