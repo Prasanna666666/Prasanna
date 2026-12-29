@@ -1034,7 +1034,8 @@ class CoreApi:
         port = self._consent
         if port is None:
             raise CoreError("not_found")
-        return self._owner_reply(client, port.list_useful_mail(), "MailUseful")
+        source = load_rules().mail_index_source
+        return self._reply_under_sources([source], client, lambda: self._reply(200, port.list_useful_mail(), "MailUseful", "1.1"))
 
     def _library_documents(self, request: Request, client: str) -> Response:
         port = self._consent
