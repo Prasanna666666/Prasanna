@@ -516,7 +516,7 @@ def diff_snapshot(known: Snapshot, found: Sequence[Found], cut_off: bool, *, yie
         _check_yield(yield_to)
         seen.add(item.rel_path)
         before, now = known.get(item.rel_path), (item.size, item.mtime, item.kind, item.version)
-        if before is not None and len(before) == 3:  # pre-version snapshots are compared once, then upgraded durably
+        if before is not None and len(before) == 3:  # noqa: PLR2004 — legacy three-field snapshots are upgraded once
             before = (*before, None)
         if before is None or tuple(before) != now:
             out.append(Change(item.rel_path, "added" if before is None else "changed", item.size, item.mtime, item.kind, item.version))
@@ -525,7 +525,7 @@ def diff_snapshot(known: Snapshot, found: Sequence[Found], cut_off: bool, *, yie
         _check_yield(yield_to)
         previous = known[rel]
         size, mtime, kind = previous[:3]
-        version = previous[3] if len(previous) == 4 else None
+        version = previous[3] if len(previous) == 4 else None  # noqa: PLR2004 — four fields include the version identity
         if _unobserved(rel, blocked, cut_off):
             if kind != "unobserved":
                 out.append(Change(rel, "withheld", size, mtime, "unobserved", version))
