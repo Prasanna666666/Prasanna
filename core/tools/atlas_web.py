@@ -995,32 +995,17 @@ class Handler(BaseHTTPRequestHandler):
         self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"task": task_id})})
 
     def _looked_up(self, question: str, form: dict[str, str], chat: dict[str, Any]) -> bool:
-        """True when this Ask was answered by live lookups instead of a Core task."""
-        ticked = bool(form.get("also_gmail"))
-        if form.get("also_web"):  # PRD-Q05: the owner's opt-in for this one Ask only
-            self._research_ask(question, gmail=ticked)
+        """Only the explicit public-web option uses the research view; mail stays in the ordinary Core chat task."""
+        if form.get("also_web"):  # PRD-Q05: the owner's opt-in for public web on this Ask only
+            self._research_ask(question, gmail=False)
             return True
-        # An ordinary question is one Core task: it plans, searches every permitted source and streams its answer. Only live mail, which the Core does
-        # not hold, is looked up here, and only when the owner ticked it for this question.
-        return (ticked and self._tool_ask(question, ticked=ticked, chat=chat)) or self._fixed_rules(question, ticked=ticked, chat=chat)
+        return self._fixed_rules(question)
 
-    def _fixed_rules(self, question: str, *, ticked: bool, chat: dict[str, Any]) -> bool:
-        """The fallback without a model-chosen lookup. False when no fixed rule applies, so the usual Core task answers."""
-        # TRIP-DEST: "my trip to Lisbon is 14 March" sets that trip's destination; any other sentence passes on untouched
+    def _fixed_rules(self, question: str) -> bool:
+        """Apply the one deterministic trip update; all source questions go through the ordinary Core chat task."""
         if (trip_reply := travel_web.trip_destination_reply(self.site.core_link, question)) is not None:
             self._home({}, f"<p role='status'>{html.escape(trip_reply)}</p>", question)
             return True
-        # MAIL-01 / MAIL-02: a clear mail request is answered from the connected mail by fixed rules, never by a model
-        request = mail_search.parse_request(question)
-        if request is not None and mail_gmail_web.connected(self.site.mail_connect):
-            self._mail_request(question, request, ticked=ticked, chat=chat)
-            return True
-        # the question's words go to the provider only with the owner's tick on this Ask
-        if ticked and question.strip() and mail_gmail_web.connected(self.site.mail_connect):
-            indexed = self._indexed_counts()
-            if indexed is not None and not indexed[0]:
-                self._on_demand_ask(question, records=indexed[1] > 0, chat=chat)
-                return True
         return False
 
     def _planned(self, text: str, offered: list[str]) -> chat_plan.Plan | None:
