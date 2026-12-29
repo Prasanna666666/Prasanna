@@ -18,6 +18,8 @@ def _row(source, pace, **more):
 def test_settings_has_one_global_refresh_button_and_keeps_auto_switches(tmp_path):
     page = web.settings_page(_site(tmp_path, _row("mail", "morning"), _row("documents", "asked"), _row("photos", "asked", updating=True))).decode()
     assert page.count("Refresh now</button>") == 1
+    assert "incremental catch-up for documents and photos" in page
+    assert "does not rebuild their indexes" in page
     assert "Update now</button>" not in page and "Index now</button>" not in page
     assert "Not updated yet" in page and "Updating now" in page
     assert "role='switch' class='switch' aria-checked='true' aria-label='Update mail automatically'" in page
