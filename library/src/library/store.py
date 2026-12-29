@@ -523,10 +523,8 @@ def _fits(doc: dict[str, Any], wanted: set[str], area: str, source: str, only_un
     if source == "documents":
         if doc["file_kind"] == "email":
             return False  # legacy mailbox rows are not exposed through document APIs
-    elif source and source == "mail":
+    elif source and doc["area"] == "mail":
         return False  # Gmail is retrieved on demand, never from the local document store
-    elif source and source != "mail":
-        return False
     if wanted or area or app:
         return said or bool(app and app in doc["apps"]) or bool(area and doc["area"] == area)
     return bool(doc["apps"])  # everything the model found to be about some app
