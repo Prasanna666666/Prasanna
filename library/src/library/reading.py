@@ -17,7 +17,6 @@ AUTO_LIMIT = int(
     os.environ.get("ATLAS_AUTO_LIMIT", "50")
 )  # files: automatic reading only when fewer than this are waiting (and a round that starts by itself stops after this many)
 JUDGE_PER_ROUND = 20  # judged per round: then the reader's new files are taken in again, so the count keeps moving while the model works
-MAIL_KEEPS = "the whole mail"  # what is kept of a mail; part of the fingerprint, so mail read when only a summary was kept is read again once
 
 
 class _StopRequested(Exception):
@@ -191,17 +190,13 @@ def _forget_last_read() -> None:
 
 
 def _forget_what_was_read_under_other_rules(conn) -> None:
-    """What was read under rules that have since changed is forgotten and read again, once per change: the mail under other rules for which mail is read, the scanned pages when Apple's
-    text recognition becomes available, and what had something left out under the old limits."""
-    scope, marker = _mail_scope(), appstate.parsed_dir() / MAIL_SCOPE_MARK
-    if not marker.exists() or marker.read_text() != scope:
-        store.forget_mail(conn, appstate.parsed_dir())
-        marker.write_text(scope)
+    """Reprocess local files only when OCR capability or parser limits have changed.
+
+    Mail data is not managed by this local pipeline and is never deleted here.
+    """
     engine_file = appstate.parsed_dir() / ".ocr-engine"
     engine = engine_file.read_text().strip() if engine_file.exists() else ""
-    store.forget_stale_reads(
-        conn, appstate.parsed_dir(), engine if engine == "apple" else ""
-    )  # whatever was read under other limits, or with a worse text recognition, is read again
+    store.forget_stale_reads(conn, appstate.parsed_dir(), engine if engine == "apple" else "")
 
 
 def _read_all(state: State) -> None:
