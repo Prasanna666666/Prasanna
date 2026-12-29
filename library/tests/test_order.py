@@ -175,13 +175,13 @@ def test_every_counted_file_is_accounted_for_as_read_identical_to_one_read_or_un
         _add(conn, f"f{i}.pdf", "finance", judged=1)  # six different documents held
     conn.commit()
     assert reading._round_complete()  # every counted file was read, or could not be
-    line = next(c for c in scanstatus._steps(conn, {"phase": 1})[0]["counts"] if c["key"] == "documents")
+    line = next(c for c in scanstatus._steps(conn, {"phase": 2})[0]["counts"] if c["key"] == "documents")
     assert (line["done"], line["total"], line["copies"], line["unread"]) == (
-        8,
-        10,
+        6,
+        6,
         2,
         2,
-    )  # 8 read, 2 duplicates and 2 unreadable make the 10 counted
+    )  # 6 distinct, 2 duplicates and 2 unreadable make the 10 counted
     assert scanstatus._steps(conn, {"phase": 2})[0]["state"] == "done"
     live = next(c for c in scanstatus._steps(conn, {"phase": 1})[0]["counts"] if c["key"] == "documents")
     assert live["copies"] == 0  # until the reading is over nothing can be called a copy
