@@ -23,7 +23,7 @@ import atlas_client
 import atlas_core_link
 import atlas_web
 from atlas_connections_web import _when
-from atlas_mail_gmail_web import OWNER as GMAIL_OWNER
+GMAIL_OWNER = "owner"
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from test_home_devices import REFERENCE, HouseBridge
 from test_operations_api import OpsWorld
