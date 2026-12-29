@@ -98,7 +98,7 @@ public struct AtlasPageView: View {
                     }
                     Text(theme.title).font(.system(size: 34, weight: .bold, design: .serif)).accessibilityAddTraits(.isHeader)
                     if let lastUpdated {
-                        Text("Last updated \(lastUpdated.formatted(.dateTime.year().month().day().hour().minute().second()))")
+                        Text("Updated at \(lastUpdated.formatted(date: .omitted, time: .shortened))")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                 }
