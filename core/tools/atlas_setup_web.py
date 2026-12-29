@@ -508,6 +508,20 @@ def _attachments_row(source: str, row: dict[str, Any]) -> str:
     return out
 
 
+def refresh_requests(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Build one refresh request per connected source, including paused automatic schedules."""
+    available = {
+        str(row.get("watcher_id")): row
+        for row in rows
+        if isinstance(row, dict) and row.get("pace") and row.get("state") != "stopped"
+    }
+    return [
+        {"watcher_id": source, "update_now": True}
+        for source in (*MORNING, "documents", "photos")
+        if source in available
+    ]
+
+
 def update_requests(form: dict[str, str]) -> list[dict[str, Any]]:
     """What an update control asks the Core for; nothing for a form this page never made."""
     source = form.get("source", "")
