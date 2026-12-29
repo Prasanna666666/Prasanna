@@ -1,11 +1,12 @@
-"""Connect Gmail from the local website: the owner types their Google client ID into the form, the site starts the sign-in, and the sign-in result goes to the Core's mail session.
+"""Connect Gmail once; the ordinary Home chat and shared pages read mail on demand.
 
-The client ID and secret are used for that sign-in. With a Core on this Mac the finished sign-in is kept in the Mac's Keychain, so new mail is read each
-morning and Gmail stays connected after a restart; Disconnect removes it. Nothing is written to a file, logged or shown again.
+The OAuth client secret and refresh token are kept in the Mac's Keychain. This
+page does not search or index mail. Disconnect removes the local sign-in.
 """
 
 from __future__ import annotations
 
+import html
 import json
 import sys
 import threading
@@ -14,7 +15,8 @@ from pathlib import Path
 from typing import Any
 
 import atlas_cache_box as cache_box  # SEC-06: sealed with the website's Keychain key; no key, no history is read or written
-from atlas_mail_web import _e, _notice, _page  # the mail pages' own layout and escaping
+from atlas_shell import close_shell, open_shell
+from atlas_style import CSS as _CSS
 
 from atlas_core.gmail_sign_in import GmailSignIn
 from atlas_core.identity import write_durably
@@ -24,6 +26,27 @@ HISTORY_NAME = "mail-checks"  # the seal's associated data: this file's blob can
 HISTORY_FILE = (
     Path.home() / "Library" / "Application Support" / "Atlas" / "website-mail-checks.sealed.json"
 )  # protected Atlas storage, not the Documents folder
+
+def _e(value: Any) -> str:
+    return html.escape(str(value), quote=True)
+
+
+def _notice(text: str) -> str:
+    return f"<p role='status'><mark>{_e(text)}</mark></p>" if text else ""
+
+
+def _page(title: str, body: str) -> bytes:
+    return (
+        "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
+        f"<title>{_e(title)}</title><style>"
+        + _CSS
+        + "</style></head><body>"
+        + open_shell("mail")
+        + f"<main><h1>{_e(title)}</h1>{body}</main>"
+        + close_shell()
+        + "</body></html>"
+    ).encode()
+
 
 OWNER = "owner"  # the website has one owner
 MAX_CLIENT_ID = 200
