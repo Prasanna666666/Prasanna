@@ -293,6 +293,8 @@ class CoreConfig:
     documents: tuple[str, Path] | None = None  # (source type name from the policy rules, folder)
     documents_folder_file: Path | None = None  # the Settings file that names the folder; followed before each search
     photos: tuple[str, Path] | None = None  # (source type name, the photos folder: metadata index only)
+    mailbox: tuple[str, Mailbox] | None = None  # (source type name, the read-only Mailbox adapter; Gmail stays at the provider)
+    qualified_mail_attachment_review: bool = False  # the separately qualified exact-attachment review package
     photo_look: Look | None = None  # PHO-04: says what a photo shows, on this Mac; None where the computer has no image recognition
     photos_key: str | None = None  # the photos index key, derived from the documents key by the host
     drafts_key: bytes | None = None  # the occasion drafts key (32 bytes), derived from the memory key by the host
@@ -535,6 +537,14 @@ class Core:
             if c.photos is not None and c.photos_key is not None:
                 name, folder = c.photos
                 indexes[name] = PhotoIndex(c.data_dir / "photos.db", c.photos_key, folder, name, access=self.access)
+            if c.mailbox is not None:
+                name, mailbox = c.mailbox
+                # The connector may expose a separate attachment reader. It is used only
+                # while the distinct mail_attachment grant is current; the ordinary Mail
+                # index still stores only the message's permitted understood facts/body.
+                if hasattr(mailbox, "attachments_allowed"):
+                    setattr(mailbox, "attachments_allowed", lambda: self.access.permitted(load_rules().attachment_type))
+                indexes[name] = MailIndex(c.data_dir / f"{name}.db", c.mail_key, mailbox, name, access=self.access)
             for name, (source, key) in c.records.items():
                 readable = WithMonthFigures(source) if name == MONEY_DOMAIN and inspect.getattr_static(source, "records", None) is not None else source
                 indexes[name] = MailIndex(c.data_dir / f"{name}.db", key, readable, name, access=self.access)
