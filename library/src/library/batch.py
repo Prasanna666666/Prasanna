@@ -6,7 +6,6 @@ import contextlib
 import hashlib
 import json
 import os
-import shutil
 import sys
 import threading
 import time
@@ -30,17 +29,6 @@ def write_note(path: Path, text: str) -> None:
         private_bytes(path, seal.seal_note(text, public))
     else:
         private_text(path, text)
-
-
-LEGACY_STATE = (
-    ".mailseen",
-    ".mailseen-2",
-)  # the reader's caches of mail it had seen, which kept the mail files' relative paths in plain text: replaced by `.mailseen-3` (hashed keys) and removed
-
-
-def forget_legacy_state(out: Path) -> None:
-    for name in LEGACY_STATE:
-        shutil.rmtree(out / name, ignore_errors=True)
 
 
 def private_text(path: Path, text: str) -> None:
