@@ -122,6 +122,27 @@ def test_message_is_not_released_until_inline_attachment_is_checked(monkeypatch)
     assert len(message.attachments) == 1
     assert message.attachments[0].data == b"attachment bytes"
 
+
+def test_gmail_history_returns_deduplicated_ids_and_cursor_without_message_content(monkeypatch):
+    client = gmail.GmailReadOnlyClient("access-token", lambda *_: True)
+    monkeypatch.setattr(
+        client,
+        "_get",
+        lambda path, query=None: {
+            "history": [
+                {"messagesAdded": [{"message": {"id": "m1"}}, {"message": {"id": "m2"}}]},
+                {"messagesAdded": [{"message": {"id": "m1"}}]},
+            ],
+            "nextPageToken": "next",
+            "historyId": "900",
+        },
+    )
+    ids, next_page, cursor = client.list_history("800")
+    assert ids == ["m1", "m2"]
+    assert next_page == "next"
+    assert cursor == "900"
+
+
 def test_local_batch_never_persists_mail_or_mbox(tmp_path):
     inbox = tmp_path / "in"
     out = tmp_path / "out"
