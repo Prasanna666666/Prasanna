@@ -86,26 +86,39 @@ def document_cards(documents: Sequence[Mapping[str, Any]] | None) -> list[dict[s
 
 
 def mail_cards(mail: Mapping[str, Any] | None) -> list[dict[str, str]]:
-    """Owner-actionable mail: the count, the most common kind and the earliest dated item. Empty while no mailbox is connected."""
-    if not mail or mail.get("state") != "available" or not mail.get("items"):
+    """Owner-actionable live mail and safety-checked attachment facts, with numbers computed here."""
+    if not mail or mail.get("state") != "available":
         return []
-    items = list(mail["items"])
-    if all(item.get("kind") == "message" for item in items):
-        return [_card("inbox", "Recent mail checked", str(len(items)), "Limited sample from the connected provider")]
-    kinds: dict[str, int] = {}
-    for item in items:
-        kinds[str(item.get("kind", "item"))] = kinds.get(str(item.get("kind", "item")), 0) + 1
-    top = max(kinds, key=lambda k: (kinds[k], k))
+    items = list(mail.get("items") or [])
+    attachments = list(mail.get("attachments") or [])
+    if not items and not attachments:
+        return []
+    if items and all(item.get("kind") == "message" for item in items):
+        cards = [_card("inbox", "Recent mail checked", str(len(items)), "Limited sample from the connected provider")]
+    elif items:
+        kinds: dict[str, int] = {}
+        for item in items:
+            kinds[str(item.get("kind", "item"))] = kinds.get(str(item.get("kind", "item")), 0) + 1
+        top = max(kinds, key=lambda k: (kinds[k], k))
+        cards = [_card("inbox", "Mail to act on", str(len(items)), f"Most common: {top.replace('_', ' ')} ({kinds[top]})")]
+    else:
+        cards = []
     dates = sorted(str(item["date"])[:10] for item in items if item.get("date"))
-    detail = f"Most common: {top.replace('_', ' ')} ({kinds[top]})"
-    cards = [_card("inbox", "Mail to act on", str(len(items)), detail)]
-    owed = sorted((str(item["due"]), str(item.get("amount") or "")) for item in items if item.get("due"))
-    if owed:  # what the mail or its attached files say is due says more than when a mail was sent
-        cards.append(_card("inbox", "Next due", owed[0][0], f"Amount {owed[0][1]}" if owed[0][1] else f"{len(owed)} with a due date"))
+    owed = sorted(
+        [(str(item["due"]), str(item.get("amount") or "")) for item in items if item.get("due")]
+        + [(str(item["due"]), str(item.get("amount") or "")) for item in attachments if item.get("due")]
+    )
+    if owed:
+        cards.append(_card("inbox", "Next due", owed[0][0], f"Amount {owed[0][1]}" if owed[0][1] else "A reviewed mail item has a due date"))
+    elif attachments:
+        amounts = [str(item["amount"]) for item in attachments if item.get("amount")]
+        if amounts:
+            cards.append(_card("inbox", "Attachment amount", amounts[0], f"{len(amounts)} extracted amounts in reviewed attachments"))
+        else:
+            cards.append(_card("inbox", "Reviewed attachments", str(len(attachments)), "Safety-checked recent mail attachments"))
     elif dates:
         cards.append(_card("inbox", "Earliest dated item", dates[0], f"{len(dates)} items have a date"))
-    return cards
-
+    return cards[:2]
 
 def today_candidates(  # noqa: PLR0913 - one named input per source
     *,
