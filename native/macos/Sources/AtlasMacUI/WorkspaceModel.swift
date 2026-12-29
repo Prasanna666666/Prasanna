@@ -489,6 +489,13 @@ final class WorkspaceModel: ObservableObject {
         } catch { describe(error) }
     }
 
+    /// The owner's explicit approval is required before a learned model route becomes the selected route.
+    func applyLearningRecommendation() async {
+        guard let recommendation = learningRecommendation, recommendation.advisoryOnly, recommendation.requiresOwnerApproval,
+              modelChoice?.eligible?.contains(where: { $0.modelId == recommendation.recommendedStrategy }) == true else { return }
+        await chooseModel(recommendation.recommendedStrategy)
+    }
+
     func openSource(taskID: String, index: Int, citation: AnswerEnvelope.Citation) async {
         guard let core else { return }
         passage = nil
