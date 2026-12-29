@@ -362,7 +362,7 @@ class _Guarded:
         self._guard()
         return message
 
-    _SCHEMA = """
+_SCHEMA = """
 CREATE TABLE IF NOT EXISTS msgs (
   message_id TEXT PRIMARY KEY, source_id TEXT UNIQUE NOT NULL, status TEXT NOT NULL, reason TEXT, version TEXT, content_sha TEXT, sort_ts REAL,
   sender TEXT, date TEXT, subject TEXT, body TEXT, seen_gen INTEGER NOT NULL DEFAULT 0);
@@ -441,8 +441,6 @@ class MailIndex(IndexStore):
         sensitivity: str | None = None,
         *,
         access: AccessCheck,
-        attachment_permitted: Callable[[], bool] | None = None,
-        attachment_store: AttachmentStore | None = None,
     ) -> None:
         rules = rules or load_rules()
         if source_type in {rules.mail_index_source, rules.attachment_type}:
@@ -451,9 +449,6 @@ class MailIndex(IndexStore):
         if label not in rules.raw["sensitivity_order"]:
             raise ValueError("unknown sensitivity")
         self.source_type, self.label, self._access = source_type, label, access
-        self._attachment_scope = rules.attachment_type if source_type == rules.mail_index_source else None
-        self._attachment_permitted = attachment_permitted
-        self._attachment_store = attachment_store  # read-only attachment entries; None: no attachment facts
         self._mailbox = _Guarded(mailbox, self._require)
         self.written: Callable[[], int | None] | None = getattr(mailbox, "written", None)  # Atlas's own store: its count of changes, no content
         self._write_guard = self._require
