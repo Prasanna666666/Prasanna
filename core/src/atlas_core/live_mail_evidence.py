@@ -18,6 +18,7 @@ from .attachment_review import AttachmentRefused, bind_review_authority
 from .documents import iso_utc, matched, question_terms
 from .evidence import StoredSource
 from .mail import Parsed, body_runs, source_id_for, to_epoch, useful_mail_facts
+from .mail import body_runs, useful_mail_facts
 from .mail_attachment_facts import attachment_facts, extracted_attachment_entry
 from .rules import load_rules
 
@@ -165,7 +166,7 @@ class LiveMailEvidence:
             "text": source.text[start:end],
         }
 
-    def search(self, source_type: str, query: str) -> list[dict[str, Any]]:  # noqa: PLR0912, PLR0915 - explicit fail-closed provider and permission boundaries
+    def search(self, source_type: str, query: str) -> list[dict[str, Any]]:  # noqa: PLR0911, PLR0912, PLR0915 - explicit fail-closed provider and permission boundaries
         """Search live provider mail or its separately authorised attachments for one chat query."""
         rules = load_rules()
         mail_type, attachment_type = rules.mail_index_source, rules.attachment_type
