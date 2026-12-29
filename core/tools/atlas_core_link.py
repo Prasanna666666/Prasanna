@@ -40,6 +40,7 @@ FETCH_PATHS = frozenset(
         "/v1/desktop/windows",  # DSK-01: open window titles, on request
         "/v1/interests/news",  # UC-053: local catalogue; no feed fetched
         "/v1/model-choice",  # PRD-4-06: the owner's model choice and the eligible local models
+        "/v1/learning/recommendation?workflow=chat",  # LEARN-01: the owner's evidence-qualified chat strategy
         "/v1/health/summary",
         "/v1/finance/summary",
         "/v1/finance/portfolio/saved",  # FIN-05: the saved portfolio snapshot
@@ -105,6 +106,7 @@ POST_PATHS = frozenset(
         "/v1/interests/news-file",  # UC-053: explicitly selected local feed preview
         "/v1/web/feed",  # UC-053: explicit owner-selected, permitted public feed read only
         "/v1/model-choice",  # PRD-4-06: choose Auto or one eligible local model for the next question
+        "/v1/learning/feedback",  # LEARN-01: explicit owner outcome signal, no task content
         "/v1/travel/compare",
         "/v1/travel/research",
         "/v1/home/heating-schedule",  # UC-019: arm the program the owner filled in
