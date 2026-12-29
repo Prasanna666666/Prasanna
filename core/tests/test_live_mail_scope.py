@@ -11,7 +11,6 @@ from atlas_core.access import SourceAccess
 def test_owner_chat_scope_includes_live_attachments_under_the_mail_grant(tmp_path):
     world = World(tmp_path, [grant("mail")])
     harness = Harness(world)
-    harness.api._mail_attachment_granted = lambda: True
 
     status, created = harness.json("POST", "/v1/tasks", request(["mail"]))
 
