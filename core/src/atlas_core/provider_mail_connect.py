@@ -205,13 +205,9 @@ class DesktopMailPort:
         """Close the connection store."""
         self._connect.close()
 
-    def evidence_preview(
-        self, owner: str, provider: str, ticket: str, position: int, current: Callable[[], bool]
-    ) -> tuple[dict[str, Any], Callable[[], bool]]:
+    def evidence_preview(self, owner: str, provider: str, ticket: str, position: int, current: Callable[[], bool]) -> tuple[dict[str, Any], Callable[[], bool]]:
         """Internal evidence read: checked MIME text and inert headers for chat/pages, never a public API response."""
-        item, still_current = self._sessions.open(
-            owner, ticket, position, provider=provider, owner_current=current, allow_attachment_only=True
-        )
+        item, still_current = self._sessions.open(owner, ticket, position, provider=provider, owner_current=current, allow_attachment_only=True)
         if not still_current():
             raise OSError("mail_evidence_selection_changed")
         return {
@@ -307,8 +303,14 @@ class DesktopMailPort:
             else:
                 try:
                     attachment_result, attachment_current = self._sessions.attachments(
-                        owner, provider, body["ticket"], body["position"],
-                        original_sha256=item.original_sha256, part=None, owner_current=attachment_current, all_parts=True,
+                        owner,
+                        provider,
+                        body["ticket"],
+                        body["position"],
+                        original_sha256=item.original_sha256,
+                        part=None,
+                        owner_current=attachment_current,
+                        all_parts=True,
                     )
                 except OSError as exc:
                     if str(exc) != "mail_attachment_unavailable":
@@ -317,15 +319,19 @@ class DesktopMailPort:
             if not attachment_current():
                 raise OSError("mail_evidence_selection_changed")
             choices = attachment_result.get("choices", [])
-            extracts = tuple(
-                {
-                    "name": choice.get("name", "Attachment"),
-                    "text": choice["text"],
-                    "partial": bool(choice.get("partial")),
-                }
-                for choice in choices
-                if isinstance(choice, dict) and choice.get("status") == "previewed" and isinstance(choice.get("text"), str)
-            ) if isinstance(choices, list) else ()
+            extracts = (
+                tuple(
+                    {
+                        "name": choice.get("name", "Attachment"),
+                        "text": choice["text"],
+                        "partial": bool(choice.get("partial")),
+                    }
+                    for choice in choices
+                    if isinstance(choice, dict) and choice.get("status") == "previewed" and isinstance(choice.get("text"), str)
+                )
+                if isinstance(choices, list)
+                else ()
+            )
             if attachment_result.get("blocked") or attachment_result.get("omitted") or len(extracts) != len(choices):
                 extracts = (*extracts, {"name": "Unreadable or omitted attachment", "text": "", "partial": True})
             result = self._answer(item.text, item.original_sha256, tuple(extracts), body["question"], attachment_current)
