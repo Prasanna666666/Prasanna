@@ -143,7 +143,7 @@ def _states(conn, where: str) -> dict[str, int]:
     """Files by what has happened to them: identified by the model, skipped (nothing to read in them), waiting for the model, or no usable answer yet."""
 
     def count(judged: str) -> int:
-        return conn.execute(f"SELECT COUNT(DISTINCT {_FILE_OF}) FROM documents WHERE {where} AND judged{judged}").fetchone()[0]
+        return conn.execute(f"SELECT COUNT(DISTINCT {_FILE_OF}) FROM documents WHERE {where} AND area<>'mail' AND kind<>'email' AND judged{judged}").fetchone()[0]
 
     return {"identified": count("=1"), "aside": count("=2"), "waiting": count("=0"), "unclear": count("=3")}
 
