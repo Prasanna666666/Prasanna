@@ -388,6 +388,10 @@ def test_mac_settings_expose_core_verified_backup_status_and_run_action():
 
     assert 'group("Backup")' in settings
     assert 'model.backup?.latestVerifiedAt' in settings
+    assert 'Button("Choose backup folder")' in settings
+    assert 'choosingBackupFolder' in settings
+    assert 'func setBackupFolder(_ folder: URL) async' in workspace
+    assert 'try await core.setBackupFolder(folder.path)' in workspace
     assert 'model.backup?.lastOutcome' in settings
     assert 'Task { await model.runBackup() }' in settings
     assert 'await model.loadBackup()' in settings
