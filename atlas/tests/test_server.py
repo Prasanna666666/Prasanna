@@ -66,7 +66,6 @@ def test_an_app_that_is_down_adds_nothing_to_search_and_shows_a_plain_page(runni
     json.dumps(running.json("/_atlas/api/modules"))
 
 
-
 def test_dashboard_refresh_updates_data_without_starting_a_file_scan(running, monkeypatch):
     calls = []
     monkeypatch.setattr(running.atlas.upstreams, "home", lambda: calls.append("home") or {})
