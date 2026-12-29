@@ -83,6 +83,7 @@ final class WorkspaceModel: ObservableObject {
     @Published private(set) var updateBusy = false
     @Published private(set) var reviewBusy = false
     @Published private(set) var refreshing = false
+    @Published private(set) var refreshingDashboards = false
     @Published private(set) var restartingCore = false
     /// Home weather line. Nil unless the Core reported values; errors stay silent (no message, no placeholder).
     @Published private(set) var weather: WeatherReport?
@@ -497,9 +498,9 @@ final class WorkspaceModel: ObservableObject {
     }
     /// One manual control in Settings refreshes every dashboard surface currently loaded in this session.
     func refreshDashboardsNow() async {
-        guard core != nil, !refreshing else { return }
-        refreshing = true
-        defer { refreshing = false }
+        guard core != nil, !refreshingDashboards else { return }
+        refreshingDashboards = true
+        defer { refreshingDashboards = false }
         let openPages = Array(pages.keys)
         for page in openPages {
             await loadPage(page)
