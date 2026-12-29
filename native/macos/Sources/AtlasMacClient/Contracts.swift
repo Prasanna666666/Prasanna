@@ -90,6 +90,29 @@ public struct ModelDescriptor: Decodable, Sendable, Identifiable {
     }
 }
 public struct ModelChoice: Decodable, Sendable { public let choice: String; public let eligible: [ModelDescriptor]? }
+
+/// Content-free owner feedback for the continuous learning ledger.
+public struct LearningFeedbackRequest: Encodable, Sendable {
+    public let workflow: String
+    public let strategy: String
+    public let signal: String
+}
+public struct LearningFeedbackReceipt: Decodable, Sendable {
+    public let eventId: String
+    public let recordedAt: String
+}
+public struct LearningRecommendation: Decodable, Sendable {
+    public let workflow: String
+    public let recommendedStrategy: String
+    public let observations: Int
+    public let confidenceFloor: Double?
+    public let comparedWith: String
+    public let advisoryOnly: Bool
+    public let requiresOwnerApproval: Bool
+}
+public struct LearningRecommendationEnvelope: Decodable, Sendable {
+    public let recommendation: LearningRecommendation?
+}
 /// One source's update state (UC-038). The owner triggers all eligible sources with the single Settings Refresh now action.
 public struct SourceUpdate: Decodable, Sendable, Identifiable {
     public let watcherId: String; public let state: String; public let pace: String?; public let updating: Bool?; public let lastPollAt: String?
