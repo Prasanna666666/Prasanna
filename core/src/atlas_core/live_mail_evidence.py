@@ -218,6 +218,7 @@ class LiveMailEvidence:
         position: int,
         digest: str,
         message_id: str,
+        query: str,
         current: Callable[[], bool],
         ticket_current: Callable[[], bool],
         words: list[str],
@@ -253,7 +254,7 @@ class LiveMailEvidence:
                 sensitivity=load_rules().sensitivity_of(attachment_type),
                 title=name,
             )
-            self._remember(source_id, _Reference(provider, "", digest, attachment_type, message_id, part, name))
+            self._remember(source_id, _Reference(provider, query, digest, attachment_type, message_id, part, name))
             score = matched(words, text)
             if score > 0:
                 found.append((score, self._passage(source, "attachment", 0, len(text))))
@@ -300,7 +301,7 @@ class LiveMailEvidence:
                     passages.extend(self._mail_passages(provider, query, item, still_current, words))
                     continue
                 found = self._attachment_passages(
-                    owner, provider, ticket, position, item["original_sha256"], item["message_id"],
+                    owner, provider, ticket, position, item["original_sha256"], item["message_id"], query,
                     current, ticket_current, words,
                 )
                 if found is None:
