@@ -11,12 +11,12 @@ def test_mac_candidate_is_a_native_package_and_exposes_a_separate_foundation_cli
     mac = ROOT / "native/macos"
     manifest = (mac / "Package.swift").read_text()
     assert ".macOS(.v14)" in manifest and ".iOS(.v17)" in manifest
-    assert 'name: "AtlasMacApp"' in manifest and 'name: "AtlasMacClient"' in manifest
+    assert 'name: "AtlasMacApp"' in manifest and 'package: "AtlasCoreShared"' in manifest
     app = (mac / "Sources/AtlasMacApp/AtlasMacApp.swift").read_text()
     assert "import SwiftUI" in app and "WindowGroup" in app
     assert "WKWebView" not in app
-    assert (mac / "Tests/AtlasMacClientTests/CoreClientTests.swift").is_file()
-    assert (mac / "Sources/AtlasMacClient/Continuity.swift").is_file()
+    assert (ROOT / "native/shared/AtlasCoreShared/Tests/AtlasMacClientTests/CoreClientTests.swift").is_file()
+    assert (ROOT / "native/shared/AtlasCoreShared/Sources/AtlasMacClient/Continuity.swift").is_file()
 
 
 def test_native_mac_launch_reuses_owner_and_recovers_the_same_connection():
@@ -44,7 +44,7 @@ def test_native_mac_launch_reuses_owner_and_recovers_the_same_connection():
 
 def test_native_page_design_tracks_website_territory_palette_and_refresh_cadence():
     """Shared Mac/iOS page UI uses the current website territory colours and card treatment."""
-    design = (ROOT / "native/macos/Sources/AtlasMacClient/PageDesign.swift").read_text()
+    design = (ROOT / "native/shared/AtlasCoreShared/Sources/AtlasMacClient/PageDesign.swift").read_text()
     mobile = (ROOT / "native/ios/Sources/DomainScreens.swift").read_text()
     workspace = (ROOT / "native/macos/Sources/AtlasMacUI/WorkspaceModel.swift").read_text()
     assert "func of(_ page: CorePage, dark: Bool = false)" in design
@@ -321,7 +321,7 @@ def test_uc_l16_native_clients_read_the_cache_ruling_and_purge_on_it():
     contracts = (ROOT / SWIFT_CLIENT / "Contracts.swift").read_text()
     client = (ROOT / SWIFT_CLIENT / "CoreClient.swift").read_text()
     ios = (ROOT / "native/ios/Sources/MobileState.swift").read_text()
-    tests = (ROOT / "native/macos/Tests/AtlasMacClientTests/CoreClientTests.swift").read_text()
+    tests = (ROOT / "native/shared/AtlasCoreShared/Tests/AtlasMacClientTests/CoreClientTests.swift").read_text()
     # The ruling type and its single decision rule; a ruling that cannot be read as kept and unexpired purges (fail closed).
     assert "public struct DeviceCacheRuling" in contracts
     assert "public func outcome(now: Date = Date()) -> DeviceCacheOutcome" in contracts
@@ -348,7 +348,6 @@ def test_uc_l16_native_clients_read_the_cache_ruling_and_purge_on_it():
         "testOwnerRevokeReturnsTheRulingThatNowApplies",
     ):
         assert f"func {name}" in tests
-
 
 
 def test_native_settings_remove_duplicate_model_routing_and_redundant_start_choice():
@@ -379,15 +378,14 @@ def test_native_settings_remove_duplicate_model_routing_and_redundant_start_choi
     assert 'group("About")' not in mac_settings
 
 
-
 def test_mac_settings_expose_core_verified_backup_status_and_run_action():
     settings = (ROOT / "native/macos/Sources/AtlasMacUI/SettingsScreen.swift").read_text()
     workspace = (ROOT / "native/macos/Sources/AtlasMacUI/WorkspaceModel.swift").read_text()
-    client = (ROOT / "native/macos/Sources/AtlasMacClient/CoreClient.swift").read_text()
-    contracts = (ROOT / "native/macos/Sources/AtlasMacClient/Contracts.swift").read_text()
+    client = (ROOT / "native/shared/AtlasCoreShared/Sources/AtlasMacClient/CoreClient.swift").read_text()
+    contracts = (ROOT / "native/shared/AtlasCoreShared/Sources/AtlasMacClient/Contracts.swift").read_text()
 
     assert 'group("Backup")' in settings
-    assert 'model.backup?.latestVerifiedAt' in settings
+    assert "model.backup?.latestVerifiedAt" in settings
     assert 'Button("Choose backup folder")' in settings
     assert 'choosingBackupFolder' in settings
     assert 'func setBackupFolder(_ folder: URL) async' in workspace
