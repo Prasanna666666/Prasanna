@@ -377,3 +377,22 @@ def test_native_settings_remove_duplicate_model_routing_and_redundant_start_choi
     assert "case general, data, notifications, more" in mac_settings
     assert "case general, data, notifications, more" in ios_settings
     assert 'group("About")' not in mac_settings
+
+
+
+def test_mac_settings_expose_core_verified_backup_status_and_run_action():
+    settings = (ROOT / "native/macos/Sources/AtlasMacUI/SettingsScreen.swift").read_text()
+    workspace = (ROOT / "native/macos/Sources/AtlasMacUI/WorkspaceModel.swift").read_text()
+    client = (ROOT / "native/macos/Sources/AtlasMacClient/CoreClient.swift").read_text()
+    contracts = (ROOT / "native/macos/Sources/AtlasMacClient/Contracts.swift").read_text()
+
+    assert 'group("Backup")' in settings
+    assert 'model.backup?.latestVerifiedAt' in settings
+    assert 'model.backup?.lastOutcome' in settings
+    assert 'Task { await model.runBackup() }' in settings
+    assert 'await model.loadBackup()' in settings
+    assert 'func loadBackup() async' in workspace
+    assert 'func runBackup() async' in workspace
+    assert 'try await core.backUpNow()' in workspace
+    assert 'GET /v1/backup' in contracts
+    assert '"/v1/backup/run"' in client
