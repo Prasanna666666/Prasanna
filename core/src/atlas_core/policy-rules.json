@@ -72,7 +72,7 @@
   "photo_timeline_source": "photos",
   "document_index_source": "documents",
   "apple_notes_source": "notes",
-  "read_by_model": ["mail"],
+  "read_by_model": ["mail", "mail_attachment"],
   "watch_pace": {"mail": "morning", "documents": "asked", "photos": "asked", "finance": "asked", "health": "asked", "calendar": "asked", "notes": "morning"},
   "undated_sources": ["notes", "contacts", "finance", "health"],
   "mail_index_source": "mail",
@@ -103,7 +103,7 @@
     "attachments_not_searched_when_requested": ["mail"]
   },
   "specialist_roles": {
-    "documents": "documents", "mail": "communications", "calendar": "communications", "contacts": "communications",
+    "documents": "documents", "mail": "communications", "mail_attachment": "communications", "calendar": "communications", "contacts": "communications",
     "finance": "finance", "health": "health", "travel": "travel", "projects": "work", "commitments": "work",
     "inventory": "home", "groceries": "home", "admin": "documents", "notes": "knowledge", "photos": "knowledge"
   },
