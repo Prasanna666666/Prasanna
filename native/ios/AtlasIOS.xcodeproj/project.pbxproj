@@ -34,7 +34,7 @@
   A0000000000000000000003B = {isa = PBXBuildFile; fileRef = A0000000000000000000002B; };
   A00000000000000000000037 = {isa = PBXBuildFile; productRef = A00000000000000000000041; };
   A00000000000000000000038 = {isa = PBXBuildFile; productRef = A00000000000000000000042; };
-  A00000000000000000000040 = {isa = XCLocalSwiftPackageReference; relativePath = ../macos; };
+  A00000000000000000000040 = {isa = XCLocalSwiftPackageReference; relativePath = ../shared/AtlasCoreShared; };
   A00000000000000000000043 = {isa = XCLocalSwiftPackageReference; relativePath = ../../apps/AtlasClient; };
   A00000000000000000000044 = {isa = XCSwiftPackageProductDependency; package = A00000000000000000000043; productName = AtlasRemoteKit; };
   A00000000000000000000045 = {isa = PBXBuildFile; productRef = A00000000000000000000044; };

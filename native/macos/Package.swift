@@ -10,15 +10,15 @@ let package = Package(
         .executable(name: "AtlasMacApp", targets: ["AtlasMacApp"])
     ],
     dependencies: [
+        .package(path: "../shared/AtlasCoreShared"),
         .package(path: "../../apps/AtlasClient")
     ],
     targets: [
-        .target(name: "AtlasMacClient"),
-        .target(name: "AtlasMacUI", dependencies: ["AtlasMacClient"]),
+        
+        .target(name: "AtlasMacUI", dependencies: [.product(name: "AtlasMacClient", package: "AtlasCoreShared")]),
         .executableTarget(name: "AtlasMacApp", dependencies: [
-            "AtlasMacClient", "AtlasMacUI",
+             .product(name: "AtlasMacClient", package: "AtlasCoreShared"), "AtlasMacUI",
             .product(name: "AtlasRemoteKit", package: "AtlasClient")
-        ]),
-        .testTarget(name: "AtlasMacClientTests", dependencies: ["AtlasMacClient"])
+        ])
     ]
 )
