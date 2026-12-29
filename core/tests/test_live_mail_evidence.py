@@ -158,7 +158,7 @@ def test_pages_and_dashboards_use_the_same_live_connector_for_mail_and_attachmen
     ]
 
 
-def test_attachment_fact_read_is_withheld_if_the_attachment_grant_changes_during_the_provider_read():
+def test_attachment_fact_read_is_withheld_if_the_mail_grant_changes_during_the_provider_read():
     access = Access()
     port = ProviderPort()
 
@@ -176,7 +176,7 @@ def test_attachment_fact_read_is_withheld_if_the_attachment_grant_changes_during
     assert live.list_mail_attachments() == {"state": "not_connected", "items": []}
 
 
-def test_page_and_dashboard_delivery_rechecks_both_mail_grant_generations():
+def test_page_and_dashboard_delivery_rechecks_the_single_mail_grant():
     class Service:
         def __init__(self):
             self.grants = {"mail": "mail-v1"}
@@ -191,14 +191,14 @@ def test_page_and_dashboard_delivery_rechecks_both_mail_grant_generations():
     stamps = api._mail_source_stamps(True)
 
     api._check_mail_source_stamps(stamps)
-    api._service.grants["mail_attachment"] = "attachment-v2"
+    api._service.grants["mail"] = "mail-v2"
 
     try:
         api._check_mail_source_stamps(stamps)
     except CoreError as error:
         assert error.code == "source_denied"
     else:
-        raise AssertionError("a revoked/replaced attachment grant must withhold page output")
+        raise AssertionError("a revoked/replaced Mail grant must withhold page output")
 
 
 def test_page_attachment_facts_ignore_blocked_or_unreviewed_parts():
