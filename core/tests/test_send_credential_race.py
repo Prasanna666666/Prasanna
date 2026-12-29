@@ -12,7 +12,6 @@ import contextlib
 import json
 import threading
 from email.message import EmailMessage
-from pathlib import Path
 
 from atlas_core.actions import ActionGateway
 from atlas_core.connectors import ConnectorHub, MemorySecrets
