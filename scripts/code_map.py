@@ -105,7 +105,20 @@ def main(argv: list[str]) -> int:
         print("UNLINKED modules (no requirement row):", ", ".join(unlinked))
         return 1
     if "--check" in argv:
-        return 0 if OUT.exists() and OUT.read_text() == text else 1
+        if not OUT.exists():
+            print("CODE_MAP.md is missing; run scripts/code_map.py")
+            return 1
+        current = OUT.read_text()
+        if current == text:
+            return 0
+        actual_lines, expected_lines = current.splitlines(), text.splitlines()
+        for number in range(max(len(actual_lines), len(expected_lines))):
+            actual = actual_lines[number] if number < len(actual_lines) else "<missing>"
+            expected = expected_lines[number] if number < len(expected_lines) else "<missing>"
+            if actual != expected:
+                print(f"CODE_MAP.md differs at line {number + 1}: expected {expected!r}; found {actual!r}")
+                break
+        return 1
     OUT.write_text(text)
     print(text.splitlines()[-1] if text.strip() else "")
     return 0
