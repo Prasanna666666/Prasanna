@@ -113,12 +113,8 @@ def test_learning_feedback_is_bound_to_the_actual_answer_strategy_and_valid_sign
         {"workflow": "chat", "strategy": "local-model-27b", "signal": "helpful"},
     )
     before = len(client.posts)
-    assert not atlas_chat_web.submit_learning_feedback(
-        core, {"task": "task-abc12345", "strategy": "other-model", "signal": "helpful"}
-    )
-    assert not atlas_chat_web.submit_learning_feedback(
-        core, {"task": "task-abc12345", "strategy": "local-model-27b", "signal": "unknown"}
-    )
+    assert not atlas_chat_web.submit_learning_feedback(core, {"task": "task-abc12345", "strategy": "other-model", "signal": "helpful"})
+    assert not atlas_chat_web.submit_learning_feedback(core, {"task": "task-abc12345", "strategy": "local-model-27b", "signal": "unknown"})
     assert len(client.posts) == before
 
 
