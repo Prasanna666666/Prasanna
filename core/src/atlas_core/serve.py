@@ -108,7 +108,6 @@ def _options(args: argparse.Namespace) -> HostOptions:
     model_key, strict = _model_key(args)
     return HostOptions(
         _source(args.documents_source),
-        _source(args.mail_source),
         model_key,
         update_root=Path(args.update_root) if args.update_root else None,
         update_pubkey=Path(args.update_pubkey) if args.update_pubkey else None,
