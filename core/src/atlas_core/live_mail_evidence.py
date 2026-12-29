@@ -272,8 +272,53 @@ class LiveMailEvidence:
                     items.append({"kind": "message"})
         return {"state": "available" if items else "not_connected", "items": items}
 
+    @staticmethod
+    def _attachment_entries(choices: list[Any]) -> list[dict[str, Any]]:
+        """Project only previewed, already-extracted parts into content-free fact inputs."""
+        entries = []
+        for choice in choices[:4]:
+            if (
+                isinstance(choice, dict)
+                and choice.get("status") == "previewed"
+                and isinstance(choice.get("name"), str)
+                and isinstance(choice.get("text"), str)
+            ):
+                name = choice["name"]
+                suffix = name.rsplit(".", 1)[-1].lower() if "." in name else ""
+                entries.append(extracted_attachment_entry(name, suffix or "file", choice["text"]))
+        return entries
+
+    def _provider_attachment_facts(self, owner: str, provider: str, current: Callable[[], bool]) -> list[dict[str, Any]] | None:
+        """Read one bounded provider result set; None means authority changed and the whole page must be withheld."""
+        selected = self._search(owner, provider, _PAGE_QUERY, current)
+        if selected is None:
+            return [] if current() else None
+        ticket, count, ticket_current = selected
+        facts: list[dict[str, Any]] = []
+        for position in range(1, count + 1):
+            if not current() or not ticket_current():
+                return None
+            preview = self._preview(owner, provider, ticket, position, current)
+            if preview is None:
+                if not current() or not ticket_current():
+                    return None
+                continue
+            item, preview_current = preview
+            if not preview_current() or not ticket_current():
+                return None
+            attachments, attachment_current = self._attachments(owner, provider, ticket, position, item["original_sha256"], current)
+            if attachments is None:
+                if not current() or not ticket_current():
+                    return None
+                continue
+            if not attachment_current() or not ticket_current():
+                return None
+            entries = self._attachment_entries(attachments["choices"])
+            facts.extend(attachment_facts(entries, sender="", sent=""))
+        return facts if current() else None
+
     def list_mail_attachments(self) -> dict[str, Any]:
-        """Live, content-free attachment names and formats, read only under both current grants."""
+        """Live, content-free attachment facts, read only under both current grants."""
         owner = self._owner()
         if owner is None:
             return {"state": "denied", "items": []}
@@ -285,42 +330,8 @@ class LiveMailEvidence:
         for provider in self._providers:
             if not current():
                 return {"state": "denied", "items": []}
-            selected = self._search(owner, provider, _PAGE_QUERY, current)
-            if selected is None:
-                if not current():
-                    return {"state": "denied", "items": []}
-                continue
-            ticket, count, ticket_current = selected
-            for position in range(1, count + 1):
-                if not current() or not ticket_current():
-                    return {"state": "denied", "items": []}
-                preview = self._preview(owner, provider, ticket, position, current)
-                if preview is None:
-                    if not current() or not ticket_current():
-                        return {"state": "denied", "items": []}
-                    continue
-                item, preview_current = preview
-                if not preview_current() or not ticket_current():
-                    return {"state": "denied", "items": []}
-                attachments, attachment_current = self._attachments(owner, provider, ticket, position, item["original_sha256"], current)
-                if attachments is None:
-                    if not current() or not ticket_current():
-                        return {"state": "denied", "items": []}
-                    continue
-                if not attachment_current() or not ticket_current():
-                    return {"state": "denied", "items": []}
-                entries = []
-                for choice in attachments["choices"][:4]:
-                    if (
-                        isinstance(choice, dict)
-                        and choice.get("status") == "previewed"
-                        and isinstance(choice.get("name"), str)
-                        and isinstance(choice.get("text"), str)
-                    ):
-                        name = choice["name"]
-                        suffix = name.rsplit(".", 1)[-1].lower() if "." in name else ""
-                        entries.append(extracted_attachment_entry(name, suffix or "file", choice["text"]))
-                facts.extend(attachment_facts(entries, sender="", sent=""))
-        if not current():
-            return {"state": "denied", "items": []}
-        return {"state": "available", "items": facts[:200]}
+            found = self._provider_attachment_facts(owner, provider, current)
+            if found is None:
+                return {"state": "denied", "items": []}
+            facts.extend(found)
+        return {"state": "available", "items": facts[:200]} if current() else {"state": "denied", "items": []}
