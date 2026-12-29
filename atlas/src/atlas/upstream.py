@@ -468,7 +468,13 @@ class Upstreams:
                     for item in mail.get("messages", [])[:3]
                 ]
                 found["documents"]["items"] = [*mail_items, *found["documents"].get("items", [])][:5]
+                if mail.get("last_sync"):
+                    checked = datetime.fromisoformat(str(mail["last_sync"])).astimezone().strftime("%H:%M")
+                    found["documents"]["mail_checked_at"] = checked
+                if mail.get("recovered_expired_history"):
+                    found["documents"]["mail_note"] = "Gmail history expired; only the last 30 days were recovered. Older mail may be missing."
                 if mail.get("error"):
+                    found["documents"]["mail_note"] = str(mail["error"])
                     errors["gmail"] = str(mail["error"])
             except (OSError, http.client.HTTPException, ValueError, RuntimeError):
                 errors["gmail"] = "Gmail could not be refreshed"
