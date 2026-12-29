@@ -71,10 +71,32 @@ struct AtlasReply: View {
     let turn: WorkspaceModel.Turn
 
     var body: some View {
-        ReplyView(text: words, work: turn.work, working: turn.taskID == model.activeTaskID && turn.answer == nil && !turn.state.terminal,
-                  sources: turn.answer.map { ReplySource.of($0) } ?? [], answeredBy: turn.answer?.answeredBy) { index in
-            guard let answer = turn.answer, answer.citations.indices.contains(index) else { return }
-            Task { await model.openSource(taskID: turn.taskID, index: index, citation: answer.citations[index]) }
+        VStack(alignment: .leading, spacing: 12) {
+            ReplyView(text: words, work: turn.work, working: turn.taskID == model.activeTaskID && turn.answer == nil && !turn.state.terminal,
+                      sources: turn.answer.map { ReplySource.of($0) } ?? [], answeredBy: turn.answer?.answeredBy) { index in
+                guard let answer = turn.answer, answer.citations.indices.contains(index) else { return }
+                Task { await model.openSource(taskID: turn.taskID, index: index, citation: answer.citations[index]) }
+            }
+            if let answer = turn.answer, !turn.temporary, !model.learningFeedbackSubmitted.contains(turn.taskID) {
+                HStack(spacing: 10) {
+                    Text("Was this useful?").font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
+                    Button("Helpful") { Task { await model.recordLearningFeedback(taskID: turn.taskID, answer: answer, signal: "helpful") } }
+                    Button("Not helpful") { Task { await model.recordLearningFeedback(taskID: turn.taskID, answer: answer, signal: "unhelpful") } }
+                    Button("Needs correction") { Task { await model.recordLearningFeedback(taskID: turn.taskID, answer: answer, signal: "corrected") } }
+                }
+                .buttonStyle(.borderless)
+                .font(AtlasStyle.body)
+            }
+            if let learned = model.learningRecommendation, learned.advisoryOnly {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("What Atlas is learning").font(AtlasStyle.lead)
+                    Text("Evidence currently favours \(learned.recommendedStrategy) over \(learned.comparedWith) (\(learned.observations) observations).")
+                        .font(AtlasStyle.body).foregroundStyle(AtlasStyle.text)
+                    Text("Recommendation only. Atlas will not change its settings without your approval.")
+                        .font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
+                }
+                .padding(.top, 4)
+            }
         }
     }
 
