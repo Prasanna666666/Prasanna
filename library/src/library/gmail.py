@@ -54,7 +54,7 @@ class SafeGmailMessage:
     internal_date: str
     headers: dict[str, str]
     text_parts: tuple[str, ...]
-    attachment_refs: tuple[dict[str, str], ...]
+    attachments: tuple[GmailAttachment, ...]
 
 
 def authorization_url(
@@ -213,6 +213,16 @@ class GmailReadOnlyClient:
         ).encode("utf-8")
         if not self._safety_check("email", message_bytes, {"message_id": message_id, "headers": headers}):
             raise UnsafeContent(f"Email {message_id} failed its safety check")
+        # Do not release the message until every attachment has independently passed.
+        safe_attachments = tuple(
+            self.get_safe_attachment(
+                message_id,
+                item["attachment_id"],
+                item["filename"],
+                item["mime_type"],
+            )
+            for item in attachment_refs
+        )
         return SafeGmailMessage(
             message_id=message_id,
             thread_id=str(raw.get("threadId", "")),
@@ -220,7 +230,7 @@ class GmailReadOnlyClient:
             internal_date=str(raw.get("internalDate", "")),
             headers=headers,
             text_parts=tuple(text_parts),
-            attachment_refs=tuple(attachment_refs),
+            attachments=safe_attachments,
         )
 
     def get_safe_attachment(
