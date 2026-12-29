@@ -83,6 +83,7 @@ struct SettingsScreen: View {
             await model.loadInternetForAnswers()
             await model.loadSourceUpdates()
             await model.loadStorage()
+            await model.loadBackup()
         }
         .fileImporter(isPresented: $choosingUpdate, allowedContentTypes: [.folder]) { result in
             if case .success(let folder) = result { Task { await model.installUpdate(from: folder) } }
@@ -397,6 +398,20 @@ struct SettingsScreen: View {
                         row(device.label, device.connection)
                     }
                 }
+            }
+            group("Backup") {
+                row("Destination", model.backup?.destination ?? "Not configured")
+                row("Last verified", model.backup?.latestVerifiedAt ?? "No verified backup yet")
+                row("Last outcome", model.backup?.lastOutcome ?? "Not run")
+                HStack {
+                    Spacer()
+                    Button(model.backingUp ? "Backing up…" : "Back up now") {
+                        Task { await model.runBackup() }
+                    }
+                    .disabled(model.backingUp || !model.connected)
+                }
+                .buttonStyle(.plain).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.accent)
+                .padding(.vertical, AtlasStyle.rowPadding)
             }
             group("Core") {
                 row("Core", model.connected ? "Running on this Mac" : "Not connected")
