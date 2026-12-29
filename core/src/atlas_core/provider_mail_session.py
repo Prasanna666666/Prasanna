@@ -292,25 +292,35 @@ class ProviderMailSession:
         return self._mail.revoke(provider, token)
 
     def disconnect(self, owner: str, provider: str) -> bool:
-        """Ends the owner's sign-in. The link always goes; the return is False when the stored time could not be cleared durably."""
+        """End this owner's sign-in and clear its saved check history, including after a restart.
+
+        A restarted session has no in-memory link, but can still have this owner's
+        persisted last-check record. Disconnect must clear that record too. If the
+        durable write fails, keep the prior history visible and report failure.
+        """
         with self._lock:
             link = self._links.get(provider)
-            if link is not None and link.owner == owner:
+            if link is not None:
+                if link.owner != owner:
+                    return True  # another owner's active link and history are untouched
                 del self._links[provider]
                 self._accounts.pop(provider, None)
                 self._forget_results(link)
-                stored = self._stored.pop(provider, None)  # the owner ended this sign-in: no history is kept for it
-                loaded = provider in self._loaded
-                self._loaded.discard(provider)
-                if not self._save():
-                    # the durable history still holds the owner's time: keep it, so forget_history can clear it durably later
-                    if stored is not None:
-                        self._stored[provider] = stored
-                    if loaded:
-                        self._loaded.add(provider)
-                    return False
+
+            stored = self._stored.get(provider)
+            if stored is None or stored[0] != owner:
                 return True
-        return True
+            loaded = provider in self._loaded
+            del self._stored[provider]
+            self._loaded.discard(provider)
+            if not self._save():
+                # The durable history still holds the owner's time: retain it in
+                # memory and allow a later disconnect/clear to retry the write.
+                self._stored[provider] = stored
+                if loaded:
+                    self._loaded.add(provider)
+                return False
+            return True
 
     def _forget_results(self, link: _Link) -> None:
         self._selected = {key: item for key, item in self._selected.items() if item.link is not link}
