@@ -31,9 +31,7 @@ class _Result:
 
 
 class ProviderMailSession:
-    """One explicit in-memory link per provider. Reconnect after restart; no insecure token persistence fallback.
-
-    """
+    """One explicit in-memory link per provider. Reconnect after restart; no insecure token persistence fallback."""
 
     def __init__(
         self,
