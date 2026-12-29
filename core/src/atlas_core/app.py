@@ -575,7 +575,10 @@ class Core:
         self.designation.verify()
         self.access = SourceAccess(self.designation, c.os_permissions, c.clock)
         self.indexes = self._build_indexes(c)
-        self.designation.allow_configured_sources(self.indexes)
+        configured = set(self.indexes)
+        if c.mail_public_clients:
+            configured.update({load_rules().mail_index_source, load_rules().attachment_type})
+        self.designation.allow_configured_sources(configured)
         # PRD-Q05: files and mail wait for the owner's "Index now", unless the host was set to index each source once it is allowed (DECISIONS, 28 Dec 2026).
         files_and_photos = [source[0] for source in (c.documents, c.photos) if source is not None and not c.index_on_grant]
         self.indexing = IndexingChoice(c.data_dir / "indexing.json", files_and_photos, self.access.grant_id)
