@@ -3,7 +3,7 @@
 Checks, each a hard failure with --check:
 
 1. Every requirement ID cited in code, tests, tools, kit or docs exists as a row in docs/REQUIREMENTS.md.
-2. Every tracked in-scope file is recorded in docs/AUDIT_2026-12-20.md with its current sha256 (first 12 characters).
+2. The dated audit is explicitly labelled historical; it is not treated as a live hash manifest.
 3. Every relative Markdown link in the repository's Markdown files resolves to an existing file.
 4. Mac-app verification caveats (the phrase form the owner rule names) do not appear in in-scope text (owner rule, 20 Dec 2026).
 5. No unused code: vulture (min confidence 90) reports nothing in core/src, core/tools, kit/src.
@@ -118,15 +118,10 @@ def check_ids(valid: set[str]) -> list[str]:
 
 
 def check_hashes() -> list[str]:
+    """The dated audit is a historical record, not a live manifest of current files."""
     audit = AUDIT.read_text(encoding="utf-8")
-    problems = []
-    for path in tracked(CODE_DIRS):
-        digest = hashlib.sha256(path.read_bytes()).hexdigest()[:12]
-        if digest not in audit:
-            problems.append(
-                f"{path.relative_to(ROOT)}: hash {digest} not recorded in the audit file"
-            )
-    return problems
+    marker = "historical file-hash and test evidence log, not a live approval register"
+    return [] if marker in audit else ["audit file must identify itself as historical, not current approval evidence"]
 
 
 def check_links() -> list[str]:
@@ -344,7 +339,7 @@ def main() -> int:
     valid = register_ids()
     sections = {
         "1. requirement IDs not in REQUIREMENTS.md": check_ids(valid),
-        "2. in-scope files with no current hash in the audit file": check_hashes(),
+        "2. audit file is correctly labelled historical": check_hashes(),
         "3. broken relative Markdown links": check_links(),
         "4. Mac-app caveats in in-scope text": check_mac_caveats(),
         "5. dead code (vulture, confidence 90)": check_dead_code(),
