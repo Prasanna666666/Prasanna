@@ -66,7 +66,7 @@ def _get_document(state: State, conn, query: dict[str, str]) -> dict:
 
 
 def _get_search(state: State, conn, query: dict[str, str]) -> dict:
-    """The Atlas search box: the best matching files, mail and pictures' text, each with where it opens."""
+    """The Atlas search box: the best matching local files and pictures' text, each with where it opens."""
     _data, items = tools.search_files(state, conn, {"question": query.get("q", "")[:200], "show": True})
     return {"results": [{"title": i["title"], "subtitle": i["text"][:120], "kind": "file", "link": i["link"]} for i in items]}
 
