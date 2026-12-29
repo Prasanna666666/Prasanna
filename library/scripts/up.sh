@@ -19,6 +19,13 @@ export ATLAS_FINANCE_DIR="${ATLAS_FINANCE_DIR:-$HOME/AtlasFinance}"   # keep you
 mkdir -p "$ATLAS_FINANCE_DIR"
 export ATLAS_DB_KEY="$KEY"
 source ../scripts/platform-key.sh
+# The refresh token remains in macOS Keychain. Docker Compose mounts it only as
+# a read-only secret into the isolated Gmail connector, never into Documents.
+read_gmail_token() { security find-generic-password -a refresh-token -s "com.atlas.gmail" -w 2>/dev/null; }
+export ATLAS_GMAIL_REFRESH_TOKEN="$(read_gmail_token || true)"
+if [ -z "${ATLAS_GMAIL_CLIENT_ID:-}" ]; then
+  export ATLAS_GMAIL_CLIENT_ID="$(launchctl getenv ATLAS_GMAIL_CLIENT_ID 2>/dev/null || true)"
+fi
 source ../scripts/handover-keys.sh || exit 2   # the hand-over between the reader and the store is sealed when the Keychain holds its keys (made once, here); says so, never starts half configured
 ../scripts/folders-compose.sh docker-compose.folders.yml   # your category folders and any extra folders listed in ~/AtlasFolders.txt, read-only
 FILES=(-f docker-compose.yml -f docker-compose.folders.yml)
