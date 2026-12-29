@@ -984,7 +984,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._agent_post(question, chat)
         if compare_web.wants(question):  # BRW-03: the isolated browser reads two synthetic pages; the Core and Gmail are not asked
             return self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"compare": self.site.browsing.start()})})
-        if self._looked_up(question, form, chat):
+        if self._looked_up(question, form):
             return None
         if chat_web.no_source_connected(self.site.core_link):  # the Mac's rule: said only when nothing is granted, before any Core call
             return self._home({}, "<p role='status'>No source is connected yet.</p>", question)
@@ -994,7 +994,7 @@ class Handler(BaseHTTPRequestHandler):
         self._look_in_documents(task_id, question)
         self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"task": task_id})})
 
-    def _looked_up(self, question: str, form: dict[str, str], chat: dict[str, Any]) -> bool:
+    def _looked_up(self, question: str, form: dict[str, str]) -> bool:
         """Only the explicit public-web option uses the research view; mail stays in the ordinary Core chat task."""
         if form.get("also_web"):  # PRD-Q05: the owner's opt-in for public web on this Ask only
             self._research_ask(question, gmail=False)
