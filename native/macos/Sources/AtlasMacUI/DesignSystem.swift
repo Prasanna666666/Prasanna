@@ -70,9 +70,8 @@ enum AtlasPreferences {
     static let routeQuickKey = "atlas.settings.route.quick"
     static let routeResearchKey = "atlas.settings.route.research"
     static let routeLongKey = "atlas.settings.route.long"
-    /// Insights: sources left out of Today's insights, how often they refresh, and whether they show on Today.
+    /// Insights: sources left out of Today's insights and whether they show on Today.
     static let insightSourcesOffKey = "atlas.settings.insightSourcesOff"
-    static let insightRefreshKey = "atlas.settings.insightRefresh"
     static let showInsightsKey = "atlas.settings.showInsights"
     /// Appearance: density and reduce motion.
     static let densityKey = "atlas.settings.density"
@@ -85,17 +84,6 @@ enum AtlasPreferences {
     /// Master switch: when off, no local notification is posted and the four switches above are disabled (their saved values stay).
     static let notifyAllKey = "atlas.settings.notify.all"
 
-    enum Refresh: String, CaseIterable, Sendable {
-        case manual, hourly, daily
-        /// How long Today's insights are kept before they reload. Manual never reloads on its own.
-        var interval: TimeInterval? {
-            switch self {
-            case .manual: return nil
-            case .hourly: return 3600
-            case .daily: return 86400
-            }
-        }
-    }
     enum Density: String, CaseIterable, Sendable { case comfortable, compact }
     /// Routing for the next question: Auto, or the model kept for that kind of question (route keys above).
     enum Routing: String, CaseIterable, Sendable { case auto, quick, research, long }
@@ -113,10 +101,8 @@ enum AtlasPreferences {
     }
 
     static let routingKey = "atlas.settings.routing"
-    static let insightsRefreshedAtKey = "atlas.settings.insightsRefreshedAt"
     static var density: Density { Density(rawValue: UserDefaults.standard.string(forKey: densityKey) ?? "") ?? .comfortable }
     static var reduceMotion: Bool { UserDefaults.standard.bool(forKey: reduceMotionKey) }
-    static var insightRefresh: Refresh { Refresh(rawValue: UserDefaults.standard.string(forKey: insightRefreshKey) ?? "") ?? .daily }
     static var routing: Routing { Routing(rawValue: UserDefaults.standard.string(forKey: routingKey) ?? "") ?? .auto }
     /// The model id the Core should use for the chosen routing: "auto", or the model kept for that kind of question.
     static func routedModel(for routing: Routing) -> String {
