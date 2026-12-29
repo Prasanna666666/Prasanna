@@ -22,7 +22,6 @@ _CURRENCY_CODE = re.compile(r"(?<![A-Z])(EUR|USD|GBP|CHF|CAD|AUD|INR|JPY)(?![A-Z
 _CURRENCY_SYMBOLS = {"€": "EUR", "£": "GBP", "₹": "INR"}
 
 
-
 def extracted_attachment_entry(name: str, kind: str, text: str) -> dict[str, Any]:
     """Extract only conservative bill amount and due-date facts from already safety-checked text."""
     entry: dict[str, Any] = {"name": name, "type": kind}
@@ -89,9 +88,7 @@ def _amount(value: object) -> str | None:
     return f"{amount:.2f}"
 
 
-def attachment_facts(
-    entries: Sequence[Mapping[str, Any]], *, sender: str, sent: str
-) -> list[dict[str, Any]]:
+def attachment_facts(entries: Sequence[Mapping[str, Any]], *, sender: str, sent: str) -> list[dict[str, Any]]:
     """Project a bounded set of qualified facts; never expose extracted attachment text."""
     out: list[dict[str, Any]] = []
     for entry in entries[:MAX_FACTS]:
