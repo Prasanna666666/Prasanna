@@ -638,7 +638,9 @@ class Core:
             resumed=self.indexing.choose,
             # Documents and Photos use the normal incremental watcher cadence when enabled; their Settings switches pause/resume it.
             # Keep morning-only cadence for the sources that explicitly request it.
-            pace={source: pace for source, pace in c.watch_pace.items() if source not in {c.documents[0] if c.documents else "", c.photos[0] if c.photos else ""}},
+            pace={
+                source: pace for source, pace in c.watch_pace.items() if source not in {c.documents[0] if c.documents else "", c.photos[0] if c.photos else ""}
+            },
             kinds={} if c.photos is None or c.photo_look is None else {c.photos[0]: PHOTO_KINDS},
         )  # UC-038: one watcher per local source, its cadence and budget; a source that is not permitted is not looked at
         self.obligations = Obligations(
@@ -818,7 +820,9 @@ class Core:
             c.mail_public_clients,
             mail_sessions,
             ProviderMailConnect(mail_sessions, sign_in=c.gmail),
-            answer=lambda text, snap, attachments, question, current: answer_provider_message_with_attachments(text, snap, attachments, question, current, self.gateway, self.clock),
+            answer=lambda text, snap, attachments, question, current: answer_provider_message_with_attachments(
+                text, snap, attachments, question, current, self.gateway, self.clock
+            ),
             compare=lambda mail, mail_sha, doc, doc_sha, question, current: compare_provider_and_picked_text(
                 mail, mail_sha, doc, doc_sha, question, current, self.gateway, clock=self.clock
             ),
