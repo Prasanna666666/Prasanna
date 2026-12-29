@@ -11,9 +11,7 @@ jobs:
   mac:
     strategy:
       fail-fast: false
-      matrix:
-        runner: [macos-15-intel, macos-15, macos-26]  # one kind of machine can be full; any result is the same app for both chips
-    runs-on: ${{ matrix.runner }}
+    runs-on: macos-15
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
@@ -25,14 +23,12 @@ jobs:
           ditto -c -k --keepParent "$RUNNER_TEMP/out/Atlas.app" Atlas-Mac.zip
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
-          name: Atlas-Mac-${{ matrix.runner }}
+          name: Atlas-Mac
           path: Atlas-Mac.zip
   iphone:
     strategy:
       fail-fast: false
-      matrix:
-        runner: [macos-15-intel, macos-15, macos-26]  # one kind of machine can be full; any result is the same app for both chips
-    runs-on: ${{ matrix.runner }}
+    runs-on: macos-15
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
@@ -45,5 +41,5 @@ jobs:
           ditto -c -k --keepParent "$app" Atlas-iPhone-simulator.zip
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
-          name: Atlas-iPhone-simulator-${{ matrix.runner }}
+          name: Atlas-iPhone-simulator
           path: Atlas-iPhone-simulator.zip
