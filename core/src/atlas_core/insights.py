@@ -278,7 +278,7 @@ def apply_wording(cards: Sequence[dict[str, str]], reply: str) -> list[dict[str,
             or URL_LIKE.search(title)
             or URL_LIKE.search(detail)
             or _numbers(title + " " + detail)
-            - _numbers(" ".join((cards[index]["value"], cards[index]["title"], cards[index]["detail"]))
+            - _numbers(" ".join((cards[index]["value"], cards[index]["title"], cards[index]["detail"])))
         ):
             continue
         by_number[index] = (title, detail)
