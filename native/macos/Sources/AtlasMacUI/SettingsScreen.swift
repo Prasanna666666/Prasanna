@@ -99,7 +99,7 @@ struct SettingsScreen: View {
         case .general: return "Assistant and appearance"
         case .data: return "\(model.allowedSources.count) allowed"
                         case .notifications: return "Approvals, bills, trips and health"
-        case .more: return "Sources, Core and about"
+        case .more: return "Sources, devices and system"
         }
     }
 
@@ -138,7 +138,11 @@ struct SettingsScreen: View {
     private var assistantPage: some View {
         VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
             group("Model") {
-                choiceRow("Default model", modelSelection, modelOptions)
+                if model.modelChoice != nil {
+                    choiceRow("Default model", modelSelection, modelOptions)
+                } else {
+                    row("Default model", "Not reported")
+                }
             }
             group("Internet") {
                 if model.internetForAnswers != nil {
