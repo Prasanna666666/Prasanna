@@ -20,10 +20,7 @@ def corpus(tmp_path_factory):
     docs.mkdir()
     for n in range(DOCUMENTS):
         (docs / f"doc-{n:04d}.txt").write_text(
-            "\n".join(
-                f"Line {i} of synthetic document {n} about {WORDS[(n + i) % 10]} reference D{n}-{i}."
-                for i in range(40)
-            ),
+            "\n".join(f"Line {i} of synthetic document {n} about {WORDS[(n + i) % 10]} reference D{n}-{i}." for i in range(40)),
             encoding="utf-8",
         )
     return docs
