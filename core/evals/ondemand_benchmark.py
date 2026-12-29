@@ -96,8 +96,10 @@ def mail_lookups() -> list[dict[str, Any]]:
     sessions = ProviderMailSession(ProviderMailSearch(transport))
     scope = "https://www.googleapis.com/auth/gmail.readonly"
     owner = "synthetic-owner"
+
     def current() -> bool:
         return True
+
     sessions.install(
         owner,
         MailCredentials("gmail", scope, time.monotonic() + 3600, "syntheticReadToken", None),
