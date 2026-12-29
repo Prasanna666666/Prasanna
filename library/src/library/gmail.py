@@ -4,6 +4,7 @@ This module deliberately has no persistence layer. Callers must supply short-liv
 access tokens from the OS credential store and a mandatory content safety gate.
 No message or attachment is returned until its own safety check has passed.
 """
+
 from __future__ import annotations
 
 import base64
