@@ -122,6 +122,7 @@ from .identity import BootstrapGate, ClientRegistry, write_durably
 from .intelligence import Gateway, ModelRuntime, ModelUnavailable, Router, RuntimeFailure, Signals
 from .invoice_monitor_control import InvoiceMonitorControl
 from .live_home import LiveHome
+from .live_mail_evidence import LiveMailEvidence
 from .location_triggers import LocationTriggers
 from .mail import Mailbox, MailError, MailIndex
 from .mail_compose import DraftStore
@@ -379,13 +380,20 @@ REREAD_SECONDS = 2.0  # how long a question may wait for files that changed on d
 class _Retriever:
     def __init__(self, indexes: dict[str, Any], yield_to: Callable[[], bool] | None = None, live: LiveHome | None = None) -> None:
         self._indexes, self._live = indexes, live
+        self._live_mail: LiveMailEvidence | None = None
         self._yield_to = yield_to  # a queued foreground question asks the changed-file reread to stop between files
+
+    def set_live_mail(self, live_mail: LiveMailEvidence) -> None:
+        """Attach the live provider reader after the host has built its OAuth session."""
+        self._live_mail = live_mail
         self._arrivals_lock = threading.Lock()
         self._arrivals = 0  # every search that has started, so a question that arrives and is answered during a reread still stops it
         self._reread_gate = threading.Lock()  # one reread pass at a time; a question that finds it taken is answered from the index as it stands
 
     def search(self, source_type: str, query: str) -> Iterable[dict[str, Any]]:
         """Search the index for one source type and yield the matching records."""
+        if self._live_mail is not None and source_type in {load_rules().mail_index_source, load_rules().attachment_type}:
+            return self._live_mail.search(source_type, query)
         index = self._indexes.get(source_type)
         if index is None:
             return []
@@ -410,6 +418,8 @@ class _Retriever:
 
     def result_limit(self, source_type: str) -> int | None:
         """PRD-Q09: the most one search of this source returns, so the gate can report a search that hit it."""
+        if self._live_mail is not None and source_type in {load_rules().mail_index_source, load_rules().attachment_type}:
+            return 8
         return getattr(self._indexes.get(source_type), "result_limit", None)
 
 
@@ -418,6 +428,11 @@ class _Sources:
 
     def __init__(self, indexes: dict[str, Any], *live: LiveHome | AskedPhotos) -> None:
         self._indexes, self._live = indexes, live
+        self._live_mail: LiveMailEvidence | None = None
+
+    def set_live_mail(self, live_mail: LiveMailEvidence) -> None:
+        """Attach the same provider-backed evidence resolver used by chat retrieval."""
+        self._live_mail = live_mail
 
     def get(self, source_id: str) -> StoredSource | None:
         """Return the stored source with a given ID from any index, or None if no index holds it."""
@@ -427,7 +442,8 @@ class _Sources:
             )  # a photo's citable text is its stored_source (PHO-02)
             if found is not None:
                 return found
-        return next((found for one in self._live if (found := one.get(source_id)) is not None), None)
+        found = next((found for one in self._live if (found := one.get(source_id)) is not None), None)
+        return found if found is not None or self._live_mail is None else self._live_mail.get(source_id)
 
 
 class _Mode:
@@ -667,13 +683,15 @@ class Core:
         self.chat_internet = ChatInternetSwitch(c.data_dir / SWITCH_FILE)
         live_home = LiveHome(lambda: {} if (hub := getattr(self, "connectors", None)) is None else hub.home_energy(), self.access)
         asked_photos = AskedPhotos(self.access)
+        self._retriever = _Retriever(self.indexes, yield_to=self._queued_foreground_question, live=live_home)
+        self._sources = _Sources(self.indexes, live_home, asked_photos)
         self.service = TaskService(
             Deps(
                 self.tasks,
                 PolicyEngine(self.access),
-                _Retriever(self.indexes, yield_to=self._queued_foreground_question, live=live_home),
+                self._retriever,
                 self.gateway,
-                _Sources(self.indexes, live_home, asked_photos),
+                self._sources,
                 c.log,
                 clock=c.clock,
                 coverage={t: index.coverage for t, index in self.indexes.items()},
@@ -801,6 +819,10 @@ class Core:
             ),
             domain=self._answer_mail_domain,
         )
+        self.live_mail = LiveMailEvidence(self.direct_mail, self.clients, self.access, tuple(c.mail_public_clients))
+        self._retriever.set_live_mail(self.live_mail)
+        self._sources.set_live_mail(self.live_mail)
+        self.consent.set_live_mail(self.live_mail)
         if self.action_gateway is not None:
             self.action_gateway.seal_registry()
         self.device_operations = self._build_devices(c)
