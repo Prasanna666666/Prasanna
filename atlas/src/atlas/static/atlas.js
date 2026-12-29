@@ -29,7 +29,14 @@
     };
 
     const DASHBOARD_REFRESH_MS = 60 * 60 * 1000;
-    const state = { modules: [], health: {}, ai: null, frames: new Map(), mode: 'light', refreshDashboard: null };
+    const state = {
+        modules: [],
+        health: {},
+        ai: null,
+        frames: new Map(),
+        mode: 'light',
+        refreshDashboard: null,
+    };
     const byId = (id) => state.modules.find((m) => m.id === id);
     const origin = (module) => `${location.protocol}//${module.id}.${location.host}`;
 
@@ -37,7 +44,9 @@
     const parse = () => {
         const [first, ...rest] = location.hash.replace(/^#\/?/, '').split('/');
         const module = byId(first);
-        return module ? { module, route: rest.join('/') } : { module: null, route: first === 'settings' ? 'settings' : '' };
+        return module
+            ? { module, route: rest.join('/') }
+            : { module: null, route: first === 'settings' ? 'settings' : '' };
     };
     const defaultRoute = (module) =>
         (module.home || (module.pages[0] ? '#/' + module.pages[0].id : '#/')).replace(/^#\/?/, '');
@@ -129,7 +138,11 @@
             const key = a.dataset.key;
             a.classList.toggle(
                 'active',
-                module ? key === module.id + '/' + page || (key === module.id && !module.pages.length) : route === 'settings' ? key === 'settings' : key === ''
+                module
+                    ? key === module.id + '/' + page || (key === module.id && !module.pages.length)
+                    : route === 'settings'
+                      ? key === 'settings'
+                      : key === ''
             );
         });
         document
@@ -369,7 +382,10 @@
     };
 
     const refreshAllDashboards = async () => {
-        const response = await fetch('/_atlas/api/refresh', { method: 'POST', headers: { 'X-Atlas': '1' } });
+        const response = await fetch('/_atlas/api/refresh', {
+            method: 'POST',
+            headers: { 'X-Atlas': '1' },
+        });
         if (!response.ok) throw new Error('Dashboard refresh failed');
         const result = await response.json();
         if (state.refreshDashboard) await state.refreshDashboard();
@@ -378,7 +394,11 @@
 
     const renderSettings = () => {
         const wrap = el('div', 'dash');
-        const status = el('p', 'sub', 'Dashboards refresh automatically every hour. This refreshes dashboard data only; it does not index documents or photos.');
+        const status = el(
+            'p',
+            'sub',
+            'Dashboards refresh automatically every hour. This refreshes dashboard data only; it does not index documents or photos.'
+        );
         const button = el('button', 'rd-btn', 'Refresh all dashboards');
         button.type = 'button';
         button.addEventListener('click', async () => {
@@ -386,7 +406,8 @@
             status.textContent = 'Refreshing dashboards…';
             try {
                 const refreshed = await refreshAllDashboards();
-                status.textContent = 'All available dashboards refreshed at ' + new Date(refreshed).toLocaleTimeString();
+                status.textContent =
+                    'All available dashboards refreshed at ' + new Date(refreshed).toLocaleTimeString();
             } catch (_) {
                 status.textContent = 'Could not refresh all dashboards. Check that the connected apps are running.';
             } finally {
@@ -432,13 +453,16 @@
             const response = await fetch('/_atlas/api/home', { cache: 'no-store' });
             if (!response.ok) throw new Error('Dashboard unavailable');
             const { cards, builds } = await response.json();
-            const shown = HOME_ORDER.filter((id) => cards[id]).map((id) => state.modules.find((m) => m.id === id));
+            const shown = HOME_ORDER.filter((id) => cards[id]).map((id) =>
+                state.modules.find((m) => m.id === id)
+            );
             board.replaceChildren(...shown.filter(Boolean).map((m) => homeCard(m, cards[m.id])));
             if (!shown.length) board.append(firstRun());
             versions.replaceChildren(versionLine(builds || {}));
             const updated = new Date();
             const next = new Date(updated.getTime() + DASHBOARD_REFRESH_MS);
-            refreshed.textContent = 'Updated ' + updated.toLocaleTimeString() + ' · next automatic refresh ' + next.toLocaleTimeString();
+            refreshed.textContent =
+                'Updated ' + updated.toLocaleTimeString() + ' · next automatic refresh ' + next.toLocaleTimeString();
         };
         state.refreshDashboard = load;
         load().catch(() => {
