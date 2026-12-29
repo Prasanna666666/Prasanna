@@ -70,6 +70,7 @@ final class WorkspaceModel: ObservableObject {
     @Published private(set) var briefing: Briefing?
     /// The Core's pages, one entry per page the screen has loaded (GET /v1/pages/{page}).
     @Published private(set) var pages: [CorePage: PageSurface] = [:]
+    @Published private(set) var pageUpdatedAt: [CorePage: Date] = [:]
     @Published private(set) var history: ConversationList?
     @Published private(set) var approvals: PendingApprovalList?
     @Published private(set) var devices: DeviceList?
@@ -88,6 +89,7 @@ final class WorkspaceModel: ObservableObject {
     @Published private(set) var weather: WeatherReport?
     @Published private(set) var portfolio: ConnectedPortfolio?
     @Published private(set) var mail: MailUseful?
+    @Published private(set) var mailUpdatedAt: Date?
     @Published private(set) var library: LibraryResult?
     @Published var documentQuery = ""
     @Published var query = ""
@@ -196,9 +198,12 @@ final class WorkspaceModel: ObservableObject {
         sourceUpdates = (try? await core.sourceUpdates())?.filter { $0.pace != nil || $0.watcherId == "documents" || $0.watcherId == "photos" } ?? []
     }
 
-    /// SET-01: one global action refreshes every connected, non-stopped source.
+    /// SET-01: one global action refreshes eligible sources and every dashboard page.
     func refreshAll() async {
-        guard let core else { return }
+        guard let core, !refreshing else { return }
+        refreshing = true
+        defer { refreshing = false }
+        await loadSourceUpdates()
         let eligible = sourceUpdates
             .filter { ["mail", "notes", "documents", "photos"].contains($0.watcherId) && $0.state != "stopped" }
             .map(\.watcherId)
@@ -206,6 +211,8 @@ final class WorkspaceModel: ObservableObject {
             do { try await core.updateNow(source) } catch { describe(error) }
         }
         await loadSourceUpdates()
+        for page in CorePage.allCases { await loadPage(page) }
+        await loadMail()
     }
 
     /// UC-038: one source's switch for its morning update.
@@ -500,18 +507,6 @@ final class WorkspaceModel: ObservableObject {
         guard let core else { return }; briefing = nil
         do { briefing = try await core.briefing() } catch { describe(error) }
     }
-    /// Settings (Refresh): Today's insights reload only when the chosen interval has passed. Manual keeps what is shown until the owner asks.
-    func loadTodayIfDue() async {
-        let interval = AtlasPreferences.insightRefresh.interval
-        let defaults = UserDefaults.standard
-        let last = defaults.object(forKey: AtlasPreferences.insightsRefreshedAtKey) as? Date
-        if pages[.today] != nil {
-            guard let interval, let last, Date().timeIntervalSince(last) >= interval else { return }
-        }
-        await loadPage(.today)
-        defaults.set(Date(), forKey: AtlasPreferences.insightsRefreshedAtKey)
-    }
-
     /// Settings (More): stop the Core and start it again through its LaunchAgent. True when the Core answers afterwards.
     func restartCore() async -> Bool {
         guard let restart = CoreHost.restart else { return false }
@@ -528,15 +523,18 @@ final class WorkspaceModel: ObservableObject {
         do {
             let surface = try await core.page(page)
             guard !Task.isCancelled else { return }
-            withAnimation(.easeOut(duration: 0.25)) { pages[page] = surface }
+            withAnimation(.easeOut(duration: 0.25)) {
+                pages[page] = surface
+                pageUpdatedAt[page] = Date()
+            }
             if first, page == .today { await LocalNotifier.announceToday(surface.insights) }
         } catch { if !Task.isCancelled { pages[page] = nil; describe(error) } }
     }
-    /// Live: an open page asks the Core again while it is on the screen; leaving the screen ends it.
+    /// An open dashboard refreshes every hour; leaving the screen ends the polling task.
     func keepPage(_ page: CorePage) async {
         while !Task.isCancelled {
             await loadPage(page)
-            try? await Task.sleep(for: .seconds(30))
+            try? await Task.sleep(for: .seconds(3600))
         }
     }
     /// Home weather line. Skipped entirely when the Settings toggle is off; any error leaves no line.
@@ -558,11 +556,20 @@ final class WorkspaceModel: ObservableObject {
         do { library = try await core.librarySearch(query, scope: ["documents"]) }
         catch { library = nil; describe(error) }
     }
-    /// Mail: the Core's items to act on, loaded when the Mail screen opens. Only kind, sender, date, amount and due day are kept.
+    /// Mail: the Core's live connector supplies current actionable facts; only kind, sender, date, amount and due day are kept.
     func loadMail() async {
         guard let core else { return }
-        do { mail = try await core.usefulMail() }
-        catch { mail = nil; describe(error) }
+        do {
+            mail = try await core.usefulMail()
+            mailUpdatedAt = Date()
+        } catch { mail = nil; describe(error) }
+    }
+    /// While Mail is open, refresh its live Gmail evidence hourly; the 05:00 catch-up is separate recovery.
+    func keepMail() async {
+        while !Task.isCancelled {
+            await loadMail()
+            try? await Task.sleep(for: .seconds(3600))
+        }
     }
     func refreshHistory() async {
         guard let core else { return }; history = nil
