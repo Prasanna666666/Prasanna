@@ -569,9 +569,29 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         self._safely(self._post)
 
+    DASHBOARD_REFRESH_PATHS = frozenset({"/today", "/week", "/radar", "/house", "/briefing"})
+
+    def _dashboard_refresh(self, body: bytes) -> bytes:
+        """Refresh data-backed dashboard pages hourly; the timestamp is emitted only with a successful page response."""
+        path = urlsplit(self.path).path
+        if path not in self.DASHBOARD_REFRESH_PATHS and not (path.startswith("/pages/") and path[len("/pages/"):] in atlas_page_web.PAGE_NAMES):
+            return body
+        updated = datetime.now().astimezone().isoformat(timespec="seconds")
+        panel = (
+            "<div class='atlas-dashboard-refresh' role='status' style='display:flex;gap:1rem;align-items:center;flex-wrap:wrap'>"
+            f"<small>Last updated: <time datetime='{html.escape(updated, quote=True)}'>{html.escape(datetime.now().astimezone().strftime('%Y-%m-%d %H:%M:%S %Z'))}</time></small>"
+            "<button type='button' onclick='window.location.reload()'>Refresh now</button></div>"
+            "<script>window.setInterval(function(){window.location.reload()},3600000);</script>"
+        ).encode("utf-8")
+        if b"</body>" in body:
+            return body.replace(b"</body>", panel + b"</body>", 1)
+        return body + panel
+
     def _send(self, status: int, body: bytes, kind: str = "text/html; charset=utf-8", extra: dict | None = None) -> None:
         nonce = secrets.token_urlsafe(16)  # F2: a fresh nonce for every response; only inline scripts that carry it run
         if kind.startswith("text/html"):
+            if status == 200:
+                body = self._dashboard_refresh(body)
             body = self._typed_in_chat(body)
             body = body.replace(b"</head>", FAVICON_LINK + b"</head>", 1)
             body = INLINE_SCRIPT.sub(lambda tag: b'<script nonce="' + nonce.encode() + b'"' + tag.group(1) + b">", body)
