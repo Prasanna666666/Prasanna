@@ -61,10 +61,10 @@ def home_panel(link):
     return web.panel(link.fetch(web.BRIEFING))
 
 
-def test_today_dashboard_shows_exact_last_updated_and_refreshes_hourly():
+def test_today_dashboard_shows_exact_last_updated_and_refreshes_every_five_minutes():
     page = web.today_page(None, NOW.date()).decode()
     assert re.search(r"Last updated \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}", page)
-    assert "Date.now()-started<3600000" in page
+    assert "Date.now()-started<300000" in page
     assert "window.location.reload()" in page
 
 
