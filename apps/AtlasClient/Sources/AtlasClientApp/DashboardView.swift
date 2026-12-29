@@ -21,6 +21,18 @@ struct DashboardView: View {
         List {
             Section("Home Atlas") {
                 Text(model.link == .connected ? "Connected" : "Not connected")
+                if let updated = model.dashboardUpdatedAt {
+                    Text("Last updated: " + updated.formatted(date: .abbreviated, time: .standard))
+                        .font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Text("Last updated: not yet").font(.caption).foregroundStyle(.secondary)
+                }
+                if model.dashboardRefreshFailed {
+                    Text("Refresh failed. Showing the last successful data.")
+                        .font(.caption).foregroundStyle(.red)
+                }
+                Button("Refresh now") { Task { await model.loadDashboard() } }
+                    .disabled(model.link != .connected)
             }
             if model.isOwner {
                 Section("Waiting for your approval") { RowList(rows: model.pending) }
@@ -38,7 +50,18 @@ struct DashboardView: View {
                 }
             }
         }
-        .task(id: model.link) { if model.link == .connected { await model.loadDashboard() } }
+        .task(id: model.link) {
+            guard model.link == .connected else { return }
+            await model.loadDashboard()
+            while !Task.isCancelled {
+                do {
+                    try await Task.sleep(nanoseconds: 3_600_000_000_000)
+                } catch {
+                    return
+                }
+                if !Task.isCancelled { await model.loadDashboard() }
+            }
+        }
         .refreshable { await model.loadDashboard() }
     }
 }
