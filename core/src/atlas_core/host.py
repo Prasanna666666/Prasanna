@@ -38,7 +38,7 @@ from .egress import EgressGateway, PublicRequestBudget, public_search_template
 from .fetch_worker import IsolatedTransport
 from .finance_calc import MONEY_DOMAIN
 from .gguf_runtime import GgufRuntime, LocalModelRuntimes
-from .gmail_mailbox import GmailSignIn
+from .gmail_sign_in import GmailSignIn
 from .health_calc import HEALTH_DOMAIN
 from .intelligence import ModelRuntime
 from .isolated import IsolatedEngine
