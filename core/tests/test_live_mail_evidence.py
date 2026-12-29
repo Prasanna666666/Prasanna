@@ -125,7 +125,7 @@ def test_pages_and_dashboards_use_the_same_live_connector_for_mail_and_attachmen
         "state": "available",
         "items": [
             {
-                "source_id": source_id_for("msg123"),
+                "source_id": source_id_for("gmail:msg123"),
                 "kind": "bill",
                 "sender": "billing@example.invalid",
                 "date": "2026-12-01T09:00:00+00:00",
