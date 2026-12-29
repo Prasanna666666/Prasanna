@@ -30,12 +30,7 @@ enum AtlasStyle {
     static var body: Font { .system(size: AtlasDesignMetrics.bodySize * textScale) }
     static var caption: Font { .system(size: AtlasDesignMetrics.captionSize * textScale) }
 
-    private static func adaptive(light: (CGFloat, CGFloat, CGFloat), dark: (CGFloat, CGFloat, CGFloat)) -> Color {
-        Color(uiColor: UIColor { trait in
-            let c = trait.userInterfaceStyle == .dark ? dark : light
-            return UIColor(red: c.0, green: c.1, blue: c.2, alpha: 1)
-        })
-    }
+
 }
 
 /// Owner settings kept on this phone in UserDefaults (Settings screen). The tokens and the root view read them.

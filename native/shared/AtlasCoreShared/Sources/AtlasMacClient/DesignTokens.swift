@@ -1,12 +1,14 @@
+import Foundation
+
 /// Platform-neutral visual measurements shared by every native client.
 public enum AtlasDesignMetrics {
-    public static let columnWidth: Double = 720
-    public static let spacing: Double = 36
-    public static let displaySize: Double = 34
-    public static let leadSize: Double = 16
-    public static let bodySize: Double = 14
-    public static let captionSize: Double = 12
-    public static let largeTextScale: Double = 1.2
-    public static let compactRowPadding: Double = 8
-    public static let comfortableRowPadding: Double = 14
+    public static let columnWidth: CGFloat = 720
+    public static let spacing: CGFloat = 36
+    public static let displaySize: CGFloat = 34
+    public static let leadSize: CGFloat = 16
+    public static let bodySize: CGFloat = 14
+    public static let captionSize: CGFloat = 12
+    public static let largeTextScale: CGFloat = 1.2
+    public static let compactRowPadding: CGFloat = 8
+    public static let comfortableRowPadding: CGFloat = 14
 }
