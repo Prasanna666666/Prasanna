@@ -291,7 +291,7 @@ def _steps(conn, state: dict[str, Any]) -> list[dict[str, Any]]:
         "total": held if taken_in else known_total,
         "done": min(held if taken_in else known_total, held if taken_in else max(held, _gone_through().get("documents", 0))),
         "unread": unread,
-        "copies": max(0, known_total - held - unread) if not taken_in else 0,
+        "copies": max(0, known_total - held - unread) if taken_in else 0,
         "taken_in": int(taken_in),
     }
     return [_step_stage(number, spec, counts, phase) for number, spec in enumerate(STEP_WORDS, 1)]
