@@ -31,6 +31,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var devices: [Row] = []
     @Published private(set) var review: ApprovalSummary?
     @Published private(set) var invite: String?
+    @Published private(set) var dashboardUpdatedAt: Date?
+    @Published private(set) var dashboardRefreshFailed = false
     @Published var notice: String?
 
     private let store = KeychainEnrolmentStore()
@@ -210,18 +212,29 @@ final class AppModel: ObservableObject {
     }
 
     func loadDashboard() async {
+        dashboardRefreshFailed = false
         if isOwner {
-            attention = await run { client in
+            guard let latest: [Row] = await run({ client in
                 try client.attention().enumerated().map { item in
                     Row(id: item.element["key"] as? String ?? String(item.offset), title: item.element["title"] as? String ?? "", detail: item.element["kind"] as? String ?? "")
                 }
-            } ?? []
+            }) else {
+                dashboardRefreshFailed = true
+                return
+            }
+            attention = latest
             await loadApprovals()
         } else {
-            await loadShared()
+            guard let latest: [Row] = await run({ client in
+                Self.rows(try client.handoffs(), id: "task_id", title: { $0["question"] as? String ?? "" }, detail: { $0["state"] as? String ?? "" })
+            }) else {
+                dashboardRefreshFailed = true
+                return
+            }
+            shared = latest
         }
+        dashboardUpdatedAt = Date()
     }
-
     private func loadShared() async {
         shared = await run { client in
             Self.rows(try client.handoffs(), id: "task_id", title: { $0["question"] as? String ?? "" }, detail: { $0["state"] as? String ?? "" })
