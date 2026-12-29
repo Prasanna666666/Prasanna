@@ -7,7 +7,7 @@ struct HealthScreen: View {
     @ObservedObject var model: WorkspaceModel
 
     var body: some View {
-        AtlasPageView(name: .health, page: model.pages[.health]) { model.openNextStep(.settings) }
+        AtlasPageView(name: .health, page: model.pages[.health], lastUpdated: model.pageUpdatedAt[.health]) { model.openNextStep(.settings) }
         .task { await model.keepPage(.health) }
     }
 }
