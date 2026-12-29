@@ -8,12 +8,17 @@ from __future__ import annotations
 
 import json
 
+import pytest
+from datetime import date
+from decimal import Decimal
+
 from conftest import World, grant, signed
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from test_api import Harness
 
 from atlas_core import insights
 from atlas_core.api import INSIGHTS, Request
+from atlas_core.finance_calc import CalcError, Tx
 
 PHONE = "client-phone-0001"
 
@@ -60,6 +65,31 @@ def test_cards_are_capped_at_five_and_each_area_contributes_at_most_two():
     )
     assert len(cards) == 5
     assert all(set(card) == {"kind", "title", "value", "detail", "source", "action"} for card in cards)
+
+
+def test_trip_records_are_included_in_the_travel_insight_group():
+    cards = insights.compute_cards(trips=[{"trip_id": "one"}, {"trip_id": "two"}])
+    assert cards[0]["title"] == "Trips on file" and cards[0]["value"] == "2"
+
+
+def test_spending_split_uses_today_and_the_fixed_preceding_window():
+    items = [
+        Tx("2026-12-29", "expense", Decimal("30.00"), "EUR"),
+        Tx("2026-12-28", "expense", Decimal("60.00"), "EUR"),
+        Tx("2026-12-01", "expense", Decimal("30.00"), "EUR"),
+        Tx("2026-12-29", "income", Decimal("100.00"), "EUR"),
+    ]
+    currency, today, usual = insights.spending_split(items, date(2026, 12, 29))
+    assert (currency, today, usual) == ("EUR", Decimal("30.00"), Decimal("3.00"))
+
+
+def test_spending_split_refuses_to_combine_currencies():
+    items = [
+        Tx("2026-12-29", "expense", Decimal("30.00"), "EUR"),
+        Tx("2026-12-28", "expense", Decimal("20.00"), "USD"),
+    ]
+    with pytest.raises(CalcError, match="mixed_currency"):
+        insights.spending_split(items, date(2026, 12, 29))
 
 
 def test_source_names_come_from_the_policy_data():
