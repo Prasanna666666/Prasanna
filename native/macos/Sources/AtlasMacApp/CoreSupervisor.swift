@@ -26,6 +26,57 @@ final class CoreSupervisor {
     private var agentDomain: String { "gui/\(getuid())" }
     private var agentService: String { agentDomain + "/" + CoreSupervisor.agentLabel }
 
+    /// Keeps the Core's optional remote relay bound only to this Mac's live Tailscale IPv4 address.
+    /// This is app-managed; the owner never has to run the connect_iphone shell script.
+    @discardableResult
+    private func configureTailscaleRelay() -> Bool {
+        let candidates = [
+            "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
+            NSHomeDirectory() + "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
+        ]
+        let executable = candidates.first { FileManager.default.isExecutableFile(atPath: $0) }
+        var desired: String?
+        if let executable {
+            let process = Process()
+            let output = Pipe()
+            process.executableURL = URL(fileURLWithPath: executable)
+            process.arguments = ["ip", "-4"]
+            process.standardOutput = output
+            process.standardError = FileHandle.nullDevice
+            if (try? process.run()) != nil {
+                let data = output.fileHandleForReading.readDataToEndOfFile()
+                process.waitUntilExit()
+                if process.terminationStatus == 0, let text = String(data: data, encoding: .utf8) {
+                    let host = text.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
+                    let parts = host.split(separator: ".", omittingEmptySubsequences: false)
+                    let octets = parts.compactMap { UInt8($0) }
+                    if octets.count == 4, octets[0] == 100, (64...127).contains(octets[1]) {
+                        desired = host + ":8766"
+                    }
+                }
+            }
+        }
+        let addressFile = URL(fileURLWithPath: Self.dataDir, isDirectory: true).appendingPathComponent("phone-address")
+        let current = (try? String(contentsOf: addressFile, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard current != desired else { return false }
+        do {
+            try FileManager.default.createDirectory(at: addressFile.deletingLastPathComponent(), withIntermediateDirectories: true,
+                                                    attributes: [.posixPermissions: 0o700])
+            if let desired {
+                if FileManager.default.fileExists(atPath: addressFile.path) {
+                    try FileManager.default.removeItem(at: addressFile)
+                }
+                guard FileManager.default.createFile(atPath: addressFile.path, contents: Data((desired + "\n").utf8),
+                                                     attributes: [.posixPermissions: 0o600]) else { return false }
+            } else if FileManager.default.fileExists(atPath: addressFile.path) {
+                try FileManager.default.removeItem(at: addressFile)
+            }
+            return true
+        } catch {
+            return false
+        }
+    }
+
     /// The arguments the Core starts with. The LaunchAgent and the app's own fallback process use the same ones.
     private var coreArguments: [String] {
         [CoreSupervisor.repoPath + "/apps/host/run_core.py", "--data-dir", CoreSupervisor.dataDir]
@@ -57,7 +108,16 @@ final class CoreSupervisor {
     /// Connects straight to the Core if its socket already answers. Otherwise loads the LaunchAgent, and starts the Core as a child
     /// process only if the LaunchAgent cannot be loaded. Then waits (bounded) until the socket answers.
     func ensureRunning() async -> Bool {
-        if Self.socketAnswers() { return true }
+        let relayChanged = configureTailscaleRelay()
+        if Self.socketAnswers() {
+            guard relayChanged else { return true }
+            _ = await Self.launchctl(["bootout", agentService])
+            stop()
+            for _ in 0..<20 {
+                if !Self.socketAnswers() { break }
+                try? await Task.sleep(nanoseconds: 250_000_000)
+            }
+        }
         try? FileManager.default.createDirectory(
             atPath: Self.dataDir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let agentLoaded = await installAgent()
