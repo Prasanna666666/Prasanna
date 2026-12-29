@@ -2577,7 +2577,8 @@ class Core:
             pass  # the previous index stands; the source can retry on its normal cadence
         self._scanned[source_type] = now
         self._read_apple_notes(source_type)
-        prints = index.fingerprints() if hasattr(index, "fingerprints") else None
+        fingerprints = getattr(index, "fingerprints", None)
+        prints = fingerprints() if callable(fingerprints) else None
         if self._watcher_binding(source_type) == binding:
             self.source_watch.polled(source_type, prints, bool(index.coverage()["complete"]), now, grant_id=binding)
         return True
