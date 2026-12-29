@@ -104,7 +104,6 @@ jobs:
       - run: mypy src
       - run: pytest -q
       - run: npx --yes eslint@10.1.0 src/atlas/static
-      - run: npx --yes prettier@3.8.1 --write src/atlas/static/atlas.js && git diff --unified=0 -- src/atlas/static/atlas.js
       - run: npx --yes prettier@3.8.1 --check src/atlas/static
   security:
     runs-on: ubuntu-latest
