@@ -57,8 +57,10 @@ class LiveMailEvidence:
         grant = self._access.grant_id(load_rules().mail_index_source)
         if grant is None:
             return None
+
         def current() -> bool:
             return self._owner_current(owner)() and self._access.retain_granted({load_rules().mail_index_source: grant}) == {load_rules().mail_index_source}
+
         return current
 
     def _attachment_authority(self, owner: str) -> Callable[[], bool]:
@@ -70,7 +72,9 @@ class LiveMailEvidence:
             self._owner_current(owner),
         )
 
-    def _request(self, owner: str, provider: str, operation: str, body: dict[str, Any], current: Callable[[], bool]) -> tuple[dict[str, Any] | None, Callable[[], bool] | None]:
+    def _request(
+        self, owner: str, provider: str, operation: str, body: dict[str, Any], current: Callable[[], bool]
+    ) -> tuple[dict[str, Any] | None, Callable[[], bool] | None]:
         if not current():
             return None, None
         try:
@@ -99,17 +103,17 @@ class LiveMailEvidence:
             return None
         if not current() or not valid():
             return None
-        if (
-            not isinstance(result.get("message_id"), str)
-            or not isinstance(result.get("original_sha256"), str)
-            or not isinstance(result.get("text"), str)
-        ):
+        if not isinstance(result.get("message_id"), str) or not isinstance(result.get("original_sha256"), str) or not isinstance(result.get("text"), str):
             return None
         return result, valid
 
-    def _attachments(self, owner: str, provider: str, ticket: str, position: int, digest: str, current: Callable[[], bool]) -> tuple[dict[str, Any] | None, Callable[[], bool] | None]:
+    def _attachments(
+        self, owner: str, provider: str, ticket: str, position: int, digest: str, current: Callable[[], bool]
+    ) -> tuple[dict[str, Any] | None, Callable[[], bool] | None]:
         result, valid = self._request(
-            owner, provider, "attachments",
+            owner,
+            provider,
+            "attachments",
             {"ticket": ticket, "position": position, "original_sha256": digest, "all_parts": True},
             current,
         )
@@ -249,7 +253,9 @@ class LiveMailEvidence:
                     if not isinstance(part, str) or not isinstance(name, str) or not text or not attachment_current():
                         continue
                     source_id = self._source_id(provider, message_id, digest, attachment_type, part)
-                    source = StoredSource(source_id, attachment_type, text, parts={"attachment": (0, len(text))}, sensitivity=rules.sensitivity_of(attachment_type), title=name)
+                    source = StoredSource(
+                        source_id, attachment_type, text, parts={"attachment": (0, len(text))}, sensitivity=rules.sensitivity_of(attachment_type), title=name
+                    )
                     self._remember(source_id, _Reference(provider, query, digest, attachment_type, message_id, part, name))
                     score = matched(words, text)
                     if score > 0:
@@ -296,10 +302,23 @@ class LiveMailEvidence:
             if attachments is None or not attachment_current():
                 return None
             for choice in attachments["choices"][:4]:
-                if isinstance(choice, dict) and choice.get("part") == reference.part and choice.get("status") == "previewed" and not choice.get("partial") and isinstance(choice.get("text"), str):
+                if (
+                    isinstance(choice, dict)
+                    and choice.get("part") == reference.part
+                    and choice.get("status") == "previewed"
+                    and not choice.get("partial")
+                    and isinstance(choice.get("text"), str)
+                ):
                     text = choice["text"]
                     if attachment_current():
-                        return StoredSource(source_id, reference.source_type, text, parts={"attachment": (0, len(text))}, sensitivity=load_rules().sensitivity_of(reference.source_type), title=reference.title)
+                        return StoredSource(
+                            source_id,
+                            reference.source_type,
+                            text,
+                            parts={"attachment": (0, len(text))},
+                            sensitivity=load_rules().sensitivity_of(reference.source_type),
+                            title=reference.title,
+                        )
             return None
         return None
 
@@ -335,19 +354,20 @@ class LiveMailEvidence:
                     return {"state": "not_connected", "items": []}
                 if not item["text"]:
                     continue
-                fact = useful_mail_facts(
-                    item["message_id"], item.get("sender"), item.get("date"), item.get("subject"), item["text"], provider=provider
-                )
+                fact = useful_mail_facts(item["message_id"], item.get("sender"), item.get("date"), item.get("subject"), item["text"], provider=provider)
                 if fact is not None:
                     self._remember(
                         fact["source_id"],
-                        _Reference(provider, _PAGE_QUERY, item["original_sha256"], load_rules().mail_index_source, item["message_id"], title=item.get("subject")),
+                        _Reference(
+                            provider, _PAGE_QUERY, item["original_sha256"], load_rules().mail_index_source, item["message_id"], title=item.get("subject")
+                        ),
                     )
                     items.append(fact)
         final_current = self._mail_authority(owner)
         if final_current is None or not final_current():
             return {"state": "not_connected", "items": []}
         return {"state": "available" if connected else "not_connected", "items": items[:cap]}
+
     @staticmethod
     def _attachment_entries(choices: list[Any]) -> list[dict[str, Any]]:
         """Project only previewed, already-extracted parts into content-free fact inputs."""
