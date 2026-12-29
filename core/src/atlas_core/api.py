@@ -2397,12 +2397,10 @@ class CoreApi:
         return reply
 
     def _direct_mail_request(self, request: Request, provider: str, operation: str, client: str) -> Response:
-        mail_type, attachment_type = load_rules().mail_index_source, load_rules().attachment_type
+        mail_type = load_rules().mail_index_source
         reads_mail = operation in {"search", "preview", "ask", "compare", "ask-with-domain", "attachments"}
         mail_grant = self._restricted_grant(mail_type) if reads_mail else None
         if reads_mail and mail_grant is None:
-            raise CoreError("source_denied")
-        if operation == "attachments" and self._restricted_grant(attachment_type) is None:
             raise CoreError("source_denied")
 
         def current() -> bool:
