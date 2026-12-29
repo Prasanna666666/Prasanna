@@ -1,8 +1,8 @@
-"""Quarantined attachment extraction for the separately granted provider-backed Mail Attachments source.
+"""Quarantined extraction and review of attachments from live provider mail.
 
-This consumes one owner-selected, version-bound RFC 822 message snapshot. It never
-downloads an attachment, follows a filename, reads the Mail store itself, or writes
-anything. The caller must grant both the Mail and the distinct attachment authority.
+This consumes an owner-selected, version-bound RFC 822 message snapshot. It never
+downloads an attachment, follows a filename, reads a local mailbox store, or writes
+attachment content. Review authority is bound to the same Mail grant as the message.
 """
 
 from __future__ import annotations
