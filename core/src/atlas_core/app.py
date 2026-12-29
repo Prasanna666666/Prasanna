@@ -102,7 +102,7 @@ from .finance_review import (
 )
 from .folder_lock import take as take_folder_lock
 from .follow_up import GoalStep
-from .gmail_mailbox import GmailSignIn
+from .gmail_sign_in import GmailSignIn
 from .goals import MAX_GOALS, GoalBook
 from .health import status_payload
 from .health_calc import HEALTH_DOMAIN
