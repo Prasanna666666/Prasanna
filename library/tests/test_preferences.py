@@ -34,3 +34,20 @@ def test_non_boolean_preference_is_rejected(tmp_path, monkeypatch):
     monkeypatch.setenv("ATLAS_HOME", str(tmp_path))
     with pytest.raises(ValueError):
         preferences.set_preferences({"documents_auto": "yes"})
+
+
+def test_photo_auto_preference_updates_existing_photo_settings(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    engine = SimpleNamespace(
+        settings=SimpleNamespace(auto_scan=False, save=lambda paths: None),
+        paths=tmp_path,
+    )
+    monkeypatch.setenv("ATLAS_HOME", str(tmp_path))
+    monkeypatch.setattr(preferences.pictures, "configured", lambda: True)
+    monkeypatch.setattr(preferences.pictures, "build_engine", lambda: engine)
+
+    saved = preferences.set_preferences({"photos_auto": True})
+
+    assert saved == {"documents_auto": False, "photos_auto": True}
+    assert engine.settings.auto_scan is True
