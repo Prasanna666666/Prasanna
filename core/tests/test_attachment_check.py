@@ -128,3 +128,30 @@ def test_safe_files_are_read_and_the_others_are_named():
     assert unopened == [("macro.docx", attachment_check.ACTIVE), ("setup.exe", "a_kind_atlas_does_not_open")]
 
 
+
+
+
+def test_read_attachments_checks_parts_beyond_the_model_input_cap_and_images():
+    from email.message import EmailMessage
+
+    message = EmailMessage()
+    message.set_content("Several attachments.")
+    for index in range(5):
+        message.add_attachment(f"safe-{index}".encode(), maintype="text", subtype="plain", filename=f"safe-{index}.txt")
+    message.add_attachment(b"PK\\x03\\x04malicious", maintype="text", subtype="plain", filename="sixth.txt")
+    raw = message.as_bytes()
+    seen = []
+    original_review = attachment_review.review_selected_attachment
+
+    def review(selection, **kwargs):
+        seen.append(selection.part)
+        return original_review(selection, **kwargs)
+
+    attachment_review.review_selected_attachment = review
+    try:
+        _words, unopened = read_attachments(raw, 6_000, lambda: True)
+    finally:
+        attachment_review.review_selected_attachment = original_review
+
+    assert len(seen) == 6
+    assert ("sixth.txt", attachment_check.DISGUISED) in unopened
