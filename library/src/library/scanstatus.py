@@ -237,6 +237,38 @@ STEP_WORDS = (
 )
 
 
+def _step_stage(number: int, spec: tuple[str, str, str], counts: dict[str, int], phase: int) -> dict[str, Any]:
+    name, doing, about = spec
+    total = counts["total"] if number == 1 else counts["held"]
+    done = counts["done"] if number == 1 else counts["sorted"] if number == 2 else counts["understood"]
+    if phase < number:
+        done = 0
+    running = (
+        number == 1 and (phase == appstate.PHASE_READ or (appstate.parsed_dir() / ".busy").exists())
+    ) or (number == 2 and phase == appstate.PHASE_SORT) or (
+        number == 3 and phase in (appstate.PHASE_GROUP, appstate.PHASE_FINISH)
+    )
+    complete = (number == 1 and counts["taken_in"] == 1) or (total > 0 and done >= total)
+    return {
+        "n": number,
+        "name": name,
+        "doing": doing,
+        "about": about,
+        "state": _step_state(running, complete),
+        "counts": [{
+            "key": "documents",
+            "label": "documents",
+            "done": done,
+            "unread": counts["unread"] if number == 1 else 0,
+            "copies": counts["copies"] if number == 1 else 0,
+            "total": total,
+            "known": number == 1 or bool(counts["held"]),
+        }],
+        "detail": "",
+        "percent": _share(done, total),
+    }
+
+
 def _steps(conn, state: dict[str, Any]) -> list[dict[str, Any]]:
     """Three local-document processing stages, with no Mail counts or attachment-ingestion stage."""
     found = _found()
@@ -247,56 +279,21 @@ def _steps(conn, state: dict[str, Any]) -> list[dict[str, Any]]:
             FROM documents WHERE area NOT IN ('mail','pictures') AND kind<>'email'"""
     ).fetchone()
     held = int(tally["present"] or 0)
-    sorted_count = int(tally["sorted"] or 0)
-    understood = int(tally["understood"] or 0)
-    gone = _gone_through().get("documents", 0)
-    unread = _unread().get("documents", 0) + int((state.get("rejected") or {}).get("documents", 0))
     phase = state.get("phase") or 0
     taken_in = phase >= appstate.PHASE_SORT
+    unread = _unread().get("documents", 0) + int((state.get("rejected") or {}).get("documents", 0))
     known_total = max(held, int(found.get("documents") or 0))
-    copies = max(0, known_total - held - unread) if not taken_in else 0
-    stages = []
-    for number, (name, doing, about) in enumerate(STEP_WORDS, 1):
-        if number == 1:
-            total = held if taken_in else known_total
-            done = min(total, held if taken_in else max(held, gone))
-            stage_unread = unread
-            stage_copies = copies
-        else:
-            total = held
-            done = sorted_count if number == 2 else understood
-            stage_unread = stage_copies = 0
-        if phase < number:
-            done = 0
-        running = (
-            number == 1 and (phase == appstate.PHASE_READ or (appstate.parsed_dir() / ".busy").exists())
-        ) or (number == 2 and phase == appstate.PHASE_SORT) or (
-            number == 3 and phase in (appstate.PHASE_GROUP, appstate.PHASE_FINISH)
-        )
-        complete = (number == 1 and taken_in) or (total > 0 and done >= total)
-        stages.append(
-            {
-                "n": number,
-                "name": name,
-                "doing": doing,
-                "about": about,
-                "state": _step_state(running, complete),
-                "counts": [
-                    {
-                        "key": "documents",
-                        "label": "documents",
-                        "done": done,
-                        "unread": stage_unread,
-                        "copies": stage_copies,
-                        "total": total,
-                        "known": number == 1 or bool(held),
-                    }
-                ],
-                "detail": "",
-                "percent": _share(done, total),
-            }
-        )
-    return stages
+    counts = {
+        "held": held,
+        "sorted": int(tally["sorted"] or 0),
+        "understood": int(tally["understood"] or 0),
+        "total": held if taken_in else known_total,
+        "done": min(held if taken_in else known_total, held if taken_in else max(held, _gone_through().get("documents", 0))),
+        "unread": unread,
+        "copies": max(0, known_total - held - unread) if not taken_in else 0,
+        "taken_in": int(taken_in),
+    }
+    return [_step_stage(number, spec, counts, phase) for number, spec in enumerate(STEP_WORDS, 1)]
 
 
 def _reading_now(s: dict[str, Any]) -> dict[str, Any] | None:
