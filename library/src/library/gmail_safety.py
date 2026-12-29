@@ -17,7 +17,7 @@ import tempfile
 import time
 import zipfile
 from io import BytesIO
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 MAX_EMAIL_BYTES = 2_000_000
@@ -196,7 +196,7 @@ def _clamav_scan(content: bytes) -> bool:
             text=True,
             timeout=120,
             check=False,
-        )
+        )  # noqa: S603 - fixed executable discovered by shutil.which; no shell or user arguments
         return result.returncode == 0
     except (OSError, subprocess.TimeoutExpired):
         return False
