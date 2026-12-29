@@ -1,8 +1,9 @@
 """Core planning-route tests for explicit public-web research. Gmail retrieval is always handled by the Core live provider path."""
 
+# ruff: noqa: I001  (test-only sys.path setup precedes tool imports)
+
 from __future__ import annotations
 
-import json
 from datetime import UTC, datetime
 
 import atlas_core_link
@@ -12,7 +13,7 @@ from test_client import RunScripted
 from test_operations_api import OpsWorld
 
 from atlas_core.gate import ModelAnswer
-from atlas_core.mlx_runtime import PLAN_INSTRUCTIONS, build_prompt
+from atlas_core.mlx_runtime import build_prompt
 
 class Planning(RunScripted):
     """The scripted runtime, answering a planning call with `plan` as its raw text and keeping what the planner was shown."""
