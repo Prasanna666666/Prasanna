@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import contextlib
+import os
 import sys
+from pathlib import Path
 
 SERVICE = "com.atlas.gmail"
 ACCOUNT = "refresh-token"
@@ -34,10 +36,10 @@ def save_refresh_token(token: str) -> None:
 
 def load_refresh_token() -> str | None:
     """Read the Keychain token on macOS, or the Docker secret mounted by the host launcher."""
-    secret_file = __import__("os").environ.get("ATLAS_GMAIL_REFRESH_TOKEN_FILE", "")
+    secret_file = os.environ.get("ATLAS_GMAIL_REFRESH_TOKEN_FILE", "")
     if secret_file:
         try:
-            value = __import__("pathlib").Path(secret_file).read_text(encoding="utf-8").strip()
+            value = Path(secret_file).read_text(encoding="utf-8").strip()
         except OSError as exc:
             raise CredentialStoreUnavailable("The Gmail Keychain secret is unavailable to the connector") from exc
         return value or None
