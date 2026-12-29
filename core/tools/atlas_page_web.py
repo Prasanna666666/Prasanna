@@ -12,7 +12,7 @@ import html
 import itertools
 import re
 from collections.abc import Callable, Mapping, Sequence
-from datetime import date
+from datetime import date, datetime
 from itertools import groupby
 from pathlib import Path
 from types import SimpleNamespace
@@ -795,6 +795,7 @@ def page(
     action = "" if empty and not first and not photos else _action(name, running)
     title = TITLES[name]
     said = f"<span class='kicker'>{today.strftime('%A')} {today.day} {MONTHS_LONG[today.month - 1]}</span>" if name == "today" else ""
+    updated = f"<span class='kicker'>Last updated {datetime.now().astimezone().strftime('%Y-%m-%d %H:%M:%S')}</span>" if name in LIVE_REFRESH_PAGES else ""
     head = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
         f"<title>Atlas {_e(title)}</title><style>{_CSS}{PAGE_CSS}</style></head><body>"
@@ -802,7 +803,7 @@ def page(
     scripts = (f"<script>{PHOTO_SCRIPT}</script>" if name in ("photos", "today") else "")
     if name in LIVE_REFRESH_PAGES:
         scripts += f"<script>{LIVE_REFRESH_SCRIPT}</script>"
-    content = f"<div class='page p-{name}' data-live='{'5' if running else '30'}'><header class='top'><div>{said}<h1>{_e(title)}</h1></div>{action}</header>{body}</div>{scripts}"
+    content = f"<div class='page p-{name}' data-live='{'5' if running else '30'}'><header class='top'><div>{said}<h1>{_e(title)}</h1>{updated}</div>{action}</header>{body}</div>{scripts}"
     return (head + open_shell(SECTION.get(name, name)) + content + close_shell() + "</body></html>").encode()
 
 
@@ -813,7 +814,7 @@ LIVE_REFRESH_SCRIPT = """
   var root=document.querySelector('.page[data-live]');if(!root)return;
   var pages=['p-today','p-money','p-health','p-energy','p-travel'];
   if(!pages.some(function(name){return root.classList.contains(name);}))return;
-  var timer=null,delay=60000;
+  var timer=null,delay=3600000;
   function schedule(ms){if(timer!==null)clearTimeout(timer);timer=setTimeout(refresh,ms);}
   function refresh(){if(document.visibilityState==='visible')window.location.reload();else schedule(delay);}
   document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible')schedule(1000);});
