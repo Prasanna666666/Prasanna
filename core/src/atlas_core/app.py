@@ -554,6 +554,8 @@ class Core:
                 name, folder = c.photos
                 indexes[name] = PhotoIndex(c.data_dir / "photos.db", c.photos_key, folder, name, access=self.access)
             for name, (source, key) in c.records.items():
+                if name in {load_rules().mail_index_source, load_rules().attachment_type}:
+                    raise ValueError("provider_mail_sources_must_not_be_indexed")
                 readable = WithMonthFigures(source) if name == MONEY_DOMAIN and inspect.getattr_static(source, "records", None) is not None else source
                 indexes[name] = MailIndex(c.data_dir / f"{name}.db", key, readable, name, access=self.access)
             for name in OWN_RECORD_SOURCES if c.search_own_records else ():
