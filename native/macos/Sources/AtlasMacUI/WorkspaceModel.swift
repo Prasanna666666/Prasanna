@@ -174,6 +174,7 @@ final class WorkspaceModel: ObservableObject {
                 _ = await setModel("auto")
             }
         } catch { modelChoice = nil; describe(error) }
+        learningRecommendation = try? await core.learningRecommendation(workflow: "chat")
         await loadInternetForAnswers()
         await refreshPortfolio()
     }
