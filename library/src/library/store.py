@@ -33,9 +33,9 @@ MIGRATIONS = (
         id INTEGER PRIMARY KEY,
         sha256 TEXT NOT NULL UNIQUE,
         name TEXT NOT NULL,
-        kind TEXT NOT NULL,                      -- how it was read: pdf, image, sheet ...
+        kind TEXT NOT NULL,                      -- how it was read: pdf, image, email, sheet ...
         text TEXT NOT NULL,
-        area TEXT NOT NULL DEFAULT '',           -- where it came from: a collection folder you named (finance, health ...) or '' (the inbox)
+        area TEXT NOT NULL DEFAULT '',           -- where it came from: a collection folder you named (finance, health ...), 'mail', or '' (the inbox)
         data TEXT NOT NULL DEFAULT '',           -- structured rows or lines, as JSON
         parsed_at TEXT,
         facts TEXT NOT NULL DEFAULT '',          -- what the model said it is (kind, who, when, how much), every amount and date verified, as JSON
