@@ -316,6 +316,20 @@ OLDER_MESSAGE = {
 }
 
 
+def test_configured_mailbox_uses_the_shared_index_and_attachment_reads_need_their_own_grant(tmp_path, monkeypatch):
+    world = World(tmp_path, mail=True)
+    world.mailbox.attachments_allowed = lambda: False
+    try:
+        core = world.build()
+        assert "mail" in core.indexes
+        assert core.indexes["mail"].coverage()["total"] == 0
+        assert world.mailbox.attachments_allowed() is False
+        monkeypatch.setattr(core.access, "permitted", lambda source: source == "mail_attachment")
+        assert world.mailbox.attachments_allowed() is True
+    finally:
+        world.close()
+
+
 def test_the_first_documents_and_mail_workflow_works_end_to_end_with_exact_evidence(tmp_path):
     """SRC-07 (software part), through the real Core over its socket with synthetic sources:
     - an older Mail message is found;
