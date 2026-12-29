@@ -11,7 +11,8 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 
 from atlas_core.access import GRANTED, MISSING, AllowAll, PermissionEvidence
-from atlas_core.gmail_mailbox import SECRET, GmailMailbox, GmailPermission, GmailSignIn
+from atlas_core.gmail_mailbox import GmailMailbox, GmailPermission
+from atlas_core.gmail_sign_in import SECRET, GmailSignIn
 from atlas_core.mail import MailError, MailIndex, parse
 from atlas_core.provider_mail_connect import ProviderMailConnect
 from atlas_core.provider_mail_oauth import DesktopMailOAuth
