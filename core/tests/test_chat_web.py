@@ -137,15 +137,11 @@ def test_learning_recommendation_requires_owner_approval_and_rechecks_current_mo
     )
     out = atlas_chat_web.learning_insight_block(core, "task-abc12345")
     assert "Use this model" in out
-    assert atlas_chat_web.apply_learning_recommendation(
-        core, {"task": "task-abc12345", "strategy": "local-model-a"}
-    )
+    assert atlas_chat_web.apply_learning_recommendation(core, {"task": "task-abc12345", "strategy": "local-model-a"})
     assert client.posts[-1] == ("/v1/model-choice", {"choice": "local-model-a"})
 
     before = len(client.posts)
-    assert not atlas_chat_web.apply_learning_recommendation(
-        core, {"task": "task-abc12345", "strategy": "local-model-b"}
-    )
+    assert not atlas_chat_web.apply_learning_recommendation(core, {"task": "task-abc12345", "strategy": "local-model-b"})
     assert len(client.posts) == before
 
 
