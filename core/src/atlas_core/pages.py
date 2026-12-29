@@ -295,7 +295,19 @@ def attachments_visual(page: str, attachments: Sequence[Mapping[str, Any]], _cur
             visuals.extend(_keep(_visual("list", title, value, rows)))
         return visuals
     rows = [
-        {"label": a["name"], "value": " · ".join(part for part in (a.get("sender"), a.get("date"), f"due {a['due']}" if a.get("due") else None) if part)}
+        {
+            "label": a["name"],
+            "value": " · ".join(
+                part
+                for part in (
+                    a.get("sender"),
+                    a.get("date"),
+                    f"{a['currency']} {a['amount']}" if a.get("amount") and a.get("currency") else f"amount {a['amount']} (currency not identified)" if a.get("amount") else None,
+                    f"due {a['due']}" if a.get("due") else None,
+                )
+                if part
+            ),
+        }
         for a in attachments
     ]
     return _keep(_visual("list", "Mail attachments", str(len(attachments)), rows))
