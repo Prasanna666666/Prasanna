@@ -120,6 +120,7 @@ from .heating_schedule import HeatingSchedule
 from .household import Household, owner_goals, owner_preferences
 from .identity import BootstrapGate, ClientRegistry, write_durably
 from .intelligence import Gateway, ModelRuntime, ModelUnavailable, Router, RuntimeFailure, Signals
+from .learning import LearningStore
 from .invoice_monitor_control import InvoiceMonitorControl
 from .live_home import LiveHome
 from .live_mail_evidence import LiveMailEvidence
@@ -877,6 +878,7 @@ class Core:
         self.briefing = BriefingService(c.data_dir, self._briefing_sources(c), c.clock, self.notifications.offer, c.timezone)
         self.backups = None if c.backups is None else BackupSchedule(c.data_dir, c.backups, c.clock, tz=c.timezone, storage_allows=self._backup_storage_allows)
         self.memory = None if c.memory_key is None else MemoryStore(c.data_dir / "memory.db", c.memory_key, c.clock, source_binding=self._memory_source_binding)
+        self.learning = None if c.memory_key is None else LearningStore(c.data_dir / "learning.db", c.memory_key, c.clock)
         if c.updates is not None:
             c.updates.data_schemas = c.updates.data_schemas or current_schemas  # the rollback schema check
             c.updates.backup = (
@@ -1166,6 +1168,7 @@ class Core:
             memory_erase_fault=self._take_memory_erase_fault,
             goals=self._goal_book(c),
             fact_proposals=self._fact_proposals(),
+            learning=self.learning,
             occasions=None
             if self.memory is None
             else OccasionsAdapter(
@@ -2679,6 +2682,7 @@ class Core:
                 self.tasks,
                 self.edits,
                 self.memory,
+                self.learning,
                 self.designation,
             ]
             self._remaining_closers = [
