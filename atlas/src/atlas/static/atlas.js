@@ -25,9 +25,11 @@
         auto: 'M12 3a9 9 0 1 0 0 18V3Z',
         plus: 'M12 5v14M5 12h14',
         refresh: 'M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5',
+        settings: 'M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7ZM19.4 13.5l1.2.9-1.2 2.1-1.4-.5a7.8 7.8 0 0 1-1.6.9l-.2 1.5h-2.4l-.2-1.5a7.8 7.8 0 0 1-1.6-.9l-1.4.5-1.2-2.1 1.2-.9a7.2 7.2 0 0 1 0-1.8l-1.2-.9 1.2-2.1 1.4.5a7.8 7.8 0 0 1 1.6-.9l.2-1.5h2.4l.2 1.5a7.8 7.8 0 0 1 1.6.9l1.4-.5 1.2 2.1-1.2.9a7.2 7.2 0 0 1 0 1.8Z',
     };
 
-    const state = { modules: [], health: {}, ai: null, frames: new Map(), mode: 'light' };
+    const DASHBOARD_REFRESH_MS = 60 * 60 * 1000;
+    const state = { modules: [], health: {}, ai: null, frames: new Map(), mode: 'light', refreshDashboard: null };
     const byId = (id) => state.modules.find((m) => m.id === id);
     const origin = (module) => `${location.protocol}//${module.id}.${location.host}`;
 
@@ -35,7 +37,7 @@
     const parse = () => {
         const [first, ...rest] = location.hash.replace(/^#\/?/, '').split('/');
         const module = byId(first);
-        return module ? { module, route: rest.join('/') } : { module: null, route: '' };
+        return module ? { module, route: rest.join('/') } : { module: null, route: first === 'settings' ? 'settings' : '' };
     };
     const defaultRoute = (module) =>
         (module.home || (module.pages[0] ? '#/' + module.pages[0].id : '#/')).replace(/^#\/?/, '');
@@ -113,6 +115,11 @@
             group.append(head, pages);
             nav.append(group);
         }
+        const settings = el('a', 'item');
+        settings.href = '#/settings';
+        settings.dataset.key = 'settings';
+        settings.append(icon(ICON.settings), el('span', '', 'Settings'));
+        nav.append(settings);
         markActive();
     };
     const markActive = () => {
@@ -122,7 +129,7 @@
             const key = a.dataset.key;
             a.classList.toggle(
                 'active',
-                module ? key === module.id + '/' + page || (key === module.id && !module.pages.length) : key === ''
+                module ? key === module.id + '/' + page || (key === module.id && !module.pages.length) : route === 'settings' ? key === 'settings' : key === ''
             );
         });
         document
@@ -361,6 +368,35 @@
         box.hidden = false;
     };
 
+    const refreshAllDashboards = async () => {
+        const response = await fetch('/_atlas/api/refresh', { method: 'POST', headers: { 'X-Atlas': '1' } });
+        if (!response.ok) throw new Error('Dashboard refresh failed');
+        const result = await response.json();
+        if (state.refreshDashboard) await state.refreshDashboard();
+        return result.refreshed_at;
+    };
+
+    const renderSettings = () => {
+        const wrap = el('div', 'dash');
+        const status = el('p', 'sub', 'Dashboards refresh automatically every hour. This refreshes dashboard data only; it does not index documents or photos.');
+        const button = el('button', 'rd-btn', 'Refresh all dashboards');
+        button.type = 'button';
+        button.addEventListener('click', async () => {
+            button.disabled = true;
+            status.textContent = 'Refreshing dashboards…';
+            try {
+                const refreshed = await refreshAllDashboards();
+                status.textContent = 'All available dashboards refreshed at ' + new Date(refreshed).toLocaleTimeString();
+            } catch (_) {
+                status.textContent = 'Could not refresh all dashboards. Check that the connected apps are running.';
+            } finally {
+                button.disabled = false;
+            }
+        });
+        wrap.append(el('h1', '', 'Settings'), status, button);
+        return wrap;
+    };
+
     const renderDashboard = () => {
         const wrap = el('div', 'dash');
         const hour = new Date().getHours();
@@ -371,9 +407,8 @@
                 'sub',
                 new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })
             ),
-            scan.panel // the reading of the files is part of this page, under its heading
+            scan.panel
         );
-        // things to ask: Atlas prepares, you confirm; nothing is changed by asking
         const asks = el('div', 'asks');
         for (const text of [
             'What is due this month?',
@@ -389,19 +424,27 @@
         const board = el('div', 'board');
         const suggest = el('section', 'suggest');
         suggest.hidden = true;
-        wrap.append(asks, suggest, board);
+        const refreshed = el('div', 'sub', 'Loading dashboard data…');
+        const versions = el('div');
+        wrap.append(asks, suggest, refreshed, board, versions);
         showSuggestions(suggest);
-        fetch('/_atlas/api/home')
-            .then((r) => r.text())
-            .then((raw) => {
-                state.homeSig = raw;
-                const { cards, builds } = JSON.parse(raw);
-                const shown = HOME_ORDER.filter((id) => cards[id]).map((id) => state.modules.find((m) => m.id === id));
-                board.replaceChildren(...shown.filter(Boolean).map((m) => homeCard(m, cards[m.id])));
-                if (!shown.length) board.append(firstRun());
-                wrap.append(versionLine(builds || {}));
-            })
-            .catch(() => board.append(el('div', 'empty', 'The home page could not be loaded.')));
+        const load = async () => {
+            const response = await fetch('/_atlas/api/home', { cache: 'no-store' });
+            if (!response.ok) throw new Error('Dashboard unavailable');
+            const { cards, builds } = await response.json();
+            const shown = HOME_ORDER.filter((id) => cards[id]).map((id) => state.modules.find((m) => m.id === id));
+            board.replaceChildren(...shown.filter(Boolean).map((m) => homeCard(m, cards[m.id])));
+            if (!shown.length) board.append(firstRun());
+            versions.replaceChildren(versionLine(builds || {}));
+            const updated = new Date();
+            const next = new Date(updated.getTime() + DASHBOARD_REFRESH_MS);
+            refreshed.textContent = 'Updated ' + updated.toLocaleTimeString() + ' · next automatic refresh ' + next.toLocaleTimeString();
+        };
+        state.refreshDashboard = load;
+        load().catch(() => {
+            board.replaceChildren(el('div', 'empty', 'The home page could not be loaded.'));
+            refreshed.textContent = 'Dashboard data is unavailable.';
+        });
         return wrap;
     };
     // the first run, before anything has been read: what is ready, what is not, and the one thing to do
@@ -448,6 +491,7 @@
         });
         if (module && module.native) stage.prepend(renderCalendar());
         else if (module) frameFor(module, route);
+        else if (route === 'settings') stage.prepend(renderSettings());
         else stage.prepend(renderDashboard());
         markActive();
         if (scan.last) {
@@ -1230,6 +1274,9 @@
         render();
         refreshHealth();
         setInterval(refreshHealth, 15000);
+        setInterval(() => {
+            refreshAllDashboards().catch(() => {});
+        }, DASHBOARD_REFRESH_MS);
         // a read that is already running (the page was reloaded, or opened later): bring its panel and its Pause and Stop buttons back
         try {
             const report = await (await fetch('/_atlas/api/scan')).json();
