@@ -10,6 +10,7 @@ from atlas_core.consent import ConsentService
 from atlas_core.errors import CoreError
 from atlas_core.live_mail_evidence import LiveMailEvidence
 from atlas_core.pages import attachments_visual
+
 from conftest import World, grant
 from test_api import Harness
 from test_insights import _money
