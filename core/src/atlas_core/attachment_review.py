@@ -150,7 +150,7 @@ class ChosenMailReader(Protocol):
         """Report whether attachment review can run now under the current authority check."""
         ...
 
-    def review_attachment_choices(self, source_id: str, expected_body: str, current_authority: Callable[[], bool]) -> dict[str, Any]:
+    def review_attachment_choices(self, source_id: str, _expected_body: str, current_authority: Callable[[], bool]) -> dict[str, Any]:
         """Return the attachment choices in an expected message body, after checking authority."""
         ...
 
