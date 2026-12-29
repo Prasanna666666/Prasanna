@@ -6,10 +6,10 @@ not compute for that card. A card's `value` is never model text."""
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
-import re
 from typing import Any
 
 from .finance_calc import CalcError, MONEY_DOMAIN, Tx, total
