@@ -267,7 +267,7 @@ class DesignationStore:
 
     # -- what can be designated -----------------------------------------------------------------------------------------------------------------
     def designable(self) -> list[str]:
-        """The source types an owner may enable: known to the rules, not deferred, and either an ordinary type or one whose adapter this Core has (see `allow_adapter_types`). Provider-backed mail attachments are a separate owner designation."""
+        """The source types an owner may enable: known to the rules, not deferred, and either an ordinary type or one whose adapter this Core has (see `allow_adapter_types`). Mail attachments inherit the Mail designation and are not a separate owner grant."""
         types = self._rules.raw["source_types"]
         built = self._adapters
         return sorted(
