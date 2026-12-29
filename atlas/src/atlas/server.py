@@ -188,7 +188,6 @@ class _Handler(BaseHTTPRequestHandler):
         if not _scan_allowed(self, self.atlas):
             return self._send(HTTPStatus.FORBIDDEN, b"refused", "text/plain; charset=utf-8")
         self.atlas.upstreams.home()
-        self.atlas.upstreams.agenda()
         self._json({"ok": True, "refreshed_at": datetime.now().astimezone().isoformat()})
 
     def _json(self, obj: Any, status: int = 200) -> None:
