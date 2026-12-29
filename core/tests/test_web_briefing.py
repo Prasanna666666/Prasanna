@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
 import atlas_briefing_web as web
 import atlas_core_link
+import atlas_page_web
 import atlas_web
 from conftest import KEY
 from test_operations_api import OpsWorld
@@ -59,6 +60,13 @@ def send(link, path, **form):
 
 def home_panel(link):
     return web.panel(link.fetch(web.BRIEFING))
+
+
+def test_domain_dashboards_refresh_live_evidence_every_five_minutes_only_while_visible():
+    script = atlas_page_web.LIVE_REFRESH_SCRIPT
+    assert "delay=300000" in script
+    assert "document.visibilityState==='visible'" in script
+    assert "visibilitychange" in script and "pagehide" in script
 
 
 def test_today_dashboard_shows_exact_last_updated_and_refreshes_every_five_minutes():
