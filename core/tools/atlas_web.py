@@ -1678,18 +1678,7 @@ class Handler(BaseHTTPRequestHandler):
     def _gmail_view(self) -> connections_web.Gmail:
         """Read the one Gmail connector state from the Core."""
         current = mail_connect_web.status(self.site.core_link) or {}
-        checked = None
-        raw = current.get("last_check")
-        if isinstance(raw, str):
-            with contextlib.suppress(ValueError):
-                checked = datetime.fromisoformat(raw)
-        account = current.get("account")
-        return connections_web.Gmail(
-            status=str(current.get("status", "unavailable")),
-            last_check=checked,
-            account=account if isinstance(account, str) else None,
-            history_saved=current.get("last_check_saved", True) is not False,
-        )
+        return connections_web.Gmail(status=str(current.get("status", "unavailable")))
 
     def _mail_connect_post(self) -> None:
         url, notice = mail_connect_web.start(self.site.core_link, {})
