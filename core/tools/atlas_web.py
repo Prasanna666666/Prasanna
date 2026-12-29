@@ -1,8 +1,11 @@
-"""Atlas, local website. Search your own documents with exact excerpts and page locators. No AI model is used: results are the passages that match.
+"""Atlas local website. One Home conversation sends ordinary questions to the Core's single chat pipeline.
+
+The Core owns consent, live Gmail retrieval, safe attachment review, document evidence,
+model routing and answer delivery. Domain pages and dashboards use the same Core evidence
+services. The website has no separate Gmail search, chat or attachment index.
 
 Serves on 127.0.0.1 only. Sign-in is a random token printed at start; open the printed link once and the browser keeps it in a cookie.
-Your documents stay in a folder on this machine (default ./atlas-docs); the search reads the files each time and keeps no index of documents (photo data is saved only in `.atlas-cache/` inside the documents folder, sealed with a key from the Mac's Keychain, and `--no-index` turns that off).
-Run from the repository root:  python3 core/tools/atlas_web.py [--docs FOLDER] [--save-topics]
+Your documents stay in a folder on this machine (default ./atlas-docs); the website's document preview reads files on demand.
 """
 
 from __future__ import annotations
@@ -1699,7 +1702,7 @@ class Handler(BaseHTTPRequestHandler):
         self._send(303, b"", "text/plain", {"Location": "/mail/connect?notice=" + quote(notice[:200])})
 
     def _wired_get(self, path: str, query: dict) -> bool:
-        """The GET routes of the workspaces, Calendar, Actions and mail attachment pages. Returns False for any other path."""
+        """The GET routes of the workspaces, Calendar and Actions. Returns False for any other path."""
         if path == "/goals":  # UC-051
             self._send(200, atlas_goals_web.page(self.site.core_link, task_id=query.get("task", [""])[0][:64]))
             return True
@@ -1728,7 +1731,7 @@ class Handler(BaseHTTPRequestHandler):
         return True
 
     def _wired_post(self, path: str) -> bool:
-        """The POST routes of the Health, Finance, Calendar, mail and Actions pages. Returns False for any other path."""
+        """The POST routes of the Health, Finance, Calendar and Actions pages. Returns False for any other path."""
         if path in attach_web.PATHS:
             self._attach_post(path)
         elif path in finance_web.ASK_PATHS:
