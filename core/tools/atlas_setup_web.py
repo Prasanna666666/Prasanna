@@ -510,16 +510,8 @@ def _attachments_row(source: str, row: dict[str, Any]) -> str:
 
 def refresh_requests(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Build one refresh request per connected source, including paused automatic schedules."""
-    available = {
-        str(row.get("watcher_id")): row
-        for row in rows
-        if isinstance(row, dict) and row.get("pace") and row.get("state") != "stopped"
-    }
-    return [
-        {"watcher_id": source, "update_now": True}
-        for source in (*MORNING, "documents", "photos")
-        if source in available
-    ]
+    available = {str(row.get("watcher_id")): row for row in rows if isinstance(row, dict) and row.get("pace") and row.get("state") != "stopped"}
+    return [{"watcher_id": source, "update_now": True} for source in (*MORNING, "documents", "photos") if source in available]
 
 
 def update_requests(form: dict[str, str]) -> list[dict[str, Any]]:
@@ -682,7 +674,11 @@ def settings_page(  # noqa: PLR0913 - one named input per group
         (
             "Your data",
             _read_tiles(index)
-            + (f"<div class='lines'><div class='line-row'><strong>Connected sources</strong><span class='controls'>{_refresh_button(rows)}</span></div></div>" if _refresh_button(rows) else "")
+            + (
+                f"<div class='lines'><div class='line-row'><strong>Connected sources</strong><span class='controls'>{_refresh_button(rows)}</span></div></div>"
+                if _refresh_button(rows)
+                else ""
+            )
             + "<div class='lines'>"
             + _morning_rows(rows)
             + _folder_row("Documents", "docs", site.docs, rows.get("documents"))
