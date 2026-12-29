@@ -24,7 +24,7 @@ class Core:
     def mail(self, operation: str, body: dict) -> dict:
         self.calls.append((operation, body))
         if operation == "status":
-            return {"status": self.state, "account": self.account, "last_check": None}
+            return {"status": self.state, "account": self.account}
         if operation == "begin":
             self.state = "waiting"
             return {"authorization_url": "https://accounts.google.com/o/oauth2/auth?state=synthetic"}
