@@ -37,6 +37,17 @@ class _Reference:
     title: str | None = None
 
 
+@dataclass(frozen=True)
+class _AttachmentSearch:
+    owner: str
+    provider: str
+    ticket: str
+    position: int
+    message_id: str
+    digest: str
+    query: str
+
+
 class LiveMailEvidence:
     """One provider-backed evidence path for chat retrieval and owner-facing page summaries."""
 
@@ -206,19 +217,11 @@ class LiveMailEvidence:
         return found
 
     def _attachment_passages(
-        self,
-        owner: str,
-        provider: str,
-        ticket: str,
-        position: int,
-        message_id: str,
-        digest: str,
-        words: list[str],
-        query: str,
-        current: Callable[[], bool],
-        rules: Any,
-    ) -> list[tuple[float, dict[str, Any]]] | None:  # noqa: PLR0913 - explicit owner, provider ticket, original identity and grant
-        result = self._attachments(owner, provider, ticket, position, digest, current)
+        self, selected: _AttachmentSearch, words: list[str], current: Callable[[], bool], rules: Any
+    ) -> list[tuple[float, dict[str, Any]]] | None:
+        result = self._attachments(
+            selected.owner, selected.provider, selected.ticket, selected.position, selected.digest, current
+        )
         if not current():
             return None
         if result is None:
@@ -233,7 +236,9 @@ class LiveMailEvidence:
             text, part, name = choice["text"], choice.get("part"), choice.get("name")
             if not isinstance(part, str) or not isinstance(name, str) or not text or not valid():
                 continue
-            source_id = self._source_id(provider, message_id, digest, rules.attachment_type, part)
+            source_id = self._source_id(
+                selected.provider, selected.message_id, selected.digest, rules.attachment_type, part
+            )
             source = StoredSource(
                 source_id,
                 rules.attachment_type,
@@ -244,7 +249,15 @@ class LiveMailEvidence:
             )
             self._remember(
                 source_id,
-                _Reference(provider, query=query, original_sha256=digest, source_type=rules.attachment_type, message_id=message_id, part=part, title=name),
+                _Reference(
+                    selected.provider,
+                    query=selected.query,
+                    original_sha256=selected.digest,
+                    source_type=rules.attachment_type,
+                    message_id=selected.message_id,
+                    part=part,
+                    title=name,
+                ),
             )
             score = matched(words, text)
             if score > 0:
@@ -292,7 +305,8 @@ class LiveMailEvidence:
                 if source_type == mail_type:
                     passages.extend(self._mail_passages(provider, item, words, query, digest))
                     continue
-                found = self._attachment_passages(owner, provider, ticket, position, message_id, digest, words, query, current, rules)
+                selected_attachment = _AttachmentSearch(owner, provider, ticket, position, message_id, digest, query)
+                found = self._attachment_passages(selected_attachment, words, current, rules)
                 if found is None:
                     return []
                 passages.extend(found)
