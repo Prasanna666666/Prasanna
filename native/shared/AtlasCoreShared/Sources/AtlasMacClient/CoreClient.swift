@@ -248,6 +248,75 @@ public struct NativeCoreClient: Sendable {
         guard query.unicodeScalars.count <= 200, !query.unicodeScalars.contains(where: { $0.value < 32 }) else { throw NativeCoreError.invalidInput }
         return try await post(ConversationList.self, "/v1/conversations/search", ["query": query, "view": view.rawValue])
     }
+    /// Memory Settings: one bounded page from the Core-owned memory store. Memory is never exposed to paired devices.
+    public func memories(query: String = "", category: String? = nil, cursor: String? = nil) async throws -> MemoryList {
+        try ownerOnly()
+        guard query.unicodeScalars.count <= 200,
+              !query.unicodeScalars.contains(where: { $0.value < 32 }),
+              category == nil || ["preference", "goal", "priority", "commitment", "life_context"].contains(category!),
+              cursor == nil || cursor!.range(of: "^mem-[a-f0-9]{16}:[a-f0-9]{64}$", options: .regularExpression) != nil
+        else { throw NativeCoreError.invalidInput }
+        return try await post(MemoryList.self, "/v1/memory/search",
+                              MemorySearchRequest(query: query, settingsPage: true, category: category, cursor: cursor))
+    }
+    /// Remember only the owner's explicit words. Source citations use the Core's separately reviewed citation flow.
+    public func rememberMemory(text: String, topic: String? = nil, category: String? = nil,
+                               confidence: String = "confirmed", expiresAt: String? = nil) async throws -> MemoryRecord {
+        try ownerOnly()
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              text.unicodeScalars.count <= 2000,
+              !text.unicodeScalars.contains(where: { $0.value < 32 }),
+              topic == nil || (topic!.unicodeScalars.count <= 120 && !topic!.isEmpty),
+              category == nil || ["preference", "goal", "priority", "commitment", "life_context"].contains(category!),
+              ["confirmed", "likely", "uncertain"].contains(confidence)
+        else { throw NativeCoreError.invalidInput }
+        return try await post(MemoryRecord.self, "/v1/memory/remember",
+                              MemoryRememberRequest(text: text, topic: topic, category: category,
+                                                    confidence: confidence, expiresAt: expiresAt))
+    }
+    /// Correct a fact at the exact version the owner reviewed; the Core retains the prior version in history.
+    public func correctMemory(_ memoryID: String, expectedVersion: Int, text: String) async throws -> MemoryRecord {
+        try ownerOnly()
+        guard expectedVersion > 0, !text.isEmpty, text.unicodeScalars.count <= 2000,
+              !text.unicodeScalars.contains(where: { $0.value < 32 }) else { throw NativeCoreError.invalidInput }
+        return try await post(MemoryRecord.self, "/v1/memory/correct",
+                              MemoryCorrectRequest(memoryId: opaque(memoryID), expectedVersion: expectedVersion, text: text))
+    }
+    /// Set or clear expiry at the exact reviewed version. Clearing sends JSON null, not an omitted field.
+    public func setMemoryExpiry(_ memoryID: String, expectedVersion: Int, expiresAt: String?) async throws -> MemoryRecord {
+        try ownerOnly()
+        guard expectedVersion > 0 else { throw NativeCoreError.invalidInput }
+        return try await post(MemoryRecord.self, "/v1/memory/expiry",
+                              MemoryExpiryRequest(memoryId: opaque(memoryID), expectedVersion: expectedVersion, expiresAt: expiresAt))
+    }
+    /// Content-free deletion audit. Deleted text and prior values are never returned.
+    public func memoryDeletionAudit(cursor: String? = nil) async throws -> MemoryDeletionList {
+        try ownerOnly()
+        if let cursor, cursor.range(of: "^[A-Za-z0-9._-]{8,120}$", options: .regularExpression) == nil {
+            throw NativeCoreError.invalidInput
+        }
+        let path = cursor.map { "/v1/memory/deletions?cursor=\($0)" } ?? "/v1/memory/deletions"
+        return try await get(MemoryDeletionList.self, path)
+    }
+    /// Inspect the original evidence for one exact memory version; the Core rechecks that the evidence is still current.
+    public func inspectMemorySource(_ memoryID: String, version: Int) async throws -> MemorySourcePreview {
+        try ownerOnly()
+        guard version > 0 else { throw NativeCoreError.invalidInput }
+        return try await post(MemorySourcePreview.self, "/v1/memory/source",
+                              MemorySourceRequest(memoryId: opaque(memoryID), version: version))
+    }
+    /// Category-3 deletion always goes through the Core approval gateway. A needs_approval result does not delete anything.
+    public func requestMemoryDeletion(_ memoryIDs: [String], review: MemoryDeletionReview? = nil,
+                                      approvalID: String? = nil) async throws -> MemoryDeleteOutcome {
+        try ownerOnly()
+        let ids = try memoryIDs.map { try opaque($0) }
+        guard !ids.isEmpty, ids.count <= 100, Set(ids).count == ids.count,
+              approvalID == nil || approvalID!.range(of: "^[0-9a-f]{16}$", options: .regularExpression) != nil
+        else { throw NativeCoreError.invalidInput }
+        return try await post(MemoryDeleteOutcome.self, "/v1/memory/delete",
+                              MemoryDeleteRequest(memoryIds: ids, review: review, approvalId: approvalID))
+    }
+
     public func briefing() async throws -> Briefing { try ownerOnly(); return try await get(Briefing.self, "/v1/briefing") }
     /// Owner Finance summary (GET /v1/finance/summary, API 1.1). Computed by code; a denied source comes back as `state`.
     public func financeSummary() async throws -> FinanceSummary { try ownerOnly(); return try await get(FinanceSummary.self, "/v1/finance/summary") }
