@@ -205,7 +205,7 @@ class LiveMailEvidence:
             found.append((max(header_scores), passage))
         return found
 
-    def _attachment_passages(self, owner: str, provider: str, ticket: str, position: int, message_id: str, digest: str, words: set[str], current: Callable[[], bool], rules: Any) -> list[tuple[float, dict[str, Any]]] | None:
+    def _attachment_passages(self, owner: str, provider: str, ticket: str, position: int, message_id: str, digest: str, words: set[str], query: str, current: Callable[[], bool], rules: Any) -> list[tuple[float, dict[str, Any]]] | None:
         result = self._attachments(owner, provider, ticket, position, digest, current)
         if not current():
             return None
@@ -223,7 +223,7 @@ class LiveMailEvidence:
                 continue
             source_id = self._source_id(provider, message_id, digest, rules.attachment_type, part)
             source = StoredSource(source_id, rules.attachment_type, text, parts={"attachment": (0, len(text))}, sensitivity=rules.sensitivity_of(rules.attachment_type), title=name)
-            self._remember(source_id, _Reference(provider, query="", original_sha256=digest, source_type=rules.attachment_type, message_id=message_id, part=part, title=name))
+            self._remember(source_id, _Reference(provider, query=query, original_sha256=digest, source_type=rules.attachment_type, message_id=message_id, part=part, title=name))
             score = matched(words, text)
             if score > 0:
                 found.append((score, self._passage(source, "attachment", 0, len(text))))
@@ -270,7 +270,7 @@ class LiveMailEvidence:
                 if source_type == mail_type:
                     passages.extend(self._mail_passages(provider, item, words, query, digest))
                     continue
-                found = self._attachment_passages(owner, provider, ticket, position, message_id, digest, words, current, rules)
+                found = self._attachment_passages(owner, provider, ticket, position, message_id, digest, words, query, current, rules)
                 if found is None:
                     return []
                 passages.extend(found)
