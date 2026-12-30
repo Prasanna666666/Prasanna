@@ -200,6 +200,8 @@ def _gmail_card(gmail: Gmail) -> str:
         parts += "<p>Finish the Google sign-in in the browser tab that opened.</p>"
         actions = _button(GMAIL_DISCONNECT, {}, "Cancel sign-in")
     elif gmail.status == "not_connected":
+        if gmail.last_check:
+            parts += _checked(gmail.last_check, before_restart=True, checked_for=gmail.account)
         actions = "<a class='btn' href='/mail/connect'>Connect Gmail</a>"
     else:
         parts += "<p>Gmail cannot be managed until the Core is connected and configured.</p>"
