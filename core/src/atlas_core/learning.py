@@ -27,7 +27,7 @@ MIN_PER_STRATEGY = 3
 MIN_TOTAL = 8
 MIN_STRATEGIES = 2
 MAX_LABEL = 48
-_LABEL = re.compile(r"[a-z][a-z0-9_.-]{0,47}\\Z")
+_LABEL = re.compile(r"[a-z][a-z0-9_.-]{0,47}\Z")
 SIGNALS = frozenset({"helpful", "unhelpful", "corrected", "abandoned"})
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS workflow_feedback (
