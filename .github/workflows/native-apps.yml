@@ -36,7 +36,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
       - name: Test iPhone and iPad; build the universal iOS app for the simulator
         run: |
-          scheme="$(xcodebuild -list -json -project native/ios/AtlasIOS.xcodeproj | python3 -c 'import json,sys; print(json.load(sys.stdin)["project"]["schemes"][0])')"
+          scheme="AtlasIOS"
+          xcodebuild -list -json -project native/ios/AtlasIOS.xcodeproj | python3 -c 'import json,sys; schemes=json.load(sys.stdin)["project"]["schemes"]; sys.exit(0 if "AtlasIOS" in schemes else "AtlasIOS scheme is missing")'
           iphone_destination="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; xs=[x for group in d.values() for x in group if x["isAvailable"] and "iPhone" in x["name"]]; print("id="+xs[0]["udid"] if xs else "generic/platform=iOS Simulator")')"
           ipad_destination="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; xs=[x for group in d.values() for x in group if x["isAvailable"] and "iPad" in x["name"]]; print("id="+xs[0]["udid"] if xs else "generic/platform=iOS Simulator")')"
           xcodebuild test -project native/ios/AtlasIOS.xcodeproj -scheme "$scheme" -destination "$iphone_destination" \
