@@ -13,6 +13,7 @@ struct SettingsScreen: View {
     @State private var choosingUpdate = false
     @State private var choosingBackupFolder = false
     @State private var confirmingRollback = false
+    @State private var memoryQuery = ""
 
     @AppStorage(AtlasPreferences.appearanceKey) private var appearance = AtlasPreferences.Appearance.system
     @AppStorage(AtlasPreferences.textSizeKey) private var textSize = AtlasPreferences.TextSize.standard
@@ -85,6 +86,8 @@ struct SettingsScreen: View {
             await model.loadSourceUpdates()
             await model.loadStorage()
             await model.loadBackup()
+            await model.loadMemories()
+            await model.loadMemoryDeletionAudit()
         }
         .fileImporter(isPresented: $choosingUpdate, allowedContentTypes: [.folder]) { result in
             if case .success(let folder) = result { Task { await model.installUpdate(from: folder) } }
@@ -183,6 +186,45 @@ struct SettingsScreen: View {
 
     private var dataPage: some View {
         VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
+            group("Saved memory") {
+                HStack(spacing: 10) {
+                    TextField("Search saved memory", text: $memoryQuery)
+                        .textFieldStyle(.roundedBorder)
+                    Button("Search") { Task { await model.loadMemories(query: memoryQuery) } }
+                        .disabled(model.memoryBusy)
+                }
+                if let records = model.memories?.items, !records.isEmpty {
+                    ForEach(records) { record in
+                        VStack(alignment: .leading, spacing: 7) {
+                            Text(record.text).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.text)
+                            Text("\(record.category ?? "Uncategorised") · \(record.confidence) · version \(record.version)")
+                                .font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
+                            HStack(spacing: 16) {
+                                Button("Inspect source") { Task { await model.inspectMemory(record) } }
+                                Button("Request deletion") { Task { await model.requestMemoryRemoval(record) } }
+                                    .foregroundStyle(.orange)
+                            }
+                            .buttonStyle(.plain).font(AtlasStyle.body).foregroundStyle(AtlasStyle.accent)
+                            if let preview = model.memorySourcePreview {
+                                Text(preview.text).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
+                            }
+                        }
+                        .padding(.vertical, AtlasStyle.rowPadding)
+                    }
+                } else if model.memories != nil {
+                    row("No saved memories", "Nothing matched this search")
+                } else {
+                    row("Memory", model.connected ? "Search to review saved memories" : "Core not connected")
+                }
+                if let outcome = model.memoryDeleteOutcome {
+                    row("Deletion request", outcome.status == "needs_approval"
+                         ? "Approval required; nothing was deleted"
+                         : outcome.status)
+                }
+                if let audit = model.memoryDeletionAudit, !audit.items.isEmpty {
+                    row("Deletion history", "\(audit.items.count) recorded deletions")
+                }
+            }
             group("Open to your chat") {
                 ForEach(dataSources) { source in
                     sourceRow(source.id, source.label)
