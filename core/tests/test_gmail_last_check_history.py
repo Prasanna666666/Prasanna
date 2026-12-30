@@ -13,7 +13,7 @@ import pytest
 
 from atlas_core.provider_mail_oauth import MailCredentials
 from atlas_core.provider_mail_search import ProviderMailSearch
-from atlas_core.provider_mail_session import ProviderMailSession
+from atlas_core.provider_mail_session import FileHistory, ProviderMailSession, SealedFileHistory
 
 SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
 WHEN = datetime(2026, 12, 25, 9, 30, tzinfo=UTC)
@@ -232,26 +232,7 @@ def test_the_card_escapes_the_stored_check_address_and_shows_none_when_none_was_
     assert "made for" not in _gmail_card(Gmail(status="not_connected", account=hostile))
 
 
-# R106 (connections storage): the history lives in protected storage, sealed; a clear reports only a durable write.
-import sys  # noqa: E402
-from pathlib import Path  # noqa: E402
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-
-import atlas_cache_box as box  # noqa: E402
-import atlas_mail_connect_web as connect_web  # noqa: E402
-
-from atlas_core.provider_mail_connect import ProviderMailConnect  # noqa: E402
-from atlas_core.provider_mail_session import FileHistory  # noqa: E402
-
-
-@pytest.fixture
-def key():
-    box.activate(bytes(range(32)))
-    yield
-    box.deactivate()
-
-
+# UC-027: the Core stores only the last successful check, sealed under its derived mail key.
 class Toggle:
     """A history store that counts writes and can be made to fail, as a read-only or full folder would."""
 
@@ -272,51 +253,29 @@ def _toggle_session(store) -> ProviderMailSession:
     return ProviderMailSession(ProviderMailSearch(transport=Google()), history=store, wall=lambda: WHEN)
 
 
-def test_the_check_time_survives_a_restart_from_sealed_protected_storage(tmp_path, key):
-    protected = tmp_path / "Library" / "Application Support" / "Atlas" / "website-mail-checks.sealed.json"
-    before = _toggle_session(connect_web.SealedHistory(protected))
-    before.install("owner", _credentials(), owner_current=lambda: True)
+def test_the_check_time_survives_a_restart_from_core_sealed_storage(tmp_path):
+    protected = tmp_path / "core-mail-checks.sealed"
+    key = bytes(range(32))
+    _toggle_session(SealedFileHistory(protected, key)).install("owner", _credentials(), owner_current=lambda: True)
 
-    after = _toggle_session(connect_web.SealedHistory(protected))
+    after = _toggle_session(SealedFileHistory(protected, key))
 
     assert after.last_check("owner", "gmail") == (WHEN, True)
-    raw = protected.read_text(encoding="utf-8")
-    assert "owner" not in raw and WHEN.isoformat() not in raw  # sealed: neither the identifier nor the time is in clear
+    raw = protected.read_text(encoding="ascii")
+    assert "owner" not in raw and WHEN.isoformat() not in raw
 
 
-def test_uc027_sealed_history_is_read_only_by_a_session_built_after_the_key_is_active(tmp_path):
-    """UC-027 (e) launcher order: the website activates the Keychain key before it builds the mail session. A session built while the
-    key is locked reads nothing; one built after activation loads the sealed time."""
-    protected = tmp_path / "protected.json"
-    box.activate(bytes(range(32)))
-    try:
-        _toggle_session(connect_web.SealedHistory(protected)).install("owner", _credentials(), owner_current=lambda: True)
-    finally:
-        box.deactivate()
+def test_sealed_history_is_unreadable_with_a_different_or_missing_key(tmp_path):
+    protected = tmp_path / "core-mail-checks.sealed"
+    key = bytes(range(32))
+    _toggle_session(SealedFileHistory(protected, key)).install("owner", _credentials(), owner_current=lambda: True)
 
-    locked_start = _toggle_session(connect_web.SealedHistory(protected))
-    assert locked_start.last_check("owner", "gmail") == (None, False)
-
-    box.activate(bytes(range(32)))
-    try:
-        unlocked_start = _toggle_session(connect_web.SealedHistory(protected))
-        assert unlocked_start.last_check("owner", "gmail") == (WHEN, True)
-    finally:
-        box.deactivate()
-
-
-def test_without_the_key_nothing_is_read_or_written(tmp_path):
-    protected = tmp_path / "protected.json"
-    store = connect_web.SealedHistory(protected)
-
+    assert SealedFileHistory(protected, bytes(reversed(range(32)))).load() is None
     with pytest.raises(OSError):
-        store.save({"gmail": {"owner": "owner", "at": WHEN.isoformat()}})
-
-    assert not protected.exists()
-    assert store.load() is None
+        SealedFileHistory(protected, b"")
 
 
-def test_a_failed_clear_is_reported_as_failed_and_the_time_stays(tmp_path, key):
+def test_a_failed_clear_is_reported_as_failed_and_the_time_stays(tmp_path):
     store = Toggle(tmp_path / "mail-checks.json")
     _toggle_session(store).install("owner", _credentials(), owner_current=lambda: True)
     restarted = _toggle_session(store)
@@ -330,7 +289,7 @@ def test_a_failed_clear_is_reported_as_failed_and_the_time_stays(tmp_path, key):
     assert _toggle_session(store).last_check("owner", "gmail") == (WHEN, True)
 
 
-def test_a_failed_clear_on_revocation_is_reported_but_the_link_still_goes(tmp_path, key):
+def test_a_failed_clear_on_revocation_is_reported_but_the_link_still_goes(tmp_path):
     store = Toggle(tmp_path / "mail-checks.json")
     session = _toggle_session(store)
     session.install("owner", _credentials(), owner_current=lambda: True)
@@ -340,50 +299,33 @@ def test_a_failed_clear_on_revocation_is_reported_but_the_link_still_goes(tmp_pa
     assert session.connected("owner", "gmail") is False
 
 
-def test_a_refused_clear_writes_nothing(tmp_path, key):
+def test_a_refused_clear_writes_nothing(tmp_path):
     store = Toggle(tmp_path / "mail-checks.json")
     session = _toggle_session(store)
     session.install("owner", _credentials(), owner_current=lambda: True)
     writes = store.saves
 
-    assert session.forget_history("owner", "gmail") is False  # connected: nothing changes
-    assert session.forget_history("someone-else", "gmail") is True  # not theirs: nothing to clear, nothing written
+    assert session.forget_history("owner", "gmail") is False
+    assert session.forget_history("someone-else", "gmail") is True
     assert store.saves == writes
     assert _toggle_session(store).last_check("owner", "gmail") == (WHEN, True)
 
 
-def test_the_website_names_a_failed_clear_and_does_not_claim_it(tmp_path, key):
-    store = Toggle(tmp_path / "mail-checks.json")
-    _toggle_session(store).install("owner", _credentials(), owner_current=lambda: True)
-    restarted = _toggle_session(store)
-    store.broken = True
-    connect = ProviderMailConnect(restarted)
-
-    notice = connect_web.forget_history(connect)
-
-    assert notice == connect_web.HISTORY_NOT_CLEARED and "Cleared" not in notice
-    assert connect_web.forget_history(None) == "Gmail sign-in is not available right now."
-    store.broken = False
-    assert connect_web.forget_history(connect) == "Cleared the last successful check for Gmail."
+def test_the_production_history_is_core_owned_and_sealed():
+    source = Path(__file__).resolve().parents[1] / "src" / "atlas_core" / "app.py"
+    text = source.read_text(encoding="utf-8")
+    assert 'SealedFileHistory(c.data_dir / "core-mail-checks.sealed"' in text
+    assert "atlas mail check history v1" in text
 
 
-def test_the_production_history_lives_in_protected_application_storage():
-    """CON-01 (R105 placement): the website's last-check history is written only to the sealed file under Application Support/Atlas."""
-    store = connect_web.history_store()
-
-    assert store._path == connect_web.HISTORY_FILE
-    assert store._path.relative_to(Path.home()) == Path("Library/Application Support/Atlas/website-mail-checks.sealed.json")
-    assert isinstance(store, connect_web.SealedHistory)
-
-
-def test_the_history_folder_is_owner_only_and_the_file_is_owner_read_write(tmp_path, key):
-    store = connect_web.SealedHistory(tmp_path / "Library" / "Application Support" / "Atlas" / "website-mail-checks.sealed.json")
+def test_the_core_sealed_history_folder_is_owner_only(tmp_path):
+    protected = tmp_path / "Application Support" / "Atlas" / "core-mail-checks.sealed"
+    store = SealedFileHistory(protected, bytes(range(32)))
 
     store.save({"gmail": {"owner": "owner", "at": WHEN.isoformat()}})
 
-    folder, file = store._path.parent, store._path
-    assert folder.stat().st_mode & 0o777 == 0o700
-    assert file.stat().st_mode & 0o777 == 0o600
+    assert protected.parent.stat().st_mode & 0o777 == 0o700
+    assert protected.stat().st_mode & 0o777 == 0o600
     assert store.load() == {"gmail": {"owner": "owner", "at": WHEN.isoformat()}}
 
 
