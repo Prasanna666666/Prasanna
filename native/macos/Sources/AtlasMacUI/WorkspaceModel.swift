@@ -109,6 +109,11 @@ final class WorkspaceModel: ObservableObject {
     @Published private(set) var mail: MailUseful?
     @Published private(set) var mailUpdatedAt: Date?
     @Published private(set) var library: LibraryResult?
+    @Published private(set) var memories: MemoryList?
+    @Published private(set) var memoryDeletionAudit: MemoryDeletionList?
+    @Published private(set) var memorySourcePreview: MemorySourcePreview?
+    @Published private(set) var memoryDeleteOutcome: MemoryDeleteOutcome?
+    @Published private(set) var memoryBusy = false
     @Published var documentQuery = ""
     @Published var query = ""
     @Published var historyView: HistoryView = .active
@@ -647,6 +652,32 @@ final class WorkspaceModel: ObservableObject {
             try? await Task.sleep(for: .seconds(3600))
         }
     }
+    /// Memory is owner-only and always read from the Core; native clients never maintain a second memory store.
+    func loadMemories(query: String = "") async {
+        guard let core, !memoryBusy else { return }
+        memoryBusy = true; defer { memoryBusy = false }
+        do { memories = try await core.memories(query: query) } catch { memories = nil; describe(error) }
+    }
+    func inspectMemory(_ record: MemoryRecord) async {
+        guard let core, !memoryBusy else { return }
+        memoryBusy = true; defer { memoryBusy = false }; memorySourcePreview = nil
+        do { memorySourcePreview = try await core.inspectMemorySource(record.memoryId, version: record.version) }
+        catch { describe(error) }
+    }
+    func requestMemoryRemoval(_ record: MemoryRecord) async {
+        guard let core, !memoryBusy else { return }
+        memoryBusy = true; defer { memoryBusy = false }; memoryDeleteOutcome = nil
+        do {
+            memoryDeleteOutcome = try await core.requestMemoryDeletion([record.memoryId])
+            await loadMemories()
+            memoryDeletionAudit = try? await core.memoryDeletionAudit()
+        } catch { describe(error) }
+    }
+    func loadMemoryDeletionAudit() async {
+        guard let core else { return }
+        do { memoryDeletionAudit = try await core.memoryDeletionAudit() } catch { describe(error) }
+    }
+
     func refreshHistory() async {
         guard let core else { return }; history = nil
         do { history = try await core.history(query: query, view: historyView) } catch { describe(error) }
