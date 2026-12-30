@@ -510,7 +510,7 @@ class Core:
     def _close_partial(self, c: CoreConfig) -> None:
         """After a failed construction: close what was opened, newest first, each on its own (one failing close never keeps another open)."""
         opened = [*getattr(self, "indexes", {}).values()]
-        opened += [getattr(self, name, None) for name in ("memory", "edits", "tasks", "designation")]
+        opened += [getattr(self, name, None) for name in ("memory", "learning", "edits", "tasks", "designation")]
         for store in [s for s in opened if s is not None]:
             try:
                 store.close()
@@ -878,7 +878,11 @@ class Core:
         self.briefing = BriefingService(c.data_dir, self._briefing_sources(c), c.clock, self.notifications.offer, c.timezone)
         self.backups = None if c.backups is None else BackupSchedule(c.data_dir, c.backups, c.clock, tz=c.timezone, storage_allows=self._backup_storage_allows)
         self.memory = None if c.memory_key is None else MemoryStore(c.data_dir / "memory.db", c.memory_key, c.clock, source_binding=self._memory_source_binding)
-        self.learning = None if c.memory_key is None else LearningStore(c.data_dir / "learning.db", c.memory_key, c.clock)
+        self.learning = None if c.memory_key is None else LearningStore(
+            c.data_dir / "learning.db",
+            hmac.new(c.memory_key.encode("utf-8"), b"atlas-learning-store-v1", hashlib.sha256).hexdigest(),
+            c.clock,
+        )
         if c.updates is not None:
             c.updates.data_schemas = c.updates.data_schemas or current_schemas  # the rollback schema check
             c.updates.backup = (
