@@ -111,6 +111,7 @@ def test_disconnect_after_restart_clears_persisted_history_without_an_active_lin
 
 
 def test_failed_disconnect_history_write_after_restart_keeps_the_saved_time_visible(tmp_path):
+    """UC-027: a failed durable clear keeps the Core's saved check visible as history, not as a live link."""
     path = tmp_path / "mail-checks.json"
     _session(path).install("owner", _credentials(), owner_current=lambda: True)
     restarted = _session(path)
