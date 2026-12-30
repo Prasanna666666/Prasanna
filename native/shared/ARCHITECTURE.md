@@ -7,7 +7,7 @@ Atlas has one authoritative business layer: the Atlas Core API (contract 1.1). I
 - **Browser:** the existing web application calls the Core API. It remains the browser UI and must use the same Core routes, permissions, lifecycle states, and server-produced content as native clients.
 - **Mac:** native macOS UI and a local owner adapter over the Core Unix socket.
 - **iPhone and iPad:** one iOS/iPadOS app and one shared Swift client package. Phone navigation uses compact tabs; regular-width iPad navigation uses the sidebar. Both use the same paired-device permissions and connect to the Mac Core through Tailscale.
-- **AtlasCoreShared:** shared native contract models, API client, request validation, lifecycle/continuity logic, page presentation helpers, and shared design tokens. Platform UI and connection adapters remain outside this package.
+- **AtlasCoreShared:** shared native contract models, API client, request validation, lifecycle/continuity logic, page presentation helpers, and shared design tokens. Its platform-neutral SwiftPM product is `AtlasCoreShared`; the existing Swift module/target name `AtlasMacClient` is retained temporarily for source compatibility. Platform UI and connection adapters remain outside this package.
 - **AtlasRemoteKit:** shared signed-request, response-verification, enrolment, and transport implementation. Mac uses the local Unix transport; iPhone/iPad use the remote transport.
 
 ## Security boundaries
