@@ -176,7 +176,60 @@ class LiveMailEvidence:
             "text": source.text[start:end],
         }
 
-    def search(self, source_type: str, query: str) -> list[dict[str, Any]]:  # noqa: C901, PLR0911, PLR0912, PLR0915 - explicit fail-closed provider and permission boundaries
+    def _mail_passages(self, provider: str, item: dict[str, Any], words: set[str], query: str, digest: str) -> list[tuple[float, dict[str, Any]]]:
+        if not item["text"]:
+            return []
+        source, parsed = self._message_source(provider, item)
+        self._remember(source.source_id, _Reference(provider, query, digest, load_rules().mail_index_source, item["message_id"], title=parsed.subject))
+        body_start, body_end = parsed.parts()["body"]
+        runs = body_runs(parsed.body)
+        spans = [("headers", start, end, False) for start, end in parsed.header_spans()]
+        spans.extend(("body", body_start + start, body_start + end, quoted) for start, end, quoted in runs)
+        found, header_scores, body_added = [], [], False
+        for part, start, end, quoted in spans:
+            score = matched(words, source.text[start:end])
+            if score <= 0:
+                continue
+            passage = self._passage(source, part, start, end)
+            if quoted:
+                passage["attribution"] = "quoted"
+            found.append((score, passage))
+            if part == "headers":
+                header_scores.append(score)
+            else:
+                body_added = True
+        if header_scores and not body_added and body_end > body_start:
+            passage = self._passage(source, "body", body_start, body_end)
+            if runs and all(quoted for _, _, quoted in runs):
+                passage["attribution"] = "quoted"
+            found.append((max(header_scores), passage))
+        return found
+
+    def _attachment_passages(self, owner: str, provider: str, ticket: str, position: int, message_id: str, digest: str, words: set[str], current: Callable[[], bool], rules: Any) -> list[tuple[float, dict[str, Any]]] | None:
+        result = self._attachments(owner, provider, ticket, position, digest, current)
+        if not current():
+            return None
+        if result is None:
+            return [] if current() else None
+        attachments, valid = result
+        if not valid():
+            return None
+        found = []
+        for choice in attachments["choices"][:4]:
+            if not isinstance(choice, dict) or choice.get("status") != "previewed" or choice.get("partial") or not isinstance(choice.get("text"), str):
+                continue
+            text, part, name = choice["text"], choice.get("part"), choice.get("name")
+            if not isinstance(part, str) or not isinstance(name, str) or not text or not valid():
+                continue
+            source_id = self._source_id(provider, message_id, digest, rules.attachment_type, part)
+            source = StoredSource(source_id, rules.attachment_type, text, parts={"attachment": (0, len(text))}, sensitivity=rules.sensitivity_of(rules.attachment_type), title=name)
+            self._remember(source_id, _Reference(provider, query="", original_sha256=digest, source_type=rules.attachment_type, message_id=message_id, part=part, title=name))
+            score = matched(words, text)
+            if score > 0:
+                found.append((score, self._passage(source, "attachment", 0, len(text))))
+        return found
+
+    def search(self, source_type: str, query: str) -> list[dict[str, Any]]:
         """Search live provider mail or its separately authorised attachments for one chat query."""
         rules = load_rules()
         mail_type, attachment_type = rules.mail_index_source, rules.attachment_type
@@ -212,62 +265,15 @@ class LiveMailEvidence:
                     if not current() or not ticket_current():
                         return []
                     continue
-                item, still_current = preview
+                item, valid = preview
                 digest, message_id = item["original_sha256"], item["message_id"]
                 if source_type == mail_type:
-                    if not item["text"] or not still_current():
-                        continue
-                    source, parsed = self._message_source(provider, item)
-                    self._remember(source.source_id, _Reference(provider, query, digest, mail_type, message_id, title=parsed.subject))
-                    spans = [("headers", start, end, False) for start, end in parsed.header_spans()]
-                    body_start, body_end = parsed.parts()["body"]
-                    runs = body_runs(parsed.body)
-                    spans.extend(("body", body_start + start, body_start + end, quoted) for start, end, quoted in runs)
-                    header_scores: list[float] = []
-                    body_added = False
-                    for part, start, end, quoted in spans:
-                        score = matched(words, source.text[start:end])
-                        if score > 0:
-                            passage = self._passage(source, part, start, end)
-                            if quoted:
-                                passage["attribution"] = "quoted"
-                            passages.append((score, passage))
-                            if part == "headers":
-                                header_scores.append(score)
-                            else:
-                                body_added = True
-                    if header_scores and not body_added and body_end > body_start:
-                        passage = self._passage(source, "body", body_start, body_end)
-                        if runs and all(quoted for _, _, quoted in runs):
-                            passage["attribution"] = "quoted"
-                        passages.append((max(header_scores), passage))
+                    passages.extend(self._mail_passages(provider, item, words, query, digest))
                     continue
-                attachment_result = self._attachments(owner, provider, ticket, position, digest, current)
-                if not current():
+                found = self._attachment_passages(owner, provider, ticket, position, message_id, digest, words, current, rules)
+                if found is None:
                     return []
-                if attachment_result is None:
-                    if not current() or not ticket_current():
-                        return []
-                    continue
-                attachments, attachment_current = attachment_result
-                if not attachment_current():
-                    return []
-                for choice in attachments["choices"][:4]:
-                    if not isinstance(choice, dict) or choice.get("status") != "previewed" or choice.get("partial") or not isinstance(choice.get("text"), str):
-                        continue
-                    text = choice["text"]
-                    attachment_part = choice.get("part")
-                    name = choice.get("name")
-                    if not isinstance(attachment_part, str) or not isinstance(name, str) or not text or not attachment_current():
-                        continue
-                    source_id = self._source_id(provider, message_id, digest, attachment_type, attachment_part)
-                    source = StoredSource(
-                        source_id, attachment_type, text, parts={"attachment": (0, len(text))}, sensitivity=rules.sensitivity_of(attachment_type), title=name
-                    )
-                    self._remember(source_id, _Reference(provider, query, digest, attachment_type, message_id, attachment_part, name))
-                    score = matched(words, text)
-                    if score > 0:
-                        passages.append((score, self._passage(source, "attachment", 0, len(text))))
+                passages.extend(found)
         passages.sort(key=lambda item: item[0], reverse=True)
         return [passage for _, passage in passages[:_PAGE_MESSAGES]] if current() else []
 
