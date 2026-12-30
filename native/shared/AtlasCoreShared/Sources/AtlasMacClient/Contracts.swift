@@ -8,6 +8,25 @@ public enum TaskPhase: String, Codable, Equatable, Sendable {
     public var terminal: Bool { [.completed, .partiallyCompleted, .failed, .cancelled, .expired].contains(self) }
     public var hasAnswer: Bool { self == .completed || self == .partiallyCompleted }
     public var title: String { rawValue.replacingOccurrences(of: "_", with: " ").capitalized }
+    /// One canonical, platform-neutral label for task progress across every client.
+    public var lifecycleLabel: String {
+        switch self {
+        case .requested: return "Received"
+        case .policyChecked: return "Checking access"
+        case .queued: return "Waiting"
+        case .running: return "Working"
+        case .retrieved: return "Searching sources"
+        case .drafted: return "Preparing an answer"
+        case .verified: return "Checking the answer"
+        case .waitingForOwner: return "Waiting for you"
+        case .completed: return "Completed"
+        case .partiallyCompleted: return "Completed with limitations"
+        case .failed: return "Failed"
+        case .cancelled: return "Cancelled"
+        case .expired: return "Expired"
+        }
+    }
+
 }
 
 public struct TaskRequest: Encodable, Sendable {

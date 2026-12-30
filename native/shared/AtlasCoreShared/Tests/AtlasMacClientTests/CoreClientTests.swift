@@ -379,3 +379,20 @@ final class SharedClientTests: XCTestCase {
         XCTAssertEqual(page.visuals[0].mapPins.first?.detail, "2027-01-10 \u{00B7} 12.5 C, cloudy")
     }
 }
+
+ 
+final class SharedTaskLifecycleLabelTests: XCTestCase {
+    func testEveryTaskPhaseHasOneSharedOwnerFacingLabel() {
+        let expected: [(TaskPhase, String)] = [
+            (.requested, "Received"), (.policyChecked, "Checking access"),
+            (.queued, "Waiting"), (.running, "Working"),
+            (.retrieved, "Searching sources"), (.drafted, "Preparing an answer"),
+            (.verified, "Checking the answer"), (.waitingForOwner, "Waiting for you"),
+            (.completed, "Completed"), (.partiallyCompleted, "Completed with limitations"),
+            (.failed, "Failed"), (.cancelled, "Cancelled"), (.expired, "Expired")
+        ]
+        for (phase, label) in expected {
+            XCTAssertEqual(phase.lifecycleLabel, label)
+        }
+    }
+}

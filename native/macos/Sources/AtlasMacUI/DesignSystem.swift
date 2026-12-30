@@ -90,27 +90,6 @@ struct CanvasPage<Content: View>: View {
     }
 }
 
-extension TaskPhase {
-    /// Plain-language lifecycle label for a task, as the owner sees it.
-    var lifecycleLabel: String {
-        switch self {
-        case .requested: return "Received"
-        case .policyChecked: return "Checking access"
-        case .queued: return "Waiting"
-        case .running: return "Working"
-        case .retrieved: return "Searching sources"
-        case .drafted: return "Preparing an answer"
-        case .verified: return "Checking the answer"
-        case .waitingForOwner: return "Waiting for you"
-        case .completed: return "Completed"
-        case .partiallyCompleted: return "Completed with limitations"
-        case .failed: return "Failed"
-        case .cancelled: return "Cancelled"
-        case .expired: return "Expired"
-        }
-    }
-}
-
 /// The one next step for a page with nothing to show: a single plain accent button, no explanation.
 struct NextStepButton: View {
     let title: String
