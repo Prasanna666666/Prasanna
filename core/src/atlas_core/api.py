@@ -32,7 +32,6 @@ from .events import SafeLog, new_id
 from .identity import H_VERSION, BootstrapGate, ClientRegistry, VerifiedClient
 from .read_audit import count_of
 from .reply_proof import PUBLIC_KEY, SIGNATURE, canonical_reply, request_binding
-from .rules import load_rules
 from .service import (
     AGENT_PREFIX,
     HEALTH_DOMAIN,
@@ -65,6 +64,7 @@ from .service import (
     WorkspacePort,
     XTimelinePort,
     format_passage_location,
+    load_rules,
     task_outcome_record,
     too_vague,
 )
