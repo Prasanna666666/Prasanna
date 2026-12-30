@@ -124,6 +124,7 @@ def test_foundation_database_open_calls_pin_connector_scope_path_and_key():
             ("mail.py", "MailIndex"),
             ("photo_index.py", "PhotoIndex"),
             ("memory.py", "MemoryStore"),
+            ("learning.py", "LearningStore"),
             ("recordstore.py", "RecordStore"),
             ("tasks.py", "TaskStore"),
         )
