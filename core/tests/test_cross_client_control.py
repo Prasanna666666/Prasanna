@@ -198,13 +198,13 @@ def test_a_lost_core_is_shown_as_reconnecting_then_disconnected_and_recovers(wor
 def test_the_native_clients_name_the_control_route_and_reconnecting_state():
     """Swift is not compiled here; the sources are checked for the control operations and the explicit states."""
     native = Path(__file__).resolve().parents[2] / "native"
-    client = (native / "macos" / "Sources" / "AtlasMacClient" / "CoreClient.swift").read_text()
+    client = (native / "shared" / "AtlasCoreShared" / "Sources" / "AtlasMacClient" / "CoreClient.swift").read_text()
     state = (native / "ios" / "Sources" / "MobileState.swift").read_text()
     views = (native / "ios" / "Sources" / "RemoteViews.swift").read_text()
     assert '"/v1/handoffs/control"' in client and "control: Bool" in client
     assert "case unavailable, checking, authorized, reconnecting, failed(String)" in state and "controlShared" in state
     assert "followUpOf: sharedFollowUp ?? prior" in state and "state.continueShared(taskID)" in views
-    assert "public let state: String?" in (native / "macos" / "Sources" / "AtlasMacClient" / "Contracts.swift").read_text()
+    assert "public let state: String?" in (native / "shared" / "AtlasCoreShared" / "Sources" / "AtlasMacClient" / "Contracts.swift").read_text()
     assert (
         "device.connection" in (native / "macos" / "Sources" / "AtlasMacUI" / "SettingsScreen.swift").read_text()
     )  # the connection state moved to Settings with the Mac redesign (NA-46)
