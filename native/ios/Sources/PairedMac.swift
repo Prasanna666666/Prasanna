@@ -48,5 +48,7 @@ enum PairedMac {
 
     static func save(_ enrolment: Enrolment) throws { try store.save(enrolment) }
 
-    static func forget() { store.erase() }
+    static func forget() throws {
+        guard store.erase() else { throw AtlasError.local("keychain") }
+    }
 }
