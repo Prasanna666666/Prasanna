@@ -102,6 +102,14 @@ final class MobileStateTests: XCTestCase {
         XCTAssertFalse(state.isAuthorized)
     }
 
+    @MainActor func testFailedPairingRemovalKeepsTheVerifiedSession() {
+        let state = MobileState(session: MobileSession(verifiedConnection: FixtureConnection(), allowedSources: ["mail"]))
+        state.forgetPairing { throw NativeCoreError.failed }
+        XCTAssertTrue(state.hasConnectionInput)
+        XCTAssertNotNil(state.session)
+        XCTAssertEqual(state.pairingNotice, "The pairing could not be removed from this iPhone. Nothing was cleared; try again.")
+    }
+
     @MainActor func testLocalAttachmentBlocksTextOnlySubmission() async throws {
         let fixture = FixtureConnection()
         let state = MobileState(session: MobileSession(verifiedConnection: fixture, allowedSources: ["documents"]))
