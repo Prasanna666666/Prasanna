@@ -52,7 +52,7 @@ The native summary pages are not proof of complete parity with each website sub-
 
 These are the concrete gaps to build or finish. The website/Core feature exists; the native app does not yet expose a matching complete workflow in the inspected UI/client:
 
-1. Memory: search, remember, correct, expiry, deletion review/audit and source inspection.
+1. Memory: shared Core client now has typed owner-gated search, remember, correct, expiry, deletion-gateway, deletion-audit and source-inspection contracts (30 Dec 2026); complete Mac/iPhone UI, review states and end-to-end parity remain open.
 2. Practice: native practice/rehearsal state and interaction.
 3. Goals: goal list/progress, create/change and preview workflow.
 4. Calendar: calendar planning/preview, local calendar targets and create flow.
