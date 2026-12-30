@@ -146,10 +146,12 @@ def test_a_paired_device_cannot_pause_or_resume_and_extra_fields_are_refused(des
 
 def test_the_native_client_names_the_session_routes_and_controls():
     """The Mac client is Swift and is not compiled here; its source is checked to use the same session routes and actions."""
-    native = Path(__file__).resolve().parents[2] / "native" / "shared" / "AtlasCoreShared" / "Sources"
-    client = (native / "AtlasMacClient" / "CoreClient.swift").read_text()
-    model = (native / "AtlasMacUI" / "WorkspaceModel.swift").read_text()
-    contracts = (native / "AtlasMacClient" / "Contracts.swift").read_text()
+    native = Path(__file__).resolve().parents[2] / "native"
+    shared = native / "shared" / "AtlasCoreShared" / "Sources"
+    macos = native / "macos" / "Sources"
+    client = (shared / "AtlasMacClient" / "CoreClient.swift").read_text()
+    model = (macos / "AtlasMacUI" / "WorkspaceModel.swift").read_text()
+    contracts = (shared / "AtlasMacClient" / "Contracts.swift").read_text()
     assert '"/v1/desktop/session"' in client and '"/v1/desktop/windows"' in client and '["pause", "resume", "stop"]' in client
     # 27 Dec 2026 redesign: no screen calls the desktop controls yet; the model keeps them and the contract carries the steps.
     assert "func changeDesktop(_ action: String)" in model and "desktop = try await core.changeDesktop(action)" in model
