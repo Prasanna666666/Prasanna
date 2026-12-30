@@ -200,7 +200,7 @@ class LiveMailEvidence:
         header_scores: list[float] = []
         body_added = False
         for part, start, end, quoted in spans:
-            score = matched(words, source.text[start:end])
+            score = float(matched(words, source.text[start:end]))
             if score <= 0:
                 continue
             passage = self._passage(source, part, start, end)
@@ -257,7 +257,7 @@ class LiveMailEvidence:
                     title=name,
                 ),
             )
-            score = matched(words, text)
+            score = float(matched(words, text))
             if score > 0:
                 found.append((score, self._passage(source, "attachment", 0, len(text))))
         return found
