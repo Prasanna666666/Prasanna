@@ -4,7 +4,7 @@ A SwiftUI app (iOS 17 or later), not a web view. It has no model and no database
 
 * **Set up:** `docs/setup/3-IPHONE.md`. It covers installing from Xcode, pairing, and Tailscale for use away from home.
 * **Tests:** the `AtlasIOS` scheme on any simulator. Synthetic data only. The hosted "Native apps" and "Real checks" workflows build the app and run them.
-* **Shared code:** the `AtlasMacClient` product from `../shared/AtlasCoreShared` (the package is platform-neutral despite its legacy product name).
+* **Shared code:** the `AtlasCoreShared` package at `../shared/AtlasCoreShared`. The Swift module remains `AtlasMacClient` for source compatibility; the neutral product name is used by the Mac package.
 
 What is particular to the phone:
 
