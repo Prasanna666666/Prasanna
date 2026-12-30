@@ -8,7 +8,7 @@ A SwiftUI app (macOS 14 or later), not an embedded website. It shows the same pa
 
 | Part | What it holds |
 |---|---|
-| `AtlasMacClient` | The signed Core client, the API shapes and the figures. Shared with the iPhone app. |
+| `AtlasCoreShared` (module `AtlasMacClient`) | The shared typed Core client, API contracts and presentation helpers. Shared with iPhone and iPad. |
 | `AtlasMacUI` | Home chat, Today, the life pages, Actions and Settings. |
 | `AtlasMacApp` | Starts and watches the Core, and keeps the app's enrolment in an owner-only file, so opening it never asks for a password. |
 
