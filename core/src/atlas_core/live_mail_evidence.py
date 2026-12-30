@@ -196,7 +196,9 @@ class LiveMailEvidence:
         runs = body_runs(parsed.body)
         spans = [("headers", start, end, False) for start, end in parsed.header_spans()]
         spans.extend(("body", body_start + start, body_start + end, quoted) for start, end, quoted in runs)
-        found, header_scores, body_added = [], [], False
+        found: list[tuple[float, dict[str, Any]]] = []
+        header_scores: list[float] = []
+        body_added = False
         for part, start, end, quoted in spans:
             score = matched(words, source.text[start:end])
             if score <= 0:
