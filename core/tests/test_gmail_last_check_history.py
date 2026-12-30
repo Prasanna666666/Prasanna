@@ -225,10 +225,11 @@ def test_the_card_escapes_the_stored_check_address_and_shows_none_when_none_was_
     from atlas_connections_web import Gmail, _gmail_card
 
     hostile = "<img src=x>@example.test"
-    card = _gmail_card(Gmail(site="not_connected", last_check=(WHEN, True), checked_for=hostile))
+    card = _gmail_card(Gmail(status="not_connected", last_check=WHEN, account=hostile))
     assert "made for <strong>&lt;img src=x&gt;@example.test</strong>" in card and "<img" not in card
-    assert "made for" not in _gmail_card(Gmail(site="not_connected", last_check=(WHEN, True)))
-    assert "made for" not in _gmail_card(Gmail(site="not_connected", last_check=(None, False), checked_for=hostile))
+    assert "before restart; not checked since restart" in card
+    assert "made for" not in _gmail_card(Gmail(status="not_connected", last_check=WHEN))
+    assert "made for" not in _gmail_card(Gmail(status="not_connected", account=hostile))
 
 
 # R106 (connections storage): the history lives in protected storage, sealed; a clear reports only a durable write.
