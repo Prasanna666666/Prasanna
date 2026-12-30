@@ -205,7 +205,19 @@ class LiveMailEvidence:
             found.append((max(header_scores), passage))
         return found
 
-    def _attachment_passages(self, owner: str, provider: str, ticket: str, position: int, message_id: str, digest: str, words: set[str], query: str, current: Callable[[], bool], rules: Any) -> list[tuple[float, dict[str, Any]]] | None:  # noqa: PLR0913 - explicit owner, provider ticket, original identity and grant
+    def _attachment_passages(
+        self,
+        owner: str,
+        provider: str,
+        ticket: str,
+        position: int,
+        message_id: str,
+        digest: str,
+        words: list[str],
+        query: str,
+        current: Callable[[], bool],
+        rules: Any,
+    ) -> list[tuple[float, dict[str, Any]]] | None:  # noqa: PLR0913 - explicit owner, provider ticket, original identity and grant
         result = self._attachments(owner, provider, ticket, position, digest, current)
         if not current():
             return None
@@ -222,8 +234,18 @@ class LiveMailEvidence:
             if not isinstance(part, str) or not isinstance(name, str) or not text or not valid():
                 continue
             source_id = self._source_id(provider, message_id, digest, rules.attachment_type, part)
-            source = StoredSource(source_id, rules.attachment_type, text, parts={"attachment": (0, len(text))}, sensitivity=rules.sensitivity_of(rules.attachment_type), title=name)
-            self._remember(source_id, _Reference(provider, query=query, original_sha256=digest, source_type=rules.attachment_type, message_id=message_id, part=part, title=name))
+            source = StoredSource(
+                source_id,
+                rules.attachment_type,
+                text,
+                parts={"attachment": (0, len(text))},
+                sensitivity=rules.sensitivity_of(rules.attachment_type),
+                title=name,
+            )
+            self._remember(
+                source_id,
+                _Reference(provider, query=query, original_sha256=digest, source_type=rules.attachment_type, message_id=message_id, part=part, title=name),
+            )
             score = matched(words, text)
             if score > 0:
                 found.append((score, self._passage(source, "attachment", 0, len(text))))
