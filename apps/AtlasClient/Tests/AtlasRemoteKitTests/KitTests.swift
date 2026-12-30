@@ -47,6 +47,22 @@ final class SigningTests: XCTestCase {
         XCTAssertFalse(PairingInvite.isTailscaleAddress("https://evilts.net"))
     }
 
+    func testKeychainEnrolmentReplacementKeepsExactlyTheLatestVerifiedPairing() throws {
+        let store = KeychainEnrolmentStore(service: "com.atlas.tests.pairing.\\(UUID().uuidString)")
+        defer { XCTAssertTrue(store.erase()) }
+        let first = Enrolment(clientID: "first", keyBytes: Data([1]), role: .member,
+                              address: "https://first.tailnet.ts.net", fingerprint: String(repeating: "a", count: 64))
+        let second = Enrolment(clientID: "second", keyBytes: Data([2]), role: .member,
+                               address: "https://second.tailnet.ts.net", fingerprint: String(repeating: "b", count: 64))
+
+        try store.save(first)
+        XCTAssertEqual(store.load(), first)
+        try store.save(second)
+        XCTAssertEqual(store.load(), second)
+        XCTAssertTrue(store.erase())
+        XCTAssertNil(store.load())
+    }
+
     func testAResentQuestionKeepsItsKeyAndAnApprovalGivesOneKey() throws {
         let body = try CoreClient.questionBody("q", scope: ["documents"])
         var state = ClientState()
