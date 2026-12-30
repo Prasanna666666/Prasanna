@@ -115,7 +115,8 @@ final class CoreClientTests: XCTestCase {
         let paired = NativeCoreClient(connection: pairedConnection, role: .pairedDevice(allowedSources: ["documents"]))
         do { _ = try await paired.memories(); XCTFail("Paired devices must not read private memory") }
         catch { XCTAssertEqual(error as? NativeCoreError, .permission) }
-        XCTAssertTrue(await pairedConnection.observed().isEmpty)
+        let pairedCalls = await pairedConnection.observed()
+        XCTAssertTrue(pairedCalls.isEmpty)
     }
 
     func testMemoryCorrectionAndExpiryUseExactVersionAndExplicitNull() async throws {
