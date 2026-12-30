@@ -658,6 +658,24 @@ final class WorkspaceModel: ObservableObject {
         memoryBusy = true; defer { memoryBusy = false }
         do { memories = try await core.memories(query: query) } catch { memories = nil; describe(error) }
     }
+    func saveMemory(_ text: String) async {
+        guard let core, !memoryBusy else { return }
+        memoryBusy = true; defer { memoryBusy = false }
+        do { _ = try await core.rememberMemory(text: text); await loadMemories() }
+        catch { describe(error) }
+    }
+    func correctMemory(_ record: MemoryRecord, text: String) async {
+        guard let core, !memoryBusy else { return }
+        memoryBusy = true; defer { memoryBusy = false }
+        do { _ = try await core.correctMemory(record.memoryId, expectedVersion: record.version, text: text); await loadMemories() }
+        catch { describe(error) }
+    }
+    func updateMemoryExpiry(_ record: MemoryRecord, expiresAt: String?) async {
+        guard let core, !memoryBusy else { return }
+        memoryBusy = true; defer { memoryBusy = false }
+        do { _ = try await core.setMemoryExpiry(record.memoryId, expectedVersion: record.version, expiresAt: expiresAt); await loadMemories() }
+        catch { describe(error) }
+    }
     func inspectMemory(_ record: MemoryRecord) async {
         guard let core, !memoryBusy else { return }
         memoryBusy = true; defer { memoryBusy = false }; memorySourcePreview = nil
