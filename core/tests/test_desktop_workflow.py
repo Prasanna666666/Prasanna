@@ -146,7 +146,7 @@ def test_a_paired_device_cannot_pause_or_resume_and_extra_fields_are_refused(des
 
 def test_the_native_client_names_the_session_routes_and_controls():
     """The Mac client is Swift and is not compiled here; its source is checked to use the same session routes and actions."""
-    native = Path(__file__).resolve().parents[2] / "native" / "macos" / "Sources"
+    native = Path(__file__).resolve().parents[2] / "native" / "shared" / "AtlasCoreShared" / "Sources"
     client = (native / "AtlasMacClient" / "CoreClient.swift").read_text()
     model = (native / "AtlasMacUI" / "WorkspaceModel.swift").read_text()
     contracts = (native / "AtlasMacClient" / "Contracts.swift").read_text()
