@@ -219,9 +219,7 @@ class LiveMailEvidence:
     def _attachment_passages(
         self, selected: _AttachmentSearch, words: list[str], current: Callable[[], bool], rules: Any
     ) -> list[tuple[float, dict[str, Any]]] | None:
-        result = self._attachments(
-            selected.owner, selected.provider, selected.ticket, selected.position, selected.digest, current
-        )
+        result = self._attachments(selected.owner, selected.provider, selected.ticket, selected.position, selected.digest, current)
         if not current():
             return None
         if result is None:
@@ -236,9 +234,7 @@ class LiveMailEvidence:
             text, part, name = choice["text"], choice.get("part"), choice.get("name")
             if not isinstance(part, str) or not isinstance(name, str) or not text or not valid():
                 continue
-            source_id = self._source_id(
-                selected.provider, selected.message_id, selected.digest, rules.attachment_type, part
-            )
+            source_id = self._source_id(selected.provider, selected.message_id, selected.digest, rules.attachment_type, part)
             source = StoredSource(
                 source_id,
                 rules.attachment_type,
