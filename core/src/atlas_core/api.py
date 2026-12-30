@@ -1066,21 +1066,10 @@ class CoreApi:
         granted.append(source)
         return found
 
-    def _insights(self, request: Request, client: str) -> Response:  # noqa: PLR0912 - one read per source area
-        """INS-01: insight cards. Each input is read only under its own grant; numbers come from code, the model only words them."""
-        if request.method != "GET":
-            raise _method_error(request)
-        if urlsplit(request.target).query:
-            raise CoreError("invalid_request")
-        if not self._owner_or_paired(client):
-            raise CoreError("forbidden")
-        owner = self._active_local_owner(client)
-        mail_stamps = self._mail_source_stamps(owner)
-        names = self._service.insight_sources()
-        granted: list[str] = []
+    def _insight_inputs(self, owner: str | None, names: Mapping[str, str], granted: list[str]) -> tuple[Any, ...]:
         money = self._allowed(self._service.finance_summary, names["money"], granted)
         health = self._allowed(lambda: self._service.health_summary(None), names["wellbeing"], granted)
-        docs: list[dict[str, Any]] | None = None
+        docs = None
         if self._consent is not None and (owner or self._service.device_may_list_documents()):
             listed = self._insight_read(self._consent.list_documents)
             if listed is not None:
@@ -1106,7 +1095,22 @@ class CoreApi:
                 travel = None
         trips = self._trip_weather_facts() if owner else None
         if trips:
-            granted.append("travel")  # the model may word these facts only under the Travel grant
+            granted.append("travel")
+        return money, docs, mail, travel, health, trips
+
+    def _insights(self, request: Request, client: str) -> Response:
+        """INS-01: insight cards. Each input is read only under its own grant; numbers come from code, the model only words them."""
+        if request.method != "GET":
+            raise _method_error(request)
+        if urlsplit(request.target).query:
+            raise CoreError("invalid_request")
+        if not self._owner_or_paired(client):
+            raise CoreError("forbidden")
+        owner = self._active_local_owner(client)
+        mail_stamps = self._mail_source_stamps(owner)
+        names = self._service.insight_sources()
+        granted: list[str] = []
+        money, docs, mail, travel, health, trips = self._insight_inputs(owner, names, granted)
         if not granted:
             return self._reply(200, {"status": "no_source", "cards": []}, "InsightList", "1.1")
         cards, model_unavailable = self._service.insight_cards(
