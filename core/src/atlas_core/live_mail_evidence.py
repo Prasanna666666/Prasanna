@@ -46,6 +46,7 @@ class _AttachmentSearch:
     message_id: str
     digest: str
     query: str
+    ticket_current: Callable[[], bool]
 
 
 class LiveMailEvidence:
@@ -187,8 +188,8 @@ class LiveMailEvidence:
             "text": source.text[start:end],
         }
 
-    def _mail_passages(self, provider: str, item: dict[str, Any], words: list[str], query: str, digest: str) -> list[tuple[float, dict[str, Any]]]:
-        if not item["text"]:
+    def _mail_passages(self, provider: str, item: dict[str, Any], words: list[str], query: str, digest: str, still_current: Callable[[], bool]) -> list[tuple[float, dict[str, Any]]]:
+        if not item["text"] or not still_current():
             return []
         source, parsed = self._message_source(provider, item)
         self._remember(source.source_id, _Reference(provider, query, digest, load_rules().mail_index_source, item["message_id"], title=parsed.subject))
@@ -225,16 +226,16 @@ class LiveMailEvidence:
         if not current():
             return None
         if result is None:
-            return [] if current() else None
+            return [] if current() and selected.ticket_current() else None
         attachments, valid = result
-        if not valid():
+        if not valid() or not selected.ticket_current():
             return None
         found: list[tuple[float, dict[str, Any]]] = []
         for choice in attachments["choices"][:4]:
             if not isinstance(choice, dict) or choice.get("status") != "previewed" or choice.get("partial") or not isinstance(choice.get("text"), str):
                 continue
             text, part, name = choice["text"], choice.get("part"), choice.get("name")
-            if not isinstance(part, str) or not isinstance(name, str) or not text or not valid():
+            if not isinstance(part, str) or not isinstance(name, str) or not text or not valid() or not selected.ticket_current():
                 continue
             source_id = self._source_id(selected.provider, selected.message_id, selected.digest, rules.attachment_type, part)
             source = StoredSource(
@@ -298,12 +299,12 @@ class LiveMailEvidence:
                     if not current() or not ticket_current():
                         return []
                     continue
-                item, _valid = preview
+                item, still_current = preview
                 digest, message_id = item["original_sha256"], item["message_id"]
                 if source_type == mail_type:
-                    passages.extend(self._mail_passages(provider, item, words, query, digest))
+                    passages.extend(self._mail_passages(provider, item, words, query, digest, still_current))
                     continue
-                selected_attachment = _AttachmentSearch(owner, provider, ticket, position, message_id, digest, query)
+                selected_attachment = _AttachmentSearch(owner, provider, ticket, position, message_id, digest, query, ticket_current)
                 found = self._attachment_passages(selected_attachment, words, current, rules)
                 if found is None:
                     return []
