@@ -167,9 +167,9 @@ LAYER = {
     "automation_levels": 1,  # PRD-4-13: observe/prepare/reversible/consequential/delegate narrow what the gateway runs
     "speech": 1,  # PRD-4-21: on-device recogniser only, reviewed transcript, typed fallback
     "screen_summary": 1,  # UC-036: one-shot screen summary on explicit owner request; no continuous capture
-    "mail_search": 1,  # search, sort, filter and encrypted attachment text over granted messages; no network
+    "live_mail_evidence": 5,  # provider-backed mail evidence; shared chat and dashboard retrieval, no mailbox index
     "mail_attachment_facts": 1,  # INS-01 / PAGE-01: pure attachment facts from stored entries; imports nothing; no network
-    "mail_bridge": 2,  # the mail connector bridge over mail_search; loopback with a token; no actions
+    "learning": 4,  # encrypted, owner-scoped learning store
     "mail_compose": 2,  # encrypted drafts and approval-gated send (through actions only)
     "occasions": 2,  # UC-024: owner-approved dates, preferences and commitments; prepares drafts, never sends
     "web_task": 2,  # reads first, then every act waits for one approval (through actions only)
@@ -185,7 +185,7 @@ LAYER = {
     "provider_mail_search": 3,  # fixed read-only provider requests; no account or user-selected URL
     "provider_native_search": 1,  # PRD-4-18: fixed read-only calendar, file and work searches over the constrained transport; keeps nothing
     "provider_mail_loopback": 1,  # fixed short-lived IPv4 loopback OAuth callback; no outbound connection
-    "gmail_mailbox": 5,  # MAIL-09: the owner's Gmail behind the mailbox contract; the sign-in stays in the Keychain
+    "gmail_sign_in": 4,  # fixed OAuth sign-in and token renewal over the provider transport
     "provider_mail_oauth": 3,  # one-use PKCE for fixed desktop providers; no listener or persistence
     "provider_mail_connect": 5,  # owner-scoped desktop OAuth lifecycle; no browser launch
     "provider_mail_session": 4,  # scoped in-memory provider links and exact search tickets
