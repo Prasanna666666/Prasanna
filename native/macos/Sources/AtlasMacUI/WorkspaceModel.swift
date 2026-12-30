@@ -661,19 +661,19 @@ final class WorkspaceModel: ObservableObject {
     func saveMemory(_ text: String) async {
         guard let core, !memoryBusy else { return }
         memoryBusy = true; defer { memoryBusy = false }
-        do { _ = try await core.rememberMemory(text: text); await loadMemories() }
+        do { _ = try await core.rememberMemory(text: text); memories = try await core.memories() }
         catch { describe(error) }
     }
     func correctMemory(_ record: MemoryRecord, text: String) async {
         guard let core, !memoryBusy else { return }
         memoryBusy = true; defer { memoryBusy = false }
-        do { _ = try await core.correctMemory(record.memoryId, expectedVersion: record.version, text: text); await loadMemories() }
+        do { _ = try await core.correctMemory(record.memoryId, expectedVersion: record.version, text: text); memories = try await core.memories() }
         catch { describe(error) }
     }
     func updateMemoryExpiry(_ record: MemoryRecord, expiresAt: String?) async {
         guard let core, !memoryBusy else { return }
         memoryBusy = true; defer { memoryBusy = false }
-        do { _ = try await core.setMemoryExpiry(record.memoryId, expectedVersion: record.version, expiresAt: expiresAt); await loadMemories() }
+        do { _ = try await core.setMemoryExpiry(record.memoryId, expectedVersion: record.version, expiresAt: expiresAt); memories = try await core.memories() }
         catch { describe(error) }
     }
     func inspectMemory(_ record: MemoryRecord) async {
@@ -687,7 +687,7 @@ final class WorkspaceModel: ObservableObject {
         memoryBusy = true; defer { memoryBusy = false }; memoryDeleteOutcome = nil
         do {
             memoryDeleteOutcome = try await core.requestMemoryDeletion([record.memoryId])
-            await loadMemories()
+            memories = try await core.memories()
             memoryDeletionAudit = try? await core.memoryDeletionAudit()
         } catch { describe(error) }
     }
