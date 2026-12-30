@@ -35,10 +35,8 @@ struct MobileHomeView: View {
             Spacer()
             Image(systemName: "a.circle.fill").font(.system(size: 58)).foregroundStyle(AtlasStyle.accent).accessibilityHidden(true)
             Text(MobileTodayView.greeting).font(AtlasStyle.display(32)).accessibilityAddTraits(.isHeader)
-            if state.isFirstRun {
-                Button("Allow Atlas to read your records") { Task { await state.allowDefaultSources() } }
-                    .buttonStyle(.borderedProminent).controlSize(.large).tint(AtlasStyle.accent).disabled(!state.isAuthorized)
-                if let notice = state.firstRunNotice { QuietLine(text: notice) }
+            if state.allowedSources.isEmpty {
+                QuietLine(text: "Choose sources on your Mac. This phone can use only what your Mac has allowed.")
             }
             Spacer()
         }

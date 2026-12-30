@@ -115,11 +115,6 @@ final class MobileState: ObservableObject {
     @Published private(set) var citationText: String?
     @Published private(set) var citationNotice: String?
     @Published private var currentConversationStart = 0
-    /// NA-47: the Mac's default sources and first-run key. Shown once; a later withdrawal does not bring the step back.
-    static let defaultSources = ["documents", "finance", "health", "calendar", "notes"]
-    static let defaultSourcesGrantedKey = "atlas.native.defaultSourcesGranted"
-    @Published private(set) var isFirstRun = !UserDefaults.standard.bool(forKey: MobileState.defaultSourcesGrantedKey)
-    @Published private(set) var firstRunNotice: String?
 
     /// Set once this phone is paired (NA-62); nil means the pairing screen is shown.
     @Published private(set) var session: MobileSession?

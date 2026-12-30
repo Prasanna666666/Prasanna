@@ -75,7 +75,6 @@ struct MobileSettingsView: View {
     @AppStorage(AtlasPreferences.notifyBillsKey) private var notifyBills = true
     @AppStorage(AtlasPreferences.notifyTripsKey) private var notifyTrips = true
     @AppStorage(AtlasPreferences.notifyHealthKey) private var notifyHealth = true
-    @Environment(\.openURL) private var openURL
     // More > Sources: the list from GET /v1/sources (or every known source as not connected when the Core does not answer).
     @State private var sources: SourceList?
     @State private var openedSetup: Set<String> = []
@@ -315,9 +314,15 @@ struct MobileSettingsView: View {
                 Spacer(minLength: 8)
                 Text(source.plainStatus).font(AtlasStyle.body).foregroundStyle(AtlasStyle.muted)
                     .multilineTextAlignment(.trailing)
-                if let action = source.action, let label = source.buttonLabel {
-                    Button(label) { Task { await runSourceAction(source, action) } }
-                        .buttonStyle(.plain).font(AtlasStyle.body).foregroundStyle(AtlasStyle.accent)
+                if let action = source.action {
+                    if action == "setup", let label = source.buttonLabel {
+                        Button(label) { runSourceAction(source, action) }
+                            .buttonStyle(.plain).font(AtlasStyle.body).foregroundStyle(AtlasStyle.accent)
+                    } else if action == "allow" {
+                        Text("Manage on Mac").font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
+                    } else if action == "connect" {
+                        Text("Connect on Mac").font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
+                    }
                 }
             }
             .padding(.vertical, 14)
@@ -329,31 +334,9 @@ struct MobileSettingsView: View {
         }
     }
 
-    /// Allow grants the source through the consent route; Connect opens the Gmail sign-in (mail only); Setup shows its sentence.
-    private func runSourceAction(_ source: SourceList.Source, _ action: String) async {
-        guard let client = state.nativeClient else { return }
-        switch action {
-        case "allow":
-            do {
-                _ = try await client.allowSources([source.id])
-                sourceNotice = nil
-                await state.refreshConnection()
-            } catch {
-                sourceNotice = (error as? NativeCoreError)?.errorDescription ?? "The paired Core did not confirm this request."
-            }
-            await loadSources()
-        case "connect" where source.id == "mail":
-            do {
-                openURL(try await client.beginGmailConnect())
-                sourceNotice = nil
-            } catch {
-                sourceNotice = (error as? NativeCoreError)?.errorDescription ?? "The paired Core did not confirm this request."
-            }
-        case "setup":
-            openedSetup.insert(source.id)
-        default:
-            break
-        }
+    /// Setup is explanatory only. Source grants and provider sign-in are owner actions performed on the Mac.
+    private func runSourceAction(_ source: SourceList.Source, _ action: String) {
+        if action == "setup" { openedSetup.insert(source.id) }
     }
 
     private func loadSources() async {
