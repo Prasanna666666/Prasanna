@@ -45,9 +45,19 @@ public struct KeychainEnrolmentStore {
     }
 
     public func save(_ enrolment: Enrolment) throws {
-        guard erase() else { throw AtlasError.local("keychain") }
+        let encoded = try JSONEncoder().encode(enrolment)
+        let attributes: [String: Any] = [
+            kSecValueData as String: encoded,
+            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        ]
+        // Replace the existing item in place. Deleting first would destroy a valid
+        // pairing if the subsequent add failed (for example, while Keychain is locked).
+        let status = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
+        if status == errSecSuccess { return }
+        guard status == errSecItemNotFound else { throw AtlasError.local("keychain") }
+
         var add = query
-        add[kSecValueData as String] = try JSONEncoder().encode(enrolment)
+        add[kSecValueData as String] = encoded
         add[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         guard SecItemAdd(add as CFDictionary, nil) == errSecSuccess else { throw AtlasError.local("keychain") }
     }
