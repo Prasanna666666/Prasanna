@@ -276,6 +276,9 @@ struct MobileSettingsView: View {
             }
             MobileGroup("This iPhone") {
                 ValueRow(label: "Mac Core", value: state.linkState.text)
+                if let pairingNotice = state.pairingNotice {
+                    Text(pairingNotice).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
+                }
                 Button("Check connection") { Task { await state.refreshConnection() } }
                     .buttonStyle(.plain).font(AtlasStyle.body).foregroundStyle(AtlasStyle.accent)
                     .padding(.vertical, 14)
