@@ -38,8 +38,8 @@
   A00000000000000000000043 = {isa = XCLocalSwiftPackageReference; relativePath = ../../apps/AtlasClient; };
   A00000000000000000000044 = {isa = XCSwiftPackageProductDependency; package = A00000000000000000000043; productName = AtlasRemoteKit; };
   A00000000000000000000045 = {isa = PBXBuildFile; productRef = A00000000000000000000044; };
-  A00000000000000000000041 = {isa = XCSwiftPackageProductDependency; package = A00000000000000000000040; productName = AtlasMacClient; };
-  A00000000000000000000042 = {isa = XCSwiftPackageProductDependency; package = A00000000000000000000040; productName = AtlasMacClient; };
+  A00000000000000000000041 = {isa = XCSwiftPackageProductDependency; package = A00000000000000000000040; productName = AtlasCoreShared; };
+  A00000000000000000000042 = {isa = XCSwiftPackageProductDependency; package = A00000000000000000000040; productName = AtlasCoreShared; };
   A00000000000000000000060 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A00000000000000000000031,A00000000000000000000032,A00000000000000000000033,A00000000000000000000034,A00000000000000000000035,A00000000000000000000039,A0000000000000000000003A,A0000000000000000000003B); runOnlyForDeploymentPostprocessing = 0; };
   A00000000000000000000061 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (A00000000000000000000037,A00000000000000000000045); runOnlyForDeploymentPostprocessing = 0; };
   A00000000000000000000062 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (A00000000000000000000098); runOnlyForDeploymentPostprocessing = 0; };
