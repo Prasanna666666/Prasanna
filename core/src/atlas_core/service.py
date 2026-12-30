@@ -2258,20 +2258,29 @@ class TaskService:
             answer = skill_calls.refused_answer(answer)  # still asked for after the last allowed round: never shown as the answer
         return answer, context, added, calls, limits, measured
 
+    def _draft_setup(self, task_id: str, token: PermitToken, question: str, passages: list[dict[str, Any]]) -> tuple[Any, ...]:
+        d = self._d
+        facts, turns, chat_record = self._chat_context(task_id, token, question)
+        background = d.store.record(task_id)["idempotency_key"].startswith("highlights-")
+        planned = d.store.checkpoint(task_id)[1].get("chat_plan", {})
+        talk = not passages and not background and bool(planned.get("proposed")) and not planned.get("queries")
+        alone = talk or (not passages and not facts and not any(answer for _, answer in turns))
+        if alone and (background or not self._can_plan(task_id) or d.store.checkpoint(task_id)[1].get("excluded_sensitive")):
+            return (self._no_evidence(task_id),)
+        ranked = self._prioritize_personal_sources(task_id, question, passages)
+        purpose = "talk" if talk else "reply" if alone else "answer"
+        context = self._builder.build(token, question, ranked, d.clock(), purpose, facts=facts, turns=turns)
+        d.log.emit("model.requested", "gate", task_id, count=len(context.passages))
+        return facts, turns, chat_record, background, planned, talk, alone, ranked, context
+
     def _draft(self, task_id: str, token: PermitToken, question: str, passages: list[dict[str, Any]]) -> None:
         d = self._d
         self._boundary(task_id)
         d.faults.hit("before:drafted")
-        facts, turns, chat_record = self._chat_context(task_id, token, question)
-        background = d.store.record(task_id)["idempotency_key"].startswith("highlights-")
-        planned = d.store.checkpoint(task_id)[1].get("chat_plan", {})
-        talk = not passages and not background and bool(planned.get("proposed")) and not planned.get("queries")  # the model chose to look nothing up
-        alone = talk or (not passages and not facts and not any(answer for _, answer in turns))  # no record to answer from: the model replies in its own words
-        if alone and (background or not self._can_plan(task_id) or d.store.checkpoint(task_id)[1].get("excluded_sensitive")):
-            return self._no_evidence(task_id)
-        ranked = self._prioritize_personal_sources(task_id, question, passages)
-        context = self._builder.build(token, question, ranked, d.clock(), "talk" if talk else "reply" if alone else "answer", facts=facts, turns=turns)
-        d.log.emit("model.requested", "gate", task_id, count=len(context.passages))
+        setup = self._draft_setup(task_id, token, question, passages)
+        if len(setup) == 1:
+            return
+        facts, turns, chat_record, background, planned, talk, alone, ranked, context = setup
         try:
             saved = d.store.checkpoint(task_id)[1]
             # A failed intent pass must not trigger personal-data retrieval, but it must not
