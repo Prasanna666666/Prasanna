@@ -110,6 +110,7 @@ final class MobileState: ObservableObject {
     @Published private(set) var handoffAnswer: ContinuitySnapshot?
     @Published private(set) var handoffExpiry: Date?
     @Published private(set) var handoffNotice: String?
+    @Published private(set) var pairingNotice: String?
     @Published private(set) var isSubmitting = false
     @Published private(set) var isReadingHandoff = false
     @Published private(set) var citationText: String?
@@ -164,13 +165,19 @@ final class MobileState: ObservableObject {
 
     /// NA-62: removes this phone's pairing and everything it displayed from the Mac.
     func forgetPairing() {
-        PairedMac.forget()
-        session = nil
-        turns = []
-        handoffs = nil
-        purgeAnswerCache()
-        linkState = .unavailable
-        handoffNotice = nil
+        do {
+            try PairedMac.forget()
+            session = nil
+            turns = []
+            handoffs = nil
+            purgeAnswerCache()
+            linkState = .unavailable
+            handoffNotice = nil
+            pairingNotice = nil
+        } catch {
+            // Keep the live session and its UI if Keychain did not confirm deletion.
+            pairingNotice = "The pairing could not be removed from this iPhone. Nothing was cleared; try again."
+        }
     }
 
     func changeSource(_ source: String, include: Bool) {
