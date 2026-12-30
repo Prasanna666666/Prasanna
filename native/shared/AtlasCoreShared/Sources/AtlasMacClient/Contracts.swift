@@ -745,3 +745,121 @@ public enum PageValue: Decodable, Sendable, Equatable {
         }
     }
 }
+
+// Governed memory workflows (API 1.1). These contracts expose the Core's existing
+// owner-only operations; native clients do not keep a second memory store.
+public struct MemoryProvenance: Decodable, Sendable {
+    public let kind: String
+    public let sourceId: String?
+    public let location: String?
+    public let reason: String?
+    public let fromFeedback: Bool?
+    public let fromAnswer: String?
+}
+
+public struct MemoryHistoryEntry: Decodable, Sendable {
+    public let version: Int
+    public let text: String
+    public let provenance: MemoryProvenance
+    public let confidence: String
+    public let replacedAt: String
+}
+
+public struct MemoryRecord: Decodable, Sendable, Identifiable {
+    public let memoryId: String
+    public let text: String
+    public let topic: String?
+    public let category: String?
+    public let provenance: MemoryProvenance
+    public let confidence: String
+    public let version: Int
+    public let createdAt: String
+    public let updatedAt: String
+    public let expiresAt: String?
+    public let history: [MemoryHistoryEntry]
+    public var id: String { memoryId }
+}
+
+public struct MemoryList: Decodable, Sendable {
+    public let items: [MemoryRecord]
+    public let truncated: Bool
+    public let nextCursor: String?
+}
+
+public struct MemoryDeletionList: Decodable, Sendable {
+    public struct Item: Decodable, Sendable, Identifiable {
+        public let memoryId: String
+        public let deletedAt: String
+        public let versionsRemoved: Int
+        public let reason: String
+        public var id: String { memoryId }
+    }
+    public let items: [Item]
+    public let truncated: Bool
+    public let nextCursor: String?
+}
+
+public struct MemorySourcePreview: Decodable, Sendable {
+    public let text: String
+    public let truncated: Bool
+}
+
+public struct MemoryDeleteOutcome: Decodable, Sendable {
+    public let status: String
+    public let code: String
+    public let approvalId: String?
+    public let category: Int?
+}
+
+public struct MemorySearchRequest: Encodable, Sendable {
+    public let query: String
+    public let settingsPage: Bool
+    public let category: String?
+    public let cursor: String?
+}
+
+public struct MemoryRememberRequest: Encodable, Sendable {
+    public let text: String
+    public let topic: String?
+    public let category: String?
+    public let confidence: String?
+    public let expiresAt: String?
+}
+
+public struct MemoryCorrectRequest: Encodable, Sendable {
+    public let memoryId: String
+    public let expectedVersion: Int
+    public let text: String
+}
+
+public struct MemoryExpiryRequest: Encodable, Sendable {
+    public let memoryId: String
+    public let expectedVersion: Int
+    public let expiresAt: String?
+
+    private enum CodingKeys: String, CodingKey { case memoryId, expectedVersion, expiresAt }
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(memoryId, forKey: .memoryId)
+        try c.encode(expectedVersion, forKey: .expectedVersion)
+        // nil is an explicit JSON null: it clears an expiry rather than leaving it unchanged.
+        try c.encode(expiresAt, forKey: .expiresAt)
+    }
+}
+
+public struct MemorySourceRequest: Encodable, Sendable {
+    public let memoryId: String
+    public let version: Int
+}
+
+public struct MemoryDeletionReview: Encodable, Sendable {
+    public let sourceId: String
+    public let snapshot: String
+}
+
+public struct MemoryDeleteRequest: Encodable, Sendable {
+    public let memoryIds: [String]
+    public let review: MemoryDeletionReview?
+    public let approvalId: String?
+}
+
