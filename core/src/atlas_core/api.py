@@ -1066,7 +1066,7 @@ class CoreApi:
         granted.append(source)
         return found
 
-    def _insight_inputs(self, owner: str | None, names: Mapping[str, str], granted: list[str]) -> tuple[Any, ...]:
+    def _insight_inputs(self, owner: bool, names: Mapping[str, str], granted: list[str]) -> tuple[Any, ...]:
         money = self._allowed(self._service.finance_summary, names["money"], granted)
         health = self._allowed(lambda: self._service.health_summary(None), names["wellbeing"], granted)
         docs = None

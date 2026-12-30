@@ -227,7 +227,7 @@ class LiveMailEvidence:
         attachments, valid = result
         if not valid():
             return None
-        found = []
+        found: list[tuple[float, dict[str, Any]]] = []
         for choice in attachments["choices"][:4]:
             if not isinstance(choice, dict) or choice.get("status") != "previewed" or choice.get("partial") or not isinstance(choice.get("text"), str):
                 continue

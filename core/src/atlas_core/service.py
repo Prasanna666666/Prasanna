@@ -2258,7 +2258,7 @@ class TaskService:
             answer = skill_calls.refused_answer(answer)  # still asked for after the last allowed round: never shown as the answer
         return answer, context, added, calls, limits, measured
 
-    def _draft_setup(self, task_id: str, token: PermitToken, question: str, passages: list[dict[str, Any]]) -> tuple[Any, ...]:
+    def _draft_setup(self, task_id: str, token: PermitToken, question: str, passages: list[dict[str, Any]]) -> tuple[Any, ...] | None:
         d = self._d
         facts, turns, chat_record = self._chat_context(task_id, token, question)
         background = d.store.record(task_id)["idempotency_key"].startswith("highlights-")
@@ -2266,7 +2266,8 @@ class TaskService:
         talk = not passages and not background and bool(planned.get("proposed")) and not planned.get("queries")
         alone = talk or (not passages and not facts and not any(answer for _, answer in turns))
         if alone and (background or not self._can_plan(task_id) or d.store.checkpoint(task_id)[1].get("excluded_sensitive")):
-            return (self._no_evidence(task_id),)
+            self._no_evidence(task_id)
+            return None
         ranked = self._prioritize_personal_sources(task_id, question, passages)
         purpose = "talk" if talk else "reply" if alone else "answer"
         context = self._builder.build(token, question, ranked, d.clock(), purpose, facts=facts, turns=turns)
@@ -2278,7 +2279,7 @@ class TaskService:
         self._boundary(task_id)
         d.faults.hit("before:drafted")
         setup = self._draft_setup(task_id, token, question, passages)
-        if len(setup) == 1:
+        if setup is None:
             return
         facts, turns, chat_record, background, planned, talk, alone, ranked, context = setup
         try:
