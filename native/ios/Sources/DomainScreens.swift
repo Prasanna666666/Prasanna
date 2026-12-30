@@ -78,7 +78,6 @@ struct MobileSettingsView: View {
     // More > Sources: the list from GET /v1/sources (or every known source as not connected when the Core does not answer).
     @State private var sources: SourceList?
     @State private var openedSetup: Set<String> = []
-    @State private var sourceNotice: String?
 
     enum MobileSettingsPage: String, CaseIterable, Identifiable {
         case general, data, notifications, more
@@ -273,10 +272,6 @@ struct MobileSettingsView: View {
                     }
                 } else {
                     ValueRow(label: "Loading sources", value: "")
-                }
-                if let sourceNotice {
-                    Text(sourceNotice).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
-                        .padding(.top, 8)
                 }
             }
             MobileGroup("This iPhone") {
