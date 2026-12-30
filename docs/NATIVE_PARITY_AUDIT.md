@@ -79,7 +79,7 @@ These are the concrete gaps to build or finish. The website/Core feature exists;
 
 ## Shared-code architecture
 
-The required single-source architecture and migration rules are documented in [`SHARED_NATIVE_ARCHITECTURE.md`](SHARED_NATIVE_ARCHITECTURE.md). The current iOS project still references the `AtlasMacClient` product from `native/macos` as well as `AtlasRemoteKit` from `apps/AtlasClient`; this is a confirmed ownership/dependency problem, not an acceptable final design. The shared-package migration and duplicate-client reconciliation remain incomplete. Do not interpret website/Core feature completeness as proof that native package architecture is complete.
+The required single-source architecture and migration rules are documented in [`SHARED_NATIVE_ARCHITECTURE.md`](SHARED_NATIVE_ARCHITECTURE.md). **Correction from direct source inspection (30 Dec 2026):** the iOS project references `../shared/AtlasCoreShared` and `../../apps/AtlasClient`; it does not reference a package rooted under `native/macos`. The shared package product is `AtlasCoreShared`, while its Swift target/module remains `AtlasMacClient` for compatibility. The previous claim that the iOS dependency itself was rooted under `native/macos` was stale. Remaining architecture work is module-name cleanup, auditing overlapping responsibilities between `AtlasCoreShared` and `AtlasRemoteKit`, and passing shared tests and both app builds. Do not interpret this correction as full architecture sign-off.
 
 ## Verification status
 
