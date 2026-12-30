@@ -188,7 +188,9 @@ class LiveMailEvidence:
             "text": source.text[start:end],
         }
 
-    def _mail_passages(self, provider: str, item: dict[str, Any], words: list[str], query: str, digest: str, still_current: Callable[[], bool]) -> list[tuple[float, dict[str, Any]]]:
+    def _mail_passages(
+        self, provider: str, item: dict[str, Any], words: list[str], query: str, digest: str, still_current: Callable[[], bool]
+    ) -> list[tuple[float, dict[str, Any]]]:
         if not item["text"] or not still_current():
             return []
         source, parsed = self._message_source(provider, item)
