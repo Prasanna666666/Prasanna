@@ -48,7 +48,7 @@ final class SigningTests: XCTestCase {
     }
 
     func testKeychainEnrolmentReplacementKeepsExactlyTheLatestVerifiedPairing() throws {
-        let store = KeychainEnrolmentStore(service: "com.atlas.tests.pairing.\\(UUID().uuidString)")
+        let store = KeychainEnrolmentStore(service: "com.atlas.tests.pairing.\(UUID().uuidString)")
         defer { XCTAssertTrue(store.erase()) }
         let first = Enrolment(clientID: "first", keyBytes: Data([1]), role: .member,
                               address: "https://first.tailnet.ts.net", fingerprint: String(repeating: "a", count: 64))
