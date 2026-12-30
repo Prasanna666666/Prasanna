@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import ast
+import hashlib
+import hmac
 import sqlite3
 from pathlib import Path
 
@@ -12,7 +14,7 @@ from kit.db import EncryptionError
 from kit.db import connect as open_store
 from test_app import World
 
-from atlas_core import designation, documents, mail, memory, recordstore, tasks
+from atlas_core import designation, documents, learning, mail, memory, recordstore, tasks
 from atlas_core.app import Core, CoreConfig
 from atlas_core.records import InMemoryRecords
 
@@ -180,6 +182,7 @@ def test_core_wires_only_its_own_synthetic_stores_to_their_dedicated_keys(tmp_pa
     w = World(tmp_path, mail=True)
     data = tmp_path / "core"
     expected = {data / f"{name}.db": KEY + "-" + name for name in ("tasks", "designation", "documents", "mail", "finance", "health", "memory", "edits")}
+    expected[data / "learning.db"] = hmac.new(expected[data / "memory.db"].encode("utf-8"), b"atlas-learning-store-v1", hashlib.sha256).hexdigest()
     opens: list[tuple[Path, str]] = []
 
     def guarded_open(path, key):
@@ -189,7 +192,7 @@ def test_core_wires_only_its_own_synthetic_stores_to_their_dedicated_keys(tmp_pa
         opens.append((p, key))
         return open_store(path, key)
 
-    for module in (designation, documents, mail, memory, recordstore, tasks):
+    for module in (designation, documents, learning, mail, memory, recordstore, tasks):
         monkeypatch.setattr(module, "connect", guarded_open)
     core = Core(
         CoreConfig(
