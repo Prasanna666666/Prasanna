@@ -4,9 +4,8 @@ import UIKit
 import AtlasMacClient
 import AtlasRemoteKit
 
-/// A verified paired-device connection must be supplied by the future private
-/// transport/pairing integration. No owner key, arbitrary host or credential
-/// is selected by this app.
+/// A verified paired-device connection is restored from this phone's Keychain or created from a Mac pairing invite.
+/// Only PairedMac supplies it; the app never accepts an arbitrary host, owner key or credential.
 struct MobileSession: Sendable {
     let client: NativeCoreClient
     let allowedSources: Set<String>
