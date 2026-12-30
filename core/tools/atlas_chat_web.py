@@ -966,7 +966,7 @@ def learning_insight_block(link: Any, task_id: str = "") -> str:
         f"<p>Current evidence favours <strong>{_e(strategy)}</strong> over {_e(compared)} "
         f"({observations} observations; conservative confidence floor {confidence_text}).</p>"
         f"{approval}"
-        "<p><small>This recommendation is not applied unless you approve it. Atlas never changes permissions or code by itself.</small></p></section>"
+        "<p><small>This is not an automatic change: the recommendation is applied only if you approve it. Atlas never changes permissions or code by itself.</small></p></section>"
     )
 
 
