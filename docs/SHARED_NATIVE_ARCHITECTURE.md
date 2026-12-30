@@ -1,6 +1,6 @@
 # Shared native architecture
 
-Status: required architecture decision; migration in progress.
+Status: implementation partially migrated; final architecture verification remains open.
 Branch: `genesis-stage2-foundation`.
 
 ## Non-negotiable rule
@@ -24,10 +24,10 @@ Atlas Core remains the source of truth for domain behaviour. Swift clients are a
 ## Current structure and problem
 
 - `apps/AtlasClient` already owns `AtlasRemoteKit`, including signing, pairing, authenticated replies and a Core API client.
-- `native/macos` owns the `AtlasMacClient` Swift package target, which contains typed API contracts, a second native Core client, continuity and some presentation helpers.
-- The iOS Xcode project currently links both local packages: `../macos` (product `AtlasMacClient`) and `../../apps/AtlasClient` (product `AtlasRemoteKit`). The iOS app imports `AtlasMacClient`.
-- This means the iPhone app consumes a target owned by the macOS package. It is shared in practice, but the ownership/name/package boundary is wrong and obscures which implementation is canonical.
-- The two client layers also overlap in responsibility. They must be reconciled deliberately; do not blindly merge clients with different transport/authentication contracts.
+- `native/shared/AtlasCoreShared` owns the shared Swift package. Its public product is `AtlasCoreShared`; the implementation target/module is still named `AtlasMacClient` for source compatibility. It contains typed API contracts, the native Core client, continuity, page presentation helpers and design tokens.
+- The iOS Xcode project links `../shared/AtlasCoreShared` (product `AtlasCoreShared`) and `../../apps/AtlasClient` (product `AtlasRemoteKit`). It does **not** reference a package rooted under `native/macos`. This corrects the stale dependency claim in the earlier parity audit.
+- The iOS source still imports the compatibility module name `AtlasMacClient`. The package's product and source target names therefore differ. This is a naming/compatibility debt, not evidence that iOS depends on the macOS package.
+- `native/macos/Package.swift` also consumes the shared package and `AtlasRemoteKit`; the macOS and iOS apps therefore consume the same two local packages. The distinct local Unix and remote Tailscale transports remain platform adapters.
 
 ## Migration rules
 
@@ -58,7 +58,7 @@ Neither app imports the other's target. Shared package code must compile for bot
 ## Completion criteria
 
 - [ ] The shared native package is the only owner of common native contracts, client operations and reusable workflow logic.
-- [ ] The iOS project no longer references a package rooted under `native/macos`.
+- [x] The iOS project no longer references a package rooted under `native/macos` (verified in `native/ios/AtlasIOS.xcodeproj/project.pbxproj`; it references `../shared/AtlasCoreShared`).
 - [ ] The macOS app and iPhone app both depend on the same shared package version/path.
 - [ ] No duplicate common implementations remain in platform targets.
 - [ ] Owner-only Core routes remain owner-only; paired-device restrictions remain enforced by Core and represented in shared APIs.
@@ -68,4 +68,4 @@ Neither app imports the other's target. Shared package code must compile for bot
 
 ## Current status
 
-This document records the target architecture and the confirmed dependency problem. The full package migration and duplicate-client reconciliation are not yet complete. Do not describe the architecture as fixed until all completion criteria above are checked with source and build evidence.
+The source package has already been extracted to `native/shared/AtlasCoreShared` and is consumed by both app projects. The earlier claim that iOS links the package from `native/macos` was stale and is corrected above. Remaining work: reconcile the compatibility module name (`AtlasMacClient`) with the neutral package name without breaking imports, inspect and remove any duplicated request/contract responsibilities between `AtlasCoreShared` and `AtlasRemoteKit`, prove owner/paired capability parity, and pass shared tests plus Mac/iPhone builds. The architecture is not signed off until those checks pass.
