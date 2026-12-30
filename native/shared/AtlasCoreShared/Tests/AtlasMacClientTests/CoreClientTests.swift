@@ -405,7 +405,7 @@ final class SharedNavigationContractTests: XCTestCase {
         XCTAssertEqual(AtlasDestination.finance.navigationTitle, "Money")
         XCTAssertEqual(AtlasDestination.settings.navigationTitle, "Me")
         XCTAssertEqual(AtlasDestination.investments.navigationTitle, "Investments")
-        XCTAssertEqual(Set(AtlasDestination.allCases.map(\\.rawValue)).count, AtlasDestination.allCases.count)
+        XCTAssertEqual(Set(AtlasDestination.allCases.map(\.rawValue)).count, AtlasDestination.allCases.count)
         XCTAssertTrue(AtlasDestination.allCases.allSatisfy { !$0.symbol.isEmpty })
     }
 }
