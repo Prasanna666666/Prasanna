@@ -98,6 +98,54 @@ final class CoreClientTests: XCTestCase {
         let calls = await connection.observed()
         XCTAssertEqual(calls.map(\.path), ["/v1/briefing", "/v1/conversations/search"])
     }
+    func testMemorySettingsSearchIsOwnerOnlyAndUsesTheCoreContract() async throws {
+        let connection = FixtureConnection([reply(#"{"items":[],"truncated":false}"#)])
+        let owner = NativeCoreClient(connection: connection)
+        let result = try await owner.memories(query: "project", category: "goal")
+        XCTAssertTrue(result.items.isEmpty)
+        let calls = await connection.observed()
+        XCTAssertEqual(calls.map(\.path), ["/v1/memory/search"])
+        let body = try XCTUnwrap(calls.first?.body)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        XCTAssertEqual(json["query"] as? String, "project")
+        XCTAssertEqual(json["settings_page"] as? Bool, true)
+        XCTAssertEqual(json["category"] as? String, "goal")
+
+        let pairedConnection = FixtureConnection([])
+        let paired = NativeCoreClient(connection: pairedConnection, role: .pairedDevice(allowedSources: ["documents"]))
+        do { _ = try await paired.memories(); XCTFail("Paired devices must not read private memory") }
+        catch { XCTAssertEqual(error as? NativeCoreError, .permission) }
+        XCTAssertTrue(await pairedConnection.observed().isEmpty)
+    }
+
+    func testMemoryCorrectionAndExpiryUseExactVersionAndExplicitNull() async throws {
+        let record = """
+        {"memory_id":"memory-12345678","text":"Corrected fact","provenance":{"kind":"owner_correction"},
+         "confidence":"confirmed","version":2,"created_at":"2026-01-01T00:00:00Z",
+         "updated_at":"2026-01-02T00:00:00Z","expires_at":null,"history":[]}
+        """
+        let connection = FixtureConnection([reply(record), reply(record)])
+        let client = NativeCoreClient(connection: connection)
+        _ = try await client.correctMemory("memory-12345678", expectedVersion: 1, text: "Corrected fact")
+        _ = try await client.setMemoryExpiry("memory-12345678", expectedVersion: 2, expiresAt: nil)
+        let calls = await connection.observed()
+        XCTAssertEqual(calls.map(\.path), ["/v1/memory/correct", "/v1/memory/expiry"])
+        let expiryBody = try XCTUnwrap(calls[1].body)
+        let expiryJSON = try XCTUnwrap(JSONSerialization.jsonObject(with: expiryBody) as? [String: Any])
+        XCTAssertTrue(expiryJSON.keys.contains("expires_at"))
+        XCTAssertTrue(expiryJSON["expires_at"] is NSNull)
+    }
+
+    func testMemoryDeletionReturnsApprovalGateWithoutAssumingDeletion() async throws {
+        let connection = FixtureConnection([reply(#"{"status":"needs_approval","code":"approval_required","approval_id":"0123456789abcdef","category":3}"#)])
+        let client = NativeCoreClient(connection: connection)
+        let result = try await client.requestMemoryDeletion(["memory-12345678"])
+        XCTAssertEqual(result.status, "needs_approval")
+        XCTAssertEqual(result.category, 3)
+        let calls = await connection.observed()
+        XCTAssertEqual(calls.map(\.path), ["/v1/memory/delete"])
+    }
+
     func testApprovalRecordsDecisionWithoutExecutingAction() async throws {
         let list = """
         {"items":[{"approval_id":"0123456789abcdef","action":"local.review","expires_at":"2099-01-01T12:00:00Z"}],"truncated":false}
