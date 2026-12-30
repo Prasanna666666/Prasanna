@@ -14,6 +14,9 @@ struct SettingsScreen: View {
     @State private var choosingBackupFolder = false
     @State private var confirmingRollback = false
     @State private var memoryQuery = ""
+    @State private var newMemoryText = ""
+    @State private var correctionText: [String: String] = [:]
+    @State private var expiryText: [String: String] = [:]
 
     @AppStorage(AtlasPreferences.appearanceKey) private var appearance = AtlasPreferences.Appearance.system
     @AppStorage(AtlasPreferences.textSizeKey) private var textSize = AtlasPreferences.TextSize.standard
@@ -193,12 +196,48 @@ struct SettingsScreen: View {
                     Button("Search") { Task { await model.loadMemories(query: memoryQuery) } }
                         .disabled(model.memoryBusy)
                 }
+                HStack(spacing: 10) {
+                    TextField("Add a memory you explicitly want saved", text: $newMemoryText)
+                        .textFieldStyle(.roundedBorder)
+                    Button("Save") {
+                        let value = newMemoryText.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !value.isEmpty else { return }
+                        Task { await model.saveMemory(value); newMemoryText = "" }
+                    }
+                    .disabled(model.memoryBusy || newMemoryText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
                 if let records = model.memories?.items, !records.isEmpty {
                     ForEach(records) { record in
                         VStack(alignment: .leading, spacing: 7) {
                             Text(record.text).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.text)
                             Text("\(record.category ?? "Uncategorised") · \(record.confidence) · version \(record.version)")
                                 .font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
+                            TextField("Correct this memory", text: Binding(
+                                get: { correctionText[record.memoryId] ?? record.text },
+                                set: { correctionText[record.memoryId] = $0 }
+                            ), axis: .vertical)
+                            .textFieldStyle(.roundedBorder)
+                            Button("Save correction") {
+                                let value = (correctionText[record.memoryId] ?? record.text).trimmingCharacters(in: .whitespacesAndNewlines)
+                                Task { await model.correctMemory(record, text: value) }
+                            }
+                            .disabled(model.memoryBusy || (correctionText[record.memoryId] ?? record.text).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                            HStack(spacing: 10) {
+                                TextField("Expiry (ISO 8601, optional)", text: Binding(
+                                    get: { expiryText[record.memoryId] ?? record.expiresAt ?? "" },
+                                    set: { expiryText[record.memoryId] = $0 }
+                                ))
+                                .textFieldStyle(.roundedBorder)
+                                Button("Set expiry") {
+                                    let value = expiryText[record.memoryId] ?? record.expiresAt ?? ""
+                                    Task { await model.updateMemoryExpiry(record, expiresAt: value.isEmpty ? nil : value) }
+                                }
+                                .disabled(model.memoryBusy)
+                                if record.expiresAt != nil {
+                                    Button("Clear") { Task { await model.updateMemoryExpiry(record, expiresAt: nil) } }
+                                        .disabled(model.memoryBusy)
+                                }
+                            }
                             HStack(spacing: 16) {
                                 Button("Inspect source") { Task { await model.inspectMemory(record) } }
                                 Button("Request deletion") { Task { await model.requestMemoryRemoval(record) } }
