@@ -1,13 +1,13 @@
 openapi: 3.1.0
 info:
   title: Atlas Core API
-  version: "1.0"
-  summary: The versioned boundary between the Atlas applications (macOS now, iOS later) and the Mac-host Atlas Core.
+  version: "1.1"
+  summary: The versioned boundary between the macOS, iPhone, iPad and browser clients and the Mac-host Atlas Core.
   description: |
     Language-neutral source of truth, with atlas-contracts.schema.json. A client is never trusted: the Core enforces
     the source policy before retrieval and before any model context is built. Every request is signed by a per-client key
-    (no localhost or Origin trust). Remote iOS connectivity is NOT specified here (G-O14); the same signed-request scheme is
-    the seam a remote transport would reuse.
+    (no localhost or Origin trust). Remote clients use the same signed-request contract over the authenticated
+    Core connection; platform transports are adapters and do not change the API contract.
 servers:
   - url: unix:///run/atlas/core.sock
     description: Local transport (Unix domain socket, owner-only, peer-credential checked).
