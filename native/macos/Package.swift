@@ -16,7 +16,7 @@ let package = Package(
         
         .target(name: "AtlasMacUI", dependencies: [.product(name: "AtlasCoreShared", package: "AtlasCoreShared")]),
         .executableTarget(name: "AtlasMacApp", dependencies: [
-             .product(name: "AtlasMacClient", package: "AtlasCoreShared"), "AtlasMacUI",
+             .product(name: "AtlasCoreShared", package: "AtlasCoreShared"), "AtlasMacUI",
             .product(name: "AtlasRemoteKit", package: "AtlasClient")
         ])
     ]
