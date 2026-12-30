@@ -164,9 +164,9 @@ final class MobileState: ObservableObject {
     }
 
     /// NA-62: removes this phone's pairing and everything it displayed from the Mac.
-    func forgetPairing() {
+    func forgetPairing(removePairing: () throws -> Void = { try PairedMac.forget() }) {
         do {
-            try PairedMac.forget()
+            try removePairing()
             session = nil
             turns = []
             handoffs = nil
