@@ -176,7 +176,7 @@ class LiveMailEvidence:
             "text": source.text[start:end],
         }
 
-    def _mail_passages(self, provider: str, item: dict[str, Any], words: set[str], query: str, digest: str) -> list[tuple[float, dict[str, Any]]]:
+    def _mail_passages(self, provider: str, item: dict[str, Any], words: list[str], query: str, digest: str) -> list[tuple[float, dict[str, Any]]]:
         if not item["text"]:
             return []
         source, parsed = self._message_source(provider, item)
@@ -205,7 +205,7 @@ class LiveMailEvidence:
             found.append((max(header_scores), passage))
         return found
 
-    def _attachment_passages(self, owner: str, provider: str, ticket: str, position: int, message_id: str, digest: str, words: set[str], query: str, current: Callable[[], bool], rules: Any) -> list[tuple[float, dict[str, Any]]] | None:
+    def _attachment_passages(self, owner: str, provider: str, ticket: str, position: int, message_id: str, digest: str, words: set[str], query: str, current: Callable[[], bool], rules: Any) -> list[tuple[float, dict[str, Any]]] | None:  # noqa: PLR0913 - explicit owner, provider ticket, original identity and grant
         result = self._attachments(owner, provider, ticket, position, digest, current)
         if not current():
             return None
@@ -229,7 +229,7 @@ class LiveMailEvidence:
                 found.append((score, self._passage(source, "attachment", 0, len(text))))
         return found
 
-    def search(self, source_type: str, query: str) -> list[dict[str, Any]]:
+    def search(self, source_type: str, query: str) -> list[dict[str, Any]]:  # noqa: C901, PLR0911, PLR0912 - fail-closed permission and provider boundaries
         """Search live provider mail or its separately authorised attachments for one chat query."""
         rules = load_rules()
         mail_type, attachment_type = rules.mail_index_source, rules.attachment_type
@@ -265,7 +265,7 @@ class LiveMailEvidence:
                     if not current() or not ticket_current():
                         return []
                     continue
-                item, valid = preview
+                item, _valid = preview
                 digest, message_id = item["original_sha256"], item["message_id"]
                 if source_type == mail_type:
                     passages.extend(self._mail_passages(provider, item, words, query, digest))
