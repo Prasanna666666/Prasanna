@@ -20,7 +20,7 @@ struct HomeScreen: View {
                         VStack(spacing: 8) {
                             Button("Allow Atlas to read your records") { Task { await model.allowDefaultSources() } }
                                 .buttonStyle(AtlasButtonStyle(solid: true))
-                            QuietLine(text: "Documents, photos, calendar, notes, mail, money and health, read on this Mac. You are asked once.")
+                            QuietLine(text: "Documents, photos, calendar, notes and mail, read on this Mac. Money and health follow after a tested backup, in Settings.")
                                 .multilineTextAlignment(.center)
                         }
                     } else if let notice = model.modelNotice {
