@@ -105,7 +105,7 @@ def test_mac_update_control_is_in_the_app_and_uses_only_the_core_update_routes()
     assert "fileImporter" in screen and "installUpdate(from: folder)" in screen and "rollBackUpdate()" in screen
     assert "SettingsScreen(model: model)" in (mac / "AtlasMacUI/AtlasMacRoot.swift").read_text()
     assert "await model.refreshUpdate()" in screen and 'group("Updates")' in screen
-    client = (mac / "AtlasMacClient/CoreClient.swift").read_text()
+    client = (ROOT / SWIFT_CLIENT / "CoreClient.swift").read_text()
     for route in ("/v1/app/updates", "/v1/app/updates/install", "/v1/app/updates/rollback"):
         assert f'"{route}"' in client
 
@@ -116,7 +116,7 @@ import json  # noqa: E402
 
 import yaml  # noqa: E402
 
-SWIFT_CLIENT = "native/macos/Sources/AtlasMacClient"
+SWIFT_CLIENT = "native/shared/AtlasCoreShared/Sources/AtlasMacClient"
 # Swift decoded or encoded type -> (schema definition, steps to its object; "[]" enters an array's items).
 DECODED_MODELS = {
     ("TaskRecord",): ("TaskRecord", []),

@@ -80,9 +80,9 @@ jobs:
         run: >-
           python -m pytest -q -rs -p no:cacheprovider tests/test_worker_boundaries.py tests/test_document_worker.py tests/test_isolated.py tests/test_public_parser.py
           tests/test_macos.py tests/test_transport.py tests/test_relay_remote_address.py tests/test_devices.py tests/test_sync.py tests/test_apple_real.py
-      - name: The Mac app's own tests
+      - name: The shared native client's own tests
         if: always()
-        working-directory: native/macos
+        working-directory: native/shared/AtlasCoreShared
         run: |
           swift test > test.log 2>&1 && ok=0 || ok=1
           grep -E "error:|Executed|failed|passed" test.log | sort -u | tail -80
