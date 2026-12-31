@@ -58,7 +58,7 @@ from .backup import drill_passed
 from .backup_schedule import BackupEngine, BackupSchedule
 from .bank_statement import import_statement
 from .briefing import BriefingService, BriefingSources, upcoming_sections
-from .briefing_inputs import Obligations, connected_travel, connected_weather
+from .briefing_inputs import Obligations, PriorityBriefingMail, connected_travel, connected_weather
 from .briefing_inputs import unavailable as briefing_unavailable
 from .calendar_plan import Window as CalendarWindow
 from .calendar_plan import selection as calendar_selection
@@ -874,7 +874,13 @@ class Core:
 
     def _build_owner_services(self, c: CoreConfig) -> None:
         self.changes = None if self.edits is None else ChangeLog(self.edits, self.indexes, c.clock, self.access)
-        self.priority_briefing_mail = None  # Mail is read through the live provider connector, never a local index.
+        # UC-029 priority marks name a message in a local mail index (ids and versions only). Gmail is read live and has no index, so it offers none.
+        mail = self.indexes.get(c.mailbox[0]) if c.mailbox is not None else None
+        self.priority_briefing_mail = (
+            PriorityBriefingMail(self.edits, lambda: self.access.grant_id(mail.source_type), mail.priority_metadata, c.clock)
+            if self.edits is not None and isinstance(mail, MailIndex)
+            else None
+        )
         self.briefing = BriefingService(c.data_dir, self._briefing_sources(c), c.clock, self.notifications.offer, c.timezone)
         self.backups = None if c.backups is None else BackupSchedule(c.data_dir, c.backups, c.clock, tz=c.timezone, storage_allows=self._backup_storage_allows)
         self.memory = None if c.memory_key is None else MemoryStore(c.data_dir / "memory.db", c.memory_key, c.clock, source_binding=self._memory_source_binding)
@@ -1307,6 +1313,7 @@ class Core:
             hub = self.connectors
             return (
                 self.access.grant_id(MONEY_DOMAIN),
+                self.access.grant_id(load_rules().mail_index_source),
                 None if hub is None else hub.watcher_binding("weather"),
                 None if hub is None else hub.watcher_binding("travel"),
             )
