@@ -15,6 +15,7 @@ from typing import Any
 from .finance_calc import MONEY_DOMAIN, CalcError, Tx, total
 from .health_calc import HEALTH_DOMAIN
 from .rules import load_rules
+from .trip_weather import card_detail, temperature_text
 
 MAX_CARDS = 5
 MIN_TO_COMPARE = 2  # months or readings needed before one can be compared with another
@@ -280,14 +281,14 @@ def compute_cards(
     trips: Sequence[Mapping[str, Any]] | None = None,
 ) -> list[dict[str, str]]:
     """Build at most five deterministic cards, with no more than two per granted area."""
-    travel_cards = _simple_domain_cards("travel", travel)[:2]
+    travel_group = _simple_domain_cards("travel", travel)
     if trips:
-        travel_cards = [_card("travel", "Trips on file", str(len(trips)), "Connected travel records"), *travel_cards][:2]
+        travel_group = [_trip_card(trips), *travel_group]
     groups = (
         money_cards(money)[:2],
         document_cards(documents)[:2],
         mail_cards(mail)[:2],
-        travel_cards,
+        travel_group[:2],
         _simple_domain_cards("wellbeing", health)[:2],
     )
     cards: list[dict[str, str]] = []
@@ -296,6 +297,14 @@ def compute_cards(
         if len(cards) >= MAX_CARDS:
             break
     return cards[:MAX_CARDS]
+
+
+def _trip_card(trips: Sequence[Mapping[str, Any]]) -> dict[str, str]:
+    """WTH-02: the weather at the nearest trip's destination (every number comes from trip_weather); without a weather fact, the trip count."""
+    first = trips[0]
+    if "temperature_c" not in first:
+        return _card("travel", "Trips on file", str(len(trips)), "Connected travel records")
+    return _card("travel", "Weather at destination", temperature_text(first), card_detail(first))
 
 
 def _simple_domain_cards(kind: str, source: Mapping[str, Any] | None) -> list[dict[str, str]]:
@@ -318,15 +327,16 @@ def facts(cards: Sequence[Mapping[str, str]]) -> list[str]:
 
 def spending_split(items: Sequence[Tx], today: date) -> tuple[str, Decimal, Decimal]:
     """Return today's expenses and the mean daily expense over the preceding fixed window, in one currency."""
-    expenses = [item for item in items if item.kind == "expense"]
+    today_key = today.isoformat()
+    start_key = (today - timedelta(days=SPENDING_WINDOW)).isoformat()
+    # only the days that are summed: an old expense in another currency must not take today's figure away for good
+    expenses = [item for item in items if item.kind == "expense" and start_key <= item.day <= today_key]
     currencies = {item.currency for item in expenses}
     if len(currencies) > 1:
         raise CalcError("mixed_currency")
     currency = next(iter(currencies), items[0].currency if items else "EUR")
-    today_key = today.isoformat()
-    start_key = (today - timedelta(days=SPENDING_WINDOW)).isoformat()
     spent_today = total([item for item in expenses if item.day == today_key])
-    prior = total([item for item in expenses if start_key <= item.day < today_key])
+    prior = total([item for item in expenses if item.day < today_key])
     usual = (prior / Decimal(SPENDING_WINDOW)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     return currency, spent_today, usual
 
