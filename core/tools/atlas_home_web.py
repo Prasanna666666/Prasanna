@@ -217,8 +217,6 @@ def lookup_block(link: Any, query: str) -> str:
     )
 
 
-
-
 START_NOTE = (
     "<p><small>Opening this page starts no scan. Search reads your documents folder only when you ask. "
     "The one Home chat uses the Core's shared, consent-gated evidence path: allowed documents are searched locally, "
