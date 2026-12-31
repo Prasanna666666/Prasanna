@@ -177,7 +177,7 @@ def mac_send(to: list[str], subject: str, body: str) -> dict[str, Any]:
         "end run\n"
     )
     try:
-        argv = ["osascript", "-e", script, subject, body, *to]
+        argv = ["osascript", "-e", script, *(["--"] if subject.startswith("-") else []), subject, body, *to]
         done = subprocess.run(argv, capture_output=True, text=True, timeout=SEND_TIMEOUT, check=False)  # noqa: S603  (no shell)  # nosec B603 - fixed argument list, no shell; the operands are fixed or generated
     except FileNotFoundError:
         raise ComposeError("not_on_a_mac") from None
