@@ -109,7 +109,7 @@ def test_chat_attachment_passages_require_both_grants_and_use_the_quarantined_pr
     sources = _Sources({})
     sources.set_live_mail(live)
     source = sources.get(evidence["source_id"])
-    assert source is not None and "500 EUR" in source.text
+    assert source is not None and "Invoice total 500.00 EUR." in source.text
     assert port.calls.count("attachments") >= 2
 
 
@@ -139,7 +139,7 @@ def test_pages_and_dashboards_use_the_same_live_connector_for_mail_and_attachmen
                 "source_id": source_id_for("gmail:msg123"),
                 "kind": "bill",
                 "sender": "billing@example.invalid",
-                "date": "2026-12-01T09:00:00+00:00",
+                "date": "2026-12-01T09:00:00Z",  # the Core's one date form for a stored message (evidence.iso_utc)
                 "amount": None,
                 "due": None,
             }

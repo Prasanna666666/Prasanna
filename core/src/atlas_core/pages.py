@@ -297,17 +297,18 @@ def attachments_visual(page: str, attachments: Sequence[Mapping[str, Any]], _cur
     rows = [
         {
             "label": a["name"],
+            # the amount and the due date first: a long value is cut at MAX_LABEL, and these are what must not be lost
             "value": " · ".join(
                 part
                 for part in (
-                    a.get("sender"),
-                    a.get("date"),
                     f"{a['currency']} {a['amount']}"
                     if a.get("amount") and a.get("currency")
                     else f"amount {a['amount']} (currency not identified)"
                     if a.get("amount")
                     else None,
                     f"due {a['due']}" if a.get("due") else None,
+                    a.get("sender"),
+                    str(a["date"])[:10] if a.get("date") else None,
                 )
                 if part
             ),
