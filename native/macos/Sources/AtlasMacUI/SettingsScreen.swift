@@ -202,7 +202,7 @@ struct SettingsScreen: View {
                     Button("Save") {
                         let value = newMemoryText.trimmingCharacters(in: .whitespacesAndNewlines)
                         guard !value.isEmpty else { return }
-                        Task { await model.saveMemory(value); newMemoryText = "" }
+                        Task { if await model.saveMemory(value) { newMemoryText = "" } }
                     }
                     .disabled(model.memoryBusy || newMemoryText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
@@ -244,7 +244,7 @@ struct SettingsScreen: View {
                                     .foregroundStyle(.orange)
                             }
                             .buttonStyle(.plain).font(AtlasStyle.body).foregroundStyle(AtlasStyle.accent)
-                            if let preview = model.memorySourcePreview {
+                            if let preview = model.memorySourcePreview, model.memorySourcePreviewID == record.memoryId {
                                 Text(preview.text).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
                             }
                         }
@@ -257,7 +257,7 @@ struct SettingsScreen: View {
                 }
                 if let outcome = model.memoryDeleteOutcome {
                     row("Deletion request", outcome.status == "needs_approval"
-                         ? "Approval required; nothing was deleted"
+                         ? "Nothing is deleted yet. Approve it under Activity."
                          : outcome.status)
                 }
                 if let audit = model.memoryDeletionAudit, !audit.items.isEmpty {
@@ -271,8 +271,8 @@ struct SettingsScreen: View {
             }
             if !shownUpdates.isEmpty {
                 group("Updates") {
-                    Button(model.refreshing ? "Refreshing" : "Refresh now") { Task { await model.refreshAll() } }
-                        .disabled(model.refreshing)
+                    Button(model.updatingSources ? "Refreshing" : "Refresh now") { Task { await model.refreshAll() } }
+                        .disabled(model.updatingSources)
                         .buttonStyle(.plain).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.accent)
                     ForEach(shownUpdates) { update in
                         updateRow(update)

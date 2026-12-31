@@ -306,15 +306,28 @@ public struct NativeCoreClient: Sendable {
                               MemorySourceRequest(memoryId: opaque(memoryID), version: version))
     }
     /// Category-3 deletion always goes through the Core approval gateway. A needs_approval result does not delete anything.
-    public func requestMemoryDeletion(_ memoryIDs: [String], review: MemoryDeletionReview? = nil,
-                                      approvalID: String? = nil) async throws -> MemoryDeleteOutcome {
+    public func requestMemoryDeletion(_ memoryIDs: [String]) async throws -> MemoryDeleteOutcome {
         try ownerOnly()
         let ids = try memoryIDs.map { try opaque($0) }
-        guard !ids.isEmpty, ids.count <= 100, Set(ids).count == ids.count,
-              approvalID == nil || approvalID!.range(of: "^[0-9a-f]{16}$", options: .regularExpression) != nil
-        else { throw NativeCoreError.invalidInput }
-        return try await post(MemoryDeleteOutcome.self, "/v1/memory/delete",
-                              MemoryDeleteRequest(memoryIds: ids, review: review, approvalId: approvalID))
+        guard !ids.isEmpty, ids.count <= 100, Set(ids).count == ids.count else { throw NativeCoreError.invalidInput }
+        return try await post(MemoryDeleteOutcome.self, "/v1/memory/delete", MemoryDeleteRequest(memoryIds: ids, review: nil, approvalId: nil))
+    }
+    /// Carries out a memory deletion the owner has just approved: exactly the ids and review that were shown, with that approval.
+    /// The Core answers with a deletion receipt, not with the held outcome.
+    public func completeMemoryDeletion(_ approved: ApprovalReview) async throws -> MemoryDeletionResult {
+        try ownerOnly()
+        guard approved.action == "memory.erase",
+              let object = try? JSONSerialization.jsonObject(with: approved.raw) as? [String: Any],
+              let outcome = object["outcome"] as? [String: Any], let payload = outcome["exact_payload"] as? [String: Any],
+              let ids = payload["memory_ids"] as? [String], !ids.isEmpty else { throw NativeCoreError.invalidResponse }
+        var review: MemoryDeletionReview?
+        if let shown = payload["review"] {
+            guard let fields = shown as? [String: String], let sourceID = fields["source_id"], let snapshot = fields["snapshot"]
+            else { throw NativeCoreError.invalidResponse }
+            review = MemoryDeletionReview(sourceId: sourceID, snapshot: snapshot)
+        }
+        return try await post(MemoryDeletionResult.self, "/v1/memory/delete",
+                              MemoryDeleteRequest(memoryIds: ids, review: review, approvalId: approved.approvalId))
     }
 
     public func briefing() async throws -> Briefing { try ownerOnly(); return try await get(Briefing.self, "/v1/briefing") }

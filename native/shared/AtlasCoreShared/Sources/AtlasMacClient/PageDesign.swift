@@ -101,6 +101,10 @@ public struct AtlasPageView: View {
                         Text("Updated at \(lastUpdated.formatted(date: .omitted, time: .shortened))")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
+                    // The page on screen is kept when a later load fails; say so rather than let it look current.
+                    if page != nil, let notice {
+                        Text(notice).font(.footnote).foregroundStyle(.secondary)
+                    }
                 }
                 content
             }
@@ -116,7 +120,7 @@ public struct AtlasPageView: View {
         if let page, page.status == "ok", drawable(page) {
             layout(page).transition(.opacity)
         } else if page != nil || notice != nil {
-            EmptyPage(theme: theme, line: notice, connect: connect)
+            EmptyPage(theme: theme, line: page == nil ? notice : nil, connect: connect)
         } else {
             LoadingHero(theme: theme)
         }

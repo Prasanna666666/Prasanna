@@ -91,6 +91,8 @@ final class WorkspaceModel: ObservableObject {
     /// The Core's pages, one entry per page the screen has loaded (GET /v1/pages/{page}).
     @Published private(set) var pages: [CorePage: PageSurface] = [:]
     @Published private(set) var pageUpdatedAt: [CorePage: Date] = [:]
+    /// Why the last load of a page failed. The page already on screen stays.
+    @Published private(set) var pageNotices: [CorePage: String] = [:]
     @Published private(set) var history: ConversationList?
     @Published private(set) var approvals: PendingApprovalList?
     @Published private(set) var devices: DeviceList?
@@ -104,6 +106,8 @@ final class WorkspaceModel: ObservableObject {
     @Published private(set) var updateBusy = false
     @Published private(set) var reviewBusy = false
     @Published private(set) var refreshing = false
+    /// "Refresh now" in Settings. Kept apart from `refreshing` (the connection), which holds Ask back.
+    @Published private(set) var updatingSources = false
     @Published private(set) var restartingCore = false
     /// Home weather line. Nil unless the Core reported values; errors stay silent (no message, no placeholder).
     @Published private(set) var weather: WeatherReport?
@@ -114,6 +118,8 @@ final class WorkspaceModel: ObservableObject {
     @Published private(set) var memories: MemoryList?
     @Published private(set) var memoryDeletionAudit: MemoryDeletionList?
     @Published private(set) var memorySourcePreview: MemorySourcePreview?
+    /// The memory the source preview belongs to, so it is shown under that record only.
+    @Published private(set) var memorySourcePreviewID: String?
     @Published private(set) var memoryDeleteOutcome: MemoryDeleteOutcome?
     @Published private(set) var memoryBusy = false
     @Published var documentQuery = ""
@@ -280,9 +286,9 @@ final class WorkspaceModel: ObservableObject {
 
     /// SET-01: one global action refreshes eligible sources and every dashboard page.
     func refreshAll() async {
-        guard let core, !refreshing else { return }
-        refreshing = true
-        defer { refreshing = false }
+        guard let core, !updatingSources else { return }
+        updatingSources = true
+        defer { updatingSources = false }
         await loadSourceUpdates()
         let eligible = sourceUpdates
             .filter { ["mail", "notes", "documents", "photos"].contains($0.watcherId) && $0.state != "stopped" }
@@ -546,10 +552,7 @@ final class WorkspaceModel: ObservableObject {
     func recordLearningFeedback(taskID: String, answer: AnswerEnvelope, signal: String) async {
         guard let core, !learningFeedbackSubmitted.contains(taskID),
               let turn = turns.first(where: { $0.taskID == taskID }), !turn.temporary else { return }
-        let raw = answer.model?.modelId ?? "passages"
-        var strategy = raw.lowercased().map { $0.isLetter || $0.isNumber || "_.-".contains($0) ? $0 : "-" }.reduce(into: "") { $0.append($1) }
-        strategy = String(strategy.prefix(48)).trimmingCharacters(in: CharacterSet(charactersIn: ".-"))
-        if strategy.isEmpty || strategy.first?.isLetter != true { strategy = "model-" + String(strategy.prefix(42)) }
+        let strategy = Self.strategyName(answer.model?.modelId ?? "passages")
         do {
             _ = try await core.recordLearningFeedback(strategy: strategy, signal: signal)
             learningFeedbackSubmitted.insert(taskID)
@@ -558,11 +561,24 @@ final class WorkspaceModel: ObservableObject {
         } catch { describe(error) }
     }
 
+    /// A model id in the form the learning store keeps strategies in (ids may hold ":" or "/"). Both sides of a comparison go through this.
+    static func strategyName(_ modelID: String) -> String {
+        var name = String(modelID.lowercased().map { $0.isASCII && ($0.isLetter || $0.isNumber || "_.-".contains($0)) ? $0 : "-" })
+        name = String(name.prefix(48)).trimmingCharacters(in: CharacterSet(charactersIn: ".-"))
+        if name.isEmpty || name.first?.isLetter != true { name = "model-" + String(name.prefix(42)) }
+        return name
+    }
+
+    /// The installed model a recommendation names, or nil when it is not one that can be chosen.
+    func modelID(for recommendation: LearningRecommendation) -> String? {
+        modelChoice?.eligible?.first(where: { Self.strategyName($0.modelId) == recommendation.recommendedStrategy })?.modelId
+    }
+
     /// The owner's explicit approval is required before a learned model route becomes the selected route.
     func applyLearningRecommendation() async {
         guard let recommendation = learningRecommendation, recommendation.advisoryOnly, recommendation.requiresOwnerApproval,
-              modelChoice?.eligible?.contains(where: { $0.modelId == recommendation.recommendedStrategy }) == true else { return }
-        await chooseModel(recommendation.recommendedStrategy)
+              let chosen = modelID(for: recommendation) else { return }
+        await chooseModel(chosen)
     }
 
     func openSource(taskID: String, index: Int, citation: AnswerEnvelope.Citation) async {
@@ -611,25 +627,31 @@ final class WorkspaceModel: ObservableObject {
         return ok
     }
 
-    /// One page is one Core call. A failure leaves the page empty (the screen shows its next step).
-    func loadPage(_ page: CorePage) async {
-        guard let core else { return }
+    /// One page is one Core call. A failure keeps what is on screen and says so; false asks for an early retry.
+    @discardableResult
+    func loadPage(_ page: CorePage) async -> Bool {
+        guard let core else { return false }
         let first = pages[page] == nil
         do {
             let surface = try await core.page(page)
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled else { return true }
+            pageNotices[page] = nil
             withAnimation(.easeOut(duration: 0.25)) {
                 pages[page] = surface
                 pageUpdatedAt[page] = Date()
             }
             if first, page == .today { await LocalNotifier.announceToday(surface.insights) }
-        } catch { if !Task.isCancelled { pages[page] = nil; describe(error) } }
+            return true
+        } catch {
+            if !Task.isCancelled { pageNotices[page] = (error as? NativeCoreError)?.errorDescription ?? "This page could not be loaded." }
+            return false
+        }
     }
     /// An open dashboard refreshes live evidence every five minutes; leaving the screen ends the polling task.
     func keepPage(_ page: CorePage) async {
         while !Task.isCancelled {
-            await loadPage(page)
-            try? await Task.sleep(for: .seconds(300))
+            let loaded = await loadPage(page)
+            try? await Task.sleep(for: loaded ? .seconds(300) : .seconds(15))
         }
     }
     /// Home weather line. Skipped entirely when the Settings toggle is off; any error leaves no line.
@@ -657,7 +679,7 @@ final class WorkspaceModel: ObservableObject {
         do {
             mail = try await core.usefulMail()
             mailUpdatedAt = Date()
-        } catch { mail = nil; describe(error) }
+        } catch { describe(error) }  // what was read before stays; "Updated at" says how old it is
     }
     /// While Mail is open, refresh its live Gmail evidence hourly; the 05:00 catch-up is separate recovery.
     func keepMail() async {
@@ -672,11 +694,14 @@ final class WorkspaceModel: ObservableObject {
         memoryBusy = true; defer { memoryBusy = false }
         do { memories = try await core.memories(query: query) } catch { memories = nil; describe(error) }
     }
-    func saveMemory(_ text: String) async {
-        guard let core, !memoryBusy else { return }
+    /// True when the Core saved it, so the field keeps the owner's text otherwise.
+    func saveMemory(_ text: String) async -> Bool {
+        guard let core, !memoryBusy else { return false }
         memoryBusy = true; defer { memoryBusy = false }
-        do { _ = try await core.rememberMemory(text: text); memories = try await core.memories() }
-        catch { describe(error) }
+        do { _ = try await core.rememberMemory(text: text) }
+        catch { describe(error); return false }
+        do { memories = try await core.memories() } catch { describe(error) }
+        return true
     }
     func correctMemory(_ record: MemoryRecord, text: String) async {
         guard let core, !memoryBusy else { return }
@@ -692,7 +717,7 @@ final class WorkspaceModel: ObservableObject {
     }
     func inspectMemory(_ record: MemoryRecord) async {
         guard let core, !memoryBusy else { return }
-        memoryBusy = true; defer { memoryBusy = false }; memorySourcePreview = nil
+        memoryBusy = true; defer { memoryBusy = false }; memorySourcePreview = nil; memorySourcePreviewID = record.memoryId
         do { memorySourcePreview = try await core.inspectMemorySource(record.memoryId, version: record.version) }
         catch { describe(error) }
     }
@@ -770,8 +795,17 @@ final class WorkspaceModel: ObservableObject {
         do {
             let result = try await core.decide(current, decision)
             approvalReview = nil
-            message = result.granted ? "Approval recorded for the exact request. No action was executed here."
-                : (result.declined == true ? "Request declined." : "This request was not granted.")
+            if result.granted && current.action == "memory.erase" {
+                // Approving alone deletes nothing: the same deletion is sent again with this approval.
+                let done = try await core.completeMemoryDeletion(current)
+                memoryDeleteOutcome = nil; memorySourcePreview = nil
+                memories = try? await core.memories()
+                memoryDeletionAudit = try? await core.memoryDeletionAudit()
+                message = done.deleted.isEmpty ? "Nothing was left to delete." : "Deleted for good, with every earlier version."
+            } else {
+                message = result.granted ? "Approval recorded for the exact request. No action was executed here."
+                    : (result.declined == true ? "Request declined." : "This request was not granted.")
+            }
             await refreshApprovals()
         } catch { approvalReview = nil; describe(error) }
     }

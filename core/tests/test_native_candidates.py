@@ -35,7 +35,7 @@ def test_native_mac_launch_reuses_owner_and_recovers_the_same_connection():
     assert "try await core.consent()" in workspace
     assert "Task.sleep(for: .seconds(15))" in workspace
     assert "modelChoice = try await core.modelChoice()" in workspace
-    assert "Task.sleep(for: .seconds(300))" in workspace
+    assert "Task.sleep(for: loaded ? .seconds(300) : .seconds(15))" in workspace
     ios_app = (ROOT / "native/ios/Sources/AtlasIOSApp.swift").read_text()
     assert "MobileState(session: PairedMac.restore())" in ios_app
     assert "if state.linkState == .unavailable { await state.refreshConnection() }" in ios_app
