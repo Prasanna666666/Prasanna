@@ -17,8 +17,12 @@ struct HomeScreen: View {
                     Text(greeting).font(AtlasStyle.display(38)).foregroundStyle(AtlasStyle.text).accessibilityAddTraits(.isHeader)
                     AskField(model: model).frame(maxWidth: 720)
                     if model.connected && model.allowedSources.isEmpty && model.isFirstRun {
-                        Button("Allow Atlas to read your records") { Task { await model.allowDefaultSources() } }
-                            .buttonStyle(.borderedProminent).controlSize(.large).tint(AtlasStyle.accent)
+                        VStack(spacing: 8) {
+                            Button("Allow Atlas to read your records") { Task { await model.allowDefaultSources() } }
+                                .buttonStyle(AtlasButtonStyle(solid: true))
+                            QuietLine(text: "Documents, photos, calendar, notes, mail, money and health, read on this Mac. You are asked once.")
+                                .multilineTextAlignment(.center)
+                        }
                     } else if let notice = model.modelNotice {
                         QuietLine(text: notice)
                     }

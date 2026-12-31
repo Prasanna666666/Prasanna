@@ -163,6 +163,7 @@ jobs:
         if: steps.scan.outcome == 'success'
         with:
           name: sbom
+          retention-days: 7
           path: core/sbom.json
       - uses: gitleaks/gitleaks-action@dcedce43c6f43de0b836d1fe38946645c9c638dc  # v2 (moving tag, resolved 2026-12-27)
         env:

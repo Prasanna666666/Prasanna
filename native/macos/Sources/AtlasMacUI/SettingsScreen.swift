@@ -476,6 +476,14 @@ struct SettingsScreen: View {
                     row("Loading sources", "")
                 }
             }
+            group("iPhone") {
+                toggleRow("Connect iPhone", Binding(
+                    get: { model.phoneRelayOn },
+                    set: { on in Task { await model.setPhoneRelay(on) } }
+                ))
+                .disabled(model.restartingCore)
+                row("Away from home", "Uses Tailscale on this Mac and the iPhone")
+            }
             group("Connected devices") {
                 let devices = model.devices?.devices.filter { !$0.isRevoked } ?? []
                 if devices.isEmpty {

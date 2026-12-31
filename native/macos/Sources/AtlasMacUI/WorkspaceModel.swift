@@ -109,6 +109,8 @@ final class WorkspaceModel: ObservableObject {
     /// "Refresh now" in Settings. Kept apart from `refreshing` (the connection), which holds Ask back.
     @Published private(set) var updatingSources = false
     @Published private(set) var restartingCore = false
+    /// "Connect iPhone": whether this Mac opens its private relay for a paired phone. Off unless the owner turned it on.
+    @Published private(set) var phoneRelayOn = false
     /// Home weather line. Nil unless the Core reported values; errors stay silent (no message, no placeholder).
     @Published private(set) var weather: WeatherReport?
     @Published private(set) var portfolio: ConnectedPortfolio?
@@ -134,6 +136,7 @@ final class WorkspaceModel: ObservableObject {
 
     init(connection: (any SignedOwnerCoreConnection)?) {
         core = connection.map { NativeCoreClient(connection: $0) }
+        phoneRelayOn = CoreHost.phoneRelayOn?() ?? false
     }
 
     var hasConnection: Bool { core != nil }
@@ -181,9 +184,6 @@ final class WorkspaceModel: ObservableObject {
             // NA-47: any source the Core reports as allowed counts as "ever allowed", so Get Started never returns.
             if !allowedSources.isEmpty { UserDefaults.standard.set(true, forKey: Self.defaultSourcesGrantedKey) }
             consentDebug = "grants \(consentNow.grants.count), sources \(consentNow.sources.map { $0.sourceType + ":" + $0.osAccess }.joined(separator: " "))"
-            if !Set(Self.defaultSources).isSubset(of: allowedSources) {
-                await allowDefaultSources()
-            }
             selectedSources = Set(allowedSources)
         } catch {
             connected = false; allowedSources = []; selectedSources = []; modelChoice = nil; portfolio = nil
@@ -344,10 +344,10 @@ final class WorkspaceModel: ObservableObject {
     }
 
     /// UC-004 / DSK-02: `agent` asks the local model to work through the request in approved steps.
-    /// Owner direction: the chat has all the owner's permitted sources by default. Granted through the Core's consent route with the owner's signed request.
+    /// The sources the first-run consent asks for. Granted through the Core's consent route with the owner's signed request, only after the owner's click.
     /// Only the Core's valid, non-account source types; the Core refuses the whole request if any name is unknown or account-bound.
     static let defaultSources = ["documents", "photos", "calendar", "notes", "mail", "finance", "health"]
-    /// Set once the automatic default grant has succeeded, so later launches do not grant again (a withdrawal stays withdrawn).
+    /// Set once any source has been allowed, so the first-run consent is asked only once (a withdrawal stays withdrawn).
     /// The app clears it when a new owner is enrolled.
     static let defaultSourcesGrantedKey = "atlas.native.defaultSourcesGranted"
     /// NA-74: set once the owner picks a model in Settings; until then Ask uses Auto.
@@ -362,8 +362,8 @@ final class WorkspaceModel: ObservableObject {
 
     var isFirstRun: Bool { !UserDefaults.standard.bool(forKey: Self.defaultSourcesGrantedKey) }
 
-    /// Chat is open on all the owner's data, so every source still missing is asked for on launch; nothing leaves this Mac.
-    /// A source the owner disconnected stays off until the owner turns it on again.
+    /// The one-time consent the owner gives on the first-run screen. Launching the app never grants anything by itself; later additions are
+    /// made one source at a time in Settings. A source the owner disconnected stays off until the owner turns it on again.
     func allowDefaultSources() async {
         guard let core, !submitting else { return }
         // The Core refuses a whole consent request if any one source is not designable yet (Finance and Health wait for a
@@ -627,6 +627,17 @@ final class WorkspaceModel: ObservableObject {
         return ok
     }
 
+    /// Turning the switch restarts the Core, so the relay opens or closes at once.
+    func setPhoneRelay(_ on: Bool) async {
+        guard let change = CoreHost.setPhoneRelay, !restartingCore else { return }
+        restartingCore = true
+        let ok = await change(on)
+        restartingCore = false
+        phoneRelayOn = CoreHost.phoneRelayOn?() ?? false
+        if !ok { message = "The Core did not restart. Press Try again." }
+        await refreshConnection()
+    }
+
     /// One page is one Core call. A failure keeps what is on screen and says so; false asks for an early retry.
     @discardableResult
     func loadPage(_ page: CorePage) async -> Bool {
@@ -837,4 +848,6 @@ final class WorkspaceModel: ObservableObject {
 public enum CoreHost {
     public static var dataFolder = ""
     public static var restart: (@MainActor () async -> Bool)?
+    public static var phoneRelayOn: (@MainActor () -> Bool)?
+    public static var setPhoneRelay: (@MainActor (Bool) async -> Bool)?
 }

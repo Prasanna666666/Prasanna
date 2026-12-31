@@ -29,11 +29,30 @@ final class CoreSupervisor {
     /// The address this app last wrote to `phone-address`. Only that value is ever replaced or removed; one the owner saved is left alone.
     private static let writtenRelayKey = "atlas.native.relayAddressWritten"
 
-    /// Keeps the Core's optional remote relay bound to this Mac's live Tailscale IPv4 address.
+    /// The owner's "Connect iPhone" switch. Off by default; a phone set up earlier (a saved `phone-address`) counts as on.
+    private static let relaySwitchKey = "atlas.native.connectIPhone"
+    private static var relayAddressFile: URL { URL(fileURLWithPath: dataDir, isDirectory: true).appendingPathComponent("phone-address") }
+    var phoneRelayOn: Bool {
+        UserDefaults.standard.bool(forKey: Self.relaySwitchKey) || FileManager.default.fileExists(atPath: Self.relayAddressFile.path)
+    }
+
+    /// Sets the switch and restarts the Core. Off removes the saved address, so the relay is not opened again. True when the Core answers.
+    func setPhoneRelay(_ on: Bool) async -> Bool {
+        UserDefaults.standard.set(on, forKey: Self.relaySwitchKey)
+        if !on {
+            try? FileManager.default.removeItem(at: Self.relayAddressFile)
+            UserDefaults.standard.removeObject(forKey: Self.writtenRelayKey)
+        }
+        return await restart()
+    }
+
+    /// While the switch is on, keeps the Core's remote relay bound to this Mac's live Tailscale IPv4 address.
     /// This is app-managed; the owner never has to run the connect_iphone shell script. True when the saved address changed.
     private func configureTailscaleRelay() async -> Bool {
+        guard phoneRelayOn else { return false }
+        UserDefaults.standard.set(true, forKey: Self.relaySwitchKey)  // an earlier set-up stays on while Tailscale is briefly off
         let desired = await Task.detached(priority: .userInitiated) { CoreSupervisor.tailscaleAddress() }.value.map { $0 + ":8766" }
-        let addressFile = URL(fileURLWithPath: Self.dataDir, isDirectory: true).appendingPathComponent("phone-address")
+        let addressFile = Self.relayAddressFile
         let current = (try? String(contentsOf: addressFile, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
         let written = UserDefaults.standard.string(forKey: Self.writtenRelayKey)
         guard current != desired, current == nil || current == written else { return false }
