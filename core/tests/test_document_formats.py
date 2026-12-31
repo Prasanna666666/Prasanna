@@ -70,10 +70,13 @@ def test_a_docx_paragraph_is_one_block_and_resolves_exactly_including_table_cell
     out = build(index)
     assert (out["searched"], out["failed"], out["unsupported"]) == (1, 0, 0)
     [passage] = list(index.search("documents", PARA_SENTINEL))
-    assert passage["evidence"]["locator"] == {"kind": "block", "block": 1}  # the empty paragraph is no block
-    assert passage["text"] == f"Your parcel {PARA_SENTINEL} arrives Friday." and resolve(passage["evidence"], index) == passage["text"]
+    assert f"Your parcel {PARA_SENTINEL} arrives Friday." in passage["text"]  # with the text around it (DECISIONS 60), as one exact stretch
+    assert resolve(passage["evidence"], index) == passage["text"]
+    source = index.get(passage["evidence"]["source_id"])
+    paragraphs = [source.text[a:b] for a, b in source.blocks]  # one block each; the empty paragraph is no block
+    assert paragraphs == ["Dear owner,", f"Your parcel {PARA_SENTINEL} arrives Friday.", "Regards.", "Cell alpha", "Cell beta"]
     [cell] = list(index.search("documents", "beta"))
-    assert cell["text"] == "Cell beta" and resolve(cell["evidence"], index) == "Cell beta"
+    assert "Cell beta" in cell["text"] and resolve(cell["evidence"], index) == cell["text"]
 
 
 def test_word_prohibits_document_type_declarations_independent_of_xml_encoding():
@@ -199,7 +202,7 @@ def test_a_schema_3_index_gains_page_starts_on_open_and_a_pdf_it_judged_unsuppor
     index.close()
     again = DocumentIndex(tmp_path / "index.db", KEY, tmp_path / "docs", "documents", access=AllowAll())
     try:
-        assert again._conn.execute("PRAGMA user_version").fetchone()[0] == documents.SCHEMA_VERSION == 5
+        assert again._conn.execute("PRAGMA user_version").fetchone()[0] == documents.SCHEMA_VERSION == 6
         assert "pages" in {r["name"] for r in again._conn.execute("PRAGMA table_info(docs)")}
         assert next(iter(again.search("documents", "plain")))["text"] == "A plain note."  # what was indexed survives the upgrade
         out = build(again)
