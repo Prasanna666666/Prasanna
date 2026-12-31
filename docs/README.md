@@ -26,4 +26,4 @@ Historical approval receipts are preserved in Git history, and only current matc
 
 ## Legacy records
 
-`docs/legacy/` holds the reports and checklists for the removed Docker/Ollama stack and the Mac app removed on 20 Dec 2026 (test coverage matrix, defect and comment trackers, deployment reviews, decisions log, data locations). They are superseded; see `REQUIREMENTS.md` and `genesis/`. Native Mac, iPhone and iPad clients were restored in scope on 24 Dec 2026 (see [genesis/DECISIONS.md](genesis/DECISIONS.md), status line at the top).
+Historical reports for removed components are in Git history.

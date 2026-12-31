@@ -55,7 +55,7 @@ The earlier Docker/Ollama stack (`atlas/`, `library/`, `finance/`) and the earli
 |---|---|
 | `apps/` | Native client sources (`AtlasClient/`, the shared Swift kit) and the home Mac host scripts (`host/`). Source candidates; see [apps/README.md](apps/README.md). |
 | `core/` | Atlas service, permissions, local data, contracts and automated checks. See [Atlas Core](core/README.md). |
-| `docs/` | Requirements, the Genesis design set, decisions, and legacy records in `docs/legacy/`. Start at [docs/README.md](docs/README.md). |
+| `docs/` | Requirements, the Genesis design set and decisions. Start at [docs/README.md](docs/README.md). |
 | `kit/` | What every part shares: encrypted database, local model client, no-network guard, retrieval. See [kit/README.md](kit/README.md). |
 | `native/` | Native SwiftUI sources: `macos/` (Mac) and `ios/` (iPhone and iPad). Source candidates; see [native/macos/README.md](native/macos/README.md) and [native/ios/README.md](native/ios/README.md). |
 | `scripts/` | Repository tools: requirements status, code map, import and migration helpers, and the Mac launcher and rollback scripts |
