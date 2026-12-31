@@ -175,6 +175,15 @@ paths:
         schema:
           minimum: 0
           type: integer
+      - in: query
+        name: follow
+        required: false
+        description: 0 returns the events written so far and closes (a complete, signed reply); absent or 1 keeps the stream open while the task works.
+        schema:
+          type: string
+          enum:
+          - '0'
+          - '1'
       - $ref: '#/components/parameters/ApiVersion'
       responses:
         '200':

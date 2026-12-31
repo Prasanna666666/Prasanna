@@ -1066,7 +1066,8 @@ def normalised(op):
     )
     out = yaml.safe_load(text)
     out["responses"].pop("405", None)
-    out["parameters"] = [p for p in out.get("parameters", []) if p != {"$ref": "#/components/parameters/ApiVersion"}] or None
+    # ... and the 1.1-only follow=0 switch of the event stream.
+    out["parameters"] = [p for p in out.get("parameters", []) if p != {"$ref": "#/components/parameters/ApiVersion"} and p.get("name") != "follow"] or None
     for response in out["responses"].values():
         response.get("headers", {}).pop("X-Atlas-Api-Version", None)
         if not response.get("headers", True):
