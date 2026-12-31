@@ -42,6 +42,8 @@ class FakeCore:
         return [event for event in self.events if event["seq"] > after]
 
     def fetch(self, path):
+        if path == "/v1/learning/recommendation?workflow=chat":
+            return None  # LEARN-01: a finished answer asks for the advisory recommendation; there is none here
         assert path == atlas_chat_web.CONSENT_PATH
         return self.consent
 

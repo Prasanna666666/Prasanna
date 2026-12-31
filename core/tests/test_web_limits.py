@@ -89,13 +89,14 @@ def test_a_search_with_no_match_says_no_answer_is_available_or_verified():
 
 def test_an_ask_and_a_search_that_reach_the_passage_limit_say_so(world):
     assert atlas_chat_web.PASSAGE_CAP == documents.RESULT_LIMIT
-    core, link = start(world, {f"boiler{n:02d}.txt": f"Synthetic boiler note {n}." for n in range(12)})
+    cap = documents.RESULT_LIMIT
+    core, link = start(world, {f"boiler{n:03d}.txt": f"Synthetic boiler note {n}." for n in range(cap + 4)})
     world.runtime.current = "boiler"
     world.runtime.scripts["boiler"] = {"mode": "honest", "answer": "Synthetic boiler note.", "quote": "Synthetic boiler note", "lang": "en"}
-    _, page = ask(core, link, "boiler note")
-    assert "at most 8 from each source in one search; other matches may exist" in page
+    _, page = ask(core, link, "synthetic boiler")
+    assert f"at most {cap} from each source in one search; other matches may exist" in page
     searched = atlas_chat_web.filtered_search(link, "boiler", {})
-    assert "searched, at least 8 matched" in searched and "Only the best 8 are returned" in searched
+    assert f"searched, at least {cap} matched" in searched and f"Only the best {cap} are returned" in searched
 
 
 def test_saved_facts_beyond_those_shown_are_counted_and_overlong_entries_are_refused_not_cut(world):
