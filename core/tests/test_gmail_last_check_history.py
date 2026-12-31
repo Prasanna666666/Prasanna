@@ -496,6 +496,7 @@ def test_the_core_status_reply_after_a_restart_carries_the_sealed_time_and_accou
 
 def test_a_check_that_cannot_be_stored_is_reported_on_the_status_reply_and_the_card(tmp_path):
     from atlas_connections_web import Gmail, _gmail_card
+
     from atlas_core import contracts
     from atlas_core.provider_mail_connect import DesktopMailPort
 

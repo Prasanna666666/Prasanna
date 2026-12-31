@@ -1,6 +1,7 @@
 """SEC: private text cannot leave through a model web query, and the relay refuses a request Core would read as two."""
 
 import pytest
+
 from atlas_core import chat_web_tool, relay
 
 
@@ -12,8 +13,15 @@ class _On:
 @pytest.mark.parametrize(("query", "sent"), [("boiler prices", True), ("Asha Verma diabetes", False), ("boiler prices diabetes", False)])
 def test_a_query_cannot_carry_words_from_private_material(query, sent):
     searched = []
-    call = '{"tool": "web_lookup", "args": {"query": "%s"}}' % query
-    chat_web_tool.answer(call, lambda lines: "done", _On(), lambda q: searched.append(q) or {}, question="What are boiler prices now?", private_text=["Asha Verma: diabetes review, boiler 148 EUR"])
+    call = f'{{"tool": "web_lookup", "args": {{"query": "{query}"}}}}'
+    chat_web_tool.answer(
+        call,
+        lambda lines: "done",
+        _On(),
+        lambda q: searched.append(q) or {},
+        question="What are boiler prices now?",
+        private_text=["Asha Verma: diabetes review, boiler 148 EUR"],
+    )
     assert bool(searched) is sent
 
 

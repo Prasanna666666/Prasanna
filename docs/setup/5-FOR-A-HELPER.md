@@ -54,7 +54,7 @@ Wanted: macOS 14 or newer and `arm64`; a line with the version; `state = running
 
 - Chat is the only place to type. The other screens only show the owner's things.
 - Accounts, keys and website addresses are the exception: they are typed once on their own connection page.
-- Mail and notes update at 05:00. Documents and photos only with **Update now**.
+- Mail and notes update at 05:00. Documents and photos only with **Refresh now**.
 
 ## If this, then that
 
@@ -68,8 +68,8 @@ Wanted: macOS 14 or newer and `arm64`; a line with the version; `state = running
 | Page does not open | Double-click `start_atlas.command` again; look at the last lines of the log |
 | Keychain asks again and again | Type the Mac password, click **Always Allow**, not Allow |
 | Documents never finish reading | Look at `cat ~/.atlas_docs_folder`. It must not be the `atlas` program folder. Paste the set-up line again; it corrects this |
-| Documents or notes stay empty | [Mac permissions](4-BLOCKERS.md#2-mac-permissions), then **Update now** |
-| Photos stay empty | Plug in the drive, check the folder, **Update now** |
+| Documents or notes stay empty | [Mac permissions](4-BLOCKERS.md#2-mac-permissions), then **Refresh now** |
+| Photos stay empty | Plug in the drive, check the folder, **Refresh now** |
 | Finance and Health are closed | [Backup not proven](4-BLOCKERS.md#3-finance-and-health) |
 | Gmail stopped after a week | [Gmail, last lines](4-BLOCKERS.md#4-gmail) |
 | iPhone does not connect | [The iPhone table](3-IPHONE.md#if-it-does-not-connect) |

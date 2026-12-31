@@ -1075,7 +1075,7 @@ def _changes_body(link: Any, folder: Path | None, cursor: str, notice: str) -> s
     unchecked = ", ".join(_e(name) for name in summary.get("not_checked") or [])
     if unchecked:
         lead += f"<p>Not checked (not allowed, or not fully indexed): {unchecked}.</p>"
-    lead += "<p><small>Files are compared as the index last took them in. After changing files, press Index now on the home page.</small></p>"
+    lead += "<p><small>Files are compared as the index last took them in. After changing files, press Refresh now in Settings.</small></p>"
     if reply.get("next_page"):
         action = f"<p><a href='/changes?cursor={_e(reply['next_page'])}'>Next page</a> (mark as seen is on the last page)</p>"
     else:

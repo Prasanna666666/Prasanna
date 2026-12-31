@@ -16,12 +16,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import atlas_chat_web
 import atlas_core_link
 import atlas_web
-from test_app import World, atlas_client
+from test_app import atlas_client
 from test_internet_unavailable import PUBLIC, Network
 from test_memory import MemoryWorld
 from test_web_compare_and_filters import Website, _indexed
 
-from atlas_core import contracts
 from atlas_core.egress import EgressGateway
 from atlas_core.storage import GIB
 

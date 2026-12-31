@@ -159,7 +159,7 @@ def test_without_a_model_only_the_questions_own_words_are_searched_and_the_page_
     assert "No model is installed, so no answer was written." in shown and "412.30" in shown
 
 
-def test_a_paired_devices_question_is_not_planned(world):
+def test_a_paired_devices_question_is_planned_and_never_runs_an_errand(world):
     core = world.open()
     seen: list = []
     model(core, "rent payment", "412.30", seen)
@@ -171,7 +171,8 @@ def test_a_paired_devices_question_is_not_planned(world):
     }
     task_id = world.device().post_json("/v1/tasks", body)["task_id"]
     core.service.run(task_id)
-    assert "plan" not in [purpose for purpose, _, _ in seen]
+    assert [purpose for purpose, _, _ in seen][0] == "plan"  # the same source selection as the owner, within its own grants
+    assert "errand" not in core.service._d.store.checkpoint(task_id)[1]
 
 
 def test_the_model_cannot_plan_a_source_the_owner_did_not_allow(world, site):

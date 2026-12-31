@@ -24,7 +24,9 @@ MAX_ROUNDS = 2  # lookups per answer; the model is asked again after each
 MAX_RESULT_CHARS = 1200  # the text of one result the model is given, cut here
 REFUSED_TEXT = "I could not look that up, so no answer was written."
 _WORD = re.compile(r"[^\W_]+")
-_COMMON = frozenset("a an and are at be by for from how in is it of on or the to what when where who".split())
+_COMMON = frozenset(
+    ["a", "an", "and", "are", "at", "be", "by", "for", "from", "how", "in", "is", "it", "of", "on", "or", "the", "to", "what", "when", "where", "who"]
+)
 UNAVAILABLE = "unavailable"  # the search refused or failed: a closed status, never the provider's text
 CLOSED_REFUSALS = ("forbidden", "invalid_request")  # the Core's own refusal codes passed on to the model as a status
 

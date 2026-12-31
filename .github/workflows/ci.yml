@@ -43,7 +43,7 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: pip install -e "../kit[secure]" -e ".[dev]"
-      - run: ruff check --fix . && git diff -- tests/test_mail_connect_web.py tests/test_web_launcher_mail.py tests/test_gmail_last_check_history.py
+      - run: ruff check .
       - run: ruff format --diff .
       - run: mypy src
       - name: Install the browser the engine drives (Playwright Chromium)

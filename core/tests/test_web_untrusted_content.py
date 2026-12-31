@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-import http.server
-import sys
 import re
+import sys
 import urllib.error
 import urllib.request
-import threading
 from email.message import EmailMessage
 from pathlib import Path
 from urllib.parse import urlencode
@@ -23,9 +21,9 @@ from test_egress import FakeTransport, Response
 from test_internet_unavailable import Network
 from test_mail_selected_review import MESSAGE, FixtureAccess, FixtureMailbox
 from test_memory import MemoryWorld
-from test_web_daily_resilience import PROVIDER, _ask, _finished_page
 from test_selected_attachment_web import DOCX, SignedClient, hidden
 from test_web_compare_and_filters import Website, _indexed
+from test_web_daily_resilience import PROVIDER, _ask, _finished_page
 
 from atlas_core.attachment_review import MailAttachmentAuthority, SelectedMailReviewPort
 from atlas_core.egress import EgressGateway

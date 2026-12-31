@@ -466,7 +466,7 @@ def watchers_page(link: Any, notice: str = "") -> bytes:
     body = "".join(_watcher_card(row) for row in rows if row not in idle) or "<p>No source is being watched.</p>"
     if idle:
         body += f"<p>Not watched, not allowed: {_e(', '.join(_source_name(str(row.get('watcher_id'))) for row in idle))}.</p>"
-    note = "<p><small>Atlas indexes no file or mail until you press Index now on the home page, or save or resume that source here.</small></p>"
+    note = "<p><small>Atlas reads allowed folders into an encrypted index on this computer. Mail is read live and never indexed.</small></p>"
     return _page("Watched sources", notice, note + body + invoices_web.settings(link.fetch("/v1/invoice-monitor")))
 
 

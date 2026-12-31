@@ -7,7 +7,6 @@ import base64
 import hashlib
 import http.client
 import http.server
-import json
 import re
 import sys
 import threading

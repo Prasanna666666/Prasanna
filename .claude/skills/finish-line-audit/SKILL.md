@@ -10,7 +10,7 @@ description: Use for any audit, review or cleanup of the Atlas repository that t
 Read line by line, word by word, requirement by requirement, function by function, feature by feature, stage by stage. Link code to requirements, identify gaps and redundancy, clean up code and docs, and report the final numbers. Do not stop before 100% of the task is complete. In scope:
 
 - `core/src`, `core/tools`, `core/tests`, `kit/src`, `kit/tests`, `scripts/`.
-- The current documents under `docs/` and `core/docs`. Removed historical records live in Git history.
+- The current documents under `docs/` and `core/docs`. Historical records (`docs/legacy/`, `HISTORICAL_*`) are records, not targets.
 
 Done means: every in-scope file has a line in `docs/AUDIT_2026-12-20.md` saying what was read (line count, read in full, and the content hash at the time), every defect found has a fix with a targeted regression test or an open-item entry with the reason it is not fixed, every doc has its requirement and code links checked, and the consolidated status report is current. Requirement links and counts are regenerated and checked after each change.
 

@@ -11,7 +11,7 @@ does not scan or index your files or inbox on startup. Ask uses sources you
 choose and cites the original material it actually checks. Optional connections
 and indexing are separate choices.
 
-**Native apps status (24 Dec 2026, owner direction):** the native Mac, iPhone and iPad clients and the always-on home Mac mini Core are in scope again. The Swift sources in `apps/` and `native/` are source candidates: in this repository they have not been compiled, tested, run or seen on a device. The 20 Dec 2026 removal of the Mac app is superseded only for these items. The localhost website is a development and alternate surface, not native acceptance evidence. Decision record: [docs/genesis/DECISIONS.md](docs/genesis/DECISIONS.md) (status line at the top).
+**Native apps:** the Mac, iPhone and iPad clients are built and tested by the hosted "Native apps" workflow. They are not yet accepted on the owner's devices. Decision record: [docs/genesis/DECISIONS.md](docs/genesis/DECISIONS.md).
 
 Start with the [single live acceptance register](docs/genesis/ACCEPTANCE_TEST_MATRIX.md) for all current requirement and feature approvals, and the [canonical product and design documentation](docs/genesis/README.md) for scope. The repository includes development code and tests, not a verified native installer. Historical review notes are not current status.
 
@@ -23,11 +23,11 @@ Start with [your checklist](docs/setup/0-CHECKLIST.md). First comes [the Mac gui
 
 **Mac, simplest:** double-click `scripts/start_atlas.command` in Finder. The first time it sets itself up (a few minutes, needs internet once) and asks for your documents folder; after that it starts the site directly. Close its Terminal window to stop.
 
-**Updates:** each start takes only a newer release signed with a key listed in `~/.atlas_release_signers` (one `name ssh-ed25519 AAAA...` line; not writable by others). Without that file nothing is updated and the copy on the computer is started. A release that cannot read the stored data is refused; one that changes a data format is backed up beside the Core data folder first; one that fails its check is undone. To undo the last update, close Atlas and double-click `scripts/rollback_atlas.command`.
+**Updates:** the install line also updates and does not check a signature. With the launcher, each start takes only a newer release signed with a key listed in `~/.atlas_release_signers` (one `name ssh-ed25519 AAAA...` line; not writable by others). Without that file nothing is updated and the copy on the computer is started. A release that cannot read the stored data is refused; one that changes a data format is backed up beside the Core data folder first; one that fails its check is undone. To undo the last update, close Atlas and double-click `scripts/rollback_atlas.command`.
 
 **On a Mac:** the local model runs only in the strict, deny-by-default worker, and documents open only after that Mac proved the closed document profile (DECISIONS 28 Dec 2026, 39 and 40). If the proof fails, documents stay closed. This is not an accepted sandbox guarantee (SEC-04).
 
-**Terminal, same app:** from the repository root:
+**Terminal, website only** (the double-click launcher also starts and links the Core): from the repository root:
 
 ```
 python3 -m venv .venv
@@ -35,14 +35,14 @@ python3 -m venv .venv
 .venv/bin/python3 core/tools/atlas_web.py --docs /path/to/your/documents
 ```
 
-It serves on 127.0.0.1 only and prints a sign-in link; open it once. The home page (`/home`) has one chat box that answers from your documents and photos. No file or mail is indexed until you press Index now or turn on a watcher; without that, use "Ask about one file" or Search only. Sidebar links open Photos (`/photos`), Mail (`/mail`),
+It serves on 127.0.0.1 only and prints a sign-in link; open it once. The home page (`/home`) has one chat box that answers from your documents and photos. Allowed folders are read into an encrypted index on this computer; mail is read live and never indexed. Sidebar links open Photos (`/photos`),
 Health, Finance, Travel and Settings (`/settings`, your folders and the Internet switch). Your documents stay in the folder you name; the site never uploads them.
 The launch above starts the chat, photos and the portal only. Health, Finance and Travel read the Core through its signed link
 (`core/tools/atlas_core_link.py`) and show a not-connected screen until it is set up; Mail needs a connected mail source. The launch does
 not set up either link yet (see `docs/genesis/DECISIONS.md`, finding 3, 21 Dec 2026).
 
 On a Mac the site also keeps owner labels and saved photo data encrypted with a key in the Keychain. Elsewhere it prints that these are
-off and runs without them. The Spaces screen was removed by owner decision (21 Dec 2026). The Tasks page (`/do`) is still served for existing users but has no sidebar or quick-find entry (see [core/README.md](core/README.md)).
+off and runs without them. The Spaces screen was removed by owner decision (21 Dec 2026). The `/do` page redirects to Home.
 
 ## Features and status
 

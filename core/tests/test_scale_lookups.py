@@ -3,10 +3,8 @@
 from __future__ import annotations
 
 import time
-from pathlib import Path
 
 import pytest
-
 from atlas_search import search as folder_search
 
 DOCUMENTS = 1_400

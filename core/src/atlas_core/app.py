@@ -120,8 +120,8 @@ from .heating_schedule import HeatingSchedule
 from .household import Household, owner_goals, owner_preferences
 from .identity import BootstrapGate, ClientRegistry, write_durably
 from .intelligence import Gateway, ModelRuntime, ModelUnavailable, Router, RuntimeFailure, Signals
-from .learning import LearningStore
 from .invoice_monitor_control import InvoiceMonitorControl
+from .learning import LearningStore
 from .live_home import LiveHome
 from .live_mail_evidence import LiveMailEvidence
 from .location_triggers import LocationTriggers
