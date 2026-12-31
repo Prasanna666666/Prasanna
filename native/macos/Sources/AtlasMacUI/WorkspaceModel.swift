@@ -81,6 +81,8 @@ final class WorkspaceModel: ObservableObject {
     @Published private(set) var activeTaskID: String?
     @Published private(set) var submitting = false
     @Published private(set) var waitingForRetry = false
+    /// Set when the status of a running task is no longer being read; the chat then offers Resume.
+    @Published private(set) var monitoringStopped = false
     @Published private(set) var modelChanging = false
     @Published private(set) var connected = false
     @Published var message: String?
@@ -136,6 +138,8 @@ final class WorkspaceModel: ObservableObject {
         Destination.allCases.filter { $0 != .investments || investmentsReported }
     }
     var running: Bool { activeTaskID != nil }
+    /// The question being sent, or not confirmed by the Core: it is shown in the chat before the Core answers.
+    var pendingQuestion: String? { submitting || waitingForRetry ? request?.objective : nil }
     @Published private(set) var attachedPicture: URL?
     @Published private(set) var photoSeen: String?
     var canAsk: Bool {
@@ -207,7 +211,10 @@ final class WorkspaceModel: ObservableObject {
             guard !Task.isCancelled, let core else { continue }
             do {
                 _ = try await core.consent()
-                if !connected { await refreshConnection() }
+                if !connected {
+                    await refreshConnection()
+                    if connected && monitoringStopped { resumeStatus() }
+                }
             } catch {
                 guard connected else { continue }
                 connected = false
@@ -418,7 +425,8 @@ final class WorkspaceModel: ObservableObject {
         agentRun = agent; agentPaused = false
         request = TaskRequest(objective: draft, sourceScope: selectedSources.sorted(),
                               followUpOf: lastConversationTask, temporary: temporary, agent: agent, photo: photoSeen)
-        photoSeen = nil; attachedPicture = nil
+        draft = ""; photoSeen = nil; attachedPicture = nil
+        destination = .home
         await sendPending()
     }
 
@@ -428,8 +436,9 @@ final class WorkspaceModel: ObservableObject {
     }
     func abandonRetry() {
         guard waitingForRetry && !submitting else { return }
+        if draft.isEmpty, let unsent = request?.objective { draft = unsent }
         request = nil; waitingForRetry = false
-        message = "Stopped retrying locally. Check Past chats for a task the Core may already have accepted."
+        message = "Discarded here. If the Core had already accepted the question, it is listed under Activity."
     }
 
     private func sendPending() async {
@@ -438,7 +447,7 @@ final class WorkspaceModel: ObservableObject {
         defer { submitting = false }
         do {
             let task = try await core.submit(request)
-            waitingForRetry = false; self.request = nil; draft = ""
+            waitingForRetry = false; self.request = nil
             if !turns.contains(where: { $0.taskID == task.taskId }) {
                 turns.append(Turn(taskID: task.taskId, question: request.objective, state: task.state, answer: nil, temporary: request.temporary))
             }
@@ -454,6 +463,7 @@ final class WorkspaceModel: ObservableObject {
 
     private func watch(_ taskID: String) {
         monitor?.cancel()
+        monitoringStopped = false
         monitor = Task { [weak self] in
             guard let self else { return }
             await self.poll(taskID)
@@ -481,7 +491,9 @@ final class WorkspaceModel: ObservableObject {
 
     private func poll(_ id: String) async {
         guard let continuity else { return }
-        for _ in 0..<130 {
+        // A question may run for the whole of its budget; keep reading for that long and a little more.
+        let deadline = Date().addingTimeInterval(TimeInterval(TaskRequest.Budget.ask.maxSeconds + 60))
+        while Date() < deadline {
             guard !Task.isCancelled, activeTaskID == id else { return }
             if let index = turns.firstIndex(where: { $0.taskID == id }) {
                 turns[index].freshness = .reconnecting; turns[index].answer = nil
@@ -490,18 +502,20 @@ final class WorkspaceModel: ObservableObject {
             guard !Task.isCancelled, activeTaskID == id else { return }
             apply(current)
             guard current.freshness == .current else {
-                message = current.freshness == .offline ? "Core offline. Resume status to check the same task." :
-                    "Current task information is unavailable. Resume status to check the same task."
+                message = current.freshness == .offline ? "Core offline. Resume to check the same task." :
+                    "Current task information is unavailable. Resume to check the same task."
+                monitoringStopped = true
                 return
             }
             if current.phase?.terminal != true { await refreshDraft(id) }
             if current.phase?.terminal == true { activeTaskID = nil; return }
             do { try await Task.sleep(for: .seconds(1)) } catch { return }
         }
-        message = "No terminal result reported yet. Resume status to check the same Core task."
+        message = "No result yet. Resume to keep checking the same task, or stop it."
+        monitoringStopped = true
     }
 
-    func resumeStatus() { if let id = activeTaskID { watch(id) } }
+    func resumeStatus() { if let id = activeTaskID { message = nil; watch(id) } }
     func cancelTask() async {
         guard let continuity, let id = activeTaskID else { return }
         monitor?.cancel()

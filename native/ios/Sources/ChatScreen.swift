@@ -235,12 +235,17 @@ struct MobileTurnView: View {
             }
             AskBubble(turn.question)
             if state.isAuthorized {
-                ReplyView(text: words, work: turn.work, working: turn.pending && turn.answer == nil, sources: turn.answer.map { ReplySource.of($0) } ?? [], answeredBy: turn.answer?.answeredBy,
+                ReplyView(text: words, work: turn.work, working: turn.pending && turn.answer == nil && turn.issue == nil, sources: turn.answer.map { ReplySource.of($0) } ?? [], answeredBy: turn.answer?.answeredBy,
                           openSource: openCitation)
             } else {
                 QuietLine(text: "Your Mac is not connected.")
             }
             if let issue = turn.issue { QuietLine(text: issue) }
+            if turn.pending, turn.taskID != nil, state.watching != turn.id {
+                Button("Resume") { Task { await state.refreshTask(turn.id) } }
+                    .buttonStyle(.plain).font(AtlasStyle.body.weight(.medium)).foregroundStyle(AtlasStyle.accent)
+                    .disabled(!state.isAuthorized)
+            }
             if turn.taskID == nil, !state.isSubmitting, !turn.abandoned {
                 HStack(spacing: 18) {
                     Button("Try again") { Task { await state.retryUnconfirmed(turn.id) } }.disabled(!state.isAuthorized)

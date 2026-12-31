@@ -231,12 +231,12 @@ public struct NativeCoreClient: Sendable {
     public func work(_ id: String) async throws -> TaskWork {
         return try await get(TaskWork.self, "/v1/tasks/\(try opaque(id))/work")
     }
-    /// The `partial_answer` and `error` events of a task after sequence `after`. The Core answers with a bounded stream: it ends
-    /// when the task finishes or after its follow window, and the caller resumes from the last `seq` it has seen.
+    /// The `partial_answer` and `error` events of a task after sequence `after`. `follow=0` asks for what is written so far in one
+    /// complete, signed reply; the caller polls again from the last `seq` it has seen.
     public func partialAnswerEvents(_ id: String, after: Int) async throws -> [PartialAnswerEvent] {
         let requested = try opaque(id)
         guard after >= 0 else { throw NativeCoreError.invalidInput }
-        let body = try await wire("GET", "/v1/tasks/\(requested)/events?after=\(after)")
+        let body = try await wire("GET", "/v1/tasks/\(requested)/events?after=\(after)&follow=0")
         return parsePartialAnswerEvents(body, taskID: requested)
     }
     public func passage(taskID: String, index: Int) async throws -> SourcePassage {

@@ -152,7 +152,7 @@ private actor WritingConnection: SignedAtlasCoreConnection {
         case ("GET", "/v1/tasks/writing-1"):
             asked += 1
             return try reply(task(asked == 1 ? "running" : "completed"))
-        case ("GET", "/v1/tasks/writing-1/events?after=0"):
+        case ("GET", "/v1/tasks/writing-1/events?after=0&follow=0"):
             let lines = #"data: {"seq":1,"task_id":"writing-1","type":"partial_answer","delta":"First words"}"#
             return SignedCoreReply(status: 200, apiVersion: "1.1", body: Data(lines.utf8))
         case ("GET", "/v1/tasks/writing-1/answer"):

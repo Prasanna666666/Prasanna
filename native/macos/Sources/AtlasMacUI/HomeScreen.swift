@@ -10,7 +10,7 @@ struct HomeScreen: View {
 
     var body: some View {
         Group {
-            if model.turns.isEmpty {
+            if model.turns.isEmpty && model.pendingQuestion == nil {
                 VStack(spacing: 26) {
                     Spacer()
                     Image(systemName: "a.circle.fill").font(.system(size: 58)).foregroundStyle(AtlasStyle.accent).accessibilityHidden(true)
@@ -30,7 +30,7 @@ struct HomeScreen: View {
                 ChatScreen(model: model).transition(.opacity)
             }
         }
-        .animation(.spring(duration: 0.4), value: model.turns.isEmpty)
+        .animation(.spring(duration: 0.4), value: model.turns.isEmpty && model.pendingQuestion == nil)
         .task { await model.refreshToday(); await model.refreshHistory() }
     }
 
