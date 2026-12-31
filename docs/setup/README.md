@@ -23,7 +23,7 @@ You need a Mac with an Apple chip (M1 or newer), macOS 14 or newer, and 25 GB fr
 
 - Copy the line below, paste it, press **Return**.
 ```
-/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Prasanna666666/Prasanna/ui4-native-scratch/scripts/setup_mac.sh)"
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Prasanna666666/Prasanna/genesis-stage2-foundation/scripts/setup_mac.sh)"
 ```
 
 ![A Terminal window with the line pasted](img/d-paste.webp)

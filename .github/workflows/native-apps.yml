@@ -2,7 +2,7 @@ name: Native apps
 # Builds both native apps and runs their platform test suites on a hosted Mac.
 on:
   push:
-    branches: [ui4-native-scratch, genesis-stage2-foundation]
+    branches: [genesis-stage2-foundation]
     paths: ["native/**", "apps/AtlasClient/**", ".github/workflows/native-apps.yml"]
   workflow_dispatch:
 permissions:

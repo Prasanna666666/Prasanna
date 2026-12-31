@@ -2,7 +2,7 @@ name: Mac set-up
 # Runs the owner's own set-up on a clean hosted Mac, with a small real model: install, sign, check, start, read a made-up PDF, answer one question. Only synthetic data.
 on:
   push:
-    branches: [ui4-native-scratch]
+    branches: [genesis-stage2-foundation]
     paths: ["scripts/setup_mac.sh", "scripts/website_app.sh", "scripts/start_atlas.command", "scripts/get_model.py", "scripts/mac_smoke.py", "apps/host/**", "core/src/atlas_core/sandbox.py", "core/src/atlas_core/serve.py", "core/tools/atlas_core_setup.py", ".github/workflows/mac-setup.yml"]
   workflow_dispatch:
 permissions:

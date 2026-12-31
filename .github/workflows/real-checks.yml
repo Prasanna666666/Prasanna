@@ -2,7 +2,7 @@ name: Real checks
 # What the ordinary tests replace by stand-ins, done for real on hosted machines: public Internet, macOS confinement, Apple's recognition, both apps' own tests.
 on:
   push:
-    branches: [ui4-native-scratch]
+    branches: [genesis-stage2-foundation]
     paths: ["core/src/**", "native/**", "scripts/live_checks.py", "core/tests/test_apple_real.py", "core/tests/test_real_model.py", ".github/workflows/real-checks.yml"]
   workflow_dispatch:
 permissions:

@@ -185,19 +185,6 @@ final class MobileState: ObservableObject {
         if include { selectedSources.insert(source) } else { selectedSources.remove(source) }
     }
 
-    /// NA-47: one consent step through the existing allowSources route; the Core keeps the grant until it is withdrawn.
-    func allowDefaultSources() async {
-        guard isAuthorized, isFirstRun, let client = nativeClient else { return }
-        do {
-            _ = try await client.allowSources(Self.defaultSources)
-            UserDefaults.standard.set(true, forKey: Self.defaultSourcesGrantedKey)
-            isFirstRun = false
-            firstRunNotice = nil
-        } catch {
-            firstRunNotice = errorMessage(error)
-        }
-    }
-
     /// Stages a picture or file. A picture is looked at at once, on this iPhone.
     func attach(_ picked: MobileAttachment) {
         attachment = picked

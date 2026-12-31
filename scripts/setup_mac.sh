@@ -1,11 +1,11 @@
 #!/bin/bash
 # Sets up Atlas on a Mac from nothing. Paste this one line in Terminal (it is also the way to update Atlas later):
-#   /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Prasanna666666/Prasanna/ui4-native-scratch/scripts/setup_mac.sh)"
+#   /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Prasanna666666/Prasanna/genesis-stage2-foundation/scripts/setup_mac.sh)"
 # It can be run again at any time: a finished step is skipped, and no answer or file of yours is removed.
 # ATLAS_SETUP_QUIET=1 asks nothing (the hosted test uses it).
 set -u
 REPO="https://github.com/Prasanna666666/Prasanna.git"
-BRANCH="${ATLAS_BRANCH:-ui4-native-scratch}"
+BRANCH="${ATLAS_BRANCH:-genesis-stage2-foundation}"
 HOME_DIR="$HOME/atlas"
 DATA="$HOME/Library/Application Support/Atlas/Core"
 PYTHON_PKG="https://www.python.org/ftp/python/3.13.9/python-3.13.9-macos11.pkg"

@@ -493,7 +493,6 @@ def thumb_response(site, query: dict, size: int = atlas_photos.THUMB_SIZE) -> tu
 
 
 # CHAT-01: a source withdrawn during an Ask refuses the whole answer; the notice names no source
-LOOK_SECONDS = 6.0  # how long a finished question waits for the documents read beside it
 _WITHDRAWN = "<p role='alert'>A source you allowed was withdrawn or changed while Atlas was looking, so no answer is shown.</p>"
 
 
@@ -632,7 +631,7 @@ class Handler(BaseHTTPRequestHandler):
         if task_id and self.site.core_link is not None and re.fullmatch(r"[A-Za-z0-9_-]{8,64}", task_id):
             core_html = chat_web.block(self.site.core_link, task_id, page="/home?task=" + task_id, playback=self.site.playback)
             core_html += chat_web.recommendation_block(self.site.core_link, self.site.docs, task_id)  # PRD-P09
-            core_html = self._kept_lookup(task_id) + core_html + (block or "")
+            core_html = core_html + (block or "")
         chosen = query.get("file", [""])[0]
         attached, ticked, held_draft, trouble = self._attachment(query.get("attached", [""])[0], chosen)
         self.site.home_kept.attached = query.get("attached", [""])[0] if attached else ""
