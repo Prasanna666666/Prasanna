@@ -807,6 +807,9 @@ OPENAPI_10 = yaml.safe_load((DIR / "openapi.yaml").read_text())
 OPENAPI_11_PATH = DIR / "openapi-1.1.yaml"
 OPENAPI_11 = yaml.safe_load(OPENAPI_11_PATH.read_text())
 NEW_PATHS = {
+    "/v1/learning",  # Continuous Intelligence: owner-only, content-free aggregate report
+    "/v1/learning/feedback",  # owner-only, content-free outcome signal
+    "/v1/learning/recommendation",  # owner-only advisory recommendation; never applied automatically
     "/v1/sources",  # owner-only GET list of the sources Atlas can use and their state
     "/v1/tasks/{task_id}/work",  # CHAT-01: the asking client's own task, what it searched and read so far
     "/v1/insights",  # INS-01: owner or enrolled paired phone, GET only; 3 to 5 short cards, numbers from code
