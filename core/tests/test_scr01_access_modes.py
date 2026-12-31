@@ -36,8 +36,6 @@ PAGES = [  # Home has no Quick find by design (the chat only); every other page 
     "/settings",
     "/radar",
     "/practice",
-    "/mail",
-    "/mail/drafts",
     "/occasions",
     "/calendar",
     "/connections",
