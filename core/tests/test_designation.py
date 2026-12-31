@@ -72,21 +72,22 @@ def env(tmp_path: Path) -> Env:
 
 # ---- default deny and what can be designated -----------------------------------------------------------------------------------------------------
 def test_a_fresh_install_enables_nothing_and_everything_is_denied(env):
-    assert env.store.designable() == [DOCS, MAIL]  # attachments, Finance and Health are never designated here
+    assert env.store.designable() == [DOCS, MAIL, "mail_attachment"]  # attachments are their own choice; Finance and Health are never designated here
     assert [env.store.lifecycle(t) for t in (DOCS, MAIL)] == ["not_configured", "not_configured"]
+    assert env.store.lifecycle("mail_attachment") == "not_configured" and env.access.permitted("mail_attachment") is False
     assert env.store.grants_for(DOCS) == [] and env.access.permitted(DOCS) is False
     decision, token = env.decision(DOCS)
     assert token is None and decision["reason_code"] == "no_grant"
     state = env.access.consent_state()
     assert state == {
         "grants": [],
-        "sources": [{"source_type": DOCS, "os_access": UNKNOWN}, {"source_type": MAIL, "os_access": UNKNOWN}],
+        "sources": [{"source_type": name, "os_access": UNKNOWN} for name in (DOCS, MAIL, "mail_attachment")],
         "explanation": {"local_processing": "on_device", "internet_use": "only_when_asked", "source_access": "per_source_grant"},
     }
     validate("ConsentState", state, version="1.1")  # the owner-facing shape is the 1.1 shape (not served)
 
 
-@pytest.mark.parametrize("bad", [frozenset({"finance"}), frozenset({"health"}), frozenset({"mail_attachment"}), frozenset({"nothing_like_it"}), frozenset()])
+@pytest.mark.parametrize("bad", [frozenset({"finance"}), frozenset({"health"}), frozenset({"nothing_like_it"}), frozenset()])
 def test_only_designable_source_types_can_be_decided_and_a_refusal_changes_nothing(env, bad):
     with pytest.raises(DesignationError):
         env.store.apply(OnboardingDecision(enable=bad | {DOCS} if bad else bad), env.rid())

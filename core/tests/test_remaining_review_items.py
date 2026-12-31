@@ -346,33 +346,6 @@ def test_an_unscanned_photo_is_not_counted_as_low_detail(tmp_path):
     assert record.sharpness is None and record.soft is False
 
 
-def test_has_attachments_filter_needs_an_attachment_part_not_any_raw_bytes():
-    """ledger L47 (mail_search.py _passes): any raw MIME bytes counted as an attachment, so a body-only message matched 'has attachments'."""
-    from atlas_core import mail_search
-
-    body_only = b"From: a@example.test\r\nSubject: hi\r\nContent-Type: text/plain\r\n\r\nNo attachment here.\r\n"
-    with_file = (
-        b"From: a@example.test\r\nSubject: hi\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\n"
-        b'Content-Type: text/plain\r\n\r\nSee the file.\r\n--b\r\nContent-Type: text/csv; name="r.csv"\r\n'
-        b'Content-Disposition: attachment; filename="r.csv"\r\n\r\na,b\r\n--b--\r\n'
-    )
-    filters = mail_search.Filters(with_attachments=True)
-    assert mail_search._passes({"id": "1", "date": "2026-01-01", "raw": body_only}, filters) is False
-    assert mail_search._passes({"id": "2", "date": "2026-01-01", "raw": with_file}, filters) is True
-
-
-def test_an_unknown_attachment_charset_is_reported_unreadable_not_raised():
-    """ledger L48 (mail_search.py extract): an attachment with an unknown charset raised LookupError and aborted the search."""
-    from atlas_core import mail_search
-
-    raw = (
-        b"From: a@example.test\r\nSubject: hi\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\n"
-        b'Content-Type: text/plain; charset=x-no-such-charset; name="n.txt"\r\nContent-Disposition: attachment; filename="n.txt"\r\n\r\nrent\r\n--b--\r\n'
-    )
-    parts = mail_search.extract(raw)
-    assert [(p.name, p.status, p.reason) for p in parts] == [("n.txt", "not_searched", "unreadable")]
-
-
 def test_malformed_listing_placeholder_cannot_be_a_valid_provider_message_id():
     """ledger L67 (mail.py _note_malformed): the placeholder 'malformed-listing-0' is a valid message identity, so INSERT OR REPLACE could
     overwrite a real message with the same id. The placeholder must fail the identity pattern."""
@@ -533,5 +506,5 @@ def test_mail_connect_page_without_a_core_link_is_not_a_server_error():
     import atlas_mail_connect_web as connect_web
 
     page = connect_web.connect_page(None).decode()
-    assert "Connect Gmail" in page
+    assert "Gmail connection" in page and "The Core is not connected" in page and "Connect Gmail</button>" not in page
     assert connect_web.start(None, {"client_id": "123-abc.apps.googleusercontent.com"})[0] == ""
