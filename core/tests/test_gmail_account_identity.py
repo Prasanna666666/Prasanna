@@ -141,15 +141,15 @@ def test_a_sign_in_that_does_not_complete_asks_the_provider_for_nothing():
 def test_the_gmail_card_shows_the_named_account_and_says_when_google_named_none():
     from atlas_connections_web import Gmail, _gmail_card
 
-    named = _gmail_card(Gmail(site="connected", core="connected", account=ADDRESS))
+    named = _gmail_card(Gmail(status="connected", account=ADDRESS))
     assert ADDRESS in named and "not named by Google" not in named
 
-    unnamed = _gmail_card(Gmail(site="connected", core="connected", account=None))
+    unnamed = _gmail_card(Gmail(status="connected", account=None))
     assert "not named by Google for this sign-in" in unnamed and ADDRESS not in unnamed
 
 
 def test_the_gmail_card_escapes_the_account_it_shows():
     from atlas_connections_web import Gmail, _gmail_card
 
-    card = _gmail_card(Gmail(site="connected", core="connected", account="<b>x</b>@example.test"))
+    card = _gmail_card(Gmail(status="connected", account="<b>x</b>@example.test"))
     assert "<b>x</b>" not in card and "&lt;b&gt;" in card

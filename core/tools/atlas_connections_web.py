@@ -194,6 +194,8 @@ def _gmail_card(gmail: Gmail) -> str:
     if gmail.status == "connected":
         if gmail.account:
             parts += f"<p>Account: <strong>{_e(gmail.account)}</strong></p>"
+        else:  # UC-027: never leave the owner guessing which mailbox this is
+            parts += "<p>Account: not named by Google for this sign-in.</p>"
         parts += _checked(gmail.last_check)
         actions = _button(GMAIL_DISCONNECT, {}, "Disconnect Gmail")
     elif gmail.status == "waiting":
