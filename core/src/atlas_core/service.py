@@ -980,6 +980,7 @@ class Deps:
     faults: FaultInjector = field(default_factory=FaultInjector)
     clock: Callable[[], datetime] = _now
     coverage: Mapping[str, CoverageProvider] = field(default_factory=dict)  # per source type: what that index reports (used only to build the API 1.1 coverage)
+    retrieval_started: Callable[[], None] | None = None  # told before a question's reads, so a live source reports that question's coverage only
     research: ResearchGate = field(default_factory=ResearchGate)
     research_current: Callable[[], ResearchGate] | None = None
     health_records: Callable[[], list[Record]] | None = None  # the Health records, when this Core has a Health source (read only after the grant check)
@@ -1638,6 +1639,8 @@ class TaskService:
         d = self._d
         self._boundary(task_id)
         d.faults.hit("before:retrieved")
+        if d.retrieval_started is not None:
+            d.retrieval_started()
         _, prior = d.store.checkpoint(task_id)
         if "watched_review" in prior:
             d.store.note(task_id, {"retrieval_started": [prior["watched_review"]["source"]]}, d.clock())
@@ -3074,6 +3077,8 @@ class TaskService:
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], Any, list[dict[str, Any]]]:
         """Fetch passages, rank them and read coverage: (found, results, stale, coverage)."""
         d = self._d
+        if d.retrieval_started is not None:
+            d.retrieval_started()
         found = self._retrieval.fetch(token, d.retriever, query, d.clock(), d.policy, d.clock).passages
         results, stale = self._library_results(found, token, permitted)
         coverage = self._library_coverage(scope, permitted)  # includes stale versions discovered by the final source read

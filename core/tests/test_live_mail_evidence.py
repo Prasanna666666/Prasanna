@@ -41,6 +41,8 @@ class ProviderPort:
     def __init__(self, access=None):
         self.access = access
         self.calls = []
+        self.queries = []
+        self.stamp = 0
         self.message = b"synthetic original message"
         self.digest = hashlib.sha256(self.message).hexdigest()
 
@@ -49,6 +51,7 @@ class ProviderPort:
         assert current()
         self.calls.append(operation)
         if operation == "search":
+            self.queries.append(body["query"])
             return {"ticket": "selected-ticket", "count": 1, "partial": False}, current
         if operation == "preview":
             return {
@@ -74,6 +77,12 @@ class ProviderPort:
             }, current
         raise AssertionError(operation)
 
+    def link_stamp(self, owner, provider, current):
+        return self.stamp
+
+    def message_ids(self, owner, provider, ticket):
+        return ("msg123",)
+
     def evidence_preview(self, owner, provider, ticket, position, current):
         return self.request(owner, provider, "preview", {"ticket": ticket, "position": position}, current)
 
@@ -93,7 +102,7 @@ def test_chat_mail_passages_are_provider_backed_and_citations_reopen_the_exact_m
     sources.set_live_mail(live)
     source = sources.get(evidence["source_id"])
     assert source is not None and "Invoice AC-21 is 500 EUR." in source.text
-    assert port.calls.count("search") >= 2  # retrieval and exact citation revalidation
+    assert port.calls == ["search", "preview"]  # a citation is read from the snapshot, with no provider request
 
 
 def test_chat_attachment_passages_require_both_grants_and_use_the_quarantined_preview():
@@ -109,8 +118,8 @@ def test_chat_attachment_passages_require_both_grants_and_use_the_quarantined_pr
     sources = _Sources({})
     sources.set_live_mail(live)
     source = sources.get(evidence["source_id"])
-    assert source is not None and "500 EUR" in source.text
-    assert port.calls.count("attachments") >= 2
+    assert source is not None and "500.00 EUR" in source.text
+    assert port.calls.count("attachments") == 1
 
 
 def test_attachment_retrieval_fails_closed_without_the_distinct_attachment_grant():
@@ -139,7 +148,7 @@ def test_pages_and_dashboards_use_the_same_live_connector_for_mail_and_attachmen
                 "source_id": source_id_for("gmail:msg123"),
                 "kind": "bill",
                 "sender": "billing@example.invalid",
-                "date": "2026-12-01T09:00:00+00:00",
+                "date": "2026-12-01T09:00:00Z",
                 "amount": None,
                 "due": None,
             }
@@ -219,15 +228,15 @@ def test_page_attachment_facts_ignore_blocked_or_unreviewed_parts():
     assert live.list_mail_attachments() == {"state": "available", "items": []}
 
 
-def test_every_owner_page_receives_live_mail_and_separately_authorised_attachment_facts():
+def test_only_pages_with_an_inbox_area_read_live_mail():
     access, port = Access(), ProviderPort()
     live = LiveMailEvidence(port, Clients(), access, ("gmail",))
     consent = ConsentService(None, None, {})
     consent.set_live_mail(live)
 
     class Service:
-        def page_areas(self, _page):
-            return ()
+        def page_areas(self, page):
+            return ("inbox",) if page == "today" else ()
 
         def page_attachment_pages(self):
             return ()
@@ -243,7 +252,10 @@ def test_every_owner_page_receives_live_mail_and_separately_authorised_attachmen
     api._photo_timeline_port = None
     api._connectors = None
 
-    for page in ("today", "money", "health", "photos", "energy", "travel", "documents"):
+    for page in ("money", "health", "photos", "energy", "travel", "documents"):
+        assert "inbox" not in api._page_inputs(page, True, lambda _area: True), page
+    assert port.calls == []
+    for page in ("today",):
         inputs = api._page_inputs(page, True, lambda _area: True)
         assert inputs["inbox"]["state"] == "available", page
         assert inputs["inbox"]["items"], page

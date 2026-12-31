@@ -15,6 +15,7 @@ import hashlib
 import hmac
 import inspect
 import json
+import logging
 import os
 import secrets
 import shutil
@@ -158,7 +159,7 @@ from .service import Deps, OccasionsAdapter, ResearchGate, TaskService
 from .source_watch import EXTERNAL_PREFIX, MAX_PREPARED_ITEMS, SourceWatchers
 from .sources_list import SourceFacts, build_sources
 from .statement_reconcile import reconcile_statement
-from .storage import StorageReport, cache_bytes, pressure_of
+from .storage import StorageReport, cache_bytes, pressure_of, purge_retired
 from .storage import report as storage_report
 from .storage import status as storage_status
 from .sync import SyncService
@@ -597,6 +598,7 @@ class Core:
         )
         self.access = SourceAccess(self.designation, c.os_permissions, c.clock, provider_backed=provider_sources)
         self.indexes = self._build_indexes(c)
+        self._purge_retired_mail(c)
         configured = set(self.indexes)
         if c.mail_public_clients:
             configured.update({load_rules().mail_index_source, load_rules().attachment_type})
@@ -702,7 +704,8 @@ class Core:
                 self._sources,
                 c.log,
                 clock=c.clock,
-                coverage={t: index.coverage for t, index in self.indexes.items()},
+                coverage={t: index.coverage for t, index in self.indexes.items()} | (self._live_mail_coverage() if c.mail_public_clients else {}),
+                retrieval_started=self._begin_live_reading if c.mail_public_clients else None,
                 research_current=self.public_research.snapshot,
                 finance_records=self._domain_records(c, MONEY_DOMAIN),
                 finance_for_review=self._finance_for_review(c),
@@ -946,6 +949,22 @@ class Core:
         configured = self.config.records[domain][0]
         entries = configured.owner_medication_entries(ids) if domain == HEALTH_DOMAIN and isinstance(configured, StoredRecords) else []
         return stored_lines(ids, [record for record in read() if record.domain == domain], entries)
+
+    def _live_mail_coverage(self) -> dict[str, Callable[[], dict[str, Any]]]:
+        """Coverage for the live mail sources; the reader is built after the task service, so it is looked up when asked."""
+        rules = load_rules()
+        return {kind: lambda kind=kind: self.live_mail.coverage(kind) for kind in (rules.mail_index_source, rules.attachment_type)}
+
+    def _begin_live_reading(self) -> None:
+        self.live_mail.begin_reading()
+
+    def _purge_retired_mail(self, c: CoreConfig) -> None:
+        """Mail stays at the provider now: an upgraded installation still holds the removed mail index and attachment text, so they are deleted."""
+        if load_rules().mail_index_source in self.indexes:  # a configured local mail adapter still owns these files
+            return
+        left = purge_retired(c.data_dir, files=("mail.db", "mail.db-wal", "mail.db-shm", "mail.db-journal"), directories=("mail-attachments",))
+        if left:
+            logging.getLogger(__name__).warning("retired mail data could not be removed: %d item(s)", len(left))
 
     def _mail_attachment_authority(self, owner: str, owner_current: Callable[[], bool]) -> Callable[[], bool] | None:
         """Bind a live attachment read to the same owner plus distinct Mail and Mail Attachments grant generations."""

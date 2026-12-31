@@ -54,6 +54,23 @@ class StorageReport:
     over_budget: bool
 
 
+def purge_retired(folder: Path, *, files: Sequence[str] = (), directories: Sequence[str] = ()) -> list[str]:
+    """Remove the named leftovers of a removed feature from `folder`: exactly these names, a file only when it is a plain file and a folder only when
+    it is a real folder, so a link is never followed or touched. Returns the names that could not be removed; the next start tries them again."""
+    left = []
+    wanted = [(name, stat.S_ISREG, Path.unlink) for name in files] + [(name, stat.S_ISDIR, shutil.rmtree) for name in directories]
+    for name, expected, remove in wanted:
+        path = folder / name
+        try:
+            if expected(path.lstat().st_mode):
+                remove(path)
+        except FileNotFoundError:
+            continue
+        except OSError:
+            left.append(name)
+    return left
+
+
 def _file_info(path: Path) -> tuple[int, int]:
     try:
         info = path.lstat()

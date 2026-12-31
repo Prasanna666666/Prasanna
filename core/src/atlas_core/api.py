@@ -1219,9 +1219,7 @@ class CoreApi:
             listed = self._insight_read(self._consent.list_documents)
             if listed is not None:
                 inputs["papers"] = list(next(iter(listed.values()), []))
-        # Mail is shared context for every owner-facing page, not just Today. Keep it
-        # on the same live provider path; attachment facts remain separately authorised.
-        if owner and self._consent is not None:
+        if "inbox" in areas and owner and self._consent is not None:
             mail = self._insight_read(self._consent.list_useful_mail)
             if mail is not None and mail.get("state") == "available":
                 inputs["inbox"] = mail | {"attachments": self._mail_attachment_facts()}
@@ -4171,8 +4169,11 @@ class CoreApi:
             raise CoreError("invalid_request") from None
         validate("TaskRequest", request, version)
         mail_type, attachment_type = load_rules().mail_index_source, load_rules().attachment_type
-        if attachment_type in request["source_scope"] and mail_type not in request["source_scope"]:
-            raise CoreError("invalid_request")
+        sent = request["source_scope"]  # the reply names exactly this: a client refuses a task whose scope is not what it asked for
+        if attachment_type in sent and mail_type not in sent:
+            if len(sent) == 1:
+                raise CoreError("invalid_request")
+            request["source_scope"] = [source for source in sent if source != attachment_type]  # attachments are only ever read with their mail
         if (
             self._registry.is_owner(client)
             and mail_type in request["source_scope"]
@@ -4192,7 +4193,10 @@ class CoreApi:
         if specialists:
             request["_specialist"] = True  # injected only by the owner-only signed route, after strict validation
         record, created = self._service.submit(request, client)
-        return self._reply(201 if created else 200, task_outcome_record(record, version), "TaskRecord", version)
+        outcome = task_outcome_record(record, version)
+        if request["source_scope"] != sent:
+            outcome = outcome | {"source_scope": sent}
+        return self._reply(201 if created else 200, outcome, "TaskRecord", version)
 
     def _reply(self, status: int, value: dict[str, Any], contract: str, version: str = "1.0") -> Response:
         if self._check:

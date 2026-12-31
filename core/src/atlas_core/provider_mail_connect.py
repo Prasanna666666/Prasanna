@@ -42,7 +42,10 @@ class ProviderMailConnect:
     ) -> None:
         self._sessions, self._new_oauth, self._sign_in = sessions, new_oauth, sign_in  # `sign_in`: where a Gmail sign-in is kept for the morning copy
         self._lock = threading.Lock()
+        self._resume_lock = threading.Lock()
         self._active: _SignIn | None = None
+        self._epoch = 0  # moves when a link is replaced by a new sign-in or ended, never when the same kept sign-in is resumed
+        self._closed = False
 
     def begin(self, owner: str, provider: str, client_id: str, *, owner_current: Callable[[], bool], client_secret: str = "") -> str:
         """Start connecting a mail provider for the owner and return the link to open, if the owner is current."""
@@ -78,6 +81,7 @@ class ProviderMailConnect:
             with self._lock:
                 if self._active is pending and owner_current():
                     self._sessions.install(pending.owner, credentials, owner_current=owner_current)
+                    self._epoch += 1
                     status = "connected"
         except OSError:
             pass  # fixed status; never surface or store the callback, codes or provider bodies
@@ -94,16 +98,44 @@ class ProviderMailConnect:
         """Connect Gmail again from the kept sign-in, after a restart or when the hour of access is over. True when it is connected."""
         if self._sign_in is None or not self._sign_in.kept():
             return False
+        with self._lock:
+            epoch = self._epoch
         self._sign_in.lapsed()  # a full hour from now, not what is left of the last one
         try:
-            self._sessions.install(owner, self._sign_in.credentials(), owner_current=owner_current)
+            credentials = self._sign_in.credentials()  # one request to Google, outside the lock
+            with self._lock:
+                if self._closed or epoch != self._epoch or not self._sign_in.kept():
+                    return False  # disconnected or replaced while the token was renewed
+                self._sessions.install(owner, credentials, owner_current=owner_current)
         except OSError:
             return False
         self._sessions.learn_account(owner, "gmail", owner_current=owner_current)
         return True
 
+    def ensure(self, owner: str, provider: str, *, owner_current: Callable[[], bool]) -> None:
+        """Resume the kept sign-in when there is no live link. Silent when it cannot: the read that follows says it is not connected."""
+        if provider != "gmail" or self._sign_in is None or not owner_current():
+            return
+        with self._resume_lock:  # a second install would drop the first caller's search tickets
+            if not self._sessions.connected(owner, provider):
+                self.resume(owner, owner_current=owner_current)
+
+    def link_stamp(self, owner: str, provider: str, *, owner_current: Callable[[], bool]) -> int | None:
+        """Which sign-in of this owner what was read from this provider belongs to; None without a live or kept one. No network."""
+        if not owner_current():
+            return None
+        kept = provider == "gmail" and self._sign_in is not None and self._sign_in.kept()
+        if not kept and not self._sessions.connected(owner, provider):
+            return None
+        with self._lock:
+            return self._epoch
+
     def status(self, owner: str, provider: str, *, owner_current: Callable[[], bool]) -> MailLinkStatus:
         """Return the mail link status for the owner and provider, refusing if the owner is no longer current."""
+        with self._lock:
+            waiting = self._active is not None and (self._active.owner, self._active.provider) == (owner, provider) and self._active.status == "waiting"
+        if not waiting:
+            self.ensure(owner, provider, owner_current=owner_current)
         with self._lock:
             pending = self._active
             if not owner_current():
@@ -130,6 +162,7 @@ class ProviderMailConnect:
 
     def find(self, owner: str, provider: str, phrase: str, *, owner_current: Callable[[], bool]) -> tuple[str, int, bool]:
         """One provider search for the owner's connected account: (ticket, count, partial). Only a connected account can be searched."""
+        self.ensure(owner, provider, owner_current=owner_current)
         return self._sessions.search(owner, provider, phrase, owner_current=owner_current)
 
     def read(self, owner: str, provider: str, ticket: str, position: int, *, owner_current: Callable[[], bool]) -> tuple[Any, Callable[[], bool]]:
@@ -158,6 +191,8 @@ class ProviderMailConnect:
         """Asks the provider to end the grant (best effort, before local cleanup), then drops the local sign-in either way.
         Returns (cleared, revoked): revoked is False only when the grant existed and Google did not confirm its end."""
         token = self._sessions.grant_token(owner, provider)
+        if token is None and provider == "gmail" and self._sign_in is not None:
+            token = self._sign_in.refresh_token()  # no live link (restart, or the hour is over): the kept grant is still ended at Google
         revoked = token is None or self._sessions.revoke_at_provider(provider, token)
         with self._lock:
             pending = self._active
@@ -166,8 +201,9 @@ class ProviderMailConnect:
             else:
                 self._active = None
             cleared = self._sessions.disconnect(owner, provider)
-        if self._sign_in is not None and provider == "gmail":
-            cleared = self._sign_in.forget() and cleared
+            self._epoch += 1
+            if self._sign_in is not None and provider == "gmail":
+                cleared = self._sign_in.forget() and cleared  # under the lock, so a resume in flight cannot install after this
         if pending is not None:
             pending.callback.close()
             pending.oauth.cancel(owner)
@@ -177,6 +213,7 @@ class ProviderMailConnect:
         """Cancel any pending connection and close the session store."""
         with self._lock:
             pending, self._active = self._active, None
+            self._closed = True
             self._sessions.close()
         if pending is not None:
             pending.callback.close()
@@ -204,6 +241,14 @@ class DesktopMailPort:
     def close(self) -> None:
         """Close the connection store."""
         self._connect.close()
+
+    def link_stamp(self, owner: str, provider: str, current: Callable[[], bool]) -> int | None:
+        """The sign-in that evidence read now belongs to; None when there is none. No network."""
+        return self._connect.link_stamp(owner, provider, owner_current=current)
+
+    def message_ids(self, owner: str, provider: str, ticket: str) -> tuple[str, ...]:
+        """The provider's ids behind a search ticket, so a message already read is not downloaded again. No network."""
+        return self._sessions.message_ids(owner, provider, ticket)
 
     def evidence_preview(self, owner: str, provider: str, ticket: str, position: int, current: Callable[[], bool]) -> tuple[dict[str, Any], Callable[[], bool]]:
         """Internal evidence read: checked MIME text and inert headers for chat/pages, never a public API response."""
@@ -255,7 +300,7 @@ class DesktopMailPort:
                 raise OSError("mail_history_not_cleared")
             return {"status": "not_connected"}, current
         if operation == "search":
-            ticket, count, partial = self._sessions.search(owner, provider, body["query"], owner_current=current)
+            ticket, count, partial = self._connect.find(owner, provider, body["query"], owner_current=current)
             return {"ticket": ticket, "count": count, "partial": partial}, lambda: self._sessions.may_deliver(owner, provider, ticket) and current()
         if operation == "attachments":
             authority = None if self._attachment_authority is None else self._attachment_authority(owner, current)

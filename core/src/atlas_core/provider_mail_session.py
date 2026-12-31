@@ -377,6 +377,14 @@ class ProviderMailSession:
             chosen = self._selected.get(ticket)
         return chosen is not None and chosen.link.owner == owner and chosen.link.credentials.provider == provider and self._selection_current(ticket, chosen)
 
+    def message_ids(self, owner: str, provider: str, ticket: str) -> tuple[str, ...]:
+        """The provider's message ids of a current search ticket of this owner; empty otherwise."""
+        if not self.may_deliver(owner, provider, ticket):
+            return ()
+        with self._lock:
+            chosen = self._selected.get(ticket)
+            return () if chosen is None else chosen.selection.choices
+
     def open(
         self,
         owner: str,
