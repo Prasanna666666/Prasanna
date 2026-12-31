@@ -264,8 +264,16 @@ def test_a_malformed_plan_is_rejected_whole_and_the_draft_still_answers_from_the
             return ModelAnswer(text=plan_text)
         return ModelAnswer(text="It is 412.30 EUR.")
 
-    core.service._model.generate = generate
+    read: list = []
+
+    def generate_and_note(token, context, now):
+        read.extend(passage["text"] for passage in context.passages)
+        return generate(token, context, now)
+
+    core.service._model.generate = generate_and_note
     task_id, record, _ = ask_on_home(world, core, *site, "what is the rent payment")
     plan = core.service._d.store.checkpoint(task_id)[1]["chat_plan"]
-    assert plan["proposed"] is False and plan["queries"] == {"documents": "what is the rent payment"}
-    assert record["state"] == "partially_completed" and seen == ["plan", "answer"]  # the scripted answer carries no citation, so it is partial
+    assert plan["proposed"] is False and plan["queries"] == {}  # nothing of the rejected plan is used
+    assert any("412.30" in text for text in read)  # the owner's own words were looked up instead
+    asked_again = ["plan"] if plan["reason"] == "not_a_plan" else []  # a garbled reply gets one more try
+    assert record["state"] == "partially_completed" and seen == ["plan", *asked_again, "answer"]  # the scripted answer carries no citation
