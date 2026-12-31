@@ -76,22 +76,27 @@ def test_an_accepted_plan_reads_each_source_with_its_own_query(tmp_path):
         json.dumps({"lookups": [{"source": "documents", "query": "x" * 400}]}),  # too long
     ],
 )
-def test_a_rejected_plan_does_not_fan_out_to_every_permitted_source(tmp_path, reply):
-    world, core, _, searched = _world(tmp_path, reply)
+def test_a_rejected_plan_looks_up_only_the_owners_own_words_in_the_permitted_sources(tmp_path, reply):
+    world, core, planned_with, searched = _world(tmp_path, reply)
     try:
         record = _run(world, core)
         assert record["state"] == "completed"
-        assert searched == []
+        # nothing of the rejected plan is used: each permitted source (and no other) is asked for the owner's own question
+        assert sorted(source for source, _ in searched) == ["documents", "notes"]
+        assert {query for _, query in searched} == {planned_with[0][0]}
         assert core.service._d.store.checkpoint(record["task_id"])[1]["chat_plan"]["proposed"] is False
+        # an unreadable reply is asked for once more; a readable one that fails a check is not
+        assert len(planned_with) == (2 if reply == "not json at all" else 1)
     finally:
         world.close()
 
 
-def test_with_no_model_the_task_does_not_scan_every_permitted_source(tmp_path):
-    world, core, _, searched = _world(tmp_path, ModelUnavailable)
+def test_with_no_model_to_plan_only_the_permitted_sources_are_searched_with_the_owners_words(tmp_path):
+    world, core, planned_with, searched = _world(tmp_path, ModelUnavailable)
     try:
         record = _run(world, core)
         assert record["state"] == "completed"
-        assert searched == []
+        assert sorted(source for source, _ in searched) == ["documents", "notes"]
+        assert {query for _, query in searched} == {"what did the rent cost?"}
     finally:
         world.close()
