@@ -1983,6 +1983,8 @@ class DocumentIndex(IndexStore):
             and _file_version(now) == row["version"]
         ):
             return self._access.permitted(self.source_type)
+        if now.st_size != row["size"]:  # certainly other bytes: withdraw without reading, so the bounded reread is what waits for the disk
+            return self._withdraw_version(row)
         return self._current(row)
 
     def _current(self, row: Any) -> bool:
@@ -1993,6 +1995,10 @@ class DocumentIndex(IndexStore):
             return False
         except ExtractionError:
             pass  # an unreadable old version cannot still count as searched
+        return self._withdraw_version(row)
+
+    def _withdraw_version(self, row: Any) -> bool:
+        """The indexed text no longer matches the file: stop answering from it. Always False (not current)."""
         try:
             self._transaction(functools.partial(self._mark_unconfirmed, row))
         except PermissionRevoked:
