@@ -27,28 +27,22 @@ struct ActivityScreen: View {
         } else {
             VStack(alignment: .leading, spacing: 36) {
                 if !decisions.isEmpty {
-                    VStack(alignment: .leading, spacing: 0) {
-                        // NA-11: body-weight label, not a second heading.
-                        Text("Waiting for you").font(AtlasStyle.body).foregroundStyle(AtlasStyle.muted)
-                            .padding(.bottom, 8)
+                    SettingsCard("Waiting for you") {
                         ForEach(decisions) { entry in
                             HairlineRule()
                             HStack(spacing: 16) {
                                 Text(display(entry.action)).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.text)
                                 Spacer()
                                 Button("Review") { Task { await model.openApproval(entry) } }
-                                    .buttonStyle(.plain).font(AtlasStyle.body).foregroundStyle(AtlasStyle.accent)
+                                    .buttonStyle(AtlasButtonStyle())
                                     .disabled(model.reviewBusy)
                             }
                             .padding(.vertical, 14)
                         }
-                        HairlineRule()
                     }
                 }
                 if !tasks.isEmpty {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text("Tasks").font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
-                            .padding(.bottom, 8)
+                    SettingsCard("Tasks") {
                         ForEach(tasks) { entry in
                             HairlineRule()
                             Button { Task { await model.openHistory(entry) } } label: {
@@ -61,7 +55,6 @@ struct ActivityScreen: View {
                             }
                             .buttonStyle(.plain)
                         }
-                        HairlineRule()
                     }
                 }
             }
@@ -87,10 +80,10 @@ private struct ApprovalSheet: View {
                     .buttonStyle(.plain).foregroundStyle(AtlasStyle.muted)
                 Spacer()
                 Button("Decline") { Task { await model.decideApproval(.decline) } }
-                    .buttonStyle(.plain).foregroundStyle(AtlasStyle.text)
+                    .buttonStyle(AtlasButtonStyle())
                     .disabled(model.reviewBusy)
                 Button("Approve exactly this") { Task { await model.decideApproval(.approve) } }
-                    .buttonStyle(.plain).font(AtlasStyle.body.weight(.semibold)).foregroundStyle(AtlasStyle.accent)
+                    .buttonStyle(AtlasButtonStyle(solid: true))
                     .disabled(model.reviewBusy)
             }
         }

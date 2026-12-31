@@ -96,7 +96,7 @@ public struct AtlasPageView: View {
                     if name == .today {
                         Text(Date().formatted(.dateTime.weekday(.wide).day().month(.wide))).font(.footnote.weight(.medium)).foregroundStyle(.secondary)
                     }
-                    Text(theme.title).font(.system(size: 34, weight: .bold, design: .serif)).accessibilityAddTraits(.isHeader)
+                    Text(theme.title).font(.system(size: 34, weight: .bold)).accessibilityAddTraits(.isHeader)
                     if let lastUpdated {
                         Text("Updated at \(lastUpdated.formatted(date: .omitted, time: .shortened))")
                             .font(.footnote).foregroundStyle(.secondary)

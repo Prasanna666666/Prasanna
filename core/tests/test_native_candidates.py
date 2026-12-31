@@ -54,16 +54,16 @@ def test_native_page_design_tracks_website_territory_palette_and_refresh_cadence
         assert colour in design
     assert "cornerRadius: 24" in design and "0xDBE0DB" in design and "0x323C39" in design
     assert ".seconds(300)" in mobile and ".seconds(300)" in workspace
-    assert "design: .serif" in design
+    assert "design: .serif" not in design  # website headings use the sans face (atlas_style.py: --serif is --sans)
     assert "lastUpdated: lastUpdated" in mobile
     assert "lastUpdated = Date()" in mobile
     assert 'Text("Updated at \\(lastUpdated.formatted(date: .omitted, time: .shortened))")' in design
     mac_workspace = (ROOT / "native/macos/Sources/AtlasMacUI/WorkspaceModel.swift").read_text()
     mac_root = (ROOT / "native/macos/Sources/AtlasMacUI/AtlasMacRoot.swift").read_text()
-    assert "var railTint: Color" in mac_workspace
-    assert "PageTheme.of(.photos, dark: true).tint" in mac_workspace
-    assert "PageTheme.of(.health, dark: true).tint" in mac_workspace
-    assert ".foregroundStyle(destination.railTint)" in mac_root
+    assert "func railTint(dark: Bool) -> Color" in mac_workspace
+    assert "PageTheme.of(.photos, dark: dark).tint" in mac_workspace
+    assert "PageTheme.of(.health, dark: dark).tint" in mac_workspace
+    assert ".foregroundStyle(destination.railTint(dark: colorScheme == .dark))" in mac_root
 
 
 def test_native_settings_no_longer_offer_obsolete_dashboard_refresh_intervals():

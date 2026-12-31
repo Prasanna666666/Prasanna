@@ -243,7 +243,7 @@ struct MobileTurnView: View {
             if let issue = turn.issue { QuietLine(text: issue) }
             if turn.pending, turn.taskID != nil, state.watching != turn.id {
                 Button("Resume") { Task { await state.refreshTask(turn.id) } }
-                    .buttonStyle(.plain).font(AtlasStyle.body.weight(.medium)).foregroundStyle(AtlasStyle.accent)
+                    .buttonStyle(AtlasButtonStyle())
                     .disabled(!state.isAuthorized)
             }
             if turn.taskID == nil, !state.isSubmitting, !turn.abandoned {

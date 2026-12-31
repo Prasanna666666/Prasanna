@@ -35,16 +35,16 @@ final class WorkspaceModel: ObservableObject {
             }
         }
 
-        /// Each navigation icon uses the same territory hue as the website's rail.
-        var railTint: Color {
+        /// Each navigation icon uses the same territory hue as the website's sidebar, in the current appearance.
+        func railTint(dark: Bool) -> Color {
             switch self {
-            case .photos: return PageTheme.of(.photos, dark: true).tint
-            case .documents: return PageTheme.of(.documents, dark: true).tint
-            case .health: return PageTheme.of(.health, dark: true).tint
-            case .travel: return PageTheme.of(.travel, dark: true).tint
-            case .finance, .investments: return PageTheme.of(.money, dark: true).tint
-            case .energy: return PageTheme.of(.energy, dark: true).tint
-            case .home, .today, .mail, .activity, .settings: return AtlasStyle.railAccent
+            case .photos: return PageTheme.of(.photos, dark: dark).tint
+            case .documents: return PageTheme.of(.documents, dark: dark).tint
+            case .health: return PageTheme.of(.health, dark: dark).tint
+            case .travel: return PageTheme.of(.travel, dark: dark).tint
+            case .finance, .investments: return PageTheme.of(.money, dark: dark).tint
+            case .energy: return PageTheme.of(.energy, dark: dark).tint
+            case .home, .today, .mail, .activity, .settings: return AtlasStyle.accent
             }
         }
     }

@@ -69,11 +69,7 @@ struct InvestmentsScreen: View {
     }
 
     private func group<Content: View>(_ title: String, @ViewBuilder _ content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(title).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted).padding(.bottom, 8)
-            content()
-            HairlineRule()
-        }
+        SettingsCard(title, content: content)
     }
 
     private func line(_ label: String, _ value: String) -> some View {

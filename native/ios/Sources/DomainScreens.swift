@@ -104,14 +104,13 @@ struct MobileSettingsView: View {
                 CanvasPage {
                     VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
                         ScreenHeader(title: "Settings")
-                        VStack(alignment: .leading, spacing: 0) {
+                        SettingsCard {
                             ForEach(MobileSettingsPage.allCases) { item in
                                 Button { page = item } label: {
                                     MobileSettingsRow(title: item.title, detail: summary(item))
                                 }
                                 .buttonStyle(.plain)
                             }
-                            HairlineRule()
                         }
                     }
                 }

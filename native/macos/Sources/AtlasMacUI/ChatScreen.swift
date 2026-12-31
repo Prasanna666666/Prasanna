@@ -20,7 +20,7 @@ struct ChatScreen: View {
                         }
                         if let question = model.pendingQuestion { pending(question) }
                         if model.running && model.monitoringStopped {
-                            Button("Resume") { model.resumeStatus() }.buttonStyle(.bordered)
+                            Button("Resume") { model.resumeStatus() }.buttonStyle(AtlasButtonStyle())
                         }
                         Color.clear.frame(height: 1).id("chat-bottom")
                     }
@@ -60,8 +60,8 @@ struct ChatScreen: View {
                 QuietLine(text: "The Core did not confirm this question.")
                 HStack(spacing: 12) {
                     Button("Try again") { Task { await model.retrySubmission() } }
-                        .buttonStyle(.borderedProminent).tint(AtlasStyle.accent)
-                    Button("Discard") { model.abandonRetry() }.buttonStyle(.bordered)
+                        .buttonStyle(AtlasButtonStyle(solid: true))
+                    Button("Discard") { model.abandonRetry() }.buttonStyle(AtlasButtonStyle())
                 }
             }
         }
@@ -108,8 +108,7 @@ struct AtlasReply: View {
                     Button("Not helpful") { Task { await model.recordLearningFeedback(taskID: turn.taskID, answer: answer, signal: "unhelpful") } }
                     Button("Needs correction") { Task { await model.recordLearningFeedback(taskID: turn.taskID, answer: answer, signal: "corrected") } }
                 }
-                .buttonStyle(.borderless)
-                .font(AtlasStyle.body)
+                .buttonStyle(AtlasButtonStyle())
             }
             if let learned = model.learningRecommendation, learned.advisoryOnly, model.turns.last?.taskID == turn.taskID {
                 VStack(alignment: .leading, spacing: 4) {
@@ -120,7 +119,7 @@ struct AtlasReply: View {
                         .font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
                     if learned.requiresOwnerApproval, model.modelID(for: learned) != nil {
                         Button("Use this model") { Task { await model.applyLearningRecommendation() } }
-                            .buttonStyle(.borderless)
+                            .buttonStyle(AtlasButtonStyle())
                     }
                 }
                 .padding(.top, 4)
