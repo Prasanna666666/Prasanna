@@ -965,6 +965,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._agent_post(question, chat)
         if compare_web.wants(question):  # BRW-03: the isolated browser reads two synthetic pages; the Core and Gmail are not asked
             return self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"compare": self.site.browsing.start()})})
+        # TRV-05: "my trip to Lisbon is 14 March" is the owner's own edit of one trip, parsed by code; any other sentence passes on untouched
+        if (trip_reply := travel_web.trip_destination_reply(self.site.core_link, question)) is not None:
+            return self._home({}, f"<p role='status'>{html.escape(trip_reply)}</p>", question)
         if chat_web.no_source_connected(self.site.core_link):  # the Mac's rule: said only when nothing is granted, before any Core call
             return self._home({}, "<p role='status'>No source is connected yet.</p>", question)
         task_id = chat_web.start(self.site.core_link, question, **chat)
