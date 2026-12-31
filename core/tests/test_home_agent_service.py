@@ -171,7 +171,7 @@ def test_a_paired_devices_question_is_planned_and_never_runs_an_errand(world):
     }
     task_id = world.device().post_json("/v1/tasks", body)["task_id"]
     core.service.run(task_id)
-    assert [purpose for purpose, _, _ in seen][0] == "plan"  # the same source selection as the owner, within its own grants
+    assert next(purpose for purpose, _, _ in seen) == "plan"  # the same source selection as the owner, within its own grants
     assert "errand" not in core.service._d.store.checkpoint(task_id)[1]
 
 

@@ -65,7 +65,7 @@ AREA_LINKS = {
     "money": "/pages/money",
     "wellbeing": "/pages/health",
     "papers": "/pages/documents",
-    "inbox": "/mail",
+    "inbox": "/home",
     "travel": "/pages/travel",
     "photos": "/pages/photos",
 }

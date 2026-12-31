@@ -13,7 +13,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import atlas_core_setup
 from atlas_core_link import LinkError, load_owner_key
 
-FAKE_CORE = "import sys\ncode = sys.stdin.readline().strip()\nassert len(code) >= 16\nprint('READY', flush=True)\nsys.stdin.read()\n"
+# like the real Core (serve.py), it reads the code, closes stdin and keeps serving until it is stopped
+FAKE_CORE = "import sys, time\ncode = sys.stdin.readline().strip()\nassert len(code) >= 16\nprint('READY', flush=True)\ntime.sleep(60)\n"
 
 
 def fake_command(tmp_path, source=FAKE_CORE):
