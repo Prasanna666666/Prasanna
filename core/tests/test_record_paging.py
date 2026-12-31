@@ -35,7 +35,7 @@ def test_owner_can_page_every_local_record_and_a_changed_snapshot_never_mixes_re
 def test_library_discloses_rank_shortlisting_separately_from_index_completion(tmp_path):
     world = OpsWorld(tmp_path)
     try:
-        for i in range(14):
+        for i in range(24):  # more files than the Library shows (LIBRARY_LIMIT, 20)
             (world.docs / f"maple-{i}.txt").write_text(f"Maple specific worksheet row variant {i}.", encoding="utf-8")
         core = world.build()
         world.enable(core, "documents")
@@ -44,7 +44,7 @@ def test_library_discloses_rank_shortlisting_separately_from_index_completion(tm
         index.run(100)
         report = _api(world, core)("POST", "/v1/library/search", {"query": "Maple specific worksheet", "scope": ["documents"]})
         assert report["coverage"][0]["complete"] is True
-        assert report["ranked_shortlist"] is True and len(report["results"]) == 8
+        assert report["ranked_shortlist"] is True and len(report["results"]) == 20
     finally:
         world.close()
 

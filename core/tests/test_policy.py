@@ -223,14 +223,24 @@ def test_mail_is_not_searchable_by_default_and_documents_do_not_open_it(tmp_path
 
 
 @pytest.mark.criterion(6)
-def test_mail_body_headers_and_attachments_have_distinct_types_and_attachments_stay_excluded(tmp_path, caplog, capsys):
+def test_mail_body_headers_and_attachments_have_distinct_types_and_attachments_need_their_own_grant(tmp_path, caplog, capsys):
+    w = World(tmp_path, [grant("mail")])  # Mail is allowed; Mail attachments is not
+    w.model.answer_text, w.model.quote = "The meeting is on 2026-04-02.", "2026-04-02"
+    record = w.run_new(request(["mail", "mail_attachment"]))
+    assert w.retriever.calls == ["mail"]  # the Mail grant never opens the attached files
+    cited = w.service.answer(record["task_id"])
+    assert cited["citations"][0]["evidence"]["locator"] == {"kind": "message_part", "message_part": "body"}
+    assert {"source_type": "mail_attachment", "reason_code": "no_grant"} in cited["not_searched"]
+    assert SENTINEL_ATTACH not in repr(w.model.calls) + repr(cited) + all_output(w, caplog, capsys)
+    assert not any(s in all_output(w, caplog, capsys) for s in ALL_SENTINELS)
+
+
+@pytest.mark.criterion(6)
+def test_with_both_grants_mail_and_its_attachments_are_read_as_two_source_types(tmp_path, caplog, capsys):
     w = World(tmp_path, [grant("mail"), grant("mail_attachment")])
     w.model.answer_text, w.model.quote = "The meeting is on 2026-04-02.", "2026-04-02"
     record = w.run_new(request(["mail", "mail_attachment"]))
-    assert w.retriever.calls == ["mail"]  # the attachment type is deferred to G-O18 even though a grant exists
+    assert w.retriever.calls == ["mail", "mail_attachment"]
     cited = w.service.answer(record["task_id"])
-    assert cited["citations"][0]["evidence"]["locator"] == {"kind": "message_part", "message_part": "body"}
-    assert "attachments_not_searched" in cited["limitations"]
-    assert {"source_type": "mail_attachment", "reason_code": "deferred_decision"} in cited["not_searched"]
-    assert SENTINEL_ATTACH not in repr(w.model.calls) + repr(cited) + all_output(w, caplog, capsys)
+    assert "attachments_not_searched" not in cited["limitations"]
     assert not any(s in all_output(w, caplog, capsys) for s in ALL_SENTINELS)
