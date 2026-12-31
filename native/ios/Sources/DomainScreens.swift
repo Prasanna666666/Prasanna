@@ -495,7 +495,7 @@ struct MobileMailView: View {
         CanvasPage {
             VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
                 ScreenHeader(title: "Mail")
-                if let lastUpdated { Text("Updated at \\(lastUpdated.formatted(date: .omitted, time: .shortened))").font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted) }
+                if let lastUpdated { Text("Updated at \(lastUpdated.formatted(date: .omitted, time: .shortened))").font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted) }
                 content
             }
         }
