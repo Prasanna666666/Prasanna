@@ -2218,7 +2218,21 @@ class TaskService:
             return nxt.text
 
         search = d.web_search if d.web_search is not None else chat_web_tool.no_search
-        outcome = chat_web_tool.answer(answer.text, ask, chat_web_tool.enabled_switch(d.chat_internet), search, personal_values=facts)
+        private = [
+            *(p["text"] for p in context.passages),
+            *facts,
+            *(text for turn in context.turns for text in turn),
+            *(text for note in context.notes for text in note),
+        ]
+        outcome = chat_web_tool.answer(
+            answer.text,
+            ask,
+            chat_web_tool.enabled_switch(d.chat_internet),
+            search,
+            personal_values=facts,
+            question=context.question,
+            private_text=private,
+        )
         final = latest[0] if outcome.text == latest[0].text else replace(latest[0], text=outcome.text, citations=())
         if not outcome.rounds and final is answer:
             return answer, context, [], 0

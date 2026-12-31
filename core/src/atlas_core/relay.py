@@ -208,6 +208,8 @@ def _parse_headers(lines: list[str]) -> dict[str, str] | None:
 def _declared(head: bytes) -> int | None:
     """Refuse ambiguous framing before passing one signed, bounded request to Core."""
     lines = head.decode("latin-1").split("\r\n")
+    if any(ord(c) < 32 and c != "\t" for line in lines for c in line):
+        return None  # a bare CR or LF would be read by Core as a second line, smuggling a request past the path filter
     parts = lines[0].split(" ")
     if len(parts) != REQUEST_LINE_PARTS or parts[0] not in _ALLOWED_METHODS or parts[2] not in _ALLOWED_PROTOCOLS:
         return None

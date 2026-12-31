@@ -11,6 +11,7 @@ The model is injected as `ask(lines) -> text`, and the search as `search(query) 
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any
@@ -22,6 +23,8 @@ TOOL_NAME = "web_lookup"
 MAX_ROUNDS = 2  # lookups per answer; the model is asked again after each
 MAX_RESULT_CHARS = 1200  # the text of one result the model is given, cut here
 REFUSED_TEXT = "I could not look that up, so no answer was written."
+_WORD = re.compile(r"[^\W_]+")
+_COMMON = frozenset("a an and are at be by for from how in is it of on or the to what when where who".split())
 UNAVAILABLE = "unavailable"  # the search refused or failed: a closed status, never the provider's text
 CLOSED_REFUSALS = ("forbidden", "invalid_request")  # the Core's own refusal codes passed on to the model as a status
 
@@ -34,6 +37,10 @@ class Outcome:
     rounds: int
     statuses: tuple[str, ...]
     lines: tuple[str, ...]
+
+
+def _words(text: str) -> list[str]:
+    return _WORD.findall(str(text).casefold())
 
 
 def parse(text: str) -> str | None:
@@ -89,19 +96,28 @@ def answer(
     search: Callable[[str], dict[str, Any]],
     *,
     personal_values: Iterable[str] = (),
+    question: str = "",
+    private_text: Iterable[str] = (),
 ) -> Outcome:
     """Run the model's lookups. `first` is its first reply; `ask(lines)` asks the model again with the result lines so far.
+
+    `private_text` is what the model has seen of the owner's (passages, saved facts, earlier answers). A query holding any of its words is refused
+    unless the owner's `question` has that word too, so private words cannot be carried out, even when an instruction inside a mail asks for it.
 
     With the switch off the tool was never offered: a call in the reply is refused and nothing leaves the Core (the filter still runs first)."""
     values = tuple(personal_values)
     text = first
+    private = {word for item in private_text for word in _words(item)} - set(_words(question)) - _COMMON
     lines: list[str] = []
     statuses: list[str] = []
     while len(statuses) < MAX_ROUNDS:
         query = parse(text)
         if query is None:
             break
-        status, line = run(query, switch, search, values)
+        if private.intersection(_words(query)):
+            status, line = "forbidden", "web_lookup: forbidden"
+        else:
+            status, line = run(query, switch, search, values)
         statuses.append(status)
         lines.append(line)
         if not switch.get():
