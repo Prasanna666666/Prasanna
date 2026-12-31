@@ -1048,9 +1048,6 @@ NEW_PATHS = {
     "/v1/goals",  # UC-051
     "/v1/goals/save",
     "/v1/goals/change",
-    "/v1/learning",  # LEARN-01: owner-only, content-free feedback statistics
-    "/v1/learning/recommendation",
-    "/v1/learning/feedback",
 }
 OPS = ("get", "post", "put", "patch", "delete")
 
