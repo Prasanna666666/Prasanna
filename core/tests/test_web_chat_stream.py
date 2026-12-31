@@ -5,6 +5,7 @@ Synthetic data only. The Core is replaced by fakes; the stream reader is tested 
 
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 
@@ -102,8 +103,9 @@ def test_a_check_that_failed_adds_no_check_or_correction_line_to_the_answer():
     )
     out = atlas_chat_web.block(core, TASK, page=f"/?task={TASK}")
     assert "The boiler cost 120." in out
+    said = re.sub(r"<form class='learning-feedback'.*?</form>", "", out, flags=re.DOTALL)  # LEARN-01: the owner's own rating buttons
     for words in ("Checking", "not verified", "Correction", "correction"):
-        assert words not in out
+        assert words not in said
 
 
 def test_a_question_over_the_old_length_limit_is_still_sent_to_the_core():

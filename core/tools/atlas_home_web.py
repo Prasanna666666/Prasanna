@@ -217,7 +217,6 @@ def lookup_block(link: Any, query: str) -> str:
     )
 
 
-RESEARCH_CONTROL = ""  # Internet access is controlled once in Settings, not by a second chat mode.
 
 
 START_NOTE = (
