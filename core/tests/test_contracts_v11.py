@@ -1048,6 +1048,9 @@ NEW_PATHS = {
     "/v1/goals",  # UC-051
     "/v1/goals/save",
     "/v1/goals/change",
+    "/v1/learning",  # LEARN-01: owner-only, content-free feedback statistics
+    "/v1/learning/recommendation",
+    "/v1/learning/feedback",
 }
 OPS = ("get", "post", "put", "patch", "delete")
 
@@ -1080,6 +1083,22 @@ def test_openapi_1_1_is_valid_and_every_reference_resolves():
     assert OPENAPI_11["openapi"].startswith("3.1") and OPENAPI_11["info"]["version"] == "1.1"
     names = set(re.findall(r"atlas-contracts\.1\.1\.schema\.json#/\$defs/([A-Za-z]+)", OPENAPI_11_PATH.read_text()))
     assert names and names <= set(contracts.type_names("1.1"))
+
+
+def test_no_openapi_mapping_repeats_a_key():
+    """A YAML parser keeps only the last of two equal keys, so a broken edit (a whole copy of the file pasted inside it) would otherwise pass."""
+
+    class Strict(yaml.SafeLoader):
+        pass
+
+    def mapping(loader, node):
+        keys = [loader.construct_object(key, deep=True) for key, _ in node.value]
+        assert len(keys) == len(set(keys)), f"repeated key near line {node.start_mark.line + 1}: {sorted(keys)[:5]}"
+        return yaml.SafeLoader.construct_mapping(loader, node)
+
+    Strict.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, mapping)
+    for path in (OPENAPI_11_PATH, OPENAPI_11_PATH.with_name("openapi.yaml")):
+        yaml.load(path.read_text(encoding="utf-8"), Loader=Strict)  # noqa: S506 - a SafeLoader subclass
 
 
 def test_openapi_1_1_keeps_every_1_0_path_and_operation_id_and_adds_only_the_declared_new_paths():
