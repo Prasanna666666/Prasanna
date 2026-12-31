@@ -92,7 +92,7 @@ def test_a_rejected_plan_looks_up_only_the_owners_own_words_in_the_permitted_sou
 
 
 def test_with_no_model_to_plan_only_the_permitted_sources_are_searched_with_the_owners_words(tmp_path):
-    world, core, planned_with, searched = _world(tmp_path, ModelUnavailable)
+    world, core, _, searched = _world(tmp_path, ModelUnavailable)
     try:
         record = _run(world, core)
         assert record["state"] == "completed"
