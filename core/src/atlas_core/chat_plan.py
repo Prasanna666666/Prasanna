@@ -54,7 +54,7 @@ class Plan:
     remember: tuple[tuple[str, str], ...] = ()  # (fact, topic) the owner asked Atlas to keep, in the owner's own words
     errand: bool = False  # the owner asks Atlas to carry something out, not only to answer: the steps are then planned and checked as an errand
     team: bool = False  # the model says the answer must combine several sources: each specialist then works out its own part first
-    reply: str = ""  # the model's own short answer to a message that needs no record, such as a greeting
+    reply: str = ""  # the model's own short answer to a message that one short answer can settle without any record
     ledger: dict[str, Any] | None = None  # which ledger entries the question is about (entries.select), and whether it asks for all of them
 
 
@@ -136,7 +136,7 @@ def validate(text: str, permitted: Collection[str], question: str) -> Plan:
     """
     raw = _json_object(text)
     if raw is not None and "lookups" not in raw and (_short_reply(raw) or _ledger(raw)):
-        raw = {**raw, "lookups": []}  # the model answered a greeting and left the empty list out: it chose no source
+        raw = {**raw, "lookups": []}  # the model answered directly and left the empty list out: it chose no source
     if raw is None or not isinstance(raw.get("lookups"), list):
         return Plan({}, False, "not_a_plan")
     kept = _asked_to_keep(raw, question)

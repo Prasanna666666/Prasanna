@@ -1933,7 +1933,7 @@ class TaskService:
             raise ModelUnavailable("plan_runtime_failure") from None
 
     def _specialist_notes(self, task_id: str, token: PermitToken, question: str, passages: list[dict[str, Any]]) -> tuple[tuple[str, str], ...]:
-        """A question the planner says must combine sources: each specialist works out its own part with the local model, in its own context that holds only its own source's
+        """A question the planner says must combine sources, too long for the writer to hold whole: each specialist works out its own part with the local model, in its own context that holds only its own source's
         passages. They take turns, because one Mac holds one model. A specialist that fails is left out; the writer still has every passage. The notes
         are drafts for the writer only: they are not stored, not shown and never evidence."""
         d = self._d
@@ -2331,9 +2331,10 @@ class TaskService:
                 raise ModelUnavailable("plan_refused")  # a question the model just refused to plan is not put to it again
             mode, choice = saved.get("model_mode"), saved.get("model_choice")
             priority = "background" if background else None
-            notes = () if alone or background else self._specialist_notes(task_id, token, question, ranked)
+            # helpers cost one model call each, in turn: only when the writer cannot hold everything does a helper add anything
+            notes = self._specialist_notes(task_id, token, question, ranked) if context.truncated and not (alone or background) else ()
             context = replace(context, notes=notes, web_tool=chat_web_tool.enabled(d.chat_internet))  # web_lookup: only while the owner's switch is on
-            ready = str(planned.get("reply") or "") if talk else ""  # a greeting the model answered while it decided: not asked a second time
+            ready = str(planned.get("reply") or "") if talk else ""  # already answered while it decided: not asked a second time
             added, calls, limits, measured, web_calls = _empty_draft_metadata()
             if ready:
                 # The planner has already produced the complete conversational reply. Do not

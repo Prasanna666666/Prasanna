@@ -300,7 +300,7 @@ def test_packaged_strict_release_check_runs_specific_profile_without_falling_bac
     out = io.StringIO()
     assert maintenance._check_pack_command("check-release-strict-inference", [str(source), str(trust)], out) == maintenance.EXIT_REFUSED
     assert calls == [(source, trust, True)]
-    assert out.getvalue() == "check-release-strict-inference: refused offline_inference_unavailable\n"
+    assert out.getvalue() == "check-release-strict-inference: refused offline_inference_unavailable (release_isolation_unavailable)\n"
     if release_smoke.sys.platform != "darwin":
         with pytest.raises(RuntimeFailure, match="release_isolation_unavailable"):
             release_smoke.verify_offline_sourced_answer(source, trust, strict_mlx_candidate=True)

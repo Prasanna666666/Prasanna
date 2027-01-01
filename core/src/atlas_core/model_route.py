@@ -30,7 +30,7 @@ KIND_ROLES: Mapping[str, tuple[str, ...]] = {
 }
 
 KIND_OPTIONS = (
-    f"{QUICK}: a short factual question or small talk that one answer can settle.",
+    f"{QUICK}: something one short answer can settle.",
     f"{RESEARCH}: a question that needs sources, several facts or a comparison.",
     f"{LONG}: a request to draft, rewrite or analyse, or a long or multi-part question.",
 )

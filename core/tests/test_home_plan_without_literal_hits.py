@@ -166,6 +166,13 @@ def test_explicit_multi_source_plan_runs_source_scoped_specialists_before_synthe
         )
 
     core.service._model.generate = generate
+    build = core.service._builder.build
+
+    def too_long_for_one(*args, **kwargs):  # helpers run only when the writer cannot hold every passage
+        context = build(*args, **kwargs)
+        return replace(context, truncated=True) if context.purpose == "answer" else context
+
+    core.service._builder.build = too_long_for_one
     task_id, record, shown = ask_on_home(world, core, *site, "Compare my boiler invoice with my repair note.")
     checkpoint = core.service._d.store.checkpoint(task_id)[1]
     assert checkpoint["chat_plan"]["team"] is True

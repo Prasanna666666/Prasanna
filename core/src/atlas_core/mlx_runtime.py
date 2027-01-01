@@ -134,7 +134,7 @@ INSIGHT_INSTRUCTIONS = (  # the Core checks every reply: a changed or added numb
 STEP_TOKENS = {"plan": 600, "route": 4}  # a route is one closed option word; cap rambling before it delays the plan. Answers have no limit.
 PLAN_INSTRUCTIONS = (
     "You are the intent interpreter and source-selection planner for Atlas. Understand the owner's request before choosing any tool. "
-    "Decide whether answering requires information from the owner's personal sources. Greetings, small talk, general knowledge, writing requests, and ordinary conversational follow-ups normally require no personal-source lookup. "
+    "Decide whether the answer depends on anything recorded about the owner, their life, or the people and things in it. Only then does it need a lookup, whatever the subject. "
     "If no personal source is needed, return an empty lookups array. If personal information is needed, select only the source types that can answer this specific request; never select every source by default. "
     'Reply with one JSON object only: {"lookups": [{"source": "<source name>", "query": "<search words>"}]}. '
     "Use only source names the owner allows. When the question asks about several things, give each thing a lookup of its own, also within one source. "
@@ -145,9 +145,9 @@ PLAN_INSTRUCTIONS = (
     'from "bill", "appointment_travel", "delivery", "reply_owed", "deadline"; from and to bound the due day, worked out from TODAY ("this month" is '
     'its first to its last day, "overdue" is "to" yesterday with "unpaid"); "all" is true when the owner asks for every one of them, a list or a total. '
     "Only when the owner asks you to remember or keep in mind something about them, add "
-    '"remember": [{"text": "<the fact, in the owner\'s own words>", "topic": "<one or two words>"}] next to "lookups". Only when the owner asks you to carry something out for them, such as making '
-    'a note, a reminder or an appointment, add "do": true. When no lookup is needed and one or two friendly sentences are all the message asks for, such as a '
-    'greeting or thanks, add "reply": "<those sentences, in the language of the message>". Otherwise do not answer the question.'
+    '"remember": [{"text": "<the fact, in the owner\'s own words>", "topic": "<one or two words>"}] next to "lookups". Only when the owner asks you to change or create something for them, '
+    'not only to tell them something, add "do": true. When the message can be answered well and completely in a few sentences without any of the owner\'s records, anything said earlier, '
+    'or facts that may have changed, add "reply": "<that answer, in the language of the message>". Otherwise do not answer it.'
 )
 
 

@@ -2081,3 +2081,8 @@ Owner: "Use mjstral" (Mistral) for the 14B model. This replaces the earlier excl
 Owner: no extra search boxes. No page other than Chat gets one; mail search stays a Chat request (MAIL-01 unchanged).
 
 Owner: "Merge everything". The work on claude/admiring-wright-gedeql goes to genesis-stage2-foundation. Older side branches are not merged: they are earlier experiments that this work replaces. PR #8 stays draft and unmerged into main.
+
+## 1 Jan 2027: helper passes only when one pass cannot hold the sources
+- A question over several sources ran one extra model call per source, one after another, over passages the writer also read in full. That made such answers slow. Helpers now run only when the writer's context had to leave a passage out (`truncated`); otherwise the writer answers alone. Reason: the owner said answers must not be slow. Accuracy effect has not been measured.
+- A second, small model kept loaded beside the large one (owner, same day) is not built yet.
+- The planner's instructions name no kinds of message (no "greetings", "small talk" or the like). The rule is stated once: a lookup only when the answer depends on something recorded about the owner; a direct reply in the same call when a few sentences settle it without records, earlier turns or facts that may have changed. Reason: the owner said queries can be about anything; category words narrow the model. Effect on answers has not been measured.

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import time
+from dataclasses import replace
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -34,7 +35,7 @@ def _wait(check):
     raise AssertionError("not reached in time")
 
 
-def _ask(world, team: bool, fail: str = ""):
+def _ask(world, team: bool, fail: str = "", fits: bool = False):
     """One question over the calendar and the notes. Returns the core, the task and every model call's context."""
     world.clients.register(OWNER, Ed25519PrivateKey.generate().public_key(), owner=True)
     core = world.build()
@@ -58,6 +59,13 @@ def _ask(world, team: bool, fail: str = ""):
         return ModelAnswer(line, ({"evidence": passage["evidence"], "quote": line},))
 
     core.gateway.generate = generate
+    build = core.service._builder.build
+
+    def too_long_for_one(*args, **kwargs):
+        context = build(*args, **kwargs)
+        return context if fits or context.purpose != "answer" else replace(context, truncated=True)
+
+    core.service._builder.build = too_long_for_one
     request = {
         "objective": QUESTION,
         "source_scope": ["calendar", "notes"],
@@ -104,3 +112,8 @@ def test_a_team_needs_two_chosen_sources_that_gave_something():
     both = [{"evidence": {"source_type": "mail"}}, {"evidence": {"source_type": "finance"}}]
     assert ask_workforce.thinkers(stored, both) == [("mail", "communications"), ("finance", "finance")]
     assert ask_workforce.thinkers(stored, both[:1]) == [] and ask_workforce.thinkers(stored | {"team": False}, both) == []
+
+
+def test_no_helper_runs_when_the_writer_holds_every_passage(world):
+    _, _, contexts = _ask(world, team=True, fits=True)
+    assert [c.purpose for c in contexts][:2] == ["plan", "answer"] and not any(c.notes for c in contexts)
