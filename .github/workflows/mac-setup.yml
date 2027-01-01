@@ -46,3 +46,10 @@ jobs:
         if: always()
         working-directory: /Users/runner/atlas/core
         run: ../.atlas-venv/bin/python3 -m pytest -q -p no:cacheprovider tests/test_document_worker.py tests/test_worker_boundaries.py tests/test_mac_setup.py
+      - name: The same model answering on this Mac's chip, with every answer and its time printed
+        if: always()
+        working-directory: /Users/runner/atlas
+        run: |
+          .atlas-venv/bin/python3 -m pip install -q pytest pillow pyyaml
+          .atlas-venv/bin/python3 -c "import pathlib, sys; sys.path.insert(0, 'scripts'); import get_model; p = pathlib.Path('/tmp/timing-model'); p.mkdir(); get_model.download('mlx-community/gemma-4-e2b-it-4bit', p)"
+          cd core && ATLAS_REAL_MODEL_DIR=/tmp/timing-model ../.atlas-venv/bin/python3 -m pytest -q -s -p no:cacheprovider --tb=short tests/test_real_model.py
