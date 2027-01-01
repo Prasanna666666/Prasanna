@@ -36,6 +36,7 @@ from urllib.parse import quote, urlencode
 
 from kit.db import connect
 
+from . import picture_text
 from .attachment_review import AttachmentRefused, SelectedAttachment, html_text, list_selected_attachments, review_selected_attachment
 from .document_formats import paragraph_blocks
 from .documents import POSTINGS_DDL, IndexStore, _forms, iso_utc, question_terms, terms
@@ -191,7 +192,11 @@ def _files(
         except AttachmentRefused:
             out.append(row(part, name, "", "unreadable"))
             continue
-        text = "" if found.extracted is None else found.extracted.text[:MAX_BODY_CHARS]
+        text = "" if found.extracted is None else found.extracted.text
+        seen = "" if found.ocr_bytes is None else picture_text.read_pictures(found.ocr_bytes, found.format, found.scan_pages)
+        if seen:
+            text = f"{text}\n\n{picture_text.MARK}\n{seen}".strip()
+        text = text[:MAX_BODY_CHARS]
         out.append(row(part, name, text, ("ok" if found.status == "extracted" else "partial") if text.strip() else "unreadable"))
     return out
 

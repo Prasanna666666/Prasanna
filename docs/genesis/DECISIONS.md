@@ -2117,3 +2117,7 @@ The Mac app window is a web view of the website on 127.0.0.1, so there is one se
 ## 1 Jan 2027: an empty page says so in one line (owner: why is it blank)
 
 The wordless picture read as a broken page. It now says "Nothing here yet." The owner's sources are switched on when the website starts, not at the first question. The chat box also sits above the bottom menu on a phone.
+
+## 1 Jan 2027: photos and scans are read (owner: why are photos in attachments not scanned)
+
+Photos and scanned pages attached to mail, and scanned PDFs in the documents folder, are read by Apple's recognition on the Mac and searched like other text, marked "Read from a picture" because a character can be misread. This replaces, for these, the rule that recognised text is only a draft for review. Mail pictures are virus-checked first and are decoded in the Core process, as photos are.

@@ -33,9 +33,10 @@ from typing import Any, Protocol
 
 from kit.db import connect
 
+from . import picture_text
 from .access import AccessCheck, SourceAccess
 from .document_details import document_details
-from .document_formats import EXTRACTORS, MAX_BYTES, Extracted, ExtractionError
+from .document_formats import EXTRACTORS, MAX_BYTES, Extracted, ExtractionError, paragraph_blocks
 from .document_worker import BINARY_FORMATS, OCR_MAX_PAGES_PER_DOCUMENT, ExtractionDeferred, extract_binary
 from .evidence import StoredSource, sha256_text
 from .evidence import dated as _dated
@@ -1287,6 +1288,11 @@ class DocumentIndex(IndexStore):
             review_pages = error.review_pages
             if reason != "ocr_required":
                 data = None
+        scan = raw is not None and suffix == ".pdf" and bool(review_pages or reason == "ocr_required")  # its words are read on this Mac
+        if raw is not None and scan and (seen := picture_text.read_pictures(raw, suffix, review_pages)):
+            text = f"{extracted.text if extracted else ''}\n\n{picture_text.MARK}\n{seen}".strip()
+            extracted, data = Extracted(text, paragraph_blocks(text)), hashlib.sha256(raw).hexdigest()
+            status, reason, review_pages = "indexed", None, ()
         candidates = self._prepare_ocr(raw, review_pages, grant, yield_to) if raw is not None and review_pages else {}
         self._hit("doc:extracted")
         if candidates and isinstance(self._access, SourceAccess) and not self._grant_retained(grant):

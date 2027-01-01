@@ -74,6 +74,26 @@ def reader() -> bool:
         return False
 
 
+def pictures() -> bool:
+    """Apple's own recognition reads a scan and a photo, as they come attached to a mail or lie in the documents folder."""
+    import io
+
+    from PIL import Image, ImageDraw, ImageFont
+
+    from atlas_core.picture_text import read_pictures
+
+    sheet = Image.new("RGB", (1200, 400), "white")
+    ImageDraw.Draw(sheet).text((60, 150), "Total due 148.50 euro", fill="black", font=ImageFont.load_default(size=64))
+    for suffix, kind in ((".pdf", "PDF"), (".jpg", "JPEG")):
+        held = io.BytesIO()
+        sheet.save(held, kind)
+        seen = read_pictures(held.getvalue(), suffix)
+        print(f"read from a {suffix} picture:", repr(seen), flush=True)
+        if "148.50" not in seen:
+            return False
+    return True
+
+
 def answer(core: Any) -> bool:
     folder = Path((Path.home() / ".atlas_docs_folder").read_text().strip())
     (folder / "boiler-service.pdf").write_bytes(pdf([LINES]))
@@ -121,7 +141,7 @@ def outside(core: Any) -> bool:
 
 def main() -> int:
     (DATA / "weather.json").write_text('{"location": "Utrecht"}')
-    ok = reader()
+    ok = all([reader(), pictures()])
     log = (DATA / "smoke.log").open("wb")
     core_process = subprocess.Popen(
         [

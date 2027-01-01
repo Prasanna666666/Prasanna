@@ -70,6 +70,7 @@ LAYER = {
     "documents": 4,
     "document_details": 4,  # best-effort properties of documents: standard library, defusedxml and pypdf only
     "document_formats": 1,
+    "picture_text": 1,  # Apple recognition of photos and scans; imports nothing of Atlas
     "document_worker": 1,  # imports only the sandbox and the formats
     "public_parser": 1,  # untrusted HTML and feeds, parsed in a separate confined process
     "document_service": 3,  # the replacement document reader client (not yet enabled); talks to its worker over a local pipe
