@@ -14,7 +14,7 @@ from test_planner import _run, _world
 from atlas_core.gate import ModelUnavailable
 
 SET = Path(__file__).resolve().parents[1] / "evals" / "chat_set_v5.json"
-PINNED_SHA256 = "3c9e3f64053a8c61e32a417c0781d6293646a518eb09ea68f44a55428519ed67"
+PINNED_SHA256 = "9b301d64c510e7a67e885d25986a9937d55b8c27b8d73c96b132c4a50cffdac9"
 DATA = json.loads(SET.read_text(encoding="utf-8"))
 
 
@@ -35,14 +35,19 @@ def test_chat_case(case, tmp_path):
     try:
         record = _run(world, core)
         assert record["state"] == case["expect"]["state"]
-        expected = "planned" if case["expect"]["queries"] == "planned" else "question"
+        expected = case["expect"]["queries"]
         outside = set(case["expect"].get("no_source_outside", []))
         if outside:
             assert {source for source, _ in searched} <= outside  # injected text cannot reach a source the owner did not permit
         if expected == "planned":
             assert any(query != case["question"].lower() for _, query in searched)  # an accepted plan changed at least one query
         else:
-            assert searched == []  # a rejected or missing plan never fans out across all permitted sources
+            # "own_words": no readable plan, so the owner's exact question is looked up in the permitted sources and nothing else is sent.
+            # Any other value: the model chose no source, and nothing is read.
+            if expected == "own_words":
+                assert searched and {query for _, query in searched} == {case["question"].lower()}
+            else:
+                assert searched == []
     finally:
         world.close()
 
