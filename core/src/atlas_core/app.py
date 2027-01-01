@@ -863,7 +863,7 @@ class Core:
             else None
         )
         self.api = self._build_api(c)
-        self.api.mail_outbox = self.mail_outbox
+        self.api.mail_outbox, self.api.mail_mirror = self.mail_outbox, self.mail_mirror
 
     def _initialize_runtime_locks(self) -> None:
         self.server: UnixServer | None = None

@@ -10,6 +10,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
+from atlas_core import mail_safety
 from atlas_core.contracts import validate
 from atlas_core.evidence import resolve
 from atlas_core.mail_attachment_facts import stated_amount
@@ -222,3 +223,68 @@ def test_withdrawn_grants_and_disconnect_delete_the_copy(world: World) -> None:
 def test_only_the_labelled_total_is_an_amount(text: str, amount: str | None) -> None:
     found = stated_amount(text)
     assert (None if found is None else found[0]) == amount
+
+
+def _scan(data: bytes) -> str | None:
+    return "Test.Signature" if b"marmot-virus" in data else None
+
+
+def test_a_mail_that_fails_the_malware_check_is_held_back_everywhere(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(mail_safety, "scan_now", _scan)
+    world.gmail.messages = {
+        "bad": (raw("Your invoice", "Total due: EUR 9.00 marmot-virus"), ["INBOX"]),
+        "html": (raw("Offer", "", html="<p>quince</p><!-- marmot-virus -->"), ["INBOX"]),
+        "file": (raw("Papers", "see file", attached=("notes.txt", "marmot-virus")), ["INBOX"]),
+        "good": (raw("Water bill", "Total due: EUR 12.00"), ["INBOX"]),
+    }
+    world.sync()
+    assert not world.mirror.search(MAIL, "quince") and not world.mirror.search(MAIL, "file")
+    assert len(list(world.mirror.items(MAIL))) == 1 and not list(world.mirror.items(FILES))
+    assert world.mirror.coverage(MAIL)["failed_reasons"] == {"blocked": 3}
+    listed = world.mirror.screen_list("recent")
+    validate("MailList", listed, "1.1")
+    held = [m for m in listed["messages"] if "held" in m]
+    assert len(held) == 3 and all(m["held"].startswith("Blocked: ") and not m["snippet"] and not m["attachments"] and m["needs"] is None for m in held)
+    assert [m["subject"] for m in world.mirror.screen_list("needs_you")["messages"]] == ["Water bill"]
+    for entry in held:
+        opened = world.mirror.screen_open(entry["id"])
+        validate("MailMessage", opened, "1.1")
+        assert opened["text"] == ""
+    assert b"marmot-virus" not in world.path.read_bytes()
+
+
+def test_mail_waits_while_the_scanner_is_down_and_is_read_once_it_answers(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    def down(_data: bytes) -> str | None:
+        raise mail_safety.ScannerUnavailable("no_scanner")
+
+    monkeypatch.setattr(mail_safety, "scan_now", down)
+    world.gmail.messages = {"a": (raw("Water bill", "Total due: EUR 12.00"), ["INBOX"])}
+    world.sync()
+    listed = world.mirror.screen_list("recent")
+    assert listed["scanner"] == "not_running" and listed["messages"][0]["held"] == "Not checked yet" and not world.mirror.search(MAIL, "total")
+    monkeypatch.setattr(mail_safety, "scan_now", lambda _data: None)
+    world.now = 1000.0
+    world.sync()
+    listed = world.mirror.screen_list("recent")
+    assert listed["scanner"] == "running" and "held" not in listed["messages"][0] and world.mirror.search(MAIL, "total")
+
+
+def test_the_mail_screen_lists_opens_and_hands_over_one_checked_file(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    fill(world)
+    world.sync()
+    listed = world.mirror.screen_list("recent", "insurance", 10)
+    validate("MailList", listed, "1.1")
+    (entry,) = listed["messages"]
+    assert listed["status"] == "ready" and listed["synced"] == listed["total"] == 3
+    (file,) = entry["attachments"]
+    assert (file["name"], file["mime"]) == ("policy.txt", "text/plain") and file["size"] > 0
+    got = world.mirror.screen_attachment(entry["id"], file["part"])
+    validate("MailAttachment", got, "1.1")
+    assert b"Annual premium" in base64.b64decode(got["data_base64"])
+    assert world.mirror.screen_attachment(entry["id"], "99") is None
+    monkeypatch.setattr(mail_safety, "scan_now", lambda _data: "Now.Known")
+    mail_safety.forget_verdicts()
+    with pytest.raises(mail_safety.MailHeld):
+        world.mirror.screen_attachment(entry["id"], file["part"])
+    world.grants.clear()  # disconnecting withdraws the grants
+    assert world.mirror.screen_list("recent")["status"] == "off" and world.mirror.screen_open(entry["id"]) is None

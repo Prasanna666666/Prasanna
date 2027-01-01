@@ -23,6 +23,7 @@ from .attachment_review import (
     review_selected_attachment,
 )
 from .connector_transport import request
+from .mail_safety import require_clean
 
 _GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me/messages"
 _MAX_ADDRESS = 254  # RFC 5321 limit for an address
@@ -278,7 +279,7 @@ class ProviderMailSearch:
                 raise OSError("mail_provider_result_unavailable") from None
         else:
             raw = self._checked_request(_OUTLOOK + f"/{safe_id}/$value", token, current)
-        return raw
+        return require_clean(raw)  # MAIL-12: preview, question, comparison and attachments all start here
 
 
 def _scan_reply(selected: Any, digest: str, label: dict[str, Any], scan_page: int) -> dict[str, Any]:

@@ -47,6 +47,7 @@ from .documents import FETCH_CHUNK, TRIAGE_LIMIT, IndexStore, iso_utc, matched, 
 from .evidence import StoredSource, sha256_text
 from .evidence import dated as _dated
 from .mail_attachment_facts import MAX_FACTS, AttachmentStore, attachment_facts, stated_amount
+from .mail_safety import check_text, require_clean
 from .policy import PermissionRevoked
 from .rules import Rules, load_rules
 from .understanding import ACTIONS
@@ -699,6 +700,8 @@ class MailIndex(IndexStore):
             parsed = parse(self._mailbox.read(message_id), allow_unknown_date=self.source_type in UNDATED_SOURCES)
             if parsed.message_id != message_id:
                 raise MailError("malformed_message")  # a record that is not the one asked for
+            if not check_text("\n".join((parsed.subject, parsed.sender, parsed.body))).usable:  # MAIL-12: checked before anything is stored or indexed
+                raise MailError("unreadable")  # read again at the next listing, so a scanner that was down is caught up
         except MailError as error:
             parsed, status, reason = None, "failed", error.reason
         self._hit("msg:extracted")
@@ -1020,7 +1023,7 @@ class MailIndex(IndexStore):
             checkpoint()
             raise AttachmentRefused("attachment_message_changed")
         try:
-            raw = self._mailbox.review_snapshot(row["message_id"], row["version"], checkpoint)
+            raw = require_clean(self._mailbox.review_snapshot(row["message_id"], row["version"], checkpoint))
         except PermissionRevoked:
             raise AttachmentRefused("attachment_permission_changed") from None
         except AttachmentSnapshotChanged:

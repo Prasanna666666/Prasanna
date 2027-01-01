@@ -37,11 +37,12 @@ from kit.db import connect
 
 from .attachment_review import AttachmentRefused, SelectedAttachment, html_text, list_selected_attachments, review_selected_attachment
 from .document_formats import paragraph_blocks
-from .documents import POSTINGS_DDL, IndexStore, iso_utc, question_terms
+from .documents import POSTINGS_DDL, IndexStore, _forms, iso_utc, question_terms, terms
 from .evidence import StoredSource, sha256_text
 from .mail import MAX_BODY_CHARS, MAX_FIELD_CHARS, MailIndex, Parsed, body_runs, source_id_for, useful_mail_facts
 from .mail_attachment_facts import MAX_FACTS, attachment_facts, extracted_attachment_entry
 from .mail_compose import ADDRESS, MAX_RECIPIENTS
+from .mail_safety import Verdict, check_raw, held_label, require_clean, scanner_running, waits_for_scanner
 from .rules import load_rules
 
 MIRROR_FILE = "mail-mirror.db"
@@ -61,16 +62,23 @@ _TEXT_PARTS = 3  # matching parts of one attachment given to the model
 _ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 _REPLY_HEADERS = (("message_id", "Message-ID"), ("references", "References"), ("reply_to", "Reply-To"), ("to", "To"), ("cc", "Cc"))
+_READABLE = "status IN ('ok','partial')"  # never unreadable, blocked or not yet checked
+_RECHECK_SECONDS = 300.0
+_NEEDS = {"bill": "pay", "reply_owed": "reply", "appointment_travel": "confirm"}
+_SNIPPET, _MOST_LISTED = 200, 50
+_MOST_DOWNLOAD = 25 * 1024 * 1024
 _OK, _FORBIDDEN, _NOT_FOUND, _BUSY, _SERVER_ERROR = 200, 403, 404, 429, 500
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS pending (id TEXT PRIMARY KEY, urgent INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS msg (id TEXT PRIMARY KEY, key TEXT UNIQUE, source_id TEXT UNIQUE, sender TEXT, date TEXT, subject TEXT, body TEXT,
-  sort_ts REAL, status TEXT NOT NULL, labels TEXT NOT NULL, has_files INTEGER NOT NULL, fact TEXT, reply TEXT NOT NULL, listed INTEGER NOT NULL DEFAULT 1);
+  sort_ts REAL, status TEXT NOT NULL, labels TEXT NOT NULL, has_files INTEGER NOT NULL, fact TEXT, reply TEXT NOT NULL, thread TEXT NOT NULL,
+  needs TEXT, parts TEXT NOT NULL, held TEXT, listed INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS att (source_id TEXT PRIMARY KEY, key TEXT UNIQUE, message_id TEXT NOT NULL, name TEXT, body TEXT, status TEXT NOT NULL,
   fact TEXT, sort_ts REAL);
 CREATE INDEX IF NOT EXISTS att_message ON att (message_id);
 CREATE INDEX IF NOT EXISTS msg_newest ON msg (sort_ts);
+CREATE INDEX IF NOT EXISTS msg_thread ON msg (thread);
 """
 log = logging.getLogger(__name__)
 
@@ -124,6 +132,19 @@ def _body(message: EmailMessage) -> str:
         if text:
             return text
     return ""
+
+
+def _attached(message: EmailMessage) -> list[dict[str, Any]]:
+    """Every file that came with a message: its part number, name, type and size."""
+    decorative = _inline_pictures(message)
+    found = []
+    for number, part in enumerate(message.walk()):
+        name = part.get_filename()
+        if name and name not in decorative and not part.is_multipart():
+            payload = part.get_payload(decode=True)
+            size = len(payload) if isinstance(payload, bytes) else 0
+            found.append({"part": str(number), "name": " ".join(_CONTROL.sub(" ", name).split())[:200], "mime": part.get_content_type(), "size": size})
+    return found
 
 
 def _inline_pictures(message: EmailMessage) -> set[str | None]:
@@ -209,6 +230,7 @@ class MailMirror(IndexStore):
         self._generation = 0  # moves when the copy is deleted or closed, so work in flight cannot write it back
         self._checked_link: int | None = None  # the sign-in whose account was compared with the copy's
         self._history_at: float | None = None
+        self._rechecked_at: float | None = None
         self._failures = 0
         self._paused: str | None = None
 
@@ -373,7 +395,25 @@ class MailMirror(IndexStore):
             return 0.0
         if self._history_at is None or self._clock() - self._history_at >= _HISTORY_SECONDS:
             self._history(token, current)
-        return _BATCH_PAUSE if self._copy_batch(token, current) else _CHECK_SECONDS
+        if self._copy_batch(token, current):
+            return _BATCH_PAUSE
+        self._recheck(current)
+        return _CHECK_SECONDS
+
+    def _recheck(self, current: Callable[[], bool]) -> None:
+        """Messages held only because the scanner could not answer are read again once it does."""
+        if self._rechecked_at is not None and self._clock() - self._rechecked_at < _RECHECK_SECONDS:
+            return
+        with self._lock:
+            waiting = [
+                row["id"]
+                for row in self._conn.execute("SELECT id, held FROM msg WHERE status='unchecked'")
+                if waits_for_scanner(json.loads(row["held"] or "[]"))
+            ]
+        if not waiting or not scanner_running():
+            return
+        self._rechecked_at = self._clock()
+        self._write(current, lambda: [self._conn.execute("INSERT OR IGNORE INTO pending (id) VALUES (?)", (i,)) for i in waiting])
 
     def _identify(self, owner: str, grant: str, token: str, current: Callable[[], bool]) -> None:
         profile = self._get("profile", token, current) or {}
@@ -509,6 +549,8 @@ class MailMirror(IndexStore):
         files: list[tuple[str, str, str, str, str | None]] = []
         reply = {"thread_id": str(value.get("threadId", ""))[:128]}
         with_files = self._granted(load_rules().attachment_type) is not None
+        parts: list[dict[str, Any]] = []
+        verdict: Verdict | None = None
         try:
             data = str(value["raw"])
             raw = base64.urlsafe_b64decode(data + "=" * (-len(data) % 4))
@@ -518,27 +560,32 @@ class MailMirror(IndexStore):
                 sort_ts = parsedate_to_datetime(_header(message, "Date")).timestamp()
                 date = iso_utc(sort_ts) or ""
             reply |= {name: _header(message, header) for name, header in _REPLY_HEADERS}
-            decorative = _inline_pictures(message)
-            has_files = any(part.get_filename() and part.get_filename() not in decorative for part in message.walk())
-            body = _body(message)
-            if len(body) > MAX_BODY_CHARS:
-                body, status = "", "unreadable"
-            if has_files and with_files:
-                files = _files(raw, message, identity, sender, date, current)
+            parts = _attached(message)
+            has_files = bool(parts)
+            verdict = check_raw(raw)  # MAIL-12: before anything of the content is stored, indexed or extracted
+            if not verdict.usable:
+                status = verdict.state
+            else:
+                body = _body(message)
+                if len(body) > MAX_BODY_CHARS:
+                    body, status = "", "unreadable"
+                if has_files and with_files:
+                    files = _files(raw, message, identity, sender, date, current)
         except (KeyError, ValueError, LookupError, TypeError, AssertionError, RecursionError, AttributeError):
             status = "unreadable"
         fact = useful_mail_facts(identity, sender, date, subject, body, provider="gmail") if status == "ok" else None
         parsed = Parsed(identity, sender or "Not recorded", date or "Not recorded", subject or "Not recorded", body, sort_ts)
         row = (identity, "m:" + identity, source_id_for(f"gmail:{identity}"), parsed.sender, parsed.date, parsed.subject, body, sort_ts, status,
                " ".join(sorted(_labels(value.get("labelIds")))), int(has_files), json.dumps(fact) if fact else None,
-               json.dumps(reply))  # fmt: skip
+               json.dumps(reply), reply["thread_id"], _NEEDS.get(fact["kind"]) if fact else None, json.dumps(parts),
+               json.dumps(list(verdict.reasons)) if verdict is not None and not verdict.usable else None)  # fmt: skip
         return _Copied(row, parsed.text() if status == "ok" else "", tuple(files))
 
     def _store(self, identity: str, copied: _Copied | None) -> None:
         self._remove(identity)
         if copied is None:
             return
-        self._conn.execute("INSERT INTO msg VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,1)", copied.message)
+        self._conn.execute("INSERT INTO msg VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)", copied.message)
         if copied.text:
             self._post(copied.message[1], copied.text)
         for source_id, name, text, status, fact in copied.files:
@@ -564,7 +611,7 @@ class MailMirror(IndexStore):
             if not self._readable(kind):
                 return None, kind
             table = "att" if kind == rules.attachment_type else "msg"
-            row = self._conn.execute(f"SELECT * FROM {table} WHERE source_id=? AND status<>'unreadable'", (source_id,)).fetchone()  # nosec B608 - fixed names
+            row = self._conn.execute(f"SELECT * FROM {table} WHERE source_id=? AND {_READABLE}", (source_id,)).fetchone()  # nosec B608 - fixed names
         return row, kind
 
     def get(self, source_id: str) -> StoredSource | None:
@@ -578,7 +625,7 @@ class MailMirror(IndexStore):
             return
         table = "att" if source_type == load_rules().attachment_type else "msg"
         with self._lock:
-            ids = [r[0] for r in self._conn.execute(f"SELECT source_id FROM {table} WHERE status<>'unreadable' ORDER BY sort_ts DESC")]  # nosec B608 - fixed names
+            ids = [r[0] for r in self._conn.execute(f"SELECT source_id FROM {table} WHERE {_READABLE} ORDER BY sort_ts DESC")]  # nosec B608 - fixed names
         for source_id in ids:
             source = self.get(source_id)
             if source is not None:
@@ -635,7 +682,7 @@ class MailMirror(IndexStore):
                 fetch,
                 self._file_passages if attachments else self._mail_passages,
                 lambda row: (-(row["sort_ts"] or 0.0), row["key"]),
-                lambda row: row["status"] != "unreadable",
+                lambda row: row["status"] in ("ok", "partial"),
                 self._file_around if attachments else MailIndex._around,  # the same choice of parts as the local mail index
             )
         return found if self._readable(source_type) else []
@@ -689,10 +736,14 @@ class MailMirror(IndexStore):
             if not self._readable(source_type):
                 return report | {"coverage_limited": True, "complete": False}
             table = "att" if source_type == load_rules().attachment_type else "msg"
-            searched, failed = (
-                self._conn.execute(f"SELECT count(*) FROM {table} WHERE status{test}'unreadable'").fetchone()[0]  # nosec B608 - fixed names
-                for test in ("<>", "=")
-            )
+            states = dict(self._conn.execute(f"SELECT status, count(*) FROM {table} GROUP BY status").fetchall())  # nosec B608 - fixed names
+            searched = states.get("ok", 0) + states.get("partial", 0)
+            held = {
+                reason: states[state]
+                for state, reason in (("unreadable", "unreadable"), ("blocked", "blocked"), ("unchecked", "not_checked"))
+                if state in states
+            }
+            failed = sum(held.values())
             pending = self._conn.execute("SELECT count(*) FROM pending").fetchone()[0]
             listed = self._meta("listed") == "done"
             if not listed:  # Gmail's own count of the mailbox (left-out mail included), until every id is known
@@ -704,7 +755,7 @@ class MailMirror(IndexStore):
             "total": searched + failed + pending,
             "pending": pending,
             "failed": failed,
-            "failed_reasons": {"unreadable": failed} if failed else {},
+            "failed_reasons": held,
             "scan_complete": listed,
             "coverage_limited": limited,
             "complete": listed and not pending and not failed and not limited,
@@ -724,6 +775,100 @@ class MailMirror(IndexStore):
             "excluded": EXCLUDED_NOTE,
         }
         return {"state": "available", "items": [json.loads(r[0]) for r in rows], "sync": sync}
+
+    # -- the Mail screen ------------------------------------------------------------------------------------------------------------------------
+    def _entry(self, row: Any) -> dict[str, Any]:
+        """One message as the Mail screen lists it. A held message shows who sent it and its subject, and nothing of what is inside."""
+        usable = row["status"] not in ("blocked", "unchecked")
+        entry = {
+            "id": row["source_id"],
+            "from": row["sender"],
+            "subject": row["subject"],
+            "date": iso_utc(row["sort_ts"]),
+            "snippet": " ".join(row["body"].split())[:_SNIPPET] if usable else "",
+            "needs": row["needs"] if usable else None,
+            "attachments": json.loads(row["parts"]) if usable else [],
+        }
+        return entry if usable else entry | {"held": held_label(row["status"], json.loads(row["held"] or "[]"))}
+
+    def screen_list(self, view: str, query: str = "", limit: int = _MOST_LISTED) -> dict[str, Any]:
+        """The Mail screen: newest first, or only what waits for the owner; `query` narrows to messages holding its words."""
+        rules = load_rules()
+        with self._lock:
+            if not self._readable(rules.mail_index_source):
+                return {"status": "off", "synced": 0, "total": 0, "scanner": "running" if scanner_running() else "not_running", "messages": []}
+            where, values = ["1"], []
+            if view == "needs_you":  # a message the owner already answered in its thread no longer waits
+                where.append(
+                    "needs IS NOT NULL AND ' '||labels||' ' NOT LIKE '% SENT %' AND NOT EXISTS (SELECT 1 FROM msg s WHERE s.thread=msg.thread "
+                    "AND s.thread<>'' AND s.sort_ts>msg.sort_ts AND ' '||s.labels||' ' LIKE '% SENT %')"
+                )
+            for word in terms(query):  # every word typed, each in its singular or plural form
+                forms = sorted({word, *_forms(word)})
+                where.append(f"key IN (SELECT key FROM postings WHERE term IN ({','.join('?' for _ in forms)}))")  # nosec B608 - placeholders only
+                values += forms
+            rows = self._conn.execute(
+                f"SELECT * FROM msg WHERE {' AND '.join(where)} ORDER BY sort_ts DESC LIMIT ?",  # nosec B608 - fixed clauses; values are bound
+                [*values, max(1, min(limit, _MOST_LISTED))],
+            ).fetchall()
+        report = self.coverage(rules.mail_index_source)
+        return {
+            "status": "ready" if report["scan_complete"] and not report["pending"] else "syncing",
+            "synced": report["searched"] + report["failed"],
+            "total": report["total"],
+            "scanner": "running" if scanner_running() else "not_running",
+            "messages": [self._entry(row) for row in rows],
+        }
+
+    def screen_open(self, source_id: str) -> dict[str, Any] | None:
+        """One message with its words and what a reply needs; None when it is not there. A held message carries no words."""
+        rules = load_rules()
+        with self._lock:
+            if not self._readable(rules.mail_index_source):
+                return None
+            row = self._conn.execute("SELECT * FROM msg WHERE source_id=?", (source_id,)).fetchone()
+        if row is None:
+            return None
+        headers = json.loads(row["reply"])
+        entry = self._entry(row)
+        return entry | {
+            "text": "" if "held" in entry else row["body"],
+            "to": headers.get("to", ""),
+            "cc": headers.get("cc", ""),
+            "thread_id": headers.get("thread_id", ""),
+            "message_id_header": headers.get("message_id", ""),
+            "references": headers.get("references", ""),
+        }
+
+    def screen_attachment(self, source_id: str, part: str) -> dict[str, Any] | None:
+        """One file of one message, fetched now from Gmail and checked again before it is handed over. Raises MailHeld when it may not be."""
+        rules = load_rules()
+        with self._lock:
+            owner, grant = self._owner(), self._granted(rules.mail_index_source)
+            if owner is None or not self._readable(rules.attachment_type):
+                return None
+            row = self._conn.execute("SELECT * FROM msg WHERE source_id=?", (source_id,)).fetchone()
+        wanted = None if row is None else next((p for p in json.loads(row["parts"]) if p["part"] == part), None)
+        live = self._sessions.access(owner, "gmail")
+        if wanted is None or live is None:
+            return None
+        token, linked = live
+        generation = self._generation
+
+        def current() -> bool:
+            return generation == self._generation and linked() and self._granted(rules.mail_index_source) == grant
+
+        value = self._get(f"messages/{quote(row['id'], safe='')}?format=raw", token, current)
+        if value is None:
+            return None
+        data = str(value.get("raw", ""))
+        raw = require_clean(base64.urlsafe_b64decode(data + "=" * (-len(data) % 4)))
+        message = email.message_from_bytes(raw, policy=email.policy.default)
+        for number, found in enumerate(message.walk()):
+            payload = found.get_payload(decode=True) if str(number) == part and found.get_filename() else None
+            if isinstance(payload, bytes) and len(payload) <= _MOST_DOWNLOAD:
+                return {"name": wanted["name"], "mime": wanted["mime"], "data_base64": base64.b64encode(payload).decode("ascii")}
+        return None
 
     def list_useful_mail(self, limit: int = 30) -> dict[str, Any]:
         """The newest messages that ask something of the owner, from the whole copy."""
@@ -771,6 +916,100 @@ class MirroredAndLive:
         state = "available" if "available" in (copy["state"], live["state"]) else copy["state"]
         sync = {"sync": copy["sync"]} if "sync" in copy else {}
         return {"state": state, "items": (copy["items"] + live["items"])[:limit]} | sync
+
+    # -- the Mail screen ------------------------------------------------------------------------------------------------------------------------
+    def _entry(self, row: Any) -> dict[str, Any]:
+        """One message as the Mail screen lists it. A held message shows who sent it and its subject, and nothing of what is inside."""
+        usable = row["status"] not in ("blocked", "unchecked")
+        entry = {
+            "id": row["source_id"],
+            "from": row["sender"],
+            "subject": row["subject"],
+            "date": iso_utc(row["sort_ts"]),
+            "snippet": " ".join(row["body"].split())[:_SNIPPET] if usable else "",
+            "needs": row["needs"] if usable else None,
+            "attachments": json.loads(row["parts"]) if usable else [],
+        }
+        return entry if usable else entry | {"held": held_label(row["status"], json.loads(row["held"] or "[]"))}
+
+    def screen_list(self, view: str, query: str = "", limit: int = _MOST_LISTED) -> dict[str, Any]:
+        """The Mail screen: newest first, or only what waits for the owner; `query` narrows to messages holding its words."""
+        rules = load_rules()
+        words = question_terms(query) if query else []
+        with self._lock:
+            if not self._readable(rules.mail_index_source):
+                return {"status": "off", "synced": 0, "total": 0, "scanner": "running" if scanner_running() else "not_running", "messages": []}
+            where, values = ["1"], []
+            if view == "needs_you":  # a message the owner already answered in its thread no longer waits
+                where.append(
+                    "needs IS NOT NULL AND ' '||labels||' ' NOT LIKE '% SENT %' AND NOT EXISTS (SELECT 1 FROM msg s WHERE s.thread=msg.thread "
+                    "AND s.thread<>'' AND s.sort_ts>msg.sort_ts AND ' '||s.labels||' ' LIKE '% SENT %')"
+                )
+            if words:
+                where.append(f"key IN (SELECT key FROM postings WHERE term IN ({','.join('?' for _ in words)}) GROUP BY key HAVING count(*)=?)")
+                values += [*words, len(set(words))]
+            rows = self._conn.execute(
+                f"SELECT * FROM msg WHERE {' AND '.join(where)} ORDER BY sort_ts DESC LIMIT ?",  # nosec B608 - fixed clauses; values are bound
+                [*values, max(1, min(limit, _MOST_LISTED))],
+            ).fetchall()
+        report = self.coverage(rules.mail_index_source)
+        return {
+            "status": "ready" if report["scan_complete"] and not report["pending"] else "syncing",
+            "synced": report["searched"] + report["failed"],
+            "total": report["total"],
+            "scanner": "running" if scanner_running() else "not_running",
+            "messages": [self._entry(row) for row in rows],
+        }
+
+    def screen_open(self, source_id: str) -> dict[str, Any] | None:
+        """One message with its words and what a reply needs; None when it is not there. A held message carries no words."""
+        rules = load_rules()
+        with self._lock:
+            if not self._readable(rules.mail_index_source):
+                return None
+            row = self._conn.execute("SELECT * FROM msg WHERE source_id=?", (source_id,)).fetchone()
+        if row is None:
+            return None
+        headers = json.loads(row["reply"])
+        entry = self._entry(row)
+        return entry | {
+            "text": "" if "held" in entry else row["body"],
+            "to": headers.get("to", ""),
+            "cc": headers.get("cc", ""),
+            "thread_id": headers.get("thread_id", ""),
+            "message_id_header": headers.get("message_id", ""),
+            "references": headers.get("references", ""),
+        }
+
+    def screen_attachment(self, source_id: str, part: str) -> dict[str, Any] | None:
+        """One file of one message, fetched now from Gmail and checked again before it is handed over. Raises MailHeld when it may not be."""
+        rules = load_rules()
+        with self._lock:
+            owner, grant = self._owner(), self._granted(rules.mail_index_source)
+            if owner is None or not self._readable(rules.attachment_type):
+                return None
+            row = self._conn.execute("SELECT * FROM msg WHERE source_id=?", (source_id,)).fetchone()
+        wanted = None if row is None else next((p for p in json.loads(row["parts"]) if p["part"] == part), None)
+        live = self._sessions.access(owner, "gmail")
+        if wanted is None or live is None:
+            return None
+        token, linked = live
+        generation = self._generation
+
+        def current() -> bool:
+            return generation == self._generation and linked() and self._granted(rules.mail_index_source) == grant
+
+        value = self._get(f"messages/{quote(row['id'], safe='')}?format=raw", token, current)
+        if value is None:
+            return None
+        data = str(value.get("raw", ""))
+        raw = require_clean(base64.urlsafe_b64decode(data + "=" * (-len(data) % 4)))
+        message = email.message_from_bytes(raw, policy=email.policy.default)
+        for number, found in enumerate(message.walk()):
+            payload = found.get_payload(decode=True) if str(number) == part and found.get_filename() else None
+            if isinstance(payload, bytes) and len(payload) <= _MOST_DOWNLOAD:
+                return {"name": wanted["name"], "mime": wanted["mime"], "data_base64": base64.b64encode(payload).decode("ascii")}
+        return None
 
     def list_useful_mail(self, limit: int = 30) -> dict[str, Any]:
         """Useful mail of both sources."""

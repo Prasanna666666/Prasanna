@@ -427,6 +427,12 @@ def test_real_core_composes_mac_mail_flow_without_creating_a_mail_or_document_in
         # owner rule: connecting is the consent to read, with no other step
         assert core.access.grant_id("mail") is not None and core.access.grant_id("mail_attachment") is not None
         assert connected == {"status": "connected", "last_check": connected["last_check"], "account": None}
+        # the Mail screen routes: owner-only, over the Gmail copy; with no Gmail account they say so
+        listed = signed_call("/v1/mail/list", {"view": "needs_you"})
+        assert (listed["status"], listed["messages"]) == ("off", [])
+        signed_call("/v1/mail/open", {"id": "m" + "0" * 24}, 404)
+        signed_call("/v1/mail/attachment", {"id": "m" + "0" * 24, "part": "1"}, 404)
+        signed_call("/v1/mail/list", {"view": "everything"}, 400)
         matches = signed_call("search", {"query": "invoice ORCHID"})
         assert matches["count"] == 2 and opened == []
         picked = {"ticket": matches["ticket"], "position": 2}

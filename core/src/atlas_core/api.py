@@ -29,6 +29,7 @@ from . import API_VERSION, SUPPORTED_VERSIONS
 from .contracts import INVENTORY_OWNER_FIELDS, TRAVEL_OWNER_FIELDS, ContractError, validate
 from .errors import CoreError, UpdateError, status_of, user_error
 from .events import SafeLog, new_id
+from .mail_safety import MailHeld
 from .identity import H_VERSION, BootstrapGate, ClientRegistry, VerifiedClient
 from .read_audit import count_of
 from .reply_proof import PUBLIC_KEY, SIGNATURE, canonical_reply, request_binding
@@ -261,6 +262,9 @@ LIBRARY_DOCUMENTS = "/v1/library/documents"  # NA-93: the owner's document names
 MAIL_DRAFTS = "/v1/mail/drafts"  # owner-only: GET the saved drafts, POST to create or autosave one. Sending is the approved "mail.send" action
 MAIL_DRAFT_OPEN = "/v1/mail/drafts/open"
 MAIL_DRAFT_DISCARD = "/v1/mail/drafts/discard"
+MAIL_LIST = "/v1/mail/list"  # owner-only POSTs: the Mail screen over the local Gmail copy
+MAIL_OPEN = "/v1/mail/open"
+MAIL_ATTACHMENT = "/v1/mail/attachment"
 MAIL_USEFUL = "/v1/mail/useful"  # owner-only GET: Mail items to act on (kind, sender, date); no query, no subject or body
 OCR_DRAFT_SEARCH = "/v1/library/scan-drafts"
 OCR_DRAFT_REVIEW = "/v1/library/scan-drafts/review"
@@ -547,6 +551,7 @@ class CoreApi:
         self._connect_optional_ports(ports)
         self._service, self._registry, self._log = service, registry, log
         self._consent, self._bootstrap, self._mode = ports.get("consent"), ports.get("bootstrap"), ports.get("mode")
+        self.mail_mirror: Any = None  # MailMirror, likewise
         self.mail_outbox: Any = None  # MailOutbox, set by the composition root when Gmail is configured
         self._model_choice = ports.get("model_choice")
         self._ops, self._devices = ports.get("ops"), ports.get("devices")
@@ -739,6 +744,9 @@ class CoreApi:
             LEARNING_RECOMMENDATION: lambda: self._learning_recommendation(request, client),
             LIBRARY_DOCUMENTS: lambda: self._library_documents(request, client),
             MAIL_USEFUL: lambda: self._mail_useful(request, client),
+            MAIL_LIST: lambda: self._mail_screen(request, client, MAIL_LIST),
+            MAIL_OPEN: lambda: self._mail_screen(request, client, MAIL_OPEN),
+            MAIL_ATTACHMENT: lambda: self._mail_screen(request, client, MAIL_ATTACHMENT),
             MAIL_DRAFTS: lambda: self._mail_drafts(request, client, MAIL_DRAFTS),
             MAIL_DRAFT_OPEN: lambda: self._mail_drafts(request, client, MAIL_DRAFT_OPEN),
             MAIL_DRAFT_DISCARD: lambda: self._mail_drafts(request, client, MAIL_DRAFT_DISCARD),
@@ -1061,6 +1069,37 @@ class CoreApi:
         if path == MAIL_DRAFT_OPEN:
             return self._owner_reply(client, outbox.open(body["draft_id"]), "MailDraft")
         return self._owner_reply(client, outbox.discard(body["draft_id"]), "MailDraftDiscard")
+
+    def _mail_screen(self, request: Request, client: str, path: str) -> Response:
+        """The owner's Mail screen: list, open and one attachment, all from the checked local copy."""
+        if request.method != "POST":
+            raise _method_error(request)
+        if urlsplit(request.target).query:
+            raise CoreError("invalid_request")
+        if not self._active_local_owner(client):
+            raise CoreError("forbidden")
+        mirror = self.mail_mirror
+        if mirror is None:
+            raise CoreError("not_found")
+        body = self._json_body(request)
+        if path == MAIL_LIST:
+            validate("MailListRequest", body, "1.1")
+            return self._owner_reply(client, mirror.screen_list(body["view"], body.get("query", ""), body.get("limit", 50)), "MailList")
+        if path == MAIL_OPEN:
+            validate("MailOpenRequest", body, "1.1")
+            found, contract = mirror.screen_open(body["id"]), "MailMessage"
+        else:
+            validate("MailAttachmentRequest", body, "1.1")
+            contract = "MailAttachment"
+            try:
+                found = mirror.screen_attachment(body["id"], body["part"])
+            except MailHeld:
+                raise CoreError("conflict") from None  # blocked or not checked: the list says which
+            except OSError:
+                raise CoreError("network_unavailable") from None
+        if found is None:
+            raise CoreError("not_found")
+        return self._owner_reply(client, found, contract)
 
     def _mail_useful(self, request: Request, client: str) -> Response:
         if request.method != "GET":
