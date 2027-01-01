@@ -306,6 +306,19 @@ class Gateway:
         self._loading: str | None = None  # the model whose load is running outside the condition; loads are serialised by this marker
 
     # -- loading ---------------------------------------------------------------------------------------------------------------------------
+    def warm(self) -> bool:
+        """Load the model a first question would use, before one is asked, so that question does not wait for the load. False when there is none to load."""
+        try:
+            entry = self._entry(self._router.route(self._signals()).chain[0])
+            self._acquire_model(entry, background=True, warm_only=False)
+        except (ModelUnavailable, ModelRejected, RuntimeFailure):
+            return False  # the first question reports why
+        with self._cond:
+            self._used = monotonic()
+            self._active[entry.model_id] -= 1
+            self._cond.notify_all()
+        return True
+
     def release_idle(self, after: float = IDLE_SECONDS) -> bool:
         """Free the memory of a model nobody has used for `after` seconds; the next question loads it again. Never while an answer is being written."""
         with self._cond:

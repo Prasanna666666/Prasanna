@@ -808,3 +808,10 @@ def test_primary_resident_skips_classifier_inference_for_every_question_kind(tmp
     monkeypatch.setattr(gw, "_run", lambda *args: calls.append(args))
     assert gw._named_kind(ctx, Signals()) is None
     assert calls == []
+
+
+def test_warming_loads_the_first_choice_once_and_leaves_it_free(tmp_path):
+    gateway, runtime, *_ = world(tmp_path)
+    assert gateway.warm() and gateway.warm()
+    assert len(runtime.loaded()) == 1 and not any(gateway._active.values())
+    assert gateway.release_idle(after=0) and not runtime.loaded()

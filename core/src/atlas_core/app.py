@@ -2367,6 +2367,9 @@ class Core:
                 self._listener = self._start_worker(self.server.serve_forever)
                 self._start_worker(self._work)
                 self._start_worker(self._maintenance_loop)
+                warm = getattr(self.gateway, "warm", None)
+                if warm is not None and any(self.access.permitted(source) for source in self.indexes):
+                    self._start_worker(warm)  # an owner who already uses Atlas does not wait for the model to load on the first question
                 if self.mail_mirror is not None:
                     self._start_worker(partial(self.mail_mirror.run, self._stop))
                 if self.connectors is not None:
@@ -2414,12 +2417,19 @@ class Core:
         finally:
             self._maintenance_lock.release()
 
+    def _keep_model_ready(self) -> None:
+        """The model stays loaded once a source is allowed, so no question waits for a load; only host memory pressure frees it."""
+        if self._host_pressure != "normal":
+            self.gateway.release_idle()
+        elif (warm := getattr(self.gateway, "warm", None)) is not None and any(self.access.permitted(source) for source in self.indexes):
+            warm()
+
     def _maintain_without_foreground(self) -> None:
         if self._foreground_requested():
             return
         if self._watched is None or time.monotonic() - self._watched >= WATCH_SECONDS:
             self._watched = time.monotonic()
-            self.gateway.release_idle()
+            self._keep_model_ready()
             self.watch()
         self._refresh_adapter_types()
         if self._foreground_requested():
