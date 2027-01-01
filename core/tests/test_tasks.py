@@ -189,6 +189,7 @@ def test_no_source_file_names_an_existing_database_or_writes_outside_its_own_sto
         "designation.py",
         "documents.py",
         "learning.py",  # LEARN-01: content-free owner feedback, its own new file (learning.db) and a key derived from the memory key
+        "ledger.py",  # PRD-4-15: what every item says, its own encrypted file (ledger.db), keyed from the documents key
         "mail.py",
         "memory.py",  # the owner's governed memory: its own new file (memory.db) and key
         "photo_index.py",  # the photos index: its own encrypted store (photos.db), keyed from the documents key
