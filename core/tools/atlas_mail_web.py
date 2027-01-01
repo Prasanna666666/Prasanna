@@ -338,6 +338,15 @@ def _field(label: str, name: str, value: object) -> str:
     return f"<label>{label}<input name='{name}' value='{_e(text)}' autocomplete='off'></label>"
 
 
+# the words are kept as they are typed: a pause of a second and a half saves the draft, the same save as the Save draft button
+_AUTOSAVE = (
+    "<p class='saved' role='status'></p><script>(()=>{const f=document.querySelector('form.compose'),s=document.querySelector('p.saved');let t;"
+    "f.addEventListener('input',()=>{clearTimeout(t);t=setTimeout(async()=>{const b=new URLSearchParams(new FormData(f));b.set('do','save');"
+    "const r=await fetch(f.action,{method:'POST',body:b}).catch(()=>null),text=r&&r.ok?await r.text():'';"
+    "s.textContent=text.includes('Draft saved.')?'Saved':'Not saved yet';},1500);});})();</script>"
+)
+
+
 def _compose(draft: Mapping[str, Any], notice: str = "", alert: bool = False) -> bytes:
     extra = f"<details{' open' if draft.get('cc') or draft.get('bcc') else ''}><summary>Cc and Bcc</summary>{_field('Cc', 'cc', draft.get('cc'))}{_field('Bcc', 'bcc', draft.get('bcc'))}</details>"
     form = (
@@ -346,7 +355,7 @@ def _compose(draft: Mapping[str, Any], notice: str = "", alert: bool = False) ->
         "<div class='acts'><button type='submit' name='do' value='review'>Review and send</button><button type='submit' name='do' value='save'>Save draft</button>"
         f"<button type='submit' name='do' value='discard'>Discard</button><a href='{PATH}'>Back to mail</a></div></form>"
     )
-    return _page(_note(notice, alert) + form)
+    return _page(_note(notice, alert) + form + _AUTOSAVE)
 
 
 def _review(shown: Mapping[str, Any], approval: str, key: str) -> bytes:

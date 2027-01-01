@@ -220,3 +220,8 @@ def test_with_nothing_waiting_the_page_says_so_once_and_the_mail_takes_the_width
 
     page = _page(Quiet())
     assert "All clear" in page and "plan-card mail w12" in page and "aria-label='Waiting for you" not in page
+
+
+def test_the_draft_editor_saves_as_the_owner_types():
+    page = mail_web._compose({"draft_id": "d1", "to": [], "subject": "", "body": ""}).decode()
+    assert "addEventListener('input'" in page and "b.set('do','save')" in page
