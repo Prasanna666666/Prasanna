@@ -105,3 +105,12 @@ def test_connections_page_reads_the_single_core_owned_gmail_state(server):
     assert b"Connected" in page and b"owner@example.test" in page
     assert b"Website sign-in:" not in page and b"Core sign-in for answers:" not in page
     assert core.calls == [("status", {})]
+
+
+def test_a_page_can_neither_be_rebased_nor_post_its_forms_elsewhere(server):
+    port, site, _, _ = server
+    connection = HTTPConnection("127.0.0.1", port, timeout=10)
+    connection.request("GET", "/home", headers={"Cookie": f"{COOKIE}={site.token}"})
+    policy = connection.getresponse().getheader("Content-Security-Policy")
+    connection.close()
+    assert "base-uri 'none'" in policy and "form-action 'self' https://accounts.google.com" in policy  # Google: the one sign-in redirect

@@ -2056,3 +2056,8 @@ Owner direction: a mail page that leads through the mail needing action, opens m
 
 1. **Everything is read, linked and counted.** Owner's words: "It needs to use every information from all sources accurately fully without part information on all pages and chat". This replaces reading documents on demand only (22). The local model reads every item of the indexed sources in full, window by window, newest first, and yields to questions; code keeps only values the item shows. The smaller eligible model reads first and the primary reads what it leaves doubtful. Social mail without an attachment is counted and not read. Facts are linked only by reference number, or by the same party, sum and day; a bill is paid only by one fitting Finance payment. A question for all of something is answered by code from the whole ledger. Numeric days are read day first unless the item shows otherwise; month names are read in English only. The ledger key is derived from the documents key.
 2. **The website keeps its design.** Owner's words, relayed: "Just keep what opus designed". No page is restyled or rearranged for the reading ledger; its data goes into the existing Today cards, day lists and dashboard components.
+
+## 1 Jan 2027 - Website sign-in link and page rules
+
+- Pages now send `base-uri 'none'` and `form-action 'self' https://accounts.google.com` (the Google sign-in follows a form post).
+- The sign-in cookie keeps the value of the launch link. A separate cookie value adds no protection unless the link also stops working after one use, which would change how the owner opens the app. Not changed.
