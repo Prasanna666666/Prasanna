@@ -293,3 +293,9 @@ def test_mail_needing_you_lists_only_what_asks_something_and_news_says_it_is_not
     named = {visual["title"]: visual for visual in body["visuals"]}
     assert [row["label"] for row in named["Mail needing you"]["items"]] == ["Sam", "Kim"]
     assert "News" not in named  # no recent story: the empty card is not sent
+
+
+def test_no_urgent_card_is_lost_beyond_the_three_the_website_holds():
+    cards = [{"kind": "money", "title": f"T{n}", "value": str(n), "detail": "d", "urgent": True} for n in range(4)]
+    shown = insights.today_pick(cards, "")
+    assert [card.get("urgent", False) for card in shown] == [True, True, True, False]

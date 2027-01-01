@@ -131,6 +131,7 @@ LEDGER_KINDS = {"bill": "money", "appointment_travel": "travel", "delivery": "in
 
 
 URGENT_DAYS = 3  # this close to its day, or past it, a thing cannot wait
+URGENT_SHOWN = 3  # the website's "Cannot wait" row holds three; a further one is an ordinary card, not a hidden one
 
 
 def _entry_card(kind: str, title: str, value: str, detail: str, found: Sequence[entries.Entry]) -> dict[str, Any]:
@@ -306,6 +307,8 @@ def _urgent_first(chosen: Sequence[dict[str, str]], cards: Sequence[Mapping[str,
     worded = {key(card): card for card in chosen}
     urgent = [dict(worded.get(key(card), card)) for card in cards if card.get("urgent")]
     taken = {key(card) for card in urgent}
+    for card in urgent[URGENT_SHOWN:]:
+        del card["urgent"]
     return [*urgent, *(card for card in chosen if key(card) not in taken)][:TODAY_ITEMS]
 
 
