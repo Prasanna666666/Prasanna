@@ -1140,7 +1140,7 @@ def test_no_openapi_mapping_repeats_a_key():
 
     Strict.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, mapping)
     for path in (OPENAPI_11_PATH, OPENAPI_11_PATH.with_name("openapi.yaml")):
-        yaml.load(path.read_text(encoding="utf-8"), Loader=Strict)  # noqa: S506 - a SafeLoader subclass
+        yaml.load(path.read_text(encoding="utf-8"), Loader=Strict)
 
 
 def test_openapi_1_1_keeps_every_1_0_path_and_operation_id_and_adds_only_the_declared_new_paths():

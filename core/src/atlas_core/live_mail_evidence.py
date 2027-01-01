@@ -155,7 +155,8 @@ class LiveMailEvidence:
         """Drop everything expired, or read under a grant or sign-in that is no longer the current one."""
         rules, now = load_rules(), self._clock()
         with self._lock:
-            for store in (self._sources, self._messages):
+            stores: tuple[dict[Any, _Kept], ...] = (self._sources, self._messages)
+            for store in stores:
                 for key, kept in list(store.items()):
                     source_type = rules.attachment_type if len(kept.grants) > 1 else rules.mail_index_source
                     if now >= kept.expires or kept.grants != self._grant_ids(source_type) or kept.link != self._link(kept.owner, kept.provider):
@@ -345,23 +346,31 @@ class LiveMailEvidence:
                 found.append((score, self._passage(source, None, 0, len(text))))
         return found
 
-    def search(self, source_type: str, query: str) -> list[dict[str, Any]]:  # noqa: C901, PLR0911, PLR0912 - fail-closed permission and provider boundaries
+    def _search_authority(self, source_type: str) -> tuple[str, Callable[[], bool]] | None:
+        """The owner and the check that their permission still holds for this source; None when there is no such permission."""
+        owner = self._owner()
+        if owner is None:
+            return None
+        current = self._mail_authority(owner)
+        if current is None:
+            return None
+        if source_type == load_rules().attachment_type:
+            try:
+                current = self._attachment_authority(owner)
+            except AttachmentRefused:
+                return None
+        return owner, current
+
+    def search(self, source_type: str, query: str) -> list[dict[str, Any]]:  # noqa: PLR0911, PLR0912 - fail-closed permission and provider boundaries
         """Search live provider mail or its separately authorised attachments for one chat query."""
         rules = load_rules()
         mail_type, attachment_type = rules.mail_index_source, rules.attachment_type
         if source_type not in {mail_type, attachment_type}:
             return []
-        owner = self._owner()
-        if owner is None:
+        authority = self._search_authority(source_type)
+        if authority is None:
             return []
-        current = self._mail_authority(owner)
-        if current is None:
-            return []
-        if source_type == attachment_type:
-            try:
-                current = self._attachment_authority(owner)
-            except AttachmentRefused:
-                return []
+        owner, current = authority
         words, asked = question_terms(query), provider_query(query)
         if not words or not asked:
             return []
@@ -455,7 +464,32 @@ class LiveMailEvidence:
             self._pages.pop(name, None)
             return None
 
-    def list_useful_mail(self, limit: int = 30) -> dict[str, Any]:  # noqa: C901, PLR0911, PLR0912 - fail closed on grant changes
+    def _useful_of(self, owner: str, provider: str, selected: Any, cap: int, current: Callable[[], bool]) -> tuple[list[dict[str, Any]], bool] | None:
+        """One provider's actionable facts and whether every message was read; None when permission ended on the way."""
+        ticket, count, ticket_current, _partial = selected
+        items: list[dict[str, Any]] = []
+        whole = True
+        for position in range(1, min(count, cap) + 1):
+            if not current() or not ticket_current():
+                return None
+            preview = self._preview(owner, provider, ticket, position, current, ticket_current)
+            if preview is None:
+                if not current() or not ticket_current():
+                    return None
+                whole = False
+                continue
+            item, preview_current = preview
+            if not preview_current() or not ticket_current():
+                return None
+            if not item["text"]:
+                continue
+            fact = useful_mail_facts(item["message_id"], item.get("sender"), item.get("date"), item.get("subject"), item["text"], provider=provider)
+            if fact is not None:
+                self._remember(owner, provider, self._link(owner, provider), self._message_source(provider, item)[0])
+                items.append(fact)
+        return items, whole
+
+    def list_useful_mail(self, limit: int = 30) -> dict[str, Any]:  # noqa: PLR0911 - fail closed on grant changes
         """Live actionable mail facts using the same deterministic projection as the legacy MailIndex."""
         owner = self._owner()
         if owner is None:
@@ -481,25 +515,11 @@ class LiveMailEvidence:
                 whole = whole and self._link(owner, provider) is None
                 continue
             connected = True
-            ticket, count, ticket_current, _partial = selected
-            for position in range(1, min(count, cap) + 1):
-                if not current() or not ticket_current():
-                    return {"state": "not_connected", "items": []}
-                preview = self._preview(owner, provider, ticket, position, current, ticket_current)
-                if preview is None:
-                    if not current() or not ticket_current():
-                        return {"state": "not_connected", "items": []}
-                    whole = False
-                    continue
-                item, preview_current = preview
-                if not preview_current() or not ticket_current():
-                    return {"state": "not_connected", "items": []}
-                if not item["text"]:
-                    continue
-                fact = useful_mail_facts(item["message_id"], item.get("sender"), item.get("date"), item.get("subject"), item["text"], provider=provider)
-                if fact is not None:
-                    self._remember(owner, provider, self._link(owner, provider), self._message_source(provider, item)[0])
-                    items.append(fact)
+            found = self._useful_of(owner, provider, selected, cap, current)
+            if found is None:
+                return {"state": "not_connected", "items": []}
+            items.extend(found[0])
+            whole = whole and found[1]
         final_current = self._mail_authority(owner)
         if final_current is None or not final_current():
             return {"state": "not_connected", "items": []}

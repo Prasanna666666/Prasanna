@@ -500,8 +500,6 @@ def test_the_retired_local_mail_folder_exposes_no_selected_attachment_review_eve
     assert "selected_mail_attachment_review" not in {item["id"] for item in call("GET", "/v1/capabilities")["capabilities"]}
 
 
-
-
 @pytest.mark.parametrize(
     ("mime", "fixture"),
     [

@@ -28,6 +28,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from email.message import EmailMessage
 from email.utils import getaddresses, parsedate_to_datetime
+from functools import partial
 from pathlib import Path
 from time import monotonic
 from typing import Any
@@ -369,7 +370,7 @@ class MailMirror(IndexStore):
             raise OSError("mail_provider_result_unavailable")
         return value
 
-    def _write(self, current: Callable[[], bool], body: Callable[[], None]) -> None:
+    def _write(self, current: Callable[[], bool], body: Callable[[], object]) -> None:
         def guard() -> None:
             if not current():
                 raise OSError("mail_connection_unavailable")
@@ -540,7 +541,7 @@ class MailMirror(IndexStore):
             if self._yield_to():
                 break  # what is left stays pending
             copied = None if value is None or _labels(value.get("labelIds")) & EXCLUDED_LABELS else self._read(identity, value, current)
-            self._write(current, lambda identity=identity, copied=copied: self._store(identity, copied))
+            self._write(current, partial(self._store, identity, copied))
         return True
 
     def _read(self, identity: str, value: dict[str, Any], current: Callable[[], bool]) -> _Copied:
@@ -639,7 +640,7 @@ class MailMirror(IndexStore):
                 return None
             table = "att" if source_type == load_rules().attachment_type else "msg"
             rows = self._conn.execute(f"SELECT source_id, sort_ts, length(body) AS size FROM {table} WHERE {_READABLE}").fetchall()  # nosec B608 - fixed names
-        return {r["source_id"]: (f"{r['size']}@{r['sort_ts']}", iso_utc(r["sort_ts"])) for r in rows}
+        return {r["source_id"]: (f"{r['size']}@{r['sort_ts']}", iso_utc(r["sort_ts"]) or "") for r in rows}
 
     def reply_seed(self, source_id: str, reply_all: bool = False) -> dict[str, Any] | None:
         """The recipients, subject and thread headers of a reply to one copied message; None when it may not be read."""
@@ -926,100 +927,6 @@ class MirroredAndLive:
         state = "available" if "available" in (copy["state"], live["state"]) else copy["state"]
         sync = {"sync": copy["sync"]} if "sync" in copy else {}
         return {"state": state, "items": (copy["items"] + live["items"])[:limit]} | sync
-
-    # -- the Mail screen ------------------------------------------------------------------------------------------------------------------------
-    def _entry(self, row: Any) -> dict[str, Any]:
-        """One message as the Mail screen lists it. A held message shows who sent it and its subject, and nothing of what is inside."""
-        usable = row["status"] not in ("blocked", "unchecked")
-        entry = {
-            "id": row["source_id"],
-            "from": row["sender"],
-            "subject": row["subject"],
-            "date": iso_utc(row["sort_ts"]),
-            "snippet": " ".join(row["body"].split())[:_SNIPPET] if usable else "",
-            "needs": row["needs"] if usable else None,
-            "attachments": json.loads(row["parts"]) if usable else [],
-        }
-        return entry if usable else entry | {"held": held_label(row["status"], json.loads(row["held"] or "[]"))}
-
-    def screen_list(self, view: str, query: str = "", limit: int = _MOST_LISTED) -> dict[str, Any]:
-        """The Mail screen: newest first, or only what waits for the owner; `query` narrows to messages holding its words."""
-        rules = load_rules()
-        words = question_terms(query) if query else []
-        with self._lock:
-            if not self._readable(rules.mail_index_source):
-                return {"status": "off", "synced": 0, "total": 0, "scanner": "running" if scanner_running() else "not_running", "messages": []}
-            where, values = ["1"], []
-            if view == "needs_you":  # a message the owner already answered in its thread no longer waits
-                where.append(
-                    "needs IS NOT NULL AND ' '||labels||' ' NOT LIKE '% SENT %' AND NOT EXISTS (SELECT 1 FROM msg s WHERE s.thread=msg.thread "
-                    "AND s.thread<>'' AND s.sort_ts>msg.sort_ts AND ' '||s.labels||' ' LIKE '% SENT %')"
-                )
-            if words:
-                where.append(f"key IN (SELECT key FROM postings WHERE term IN ({','.join('?' for _ in words)}) GROUP BY key HAVING count(*)=?)")
-                values += [*words, len(set(words))]
-            rows = self._conn.execute(
-                f"SELECT * FROM msg WHERE {' AND '.join(where)} ORDER BY sort_ts DESC LIMIT ?",  # nosec B608 - fixed clauses; values are bound
-                [*values, max(1, min(limit, _MOST_LISTED))],
-            ).fetchall()
-        report = self.coverage(rules.mail_index_source)
-        return {
-            "status": "ready" if report["scan_complete"] and not report["pending"] else "syncing",
-            "synced": report["searched"] + report["failed"],
-            "total": report["total"],
-            "scanner": "running" if scanner_running() else "not_running",
-            "messages": [self._entry(row) for row in rows],
-        }
-
-    def screen_open(self, source_id: str) -> dict[str, Any] | None:
-        """One message with its words and what a reply needs; None when it is not there. A held message carries no words."""
-        rules = load_rules()
-        with self._lock:
-            if not self._readable(rules.mail_index_source):
-                return None
-            row = self._conn.execute("SELECT * FROM msg WHERE source_id=?", (source_id,)).fetchone()
-        if row is None:
-            return None
-        headers = json.loads(row["reply"])
-        entry = self._entry(row)
-        return entry | {
-            "text": "" if "held" in entry else row["body"],
-            "to": headers.get("to", ""),
-            "cc": headers.get("cc", ""),
-            "thread_id": headers.get("thread_id", ""),
-            "message_id_header": headers.get("message_id", ""),
-            "references": headers.get("references", ""),
-        }
-
-    def screen_attachment(self, source_id: str, part: str) -> dict[str, Any] | None:
-        """One file of one message, fetched now from Gmail and checked again before it is handed over. Raises MailHeld when it may not be."""
-        rules = load_rules()
-        with self._lock:
-            owner, grant = self._owner(), self._granted(rules.mail_index_source)
-            if owner is None or not self._readable(rules.attachment_type):
-                return None
-            row = self._conn.execute("SELECT * FROM msg WHERE source_id=?", (source_id,)).fetchone()
-        wanted = None if row is None else next((p for p in json.loads(row["parts"]) if p["part"] == part), None)
-        live = self._sessions.access(owner, "gmail")
-        if wanted is None or live is None:
-            return None
-        token, linked = live
-        generation = self._generation
-
-        def current() -> bool:
-            return generation == self._generation and linked() and self._granted(rules.mail_index_source) == grant
-
-        value = self._get(f"messages/{quote(row['id'], safe='')}?format=raw", token, current)
-        if value is None:
-            return None
-        data = str(value.get("raw", ""))
-        raw = require_clean(base64.urlsafe_b64decode(data + "=" * (-len(data) % 4)))
-        message = email.message_from_bytes(raw, policy=email.policy.default)
-        for number, found in enumerate(message.walk()):
-            payload = found.get_payload(decode=True) if str(number) == part and found.get_filename() else None
-            if isinstance(payload, bytes) and len(payload) <= _MOST_DOWNLOAD:
-                return {"name": wanted["name"], "mime": wanted["mime"], "data_base64": base64.b64encode(payload).decode("ascii")}
-        return None
 
     def list_useful_mail(self, limit: int = 30) -> dict[str, Any]:
         """Useful mail of both sources."""

@@ -151,7 +151,7 @@ class MirrorSource:
 
     def fingerprints(self) -> Mapping[str, tuple[str, str | None]] | None:
         """See Readable."""
-        return self._mirror.fingerprints(self._type)  # type: ignore[no-any-return]
+        return self._mirror.fingerprints(self._type)
 
     def get(self, source_id: str) -> StoredSource | None:
         """The copied item's text, under the grants that hold now."""
@@ -164,7 +164,7 @@ class MirrorSource:
 
     def coverage(self) -> Mapping[str, Any]:
         """What the copy could not take in or has not copied yet."""
-        return self._mirror.coverage(self._type)  # type: ignore[no-any-return]
+        return self._mirror.coverage(self._type)
 
 
 class Ledger:
@@ -210,7 +210,7 @@ class Ledger:
     def _current(self, source: Any) -> Mapping[str, tuple[str, str | None, bool]] | None:
         partly = getattr(source, "reading_items", None)
         if partly is not None:
-            return partly()  # type: ignore[no-any-return]
+            return partly()
         found = source.fingerprints()
         return None if found is None else {ident: (version, dated, False) for ident, (version, dated) in found.items()}
 
@@ -298,7 +298,7 @@ class Ledger:
     def _text_of(self, source_type: str, ident: str) -> StoredSource | None:
         source = self._sources[source_type]
         get = getattr(source, "stored_source", None) or source.get
-        return get(ident)  # type: ignore[no-any-return]
+        return get(ident)
 
     def _update(self, row: Any, **values: Any) -> None:
         names = ", ".join(f"{name}=?" for name in values)

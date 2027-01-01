@@ -99,7 +99,9 @@ def _list(link: Any, view: str, query: str, notice: str) -> bytes:
     if listed is None:
         return _page(_note("Mail could not be read from the Core just now.", True))
     if listed.get("status") == "off":
-        return _page("<div class='sheet'><h2>Mail is not connected</h2><p>Connect Gmail once. Atlas then reads it without asking again.</p><a class='btn' href='/mail/connect'>Connect Gmail</a></div>")
+        return _page(
+            "<div class='sheet'><h2>Mail is not connected</h2><p>Connect Gmail once. Atlas then reads it without asking again.</p><a class='btn' href='/mail/connect'>Connect Gmail</a></div>"
+        )
     said = _note(notice)
     if listed.get("scanner") != "running":
         said += _note("The virus scanner is not running, so new mail is held until it has been checked.", True)
@@ -133,7 +135,11 @@ def _open(link: Any, ident: str) -> bytes:
         for a in ([] if held else message.get("attachments") or [])
     )
     body = f"<p class='held'>{_e(held)}. Its text and files stay closed.</p>" if held else f"<div class='body'>{_e(message.get('text'))}</div>"
-    replies = "" if held else _button(DRAFT_POST, "Reply", reply_to=ident) + (_button(DRAFT_POST, "Reply all", reply_to=ident, reply_all="1") if message.get("cc") else "")
+    replies = (
+        ""
+        if held
+        else _button(DRAFT_POST, "Reply", reply_to=ident) + (_button(DRAFT_POST, "Reply all", reply_to=ident, reply_all="1") if message.get("cc") else "")
+    )
     sheet = (
         f"<article class='sheet'><h2>{_e(message.get('subject') or '(no subject)')}</h2><dl><dt>From</dt><dd>{_e(message.get('from'))}</dd>"
         f"<dt>To</dt><dd>{_e(message.get('to'))}</dd><dt>Date</dt><dd>{_e(str(message.get('date', ''))[:10])}</dd></dl>"
@@ -212,7 +218,7 @@ def _go(**query: str) -> tuple[None, str]:
     return None, _link(**query) if query else PATH
 
 
-def post(link: Any, path: str, form: Mapping[str, str]) -> tuple[bytes | None, str]:
+def post(link: Any, path: str, form: Mapping[str, str]) -> tuple[bytes | None, str]:  # noqa: PLR0911 - one return per button pressed
     """(page, "") to show, or (None, location) to go to."""
     if link is None:
         return _go()

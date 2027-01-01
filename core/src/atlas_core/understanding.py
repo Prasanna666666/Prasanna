@@ -113,10 +113,10 @@ def day_span(text: str, day: date, dated: date | None = None) -> tuple[int, int]
     number_of = rf"0?{day.day}(?:st|nd|rd|th)?"
     pattern = rf"(?<!\d){number_of}(?:\s+of)?\s+{name}|\b{name}\s+{number_of}(?!\d)"
     for match in re.finditer(pattern, text, re.IGNORECASE):
-        year = re.match(r"(?:,?\s+(\d{4})|\s+'(\d\d))(?!\d)", text[match.end() :])
-        if year is not None:
-            if (int(year.group(1)) if year.group(1) else 2000 + int(year.group(2))) == day.year:
-                return match.start(), match.end() + year.end()
+        stated = re.match(r"(?:,?\s+(\d{4})|\s+'(\d\d))(?!\d)", text[match.end() :])
+        if stated is not None:
+            if (int(stated.group(1)) if stated.group(1) else 2000 + int(stated.group(2))) == day.year:
+                return match.start(), match.end() + stated.end()
         elif dated is None or _next_occurrence(day.month, day.day, dated) == day:
             return match.span()
     return None
@@ -285,7 +285,7 @@ def _one(said: dict[str, Any], text: str, found: list[Amount], dated: date | Non
     if not (due or amount or reference or (kind in ACTIONS and (about or party))):
         return None
     start, end = _quote(text, spans)
-    return Fact(kind, about, due, amount, currency, party, reference, start, end)
+    return Fact(str(kind), about, due, amount, currency, party, reference, start, end)
 
 
 def checked_facts(reply: str, text: str, window: tuple[int, int] | None = None, dated: date | None = None) -> list[Fact] | None:

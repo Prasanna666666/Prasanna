@@ -1072,7 +1072,10 @@ class Core:
     def _live_mail_coverage(self) -> dict[str, Callable[[], dict[str, Any]]]:
         """Coverage for the live mail sources; the reader is built after the task service, so it is looked up when asked."""
         rules = load_rules()
-        return {kind: lambda kind=kind: self.live_mail.coverage(kind) for kind in (rules.mail_index_source, rules.attachment_type)}
+        return {kind: partial(self._live_coverage_of, kind) for kind in (rules.mail_index_source, rules.attachment_type)}
+
+    def _live_coverage_of(self, source_type: str) -> dict[str, Any]:
+        return self.live_mail.coverage(source_type)
 
     def _begin_live_reading(self) -> None:
         self.live_mail.begin_reading()
@@ -2539,7 +2542,7 @@ class Core:
             about = entry.about or entry.party
             wanted = entry.due and entry.kind != "information" and (entry.due >= today.isoformat() or entry.status(today) == "overdue")
             if about and wanted and entry.paid_on is None:
-                late = (date.fromisoformat(entry.due) - today).days > day_glance.DUE_DAYS
+                late = (date.fromisoformat(str(entry.due)) - today).days > day_glance.DUE_DAYS
                 found.append(("read_later" if late else "read", about, {"due_on": entry.due}))
         return found
 

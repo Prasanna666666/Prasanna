@@ -12,6 +12,7 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import Decimal
+from typing import Any
 
 from .ledger import Row
 from .rules import load_rules
@@ -285,7 +286,7 @@ def answer_text(chosen: Sequence[Entry], kinds: Collection[str], today: date, co
     return "\n".join(parts)
 
 
-def passages(chosen: Sequence[Entry]) -> list[dict[str, object]]:
+def passages(chosen: Sequence[Entry]) -> list[dict[str, Any]]:
     """The exact words behind each entry, one passage per place, in the form every other passage takes."""
     out: dict[tuple[str, int, int], dict[str, object]] = {}
     for entry in chosen:

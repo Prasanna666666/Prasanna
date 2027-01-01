@@ -62,7 +62,9 @@ def test_a_picture_is_previewed_removed_with_the_words_kept_and_asked_about_in_a
             page.get_by_role("button", name="Remove letter.png").click()
             page.locator("section.attached").wait_for(state="detached")
             assert page.locator("section.attached").count() == 0 and box.input_value() == QUESTION
-            assert {file for file in world.docs.iterdir() if file.name != ".atlas"} == {file for file in before if file.name != ".atlas"}  # .atlas: the sealed unsent words
+            assert {file for file in world.docs.iterdir() if file.name != ".atlas"} == {
+                file for file in before if file.name != ".atlas"
+            }  # .atlas: the sealed unsent words
 
             # 3. a text file is chosen, saved on its own step, and its chip shows the saved state
             page.locator("#main").evaluate("e => e.firstElementChild.setAttribute('data-before', '')")

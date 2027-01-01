@@ -832,7 +832,7 @@ class IndexStore:
     def _key_of(row: Any) -> str:
         return str(row["rel_path"])
 
-    def _transaction(self, body: Callable[[], None], *, guarded: bool = True) -> None:
+    def _transaction(self, body: Callable[[], object], *, guarded: bool = True) -> None:
         """One atomic write. Unless `guarded=False` (only the purge that a revocation triggers), access is checked again while the index lock is held and immediately before the
         transaction begins, so material read or listed before a revocation can never be written after it: a concurrent purge either runs after this write and clears it, or a
         completed revocation makes the check fail and nothing is written."""

@@ -2348,11 +2348,8 @@ class TaskService:
                 measured = [*web_measured, *measured]
             answer = self._fully_cited(answer, context, added)
             answer = self._standing(task_id, answer, context, added) or answer  # one sentence that cannot be proven never takes the rest with it
-            if not background and not self._would_hold(task_id, answer, context, added):  # a second try, told only that the first one did not match
-                second = self._fully_cited(self._draft_step(task_id, token, replace(context, again=True), mode, priority, choice), context, added)
-                measured.append(dict(second.metrics or {}))
-                second = None if skill_calls.looks_like_call(second.text) else self._standing(task_id, second, context, added, last=True)
-                answer = second or answer
+            if not background and not self._would_hold(task_id, answer, context, added):
+                answer = self._second_try(task_id, token, context, added, _DraftRound(question, ranked, facts, turns, mode, priority, choice), answer, measured)
         except ModelUnavailable:
             if alone:
                 return self._no_evidence(task_id)
@@ -2375,6 +2372,22 @@ class TaskService:
             lambda: self._to(task_id, "drafted", step="drafted", data=payload),
         )
         d.faults.hit("after:drafted")
+
+    def _second_try(
+        self,
+        task_id: str,
+        token: PermitToken,
+        context: ModelContext,
+        added: list[dict[str, Any]],
+        rnd: _DraftRound,
+        first: ModelAnswer,
+        measured: list[dict[str, Any]],
+    ) -> ModelAnswer:
+        """One more draft, told only that the first did not match; the first stands when the second does no better."""
+        second = self._fully_cited(self._draft_step(task_id, token, replace(context, again=True), rnd.mode, rnd.priority, rnd.choice), context, added)
+        measured.append(dict(second.metrics or {}))
+        standing = None if skill_calls.looks_like_call(second.text) else self._standing(task_id, second, context, added, last=True)
+        return standing or first
 
     def _draft_listed(self, task_id: str, token: PermitToken, listed: Mapping[str, Any], passages: list[dict[str, Any]]) -> None:
         """The draft of a question for all of something: the list code wrote from the ledger, citing the exact words behind it."""
@@ -3581,7 +3594,7 @@ class TaskService:
         d = self._d
         if d.ledger is None:
             return found
-        asked = d.store.checkpoint(task_id)[1].get("chat_plan", {}).get("ledger")
+        asked: Any = d.store.checkpoint(task_id)[1].get("chat_plan", {}).get("ledger")
         linked, coverage = self.ledger_entries(token.permitted if asked else frozenset(queries) | (token.permitted & {MONEY_DOMAIN}))
         if asked:
             chosen = entries.select(linked, asked["kinds"], due_from=asked["from"], due_to=asked["to"], unpaid=asked["unpaid"])

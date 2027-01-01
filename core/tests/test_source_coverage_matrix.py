@@ -38,7 +38,11 @@ def _complete_formats() -> dict[str, tuple[bytes, str, str]]:
             "Sheetorchid",
             "[Budget!A7] Sheetorchid | [Budget!B7] 47.00",
         ),
-        "selected.pptx": (_deck(slide=_slide(_text("Slideaspen at 49.00 EUR.")), extras=False), "Slideaspen", "Slide 1: Slideaspen at 49.00 EUR.\n\nSlide 2: Second slide"),  # search returns the text around a match (DECISIONS 60)
+        "selected.pptx": (
+            _deck(slide=_slide(_text("Slideaspen at 49.00 EUR.")), extras=False),
+            "Slideaspen",
+            "Slide 1: Slideaspen at 49.00 EUR.\n\nSlide 2: Second slide",
+        ),  # search returns the text around a match (DECISIONS 60)
         "selected.odp": (odp(f"<draw:page>{odp_frame('Odpmaple at 51.00 EUR.')}</draw:page>"), "Odpmaple", "Slide 1: Odpmaple at 51.00 EUR."),
         "selected.ods": (ods(sheet(row(cell("Odsmagnolia")))), "Odsmagnolia", "[Trips!A1] Odsmagnolia"),
         "selected.pdf": (pdf([["Pdfelm at 48.00 EUR."]]), "Pdfelm", "Pdfelm at 48.00 EUR."),
