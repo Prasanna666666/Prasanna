@@ -14,6 +14,12 @@ Free disk space: about 65 GB while it installs on a Mac with 32 GB memory or mor
    /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Prasanna666666/Prasanna/genesis-stage2-foundation/scripts/setup_mac.sh)"
    ```
 
+   **To use Mistral's 14B model** (Ministral 3 14B, about 9 GB, Macs with 16 GB memory or more), paste this line instead. It does the same set-up with that model, and on a Mac that already has Atlas it updates Atlas and switches the model:
+
+   ```
+   ATLAS_MODEL_REPO=mlx-community/Ministral-3-14B-Instruct-2512-4bit /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Prasanna666666/Prasanna/genesis-stage2-foundation/scripts/setup_mac.sh)"
+   ```
+
 3. Do what each window asks:
 
    | It shows | You do |
@@ -62,8 +68,8 @@ If Atlas is already open, just switch back to it. If it stops responding, quit w
 - After a restart Atlas is ready as soon as you log in. If you close its window, it keeps working for your iPhone.
 - In a browser instead: click **Atlas Website**, also in **Applications**.
 
-- Mail and notes update by themselves at **05:00**. The Mac must be on; if it slept, they update when it wakes.
-- Documents and photos are kept in an encrypted index on the Mac. Mail is never indexed.
+- Mail updates while Atlas runs; notes update at **05:00**. The Mac must be on.
+- Documents, photos and a copy of your mail (without promotions, spam or bin) are kept encrypted on the Mac.
 
 ## If setup fails
 

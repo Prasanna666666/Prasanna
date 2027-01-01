@@ -33,6 +33,9 @@ CHOICES = (
 )
 WANTED = ("*.safetensors", "*.json", "*.jinja", "*.model", "*.txt")
 CONTEXT_TOKENS = 32_768
+# Who made each family of weights, as the signed manifest records it. A family that is not here is not installed: the
+# owner's rule refuses a model whose origin is unknown (DECISIONS, model-origin constraint).
+MAKERS = {"gemma": ("Google", "US"), "ministral": ("Mistral AI", "FR"), "mistral": ("Mistral AI", "FR")}
 COPIES = 4  # the download, the signed pack, the installed model and the checked copy it starts from
 
 
@@ -42,6 +45,15 @@ def memory_bytes() -> int:
 
 def choose(memory: int) -> str:
     return next(repo for least, repo in CHOICES if memory >= least)
+
+
+def maker(repo: str) -> tuple[str, str]:
+    """(developer, country) for a model's repository name."""
+    name = repo.rpartition("/")[2].lower()
+    for family, made_by in MAKERS.items():
+        if name.startswith((family, f"mistralai_{family}")):
+            return made_by
+    raise SystemExit(f"Atlas does not know who made {repo}, so it was not installed.")
 
 
 def signing_key(path: Path) -> Path:
@@ -94,6 +106,7 @@ def run(*command: str) -> None:
 def install(repo: str, data: Path, key: Path) -> None:
     data = data.resolve()
     installed = (data / "models" / "manifest.json").is_file()
+    developer, country = maker(repo)
     signing_key(key)
     with tempfile.TemporaryDirectory(prefix=".atlas-model-", dir=data.parent) as place:
         files, pack = Path(place) / "files", Path(place) / "pack"
@@ -103,7 +116,7 @@ def install(repo: str, data: Path, key: Path) -> None:
         name = repo.rpartition("/")[2]
         run(
             sys.executable, "scripts/sign_model_pack.py", str(files), str(pack), str(key),
-            "--model-id", name, "--developer", "Google", "--developer-jurisdiction", "US",
+            "--model-id", name, "--developer", developer, "--developer-jurisdiction", country,
             "--upstream-id", repo, "--upstream-revision", revision, "--quantisation", "4-bit",
             "--conversion-chain", f"Converted to MLX by {repo.partition('/')[0]}",
             "--context-tokens", str(CONTEXT_TOKENS), "--resident-bytes", str(size),

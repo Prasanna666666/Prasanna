@@ -138,3 +138,11 @@ def test_one_click_starts_the_website_again_and_leaves_no_window(tmp_path):
 
 def _alive(pid: str) -> bool:
     return subprocess.run(["/bin/ps", "-p", pid, "-o", "stat="], check=False, capture_output=True, text=True).stdout.strip()[:1] not in ("", "Z")
+
+
+def test_the_signed_manifest_names_the_real_maker_and_an_unknown_family_is_refused():
+    maker = script("scripts/get_model.py").maker
+    assert maker("mlx-community/gemma-4-26b-a4b-it-4bit") == ("Google", "US")
+    assert maker("mlx-community/Ministral-3-14B-Instruct-2512-4bit") == ("Mistral AI", "FR")
+    with pytest.raises(SystemExit):
+        maker("somebody/Unknown-14B-4bit")

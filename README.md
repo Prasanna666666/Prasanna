@@ -17,6 +17,14 @@ Start with the [single live acceptance register](docs/genesis/ACCEPTANCE_TEST_MA
 
 ## Set up Atlas on a Mac
 
+One line in Terminal installs or updates everything and starts Atlas:
+
+```
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Prasanna666666/Prasanna/genesis-stage2-foundation/scripts/setup_mac.sh)"
+```
+
+With Mistral's 14B model instead of the default: put `ATLAS_MODEL_REPO=mlx-community/Ministral-3-14B-Instruct-2512-4bit ` in front of that line.
+
 Start with [your checklist](docs/setup/0-CHECKLIST.md). First comes [the Mac guide](docs/setup/1-MAC.md): one line to paste. Then [the website](docs/setup/2-WEBSITE.md), [the iPhone](docs/setup/3-IPHONE.md) and [clearing the blockers](docs/setup/4-BLOCKERS.md).
 
 ## Run the website

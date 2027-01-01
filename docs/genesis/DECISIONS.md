@@ -2073,3 +2073,11 @@ Owner: the page should be ready with Atlas's actions waiting for approval, not a
 ## 1 Jan 2027 - Mail page in the other pages' design, with popups
 
 Owner: the lists should be small and open as popups, following the other pages' design. Tiles count what is to pay, answer and confirm; two list cards, "Waiting for you" and "Recent emails", each line opening a popup (a waiting one with Approve, Edit, Dismiss; a recent one with the message and its files). With nothing waiting, one "All clear" tile shows and the recent list takes the full width.
+
+## 1 Jan 2027 - Ministral 3 14B on request, no extra search boxes, new work on the install branch
+
+Owner: "Use mjstral" (Mistral) for the 14B model. This replaces the earlier exclusion of Ministral 3 14B as a fast tier. The default by memory stays Gemma; `ATLAS_MODEL_REPO` installs mlx-community/Ministral-3-14B-Instruct-2512-4bit, also over an installed model. `get_model.py` now records the real maker and refuses an unknown family. The MLX library floor is 0.32.2.
+
+Owner: no extra search boxes. No page other than Chat gets one; mail search stays a Chat request (MAIL-01 unchanged).
+
+Owner: "Merge everything". The work on claude/admiring-wright-gedeql goes to genesis-stage2-foundation. Older side branches are not merged: they are earlier experiments that this work replaces. PR #8 stays draft and unmerged into main.

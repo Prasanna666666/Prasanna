@@ -5,7 +5,7 @@ Someone else helping you, or another AI? Give them [this page](5-FOR-A-HELPER.md
 
 **Set up (once)**
 
-- [ ] 1. Mac: paste one line, answer the windows → [Mac](1-MAC.md)
+- [ ] 1. Mac: paste one line, answer the windows (the same guide has the line for the Mistral 14B model) → [Mac](1-MAC.md#install)
 - [ ] 2. Mac: allow files, calendar, reminders and notes → [Blockers, 2](4-BLOCKERS.md#2-mac-permissions)
 - [ ] 3. Mac: confirm the authorised Documents and Photos locations → [Mac, First use](1-MAC.md#first-use)
 - [ ] 4. Website: click **Atlas Website** once → [Website](2-WEBSITE.md)
@@ -30,7 +30,7 @@ Someone else helping you, or another AI? Give them [this page](5-FOR-A-HELPER.md
 
 **From time to time**
 
-- [ ] After adding or changing documents or photos, press **Settings → Your data → Refresh now**. Atlas keeps an encrypted search index of them on the Mac. Gmail is read live and is not indexed.
+- [ ] After adding or changing documents or photos, press **Settings → Your data → Refresh now**. Atlas keeps an encrypted search index of them on the Mac. Your mail is copied to this Mac, encrypted, and updates by itself.
 - [ ] To update Atlas, use the app's built-in update control when available; the installer is for deliberate installation/recovery, not everyday startup.
 
 ## Tell Atlas about you

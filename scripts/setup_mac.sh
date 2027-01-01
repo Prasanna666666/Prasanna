@@ -105,12 +105,11 @@ fi
 echo "Ready."
 
 step "7 of 10: the AI model"
-if [ -s "$DATA/models/manifest.json" ] && [ -s "$DATA/model-signing.pub" ]; then
-  echo "Already installed (model manifest and signing key found). Skipping model download."
-elif [ -s "$DATA/models/manifest.json" ]; then
-  echo "An installed model manifest exists. Preserving it; not downloading again."
+WANTED="${ATLAS_MODEL_REPO:-}"  # a model asked for by name also replaces an installed one
+if [ -s "$DATA/models/manifest.json" ] && { [ -z "$WANTED" ] || grep -qF "\"${WANTED##*/}\"" "$DATA/models/manifest.json"; }; then
+  echo "The model is already installed. Nothing to download."
 else
-  "$ENV/bin/python3" scripts/get_model.py ${ATLAS_MODEL_REPO:+--repo "$ATLAS_MODEL_REPO"} || echo "Atlas works without the model, but chat cannot answer yet. Run this line again later to get it."
+  "$ENV/bin/python3" scripts/get_model.py ${WANTED:+--repo "$WANTED"} || echo "The model was not installed. A model that was already here is kept; without one, chat cannot answer yet. Run this line again later."
 fi
 
 step "8 of 10: backup"
