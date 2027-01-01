@@ -795,8 +795,6 @@ class Handler(BaseHTTPRequestHandler):
     def _ask_picture(self, token: str, item: attach_web.Attached, question: str, about: str, chat: dict[str, Any], query: dict[str, list[str]]) -> None:
         """CHAT-03: a question with a picture is an ordinary chat question; the picture is let go once the Core has the question."""
         item.draft = question
-        if chat_web.no_source_connected(self.site.core_link):
-            return self._home(query, "<p role='status'>No source is connected yet.</p>", question)
         task_id = chat_web.start(self.site.core_link, question.strip() or "What is in this photo?", photo=about, **chat)
         if task_id is None:
             return self._home(query, "<p role='alert'>The Core did not take the question. The picture is still attached.</p>", question)
@@ -937,8 +935,6 @@ class Handler(BaseHTTPRequestHandler):
         self.site.home_kept.keep(draft="")  # sent: the words are no longer unsent
         filters, refusal = chat_web.filters_from_form(form)  # SRC-08: with a filter, the Core searches instead of writing an answer
         asking = not (refusal or filters or form.get("search_only"))
-        if asking:  # no length refusal in the chat (the Core decides); default sources are asked for on first use, each on its own
-            chat_web.grant_defaults(self.site.core_link)
         if asking and (form.get("attached") or form.get("file")):  # DOC-02: the question is about the file on it
             return self._ask_attached(question, {key: str(value) for key, value in form.items()})
         if asking and form.get("attach"):  # a file was chosen but not yet attached (no script): nothing is asked without it
@@ -968,8 +964,6 @@ class Handler(BaseHTTPRequestHandler):
         # TRV-05: "my trip to Lisbon is 14 March" is the owner's own edit of one trip, parsed by code; any other sentence passes on untouched
         if (trip_reply := travel_web.trip_destination_reply(self.site.core_link, question)) is not None:
             return self._home({}, f"<p role='status'>{html.escape(trip_reply)}</p>", question)
-        if chat_web.no_source_connected(self.site.core_link):  # the Mac's rule: said only when nothing is granted, before any Core call
-            return self._home({}, "<p role='status'>No source is connected yet.</p>", question)
         task_id = chat_web.start(self.site.core_link, question, **chat)
         if task_id is None:
             return self._send(303, b"", "text/plain", {"Location": "/home?" + urlencode({"notice": "The Core did not take the question."})})

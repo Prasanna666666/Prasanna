@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import logging
-import sys
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -256,13 +255,6 @@ def _own_key_restore_lock(tmp_path_factory: pytest.TempPathFactory, monkeypatch:
     from atlas_core import keyrestore
 
     monkeypatch.setattr(keyrestore, "ACCOUNT_LOCK", tmp_path_factory.mktemp("restore-lock") / "key-restore.lock")
-
-
-@pytest.fixture(autouse=True)
-def _a_new_run_of_the_website() -> None:
-    """The website asks for each default source once per run; every test is its own run."""
-    if (chat := sys.modules.get("atlas_chat_web")) is not None:
-        chat._ASKED.clear()
 
 
 def parse_events(lines: list[str]) -> list[dict[str, Any]]:

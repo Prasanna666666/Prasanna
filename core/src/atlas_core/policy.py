@@ -113,12 +113,20 @@ class PolicyEngine:
         return permitted, denied, grant_ids, bound
 
     def decide(
-        self, requested: Sequence[str], now: datetime, purpose: str = PURPOSE, *, original_grants: Mapping[str, tuple[str, ...]] | None = None
+        self,
+        requested: Sequence[str],
+        now: datetime,
+        purpose: str = PURPOSE,
+        *,
+        original_grants: Mapping[str, tuple[str, ...]] | None = None,
+        talk: bool = False,
     ) -> tuple[dict[str, Any], PermitToken | None]:
-        """A PolicyDecision for the requested source types and, when something is allowed, the token that proves it. Default is deny."""
+        """A PolicyDecision for the requested source types and, when something is allowed, the token that proves it. Default is deny. With `talk`, a
+        request naming no source at all is allowed a token that covers nothing: the model may answer the message, and nothing can be read."""
         permitted, denied, grant_ids, bound = self._judge_each(requested, now, purpose, original_grants)
+        allowed = bool(permitted) or (talk and not requested)
         decision: dict[str, Any] = {
-            "decision": "allow" if permitted else "deny",
+            "decision": "allow" if allowed else "deny",
             "policy_version": self._rules.version,
             "reason_code": "granted" if permitted else (denied[0]["reason_code"] if denied else "nothing_requested"),
             "permitted_source_types": permitted,
@@ -126,7 +134,7 @@ class PolicyEngine:
         }
         if grant_ids:
             decision["grant_ids"] = [g for g in grant_ids if g]
-        if not permitted:
+        if not allowed:
             return decision, None
         expiry = now + timedelta(seconds=self._rules.limit("token_seconds"))
         order = tuple(self._rules.raw["sensitivity_order"])

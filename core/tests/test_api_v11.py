@@ -673,3 +673,19 @@ def test_follow_0_returns_the_events_so_far_as_one_complete_reply_instead_of_a_h
     reply = h.call("GET", f"/v1/tasks/{tid}/events?after=0&follow=0", version="1.1").for_delivery()
     events = [json.loads(x[6:]) for x in reply.body.decode().splitlines() if x.startswith("data: ")]
     assert reply.stream is None and any(e["type"] == "final" for e in events)
+
+
+def test_1_1_takes_a_message_naming_no_source_answers_it_and_reads_nothing(h):
+    empty = {**request(), "source_scope": []}
+    assert h.call("POST", "/v1/tasks", empty).status == 400  # the frozen 1.0 still needs a source
+    status, made = h.json("POST", "/v1/tasks", empty, version="1.1", headers={H: "1.1"})
+    assert status == 201 and made["source_scope"] == [] and made["state"] == "queued"
+    record = h.w.service.run(made["task_id"])
+    assert record["policy_decision"]["permitted_source_types"] == []
+    status, answer = h.json("GET", f"/v1/tasks/{made['task_id']}/answer", version="1.1", headers={H: "1.1"})
+    assert status == 200 and answer["citations"] == [] and h.w.service._d.store.checkpoint(made["task_id"])[1].get("passages", []) == []
+
+
+def test_a_source_that_was_never_allowed_is_still_refused_with_the_step_the_phone_reads(h):
+    status, made = h.json("POST", "/v1/tasks", {**request(), "source_scope": ["mail"]}, version="1.1", headers={H: "1.1"})
+    assert status == 201 and made["next_step"] == "regrant_source"

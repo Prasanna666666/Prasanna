@@ -141,9 +141,8 @@ def test_a_temporary_chat_uses_no_saved_fact_saves_none_and_still_shows_its_appr
 def test_a_temporary_chat_reads_no_source_the_owner_has_not_allowed(world):
     grant = next(g for g in world.link.fetch("/v1/consent")["grants"] if g["source_type"] == "documents" and not g.get("revoked"))
     world.world.client().withdraw(grant["grant_id"])
-    status, location, page = world.request("POST", "/chat", {"q": "When was the Fernhill deposit paid?", "temporary": "1"})
-    assert status == 200 and location is None and DEPOSIT not in page and "No source is connected yet." in page  # nothing is asked at all
-    assert world.seen == []
+    _, page = world.ask("When was the Fernhill deposit paid?", temporary="1")
+    assert DEPOSIT not in page and all(not one.passages for one in world.seen)  # the question is answered without reading anything
 
 
 # ---- UC-051: goals and milestones ----------------------------------------------------------------------------------------------------------------

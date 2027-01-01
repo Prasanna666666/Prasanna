@@ -91,8 +91,12 @@ def test_a_paired_device_gets_a_signed_reply_for_the_events_of_its_own_task_with
     world = OpsWorld(tmp_path)
     try:
         core = world.build()
-        body = {"objective": "Synthetic question", "source_scope": ["documents"], "idempotency_key": "followzero000001",
-                "budget": {"max_seconds": 60, "max_retries": 0}}
+        body = {
+            "objective": "Synthetic question",
+            "source_scope": ["documents"],
+            "idempotency_key": "followzero000001",
+            "budget": {"max_seconds": 60, "max_retries": 0},
+        }
         made = core.api.handle(_request(world, "POST", "/v1/tasks", json.dumps(body).encode()))
         assert made.status == 201, made.body
         request = _request(world, path=f"/v1/tasks/{json.loads(made.body)['task_id']}/events?after=0&follow=0")
