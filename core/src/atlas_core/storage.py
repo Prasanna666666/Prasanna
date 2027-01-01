@@ -30,7 +30,17 @@ CATEGORIES = {
         "health-records.db-shm",
     ),
     "action_audit": ("actions-audit.jsonl", "actions-idempotency.jsonl", "sync-receipts.jsonl"),
-    "indexes": ("documents.db", "documents.db-wal", "documents.db-shm", "mail.db", "mail.db-wal", "mail.db-shm"),
+    "indexes": (
+        "documents.db",
+        "documents.db-wal",
+        "documents.db-shm",
+        "mail.db",
+        "mail.db-wal",
+        "mail.db-shm",
+        "mail-mirror.db",
+        "mail-mirror.db-wal",
+        "mail-mirror.db-shm",
+    ),
 }
 # what pressure may do, by level; every entry pauses or warns, none deletes
 ACTIONS = {
@@ -52,6 +62,23 @@ class StorageReport:
     actions: tuple[str, ...]
     budget_bytes: int | None
     over_budget: bool
+
+
+def purge_retired(folder: Path, *, files: Sequence[str] = (), directories: Sequence[str] = ()) -> list[str]:
+    """Remove the named leftovers of a removed feature from `folder`: exactly these names, a file only when it is a plain file and a folder only when
+    it is a real folder, so a link is never followed or touched. Returns the names that could not be removed; the next start tries them again."""
+    left = []
+    wanted = [(name, stat.S_ISREG, Path.unlink) for name in files] + [(name, stat.S_ISDIR, shutil.rmtree) for name in directories]
+    for name, expected, remove in wanted:
+        path = folder / name
+        try:
+            if expected(path.lstat().st_mode):
+                remove(path)
+        except FileNotFoundError:
+            continue
+        except OSError:
+            left.append(name)
+    return left
 
 
 def _file_info(path: Path) -> tuple[int, int]:

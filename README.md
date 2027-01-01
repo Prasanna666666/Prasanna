@@ -35,7 +35,7 @@ python3 -m venv .venv
 .venv/bin/python3 core/tools/atlas_web.py --docs /path/to/your/documents
 ```
 
-It serves on 127.0.0.1 only and prints a sign-in link; open it once. The home page (`/home`) has one chat box that answers from your documents and photos. Allowed folders are read into an encrypted index on this computer; mail is read live and never indexed. Sidebar links open Photos (`/photos`),
+It serves on 127.0.0.1 only and prints a sign-in link; open it once. The home page (`/home`) has one chat box that answers from your documents and photos. Allowed folders are read into an encrypted index on this computer; Gmail is copied to this computer, encrypted, without promotions, spam or bin; every mail is malware-checked (ClamAV) before use. Sidebar links open Photos (`/photos`),
 Health, Finance, Travel and Settings (`/settings`, your folders and the Internet switch). Your documents stay in the folder you name; the site never uploads them.
 The launch above starts the chat, photos and the portal only. Health, Finance and Travel read the Core through its signed link
 (`core/tools/atlas_core_link.py`) and show a not-connected screen until it is set up; Mail needs a connected mail source. The launch does

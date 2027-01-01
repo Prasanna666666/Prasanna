@@ -210,6 +210,19 @@ class _PrivateSources:
         return [grant for item in self.items for grant in item.grants_for(source_type)]
 
 
+def _shared_sections(sources: Any, query: str) -> tuple[list[Any], bool]:
+    """Each source's sections in turn, best first, until the limit; and whether any section was left out."""
+    ranked = [_passages(source.source, query) for source in sources]
+    taken = [0] * len(ranked)
+    while sum(taken) < MAX_SECTIONS and any(count < len(found) for count, found in zip(taken, ranked, strict=True)):
+        for i, found in enumerate(ranked):  # so none is left out and the rest fills up
+            if taken[i] < len(found) and sum(taken) < MAX_SECTIONS:
+                taken[i] += 1
+    passages = [passage for found, count in zip(ranked, taken, strict=True) for passage in found[:count]]
+    left_out = any(count < sum(end > start for start, end in source.source.blocks) for count, source in zip(taken, sources, strict=True))
+    return passages, left_out
+
+
 def answer_provider_message_with_attachments(
     text: str,
     original_sha256: str,
@@ -263,7 +276,8 @@ def answer_provider_message_with_attachments(
         raise CoreError("not_found")
     collection = _PrivateSources(tuple(sources))
     kinds = tuple(dict.fromkeys(source.source.source_type for source in sources))
-    passages = [passage for source in sources for passage in _passages(source.source, query)[:1]]
+    passages, left_out = _shared_sections(sources, query)
+    partial = partial or left_out
     try:
         draft, context = answer_ephemeral_sources(
             model, SourceLabels(collection, rules), PolicyEngine(collection, rules), rules, kinds, query, passages, clock=clock

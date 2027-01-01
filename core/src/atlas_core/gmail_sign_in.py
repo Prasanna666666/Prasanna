@@ -64,6 +64,12 @@ class GmailSignIn:
         with self._lock:
             return self._stored() is not None
 
+    def refresh_token(self) -> str | None:
+        """The kept grant's token, only for ending it at Google; None when nothing is stored."""
+        with self._lock:
+            stored = self._stored()
+            return None if stored is None else stored["refresh_token"]
+
     def _stored(self) -> dict[str, str] | None:
         now = self._clock()
         if self._looked is not None and now - self._looked[0] < _LOOK_AGAIN_SECONDS:

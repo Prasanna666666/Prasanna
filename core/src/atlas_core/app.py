@@ -15,15 +15,18 @@ import hashlib
 import hmac
 import inspect
 import json
+import logging
 import os
 import secrets
 import shutil
 import stat
 import threading
 import time
+import uuid
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta, tzinfo
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -71,7 +74,7 @@ from .connector_transport import request as connector_request
 from .connectors import Adapter, ConnectorHub, SecretStore, catalogue
 from .consent import ConsentService, IndexingChoice
 from .designation import SCHEMA_VERSION as designation_schema
-from .designation import DesignationStore, RollbackAnchor
+from .designation import DesignationError, DesignationStore, OnboardingDecision, RollbackAnchor
 from .desktop_actions import DesktopDriver, register_desktop_actions
 from .desktop_bridge import DesktopPort, DesktopSession, mac_windows
 from .device_backup import PUBLIC_CORE
@@ -122,12 +125,14 @@ from .identity import BootstrapGate, ClientRegistry, write_durably
 from .intelligence import Gateway, ModelRuntime, ModelUnavailable, Router, RuntimeFailure, Signals
 from .invoice_monitor_control import InvoiceMonitorControl
 from .learning import LearningStore
-from .ledger import Ledger
+from .ledger import Ledger, MirrorSource
 from .live_home import LiveHome
 from .live_mail_evidence import LiveMailEvidence
 from .location_triggers import LocationTriggers
 from .mail import Mailbox, MailError, MailIndex
 from .mail_compose import DraftStore
+from .mail_mirror import MIRROR_FILE, MailMirror, MirroredAndLive
+from .mail_send import MailOutbox
 from .mcp_connector import McpOwnerPort, McpServers
 from .memory import SCHEMA_VERSION as memory_schema
 from .memory import MemoryStore
@@ -159,7 +164,7 @@ from .service import Deps, OccasionsAdapter, ResearchGate, TaskService
 from .source_watch import EXTERNAL_PREFIX, MAX_PREPARED_ITEMS, SourceWatchers
 from .sources_list import SourceFacts, build_sources
 from .statement_reconcile import reconcile_statement
-from .storage import StorageReport, cache_bytes, pressure_of
+from .storage import StorageReport, cache_bytes, pressure_of, purge_retired
 from .storage import report as storage_report
 from .storage import status as storage_status
 from .sync import SyncService
@@ -580,7 +585,7 @@ class Core:
     def _build_ledger(self, c: CoreConfig) -> Ledger | None:
         """The encrypted ledger over the sources the model reads; its key is derived from the documents key, so there is no new Keychain item."""
         read = {name: self.indexes[name] for name in c.understand if name in self.indexes}
-        if not read:
+        if not read and "gmail" not in c.mail_public_clients:
             return None
         key = hmac.new(c.documents_key.encode(), b"atlas item ledger v1", hashlib.sha256).hexdigest()
         return Ledger(c.data_dir / "ledger.db", key, read, access=self.access)
@@ -607,6 +612,7 @@ class Core:
         self.access = SourceAccess(self.designation, c.os_permissions, c.clock, provider_backed=provider_sources)
         self.indexes = self._build_indexes(c)
         self.ledger = self._build_ledger(c)
+        self._purge_retired_mail(c)
         configured = set(self.indexes)
         if c.mail_public_clients:
             configured.update({load_rules().mail_index_source, load_rules().attachment_type})
@@ -712,7 +718,8 @@ class Core:
                 self._sources,
                 c.log,
                 clock=c.clock,
-                coverage={t: index.coverage for t, index in self.indexes.items()},
+                coverage={t: index.coverage for t, index in self.indexes.items()} | (self._live_mail_coverage() if c.mail_public_clients else {}),
+                retrieval_started=self._begin_live_reading if c.mail_public_clients else None,
                 research_current=self.public_research.snapshot,
                 finance_records=self._domain_records(c, MONEY_DOMAIN),
                 finance_for_review=self._finance_for_review(c),
@@ -841,7 +848,11 @@ class Core:
             domain=self._answer_mail_domain,
             attachment_authority=self._mail_attachment_authority,
         )
-        self.live_mail = LiveMailEvidence(self.direct_mail, self.clients, self.access, tuple(c.mail_public_clients))
+        self.mail_mirror, self.live_mail = self._build_mail_reading(c, mail_sessions)
+        self._read_mail_into_ledger()
+        self.mail_outbox = self._build_mail_outbox(c, mail_sessions)
+        if c.mail_public_clients:
+            self._follow_mail_links()
         if c.mail_public_clients:
             self._retriever.set_live_mail(self.live_mail)
             self._sources.set_live_mail(self.live_mail)
@@ -864,6 +875,7 @@ class Core:
             else None
         )
         self.api = self._build_api(c)
+        self.api.mail_outbox, self.api.mail_mirror = self.mail_outbox, self.mail_mirror
 
     def _initialize_runtime_locks(self) -> None:
         self.server: UnixServer | None = None
@@ -963,6 +975,115 @@ class Core:
         configured = self.config.records[domain][0]
         entries = configured.owner_medication_entries(ids) if domain == HEALTH_DOMAIN and isinstance(configured, StoredRecords) else []
         return stored_lines(ids, [record for record in read() if record.domain == domain], entries)
+
+    def _build_mail_reading(self, c: CoreConfig, sessions: ProviderMailSession) -> tuple[MailMirror | None, Any]:
+        """How chat, pages and citations read mail: Gmail from its encrypted local copy (kept by a background sync), Outlook live."""
+        others = tuple(name for name in c.mail_public_clients if name != "gmail")
+        live = LiveMailEvidence(self.direct_mail, self.clients, self.access, others)
+        if "gmail" not in c.mail_public_clients:
+            return None, live
+        mirror = MailMirror(
+            c.data_dir / MIRROR_FILE,
+            hmac.new(c.mail_key.encode(), b"atlas mail mirror v1", hashlib.sha256).hexdigest(),
+            clients=self.clients,
+            access=self.access,
+            link=self.direct_mail,
+            sessions=sessions,
+            transport=connector_request,
+            yield_to=self._mail_sync_yields,
+        )
+        return mirror, MirroredAndLive(mirror, live) if others else mirror
+
+    def _build_mail_outbox(self, c: CoreConfig, sessions: ProviderMailSession) -> MailOutbox | None:
+        """Gmail drafts and sending: the send action exists only here, behind the gateway's per-message approval."""
+        if self.mail_mirror is None:
+            return None
+        outbox = MailOutbox(
+            DraftStore(c.data_dir / "mail-drafts", hmac.new(c.mail_key.encode(), b"atlas mail drafts v1", hashlib.sha256).digest()),
+            owner=self._mail_owner,
+            sessions=sessions,
+            link=self.direct_mail,
+            transport=connector_request,
+            reply_seed=self.mail_mirror.reply_seed,
+            clock=c.clock,
+        )
+        if self.action_gateway is not None:
+            outbox.register(self.action_gateway)
+        return outbox
+
+    def _follow_mail_links(self) -> None:
+        """Owner rule: connecting mail is the consent to read it; disconnecting withdraws it and deletes the copy. Sending is approved per message."""
+        rules = load_rules()
+        self.designation.register_purge(rules.mail_index_source, partial(self._forget_mail, rules.mail_index_source))
+        self.designation.register_purge(rules.attachment_type, partial(self._forget_mail, rules.attachment_type))
+        self.direct_mail.on_link_change(self._allow_mail_reading, self._withdraw_mail_reading)
+
+    def _read_mail_into_ledger(self) -> None:
+        """The Gmail copy and its files are read in full like every other source."""
+        if self.mail_mirror is None or self.ledger is None:
+            return
+        rules = load_rules()
+        for source_type in (rules.mail_index_source, rules.attachment_type):
+            self.ledger.add_source(source_type, MirrorSource(self.mail_mirror, source_type))
+
+    def _forget_mail(self, source_type: str) -> None:
+        """A withdrawn mail grant deletes the copy (or its files) and what was read from it."""
+        if self.mail_mirror is not None:
+            (self.mail_mirror.purge if source_type == load_rules().mail_index_source else self.mail_mirror.drop_files)()
+        if self.ledger is not None:
+            self.ledger.purge(source_type)
+
+    def _allow_mail_reading(self, _provider: str, fresh: bool) -> None:
+        """Grant the mail sources. After a restart (not fresh) only a source never decided is granted: a withdrawal stays withdrawn."""
+        rules = load_rules()
+        self.designation.run_pending_purges()
+        wanted = {
+            source
+            for source in (rules.mail_index_source, rules.attachment_type)
+            if self.designation.lifecycle(source) != "enabled" and (fresh or self.designation.lifecycle(source) == "not_configured")
+        }
+        if not wanted:
+            return
+        try:
+            self.designation.apply(OnboardingDecision(enable=frozenset(wanted)), f"mail-{uuid.uuid4().hex}")
+        except DesignationError as error:
+            logging.getLogger(__name__).warning("mail consent was not recorded: %s", type(error).__name__)
+
+    def _withdraw_mail_reading(self, owner: str, provider: str) -> None:
+        if provider == "gmail" and self.mail_mirror is not None:
+            self.mail_mirror.purge()
+            if self.ledger is not None:  # the copy is gone, so nothing read from it stays
+                for source_type in (load_rules().mail_index_source, load_rules().attachment_type):
+                    self.ledger.purge(source_type)
+        if any(self.direct_mail.linked(owner, other) for other in self.config.mail_public_clients if other != provider):
+            return  # another connected account is still read under these grants
+        rules = load_rules()
+        for source in (rules.attachment_type, rules.mail_index_source):
+            self.designation.withdraw(source, f"mail-{uuid.uuid4().hex}")
+
+    def _mail_owner(self) -> str | None:
+        owner = self.clients.active_owner()
+        return owner if isinstance(owner, str) and self.clients.is_owner(owner) else None
+
+    def _mail_sync_yields(self) -> bool:
+        """The mail copy waits while the owner's question runs or the computer is critically low on memory."""
+        return self._host_pressure == "critical" or self._foreground_requested()
+
+    def _live_mail_coverage(self) -> dict[str, Callable[[], dict[str, Any]]]:
+        """Coverage for the live mail sources; the reader is built after the task service, so it is looked up when asked."""
+        rules = load_rules()
+        return {kind: lambda kind=kind: self.live_mail.coverage(kind) for kind in (rules.mail_index_source, rules.attachment_type)}
+
+    def _begin_live_reading(self) -> None:
+        self.live_mail.begin_reading()
+
+    def _purge_retired_mail(self, c: CoreConfig) -> None:
+        """Mail stays at the provider now: an upgraded installation still holds the removed mail index and attachment text, so they are deleted."""
+        if load_rules().mail_index_source in self.indexes:  # a configured local mail adapter still owns these files
+            return
+        left = purge_retired(c.data_dir, files=("mail.db", "mail.db-wal", "mail.db-shm", "mail.db-journal"), directories=("mail-attachments",))
+        if left:
+            logging.getLogger(__name__).warning("retired mail data could not be removed: %d item(s)", len(left))
 
     def _mail_attachment_authority(self, owner: str, owner_current: Callable[[], bool]) -> Callable[[], bool] | None:
         """Bind a live attachment read to the same owner plus distinct Mail and Mail Attachments grant generations."""
@@ -2240,6 +2361,8 @@ class Core:
                 self._listener = self._start_worker(self.server.serve_forever)
                 self._start_worker(self._work)
                 self._start_worker(self._maintenance_loop)
+                if self.mail_mirror is not None:
+                    self._start_worker(partial(self.mail_mirror.run, self._stop))
                 if self.connectors is not None:
                     self._start_worker(self.connectors.verify_all)
                     self._start_worker(self._external_watch_loop)
@@ -2734,6 +2857,7 @@ class Core:
             self._remaining_closers = [
                 *(index.close for index in self.indexes.values()),
                 *([] if self.ledger is None else [self.ledger.close]),
+                *([] if self.mail_mirror is None else [self.mail_mirror.close]),
                 *self.config.closers,
                 *(store.close for store in internal if store is not None),
             ]

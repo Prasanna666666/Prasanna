@@ -526,7 +526,7 @@ def _search_fixture() -> bytes:
         ("excluded.txt", b"Chosen invoice from an unchecked attachment."),
     ):
         email.add_attachment(rows, maintype="text", subtype="plain", filename=filename)
-    email.add_attachment(b"<p>Chosen invoice unsupported HTML.</p>", maintype="text", subtype="html", filename="unsupported.html")
+    email.add_attachment(b"<p>Chosen invoice unsupported HTML.</p>", maintype="text", subtype="html", filename="unsupported.xyz")
     return email.as_bytes()
 
 
@@ -550,7 +550,7 @@ def test_signed_attachment_preview_search_only_reads_chosen_parts_and_drops_a_la
         owner.api._selected_attachments = phone.api._selected_attachments = port
         code, result = owner.json("POST", begin, request, version="1.1")
         assert code == 200 and result["choices"] == [
-            {"path": [i], "name": label} for i, label in enumerate(("first.txt", "second.txt", "excluded.txt", "unsupported.html"), 1)
+            {"path": [i], "name": label} for i, label in enumerate(("first.txt", "second.txt", "excluded.txt", "unsupported.xyz"), 1)
         ]
         selected = {"ticket": result["ticket"], "paths": [[1], [2]], "query": "INVOICE"}
         before = mailbox.attachment_snapshots
@@ -565,7 +565,7 @@ def test_signed_attachment_preview_search_only_reads_chosen_parts_and_drops_a_la
             expected.append({"path": [i], "name": name, "status": "extracted", "limited": False, "matches": [{"line": line, "text": text, "clipped": False}]})
         assert owner.json("POST", find, selected, version="1.1") == (200, {"parts": expected, "remaining": 0})
         assert mailbox.attachment_snapshots == before + 2
-        unreadable = {"path": [4], "name": "unsupported.html", "status": "unavailable", "matches": [], "limited": False}
+        unreadable = {"path": [4], "name": "unsupported.xyz", "status": "unavailable", "matches": [], "limited": False}
         assert owner.json("POST", find, selected | {"paths": [[1], [4]]}, version="1.1") == (
             200,
             {"parts": [expected[0], unreadable], "remaining": 0},
@@ -681,7 +681,7 @@ def test_explicit_signed_mailbox_attachment_search_pages_exact_results_without_i
             mail = EmailMessage()
             mail.set_content(MESSAGE["body"])
             if i == 3:
-                mail.add_attachment(b"<p>Quarantined keyword</p>", maintype="text", subtype="html", filename="unsupported.html")
+                mail.add_attachment(b"<p>Quarantined keyword</p>", maintype="text", subtype="html", filename="unsupported.xyz")
             elif i == 2:
                 mail.add_attachment(png, maintype="image", subtype="png", filename="scan-2.png")
             else:

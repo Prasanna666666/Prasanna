@@ -27,6 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
 
 from conftest import KEY
 
+from atlas_core import mail_safety
 from atlas_core.access import AllowAll
 from atlas_core.documents import DocumentIndex
 from atlas_core.mail import InMemoryMailbox, MailIndex
@@ -237,6 +238,7 @@ def measure(mail: int, docs: int, query_count: int, seed: int = 1, *, foreground
 
 
 def main() -> None:
+    mail_safety.scan_now = lambda _data: None  # synthetic mail: reading speed is measured here, not the virus scanner
     parser = argparse.ArgumentParser()
     parser.add_argument("--mail", type=int, default=OWNER_MAIL)
     parser.add_argument("--docs", type=int, default=OWNER_DOCS)

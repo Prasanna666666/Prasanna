@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping, Sequence
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
@@ -107,9 +107,14 @@ def mail_cards(mail: Mapping[str, Any] | None, today: date | None = None) -> lis
     else:
         cards = []
     dates = sorted(str(item["date"])[:10] for item in items if item.get("date"))
-    owed = sorted([(str(item["due"]), str(item.get("amount") or ""), str(item.get("currency") or "")) for item in items + attachments if item.get("due")])
-    if today is not None:  # the nearest coming day first; only when none is coming, the earliest past one
-        owed.sort(key=lambda row: (row[0][:10] < today.isoformat(), row[0]))
+    now = (today or datetime.now(UTC).date()).isoformat()
+    owed = sorted(
+        [
+            (str(item["due"]), str(item.get("amount") or ""), str(item.get("currency") or ""))
+            for item in items + attachments
+            if str(item.get("due") or "") >= now
+        ]
+    )
     if owed:
         due, amount, currency = owed[0]
         amount_label = f"{currency} {amount}".strip()

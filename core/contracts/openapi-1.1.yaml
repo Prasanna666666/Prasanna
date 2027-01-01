@@ -7847,6 +7847,214 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '409':
           $ref: '#/components/responses/ErrorVersioned'
+  /v1/mail/drafts:
+    get:
+      operationId: listMailDrafts
+      summary: The saved mail drafts, newest first, and whether sending is permitted. Owner only.
+      x-atlas-status: served by the Core (Mail surface) when Gmail is configured
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      responses:
+        '200':
+          description: The drafts.
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/MailDraftList
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
+    post:
+      operationId: saveMailDraft
+      summary: Create, reply or autosave an encrypted draft. Nothing is sent. Owner only.
+      x-atlas-status: served by the Core (Mail surface) when Gmail is configured
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/MailDraftSave
+      responses:
+        '200':
+          description: The kept draft.
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/MailDraft
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
+  /v1/mail/drafts/open:
+    post:
+      operationId: openMailDraft
+      summary: One whole draft. Owner only.
+      x-atlas-status: served by the Core (Mail surface) when Gmail is configured
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/MailDraftRef
+      responses:
+        '200':
+          description: The draft.
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/MailDraft
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
+  /v1/mail/drafts/discard:
+    post:
+      operationId: discardMailDraft
+      summary: Delete one draft. Owner only.
+      x-atlas-status: served by the Core (Mail surface) when Gmail is configured
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/MailDraftRef
+      responses:
+        '200':
+          description: Whether it was deleted.
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/MailDraftDiscard
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
+  /v1/mail/list:
+    post:
+      operationId: listMailScreen
+      summary: The Mail screen's messages, newest first. Owner only.
+      x-atlas-status: served by the Core (Mail surface) when Gmail is configured
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/MailListRequest
+      responses:
+        '200':
+          description: OK.
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/MailList
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
+        '409':
+          $ref: '#/components/responses/ErrorVersioned'
+        '503':
+          $ref: '#/components/responses/ErrorVersioned'
+  /v1/mail/open:
+    post:
+      operationId: openMailMessage
+      summary: One message as text. Owner only.
+      x-atlas-status: served by the Core (Mail surface) when Gmail is configured
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/MailOpenRequest
+      responses:
+        '200':
+          description: OK.
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/MailMessage
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
+        '409':
+          $ref: '#/components/responses/ErrorVersioned'
+        '503':
+          $ref: '#/components/responses/ErrorVersioned'
+  /v1/mail/attachment:
+    post:
+      operationId: getMailAttachment
+      summary: One file of a message, checked again before it is handed over. Owner only.
+      x-atlas-status: served by the Core (Mail surface) when Gmail is configured
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/MailAttachmentRequest
+      responses:
+        '200':
+          description: OK.
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/MailAttachment
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
+        '409':
+          $ref: '#/components/responses/ErrorVersioned'
+        '503':
+          $ref: '#/components/responses/ErrorVersioned'
 components:
   securitySchemes:
     SignedRequest:

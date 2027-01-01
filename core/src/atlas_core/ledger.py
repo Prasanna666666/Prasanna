@@ -143,6 +143,30 @@ def code_facts(text: str) -> tuple[list[Fact], bool]:
     return _invite_facts(text), False
 
 
+class MirrorSource:
+    """One source type of the Gmail copy (mail_mirror.py) as the ledger reads it: mail, or the files that came with it."""
+
+    def __init__(self, mirror: Any, source_type: str) -> None:
+        self._mirror, self._type = mirror, source_type
+
+    def fingerprints(self) -> Mapping[str, tuple[str, str | None]] | None:
+        """See Readable."""
+        return self._mirror.fingerprints(self._type)  # type: ignore[no-any-return]
+
+    def get(self, source_id: str) -> StoredSource | None:
+        """The copied item's text, under the grants that hold now."""
+        found = self._mirror.get(source_id)
+        return found if found is not None and found.source_type == self._type else None
+
+    def signals(self, source_id: str) -> tuple[Collection[str], bool]:
+        """(Gmail's labels, whether files came with it)."""
+        return self._mirror.flags(source_id) or ((), False)
+
+    def coverage(self) -> Mapping[str, Any]:
+        """What the copy could not take in or has not copied yet."""
+        return self._mirror.coverage(self._type)  # type: ignore[no-any-return]
+
+
 class Ledger:
     """The encrypted store of what every item says, and of how far the reading has got."""
 

@@ -5085,6 +5085,11 @@
                     "type": "null"
                   }
                 ]
+              },
+              "excluded": {
+                "type": "string",
+                "const": "Promotions, spam and bin are left out",
+                "description": "What this source leaves out on purpose (mail: promotions, spam and bin)."
               }
             }
           }
@@ -15313,6 +15318,30 @@
         }
       ]
     },
+    "MailAttachment": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "One checked file. Owner-only; never logged.",
+      "required": [
+        "name",
+        "mime",
+        "data_base64"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "mime": {
+          "type": "string",
+          "maxLength": 127
+        },
+        "data_base64": {
+          "type": "string",
+          "maxLength": 35000000
+        }
+      }
+    },
     "MailAttachmentAccess": {
       "type": "object",
       "additionalProperties": false,
@@ -15338,6 +15367,504 @@
       "properties": {
         "enabled": {
           "type": "boolean"
+        }
+      }
+    },
+    "MailAttachmentRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "part"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^m[0-9a-f]{24}$"
+        },
+        "part": {
+          "type": "string",
+          "pattern": "^[0-9]{1,3}$"
+        }
+      }
+    },
+    "MailDraft": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "One draft as kept, encrypted, on this computer. Owner-only.",
+      "required": [
+        "draft_id",
+        "to",
+        "cc",
+        "bcc",
+        "subject",
+        "body",
+        "thread_id",
+        "in_reply_to",
+        "references",
+        "updated"
+      ],
+      "properties": {
+        "draft_id": {
+          "type": "string",
+          "pattern": "^mail-[0-9a-f]{24}$"
+        },
+        "to": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "string",
+            "maxLength": 254
+          }
+        },
+        "cc": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "string",
+            "maxLength": 254
+          }
+        },
+        "bcc": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "string",
+            "maxLength": 254
+          }
+        },
+        "subject": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "body": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "thread_id": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "in_reply_to": {
+          "type": "string",
+          "maxLength": 998
+        },
+        "references": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "updated": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "MailDraftDiscard": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "discarded"
+      ],
+      "properties": {
+        "discarded": {
+          "type": "boolean"
+        }
+      }
+    },
+    "MailDraftList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "drafts",
+        "can_send"
+      ],
+      "properties": {
+        "drafts": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "draft_id",
+              "to",
+              "subject",
+              "updated"
+            ],
+            "properties": {
+              "draft_id": {
+                "type": "string",
+                "pattern": "^mail-[0-9a-f]{24}$"
+              },
+              "to": {
+                "type": "array",
+                "maxItems": 20,
+                "items": {
+                  "type": "string",
+                  "maxLength": 254
+                }
+              },
+              "subject": {
+                "type": "string",
+                "maxLength": 300
+              },
+              "updated": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          }
+        },
+        "can_send": {
+          "type": "boolean",
+          "description": "False until Gmail is reconnected with permission to send."
+        }
+      }
+    },
+    "MailDraftRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "draft_id"
+      ],
+      "properties": {
+        "draft_id": {
+          "type": "string",
+          "pattern": "^mail-[0-9a-f]{24}$"
+        }
+      }
+    },
+    "MailDraftSave": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Create (no draft_id; reply_to seeds recipients, subject and thread) or autosave a draft. Owner-only; never logged.",
+      "required": [],
+      "properties": {
+        "draft_id": {
+          "type": "string",
+          "pattern": "^mail-[0-9a-f]{24}$"
+        },
+        "reply_to": {
+          "type": "string",
+          "pattern": "^m[0-9a-f]{24}$"
+        },
+        "reply_all": {
+          "type": "boolean"
+        },
+        "to": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "string",
+            "maxLength": 254
+          }
+        },
+        "cc": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "string",
+            "maxLength": 254
+          }
+        },
+        "bcc": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "string",
+            "maxLength": 254
+          }
+        },
+        "subject": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "body": {
+          "type": "string",
+          "maxLength": 20000
+        }
+      }
+    },
+    "MailList": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The Mail screen's list. Owner-only; never logged.",
+      "required": [
+        "status",
+        "synced",
+        "total",
+        "scanner",
+        "messages"
+      ],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "ready",
+            "syncing",
+            "off"
+          ]
+        },
+        "synced": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "scanner": {
+          "type": "string",
+          "enum": [
+            "running",
+            "not_running"
+          ],
+          "description": "Whether the malware scanner answers; mail it cannot check is held back."
+        },
+        "messages": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "from",
+              "subject",
+              "date",
+              "snippet",
+              "needs",
+              "attachments"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^m[0-9a-f]{24}$"
+              },
+              "from": {
+                "type": "string",
+                "maxLength": 1000
+              },
+              "subject": {
+                "type": "string",
+                "maxLength": 1000
+              },
+              "date": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "snippet": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "needs": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "reply",
+                  "pay",
+                  "confirm",
+                  null
+                ]
+              },
+              "attachments": {
+                "type": "array",
+                "maxItems": 96,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "part",
+                    "name",
+                    "mime",
+                    "size"
+                  ],
+                  "properties": {
+                    "part": {
+                      "type": "string",
+                      "pattern": "^[0-9]{1,3}$"
+                    },
+                    "name": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "mime": {
+                      "type": "string",
+                      "maxLength": 127
+                    },
+                    "size": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  }
+                }
+              },
+              "held": {
+                "type": "string",
+                "maxLength": 300
+              }
+            }
+          }
+        }
+      }
+    },
+    "MailListRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "view"
+      ],
+      "properties": {
+        "view": {
+          "type": "string",
+          "enum": [
+            "needs_you",
+            "recent"
+          ]
+        },
+        "query": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        }
+      }
+    },
+    "MailMessage": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "One message as text. Owner-only; never logged.",
+      "required": [
+        "id",
+        "from",
+        "subject",
+        "date",
+        "snippet",
+        "needs",
+        "attachments",
+        "text",
+        "to",
+        "cc",
+        "thread_id",
+        "message_id_header",
+        "references"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^m[0-9a-f]{24}$"
+        },
+        "from": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "subject": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "date": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "snippet": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "needs": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "reply",
+            "pay",
+            "confirm",
+            null
+          ]
+        },
+        "attachments": {
+          "type": "array",
+          "maxItems": 96,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "part",
+              "name",
+              "mime",
+              "size"
+            ],
+            "properties": {
+              "part": {
+                "type": "string",
+                "pattern": "^[0-9]{1,3}$"
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "mime": {
+                "type": "string",
+                "maxLength": 127
+              },
+              "size": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        },
+        "held": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 1048576
+        },
+        "to": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "cc": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "thread_id": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "message_id_header": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "references": {
+          "type": "string",
+          "maxLength": 1000
+        }
+      }
+    },
+    "MailOpenRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^m[0-9a-f]{24}$"
         }
       }
     },
@@ -15380,7 +15907,7 @@
                   "string",
                   "null"
                 ],
-                "pattern": "^[0-9]{1,7}[.,][0-9]{2}$",
+                "pattern": "^-?[0-9]{1,12}[.,][0-9]{2}$",
                 "description": "A money amount found in a bill, as written; null when none is found."
               },
               "due": {
@@ -15413,6 +15940,39 @@
                 ],
                 "format": "date-time"
               }
+            }
+          }
+        },
+        "sync": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "copied",
+            "total",
+            "unreadable",
+            "complete"
+          ],
+          "description": "How much of the mailbox the local mail copy holds: copied n of total.",
+          "properties": {
+            "copied": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "total": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "unreadable": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "complete": {
+              "type": "boolean"
+            },
+            "excluded": {
+              "type": "string",
+              "const": "Promotions, spam and bin are left out",
+              "description": "What this source leaves out on purpose (mail: promotions, spam and bin)."
             }
           }
         }

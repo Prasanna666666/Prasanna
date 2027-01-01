@@ -88,7 +88,8 @@ def _source_coverage(source_type: str, report: Mapping[str, Any]) -> dict[str, A
     indexing = _still_scanning(report) or int(report["pending"]) > 0
     partial = limited or int(report["failed"]) > 0 or int(report.get("unsupported", 0)) > 0
     state = "indexing" if indexing else ("partial" if partial else "complete")
-    return {"source_type": source_type, "state": state, "searched": int(report["searched"]), "total": None if limited else int(report["total"])}
+    entry = {"source_type": source_type, "state": state, "searched": int(report["searched"]), "total": None if limited else int(report["total"])}
+    return entry | ({"excluded": str(report["excluded"])} if report.get("excluded") else {})
 
 
 def required_limitations(coverage: Mapping[str, Any]) -> list[str]:
