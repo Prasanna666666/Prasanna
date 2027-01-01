@@ -14,6 +14,7 @@ from typing import Any
 
 from . import entries
 from .finance_calc import MONEY_DOMAIN, CalcError, Tx, total
+from .findings import link_findings
 from .health_calc import HEALTH_DOMAIN
 from .rules import load_rules
 from .trip_weather import card_detail, days_text, temperature_text
@@ -33,7 +34,7 @@ WORDING_INSTRUCTION = (
     "the line number, a pipe, the title, a pipe, the detail. For example: 1|Spending is up|A little more than last month"
 )
 TODAY_INSTRUCTION = (
-    "Pick the three to five numbered lines most worth the owner's attention today. For each pick, write one short headline (under twelve words) "
+    "Pick the three to five numbered lines most worth the owner's attention today. Prefer what costs money, what cannot wait and what links two things. For each pick, write one short headline (under twelve words) "
     "using only that line's facts. Reply with one line per pick: the line number, a pipe, then the headline. Nothing else."
 )
 MAX_WORDS = 11  # each reworded field stays under 12 words
@@ -243,12 +244,15 @@ def today_candidates(  # noqa: PLR0913 - one named input per source
     health_week: Mapping[str, Any] | None = None,
     today: date | None = None,
     ledger: Mapping[str, Any] | None = None,
+    findings: Sequence[dict[str, str]] = (),
 ) -> list[dict[str, str]]:
     """Every card the Today page may choose from, across the granted inputs only (an ungranted or missing input contributes nothing).
     `spending` (money grant), `health_week` (Health grant) and `today` (the owner's date) are optional; without them their cards are not made."""
     spent = _today_spending_card(spending)
     week = _health_week_card(health_week)
     groups = (
+        link_findings(ledger, trips)[:TODAY_PER_KIND],  # the dots between sources lead
+        list(findings)[:TODAY_PER_KIND],
         ledger_cards(ledger)[:TODAY_PER_KIND],
         ([spent] if spent else []) + money_cards(money) + _bill_card(money),  # today's spending first: the most time-relevant money card
         recent_document_card(documents, today) + document_cards(documents),
@@ -284,13 +288,13 @@ def parse_headlines(reply: str, cards: Sequence[Mapping[str, str]]) -> list[tupl
     return picks
 
 
-def today_pick(cards: Sequence[dict[str, str]], reply: str) -> list[dict[str, str]]:
+def today_pick(cards: Sequence[dict[str, str]], reply: str, exact: Sequence[Mapping[str, str]] = ()) -> list[dict[str, str]]:
     """The Today items: the model's valid picks, each with its headline as the title. Fewer than TODAY_MIN valid picks are padded from the fixed
     fallback order (today_mix), so the page never shows fewer than three items when there are three to show."""
     chosen: list[dict[str, str]] = []
     keys: set[tuple[str, ...]] = set()
     for index, headline in parse_headlines(reply, cards):
-        card = dict(cards[index]) | {"title": headline}
+        card = dict(cards[index]) if cards[index] in exact else dict(cards[index]) | {"title": headline}
         chosen.append(card)
         keys.add((cards[index]["kind"], cards[index]["title"], cards[index]["value"], cards[index]["detail"]))
     for card in today_mix(cards):
@@ -364,6 +368,7 @@ def compute_cards(  # noqa: PLR0913 - one named input per source
     trips: Sequence[Mapping[str, Any]] | None = None,
     today: date | None = None,
     ledger: Mapping[str, Any] | None = None,
+    findings: Sequence[dict[str, str]] = (),
 ) -> list[dict[str, str]]:
     """Build at most five deterministic cards, with no more than two per granted area."""
     travel_group = _simple_domain_cards("travel", travel)
@@ -371,6 +376,8 @@ def compute_cards(  # noqa: PLR0913 - one named input per source
         travel_group = [_trip_card(trips), *travel_group]
     groups = (
         ledger_cards(ledger)[:2],
+        link_findings(ledger, trips)[:1],
+        list(findings)[:3],
         money_cards(money)[:2],
         document_cards(documents)[:2],
         mail_cards(mail, today)[:2],
@@ -379,7 +386,7 @@ def compute_cards(  # noqa: PLR0913 - one named input per source
     )
     cards: list[dict[str, str]] = []
     for group in groups:
-        cards.extend(group[:2])
+        cards.extend(group)
         if len(cards) >= MAX_CARDS:
             break
     return cards[:MAX_CARDS]
@@ -427,7 +434,7 @@ def spending_split(items: Sequence[Tx], today: date) -> tuple[str, Decimal, Deci
     return currency, spent_today, usual
 
 
-def apply_wording(cards: Sequence[dict[str, str]], reply: str) -> list[dict[str, str]]:
+def apply_wording(cards: Sequence[dict[str, str]], reply: str, exact: Sequence[Mapping[str, str]] = ()) -> list[dict[str, str]]:
     """Accept only safe title/detail rewrites; retain every computed field and fallback on malformed output."""
     updated = [dict(card) for card in cards]
     by_number: dict[int, tuple[str, str]] = {}
@@ -437,7 +444,7 @@ def apply_wording(cards: Sequence[dict[str, str]], reply: str) -> list[dict[str,
             continue
         index = int(parts[0].strip()) - 1
         title, detail = parts[1].strip(), parts[2].strip()
-        if not 0 <= index < len(cards):
+        if not 0 <= index < len(cards) or cards[index] in exact:  # a finding is a fact: its words stay the code's
             continue
         if (
             not title

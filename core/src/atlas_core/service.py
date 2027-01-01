@@ -21,7 +21,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, Protocol
 
-from . import ask_workforce, chat_plan, chat_web_tool, entries, goal_workflow, insights, occasions, pages, skill_calls, skill_registry, task_outcome
+from . import ask_workforce, chat_plan, chat_web_tool, entries, findings, goal_workflow, insights, occasions, pages, skill_calls, skill_registry, task_outcome
 from .answer import (
     NO_EVIDENCE_TEXT,
     AnswerInput,
@@ -3452,16 +3452,33 @@ class TaskService:
         """PAGE-01: the page body from the granted inputs and their computed cards (numbers from code; no model text is read here)."""
         return pages.build(page, inputs, cards)
 
-    def insight_cards(self, *, money, documents, mail, travel, health, sources: list[str], trips=None, ledger=None) -> tuple[list[dict[str, str]], bool]:  # noqa: PLR0913
+    def money_findings(self) -> list[dict[str, Any]]:
+        """INS-02: what the bank records show (subscriptions, price rises, double charges, large payments), under a current Finance grant only."""
+        d = self._d
+        if d.finance_records is None:
+            return []
+        token = self._summary_permit(MONEY_DOMAIN, None)
+        if token is None:
+            return []
+        try:
+            found = findings.money_findings(transactions(list(d.finance_records())), self.today_date())
+        except CalcError:  # records that cannot be counted show nothing
+            return []
+        return found if MONEY_DOMAIN in d.policy.revalidate(token, d.clock())[0] else []
+
+    def insight_cards(  # noqa: PLR0913 - one named input per source
+        self, *, money, documents, mail, travel, health, sources: list[str], trips=None, ledger=None, found=()
+    ) -> tuple[list[dict[str, str]], bool]:
         """INS-01: the computed cards and, when the local model words them, its wording. Returns (cards, model_unavailable). The model can change
         only title and detail, and only when the reply invents no number; a failure keeps the computed cards and sets the flag."""
         cards = insights.compute_cards(
-            money=money, documents=documents, mail=mail, travel=travel, health=health, trips=trips, ledger=ledger, today=self.today_date()
+            money=money, documents=documents, mail=mail, travel=travel, health=health, trips=trips, ledger=ledger, today=self.today_date(), findings=found
         )
         if not cards:
             return cards, False
         try:
-            return insights.apply_wording(cards, self.insight_wording(insights.facts(cards), sources)), False
+            exact = [*found, *findings.link_findings(ledger, trips)]
+            return insights.apply_wording(cards, self.insight_wording(insights.facts(cards), sources), exact), False
         except _StillWriting:
             return cards, False  # the page is served now with the computed cards; the wording is there on its next live refresh
         except Exception as error:  # noqa: BLE001 - the model is optional for these cards; log the error class only
@@ -3527,6 +3544,7 @@ class TaskService:
         health_week=None,
         today: date | None = None,
         ledger=None,
+        found=(),
     ) -> tuple[list[dict[str, str]], bool]:
         """Today: the candidate cards from every granted area (insights.today_candidates). The local model picks three to five and writes one
         headline for each, from those cards' own facts, under a permit for exactly the granted sources (insights.today_pick). A model failure
@@ -3542,6 +3560,7 @@ class TaskService:
             health_week=health_week,
             today=today,
             ledger=ledger,
+            findings=found,
         )
         if not cards:
             return [], False
@@ -3552,7 +3571,7 @@ class TaskService:
         except Exception as error:  # noqa: BLE001 - the model is optional for Today; log the error class only
             log.info("today model unavailable: %s", type(error).__name__)
             return insights.today_mix(cards), True
-        return insights.today_pick(cards, reply), False
+        return insights.today_pick(cards, reply, [*found, *findings.link_findings(ledger, trips)]), False
 
     def read_window(self, source: str, window: str, choice: str | None = None) -> str:
         """One local model call that reads one window of one item, under a permit for exactly that source. ledger.py checks the reply against the item."""

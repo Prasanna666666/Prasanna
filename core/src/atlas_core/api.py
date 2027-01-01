@@ -1188,7 +1188,7 @@ class CoreApi:
         if not granted:
             return self._reply(200, {"status": "no_source", "cards": []}, "InsightList", "1.1")
         cards, model_unavailable = self._service.insight_cards(
-            money=money, documents=docs, mail=mail, travel=travel, health=health, sources=granted, trips=trips
+            money=money, documents=docs, mail=mail, travel=travel, health=health, sources=granted, trips=trips, found=self._money_found(money)
         )
         log.info("insights served: sources=%d cards=%d", len(granted), len(cards))
         reply = self._reply(200, {"status": "ok", "cards": cards, "model_unavailable": model_unavailable}, "InsightList", "1.1")
@@ -1246,6 +1246,7 @@ class CoreApi:
             sources=sources,
             trips=inputs.get("trips"),
             ledger=ledger or None,
+            found=self._money_found(inputs.get("money")),
         )
         if page == "today":
             # the candidates from every granted area; the model picks three to five and writes their headlines, the code keeps the numbers
@@ -1272,6 +1273,12 @@ class CoreApi:
             return {}
         spending = self._insight_read(self._service.today_spending) if page == "today" else None
         return {"money": money} | ({"spending": spending} if spending is not None and spending.get("state") == "ready" else {})
+
+    def _money_found(self, money: Mapping[str, Any] | None) -> list[dict[str, Any]]:
+        """INS-02: the money findings, only where the Finance summary itself may be shown."""
+        if money is None or money.get("state") == "denied":
+            return []
+        return list(self._insight_read(self._service.money_findings) or [])
 
     def _trip_inputs(self) -> dict[str, Any]:
         """The trips of a page: their weather, their map pins (pages.MAP_KEY) and their records as cards (pages.TRIP_RECORDS_KEY); an empty part is left out."""

@@ -2137,3 +2137,11 @@ Owner's words: "Move Mail under the other sources", "side bar". In the side menu
 ## 1 Jan 2027: the page is called Home (owner)
 
 Owner's words: "Call it just home, it's not just energy". The Home and Energy page is named **Home** on the website and in the Mac, iPhone and iPad apps.
+
+## 1 Jan 2027: pages tell the owner things (owner)
+
+Owner's words: "Finance should provide such leaks and other interesting facts and insights. Not just numbers and dashboards"; "they need harness the power of AI"; "Today should connect the dots". Recorded as INS-02. Code finds and computes; the local model words the card and picks for Today, and a reply with a number the code did not compute is dropped. Later the same day, owner: "Every fact needs to be accurate." A finding (INS-02) keeps the code's own words; the model may only choose and order it. Monthly payments need exactly one charge in each of three months, a price rise needs a price that had held, and a count is not shown when two entries may be the same thing. Nostalgia (owner: "it could be facts too", and payments are not nostalgic): on Today, where the owner was on this day in an earlier year (completed trips in the Travel records) and that day's photos with the place they were taken near. Only dates written by the camera count.
+
+## 1 Jan 2027: the same bottom bar on every phone screen (owner)
+
+Chat had no "My life" button on iPhone and iPad. It has it now; the panel holds tiles only, so Chat keeps one place to type.

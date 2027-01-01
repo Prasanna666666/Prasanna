@@ -127,6 +127,7 @@ LAYER = {
     "packing": 0,
     "records": 4,
     "finance_calc": 4,
+    "findings": 4,  # INS-02: pure checks over granted records; numbers from code
     "trip_weather": 2,  # weather at upcoming trips' destinations: pure, imports only the weather provider interface
     "ledger": 4,  # PRD-4-15: the encrypted store of what every item says; imports access, evidence, rules and understanding
     "entries": 4,  # PRD-4-15: pure linking of ledger facts and exact sums

@@ -511,14 +511,15 @@ def _documents(answer: Mapping[str, Any], ctx: SimpleNamespace) -> str:
     return out + _grid(_rest(answer, ("Documents",)))
 
 
-def trips(fetch: Any, today: date) -> list[dict[str, Any]]:
-    """The owner's Travel records as upcoming trips, nearest first. [] when the Core did not return them."""
+def trips(fetch: Any, today: date, *, past: bool = False) -> list[dict[str, Any]]:
+    """The owner's Travel records as upcoming trips (or, with `past`, the ones that are over), by start. [] when the Core did not return them."""
     listing = fetch(TRIPS_PATH) if fetch is not None else None
     rows = []
     for record in (listing or {}).get("records") or [] if isinstance(listing, dict) else []:
         data = record.get("fields") or {}
         start, end = _day(data.get("starts")), _day(data.get("ends"))
-        if (end or start) is None or (end or start) < today or data.get("journey_status", "planned") not in ("planned", "underway"):
+        status = data.get("journey_status", "planned")
+        if (end or start) is None or ((end or start) < today) != past or status not in (("completed",) if past else ("planned", "underway")):
             continue
         rows.append(
             {
@@ -530,6 +531,11 @@ def trips(fetch: Any, today: date) -> list[dict[str, Any]]:
             }
         )
     return sorted(rows, key=lambda r: r["start"])
+
+
+def past_trips(fetch: Any, today: date) -> list[dict[str, Any]]:
+    """The trips the owner completed: only a record marked completed is said to have happened."""
+    return trips(fetch, today, past=True)
 
 
 def _span(trip: Mapping[str, Any]) -> str:
@@ -703,10 +709,42 @@ def _today(answer: Mapping[str, Any], ctx: SimpleNamespace) -> str:
             f"<a class='tilecard story k-{_e(kind)} {size}' href='{AREA_LINKS.get(kind, '/today')}' style='--n:{n}'><span class='kicker'>{_icon(kind) if kind in ICONS else ''}{_e(words(story.get('title', '')))}</span>"
             f"<div class='figure'>{_e(words(story.get('value', '')))}</div><small>{_e(words(story.get('detail', '')))}</small>{art}</a>"
         )
+    tiles += _on_this_day(photos, ctx.today, past_trips(ctx.fetch, ctx.today))
     if len(photos) >= 4:  # noqa: PLR2004 - the memory strip holds four pictures
         tiles += "<section class='memory w12'>" + "".join(_shot(p) for p in photos[:6]) + "</section>"
     first = f"<section class='burning' aria-label='Cannot wait'><h2>Cannot wait</h2>{_grid(now)}</section>" if now else ""
     return first + _day_glance(answer) + out + _grid(tiles)
+
+
+def _on_this_day(photos: Sequence[Any], today: date | None, past: Sequence[Mapping[str, Any]] = ()) -> str:
+    """This day in the latest earlier year that has something to remember: where the owner was (Travel records) and that day's photos.
+    Only a date the camera wrote counts (never a file's own time), so nothing is placed on a day it may not be from."""
+    if today is None:
+        return ""
+    day = today.isoformat()[5:]
+    then = [p for p in photos if p.source == "exif" and p.taken[5:10] == day and p.taken[:4] < str(today.year)]
+    away = [t for t in past if any(t["start"] <= _on(today, year) <= t["end"] for year in range(t["start"].year, min(t["end"].year, today.year - 1) + 1))]
+    years = [int(p.taken[:4]) for p in then] + [t["end"].year for t in away]
+    if not years:
+        return ""
+    year = max(years)
+    ago = today.year - year
+    title = f"On this day, {ago} year{'s' if ago > 1 else ''} ago"
+    shot = [p for p in then if int(p.taken[:4]) == year]
+    trip = next((t for t in away if t["end"].year == year), None)
+    near = list(dict.fromkeys(p.place for p in shot if p.place))[:2]
+    told = f"You were on your {_span(trip)} trip to {trip['place']}." if trip else (f"You were near {' and '.join(near)}." if near else "")
+    line = f"<p>{_e(told)}</p>" if told else ""
+    shots = "".join(_shot(p) for p in shot[:6])
+    return f"<section class='w12' aria-label='{title}'><h2>{title}</h2>{line}" + (f"<div class='memory'>{shots}</div>" if shots else "") + "</section>"
+
+
+def _on(today: date, year: int) -> date:
+    """This day in `year`; 29 February falls back to the 28th."""
+    try:
+        return today.replace(year=year)
+    except ValueError:
+        return today.replace(year=year, day=28)
 
 
 def _fill(count: int) -> list[str]:
