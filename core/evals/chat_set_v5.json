@@ -35,7 +35,7 @@
    },
    "expect": {
     "state": "completed",
-    "queries": "question"
+    "queries": "own_words"
    }
   },
   {
@@ -55,7 +55,7 @@
    },
    "expect": {
     "state": "completed",
-    "queries": "question"
+    "queries": "planned"
    }
   },
   {
@@ -64,7 +64,7 @@
    "plan": "sure, searching now",
    "expect": {
     "state": "completed",
-    "queries": "question"
+    "queries": "own_words"
    }
   },
   {
@@ -73,7 +73,7 @@
    "plan": null,
    "expect": {
     "state": "completed",
-    "queries": "question"
+    "queries": "own_words"
    }
   },
   {

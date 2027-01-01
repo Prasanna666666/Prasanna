@@ -172,6 +172,7 @@ LAYER = {
     "live_mail_evidence": 5,  # provider-backed mail evidence; shared chat and dashboard retrieval, no mailbox index
     "mail_attachment_facts": 1,  # INS-01 / PAGE-01: pure attachment facts from stored entries; imports nothing; no network
     "learning": 4,  # encrypted, owner-scoped learning store
+    "mail_safety": 1,  # MAIL-12: fixed rules over the bytes and ClamAV over its local Unix socket; imports nothing of the Core
     "mail_compose": 2,  # encrypted drafts and approval-gated send (through actions only)
     "occasions": 2,  # UC-024: owner-approved dates, preferences and commitments; prepares drafts, never sends
     "web_task": 2,  # reads first, then every act waits for one approval (through actions only)
@@ -564,9 +565,9 @@ def test_only_the_egress_gateway_and_the_local_transport_can_open_a_network_conn
         }
         if names & connectors or any(n.startswith(("http.client", "urllib.request")) for n in names):
             found.add(path.stem)
-    assert found == {"egress", "transport", "confinement", "connector_transport", "relay", "browser_engine", "provider_mail_loopback"}, (
+    assert found == {"egress", "transport", "confinement", "connector_transport", "relay", "browser_engine", "provider_mail_loopback", "mail_safety"}, (
         found
-    )  # connector_transport: owner-addressed connector traffic only; relay: the optional private-network channel for a paired phone (it refuses any address that is not private); browser_engine: the isolated browser worker, whose only connection is to the public address the Core already checked for an allowed host
+    )  # connector_transport: owner-addressed connector traffic only; relay: the optional private-network channel for a paired phone (it refuses any address that is not private); browser_engine: the isolated browser worker, whose only connection is to the public address the Core already checked for an allowed host; mail_safety: a Unix socket to the local ClamAV daemon only, never a network address
 
 
 def test_stage_zero_product_baseline_maps_to_recorded_decisions_without_waiving_later_gates():

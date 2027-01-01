@@ -98,7 +98,7 @@ def test_recovered_partial_result_remains_partial(tmp_path):
     assert record["outcome"] == "partial"
     assert "unfinished work" in recovery_summary(record)
     assert owner.call("GET", f"/v1/tasks/{task}/receipt")[1]["terminal_state"] == "partially_completed"
-    assert world.retriever.calls == ["documents"] and len(world.model.calls) == 1
+    assert world.retriever.calls == ["documents"] and len(world.model.calls) == 2  # an unproven draft is tried once more (DECISIONS 31 Dec, item 2)
 
 
 def test_timeout_after_recovery_preserves_current_checkpoint_and_never_promotes_draft(tmp_path):
