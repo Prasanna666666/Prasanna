@@ -160,6 +160,7 @@ LAYER = {
     "local_files_bridge": 1,  # owner-chosen folder names and metadata only; loopback with a token
     "loopback_bridge": 1,  # the shared handler for the loopback bridges: token check, JSON, GET routes, POST refused
     "url_policy": 1,  # the one scheme and host check, shared by the browser and sign-in code
+    "mail_safety": 1,  # MAIL-12: fixed rules and the local ClamAV daemon; it reads bytes and gives a verdict, nothing else
     "desktop_bridge": 1,  # open app names and window titles only; loopback with a token; no actions
     "desktop_task": 2,  # UC-062: an ordinary task in one chosen window, as approved desktop actions only
     "apple_actions": 1,  # APL-01: create and edit Apple Reminders and Notes, as reversible gateway actions; imports the gateway only
@@ -562,7 +563,9 @@ def test_only_the_egress_gateway_and_the_local_transport_can_open_a_network_conn
         }
         if names & connectors or any(n.startswith(("http.client", "urllib.request")) for n in names):
             found.add(path.stem)
-    assert found == {"egress", "transport", "confinement", "connector_transport", "relay", "browser_engine", "provider_mail_loopback"}, (
+    scanner = (SRC / "mail_safety.py").read_text(encoding="utf-8")
+    assert "AF_UNIX" in scanner and "AF_INET" not in scanner and "create_connection" not in scanner  # the scanner is reached on this computer only
+    assert found == {"egress", "transport", "confinement", "connector_transport", "relay", "browser_engine", "provider_mail_loopback", "mail_safety"}, (
         found
     )  # connector_transport: owner-addressed connector traffic only; relay: the optional private-network channel for a paired phone (it refuses any address that is not private); browser_engine: the isolated browser worker, whose only connection is to the public address the Core already checked for an allowed host
 
