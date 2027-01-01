@@ -163,11 +163,15 @@ scanner() {
   agent com.atlas.freshclam "$P/bin/freshclam" --quiet '<key>StartInterval</key><integer>21600</integer>' || return 1
   agent com.atlas.clamd "$P/sbin/clamd" --foreground '<key>KeepAlive</key><true/>'
 }
+if [ -z "$BREW" ] && [ -z "$QUIET" ]; then
+  echo "Installing Homebrew, which the scanner needs. It asks for your Mac password and for Return."
+  /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)" && BREW="$(ls /opt/homebrew/bin/brew /usr/local/bin/brew 2>/dev/null | head -1)"
+fi
 if [ -n "$BREW" ] && scanner; then
   echo "Mail is checked by ClamAV on this Mac. Its definitions are updated every six hours."
 else
   echo "The malware scanner is NOT installed, so Atlas holds every mail back as 'Not checked yet'."
-  echo "Install Homebrew from https://brew.sh and run this again."
+  echo "Run this line again to try once more."
 fi
 
 step "10 of 10: the Mac app"
@@ -185,4 +189,5 @@ fi
 
 echo
 echo "Atlas is set up. From now on click Atlas, or Atlas Website for your browser. Both are in your Applications folder and start everything."
-[ -n "$QUIET" ] || open "$HOME/Applications"
+# Start it: the Mac app is already open (step 10); this starts the website and opens it in the browser.
+[ -n "$QUIET" ] || open "$HOME/Applications/Atlas Website.app" 2>/dev/null || open "$HOME/Applications"

@@ -2101,3 +2101,7 @@ Removed 31 functions and classes nothing called, 17 historical or superseded doc
 ## 1 Jan 2027: a model already on the Mac is reused (owner)
 
 The installer copies a model from the Hugging Face cache or LM Studio folder when every file matches the published size and sha256, and records the quantisation from the repository name instead of always 4-bit.
+
+## 1 Jan 2027: one command sets up and starts everything (owner)
+
+The installer installs Homebrew itself when it is missing (the virus scanner needs it; Homebrew asks for the Mac password) and ends by starting the website as well as the Mac app.
