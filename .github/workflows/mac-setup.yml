@@ -38,10 +38,10 @@ jobs:
       - name: One click on Atlas, one click on Atlas Website
         if: always()
         run: |
+          rm -f "$HOME/Library/Application Support/Atlas/Core/core.sock"  # left behind by the test step before this one
           open "$HOME/Applications/Atlas.app"
-          for _ in $(seq 60); do [ -S "$HOME/Library/Application Support/Atlas/Core/core.sock" ] && break; sleep 1; done
-          ls -l "$HOME/Library/LaunchAgents/com.atlas.core.plist" "$HOME/Library/Application Support/Atlas/Core/core.sock" || true
-          launchctl print "gui/$(id -u)/com.atlas.core" | grep -m1 state || { echo "the app did not load its service; loading it by hand to see why"; launchctl managername; launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/com.atlas.core.plist"; echo "bootstrap exit $?"; true; }
+          for _ in $(seq 60); do launchctl print "gui/$(id -u)/com.atlas.core" >/dev/null 2>&1 && [ -S "$HOME/Library/Application Support/Atlas/Core/core.sock" ] && break; sleep 2; done
+          launchctl print "gui/$(id -u)/com.atlas.core" | grep -m1 state
           "$HOME/Applications/Atlas Website.app/Contents/MacOS/AtlasWebsite" || { tail -40 "$HOME/Library/Application Support/Atlas/website/website.log"; exit 1; }
           curl -s -o /dev/null -w "website %{http_code}\n" http://127.0.0.1:8765/healthz
       - name: The closed document and model workers
