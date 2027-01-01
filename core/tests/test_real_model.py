@@ -81,7 +81,7 @@ def runtime():
     else:
         # on a Mac the worker starts only under the strict profile, as the installed Core starts it
         strict = sys.platform == "darwin"
-        scope = WorkerReadScope(str(Path(MODEL).resolve().parent)) if strict else None
+        scope = WorkerReadScope(str(Path(MODEL).resolve().parents[2])) if strict else None  # a Mac model sits in <data>/models/.load/
         engine = Engine("mlx", owner_scope=scope, strict_mlx_candidate=strict)
         if strict:
             engine._read_roots = (str(Path(MODEL).resolve()),)
