@@ -935,6 +935,8 @@ class Handler(BaseHTTPRequestHandler):
         self.site.home_kept.keep(draft="")  # sent: the words are no longer unsent
         filters, refusal = chat_web.filters_from_form(form)  # SRC-08: with a filter, the Core searches instead of writing an answer
         asking = not (refusal or filters or form.get("search_only"))
+        if asking:  # reading connected sources needs no permission step (owner, 1 Jan 2027); each is allowed once, a disconnected one stays off
+            chat_web.grant_defaults(self.site.core_link)
         if asking and (form.get("attached") or form.get("file")):  # DOC-02: the question is about the file on it
             return self._ask_attached(question, {key: str(value) for key, value in form.items()})
         if asking and form.get("attach"):  # a file was chosen but not yet attached (no script): nothing is asked without it

@@ -22,7 +22,7 @@ from urllib.parse import quote, quote_plus, urlencode
 import atlas_attachment_web
 import atlas_memory_web
 import atlas_speech_playback_web as playback_web
-from atlas_consent_web import active_sources
+from atlas_consent_web import active_sources, new_nonce
 from atlas_core_link import CONSENT_PATH, DOMAIN_ASK, FILE_ASK
 from atlas_query import QueryError, compile_query
 from atlas_search import MAX_QUERY_CHARS, _text_units
@@ -61,6 +61,9 @@ LIMITATION_TEXT = {
 }
 
 
+DEFAULT_SOURCES = ALL_SOURCES  # chat is open on all the owner's data: each one that is not on is asked for on its own; nothing leaves this computer
+
+
 def _e(value: Any) -> str:
     return html.escape("" if value is None else str(value), quote=True)
 
@@ -78,6 +81,30 @@ def _connected(link: Any) -> list[str]:
     fetch = getattr(link, "fetch", None)
     allowed = active_sources(fetch(CONSENT_PATH)) if fetch is not None else set()
     return [source for source in ALL_SOURCES if source in allowed] or SOURCES
+
+
+_ASKED: set[str] = set()  # default sources already asked in this run of the website: each is asked at most once per run
+_GRANT_LOCK = threading.Lock()
+
+
+def grant_defaults(link: Any) -> None:
+    """Chat is open on all the owner's data (owner, 28 Dec 2026): every source that is not on is asked for, each on its own through the Core's consent
+    route, so one the Core cannot offer yet (no mailbox, a restore drill not passed) does not block the others. A source the
+    owner disconnected stays off until the owner turns it on again. At most once per source and run."""
+    if link is None:
+        return
+    with _GRANT_LOCK:
+        state = link.fetch(CONSENT_PATH)
+        if not isinstance(state, dict):
+            return
+        on = active_sources(state)
+        off = {row.get("source_type") for row in state.get("grants") or [] if isinstance(row, dict) and row.get("revoked") is True}  # the owner's own choice
+        for source in DEFAULT_SOURCES:
+            if source in on or source in off or source in _ASKED:
+                continue
+            _ASKED.add(source)
+            if enable := getattr(link, "enable", None):  # a link that can only read cannot ask for consent
+                enable(source, new_nonce())
 
 
 def _chat_scope(link: Any) -> list[str]:
