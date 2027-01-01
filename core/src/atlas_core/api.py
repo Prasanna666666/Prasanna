@@ -1079,20 +1079,20 @@ class CoreApi:
         if not self._active_local_owner(client):
             raise CoreError("forbidden")
         mirror = self.mail_mirror
-        if mirror is None:
-            raise CoreError("not_found")
         body = self._json_body(request)
         if path == MAIL_LIST:
             validate("MailListRequest", body, "1.1")
+            if mirror is None:  # no Gmail sign-in is set up on this computer
+                return self._owner_reply(client, {"status": "off", "synced": 0, "total": 0, "scanner": "not_running", "messages": []}, "MailList")
             return self._owner_reply(client, mirror.screen_list(body["view"], body.get("query", ""), body.get("limit", 50)), "MailList")
         if path == MAIL_OPEN:
             validate("MailOpenRequest", body, "1.1")
-            found, contract = mirror.screen_open(body["id"]), "MailMessage"
+            found, contract = mirror and mirror.screen_open(body["id"]), "MailMessage"
         else:
             validate("MailAttachmentRequest", body, "1.1")
             contract = "MailAttachment"
             try:
-                found = mirror.screen_attachment(body["id"], body["part"])
+                found = mirror and mirror.screen_attachment(body["id"], body["part"])
             except MailHeld:
                 raise CoreError("conflict") from None  # blocked or not checked: the list says which
             except OSError:
