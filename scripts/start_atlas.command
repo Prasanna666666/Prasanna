@@ -93,4 +93,4 @@ if [ ! -S "$CORE_SOCKET" ] && [ -f "$CORE_DATA/website.enrolled" ]; then
     sleep 1
   done
 fi
-"$ENV/bin/python3" core/tools/atlas_core_setup.py --core-data "$CORE_DATA" -- --docs "$DOCS" "${PHOTO_ARGS[@]}" "${RECORDS_ARGS[@]}" --open $FIRST_RUN
+"$ENV/bin/python3" core/tools/atlas_core_setup.py --core-data "$CORE_DATA" -- --docs "$DOCS" "${PHOTO_ARGS[@]}" "${RECORDS_ARGS[@]}" $([ -n "$ATLAS_NO_BROWSER" ] || echo --open) $FIRST_RUN

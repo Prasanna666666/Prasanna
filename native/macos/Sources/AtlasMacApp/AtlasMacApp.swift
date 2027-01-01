@@ -17,7 +17,14 @@ struct AtlasMacApplication: App {
     var body: some Scene {
         WindowGroup {
             OwnerLaunchView()
-        }.defaultSize(width: 1080, height: 760)
+        }
+        .defaultSize(width: 1180, height: 820)
+        .commands {
+            CommandMenu("iPhone") {
+                Button("Connect iPhone") { Task { _ = await CoreSupervisor.shared.setPhoneRelay(true) } }
+                Button("Disconnect iPhone") { Task { _ = await CoreSupervisor.shared.setPhoneRelay(false) } }
+            }
+        }
     }
 }
 
@@ -32,8 +39,8 @@ struct OwnerLaunchView: View {
 
     var body: some View {
         Group {
-            if let connection {
-                AtlasMacRoot(connection: connection)
+            if connection != nil {
+                AtlasWebWindow()
             } else {
                 VStack(alignment: .leading, spacing: 14) {
                     if firstRun { Text("Connect this Mac to Atlas").font(.title2.weight(.semibold)) }

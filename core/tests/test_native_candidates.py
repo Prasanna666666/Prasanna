@@ -14,7 +14,9 @@ def test_mac_candidate_is_a_native_package_and_exposes_a_separate_foundation_cli
     assert 'name: "AtlasMacApp"' in manifest and 'package: "AtlasCoreShared"' in manifest
     app = (mac / "Sources/AtlasMacApp/AtlasMacApp.swift").read_text()
     assert "import SwiftUI" in app and "WindowGroup" in app
-    assert "WKWebView" not in app
+    assert "AtlasWebWindow()" in app  # one set of screens: the window shows the website (owner, 1 Jan 2027)
+    window = (mac / "Sources/AtlasMacApp/WebWindow.swift").read_text()
+    assert 'url?.host == "127.0.0.1" && url?.port == 8765' in window
     assert (ROOT / "native/shared/AtlasCoreShared/Tests/AtlasMacClientTests/CoreClientTests.swift").is_file()
     assert (ROOT / "native/shared/AtlasCoreShared/Sources/AtlasMacClient/Continuity.swift").is_file()
 

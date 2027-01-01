@@ -2105,3 +2105,7 @@ The installer copies a model from the Hugging Face cache or LM Studio folder whe
 ## 1 Jan 2027: one command sets up and starts everything (owner)
 
 The installer installs Homebrew itself when it is missing (the virus scanner needs it; Homebrew asks for the Mac password) and ends by starting the website as well as the Mac app.
+
+## 1 Jan 2027: the Mac app shows the website's pages (owner: every app identical, common code common)
+
+The Mac app window is a web view of the website on 127.0.0.1, so there is one set of screens; other addresses open in the browser. This replaces the 24 Dec direction that the Mac client's own SwiftUI screens are the product. The old screens in native/macos/Sources/AtlasMacUI are no longer shown and are removed once the window is confirmed on the owner's Mac. The iPhone app keeps its own screens until the website can be reached from the phone with the phone's pairing and signing, which it cannot today.

@@ -180,7 +180,6 @@ WEBSITE_APP=scripts/website_app.sh  # made after the Mac app, whose icon it shar
 LOG="$(mktemp)"
 if DEVELOPER_DIR="${ATLAS_DEVELOPER_DIR:-$(xcode-select -p)}" ATLAS_SWIFT_BUILD=1 ATLAS_OUT="$HOME/Applications" /bin/sh native/macos/build_app.sh >"$LOG" 2>&1; then
   echo "Atlas is in your Applications folder."
-  [ -n "$QUIET" ] || open "$HOME/Applications/Atlas.app"
 else
   grep -E "error" "$LOG" | sort -u | head -20
   echo "The Mac app was not built. Atlas Website in your Applications folder works."
@@ -189,5 +188,5 @@ fi
 
 echo
 echo "Atlas is set up. From now on click Atlas, or Atlas Website for your browser. Both are in your Applications folder and start everything."
-# Start it: the Mac app is already open (step 10); this starts the website and opens it in the browser.
-[ -n "$QUIET" ] || open "$HOME/Applications/Atlas Website.app" 2>/dev/null || open "$HOME/Applications"
+# Start it: the Mac app, whose window shows the website's pages; without the app, the website in the browser.
+[ -n "$QUIET" ] || open "$HOME/Applications/Atlas.app" 2>/dev/null || open "$HOME/Applications/Atlas Website.app"
