@@ -1231,7 +1231,7 @@ class TaskService:
     ) -> tuple[dict[str, Any], bool]:
         """Submit a task request: check its source scope against the policy, then store and start it."""
         d, now = self._d, self._d.clock()
-        decision, token = d.policy.decide(request["source_scope"], now)
+        decision, token = d.policy.decide(request["source_scope"], now, talk=True)  # no source named: the model answers, reading nothing
         initial: dict[str, Any] | None = {"watched_review": watched} if watched is not None else None
         if request.get("_specialist") is True:
             if client is None or token is None or token.permitted != frozenset(request["source_scope"]):
@@ -1590,7 +1590,7 @@ class TaskService:
             self._to(task_id, state)
 
     def _token(self, task_id: str, scope: list[str]) -> tuple[dict[str, Any], PermitToken]:
-        decision, token = self._d.policy.decide(scope, self._d.clock())  # decided again now: a grant may have been revoked since the task was made
+        decision, token = self._d.policy.decide(scope, self._d.clock(), talk=True)  # decided again now: a grant may have been revoked since the task was made
         if token is None:
             self._deny(task_id, scope, decision["denied"])
             raise _Stop(self._d.store.record(task_id))
@@ -1793,7 +1793,7 @@ class TaskService:
             )
 
         # A paired phone is planned like the owner: the plan only narrows what its own grants permit. Actions and memory stay owner-only.
-        if not creator or not token.permitted or not self._can_plan(task_id):
+        if not creator or not self._can_plan(task_id):
             return own_words()
 
         # Intent and source selection precede retrieval. The planner receives no document passages.
@@ -1895,7 +1895,7 @@ class TaskService:
         creator = d.store.creator(task_id)
         if creator is None or d.owner_client_active is None or not d.owner_client_active(creator):
             return False
-        if not saved.get("chat_plan", {}).get("errand") or d.agent_act is None or len(token.permitted) > ask_workforce.MAX_SOURCES:
+        if not token.permitted or not saved.get("chat_plan", {}).get("errand") or d.agent_act is None or len(token.permitted) > ask_workforce.MAX_SOURCES:
             return False
         if "errand" not in saved:
             grants = {kind: list(grant) for kind, grant in token.grants.items()}

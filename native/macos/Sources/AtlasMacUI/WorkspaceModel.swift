@@ -421,12 +421,7 @@ final class WorkspaceModel: ObservableObject {
     }
 
     func ask(agent: Bool = false) async {
-        // NA-73: with no granted source the reply is the plain line, checked before any Core call or model state.
-        // The line is only for a Mac where the owner has revoked every source, not when a source is granted.
-        if !running && !submitting && !waitingForRetry && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-           allowedSources.isEmpty {
-            message = "No source is connected yet."; return
-        }
+        // With no source allowed the question is still sent, naming none: the local model replies and nothing is read or granted.
         guard canAsk else { return }
         agentRun = agent; agentPaused = false
         request = TaskRequest(objective: draft, sourceScope: selectedSources.sorted(),

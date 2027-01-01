@@ -64,3 +64,20 @@ def test_a_ready_reply_is_only_taken_when_nothing_is_looked_up_or_done():
     assert chat_plan.validate("{" + f'"lookups": [], {said}' + "}", {"mail"}, "Hi").reply == "Hello"
     assert chat_plan.validate("{" + f'"lookups": [{{"source": "mail", "query": "a"}}], {said}' + "}", {"mail"}, "Hi").reply == ""
     assert chat_plan.validate("{" + f'"lookups": [], "do": true, {said}' + "}", {"mail"}, "Hi").reply == ""
+
+
+def test_a_greeting_is_answered_when_no_source_is_allowed_and_nothing_is_read_or_granted(world, site, monkeypatch):  # noqa: F811
+    core, seen, searched = world.open(), [], []
+    monkeypatch.setattr(core.service._d.retriever, "search", lambda *asked: searched.append(asked) or [])
+    client = world.client()
+    for grant in [g for g in client.consent()["grants"] if not g.get("revoked")]:
+        client.withdraw(grant["grant_id"])
+    before = client.consent()["grants"]
+    speaks(core, {"lookups": [], "reply": "Hi! What shall we do today?"}, "", seen)
+    _, record, shown = ask_on_home(world, core, *site, "Hi")
+    assert record["state"] == "completed" and record["source_scope"] == [] and searched == []
+    assert "Hi! What shall we do today?" in body_text(shown)
+    assert client.consent()["grants"] == before
+    speaks(core, {"lookups": []}, "Water boils at 100 degrees at sea level.", seen)
+    _, record, shown = ask_on_home(world, core, *site, "At what temperature does water boil?")
+    assert record["state"] == "completed" and searched == [] and "100 degrees" in body_text(shown)

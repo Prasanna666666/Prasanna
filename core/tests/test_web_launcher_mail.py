@@ -46,8 +46,6 @@ def server(tmp_path, monkeypatch):
     core = Core()
     site.core_link = core
     calls: list[tuple[str, dict]] = []
-    monkeypatch.setattr(atlas_web.chat_web, "grant_defaults", lambda _link: None)
-    monkeypatch.setattr(atlas_web.chat_web, "no_source_connected", lambda _link: False)
     monkeypatch.setattr(atlas_web.chat_web, "start", lambda _link, question, **options: calls.append((question, options)) or "task123")
     Handler.site = site
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)

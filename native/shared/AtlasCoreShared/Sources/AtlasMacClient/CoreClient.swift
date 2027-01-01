@@ -154,7 +154,7 @@ public struct NativeCoreClient: Sendable {
     }
     public func submit(_ request: TaskRequest) async throws -> TaskRecord {
         guard !request.objective.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              request.objective.unicodeScalars.count <= 4000, !request.sourceScope.isEmpty,
+              request.objective.unicodeScalars.count <= 4000,
               Set(request.sourceScope).count == request.sourceScope.count else { throw NativeCoreError.invalidInput }
         _ = try opaque(request.idempotencyKey)
         if let prior = request.followUpOf { _ = try opaque(prior) }

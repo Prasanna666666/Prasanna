@@ -61,8 +61,8 @@ final class MobileStateTests: XCTestCase {
         state.draft = "Synthetic question"
         await state.refreshConnection()
         XCTAssertEqual(state.linkState, .unavailable)
-        await state.send()  // NA-73: nothing is connected, so one plain line is the reply and nothing is sent
-        XCTAssertEqual(state.currentTurns.last?.issue, "No source is connected yet.")
+        await state.send()  // no Mac is connected, so one plain line is the reply and nothing is sent
+        XCTAssertEqual(state.currentTurns.last?.issue, "Not connected to your Mac yet.")
         XCTAssertNil(state.currentTurns.last?.task)
         XCTAssertNil(state.handoffs)
     }

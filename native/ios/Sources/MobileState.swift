@@ -67,7 +67,7 @@ enum MobileLinkState: Equatable {
 
 struct MobileTurn: Identifiable {
     let id: UUID
-    let request: TaskRequest
+    var request: TaskRequest
     var task: TaskRecord?
     var answer: AnswerEnvelope?
     var issue: String?
@@ -141,7 +141,7 @@ final class MobileState: ObservableObject {
     /// NA-22: questions from earlier conversations in this session, newest first, for "Pick up where you left off".
     var priorTurns: [MobileTurn] { Array(turns.prefix(currentConversationStart).reversed().prefix(3)) }
     var unresolvedTurn: MobileTurn? { turns.last(where: { $0.pending }) }
-    /// NA-21, NA-73: Ask is always available; with no source it replies without calling the Core, so only a Core call needs the link.
+    /// Ask is always available: with no source it is sent naming none, and without the link one plain line says the Mac is not connected.
     var canSend: Bool {
         !isSubmitting && !isLooking && unresolvedTurn == nil && (attachment == nil || photoSeen != nil)
             && (photoSeen != nil || !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -292,11 +292,11 @@ final class MobileState: ObservableObject {
         guard canSend else { return }
         let written = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         let text = written.isEmpty ? "What is in this photo?" : written
-        if selectedSources.isEmpty {
-            // NA-73: no source is connected, so the reply is local and the Core is not called.
+        if !isAuthorized {
+            // Nothing can be sent without the Mac; the line says so and the Core is not called.
             let request = TaskRequest(objective: text, sourceScope: [], followUpOf: nil, temporary: temporary)
             turns.append(MobileTurn(id: UUID(), request: request, task: nil, answer: nil,
-                                    issue: "No source is connected yet.", abandoned: true))
+                                    issue: "Not connected to your Mac yet.", abandoned: true))
             draft = ""
             return
         }
@@ -333,7 +333,14 @@ final class MobileState: ObservableObject {
         isSubmitting = true
         update(id) { $0.issue = nil }
         do {
-            let accepted = try await session.client.submit(current.request)
+            var accepted = try await session.client.submit(current.request)
+            // The Mac allows this phone none of the sources it named: the message is put again naming none, so it is still answered.
+            if accepted.state.terminal && accepted.nextStep == "regrant_source" && !current.request.sourceScope.isEmpty {
+                let bare = TaskRequest(objective: current.request.objective, sourceScope: [], followUpOf: current.request.followUpOf,
+                                       temporary: current.request.temporary, photo: current.request.photo)
+                accepted = try await session.client.submit(bare)
+                update(id) { $0.request = bare }
+            }
             // Even if we went to the background, keep only the opaque receipt
             // so that no second submission is needed on return.
             update(id) { $0.task = accepted }

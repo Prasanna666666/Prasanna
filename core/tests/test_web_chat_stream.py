@@ -55,10 +55,8 @@ class FakeCore:
 
 @pytest.fixture(autouse=True)
 def fresh_process_state():
-    atlas_chat_web._ASKED.clear()
     atlas_chat_web._DRAFTS.clear()
     yield
-    atlas_chat_web._ASKED.clear()
     atlas_chat_web._DRAFTS.clear()
 
 
@@ -121,28 +119,10 @@ def test_a_question_over_the_old_length_limit_is_still_sent_to_the_core():
     assert sent and sent[0][0] == "/v1/tasks"
 
 
-def test_default_sources_are_asked_for_one_at_a_time_and_a_refusal_does_not_block_the_rest():
-    core = FakeCore(running(), consent={"grants": [], "sources": []}, enabled={"finance": None})
-    atlas_chat_web.grant_defaults(core)
-    assert [source for source, _ in core.enable_calls] == list(atlas_chat_web.DEFAULT_SOURCES)
-    assert all(len(nonce) >= 8 for _, nonce in core.enable_calls)
-    atlas_chat_web.grant_defaults(core)  # asked at most once per run of the website
-    assert len(core.enable_calls) == len(atlas_chat_web.DEFAULT_SOURCES)
-
-
-def test_a_source_the_owner_disconnected_stays_off_until_the_owner_turns_it_on():
-    withdrawn = {"grants": [{"source_type": "documents", "revoked": True, "grant_id": "grant-1"}], "sources": []}
-    core = FakeCore(running(), consent=withdrawn)
-    atlas_chat_web.grant_defaults(core)
-    assert [source for source, _ in core.enable_calls] == [source for source in atlas_chat_web.DEFAULT_SOURCES if source != "documents"]
-
-
-def test_no_source_line_only_when_nothing_is_granted():
+def test_a_question_names_no_source_when_the_core_says_none_is_on_and_the_usual_ones_when_it_says_nothing():
     nothing = {"grants": [{"source_type": "documents", "revoked": True, "grant_id": "g"}], "sources": []}
-    assert atlas_chat_web.no_source_connected(FakeCore(running(), consent=nothing)) is True
-    granted = {"grants": [{"source_type": "documents", "revoked": False, "grant_id": "g"}], "sources": []}
-    assert atlas_chat_web.no_source_connected(FakeCore(running(), consent=granted)) is False
-    assert atlas_chat_web.no_source_connected(FakeCore(running(), consent=None)) is False  # the Core did not answer: nothing is claimed
+    assert atlas_chat_web._chat_scope(FakeCore(running(), consent=nothing)) == []
+    assert atlas_chat_web._chat_scope(FakeCore(running(), consent=None)) == atlas_chat_web.SOURCES
 
 
 class FakeResponse:

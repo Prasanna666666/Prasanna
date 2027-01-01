@@ -22,7 +22,7 @@ from urllib.parse import quote, quote_plus, urlencode
 import atlas_attachment_web
 import atlas_memory_web
 import atlas_speech_playback_web as playback_web
-from atlas_consent_web import active_sources, new_nonce
+from atlas_consent_web import active_sources
 from atlas_core_link import CONSENT_PATH, DOMAIN_ASK, FILE_ASK
 from atlas_query import QueryError, compile_query
 from atlas_search import MAX_QUERY_CHARS, _text_units
@@ -34,7 +34,6 @@ from atlas_core.document_formats import ExtractionError, TextExtractor
 from atlas_core.documents import source_id_for
 from atlas_core.evidence import StoredSource
 from atlas_core.exact import ExactError, parse_date
-from atlas_core.permission_recovery import statuses
 from atlas_core.recommendation import build as build_recommendation
 from atlas_core.task_outcome import NEXT_STEP_TEXT, OUTCOMES, outcome_of
 from atlas_core.tasks import progress
@@ -42,7 +41,6 @@ from atlas_core.tasks import progress
 TASK_ID = re.compile(r"[A-Za-z0-9_-]{8,64}")
 SOURCES = ["documents", "mail", "photos"]  # the Core grants only what the owner allowed; anything else is refused by the Core
 ALL_SOURCES = (*SOURCES, "finance", "health", "calendar", "notes")  # every source a chat question may be scoped to
-DEFAULT_SOURCES = ALL_SOURCES  # chat is open on all the owner's data: each one that is not on is asked for on its own; nothing leaves this computer
 TERMINAL = frozenset({"completed", "partially_completed", "failed", "cancelled", "expired"})
 QUESTION_LIMIT = 500
 LIMITATION_TEXT = {
@@ -82,39 +80,11 @@ def _connected(link: Any) -> list[str]:
     return [source for source in ALL_SOURCES if source in allowed] or SOURCES
 
 
-_ASKED: set[str] = set()  # default sources already asked in this run of the website: each is asked at most once per run
-_GRANT_LOCK = threading.Lock()
-
-
-def grant_defaults(link: Any) -> None:
-    """Chat is open on all the owner's data (owner, 28 Dec 2026): every source that is not on is asked for, each on its own through the Core's consent
-    route, so one the Core cannot offer yet (no mailbox, a restore drill not passed) does not block the others. A source the
-    owner disconnected stays off until the owner turns it on again. At most once per source and run."""
-    if link is None:
-        return
-    with _GRANT_LOCK:
-        state = link.fetch(CONSENT_PATH)
-        if not isinstance(state, dict):
-            return
-        on = active_sources(state)
-        off = {row.get("source_type") for row in state.get("grants") or [] if isinstance(row, dict) and row.get("revoked") is True}  # the owner's own choice
-        for source in DEFAULT_SOURCES:
-            if source in on or source in off or source in _ASKED:
-                continue
-            _ASKED.add(source)
-            if enable := getattr(link, "enable", None):  # a link that can only read cannot ask for consent
-                enable(source, new_nonce())
-
-
-def no_source_connected(link: Any) -> bool:
-    """True only when the Core's consent state was read and no source is granted: the one case where the chat says so (the Mac's rule)."""
-    if link is None:
-        return False
-    state = link.fetch(CONSENT_PATH)
-    if not isinstance(state, dict) or statuses(state) is None:
-        return False  # the Core did not return a well-formed consent state: nothing is said
-    granted = {row.get("source_type") for row in state.get("grants") or [] if isinstance(row, dict) and row.get("revoked") is False}
-    return not (granted & set(ALL_SOURCES))
+def _chat_scope(link: Any) -> list[str]:
+    """The sources a chat message names: none when the consent state was read and none is on, so a greeting is still answered and nothing is read."""
+    fetch = getattr(link, "fetch", None)
+    state = fetch(CONSENT_PATH) if fetch is not None else None
+    return [] if isinstance(state, dict) and not active_sources(state) else _connected(link)
 
 
 ASK_SECONDS = 900  # a full answer from a large local model takes its time; Stop is always there, and a silent model is ended by the Core much sooner
@@ -129,7 +99,7 @@ def start(link: Any, question: str, *, follow: str = "", temporary: bool = False
         return None
     body: dict[str, Any] = {
         "objective": text,
-        "source_scope": _connected(link),
+        "source_scope": _chat_scope(link),
         "budget": {"max_seconds": ASK_SECONDS, "max_retries": 1},
         "idempotency_key": uuid.uuid4().hex,
     }
