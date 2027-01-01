@@ -265,7 +265,7 @@ def test_asking_for_all_bills_is_answered_by_code_from_the_whole_ledger(tmp_path
         done = world.ask("ledger", "What are all my bills?", ["documents"])
         text = json.dumps(done)
         assert "EUR 11.00" in text and "EUR 22.00" in text and "EUR 33.00" in text
-        assert set(purposes) <= {"plan"}  # the answer itself took no model call
+        assert set(purposes) <= {"plan", "understand"}  # the answer took no model call; "understand" is the background reading
     finally:
         world.close()
 

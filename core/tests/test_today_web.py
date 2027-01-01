@@ -42,6 +42,11 @@ def today(link) -> str:
     return atlas_briefing_web.today_page(link, TODAY).decode()
 
 
+def unclocked(page: str) -> str:
+    """The page without the time it was drawn at, which moves between two renders."""
+    return re.sub(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d \w+", "", page)
+
+
 def test_today_with_no_records_says_so_and_shows_no_invented_item(site):
     _, link = site
     page = today(link)
@@ -183,7 +188,7 @@ def test_uc063_a_new_synthetic_event_changes_the_lead_and_the_ordering(site):
     after = today(link)
     assert "Synthetic visa" in lead_of(after) and "Synthetic permit" not in lead_of(after)
     assert after.index("Synthetic visa") < after.index("Synthetic permit")
-    assert today(link) == after  # the same records give the same page
+    assert unclocked(today(link)) == unclocked(after)  # the same records give the same page
 
 
 BILL = {"description": "Synthetic <gym>", "due_date": "2026-12-16", "amount": "49.90", "currency": "EUR", "payment_state": "planned"}
