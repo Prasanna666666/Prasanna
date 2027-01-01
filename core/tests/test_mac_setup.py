@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import importlib.util
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -158,3 +160,18 @@ def test_several_models_are_chosen_by_number_or_name():
     assert module.pick("1, 5 e2b", 32 * 2**30) == [module.OFFERED[0][1], module.OFFERED[4][1]]
     with pytest.raises(SystemExit, match="no model called"):
         module.pick("99", 32 * 2**30)
+
+
+def test_a_model_already_on_the_mac_is_copied_only_when_it_is_the_published_one(tmp_path, monkeypatch):
+    module = script("scripts/get_model.py")
+    monkeypatch.setenv("HF_HOME", str(tmp_path / "hf"))
+    place = module.copies("org/model-6bit", "abc")[0]
+    place.mkdir(parents=True)
+    (place / "w.safetensors").write_bytes(b"weights")
+    published = SimpleNamespace(rfilename="w.safetensors", size=7, lfs=SimpleNamespace(sha256=hashlib.sha256(b"weights").hexdigest()))
+    (tmp_path / "out").mkdir()
+    assert module.reuse("org/model-6bit", "abc", [published], tmp_path / "out")
+    assert (tmp_path / "out" / "w.safetensors").read_bytes() == b"weights"
+    (place / "w.safetensors").write_bytes(b"changed")
+    assert not module.reuse("org/model-6bit", "abc", [published], tmp_path / "out")
+    assert module.quantisation("org/model-6bit") == "6-bit"

@@ -2097,3 +2097,7 @@ Owner: "Merge everything". The work on claude/admiring-wright-gedeql goes to gen
 ## 1 Jan 2027: obsolete code and documents removed (owner)
 
 Removed 31 functions and classes nothing called, 17 historical or superseded documents, the two tests that only checked those documents, and the appended history of the audit record. Git history keeps them. Current canonical documents, including this register, stay.
+
+## 1 Jan 2027: a model already on the Mac is reused (owner)
+
+The installer copies a model from the Hugging Face cache or LM Studio folder when every file matches the published size and sha256, and records the quantisation from the repository name instead of always 4-bit.

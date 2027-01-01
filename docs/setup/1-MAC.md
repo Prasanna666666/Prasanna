@@ -5,6 +5,8 @@ Free disk space: about 65 GB while it installs on a Mac with 32 GB memory or mor
 
 **Time:** mostly waiting for downloads. You click a few times.
 
+A model already on the Mac, from Hugging Face or LM Studio, is checked and reused instead of downloaded again.
+
 ## Install
 
 1. Press **Command + Space**, type `Terminal`, press **Return**.

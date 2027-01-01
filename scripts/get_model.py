@@ -12,6 +12,7 @@ network, no private files), and the working copies are removed afterwards.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import os
 import shutil
 import subprocess
@@ -129,6 +130,11 @@ def maker(repo: str) -> tuple[str, str]:
     raise SystemExit(f"Atlas does not know who made {repo}, so it was not installed.")
 
 
+def quantisation(repo: str) -> str:
+    """As the repository name says it: gemma-4-26b-a4b-it-6bit is 6-bit."""
+    return repo.rpartition("-")[2].replace("bit", "-bit") if repo.endswith("bit") else "unstated"
+
+
 def signing_key(path: Path) -> Path:
     """The owner's own signing key: an existing one is kept, a missing one is made here."""
     if not path.exists():
@@ -151,21 +157,58 @@ def signing_key(path: Path) -> Path:
     return path
 
 
+def copies(repo: str, revision: str) -> list[Path]:
+    """Where this Mac may already hold the model: Hugging Face's own cache and LM Studio's folder."""
+    hub = Path(os.environ.get("HF_HOME") or Path.home() / ".cache" / "huggingface") / "hub"
+    studio = Path.home() / ".lmstudio" / "models"
+    older = Path.home() / ".cache" / "lm-studio" / "models"
+    return [
+        hub / f"models--{repo.replace('/', '--')}" / "snapshots" / revision,
+        studio / repo,
+        older / repo,
+    ]
+
+
+def same(file: Path, item: Any) -> bool:
+    """The file is the published one: its size, and for a large file its published sha256."""
+    if not file.is_file() or file.stat().st_size != item.size:
+        return False
+    if item.lfs is None:
+        return True
+    with file.open("rb") as handle:
+        return hashlib.file_digest(handle, "sha256").hexdigest() == item.lfs.sha256
+
+
+def reuse(repo: str, revision: str, wanted: list[Any], folder: Path) -> bool:
+    """Copy a complete, unchanged copy already on this Mac instead of downloading it again."""
+    for place in copies(repo, revision):
+        if wanted and all(same(place / item.rfilename, item) for item in wanted):
+            print(f"Using the copy already on this Mac: {place}", flush=True)
+            for item in wanted:
+                (folder / item.rfilename).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(place / item.rfilename, folder / item.rfilename)
+            return True
+    return False
+
+
 def download(repo: str, folder: Path) -> tuple[str, int]:
     """The model files of one exact version. Returns the version and the size."""
     from huggingface_hub import HfApi, snapshot_download
 
     facts: Any = HfApi().model_info(repo, files_metadata=True, token=False)
-    size = sum(
-        item.size or 0
+    wanted = [
+        item
         for item in facts.siblings
         if Path(item.rfilename).suffix in {".safetensors", ".json", ".jinja", ".model"}
-    )
+    ]
+    size = sum(item.size or 0 for item in wanted)
     free = shutil.disk_usage(folder).free
     if free < size * COPIES:
         raise SystemExit(
             f"The model needs {size * COPIES / GB:.0f} GB free while it installs ({size / GB:.0f} GB after). This Mac has {free / GB:.0f} GB free."
         )
+    if reuse(repo, str(facts.sha), wanted, folder):
+        return str(facts.sha), size
     print(
         f"Downloading {repo} ({size / GB:.1f} GB). Leave this window open.", flush=True
     )
@@ -215,7 +258,7 @@ def install(repos: list[str], data: Path, key: Path) -> None:
                 sys.executable, "scripts/sign_model_pack.py", str(files), str(pack), str(key), *(["--add"] if number else []),
                 "--model-id", repo.rpartition("/")[2], "--role", role,
                 "--developer", developer, "--developer-jurisdiction", country,
-                "--upstream-id", repo, "--upstream-revision", revision, "--quantisation", "4-bit",
+                "--upstream-id", repo, "--upstream-revision", revision, "--quantisation", quantisation(repo),
                 "--conversion-chain", f"Converted to MLX by {repo.partition('/')[0]}",
                 "--context-tokens", str(CONTEXT_TOKENS), "--resident-bytes", str(size),
             )  # fmt: skip
