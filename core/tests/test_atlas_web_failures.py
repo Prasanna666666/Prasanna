@@ -73,3 +73,14 @@ def test_refusals_are_plain_sentences(served):
     with pytest.raises(urllib.error.HTTPError) as refused:
         OPENER.open(f"{base}/home", timeout=5)
     assert refused.value.read().decode() == "Open the sign-in link printed in the terminal."
+
+
+@pytest.mark.parametrize("path", ["/chat/stop", "/chat/reply", "/setup/save", "/setup/choose", "/desktop/session"])
+def test_an_empty_form_is_refused_not_reported_as_a_failure(served, path):
+    site, base = served
+    sent = urllib.request.Request(f"{base}{path}", data=b"", headers={"Cookie": f"atlas_token={site.token}", "Host": "127.0.0.1"})
+    try:
+        status = OPENER.open(sent, timeout=10).status
+    except urllib.error.HTTPError as refused:
+        status = refused.code
+    assert status < 500

@@ -278,10 +278,14 @@ def _today() -> date:
     return datetime.now().astimezone().date()
 
 
+class FormRefused(ValueError):
+    """A form with nothing in it, or too much."""
+
+
 def read_form(handler, limit: int = MAX_FORM_BYTES, keep_blank: bool = False) -> dict:
     length = int(handler.headers.get("Content-Length", "0") or 0)
     if length <= 0 or length > limit:
-        raise ValueError("The form is empty or too large.")
+        raise FormRefused("The form is empty or too large.")
     return {k: v[0] for k, v in parse_qs(handler.rfile.read(length).decode("utf-8", "replace"), keep_blank_values=keep_blank).items()}
 
 
@@ -559,6 +563,9 @@ class Handler(BaseHTTPRequestHandler):
             route()
         except (BrokenPipeError, ConnectionResetError):
             return
+        except FormRefused as refused:  # a request no page of ours sends: refused, not a failure
+            with contextlib.suppress(OSError):
+                self._send(400, str(refused).encode(), "text/plain; charset=utf-8")
         except Exception as error:  # noqa: BLE001 - the page must not show internals; the type alone is logged
             print(f"atlas_web: internal error ({type(error).__name__})", file=sys.stderr)
             with contextlib.suppress(OSError):
@@ -2133,7 +2140,7 @@ def multipart_parts(handler, limit: int) -> dict[str, bytes]:
     """Every field of a multipart form as bytes, keyed by field name. Refused (ValueError) when the body is empty or larger than `limit`."""
     length = int(handler.headers.get("Content-Length", "0") or 0)
     if length <= 0 or length > limit:
-        raise ValueError("The form is empty or too large.")
+        raise FormRefused("The form is empty or too large.")
     raw = handler.rfile.read(length)
     head = b"Content-Type: " + (handler.headers.get("Content-Type", "") or "").encode("ascii", "replace") + b"\r\n\r\n"
     message = email.message_from_bytes(head + raw, policy=email_default)
