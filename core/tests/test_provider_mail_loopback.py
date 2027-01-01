@@ -54,6 +54,12 @@ def _browser(raw, port):
     return bytes(read)
 
 
+def _connected(harness):
+    """The Mail grants that connecting an account gives, for a harness whose mail port is swapped in without the sign-in."""
+    harness.api._restricted_grant = lambda source_type: "grant-" + source_type
+    return harness
+
+
 def _with_socket():
     try:
         return MailCallback()
@@ -174,7 +180,7 @@ def test_signed_desktop_api_never_exposes_tokens_or_revoked_mail_over_the_transp
     port = DesktopMailPort({"gmail": "synthetic.apps.googleusercontent.com"}, sessions, ProviderMailConnect(sessions))
     (tmp_path / "owner").mkdir()
     (tmp_path / "guest").mkdir()
-    h, guest = Harness(World(tmp_path / "owner", [])), Harness(World(tmp_path / "guest", []), owner=False)
+    h, guest = _connected(Harness(World(tmp_path / "owner", []))), _connected(Harness(World(tmp_path / "guest", []), owner=False))
     h.api._direct_mail = guest.api._direct_mail = port
     path = "/v1/provider-mail/gmail/"
     assert guest.json("POST", path + "search", {"query": "itinerary"}, version="1.1")[0] == 403
@@ -248,7 +254,7 @@ def test_selected_provider_question_checks_original_uses_only_local_evidence_and
             answer = "9,999.99 euros" if self.mode == "unsupported" else cited["text"]
             return ModelAnswer(answer, ({"evidence": cited["evidence"], "quote": cited["text"]},), LanguageIn(detected="en", requested="en", confidence=0.95))
 
-    h, model = Harness(World(tmp_path, [])), LocalModel()
+    h, model = _connected(Harness(World(tmp_path, []))), LocalModel()
     h.api._direct_mail = DesktopMailPort(
         {"gmail": "synthetic.apps.googleusercontent.com"},
         sessions,
@@ -305,7 +311,7 @@ def test_picked_text_evidence_uses_only_exact_reviewed_bytes_and_is_not_availabl
             seen.append(cited)
             return ModelAnswer(text, ({"evidence": cited["evidence"], "quote": text},), LanguageIn(detected="en", requested="en", confidence=0.95))
 
-    h = Harness(World(tmp_path, []))
+    h = _connected(Harness(World(tmp_path, [])))
     guest = Harness(h.w, owner=False)
     model = LocalModel()
     h.api._picked_text_answer = guest.api._picked_text_answer = lambda text, digest, question, current: answer_picked_text(
@@ -418,6 +424,8 @@ def test_real_core_composes_mac_mail_flow_without_creating_a_mail_or_document_in
         while signed_call("status", {})["status"] == "waiting" and monotonic() < deadline:
             sleep(0.01)
         connected = signed_call("status", {})
+        # owner rule: connecting is the consent to read, with no other step
+        assert core.access.grant_id("mail") is not None and core.access.grant_id("mail_attachment") is not None
         assert connected == {"status": "connected", "last_check": connected["last_check"], "account": None}
         matches = signed_call("search", {"query": "invoice ORCHID"})
         assert matches["count"] == 2 and opened == []
@@ -432,7 +440,8 @@ def test_real_core_composes_mac_mail_flow_without_creating_a_mail_or_document_in
         assert compared["document_sha256"] == changed["document_sha256"] and compared["mail_sha256"] == preview["original_sha256"]
         assert compared["document_quotes"] == ["710.25 euro"] and compared["mail_quotes"] == ["675.50 euro"]
         assert signed_call("disconnect", {}) == {"status": "not_connected"}
-        assert signed_call("compare", changed, expected=409)["code"] == "conflict"
+        assert core.access.grant_id("mail") is None and core.access.grant_id("mail_attachment") is None
+        assert signed_call("compare", changed, expected=403)["code"] == "source_denied"
         assert core.indexes == {} and len(contacts) == 5 and len(opened) == 3
         assert not list(config.data_dir.glob("mail.db*")) and not list(config.data_dir.glob("documents.db*"))
         assert not core.tasks.ids_in(("queued", "running", "completed")) and core.tasks.conversations() == []
@@ -469,7 +478,7 @@ def test_compare_two_explicit_sources_keeps_the_file_local_and_requires_both_exa
 
     sessions = ProviderMailSession(ProviderMailSearch(fixture), clock=lambda: 0.0)
     sessions.install(CLIENT, MailCredentials("gmail", mail_scope, 360, "syntheticToken", None), owner_current=lambda: True)
-    h = Harness(World(tmp_path, []))
+    h = _connected(Harness(World(tmp_path, [])))
 
     class Model:
         mode = "both"
@@ -582,7 +591,7 @@ def test_signed_selected_message_can_list_attachments_then_preview_only_chosen_p
     sessions = ProviderMailSession(ProviderMailSearch(fixture), clock=lambda: 0.0)
     scope = "https://www.googleapis.com/auth/gmail.readonly" if provider == "gmail" else "Mail.Read"
     sessions.install(CLIENT, MailCredentials(provider, scope, 360, "syntheticToken", None), owner_current=lambda: True)
-    h = Harness(World(tmp_path, []))
+    h = _connected(Harness(World(tmp_path, [])))
     h.api._direct_mail = DesktopMailPort({provider: "synthetic-client"}, sessions, ProviderMailConnect(sessions))
     path = f"/v1/provider-mail/{provider}/"
     status, selection = h.json("POST", path + "search", {"query": "itinerary"}, version="1.1")
@@ -619,7 +628,7 @@ def test_signed_selected_message_can_list_attachments_then_preview_only_chosen_p
     assert base64.b64decode(pdf_scan["scan_bytes"]) == pdf
     held = h.call("POST", path + "attachments", exact | {"part": "1"}, version="1.1")
     assert held.status == 200 and held.delivery_guard is not None
-    paired = Harness(World(tmp_path, []), owner=False)
+    paired = _connected(Harness(World(tmp_path, []), owner=False))
     paired.api._direct_mail = h.api._direct_mail
     prior = len(seen)
     assert paired.json("POST", path + "attachments", exact, version="1.1")[0] == 403
@@ -685,7 +694,7 @@ def test_representative_picked_document_answers_without_indexing_the_other_files
             model_queries.append(context.question)
             return ModelAnswer(expected, ({"evidence": cited["evidence"], "quote": expected},), LanguageIn(detected="en", confidence=0.95))
 
-    h = Harness(World(tmp_path, []))
+    h = _connected(Harness(World(tmp_path, [])))
     model = LocalModel()
     h.api._picked_text_answer = lambda text, digest, question, current: answer_picked_text(text, digest, question, current, model, h.w.clock)
     for question in ("What is the bill total?", "What total is stated?"):
@@ -729,7 +738,7 @@ def test_signed_mail_search_names_failure_without_returning_data(tmp_path, fault
 
     sessions = ProviderMailSession(ProviderMailSearch(fixture), clock=lambda: 0.0)
     sessions.install(CLIENT, MailCredentials("outlook", "Mail.Read", 60, "syntheticReadToken", None), owner_current=lambda: True)
-    h = Harness(World(tmp_path, []))
+    h = _connected(Harness(World(tmp_path, [])))
     h.api._direct_mail = DesktopMailPort({"outlook": "fixture-app"}, sessions, ProviderMailConnect(sessions))
     phrase = 'bad"phrase' if fault == "bad_query" else "private mail question"
     status, actual = h.json("POST", "/v1/provider-mail/outlook/search", {"query": phrase}, version="1.1")
@@ -790,7 +799,7 @@ def test_slow_provider_search_does_not_block_picked_document_or_deliver_after_di
 
     sessions = ProviderMailSession(ProviderMailSearch(fixture), clock=lambda: 0.0)
     sessions.install(CLIENT, MailCredentials("outlook", "Mail.Read", 60, "syntheticReadToken", None), owner_current=lambda: True)
-    h = Harness(World(tmp_path, []))
+    h = _connected(Harness(World(tmp_path, [])))
     h.api._direct_mail = DesktopMailPort({"outlook": "fixture-app"}, sessions, ProviderMailConnect(sessions))
 
     class LocalModel:

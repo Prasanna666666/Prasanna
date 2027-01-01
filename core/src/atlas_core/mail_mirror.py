@@ -245,6 +245,19 @@ class MailMirror(IndexStore):
             for suffix in ("", "-wal", "-shm", "-journal"):
                 Path(f"{self._path}{suffix}").unlink(missing_ok=True)
 
+    def drop_files(self) -> None:
+        """Delete every copied attachment text (the Mail Attachments grant ended)."""
+        with self._lock:
+            if not self._exists():
+                return
+            self._write_guard = lambda: None
+            self._transaction(self._delete_files)
+            self._transaction(lambda: self._set_meta("files_grant", ""))
+
+    def _delete_files(self) -> None:
+        self._conn.execute("DELETE FROM postings WHERE key IN (SELECT key FROM att)")
+        self._conn.execute("DELETE FROM att")
+
     # -- permission ------------------------------------------------------------------------------------------------------------------------
     def _owner(self) -> str | None:
         owner = self._clients.active_owner()
@@ -388,8 +401,7 @@ class MailMirror(IndexStore):
             return
 
         def change() -> None:
-            self._conn.execute("DELETE FROM postings WHERE key IN (SELECT key FROM att)")
-            self._conn.execute("DELETE FROM att")
+            self._delete_files()
             if granted:
                 self._conn.execute("INSERT OR IGNORE INTO pending (id) SELECT id FROM msg WHERE has_files=1 ORDER BY sort_ts DESC")
             self._set_meta("files_grant", granted)

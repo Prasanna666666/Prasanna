@@ -56,7 +56,11 @@ def check_draft(message: dict[str, Any]) -> dict[str, Any]:
     """An unfinished message worth keeping: recipients and words may still be missing or half typed, but nothing may break a header or the bounds."""
     for name in ("to", "cc", "bcc"):
         people = message.get(name, [])
-        if not isinstance(people, list) or len(people) > MAX_RECIPIENTS or not all(isinstance(a, str) and len(a) <= MAX_ADDRESS and a.isprintable() for a in people):
+        if (
+            not isinstance(people, list)
+            or len(people) > MAX_RECIPIENTS
+            or not all(isinstance(a, str) and len(a) <= MAX_ADDRESS and a.isprintable() for a in people)
+        ):
             raise ComposeError("bad_recipients")
     for name, most in (("subject", MAX_SUBJECT), ("thread_id", 128), ("in_reply_to", 998), ("references", 4000)):
         value = message.get(name, "")

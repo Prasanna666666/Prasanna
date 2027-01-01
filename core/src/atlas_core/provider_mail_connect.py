@@ -44,7 +44,9 @@ class ProviderMailConnect:
         self._lock = threading.Lock()
         self._resume_lock = threading.Lock()
         self._active: _SignIn | None = None
-        self.forgotten: Callable[[], None] | None = None  # told when the owner disconnects Gmail, so what was copied from it is deleted
+        # connecting is the owner's consent to read, disconnecting withdraws it: the host turns both into the Mail source grants
+        self.connected: Callable[[str, bool], None] | None = None  # (provider, whether the owner just signed in)
+        self.forgotten: Callable[[str, str], None] | None = None  # (owner, provider)
         self._epoch = 0  # moves when a link is replaced by a new sign-in or ended, never when the same kept sign-in is resumed
         self._closed = False
 
@@ -84,6 +86,8 @@ class ProviderMailConnect:
                     self._sessions.install(pending.owner, credentials, owner_current=owner_current)
                     self._epoch += 1
                     status = "connected"
+            if status == "connected" and self.connected is not None:
+                self.connected(pending.provider, True)  # before "connected" is reported, so the first question can already read
         except OSError:
             pass  # fixed status; never surface or store the callback, codes or provider bodies
         finally:
@@ -110,6 +114,8 @@ class ProviderMailConnect:
                 self._sessions.install(owner, credentials, owner_current=owner_current)
         except OSError:
             return False
+        if self.connected is not None:
+            self.connected("gmail", False)
         self._sessions.learn_account(owner, "gmail", owner_current=owner_current)
         return True
 
@@ -208,8 +214,8 @@ class ProviderMailConnect:
         if pending is not None:
             pending.callback.close()
             pending.oauth.cancel(owner)
-        if provider == "gmail" and self.forgotten is not None:
-            self.forgotten()
+        if self.forgotten is not None:
+            self.forgotten(owner, provider)
         return cleared, revoked
 
     def close(self) -> None:
@@ -249,9 +255,13 @@ class DesktopMailPort:
         """Resume the kept sign-in when there is no live link."""
         self._connect.ensure(owner, provider, owner_current=owner_current)
 
-    def on_forgotten(self, callback: Callable[[], None]) -> None:
-        """Call this when the owner disconnects Gmail."""
-        self._connect.forgotten = callback
+    def on_link_change(self, connected: Callable[[str, bool], None], forgotten: Callable[[str, str], None]) -> None:
+        """Call these when a mail account is connected and when the owner disconnects one."""
+        self._connect.connected, self._connect.forgotten = connected, forgotten
+
+    def linked(self, owner: str, provider: str) -> bool:
+        """Whether this provider has a live sign-in now. No network."""
+        return self._sessions.connected(owner, provider)
 
     def link_stamp(self, owner: str, provider: str, current: Callable[[], bool]) -> int | None:
         """The sign-in that evidence read now belongs to; None when there is none. No network."""

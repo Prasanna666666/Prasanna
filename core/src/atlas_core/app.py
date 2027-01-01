@@ -21,6 +21,7 @@ import secrets
 import shutil
 import stat
 import threading
+import uuid
 import time
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import astuple, dataclass, field, replace
@@ -72,7 +73,7 @@ from .connected_portfolio import summarize as connected_portfolio_summary
 from .connector_transport import request as connector_request
 from .connectors import Adapter, ConnectorHub, SecretStore, catalogue
 from .consent import ConsentService, IndexingChoice
-from .designation import SCHEMA_VERSION as designation_schema
+from .designation import SCHEMA_VERSION as designation_schema, DesignationError, OnboardingDecision
 from .designation import DesignationStore, RollbackAnchor
 from .desktop_actions import DesktopDriver, register_desktop_actions
 from .desktop_bridge import DesktopPort, DesktopSession, mac_windows
@@ -839,6 +840,8 @@ class Core:
         self.mail_mirror, self.live_mail = self._build_mail_reading(c, mail_sessions)
         self.mail_outbox = self._build_mail_outbox(c, mail_sessions)
         if c.mail_public_clients:
+            self._follow_mail_links()
+        if c.mail_public_clients:
             self._retriever.set_live_mail(self.live_mail)
             self._sources.set_live_mail(self.live_mail)
             self.consent.set_live_mail(self.live_mail)
@@ -971,7 +974,6 @@ class Core:
             transport=connector_request,
             yield_to=self._mail_sync_yields,
         )
-        self.direct_mail.on_forgotten(mirror.purge)
         return mirror, MirroredAndLive(mirror, live) if others else mirror
 
     def _build_mail_outbox(self, c: CoreConfig, sessions: ProviderMailSession) -> MailOutbox | None:
@@ -990,6 +992,38 @@ class Core:
         if self.action_gateway is not None:
             outbox.register(self.action_gateway)
         return outbox
+
+    def _follow_mail_links(self) -> None:
+        """Owner rule: connecting mail is the consent to read it; disconnecting withdraws it and deletes the copy. Sending is approved per message."""
+        rules = load_rules()
+        self.designation.register_purge(rules.mail_index_source, self.mail_mirror.purge if self.mail_mirror is not None else lambda: None)
+        self.designation.register_purge(rules.attachment_type, self.mail_mirror.drop_files if self.mail_mirror is not None else lambda: None)
+        self.direct_mail.on_link_change(self._allow_mail_reading, self._withdraw_mail_reading)
+
+    def _allow_mail_reading(self, _provider: str, fresh: bool) -> None:
+        """Grant the mail sources. After a restart (not fresh) only a source never decided is granted: a withdrawal stays withdrawn."""
+        rules = load_rules()
+        self.designation.run_pending_purges()
+        wanted = {
+            source
+            for source in (rules.mail_index_source, rules.attachment_type)
+            if self.designation.lifecycle(source) != "enabled" and (fresh or self.designation.lifecycle(source) == "not_configured")
+        }
+        if not wanted:
+            return
+        try:
+            self.designation.apply(OnboardingDecision(enable=frozenset(wanted)), f"mail-{uuid.uuid4().hex}")
+        except DesignationError as error:
+            logging.getLogger(__name__).warning("mail consent was not recorded: %s", type(error).__name__)
+
+    def _withdraw_mail_reading(self, owner: str, provider: str) -> None:
+        if provider == "gmail" and self.mail_mirror is not None:
+            self.mail_mirror.purge()
+        if any(self.direct_mail.linked(owner, other) for other in self.config.mail_public_clients if other != provider):
+            return  # another connected account is still read under these grants
+        rules = load_rules()
+        for source in (rules.attachment_type, rules.mail_index_source):
+            self.designation.withdraw(source, f"mail-{uuid.uuid4().hex}")
 
     def _mail_owner(self) -> str | None:
         owner = self.clients.active_owner()
