@@ -883,6 +883,7 @@ class Core:
         self.server: UnixServer | None = None
         self._written: dict[str, int | None] = {}  # each own store's change count when it was last looked at
         self._read_again_at = 0.0  # when the reading agent may try again after the model could not be used
+        self._reply_again_at = 0.0
         self._earlier_photos: EarlierPhotos | None = None  # open only while photos are being looked up in it
         self._own_change: set[str] = set()  # due only because the owner saved something in Atlas, so nothing outside it is read
         self._scanned: dict[str, datetime] = {}
@@ -2448,6 +2449,7 @@ class Core:
             self.operations.sweep_approval_previews()
         self._index_slice()
         self._read_new_items()
+        self._prepare_replies()
         self._look_at_photos()
 
     def _read_new_items(self) -> None:
@@ -2489,6 +2491,24 @@ class Core:
         pair = (entries[0].model_id, primary.model_id) if primary and entries[0].resident_bytes < primary.resident_bytes else (None, None)
         self._reader_models = (time.monotonic(), pair)
         return pair
+
+    def _prepare_replies(self) -> None:
+        """Write the next reply waiting mail needs, as an encrypted draft. The owner sends it, or not, from the Mail screen."""
+        if self.mail_mirror is None or self.mail_outbox is None or time.monotonic() < self._reply_again_at:
+            return
+        if self._foreground_requested() or self._host_pressure != "normal" or self._stop.is_set():
+            return
+        try:
+            found = self.mail_mirror.next_to_answer()
+            if found is None:
+                return
+            source_id, mail = found
+            if body := self.service.write_reply(mail):
+                self.mail_outbox.save({"reply_to": source_id, "body": body[:20_000]})
+            self.mail_mirror.mark("prepared", source_id)
+        except (CoreError, MailError, ModelUnavailable, RuntimeFailure, PermissionRevoked, PolicyViolation) as error:
+            self._reply_again_at = time.monotonic() + READ_AGAIN_SECONDS
+            self.config.log.emit("reading.waits", "service", "reading-agent", error_code="internal_error", exception=type(error).__name__)
 
     def _look_at_photos(self) -> None:
         """The photo agent: first takes over what an earlier photo index already found, so it can be searched at once, then looks at

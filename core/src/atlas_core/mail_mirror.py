@@ -67,6 +67,7 @@ _READABLE = "status IN ('ok','partial')"  # never unreadable, blocked or not yet
 _RECHECK_SECONDS = 300.0
 _NEEDS = {"bill": "pay", "reply_owed": "reply", "appointment_travel": "confirm"}
 _SNIPPET, _MOST_LISTED = 200, 50
+_ANSWERED_FROM = 4000  # characters of a message a reply is written from
 _MOST_DOWNLOAD = 25 * 1024 * 1024
 _OK, _FORBIDDEN, _NOT_FOUND, _BUSY, _SERVER_ERROR = 200, 403, 404, 429, 500
 _SCHEMA = """
@@ -80,8 +81,15 @@ CREATE TABLE IF NOT EXISTS att (source_id TEXT PRIMARY KEY, key TEXT UNIQUE, mes
 CREATE INDEX IF NOT EXISTS att_message ON att (message_id);
 CREATE INDEX IF NOT EXISTS msg_newest ON msg (sort_ts);
 CREATE INDEX IF NOT EXISTS msg_thread ON msg (thread);
+CREATE TABLE IF NOT EXISTS prepared (source_id TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS dismissed (source_id TEXT PRIMARY KEY);
 """
 log = logging.getLogger(__name__)
+# What still waits for the owner: not put aside, and not already answered by the owner later in its thread.
+_WAITING = (
+    "needs IS NOT NULL AND source_id NOT IN (SELECT source_id FROM dismissed) AND ' '||labels||' ' NOT LIKE '% SENT %' AND NOT EXISTS "
+    "(SELECT 1 FROM msg s WHERE s.thread=msg.thread AND s.thread<>'' AND s.sort_ts>msg.sort_ts AND ' '||s.labels||' ' LIKE '% SENT %')"
+)
 
 
 def _addresses(values: list[str], *, exclude: set[str]) -> list[str]:
@@ -809,11 +817,8 @@ class MailMirror(IndexStore):
             if not self._readable(rules.mail_index_source):
                 return {"status": "off", "synced": 0, "total": 0, "scanner": "running" if scanner_running() else "not_running", "messages": []}
             where, values = ["1"], []
-            if view == "needs_you":  # a message the owner already answered in its thread no longer waits
-                where.append(
-                    "needs IS NOT NULL AND ' '||labels||' ' NOT LIKE '% SENT %' AND NOT EXISTS (SELECT 1 FROM msg s WHERE s.thread=msg.thread "
-                    "AND s.thread<>'' AND s.sort_ts>msg.sort_ts AND ' '||s.labels||' ' LIKE '% SENT %')"
-                )
+            if view == "needs_you":
+                where.append(_WAITING)
             for word in terms(query):  # every word typed, each in its singular or plural form
                 forms = sorted({word, *_forms(word)})
                 where.append(f"key IN (SELECT key FROM postings WHERE term IN ({','.join('?' for _ in forms)}))")  # nosec B608 - placeholders only
@@ -830,6 +835,31 @@ class MailMirror(IndexStore):
             "scanner": "running" if scanner_running() else "not_running",
             "messages": [self._entry(row) for row in rows],
         }
+
+    # -- replies written ahead -----------------------------------------------------------------------------------------------------------------
+    def next_to_answer(self) -> tuple[str, str] | None:
+        """The newest message that waits for an answer and has no reply written yet, as (id, its words); None when there is none."""
+        with self._lock:
+            if not self._readable(load_rules().mail_index_source):
+                return None
+            row = self._conn.execute(
+                f"SELECT source_id, sender, subject, body FROM msg WHERE {_WAITING} AND needs IN ('reply','confirm') "  # nosec B608 - fixed text
+                "AND status NOT IN ('blocked','unchecked') AND source_id NOT IN (SELECT source_id FROM prepared) ORDER BY sort_ts DESC LIMIT 1"
+            ).fetchone()
+        if row is None:
+            return None
+        return row["source_id"], f"From: {row['sender']}\nSubject: {row['subject']}\n\n{row['body'][:_ANSWERED_FROM]}"
+
+    def mark(self, table: str, source_id: str) -> bool:
+        """Remember that a message has its reply written ("prepared") or that the owner put it aside ("dismissed")."""
+        if table not in ("prepared", "dismissed"):
+            raise ValueError("unknown mark")
+        with self._lock:
+            if not self._readable(load_rules().mail_index_source):
+                return False
+            self._write_guard = lambda: None
+            self._transaction(lambda: self._conn.execute(f"INSERT OR IGNORE INTO {table} (source_id) VALUES (?)", (source_id,)))  # nosec B608 - fixed names
+        return True
 
     def screen_open(self, source_id: str) -> dict[str, Any] | None:
         """One message with its words and what a reply needs; None when it is not there. A held message carries no words."""

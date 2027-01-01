@@ -855,6 +855,7 @@ NEW_PATHS = {
     "/v1/mail/list",  # MAIL: owner-only Mail screen over the checked local copy
     "/v1/mail/open",
     "/v1/mail/attachment",
+    "/v1/mail/dismiss",  # MAIL: a message the owner put aside no longer waits
     "/v1/mail/drafts",  # MAIL-04: owner-only encrypted Gmail drafts; sending is the approval-gated "mail.send" action, not a path
     "/v1/mail/drafts/open",
     "/v1/mail/drafts/discard",

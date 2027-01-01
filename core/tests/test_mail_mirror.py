@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import base64
 import json
+import threading
 from email.message import EmailMessage
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
 from atlas_core import mail_safety
+from atlas_core.app import Core
 from atlas_core.contracts import validate
 from atlas_core.evidence import resolve
 from atlas_core.ledger import Ledger, MirrorSource
@@ -316,3 +319,40 @@ def test_the_ledger_reads_every_copied_mail_and_file_and_forgets_them_with_the_c
     ledger.purge(FILES)
     assert ledger.rows({MAIL, FILES}) == []
     ledger.close()
+
+
+def test_a_waiting_message_is_offered_for_a_reply_once_and_a_put_aside_one_no_longer_waits(world: World) -> None:
+    fill(world)
+    world.gmail.messages["q"] = (raw("Saturday", "Could you let me know whether you can come on Saturday?"), ["INBOX", "CATEGORY_PERSONAL"])
+    world.sync()
+    found = world.mirror.next_to_answer()
+    assert found is not None and "Subject: Saturday" in found[1] and "come on Saturday" in found[1]
+    assert world.mirror.mark("prepared", found[0]) and world.mirror.next_to_answer() is None  # written once, never again
+    waiting = [m["subject"] for m in world.mirror.screen_list("needs_you")["messages"]]
+    assert "Saturday" in waiting
+    assert world.mirror.mark("dismissed", found[0])
+    assert "Saturday" not in [m["subject"] for m in world.mirror.screen_list("needs_you")["messages"]]
+    with pytest.raises(ValueError):
+        world.mirror.mark("msg", found[0])
+    world.grants.clear()
+    assert world.mirror.next_to_answer() is None and not world.mirror.mark("dismissed", found[0])
+
+
+def test_the_core_writes_one_reply_ahead_and_waits_while_a_question_is_running() -> None:
+    saved, marked = [], []
+    waiting = [("src-1", "From: Sam\nSubject: Saturday\n\nCan you come?")]
+    core = SimpleNamespace(
+        mail_mirror=SimpleNamespace(next_to_answer=lambda: waiting.pop() if waiting else None, mark=lambda *a: marked.append(a)),
+        mail_outbox=SimpleNamespace(save=saved.append),
+        service=SimpleNamespace(write_reply=lambda mail: "Yes, I can."),
+        _reply_again_at=0.0,
+        _foreground_requested=lambda: True,
+        _host_pressure="normal",
+        _stop=threading.Event(),
+    )
+    Core._prepare_replies(core)
+    assert not saved  # a question comes first
+    core._foreground_requested = lambda: False
+    Core._prepare_replies(core)
+    Core._prepare_replies(core)
+    assert saved == [{"reply_to": "src-1", "body": "Yes, I can."}] and marked == [("prepared", "src-1")]

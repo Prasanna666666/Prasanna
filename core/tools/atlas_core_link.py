@@ -197,6 +197,7 @@ ATTACHMENT_PATHS = frozenset(
     {
         "/v1/mail/list",  # the Mail screen: reads from the checked local copy
         "/v1/mail/open",
+        "/v1/mail/dismiss",
         "/v1/mail/attachment",
         "/v1/mail/drafts",  # saved drafts; nothing here sends
         "/v1/mail/drafts/open",

@@ -3562,6 +3562,15 @@ class TaskService:
         context = self._builder.build(token, "What does this mean for the owner?", [], d.clock(), purpose="understand", facts=(window,))
         return self._giving_way(lambda: str(self._model.plan(token, context, d.clock()).text), choice)
 
+    def write_reply(self, mail: str) -> str:
+        """One local model call that writes a reply for the owner to approve, under a permit for the mail source. Nothing is sent by it."""
+        d = self._d
+        _, token = d.policy.decide([load_rules().mail_index_source], d.clock())
+        if token is None:
+            raise CoreError("source_denied")
+        context = self._builder.build(token, "Write the owner's reply to this mail.", [], d.clock(), purpose="mail_reply", facts=(mail,))
+        return self._giving_way(lambda: str(self._model.plan(token, context, d.clock()).text), None).strip()
+
     # -- the ledger: everything read, linked, under the grants that hold now --------------------------------------------------------------
     def ledger_entries(self, permitted: Collection[str]) -> tuple[list[entries.Entry], dict[str, dict[str, int]]]:
         """The linked entries of the permitted sources and how far each has been read. Payments mark bills paid only under a Finance grant."""

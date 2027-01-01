@@ -2061,3 +2061,11 @@ Owner direction: a mail page that leads through the mail needing action, opens m
 
 - Pages now send `base-uri 'none'` and `form-action 'self' https://accounts.google.com` (the Google sign-in follows a form post).
 - The sign-in cookie keeps the value of the launch link. A separate cookie value adds no protection unless the link also stops working after one use, which would change how the owner opens the app. Not changed.
+
+## 1 Jan 2027 - The Mail page is a queue of prepared actions
+
+Owner: the page should be ready with Atlas's actions waiting for approval, not a mail list, with no search box. Replaces "One Mail screen on the website" above.
+
+- One card for each message that waits. The Core writes the reply ahead with the local model, as an encrypted draft. "Approve" sends exactly the words on the card, bound by their digest and the single-use `mail.send` approval; a reply with a part left in brackets cannot be approved.
+- A bill gets a calendar reminder on the day the mail names, saved only on approval. Atlas pays nothing and has no bank link; the card shows the amount, account number (only if its check digits hold) and reference from the mail for the owner's bank app.
+- "Not now" puts a message aside (`POST /v1/mail/dismiss`). Every card has the same buttons: Approve, Edit, Not now. The rest of the recent mail is a short list under the cards (owner: "where is the mail list"), with no search box; searching mail is done in Chat.

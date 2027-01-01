@@ -265,6 +265,7 @@ MAIL_DRAFT_DISCARD = "/v1/mail/drafts/discard"
 MAIL_LIST = "/v1/mail/list"  # owner-only POSTs: the Mail screen over the local Gmail copy
 MAIL_OPEN = "/v1/mail/open"
 MAIL_ATTACHMENT = "/v1/mail/attachment"
+MAIL_DISMISS = "/v1/mail/dismiss"  # owner-only: a message the owner put aside or dealt with no longer waits
 MAIL_USEFUL = "/v1/mail/useful"  # owner-only GET: Mail items to act on (kind, sender, date); no query, no subject or body
 OCR_DRAFT_SEARCH = "/v1/library/scan-drafts"
 OCR_DRAFT_REVIEW = "/v1/library/scan-drafts/review"
@@ -747,6 +748,7 @@ class CoreApi:
             MAIL_LIST: lambda: self._mail_screen(request, client, MAIL_LIST),
             MAIL_OPEN: lambda: self._mail_screen(request, client, MAIL_OPEN),
             MAIL_ATTACHMENT: lambda: self._mail_screen(request, client, MAIL_ATTACHMENT),
+            MAIL_DISMISS: lambda: self._mail_screen(request, client, MAIL_DISMISS),
             MAIL_DRAFTS: lambda: self._mail_drafts(request, client, MAIL_DRAFTS),
             MAIL_DRAFT_OPEN: lambda: self._mail_drafts(request, client, MAIL_DRAFT_OPEN),
             MAIL_DRAFT_DISCARD: lambda: self._mail_drafts(request, client, MAIL_DRAFT_DISCARD),
@@ -1085,6 +1087,9 @@ class CoreApi:
             if mirror is None:  # no Gmail sign-in is set up on this computer
                 return self._owner_reply(client, {"status": "off", "synced": 0, "total": 0, "scanner": "not_running", "messages": []}, "MailList")
             return self._owner_reply(client, mirror.screen_list(body["view"], body.get("query", ""), body.get("limit", 50)), "MailList")
+        if path == MAIL_DISMISS:
+            validate("MailOpenRequest", body, "1.1")
+            return self._owner_reply(client, {"discarded": bool(mirror and mirror.mark("dismissed", body["id"]))}, "MailDraftDiscard")
         if path == MAIL_OPEN:
             validate("MailOpenRequest", body, "1.1")
             found, contract = mirror and mirror.screen_open(body["id"]), "MailMessage"

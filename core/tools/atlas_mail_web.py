@@ -1,42 +1,59 @@
-"""The Mail screen: what waits for the owner, the rest of the mail, reading with attachments, writing, drafts and sending.
+"""The Mail screen: what Atlas has made ready, waiting for the owner's approval.
 
-Every word shown comes from the Core, which reads its checked local copy. A held message (blocked or not yet checked for malware) shows its sender and
-subject only. Nothing is sent by writing it: "Review" asks the Core for an approval of exactly this message, the owner sees what will go out, and only
-"Send now" approves that one message. Mail text is shown as plain text, so no link or markup in it does anything.
+One card for each message that needs the owner. A reply is already written by the local model: "Approve" sends exactly the words on the card,
+once. A bill gets a calendar reminder to approve. The rest of the
+recent mail is a short list underneath. Nothing is sent or saved until the owner presses the button. A held message (blocked or not yet
+checked for malware) shows its sender and subject only. Mail text is shown as plain text, so no link or markup in it does anything.
 """
 
 from __future__ import annotations
 
 import base64
 import binascii
+import hashlib
 import html
+import json
+import re
 import secrets
 from collections.abc import Mapping
+from datetime import date, datetime
 from typing import Any
 from urllib.parse import quote, urlencode
 
+import atlas_calendar_web as calendar_web
 from atlas_page_web import _CSS, PAGE_CSS
 from atlas_shell import close_shell, open_shell
+
+from atlas_core.mail_attachment_facts import stated_amount
 
 PATH = "/mail"
 FILE_PATH = "/mail/file"
 DRAFT_POST, SAVE_POST, SEND_POST = "/mail/draft", "/mail/save", "/mail/send"
-POST_PATHS = frozenset((DRAFT_POST, SAVE_POST, SEND_POST))
+APPROVE_POST, SKIP_POST, REMIND_POST = "/mail/approve", "/mail/skip", "/mail/remind"
+POST_PATHS = frozenset((DRAFT_POST, SAVE_POST, SEND_POST, APPROVE_POST, SKIP_POST, REMIND_POST))
+_MOST_CARDS, _MOST_OTHER = 50, 50  # the most one list from the Core holds
 MAX_FORM_BYTES = 300_000
 NEEDS = {"pay": ("To pay", "money"), "reply": ("To answer", "inbox"), "confirm": ("To confirm", "travel")}
 DRAFT_FIELDS = ("draft_id", "to", "cc", "bcc", "subject", "body", "thread_id", "in_reply_to", "references")
 
 MAIL_CSS = """
-.mail-row{display:grid;grid-template-columns:minmax(0,13em) minmax(0,1fr) auto;gap:2px 16px;align-items:baseline;padding:13px 0;border-top:1px solid var(--line);color:inherit;text-decoration:none}
-.mail-row:first-of-type{border-top:0}.mail-row:hover{text-decoration:none;color:var(--accent)}.mail-row b,.mail-row span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.mail-row span small{color:var(--muted);margin-left:10px}.mail-row time{color:var(--muted);font-size:.86rem}
 .sheet{background:var(--surface);border-radius:26px;padding:26px;box-shadow:var(--lift-1);margin-top:18px}.sheet h2{margin:0 0 6px;font-size:1.25rem}
 .sheet .body{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55;margin-top:18px}.sheet dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 16px;margin:0}
-.sheet dt{color:var(--muted)}.sheet dd{margin:0;overflow-wrap:anywhere}.files{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px;padding:0;list-style:none}
+.sheet dt{color:var(--muted)}.sheet dd{margin:0;overflow-wrap:anywhere}.files{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px;padding:0;list-style:none}
 .files a{display:inline-flex;gap:8px;padding:10px 14px;border:1px solid var(--line);border-radius:14px;text-decoration:none;color:inherit}
-.acts{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px;align-items:center}.acts form{margin:0}.compose{display:grid;gap:14px}.compose label,.compose input{width:100%}
-.compose textarea{min-height:16rem}.held{color:var(--warn,#a05a00)}.story .who{font-weight:650}.story .subject{overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
-@media (max-width:700px){.mail-row{grid-template-columns:minmax(0,1fr) auto}.mail-row span{grid-column:1/-1;white-space:normal}.sheet{padding:18px}}
+.acts{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px;align-items:center}.acts form{margin:0}.compose{display:grid;gap:14px}.compose label,.compose input{width:100%}
+.compose textarea{min-height:16rem}.held{color:var(--warn,#a05a00)}.queue .kicker{color:var(--accent);font-weight:650}.queue .from{color:var(--muted);margin:0}
+.ready{border:1px solid var(--line);border-radius:18px;padding:14px 18px;margin-top:14px}.ready .body{margin-top:8px}.ready small{color:var(--muted)}
+.queue details{margin-top:12px}.queue summary{cursor:pointer;color:var(--muted)}.remind{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0}
+.queue .acts button,.queue .acts a.btn,.queue .acts .edit>summary{box-sizing:border-box;height:46px;min-height:46px;margin:0;display:inline-flex;align-items:center;justify-content:center;min-width:7.5em;font:inherit;font-weight:650;border-radius:12px;text-decoration:none}
+.queue .acts>a.btn,.queue .acts>form:last-of-type:not(.remind) button,.queue .acts .edit>summary{background:transparent;color:var(--accent);border:1px solid var(--line);box-shadow:none;cursor:pointer}
+.queue .acts{align-items:flex-start}.queue .edit{margin:0}.queue .edit>summary{list-style:none;padding:0 18px}.queue .edit[open]>summary{margin-bottom:10px}
+.other a{display:flex;justify-content:space-between;gap:16px;padding:13px 0;border-top:1px solid var(--line);color:inherit;text-decoration:none}.other a:first-of-type{border-top:0}
+.other span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.other time{color:var(--muted);white-space:nowrap}
+.sheet.queue{padding:16px 20px;margin-top:12px}.queue h2{font-size:1.05rem;margin:0}.queue .kicker{display:inline-block;margin-right:10px;font-size:.86rem}.queue h2{display:inline}
+.queue .from{font-size:.86rem;margin:2px 0 0}.queue details{margin-top:6px}.queue .files{margin-top:8px}.queue .files a{padding:6px 10px}
+.queue .ready{padding:10px 14px;margin-top:8px;border-radius:14px}.queue .ready .body{margin-top:4px}.queue .ready dl{margin:6px 0;gap:2px 14px}.queue .acts{margin-top:10px}
+@media (max-width:700px){.sheet{padding:18px}}
 """
 
 
@@ -73,29 +90,153 @@ def _link(**query: str) -> str:
     return f"{PATH}?{urlencode(query)}"
 
 
-WRITE = _button(DRAFT_POST, "Write")
+WRITE = _button(DRAFT_POST, "Write a new mail")
+_MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+_SAID_DAY = re.compile(r"\b(\d{4}-\d\d-\d\d)\b|\b(\d{1,2})(?:st|nd|rd|th)?\s+(" + "|".join(_MONTHS) + r")[a-z]*\.?(?:\s+(\d{4}))?", re.IGNORECASE)
 
 
-def _row(message: Mapping[str, Any]) -> str:
-    held = message.get("held")
-    detail = f"<small class='held'>{_e(held)}</small>" if held else f"<small>{_e(message.get('snippet'))}</small>"
-    clip = f" · {len(message['attachments'])} file{'s' if len(message['attachments']) > 1 else ''}" if message.get("attachments") else ""
+def _due(text: str, sent: str) -> str:
+    """The first day the mail names, as a date to check on the reminder; "" when it names none."""
+    for found in _SAID_DAY.finditer(text):
+        try:
+            if found[1]:
+                return date.fromisoformat(found[1]).isoformat()
+            made = date.fromisoformat(sent[:10])
+            day = date(int(found[4] or made.year), _MONTHS.index(found[3].lower()) + 1, int(found[2]))
+            return (day.replace(year=day.year + 1) if not found[4] and day < made else day).isoformat()
+        except ValueError:
+            continue
+    return ""
+
+
+_IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]){11,30}\b")
+_IBAN_MIN, _IBAN_MAX = 15, 34  # the shortest and longest account number any country issues
+_REFERENCE = re.compile(r"\b(?:reference|ref\.|invoice (?:no\.?|number))\s*[:#]?\s*((?=[A-Z0-9/-]*\d)[A-Z0-9][A-Z0-9/-]{3,34})", re.IGNORECASE)
+
+
+def _iban(text: str) -> str:
+    """The one account number in the mail that passes its own check digits; "" when there is none, or more than one."""
+    found = set()
+    for match in _IBAN.finditer(text):
+        plain = match[0].replace(" ", "")
+        if _IBAN_MIN <= len(plain) <= _IBAN_MAX and int("".join(str(int(c, 36)) for c in plain[4:] + plain[:4])) % 97 == 1:
+            found.add(plain)
+    return found.pop() if len(found) == 1 else ""
+
+
+def _to_pay(text: str) -> str:
+    """What the owner types into the bank app, as far as the mail states it. Only what is found is shown."""
+    amount, account, reference = stated_amount(text, alone=True), _iban(text), _REFERENCE.search(text)
+    rows = (("Amount", f"{amount[1] or ''} {amount[0]}".strip() if amount else ""), ("Account", account), ("Reference", reference[1] if reference else ""))
+    found = "".join(f"<dt>{label}</dt><dd>{_e(value)}</dd>" for label, value in rows if value)
+    check = "<small>Check the account against the invoice before you pay.</small>" if account else ""
+    return f"<dl>{found}</dl>{check}" if found else ""
+
+
+def _seen(payload: Mapping[str, Any]) -> str:
+    """A digest of exactly what the card showed, so that approving can never send anything else."""
+    return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
+
+
+def _files(ident: str, message: Mapping[str, Any]) -> str:
+    rows = "".join(
+        f"<li><a href='{FILE_PATH}?{_e(urlencode({'id': ident, 'part': str(a.get('part'))}))}' download>{_e(a.get('name'))}<small>{int(a.get('size') or 0) // 1024 + 1} KB</small></a></li>"
+        for a in ([] if message.get("held") else message.get("attachments") or [])
+    )
+    return f"<ul class='files'>{rows}</ul>" if rows else ""
+
+
+def _reply_block(draft: Mapping[str, Any], mail: str, can_send: bool) -> str:
+    """The reply as it will go out, with its buttons. A reply with something left open cannot be approved until the owner fills it in."""
+    ident = str(draft.get("draft_id"))
+    copies = "".join(f" · {label} {_e(', '.join(draft.get(name) or []))}" for label, name in (("Cc", "cc"), ("Bcc", "bcc")) if draft.get(name))
+    body = str(draft.get("body") or "")
+    left = bool(re.search(r"\[[^\]\n]{1,60}\]", body)) or not body.strip() or not draft.get("to")
+    approve = _button(APPROVE_POST, "Approve", draft_id=ident, mail=mail, seen=_seen(_payload(draft))) if can_send and not left else ""
+    why = "" if approve else "<small>Fill in what is in brackets first.</small>" if left else "<small>Allow sending for Gmail to approve from here.</small>"
     return (
-        f"<a class='mail-row' href='{_e(_link(id=str(message.get('id'))))}'><b>{_e(_name(message.get('from')))}</b>"
-        f"<span>{_e(message.get('subject') or '(no subject)')}{detail}</span><time>{_e(str(message.get('date', ''))[:10])}{clip}</time></a>"
+        f"<div class='ready'><small>Reply ready. Approve sends it · To {_e(', '.join(draft.get('to') or []))}{copies} · {_e(draft.get('subject'))}</small><div class='body'>{_e(body)}</div></div>"
+        f"<div class='acts'>{approve}<a class='btn' href='{_e(_link(draft=ident))}'>Edit</a>{_button(SKIP_POST, 'Not now', mail=mail, draft_id=ident)}{why}</div>"
     )
 
 
-def _needs_card(message: Mapping[str, Any]) -> str:
-    title, kind = NEEDS.get(str(message.get("needs")), ("Waiting", "inbox"))
-    return (
-        f"<a class='tilecard story urgent k-{kind} w4' href='{_e(_link(id=str(message.get('id'))))}'><span class='kicker'>{title}</span>"
-        f"<div class='who'>{_e(_name(message.get('from')))}</div><div class='subject'>{_e(message.get('subject'))}</div><small>{_e(str(message.get('date', ''))[:10])}</small></a>"
+def _action(message: Mapping[str, Any], opened: Mapping[str, Any], draft: Mapping[str, Any] | None, can_send: bool) -> str:
+    ident = str(message.get("id"))
+    if draft is not None:
+        return _reply_block(draft, ident, can_send)
+    skip = _button(SKIP_POST, "Not now", mail=ident)
+    if message.get("needs") != "pay":
+        return f"<div class='acts'><small>The reply is not written yet.</small>{_button(DRAFT_POST, 'Edit', reply_to=ident)}{skip}</div>"
+    title = f"Pay: {message.get('subject') or _name(message.get('from'))}"[:100]
+    due = _due(f"{message.get('subject')} {opened.get('text')}", str(message.get("date", "")))
+    return _reminder(ident, title, due, _to_pay(str(opened.get("text") or "")), skip)
+
+
+def _reminder(ident: str, title: str, due: str, details: str, skip: str) -> str:
+    """The reminder and the same three buttons as a reply. A day is typed only under Edit, or when the mail names none."""
+
+    def form(day: str, label: str) -> str:
+        return f"<form class='remind' method='post' action='{REMIND_POST}'>{_hidden(mail=ident, title=title, zone='')}{day}<button type='submit'>{label}</button></form>"
+
+    pick = "<label>Day <input type='date' name='day' required></label>"
+    if not due:
+        when, buttons = "The mail names no day; choose one and Approve adds", form(pick, "Approve")
+    else:
+        said = date.fromisoformat(due)
+        when = f"Approve adds, for {said.day} {said:%B %Y}"
+        buttons = form(_hidden(day=due), "Approve") + f"<details class='edit'><summary>Edit</summary>{form(pick, 'Approve')}</details>"
+    ready = (
+        f"<div class='ready'><small>Pay this in your bank app. Atlas cannot pay: it has no link to your bank. {when}, a calendar reminder.</small>"
+        f"{details}<div class='body'>{_e(title)}</div></div>"
     )
+    return f"{ready}<div class='acts'>{buttons}{skip}</div>"
 
 
-def _list(link: Any, view: str, query: str, notice: str) -> bytes:
-    listed = link.post("/v1/mail/list", {"view": "recent", "limit": 50} | ({"query": query} if query else {}))
+def _card(link: Any, message: Mapping[str, Any], drafts: Mapping[str, Mapping[str, Any]], can_send: bool) -> str:
+    ident = str(message.get("id"))
+    title = NEEDS.get(str(message.get("needs")), ("Waiting", "inbox"))[0]
+    head = (
+        f"<span class='kicker'>{title}</span><h2>{_e(message.get('subject') or '(no subject)')}</h2>"
+        f"<p class='from'>{_e(_name(message.get('from')))} · {_e(str(message.get('date', ''))[:10])}</p>"
+    )
+    if message.get("held"):
+        return f"<article class='sheet queue'>{head}<p class='held'>{_e(message.get('held'))}. Its text and files stay closed.</p><div class='acts'>{_button(SKIP_POST, 'Not now', mail=ident)}</div></article>"
+    opened = link.post("/v1/mail/open", {"id": ident}) or {}
+    read = f"<details><summary>Read the mail</summary><div class='body'>{_e(opened.get('text'))}</div></details>"
+    draft = drafts.pop(str(opened.get("message_id_header") or "-"), None)
+    return f"<article class='sheet queue'>{head}{_files(ident, opened)}{read}{_action(message, opened, draft, can_send)}</article>"
+
+
+def _drafts(link: Any, listed: Mapping[str, Any]) -> tuple[dict[str, Mapping[str, Any]], list[Mapping[str, Any]]]:
+    """The saved drafts: those that answer a message, by that message, and the rest."""
+    replies: dict[str, Mapping[str, Any]] = {}
+    others: list[Mapping[str, Any]] = []
+    for row in (listed.get("drafts") or [])[: _MOST_CARDS * 2]:
+        draft = _draft(link, str(row.get("draft_id")))
+        if draft is None:
+            continue
+        answers = str(draft.get("in_reply_to") or "")
+        if answers and answers not in replies:
+            replies[answers] = draft
+        else:
+            others.append(draft)
+    return replies, others
+
+
+def _other(link: Any, waiting: list[Mapping[str, Any]]) -> str:
+    """The rest of the recent mail, a short list to open from. No search: Chat finds mail."""
+    queued = {str(m.get("id")) for m in waiting}
+    listed = link.post("/v1/mail/list", {"view": "recent", "limit": _MOST_OTHER}) or {}
+    rows = "".join(
+        f"<a href='{_e(_link(id=str(m.get('id'))))}'><span><b>{_e(_name(m.get('from')))}</b> · {_e(m.get('subject') or '(no subject)')}"
+        f"{' · ' + _e(m.get('held')) if m.get('held') else ''}</span><time>{_e(str(m.get('date', ''))[:10])}{' · files' if m.get('attachments') else ''}</time></a>"
+        for m in [m for m in listed.get("messages", []) if str(m.get("id")) not in queued]
+    )
+    return f"<section class='sheet other' aria-label='Other mail'><h2>Other mail</h2>{rows}</section>" if rows else ""
+
+
+def _queue(link: Any, notice: str) -> bytes:
+    listed = link.post("/v1/mail/list", {"view": "needs_you", "limit": _MOST_CARDS})
     if listed is None:
         return _page(_note("Mail could not be read from the Core just now.", True))
     if listed.get("status") == "off":
@@ -107,22 +248,18 @@ def _list(link: Any, view: str, query: str, notice: str) -> bytes:
         said += _note("The virus scanner is not running, so new mail is held until it has been checked.", True)
     if listed.get("status") == "syncing":
         said += _note(f"Still copying your mail: {listed.get('synced', 0)} of about {listed.get('total', 0)}.")
-    needing = ""
-    if not query:
-        answer = link.post("/v1/mail/list", {"view": "needs_you", "limit": 12}) or {}
-        cards = "".join(_needs_card(m) for m in answer.get("messages", []) if not m.get("held"))
-        needing = f"<section class='burning' aria-label='Needs you'><h2>Needs you</h2><div class='bento'>{cards}</div></section>" if cards else ""
-    search = f"<form method='get' action='{PATH}' role='search'><input type='search' name='q' value='{_e(query)}' aria-label='Search mail' placeholder='Search mail'></form>"
-    rows = "".join(_row(m) for m in listed.get("messages", [])) or "<p>Nothing here.</p>"
-    drafts = (link.fetch("/v1/mail/drafts") or {}).get("drafts") or []
-    kept = "".join(
-        f"<a class='mail-row' href='{_e(_link(draft=str(d.get('draft_id'))))}'><b>{_e(', '.join(d.get('to') or []) if isinstance(d.get('to'), list) else d.get('to')) or 'No recipient'}</b>"
-        f"<span>{_e(d.get('subject') or '(no subject)')}</span><time>{_e(str(d.get('updated', ''))[:10])}</time></a>"
-        for d in drafts
-    )
-    kept = f"<section class='sheet' aria-label='Drafts'><h2>Drafts</h2>{kept}</section>" if kept else ""
-    title = "Found" if query else "Recent"
-    return _page(f"{said}{needing}<section class='sheet' aria-label='{title}'><h2>{title}</h2>{search}{rows}</section>{kept}", WRITE)
+    saved = link.fetch("/v1/mail/drafts") or {}
+    can_send = bool(saved.get("can_send"))
+    replies, others = _drafts(link, saved)
+    cards = [_card(link, message, replies, can_send) for message in listed.get("messages", [])]
+    cards += [
+        f"<article class='sheet queue'><span class='kicker'>Your draft</span><h2>{_e(d.get('subject') or '(no subject)')}</h2>{_reply_block(d, '', can_send)}</article>"
+        for d in [*others, *replies.values()]
+    ]
+    more = f" The newest {_MOST_CARDS} are shown." if len(listed.get("messages", [])) >= _MOST_CARDS else ""
+    count = f"<p role='status'>{len(cards)} waiting for you.{more}</p>" if cards else "<div class='sheet'><h2>Nothing is waiting for you</h2></div>"
+    zone = "<script>for(const f of document.querySelectorAll('input[name=zone]'))f.value=Intl.DateTimeFormat().resolvedOptions().timeZone</script>"
+    return _page(said + count + "".join(cards) + _other(link, listed.get("messages", [])) + zone, WRITE)
 
 
 def _open(link: Any, ident: str) -> bytes:
@@ -130,10 +267,7 @@ def _open(link: Any, ident: str) -> bytes:
     if message is None:
         return _page(_note("This message is no longer there.", True) + f"<p><a href='{PATH}'>Back to mail</a></p>", WRITE)
     held = message.get("held")
-    files = "".join(
-        f"<li><a href='{FILE_PATH}?{_e(urlencode({'id': ident, 'part': str(a.get('part'))}))}' download>{_e(a.get('name'))}<small>{int(a.get('size') or 0) // 1024 + 1} KB</small></a></li>"
-        for a in ([] if held else message.get("attachments") or [])
-    )
+    files = _files(ident, message)
     body = f"<p class='held'>{_e(held)}. Its text and files stay closed.</p>" if held else f"<div class='body'>{_e(message.get('text'))}</div>"
     replies = (
         ""
@@ -143,7 +277,7 @@ def _open(link: Any, ident: str) -> bytes:
     sheet = (
         f"<article class='sheet'><h2>{_e(message.get('subject') or '(no subject)')}</h2><dl><dt>From</dt><dd>{_e(message.get('from'))}</dd>"
         f"<dt>To</dt><dd>{_e(message.get('to'))}</dd><dt>Date</dt><dd>{_e(str(message.get('date', ''))[:10])}</dd></dl>"
-        f"<ul class='files'>{files}</ul>{body}<div class='acts'>{replies}<a href='{PATH}'>Back to mail</a></div></article>"
+        f"{files}{body}<div class='acts'>{replies}<a href='{PATH}'>Back to mail</a></div></article>"
     )
     return _page(sheet, WRITE)
 
@@ -180,7 +314,7 @@ def _draft(link: Any, draft_id: str) -> dict[str, Any] | None:
 
 
 def page(link: Any, query: Mapping[str, list[str]]) -> bytes:
-    """GET /mail: the list, one message, or one draft."""
+    """GET /mail: what waits for approval, one message, or one draft."""
 
     def one(name: str, limit: int = 200) -> str:
         return (query.get(name) or [""])[0][:limit]
@@ -191,8 +325,8 @@ def page(link: Any, query: Mapping[str, list[str]]) -> bytes:
         return _open(link, one("id"))
     if one("draft"):
         draft = _draft(link, one("draft"))
-        return _compose(draft) if draft else _list(link, "recent", "", "That draft is no longer there.")
-    return _list(link, "recent", one("q").strip(), one("notice"))
+        return _compose(draft) if draft else _queue(link, "That draft is no longer there.")
+    return _queue(link, one("notice"))
 
 
 def attachment(link: Any, query: Mapping[str, list[str]]) -> tuple[bytes, str] | None:
@@ -218,10 +352,60 @@ def _go(**query: str) -> tuple[None, str]:
     return None, _link(**query) if query else PATH
 
 
+def _approve(link: Any, form: Mapping[str, str]) -> tuple[bytes | None, str]:
+    """Send exactly what the card showed: the approval is for the words on screen, and it is used once."""
+    draft = _draft(link, form.get("draft_id", ""))
+    if draft is None:
+        return _go(notice="That draft is no longer there. Nothing was sent.")
+    if _seen(_payload(draft)) != form.get("seen"):
+        return _go(notice="The reply changed since you saw it. Nothing was sent; look at it again.")
+    key = "mail-" + secrets.token_hex(16)
+    asked = link.mail_send(_payload(draft), key)
+    if not asked or asked.get("status") != "needs_approval":
+        return _go(notice="Not sent. The draft is kept.")
+    answer = _send_now(link, str(draft["draft_id"]), str(asked.get("approval_id")), key)
+    if answer[1] == _link(notice="Sent.") and form.get("mail"):
+        link.post("/v1/mail/dismiss", {"id": form["mail"]})
+    return answer
+
+
+def _skip(link: Any, form: Mapping[str, str]) -> tuple[None, str]:
+    if form.get("draft_id"):
+        link.post("/v1/mail/drafts/discard", {"draft_id": form["draft_id"]})
+    if form.get("mail"):
+        link.post("/v1/mail/dismiss", {"id": form["mail"]})
+    return _go(notice="Put aside.")
+
+
+def _remind(link: Any, form: Mapping[str, str]) -> tuple[None, str]:
+    """The approved reminder: one calendar entry at nine in the morning of the chosen day, then the message no longer waits."""
+    try:
+        day = date.fromisoformat(form.get("day", ""))
+    except ValueError:
+        return _go(notice="Choose a day for the reminder.")
+    zone = form.get("zone") or "UTC"
+    saved: list[dict[str, Any]] = []
+
+    def act(name: str, payload: dict[str, Any]) -> dict[str, Any] | None:
+        answer = link.calendar_act(name, payload)
+        if answer is not None and str(answer.get("status", "done")) == "done":
+            saved.append(answer)
+        return answer
+
+    event = {"title": form.get("title", "")[:100], "day": day.isoformat(), "start": "09:00", "end": "09:15", "zone": zone}
+    calendar_web.handle(calendar_web.CREATE_PATH, event, link.fetch, act, datetime.now().astimezone())
+    if not saved:
+        return _go(notice="The reminder was not saved.")
+    link.post("/v1/mail/dismiss", {"id": form.get("mail", "")})
+    return _go(notice=f"Reminder saved for {day.isoformat()}.")
+
+
 def post(link: Any, path: str, form: Mapping[str, str]) -> tuple[bytes | None, str]:  # noqa: PLR0911 - one return per button pressed
     """(page, "") to show, or (None, location) to go to."""
     if link is None:
         return _go()
+    if path in (APPROVE_POST, SKIP_POST, REMIND_POST):
+        return {APPROVE_POST: _approve, SKIP_POST: _skip, REMIND_POST: _remind}[path](link, form)
     if path == DRAFT_POST:
         body: dict[str, Any] = {"to": [], "cc": [], "bcc": [], "subject": "", "body": ""}
         if form.get("reply_to"):

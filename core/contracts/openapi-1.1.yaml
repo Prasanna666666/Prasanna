@@ -7989,6 +7989,37 @@ paths:
           $ref: '#/components/responses/ErrorVersioned'
         '503':
           $ref: '#/components/responses/ErrorVersioned'
+  /v1/mail/dismiss:
+    post:
+      operationId: dismissMailMessage
+      summary: Put one message aside so it no longer waits. Owner only.
+      x-atlas-status: served by the Core (Mail surface) when Gmail is configured
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/MailOpenRequest
+      responses:
+        '200':
+          description: OK.
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/MailDraftDiscard
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
+        '409':
+          $ref: '#/components/responses/ErrorVersioned'
+        '503':
+          $ref: '#/components/responses/ErrorVersioned'
   /v1/mail/open:
     post:
       operationId: openMailMessage
