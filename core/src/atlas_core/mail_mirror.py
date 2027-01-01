@@ -631,6 +631,16 @@ class MailMirror(IndexStore):
             if source is not None:
                 yield source_id, source.version_sha256, source.text
 
+    def fingerprints(self, source_type: str) -> dict[str, tuple[str, str]] | None:
+        """Source id -> (a cheap version mark, when it was sent) of every readable item, without opening it; None when it may not be read. A
+        message never changes in Gmail, so the length of its stored text marks the copy."""
+        with self._lock:
+            if not self._readable(source_type):
+                return None
+            table = "att" if source_type == load_rules().attachment_type else "msg"
+            rows = self._conn.execute(f"SELECT source_id, sort_ts, length(body) AS size FROM {table} WHERE {_READABLE}").fetchall()  # nosec B608 - fixed names
+        return {r["source_id"]: (f"{r['size']}@{r['sort_ts']}", iso_utc(r["sort_ts"])) for r in rows}
+
     def reply_seed(self, source_id: str, reply_all: bool = False) -> dict[str, Any] | None:
         """The recipients, subject and thread headers of a reply to one copied message; None when it may not be read."""
         row, kind = self._row(source_id)

@@ -21,7 +21,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, Protocol
 
-from . import ask_workforce, chat_plan, chat_web_tool, goal_workflow, insights, occasions, pages, skill_calls, skill_registry, task_outcome, understanding
+from . import ask_workforce, chat_plan, chat_web_tool, entries, goal_workflow, insights, occasions, pages, skill_calls, skill_registry, task_outcome
 from .answer import (
     NO_EVIDENCE_TEXT,
     AnswerInput,
@@ -100,6 +100,7 @@ from .intelligence import RuntimeFailure, partial_answers
 from .investment_preview import SnapshotError
 from .investment_preview import payload as investment_payload
 from .investment_preview import preview as investment_preview
+from .ledger import Ledger
 from .legacy_vault import unlocked_legacy_vault
 from .mail_compose import ComposeError, DraftStore
 from .memory import OWNER_KINDS, MemoryPort
@@ -123,6 +124,7 @@ from .wall_time import WallTimeError, resolve_wall_time
 HIGHLIGHTS_QUESTION = "What are the most important things in my enabled sources right now? Give a short summary with the key dates and any follow-ups."
 WATCH_REVIEW_QUESTION = "Prepare a short review of these changed local records. Cite key facts and dates. Do not infer changes from missing records."
 WATCH_EXCERPT_LIMIT = 400
+LEDGER_MATCHES = 20  # ledger entries added beside a search; a question for all of something takes them all
 LIBRARY_TEXT_LIMIT = 4000  # the whole passage of a Library result (a block is at most this long in what a page shows)
 GOAL_SOURCE_EXCERPT_LIMIT = 400  # only whole short evidence spans, not clipped false quotes
 FINAL_STATE = {"verified": "completed", "partially_verified": "partially_completed", "unverified": "partially_completed"}
@@ -992,6 +994,7 @@ class Deps:
     finance_records: Callable[[], list[Record]] | None = None  # the Finance records, when this Core has a Finance source (read only under a current grant)
     mode: Callable[[], str] | None = None  # the owner's selected model mode now; a task records it when it is asked and keeps it (UC-L09)
     model_choice: Callable[[], str] | None = None  # the owner's model choice now ("auto" or one eligible model id); recorded and kept the same way (PRD-4-06)
+    ledger: Ledger | None = None  # every item read in full (ledger.py): pages and chat are built from what it holds, under each source's grant
     # CHAT-01: whether a local model the given mode may use is imported and verifies now, before a question whose own words found nothing is planned
     model_eligible: Callable[[str | None], bool] | None = None
     personal_source_priority: Callable[[str, frozenset[str]], tuple[str, ...]] | None = None
@@ -1813,6 +1816,11 @@ class TaskService:
                 },
                 d.clock(),
             )
+        ledger = d.ledger is not None and bool(plan.get("ledger"))
+        if ledger and plan["ledger"]["all"]:  # every one of something: from the whole ledger, not from the best search hits
+            d.store.note(task_id, {"retrieval_started": sorted(token.permitted)}, d.clock())
+            d.faults.hit("after:attempt")
+            return self._step(task_id, lambda: self._with_ledger(task_id, token, question, queries, Retrieved([])))
         if queries:
             # Durable marker immediately before the selected reads, never for sources the model did not choose.
             d.store.note(task_id, {"retrieval_started": sorted(queries)}, d.clock())
@@ -1820,11 +1828,13 @@ class TaskService:
         if not queries:
             # A plan that chose no source reads nothing. One that could not be read, even on the second try, decided nothing, so the
             # owner's own words are looked up in the saved indexes: an answer does not go missing because of a garbled reply.
+            if ledger:
+                return self._step(task_id, lambda: self._with_ledger(task_id, token, question, queries, Retrieved([])))
             return Retrieved([]) if plan.get("proposed") else own_words()
         found = _merged([read(query, source) for source, asked in sorted(queries.items()) for query in asked.split(chat_plan.BETWEEN)])
-        return (
-            found if found.passages else _merged([found, *(read(question, source) for source in sorted(queries))])
-        )  # the owner's own words, when the model's find nothing
+        if not found.passages:  # the owner's own words, when the model's find nothing
+            found = _merged([found, *(read(question, source) for source in sorted(queries))])
+        return self._step(task_id, lambda: self._with_ledger(task_id, token, question, queries, found))
 
     @staticmethod
     def _model_selection(d: Any) -> dict[str, str]:
@@ -1870,6 +1880,7 @@ class TaskService:
                     "reason": plan.reason,
                     "named": list(plan.named),
                     "team": plan.team,
+                    "ledger": plan.ledger,
                     "errand": plan.errand,
                     "reply": plan.reply,
                 }
@@ -2300,6 +2311,7 @@ class TaskService:
         ranked = self._prioritize_personal_sources(task_id, question, passages)
         purpose = "talk" if talk else "reply" if alone else "answer"
         context = self._builder.build(token, question, ranked, d.clock(), purpose, facts=facts, turns=turns)
+        context = replace(context, coverage=d.store.checkpoint(task_id)[1].get("unread", ""))
         d.log.emit("model.requested", "gate", task_id, count=len(context.passages))
         return facts, turns, chat_record, background, planned, talk, alone, ranked, context
 
@@ -2307,6 +2319,8 @@ class TaskService:
         d = self._d
         self._boundary(task_id)
         d.faults.hit("before:drafted")
+        if listed := d.store.checkpoint(task_id)[1].get("ledger_answer"):
+            return self._draft_listed(task_id, token, listed, passages)
         setup = self._draft_setup(task_id, token, question, passages)
         if setup is None:
             return
@@ -2358,6 +2372,24 @@ class TaskService:
         self._commit_restricted(
             {source: list(grant) for source, grant in token.grants.items()},
             {p["evidence"]["source_type"] for p in ranked},
+            lambda: self._to(task_id, "drafted", step="drafted", data=payload),
+        )
+        d.faults.hit("after:drafted")
+
+    def _draft_listed(self, task_id: str, token: PermitToken, listed: Mapping[str, Any], passages: list[dict[str, Any]]) -> None:
+        """The draft of a question for all of something: the list code wrote from the ledger, citing the exact words behind it."""
+        d = self._d
+        payload = {
+            "draft": listed["text"],
+            "citations": [{"evidence": evidence} for evidence in listed["evidence"]],
+            "truncated": False,
+            "language": vars(LanguageIn()),
+            "partial": "unread" in d.store.checkpoint(task_id)[1],
+            "call_metrics": [],
+        }
+        self._commit_restricted(
+            {source: list(grant) for source, grant in token.grants.items()},
+            {p["evidence"]["source_type"] for p in passages},
             lambda: self._to(task_id, "drafted", step="drafted", data=payload),
         )
         d.faults.hit("after:drafted")
@@ -2421,6 +2453,9 @@ class TaskService:
             capped = limits["capped"] | set(saved.get("capped_types", []))  # the first search's limits stay reported
             payload["coverage"] = self._retrieval_coverage(token, tuple(sorted(covered)), tuple(sorted(capped)))
         agent = d.store.checkpoint(task_id)[1].get("agent")
+        saved = d.store.checkpoint(task_id)[1]
+        if "unread" in saved and saved.get("chat_plan", {}).get("ledger"):
+            payload["partial"] = True  # asked about things the ledger has not finished reading: never presented as everything
         if agent is not None and goal_workflow.agent_incomplete(agent):
             payload["partial"] = True  # a step is held, failed or unplanned: never presented as the whole request done
         if answer.identity is not None:
@@ -2497,6 +2532,7 @@ class TaskService:
             LanguageIn(**saved["language"]),
             saved.get("excluded_sensitive", 0),
             bool(saved.get("reply")),
+            "ledger_answer" in saved,
         )
         envelope = build_envelope(item, d.sources)
         d.log.emit("answer.verified", "answer", task_id, reason_code=envelope["verification"]["status"])
@@ -2620,7 +2656,10 @@ class TaskService:
         if not used <= permitted:
             return restricted(permitted)
         rules = load_rules()
-        current = recheck_saved_answer(envelope, self._d.sources, restricted=any(rules.is_restricted(kind) for kind in scope), reply=bool(saved.get("reply")))
+        restricted_scope = any(rules.is_restricted(kind) for kind in scope)
+        current = recheck_saved_answer(
+            envelope, self._d.sources, restricted=restricted_scope, reply=bool(saved.get("reply")), computed="ledger_answer" in saved
+        )
         if not envelope["citations"]:
             return current
         decision, token = self._d.policy.decide(scope, self._d.clock())
@@ -3399,10 +3438,12 @@ class TaskService:
         """PAGE-01: the page body from the granted inputs and their computed cards (numbers from code; no model text is read here)."""
         return pages.build(page, inputs, cards)
 
-    def insight_cards(self, *, money, documents, mail, travel, health, sources: list[str], trips=None) -> tuple[list[dict[str, str]], bool]:
+    def insight_cards(self, *, money, documents, mail, travel, health, sources: list[str], trips=None, ledger=None) -> tuple[list[dict[str, str]], bool]:  # noqa: PLR0913
         """INS-01: the computed cards and, when the local model words them, its wording. Returns (cards, model_unavailable). The model can change
         only title and detail, and only when the reply invents no number; a failure keeps the computed cards and sets the flag."""
-        cards = insights.compute_cards(money=money, documents=documents, mail=mail, travel=travel, health=health, trips=trips)
+        cards = insights.compute_cards(
+            money=money, documents=documents, mail=mail, travel=travel, health=health, trips=trips, ledger=ledger, today=self.today_date()
+        )
         if not cards:
             return cards, False
         try:
@@ -3421,6 +3462,17 @@ class TaskService:
     def today_date(self) -> date:
         """Today: the owner's date for the Today candidates (UTC, as the Health trend reads it)."""
         return self._d.clock().astimezone(UTC).date()
+
+    def page_ledger(self, page: str, may: Callable[[str], bool]) -> dict[str, Any]:
+        """PAGE-01: the linked entries and reading counts one page shows, from the sources the caller may see; {} when nothing is there."""
+        kinds = pages.LEDGER_PAGES.get(page)
+        if kinds is None or self._d.ledger is None:
+            return {}
+        allowed = {source for source in (*self._d.ledger.sources, MONEY_DOMAIN) if may(source)}
+        linked, coverage = self.ledger_entries(allowed)
+        if not any(counts["total"] for counts in coverage.values()):
+            return {}
+        return {"entries": [entry for entry in linked if entry.kind in kinds], "coverage": coverage, "today": self.today_date()}
 
     def today_spending(self) -> dict[str, Any]:
         """Today: the expense recorded today against the usual day (the mean daily expense of the SPENDING_WINDOW days before), exact sums computed
@@ -3460,12 +3512,22 @@ class TaskService:
         spending=None,
         health_week=None,
         today: date | None = None,
+        ledger=None,
     ) -> tuple[list[dict[str, str]], bool]:
         """Today: the candidate cards from every granted area (insights.today_candidates). The local model picks three to five and writes one
         headline for each, from those cards' own facts, under a permit for exactly the granted sources (insights.today_pick). A model failure
         gives the fixed fallback order (insights.today_mix) and sets the flag."""
         cards = insights.today_candidates(
-            money=money, documents=documents, mail=mail, travel=travel, health=health, trips=trips, spending=spending, health_week=health_week, today=today
+            money=money,
+            documents=documents,
+            mail=mail,
+            travel=travel,
+            health=health,
+            trips=trips,
+            spending=spending,
+            health_week=health_week,
+            today=today,
+            ledger=ledger,
         )
         if not cards:
             return [], False
@@ -3478,16 +3540,66 @@ class TaskService:
             return insights.today_mix(cards), True
         return insights.today_pick(cards, reply), False
 
-    def understand(self, source: str, text: str) -> understanding.Meaning:
-        """One local model call that reads one new item of one source, under a permit for exactly that source. The reply is checked against the item."""
+    def read_window(self, source: str, window: str, choice: str | None = None) -> str:
+        """One local model call that reads one window of one item, under a permit for exactly that source. ledger.py checks the reply against the item."""
         d = self._d
         _, token = d.policy.decide([source], d.clock())
         if token is None:
             raise CoreError("source_denied")
-        text = text[: understanding.MAX_TEXT]
-        context = self._builder.build(token, "What does this mean for the owner?", [], d.clock(), purpose="understand", facts=(text,))
-        reply = self._giving_way(lambda: str(self._model.plan(token, context, d.clock()).text), None)
-        return understanding.checked(reply, text)
+        context = self._builder.build(token, "What does this mean for the owner?", [], d.clock(), purpose="understand", facts=(window,))
+        return self._giving_way(lambda: str(self._model.plan(token, context, d.clock()).text), choice)
+
+    # -- the ledger: everything read, linked, under the grants that hold now --------------------------------------------------------------
+    def ledger_entries(self, permitted: Collection[str]) -> tuple[list[entries.Entry], dict[str, dict[str, int]]]:
+        """The linked entries of the permitted sources and how far each has been read. Payments mark bills paid only under a Finance grant."""
+        d = self._d
+        if d.ledger is None:
+            return [], {}
+        allowed = [source for source in d.ledger.sources if source in permitted]
+        _, token = d.policy.decide([*allowed, *([MONEY_DOMAIN] if MONEY_DOMAIN in permitted else [])], d.clock())
+        if token is None:
+            return [], {}
+        coverage = d.ledger.coverage(token.permitted)
+        payments = self._payments() if MONEY_DOMAIN in token.permitted else []
+        return entries.link(d.ledger.rows(token.permitted), payments), coverage
+
+    def _payments(self) -> list[entries.Payment]:
+        d = self._d
+        if d.finance_records is None:
+            return []
+        records = list(d.finance_records())
+        notes = {r.record_id: str(r.fields.get("note") or "") for r in records}
+        try:
+            found = transactions(records)
+        except CalcError:
+            return []  # records that cannot be counted prove no payment
+        return [entries.Payment(t.day, abs(t.amount), t.currency, t.merchant, notes.get(t.record_id, "")) for t in found if t.kind == "expense"]
+
+    def _with_ledger(self, task_id: str, token: PermitToken, question: str, queries: Mapping[str, str], found: Retrieved) -> Retrieved:
+        """The ledger entries the question is about, with their exact words, beside what the search found. A question for all of something is
+        answered from the whole ledger by code: the answer is kept with the task and no model writes it."""
+        d = self._d
+        if d.ledger is None:
+            return found
+        asked = d.store.checkpoint(task_id)[1].get("chat_plan", {}).get("ledger")
+        linked, coverage = self.ledger_entries(token.permitted if asked else frozenset(queries) | (token.permitted & {MONEY_DOMAIN}))
+        if asked:
+            chosen = entries.select(linked, asked["kinds"], due_from=asked["from"], due_to=asked["to"], unpaid=asked["unpaid"])
+        else:
+            chosen = entries.matching(linked, " ".join([question, *queries.values()]))[:LEDGER_MATCHES]
+        today = self.today_date()
+        extra = [passage for passage in entries.passages(chosen) if token.allows_item(passage["evidence"]["source_type"], self._labels.of(passage), d.clock())]
+        note: dict[str, Any] = {}
+        if asked and asked["all"]:
+            note["ledger_answer"] = {"text": entries.answer_text(chosen, asked["kinds"], today, coverage), "evidence": [p["evidence"] for p in extra]}
+        if entries.incomplete(coverage):
+            note["unread"] = entries.read_line(coverage)
+        if note:
+            d.store.note(task_id, note, d.clock())
+        types = set(found.searched_types) | set(coverage if asked else ())
+        if any(entry.paid_on for entry in chosen):
+            types.add(MONEY_DOMAIN)  # "paid" comes from the Finance records: a saved answer that says so needs that grant too
+        return _merged([Retrieved(extra, 0, tuple(sorted(types))), found])
 
     @staticmethod
     def _giving_way(write: Callable[[], str], choice: str | None) -> str:

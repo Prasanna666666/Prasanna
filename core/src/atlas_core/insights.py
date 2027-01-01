@@ -12,6 +12,7 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
+from . import entries
 from .finance_calc import MONEY_DOMAIN, CalcError, Tx, total
 from .health_calc import HEALTH_DOMAIN
 from .rules import load_rules
@@ -117,7 +118,8 @@ def mail_cards(mail: Mapping[str, Any] | None, today: date | None = None) -> lis
     if owed:
         due, amount, currency = owed[0]
         amount_label = f"{currency} {amount}".strip()
-        cards.append(_card("inbox", "Next due", due, f"Amount {amount_label}" if amount else "Due date in the recent provider sample"))
+        title = "Overdue" if today is not None and due[:10] < today.isoformat() else "Next due"  # a past day is overdue, never "next"
+        cards.append(_card("inbox", title, due, f"Amount {amount_label}" if amount else "Due date in the recent provider sample"))
     elif attachments:
         amounts = [(str(item["amount"]), str(item.get("currency") or "")) for item in attachments if item.get("amount")]
         if amounts:
@@ -128,6 +130,45 @@ def mail_cards(mail: Mapping[str, Any] | None, today: date | None = None) -> lis
     elif dates:
         cards.append(_card("inbox", "Earliest dated item", dates[0], f"{len(dates)} dated items in the recent provider sample"))
     return cards[:2]
+
+
+LEDGER_KINDS = {"bill": "money", "appointment_travel": "travel", "delivery": "inbox", "reply_owed": "inbox", "deadline": "papers"}
+
+
+URGENT_DAYS = 3  # this close to its day, or past it, a thing cannot wait
+URGENT_SHOWN = 3  # the website's "Cannot wait" row holds three; a further one is an ordinary card, not a hidden one
+
+
+def _entry_card(kind: str, title: str, value: str, detail: str, found: Sequence[entries.Entry]) -> dict[str, Any]:
+    """A card from ledger entries, naming the sources they come from."""
+    sources = list(dict.fromkeys(row.source_type for entry in found for row in entry.rows))
+    named = f"{detail} · from {', '.join(name.replace('_', ' ') for name in sources)}"
+    card = _card(kind, title, value, named[:160])
+    mail = _RULES["mail_index_source"]
+    return card | {"source": mail if mail in sources else _RULES["document_index_source"]}
+
+
+def ledger_cards(ledger: Mapping[str, Any] | None) -> list[dict[str, Any]]:
+    """Overdue first, then the nearest coming thing of each kind, from the linked entries; sums per currency, never added across."""
+    if not ledger or not ledger.get("entries"):
+        return []
+    today: date = ledger["today"]
+    found = [e for e in ledger["entries"] if e.kind in LEDGER_KINDS]
+    cards = []
+    late = [e for e in found if e.status(today) == "overdue"]
+    if late:
+        total = entries.total_text(late)
+        detail = total or ", ".join(e.party or e.about for e in late[:3])
+        cards.append(_entry_card(LEDGER_KINDS[late[0].kind], "Overdue", str(len(late)), detail or "See the list", late) | {"urgent": True})
+    for kind, mapped in LEDGER_KINDS.items():
+        coming = next((e for e in found if e.kind == kind and e.status(today) == "upcoming"), None)
+        if coming is not None:
+            sum_text = entries.money(coming.amount, coming.currency) if coming.amount is not None else ""
+            detail = " · ".join(part for part in (coming.party or coming.about, sum_text) if part) or "No name given"
+            card = _entry_card(mapped, f"Next {entries.NAMES[kind][0]}", str(coming.due), detail, [coming])
+            soon = (date.fromisoformat(str(coming.due)) - today).days <= URGENT_DAYS
+            cards.append(card | {"urgent": True} if soon else card)
+    return cards
 
 
 def _today_spending_card(spending: Mapping[str, Any] | None) -> dict[str, str] | None:
@@ -201,15 +242,17 @@ def today_candidates(  # noqa: PLR0913 - one named input per source
     spending: Mapping[str, Any] | None = None,
     health_week: Mapping[str, Any] | None = None,
     today: date | None = None,
+    ledger: Mapping[str, Any] | None = None,
 ) -> list[dict[str, str]]:
     """Every card the Today page may choose from, across the granted inputs only (an ungranted or missing input contributes nothing).
     `spending` (money grant), `health_week` (Health grant) and `today` (the owner's date) are optional; without them their cards are not made."""
     spent = _today_spending_card(spending)
     week = _health_week_card(health_week)
     groups = (
+        ledger_cards(ledger)[:TODAY_PER_KIND],
         ([spent] if spent else []) + money_cards(money) + _bill_card(money),  # today's spending first: the most time-relevant money card
         recent_document_card(documents, today) + document_cards(documents),
-        mail_cards(mail),
+        mail_cards(mail, today),
         _next_trip_card(trips) + _simple_domain_cards("travel", travel),
         ([week] if week else []) + _simple_domain_cards("wellbeing", health),
     )
@@ -257,7 +300,21 @@ def today_pick(cards: Sequence[dict[str, str]], reply: str) -> list[dict[str, st
         if key not in keys:
             keys.add(key)
             chosen.append(card)
-    return chosen[:TODAY_ITEMS]
+    return _urgent_first(chosen, cards)
+
+
+def _urgent_first(chosen: Sequence[dict[str, str]], cards: Sequence[Mapping[str, str]]) -> list[dict[str, str]]:
+    """What cannot wait leads and is never dropped for the model's picks: code ranks it (overdue before coming). The model's headline stays."""
+
+    def key(card: Mapping[str, str]) -> tuple[str, str, str]:
+        return card["kind"], card["value"], card["detail"]
+
+    worded = {key(card): card for card in chosen}
+    urgent = [dict(worded.get(key(card), card)) for card in cards if card.get("urgent")]
+    taken = {key(card) for card in urgent}
+    for card in urgent[URGENT_SHOWN:]:
+        del card["urgent"]
+    return [*urgent, *(card for card in chosen if key(card) not in taken)][:TODAY_ITEMS]
 
 
 def parse_order(reply: str, count: int) -> list[int]:
@@ -284,7 +341,7 @@ def today_mix(cards: Sequence[dict[str, str]], order: Sequence[int] | None = Non
             chosen.append(index)
         if len(chosen) >= TODAY_ITEMS:
             break
-    return [dict(ranked[j]) for j in sorted(chosen)[:TODAY_ITEMS]]
+    return _urgent_first([dict(ranked[j]) for j in sorted(chosen)[:TODAY_ITEMS]], cards)
 
 
 def _words(value: str) -> int:
@@ -297,7 +354,7 @@ def _numbers(value: str) -> set[str]:
     return set(NUMBER.findall(value))
 
 
-def compute_cards(
+def compute_cards(  # noqa: PLR0913 - one named input per source
     *,
     money: Mapping[str, Any] | None = None,
     documents: Sequence[Mapping[str, Any]] | None = None,
@@ -305,15 +362,18 @@ def compute_cards(
     travel: Mapping[str, Any] | None = None,
     health: Mapping[str, Any] | None = None,
     trips: Sequence[Mapping[str, Any]] | None = None,
+    today: date | None = None,
+    ledger: Mapping[str, Any] | None = None,
 ) -> list[dict[str, str]]:
     """Build at most five deterministic cards, with no more than two per granted area."""
     travel_group = _simple_domain_cards("travel", travel)
     if trips:
         travel_group = [_trip_card(trips), *travel_group]
     groups = (
+        ledger_cards(ledger)[:2],
         money_cards(money)[:2],
         document_cards(documents)[:2],
-        mail_cards(mail)[:2],
+        mail_cards(mail, today)[:2],
         travel_group[:2],
         _simple_domain_cards("wellbeing", health)[:2],
     )

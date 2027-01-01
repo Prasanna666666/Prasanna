@@ -15,6 +15,10 @@ import json
 import re
 from collections.abc import Collection
 from dataclasses import dataclass
+from datetime import date
+from typing import Any
+
+from .understanding import ACTIONS
 
 MAX_LOOKUPS = 12  # a question about several things takes several lookups; each is a few milliseconds in the saved index
 BETWEEN = " | "  # stands between the lookups of one source
@@ -51,6 +55,7 @@ class Plan:
     errand: bool = False  # the owner asks Atlas to carry something out, not only to answer: the steps are then planned and checked as an errand
     team: bool = False  # the model says the answer must combine several sources: each specialist then works out its own part first
     reply: str = ""  # the model's own short answer to a message that needs no record, such as a greeting
+    ledger: dict[str, Any] | None = None  # which ledger entries the question is about (entries.select), and whether it asks for all of them
 
 
 def _json_object(text: str) -> dict | None:
@@ -105,13 +110,32 @@ def _short_reply(raw: dict) -> str:
     return said.strip() if isinstance(said, str) and len(said) <= MAX_REPLY_CHARS and not _CONTROL.search(said) else ""
 
 
+def _day(value: object) -> str | None:
+    try:
+        return date.fromisoformat(value).isoformat() if isinstance(value, str) else None
+    except ValueError:
+        return None
+
+
+def _ledger(raw: dict) -> dict[str, Any] | None:
+    """The model's choice of ledger entries, in closed form: known kinds, real days and two switches."""
+    asked = raw.get("ledger")
+    if not isinstance(asked, dict) or not isinstance(asked.get("kinds"), list):
+        return None
+    kinds = [kind for kind in ACTIONS if kind in asked["kinds"]]
+    if not kinds:
+        return None
+    unpaid, everything = asked.get("unpaid") is True, asked.get("all") is True
+    return {"kinds": kinds, "from": _day(asked.get("from")), "to": _day(asked.get("to")), "unpaid": unpaid, "all": everything}
+
+
 def validate(text: str, permitted: Collection[str], question: str) -> Plan:
     """Validate the model's source selection. Empty lookups means no personal-data retrieval.
 
     Invalid plans fail closed; they never expand into a search of every permitted source.
     """
     raw = _json_object(text)
-    if raw is not None and "lookups" not in raw and _short_reply(raw):
+    if raw is not None and "lookups" not in raw and (_short_reply(raw) or _ledger(raw)):
         raw = {**raw, "lookups": []}  # the model answered a greeting and left the empty list out: it chose no source
     if raw is None or not isinstance(raw.get("lookups"), list):
         return Plan({}, False, "not_a_plan")
@@ -127,7 +151,8 @@ def validate(text: str, permitted: Collection[str], question: str) -> Plan:
         kept,
         raw.get("do") is True,
         raw.get("team") is True and len(queries) > 1,
-        _short_reply(raw) if not queries and raw.get("do") is not True and not kept else "",
+        _short_reply(raw) if not queries and raw.get("do") is not True and not kept and _ledger(raw) is None else "",
+        _ledger(raw),
     )
 
 

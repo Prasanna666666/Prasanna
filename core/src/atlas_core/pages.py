@@ -18,7 +18,7 @@ from decimal import Decimal
 from pathlib import PurePosixPath
 from typing import Any
 
-from . import day_glance, insights, trip_weather
+from . import day_glance, entries, insights, trip_weather
 from .health_calc import HEALTH_DOMAIN
 from .mail_attachment_facts import total_amount
 from .rules import load_rules
@@ -58,6 +58,18 @@ ATTACHMENTS_KEY = "attachments"  # the input key the api passes the attachment f
 PAIR = 2  # the share is taken over the last two months
 MAX_ITEMS = 12  # a visual never carries more than this many items; the rest is left out, not cut silently
 MAX_LABEL = 60
+MAX_VALUE = 120
+LEDGER_KEY = "ledger"  # the input key of the linked entries and reading counts (ledger.py); it is not a page area
+TODAY_KEY, NEWS_KEY = "today", "news"  # the date Today is ranked by, and the saved news catalogue
+LEDGER_PAGES: Mapping[str, tuple[str, ...]] = {page: tuple(kinds) for page, kinds in _RULES["ledger_pages"].items()}
+READ_TITLE = "Read by Atlas"
+LEDGER_TITLES = {
+    "bill": "Bills to pay",
+    "appointment_travel": "Appointments and travel",
+    "delivery": "Deliveries",
+    "reply_owed": "Replies owed",
+    "deadline": "Deadlines",
+}
 # The policy source behind each area (the grant the owner gives). `papers` and `travel` read the same document index.
 AREA_SOURCES: Mapping[str, str] = {
     "money": insights.SOURCES["money"],
@@ -318,6 +330,62 @@ def attachments_visual(page: str, attachments: Sequence[Mapping[str, Any]], _cur
     return _keep(_visual("list", "Mail attachments", str(len(attachments)), rows))
 
 
+def _entry_row(entry: entries.Entry, today: date) -> dict[str, str]:
+    """One entry: who or what, the sum and the day, and the sources that state it."""
+    status = entry.status(today)
+    day = f"{'overdue ' if status == 'overdue' else 'paid ' if status == 'paid' else ''}{(entry.paid_on if status == 'paid' else entry.due) or 'no day'}"
+    sources = ", ".join(dict.fromkeys(row.source_type.replace("_", " ") for row in entry.rows))
+    value = " · ".join(part for part in (entries.money(entry.amount, entry.currency) if entry.amount is not None else "", day, sources) if part)
+    name = entry.party or entry.about or entries.NAMES[entry.kind][0]
+    return {"label": f"{name}: {entry.rows[0].title}" if entry.rows[0].title and entry.rows[0].title != name else name, "value": value}
+
+
+def _chunked(title: str, value: str, rows: Sequence[Mapping[str, str]]) -> list[dict[str, Any]]:
+    """Every row, MAX_ITEMS to a visual, so nothing is cut."""
+    out = []
+    for start in range(0, len(rows), MAX_ITEMS):
+        name = title if not start else f"{title} ({start // MAX_ITEMS + 1})"
+        out.extend(_keep(_visual("list", name, value, rows[start : start + MAX_ITEMS])))
+    return out
+
+
+def ledger_visuals(found: Mapping[str, Any], room: int) -> list[dict[str, Any]]:
+    """The linked entries: what is overdue, then what is coming by kind (past appointments and deliveries and paid bills are not listed as
+    due), then how far each source has been read. What does not fit the page's visuals is counted, never cut silently."""
+    today: date = found["today"]
+    listed: list[entries.Entry] = list(found.get("entries", []))
+    states = [(entry, entry.status(today)) for entry in listed if entry.kind in LEDGER_TITLES]
+    groups = [("Overdue", [e for e, s in states if s == "overdue"])]
+    groups += [(title, [e for e, s in states if e.kind == kind and s in ("upcoming", "undated")]) for kind, title in LEDGER_TITLES.items()]
+    groups.append(("Paid bills", [e for e, s in states if s == "paid"]))
+    visuals: list[dict[str, Any]] = []
+    for title, group in groups:
+        if not group:
+            continue
+        value = " · ".join(part for part in (str(len(group)), entries.total_text(group) if title != "Paid bills" else "") if part)
+        visuals.extend(_chunked(title, _label_value(value), [_entry_row(entry, today) for entry in group]))
+    coverage = found.get("coverage", {})
+    rows = []
+    for source, counts in coverage.items():
+        if counts["total"]:
+            rest = "".join(
+                f", {counts[name]} {words}" for name, words in (("waiting", "waiting"), ("unreadable", "unreadable"), ("skipped", "skipped")) if counts[name]
+            )
+            rows.append({"label": source.replace("_", " "), "value": f"read {counts['read']} of {counts['total']}{rest}"})
+    total = sum(c["total"] for c in coverage.values())
+    read = _visual("list", READ_TITLE, f"read {sum(c['read'] for c in coverage.values())} of {total}", rows)
+    fit = max(room - (1 if read else 0), 0)
+    if len(visuals) > fit:
+        visuals = visuals[: max(fit, 0)]
+        if visuals:
+            visuals[-1] = visuals[-1] | {"value": _label_value(f"{visuals[-1]['value']} · more in chat")}
+    return visuals + _keep(read)
+
+
+def _label_value(text: str) -> str:
+    return text if len(text) <= MAX_VALUE else text[: MAX_VALUE - 1] + "…"
+
+
 def trips_visual(records: Sequence[Mapping[str, Any]], facts: Sequence[Mapping[str, Any]] = ()) -> dict[str, Any] | None:
     """The planned trip records as trip cards: destination, start date, and the weather at the destination where the weather fact exists.
     Only planned records with a destination are listed; dated trips first, nearest first. Numbers are trip_weather's."""
@@ -341,6 +409,64 @@ def trip_map_visual(pins: Sequence[Mapping[str, Any]]) -> dict[str, Any] | None:
     if not items:
         return None
     return {"kind": "map", "title": "Trips on the map", "value": str(len(items)), "items": items}
+
+
+MAIL_TITLE, NEWS_TITLE = "Mail needing you", "News"  # the website draws these two by their titles
+ROW_TEXT = 60
+LATE_DAYS = 30  # older unpaid mail stays on the Money page
+
+
+def _short(text: object) -> str:
+    value = " ".join(str(text or "").split())
+    return value if len(value) <= ROW_TEXT else value[: ROW_TEXT - 1].rstrip() + "…"
+
+
+def _on_a_card(found: Sequence[entries.Entry], today: date) -> set[str]:
+    """The items behind the cards that cannot wait (insights.ledger_cards), so they are not listed a second time."""
+    shown = [entry for entry in found if entry.kind in insights.LEDGER_KINDS and entry.status(today) == "overdue"]
+    for kind in insights.LEDGER_KINDS:
+        coming = next((e for e in found if e.kind == kind and e.status(today) == "upcoming"), None)
+        if coming is not None and (date.fromisoformat(str(coming.due)) - today).days <= insights.URGENT_DAYS:
+            shown.append(coming)
+    return {row.source_id for entry in shown for row in entry.rows}
+
+
+def mail_needing_you(inputs: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Only the mail that asks something of the owner: a reply owed, or a bill or deadline about to fall. Never the whole mailbox."""
+    today: date | None = inputs.get(TODAY_KEY)
+    if today is None:
+        return None
+    found = list((inputs.get(LEDGER_KEY) or {}).get("entries") or [])
+    seen = _on_a_card(found, today)
+    rows: list[dict[str, str]] = []
+    mail_source = load_rules().mail_index_source
+    for entry in found:
+        ids = {row.source_id for row in entry.rows}
+        if entry.kind != "reply_owed" or entry.status(today) not in ("upcoming", "undated") or ids & seen:
+            continue
+        if any(row.source_type == mail_source for row in entry.rows):
+            due = f"Reply by {entry.due}" if entry.due else "Waiting for your reply"
+            rows.append({"label": _short(entry.party or entry.about or "A message"), "value": due})
+        seen |= ids
+    for item in (inputs.get("inbox") or {}).get("items") or []:
+        if item.get("source_id") in seen:
+            continue
+        due = str(item.get("due") or "")[:10]
+        if item.get("kind") == "reply_owed":
+            why = "Waiting for your reply"
+        elif item.get("kind") in ("bill", "deadline") and due and -LATE_DAYS <= (date.fromisoformat(due) - today).days <= insights.URGENT_DAYS:
+            why = f"Due {due}"
+        else:
+            continue
+        rows.append({"label": _short(item.get("sender") or "A message"), "value": why})
+    return _visual("list", MAIL_TITLE, str(len(rows)), rows)
+
+
+def news_visual(news: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """The saved catalogue's newest stories; it says how far it goes, because nothing is fetched."""
+    stories = list((news or {}).get("stories") or [])
+    rows = [{"label": _short(s["title"]), "value": _short(f"{s['sources'][0]['publisher']} · {s['published']}")} for s in stories]
+    return _visual("list", NEWS_TITLE, f"Saved to {news['catalogue_through']}, not live", rows) if news else None
 
 
 def today_page(cards: Sequence[Mapping[str, str]]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
@@ -398,7 +524,9 @@ def build(page: str, inputs: Mapping[str, Any], cards: Sequence[Mapping[str, str
             "status": "ok",
             "page": page,
             "summary": summary,
-            "visuals": [*visuals, *day_glance.visuals(inputs.get(DAY_KEY) or {})][:MAX_VISUALS],
+            "visuals": _with_ledger(
+                inputs, [*visuals, *day_glance.visuals(inputs.get(DAY_KEY) or {}), *_keep(mail_needing_you(inputs)), *_keep(news_visual(inputs.get(NEWS_KEY)))]
+            ),
             "insights": [dict(card) for card in cards],
             "missing": [],
         }
@@ -422,10 +550,17 @@ def build(page: str, inputs: Mapping[str, Any], cards: Sequence[Mapping[str, str
         "status": "ok",
         "page": page,
         "summary": summary,
-        "visuals": visuals[:MAX_VISUALS],  # the contract bounds a page at MAX_VISUALS; the Today page's own list comes first
+        "visuals": _with_ledger(inputs, visuals),
         "insights": [dict(card) for card in cards],
         "missing": missing_visuals(page, inputs, visuals),
     }
+
+
+def _with_ledger(inputs: Mapping[str, Any], visuals: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The page's visuals with the ledger's after them; the contract bounds a page at MAX_VISUALS."""
+    own = visuals[:MAX_VISUALS]
+    found = inputs.get(LEDGER_KEY)
+    return [*own, *ledger_visuals(found, MAX_VISUALS - len(own))][:MAX_VISUALS] if found else own
 
 
 def _attachments_of(inputs: Mapping[str, Any]) -> list[Mapping[str, Any]]:

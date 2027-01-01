@@ -217,6 +217,7 @@ class ModelContext:
     again: bool = False  # the first draft failed the Core's check: the model writes the answer once more
     notes: tuple[tuple[str, str], ...] = ()  # (role, what that specialist worked out from its own source): drafts for the writer, never evidence
     web: tuple[str, ...] = ()  # the web_lookup results so far, one line each, quoted by the model only as data
+    coverage: str = ""  # per source, how much has been read, when not everything has (entries.read_line)
 
     def __post_init__(self) -> None:
         if self._mint is not _CONTEXT_MINT:

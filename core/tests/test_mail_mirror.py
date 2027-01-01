@@ -13,6 +13,7 @@ import pytest
 from atlas_core import mail_safety
 from atlas_core.contracts import validate
 from atlas_core.evidence import resolve
+from atlas_core.ledger import Ledger, MirrorSource
 from atlas_core.mail_attachment_facts import stated_amount
 from atlas_core.mail_mirror import MailMirror
 from atlas_core.rules import load_rules
@@ -288,3 +289,30 @@ def test_the_mail_screen_lists_opens_and_hands_over_one_checked_file(world: Worl
         world.mirror.screen_attachment(entry["id"], file["part"])
     world.grants.clear()  # disconnecting withdraws the grants
     assert world.mirror.screen_list("recent")["status"] == "off" and world.mirror.screen_open(entry["id"]) is None
+
+
+def test_the_ledger_reads_every_copied_mail_and_file_and_forgets_them_with_the_copy(world: World, tmp_path: Path) -> None:
+    fill(world)
+    world.sync()
+    access = type("Access", (), {"permitted": lambda self, source: source in world.grants})()
+    ledger = Ledger(tmp_path / "ledger.db", KEY, {kind: MirrorSource(world.mirror, kind) for kind in (MAIL, FILES)}, access=access)
+    windows: list[str] = []
+
+    def reader(_source: str, window: str, _tier: str) -> str:
+        windows.append(window)
+        return json.dumps({"facts": [{"kind": "bill", "amount": "1,234.56", "due": "2030-01-05"}] if "1,234.56" in window else []})
+
+    assert ledger.sync(MAIL) and ledger.sync(FILES)
+    while ledger.step(reader, small=False):
+        pass
+    coverage = ledger.coverage({MAIL, FILES})
+    assert (coverage[MAIL]["read"], coverage[FILES]["read"], coverage[MAIL]["waiting"]) == (3, 1, 0)
+    assert any("410.00" in window for window in windows) and not any("quince sale" in window.lower() for window in windows)
+    [row] = ledger.rows({MAIL, FILES})
+    assert (row.amount, row.due) == ("1234.56", "2030-01-05")
+    assert row.version_sha256 == world.mirror.get(row.source_id).version_sha256
+    world.mirror.purge()
+    ledger.purge(MAIL)
+    ledger.purge(FILES)
+    assert ledger.rows({MAIL, FILES}) == []
+    ledger.close()

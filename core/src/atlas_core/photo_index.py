@@ -461,6 +461,14 @@ class PhotoIndex:
         """Watching for changes is not used for photos: the index is rebuilt by run."""
         return None
 
+    def reading_items(self) -> dict[str, tuple[str, str | None, bool]] | None:
+        """The photos something was seen in, for the ledger: id -> (version of the file and of what was seen, time taken, False)."""
+        if not self._access.permitted(self.source_type):
+            return None
+        with self._lock:
+            rows = self._conn.execute("SELECT id, version, COALESCE(captured, taken), details FROM photos").fetchall()
+        return {r[0]: (hashlib.sha256(f"{r[1]}\n{seen}".encode()).hexdigest(), r[2], False) for r in rows if (seen := seen_text(json.loads(r[3])))}
+
     def request_scan(self) -> None:
         """Ask for a scan at the next round, without waiting for the interval (the owner's 'index now')."""
         self._scan_requested = True

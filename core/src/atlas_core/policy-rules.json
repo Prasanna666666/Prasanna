@@ -72,7 +72,8 @@
   "photo_timeline_source": "photos",
   "document_index_source": "documents",
   "apple_notes_source": "notes",
-  "read_by_model": ["mail", "mail_attachment"],
+  "read_by_model": ["documents", "notes", "photos", "calendar", "contacts", "mail", "mail_attachment"],
+  "model_skip_labels": ["CATEGORY_SOCIAL"],
   "watch_pace": {"mail": "morning", "documents": "asked", "photos": "asked", "finance": "asked", "health": "asked", "calendar": "asked", "notes": "morning"},
   "undated_sources": ["notes", "contacts", "finance", "health"],
   "mail_index_source": "mail",
@@ -363,5 +364,11 @@
     "travel": ["travel"],
     "documents": ["papers"]
   },
-  "page_attachment_pages": ["money", "documents"]
+  "page_attachment_pages": ["money", "documents"],
+  "ledger_pages": {
+    "today": ["bill", "appointment_travel", "delivery", "reply_owed", "deadline"],
+    "money": ["bill"],
+    "travel": ["appointment_travel"],
+    "documents": ["bill", "appointment_travel", "delivery", "reply_owed", "deadline"]
+  }
 }

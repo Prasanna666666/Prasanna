@@ -600,6 +600,7 @@ class AnswerInput:
     language: LanguageIn = field(default_factory=LanguageIn)
     excluded_sensitive: int = 0  # retrieved items left out because they were more sensitive than the grant covers
     reply: bool = False  # the draft is the model talking, not stating a record: `plain_reply` or `says_not_found` held when it was written
+    computed: bool = False  # the draft was written by code from the ledger: its citations are checked, its figures and sums are the code's own
 
 
 _RESTRICTED_WITHHELD = "I couldn’t confirm that. Check it here:"
@@ -879,6 +880,8 @@ def build_envelope(item: AnswerInput, store: SourceStore, rules: Rules | None = 
     dates = _unproven_dates(item.draft, cited)
     status_mismatch = _status_contradicts(item.draft, cited)  # audit finding 17: a paid/unpaid claim the source contradicts is named, not silently delivered
     attribution_supported = _attribution_supported(item, cited, checked_citations, store, status_mismatch)
+    if item.computed:
+        figures, dates, status_mismatch, attribution_supported = [], [], False, True
     language, language_limits = _language(item.language, rules)
     not_searched, disclose = _not_searched(item, rules)
     limits = _envelope_limits(item, language_limits, disclose, figures, dates, status_mismatch, attribution_supported)
@@ -892,7 +895,7 @@ def build_envelope(item: AnswerInput, store: SourceStore, rules: Rules | None = 
         "limitations": list(dict.fromkeys(limits)),
         "not_searched": not_searched,
     }
-    if any(rules.is_restricted(source) for source in item.requested):
+    if not item.computed and any(rules.is_restricted(source) for source in item.requested):
         faithful = not failed and not item.partial and _faithful(item.draft, cited, checked_citations, store)
         envelope = _withhold_unverified_restricted(envelope, faithful=faithful, reply=item.reply)
     validate("AnswerEnvelope", envelope)
@@ -922,8 +925,11 @@ def standing(draft: str, stands: Callable[[str], bool], *, last: bool = False) -
     return text if stands(text) else None
 
 
-def recheck_saved_answer(envelope: dict[str, Any], sources: SourceStore, *, restricted: bool = False, reply: bool = False) -> dict[str, Any]:
+def recheck_saved_answer(
+    envelope: dict[str, Any], sources: SourceStore, *, restricted: bool = False, reply: bool = False, computed: bool = False
+) -> dict[str, Any]:
     """Revalidate cited source versions and modern evidence rules before showing a saved answer."""
+    restricted = restricted and not computed  # a list code wrote from the ledger states only what code found in the items
     if envelope["verification"]["status"] not in {"verified", "partially_verified"} or not envelope["citations"]:
         return _withhold_unverified_restricted(envelope, reply=reply) if restricted else envelope
     try:
@@ -935,6 +941,8 @@ def recheck_saved_answer(envelope: dict[str, Any], sources: SourceStore, *, rest
             "citations": [],
             "verification": {"status": "unverified", "unproven_figures": [], "unproven_dates": [], "citation_failures": []},
         }
+    if computed:
+        return envelope
     refreshed = _restore_evidence_limits(envelope, cited, sources)
     return (
         _withhold_unverified_restricted(refreshed, faithful=_faithful(envelope["answer"], cited, envelope["citations"], sources)) if restricted else refreshed

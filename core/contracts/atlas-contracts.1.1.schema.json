@@ -14093,6 +14093,10 @@
                   "Open Travel",
                   "Open Health"
                 ]
+              },
+              "urgent": {
+                "type": "boolean",
+                "description": "Set by code on a card that cannot wait: overdue, or due within three days."
               }
             }
           }
@@ -20320,6 +20324,10 @@
                   "Open Travel",
                   "Open Health"
                 ]
+              },
+              "urgent": {
+                "type": "boolean",
+                "description": "Set by code on a card that cannot wait: overdue, or due within three days."
               }
             }
           }
