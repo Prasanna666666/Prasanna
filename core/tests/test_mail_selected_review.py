@@ -478,7 +478,7 @@ def test_scanned_attachment_can_only_be_fetched_by_explicit_verified_local_selec
         world.store.close()
 
 
-def test_qualified_core_still_requires_explicit_session_permission_and_mail_consent(tmp_path):
+def test_the_retired_local_mail_folder_exposes_no_selected_attachment_review_even_when_qualified(tmp_path):
     from dataclasses import replace
 
     from test_app import World as AppWorld
@@ -491,39 +491,15 @@ def test_qualified_core_still_requires_explicit_session_permission_and_mail_cons
     original = world.build()
     seed = original.config
     original.close()
-    mailbox = FixtureMailbox()
-    core = Core(replace(seed, mailbox=("mail", mailbox), qualified_mail_attachment_review=True))
+    core = Core(replace(seed, mailbox=("mail", FixtureMailbox()), qualified_mail_attachment_review=True))
     world.cores.append(core)
     call = _api(world, core)
-    access_endpoint = "/v1/mail/attachments/access"
-    try:
-        assert call("GET", access_endpoint) == {"enabled": False, "mail_access": False}
-        assert call("POST", access_endpoint, {"enabled": True}, status=403)["code"] == "source_denied"
-        world.enable(core, "mail")
-        assert call("GET", access_endpoint) == {"enabled": False, "mail_access": True}
-        assert call("POST", access_endpoint, {"enabled": True}) == {"enabled": True, "mail_access": True}
-        assert "selected_mail_attachment_review" in {item["id"] for item in call("GET", "/v1/capabilities")["capabilities"]}
-        index = core.indexes["mail"]
-        index.scan()
-        index.run()
-        stored = index.get(source_id_for(MESSAGE["message_id"]))
-        assert stored is not None
-        begin = {"source_id": stored.source_id, "expected_body": stored.version_sha256}
-        ticket = call("POST", "/v1/mail/attachments/review", begin)["ticket"]
-        picked = {"ticket": ticket, "path": [1]}
-        assert call("POST", "/v1/mail/attachments/preview", picked)["text"] == "Invoice total 470.50."
-        assert call("POST", access_endpoint, {"enabled": False}) == {"enabled": False, "mail_access": True}
-        assert call("POST", "/v1/mail/attachments/preview", picked, status=403)["code"] == "source_denied"
-        assert call("POST", access_endpoint, {"enabled": True})["enabled"]
-        assert call("POST", "/v1/mail/attachments/preview", picked, status=403)["code"] == "source_denied"
-        assert core.access.grant_id("mail_attachment") is None
-        assert list(index.search("mail", "470.50")) == []
-        assert core.close()
-        restored = Core(replace(seed, mailbox=("mail", mailbox), qualified_mail_attachment_review=True))
-        world.cores.append(restored)
-        assert _api(world, restored)("GET", access_endpoint) == {"enabled": False, "mail_access": True}
-    finally:
-        world.close()
+    world.enable(core, "mail")
+    assert call("GET", "/v1/mail/attachments/access", status=404)["code"] == "not_found"
+    assert call("POST", "/v1/mail/attachments/review", {"source_id": "mail-x", "expected_body": "0" * 64}, status=404)["code"] == "not_found"
+    assert "selected_mail_attachment_review" not in {item["id"] for item in call("GET", "/v1/capabilities")["capabilities"]}
+
+
 
 
 @pytest.mark.parametrize(
@@ -676,7 +652,9 @@ def test_signed_attachment_preview_search_reports_exact_pdf_page_including_blank
             (3, "Later invoice 8.00"),
         ]
         assert matches[0]["line"] < matches[1]["line"]
-        assert [hit["text"] for hit in index.search("mail", "invoice")] == ["Subject: Synthetic invoice"]
+        hits = [hit["text"] for hit in index.search("mail", "invoice")]
+        assert hits[0] == "Subject: Synthetic invoice"
+        assert not any("Earlier invoice" in text or "Later invoice" in text for text in hits)  # the attachment never became ordinary Mail evidence
     finally:
         index.close()
         world.store.close()

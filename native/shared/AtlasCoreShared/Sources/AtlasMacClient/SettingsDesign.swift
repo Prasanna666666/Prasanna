@@ -20,6 +20,9 @@ public enum AtlasPalette {
     public static let accent = adaptive(0x14675C, 0x8AD5C2)
     public static let accentSoft = adaptive(0xE2EEEA, 0x243D37)
     public static let warn = adaptive(0xA85408, 0xFFB35C)
+    /// The website's brand sign: the Atlas mark in mint on the rail green.
+    public static let rail = PageTheme.hex(0x0F2B27)
+    public static let mint = PageTheme.hex(0xA2D8C8)
     static let card = [PageTheme.hex(0x0C2F29), PageTheme.hex(0x14695C)]
 
     static func adaptive(_ light: UInt32, _ dark: UInt32) -> Color {
@@ -119,7 +122,8 @@ public struct PillPicker<Value: Hashable>: View {
     }
 }
 
-/// One white card of lines.
+/// One card of lines, as the website's `.card`: surface, a hairline border and 24 point corners. Each line draws a hairline above
+/// itself; the one above the first line is covered.
 public struct SettingsCard<Content: View>: View {
     private let title: String?
     private let content: Content
@@ -130,10 +134,12 @@ public struct SettingsCard<Content: View>: View {
         VStack(alignment: .leading, spacing: 10) {
             if let title { Text(title).font(.system(size: 14, weight: .semibold)).foregroundStyle(AtlasPalette.muted).padding(.leading, 22) }
             VStack(alignment: .leading, spacing: 0) { content }
-                .padding(.horizontal, 22).padding(.vertical, 6)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 26, style: .continuous).fill(AtlasPalette.surface)
+                .overlay(alignment: .top) { Rectangle().fill(AtlasPalette.surface).frame(height: 1).accessibilityHidden(true) }
+                .padding(.horizontal, 22).padding(.vertical, 8)
+                .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(AtlasPalette.surface)
                     .shadow(color: .black.opacity(scheme == .dark ? 0 : 0.05), radius: 14, y: 6))
+                .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(AtlasPalette.line, lineWidth: 1))
         }
     }
 }
@@ -198,21 +204,20 @@ public struct SettingsSwitch: View {
     }
 }
 
-/// A quiet rounded button.
-public struct SoftButton: View {
-    private let name: String
-    private let busy: Bool
-    private let action: () -> Void
-    public init(_ name: String, busy: Bool = false, action: @escaping () -> Void) { self.name = name; self.busy = busy; self.action = action }
-    public var body: some View {
-        Button(action: action) {
-            HStack(spacing: 7) {
-                if busy { ProgressView().controlSize(.small) }
-                Text(name).font(.system(size: 14, weight: .semibold)).foregroundStyle(AtlasPalette.ink).lineLimit(1).fixedSize()
-            }
-            .padding(.horizontal, 16).frame(minHeight: 38).background(Capsule().fill(AtlasPalette.accentSoft)).contentShape(Capsule())
-        }
-        .buttonStyle(.plain).disabled(busy)
+/// The website's two buttons: solid accent for the one main action, soft accent for one that sits beside others or repeats on a row.
+public struct AtlasButtonStyle: ButtonStyle {
+    private let solid: Bool
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.colorScheme) private var scheme
+    public init(solid: Bool = false) { self.solid = solid }
+    public func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(solid ? (scheme == .dark ? AtlasPalette.canvas : Color.white) : AtlasPalette.ink)
+            .padding(.horizontal, 16).padding(.vertical, 9)
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(solid ? AtlasPalette.accent : AtlasPalette.accentSoft))
+            .opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : 0.45)
+            .contentShape(Rectangle())
     }
 }
 

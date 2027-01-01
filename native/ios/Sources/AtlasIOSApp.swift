@@ -24,8 +24,8 @@ enum AtlasStyle {
     static var textScale: CGFloat { AtlasPreferences.textSize == .large ? AtlasDesignMetrics.largeTextScale : 1 }
     /// Row padding from Settings (AtlasPreferences.density): compact rows are tighter.
     static var rowPadding: CGFloat { AtlasPreferences.density == .compact ? AtlasDesignMetrics.compactRowPadding : AtlasDesignMetrics.comfortableRowPadding }
-    /// Website headings use a warm editorial serif; the system serif is the native equivalent.
-    static func display(_ size: CGFloat = AtlasDesignMetrics.displaySize) -> Font { .system(size: size * textScale, weight: .bold, design: .serif) }
+    /// Headings use the sans face, as on the website (atlas_style.py: --serif is --sans).
+    static func display(_ size: CGFloat = AtlasDesignMetrics.displaySize) -> Font { .system(size: size * textScale, weight: .bold) }
     static var lead: Font { .system(size: AtlasDesignMetrics.leadSize * textScale) }
     static var body: Font { .system(size: AtlasDesignMetrics.bodySize * textScale) }
     static var caption: Font { .system(size: AtlasDesignMetrics.captionSize * textScale) }
@@ -160,7 +160,7 @@ struct CanvasPage<Content: View>: View {
     }
 }
 
-/// A titled group of hairline rows, with a caption above it and no box around it (NA-51).
+/// A titled card of rows, as the website's cards.
 struct MobileGroup<Content: View>: View {
     let title: String
     let content: Content
@@ -169,14 +169,7 @@ struct MobileGroup<Content: View>: View {
         self.content = content()
     }
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            // NA-11: body-weight group label, not a heading style.
-            Text(title).font(AtlasStyle.body).foregroundStyle(AtlasStyle.muted)
-                .padding(.bottom, 8)
-            content
-            HairlineRule()
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        SettingsCard(title) { content }
     }
 }
 
@@ -309,6 +302,7 @@ struct MobileMoreList: View {
             VStack(alignment: .leading, spacing: 0) {
                 ScreenHeader(title: "More")
                     .padding(.bottom, 20)
+                SettingsCard {
                 ForEach(MobileDestination.phoneMore) { item in
                     NavigationLink {
                         mobileScreen(item, state: state)
@@ -328,7 +322,7 @@ struct MobileMoreList: View {
                     }
                     .buttonStyle(.plain)
                 }
-                HairlineRule()
+                }
             }
         }
     }

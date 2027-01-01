@@ -63,7 +63,7 @@ def test_setup_then_consent_indexes_nothing_until_index_now(tmp_path, monkeypatc
         row = _documents_status(link)
         assert row["indexing_off"] is True and row["indexed"] == 0 and not row["total"]
         assert not (data / "indexing.json").exists()  # no choice was recorded for the owner
-        assert "not indexed automatically" in web.call("GET", "/setup?view=advanced")
+        assert "documents: automatic indexing is off" in web.call("GET", "/setup?view=advanced")
 
         assert link.post("/v1/index/run", {}) is not None  # the owner presses Index now
         for _ in range(300):

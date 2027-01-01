@@ -1,6 +1,7 @@
 """Authenticated device replies, verified with the exact key the phone pins."""
 
 import base64
+import json
 from datetime import timedelta
 
 import pytest
@@ -82,5 +83,22 @@ def test_revoked_after_signing_gets_a_new_authenticated_wire_refusal(tmp_path):
         proof = base64.b64decode(wire.headers[SIGNATURE], validate=True)
         assert wire.headers[PUBLIC_KEY] == pending.headers[PUBLIC_KEY]
         Ed25519PublicKey.from_public_bytes(key).verify(proof, _message(request, wire))
+    finally:
+        world.close()
+
+
+def test_a_paired_device_gets_a_signed_reply_for_the_events_of_its_own_task_with_follow_0(tmp_path):
+    world = OpsWorld(tmp_path)
+    try:
+        core = world.build()
+        body = {"objective": "Synthetic question", "source_scope": ["documents"], "idempotency_key": "followzero000001",
+                "budget": {"max_seconds": 60, "max_retries": 0}}
+        made = core.api.handle(_request(world, "POST", "/v1/tasks", json.dumps(body).encode()))
+        assert made.status == 201, made.body
+        request = _request(world, path=f"/v1/tasks/{json.loads(made.body)['task_id']}/events?after=0&follow=0")
+        reply = core.api.handle(request).for_delivery()
+        assert reply.status == 200 and reply.stream is None
+        public = Ed25519PublicKey.from_public_bytes(base64.b64decode(reply.headers[PUBLIC_KEY], validate=True))
+        public.verify(base64.b64decode(reply.headers[SIGNATURE], validate=True), _message(request, reply))
     finally:
         world.close()

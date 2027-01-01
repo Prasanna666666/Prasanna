@@ -17,6 +17,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
       - name: Run shared native-client tests
         run: swift test --package-path native/shared/AtlasCoreShared
+      - name: Run paired-device client tests
+        run: swift test --package-path apps/AtlasClient
       - name: Build Atlas.app
         run: |
           mkdir -p "$RUNNER_TEMP/out"
@@ -26,6 +28,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
           name: Atlas-Mac
+          retention-days: 7
           path: Atlas-Mac.zip
   iphone:
     strategy:
@@ -51,4 +54,5 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
           name: Atlas-iPhone-simulator
+          retention-days: 7
           path: Atlas-iPhone-simulator.zip

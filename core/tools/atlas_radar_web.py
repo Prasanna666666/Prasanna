@@ -47,7 +47,7 @@ NEXT_STEPS = {
     "trip": ("Check the trip details.", "/pages/travel", "Open Travel"),
     "calendar_conflict": ("Choose which of the two to move.", "/calendar", "Open the calendar"),
     "possible_duplicate": ("Compare the two records.", "/notifications", "Open notifications"),
-    "priority_message": ("Read the message and decide on a reply.", "/mail", "Open Mail"),
+    "priority_message": ("Read the message and decide on a reply.", "/home", "Ask in chat"),
     "source_changed": ("Look at what changed.", "/changes", "Review changes"),
     "trip_update": ("Check the trip details.", "/pages/travel", "Open Travel"),
 }

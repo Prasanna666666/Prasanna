@@ -2,23 +2,8 @@ import AppKit
 import AtlasMacClient
 import SwiftUI
 
-/// A colour that follows the system appearance (spec 2.3, NA-12): one light and one dark value per token.
-private func adaptive(light: (CGFloat, CGFloat, CGFloat, CGFloat), dark: (CGFloat, CGFloat, CGFloat, CGFloat)) -> Color {
-    Color(nsColor: NSColor(name: nil, dynamicProvider: { appearance in
-        let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        let c = isDark ? dark : light
-        return NSColor(red: c.0, green: c.1, blue: c.2, alpha: c.3)
-    }))
-}
-
 /// Atlas visual tokens. Views take colour, type and spacing from here; no literal values elsewhere.
 enum AtlasStyle {
-    /// The sidebar is the website's green rail (#0f2b27 light, #0c1211 dark), with rail-ink #e9f2ee and rail-muted #a5bdb6.
-    static let ink = adaptive(light: (0.059, 0.169, 0.153, 1), dark: (0.047, 0.071, 0.067, 1))
-    static let inkText = Color(red: 0.914, green: 0.949, blue: 0.933)
-    static let inkMuted = Color(red: 0.647, green: 0.741, blue: 0.714)
-    /// Selected sidebar items use the dark-mode accent (#8ad5c2): it stays legible on the always-dark rail.
-    static let railAccent = Color(red: 0.541, green: 0.835, blue: 0.761)
     /// Website palette (core/tools/atlas_style.py): light #f4f6f3 / dark #121716 canvas, surface-2 #eceee9 / #252e2b tone.
     static let canvas = AtlasPalette.canvas
     static let tone = AtlasPalette.tone
@@ -36,8 +21,8 @@ enum AtlasStyle {
     static var textScale: CGFloat { AtlasPreferences.textSize == .large ? AtlasDesignMetrics.largeTextScale : 1 }
     /// Row padding from Settings (AtlasPreferences.density): compact rows are tighter.
     static var rowPadding: CGFloat { AtlasPreferences.density == .compact ? AtlasDesignMetrics.compactRowPadding : AtlasDesignMetrics.comfortableRowPadding }
-    /// Website headings use a warm editorial serif; the system serif is the native equivalent.
-    static func display(_ size: CGFloat = AtlasDesignMetrics.displaySize) -> Font { .system(size: size * textScale, weight: .bold, design: .serif) }
+    /// Headings use the sans face, as on the website (atlas_style.py: --serif is --sans).
+    static func display(_ size: CGFloat = AtlasDesignMetrics.displaySize) -> Font { .system(size: size * textScale, weight: .bold) }
     static var lead: Font { .system(size: AtlasDesignMetrics.leadSize * textScale) }
     static var body: Font { .system(size: AtlasDesignMetrics.bodySize * textScale) }
     static var caption: Font { .system(size: AtlasDesignMetrics.captionSize * textScale) }

@@ -195,8 +195,8 @@ def test_owner_uses_real_browser_to_save_room_and_edit_schedule_comparison(house
             context.add_cookies([{"name": atlas_web.COOKIE, "value": web.site.token, "url": url}])
             page = context.new_page()
             assert page.goto(url + "/house?view=records").status == 200
+            page.evaluate(SHOW)  # the card's own forms wait behind the chat line
             page.get_by_text("Saved rooms · review meter assignments").click()
-            page.evaluate(SHOW)
             page.locator("form[aria-label='Review energy meter room assignment']").locator("[name=device]").select_option("living")
             page.fill("[name=room]", "Living room")
             page.get_by_role("button", name="Save reviewed room assignment").click()

@@ -25,7 +25,7 @@ def thinkers(plan: Any, passages: list[dict[str, Any]]) -> list[tuple[str, str]]
         return []
     chosen = plan.get("named") or []
     held = {item["evidence"]["source_type"] for item in passages}
-    sources = [source for source in chosen if source in held][:_MAX_WORKERS]
+    sources = [source for source in chosen if source in held][:MAX_SOURCES]
     return [(source, _role(source)) for source in sources] if len(sources) > 1 else []
 
 

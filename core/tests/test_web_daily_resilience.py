@@ -313,7 +313,7 @@ class _SlowProvider:
 
 
 def test_without_an_index_one_chosen_file_is_answered_exactly_while_a_provider_search_waits(tmp_path):
-    world = MemoryWorld(tmp_path)
+    world = MemoryWorld(tmp_path, mail_public_clients={"outlook": "00000000-0000-0000-0000-000000000001"})
     (world.docs / "boiler.txt").write_text("Synthetic service sheet.\n" + CITED + ".\n", encoding="utf-8")
     world.runtime.current = "boiler"
     world.runtime.scripts["boiler"] = {"mode": "honest", "answer": CITED + ".", "quote": CITED, "lang": "en"}
@@ -330,6 +330,7 @@ def test_without_an_index_one_chosen_file_is_answered_exactly_while_a_provider_s
         assert "action='/chat'" in home  # Home is the chat only; the one-file control is no longer on Home
         assert "Documents are not allowed, so no file was read." in web.call("POST", "/file/ask", form)
         world.enable(core, "documents", index=False)
+        world.enable(core, "mail", index=False)  # a live provider search runs only under the owner's Mail grant
 
         def search() -> None:
             try:
@@ -356,34 +357,27 @@ def test_without_an_index_one_chosen_file_is_answered_exactly_while_a_provider_s
     assert failed == ["network_unavailable"]
 
 
-def test_an_unticked_ask_with_nothing_indexed_gives_a_cited_local_answer_and_indexes_nothing(tmp_path, monkeypatch):
+def test_an_ask_with_nothing_indexed_says_so_and_neither_scans_nor_cites_anything(tmp_path):
+    """Home has one route, the Core's chat. On a host that waits for "Index now" (the shipped host indexes a source as soon as it is allowed), an
+    Ask before that answers from nothing, says the search was incomplete and indexes nothing."""
     world = MemoryWorld(tmp_path)
     (world.docs / "boiler.txt").write_text("Synthetic heading.\n" + CITED + ".\n", encoding="utf-8")
-    (world.docs / "figures.xlsx").write_bytes(b"synthetic, not supported")
     world.runtime.current = "boiler"
     world.runtime.scripts["boiler"] = {"mode": "honest", "answer": CITED + ".", "quote": CITED, "lang": "en"}
     core = _start(world, manual=True)
-    looked: list[list[str]] = []
-    monkeypatch.setattr(atlas_web.mail_gmail_web, "on_demand", lambda connect, words: looked.append(words) or "")
     web = None
     try:
         world.enable(core, "documents", index=False)
         link = atlas_core_link.CoreLink(world.client())
         web = Website(world.docs, link)
         task_id = _ask(web)
-        page = web.call("GET", "/home?task=" + task_id)
-        assert "Cited by your local model" in page and f">{CITED}</span> <small>boiler.txt, line 2</small>" in page
-        assert "No file or mail is indexed" in page and "reads at most 200 files and 40 MB" in page and "1 file(s) in other formats" in page
-        assert looked == [] and core.indexes["documents"].coverage()["total"] == 0
-        assert sorted(p.name for p in world.docs.iterdir() if p.name in ("boiler.txt", "figures.xlsx")) == ["boiler.txt", "figures.xlsx"]
-
-        world.runtime.scripts["boiler"] = {"mode": "honest", "answer": "It costs EUR 99.", "quote": "EUR 99", "lang": "en"}
-        refused = web.call("GET", "/home?task=" + _ask(web))
-        assert "Cited by your local model" not in refused and "could not verify an exact quote" in refused and CITED in refused
-
-        assert link.withdraw("documents")
-        after = web.call("GET", "/home?task=" + task_id)
-        assert "boiler.txt, line 2" not in after and "Looked up just now" not in after
+        core.tick()
+        page = _finished_page(web, link, task_id)
+        assert link.task(task_id, "")["state"] == "partially_completed"
+        assert "No usable source was found for this question" in page and "indexing incomplete" in page
+        assert "Cited by your local model" not in page and CITED not in page
+        assert core.indexes["documents"].coverage()["total"] == 0 and not core.indexing.chosen("documents")
+        assert (world.docs / "boiler.txt").read_text(encoding="utf-8").endswith(CITED + ".\n")
     finally:
         if web:
             web.close()

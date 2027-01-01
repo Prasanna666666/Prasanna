@@ -188,6 +188,7 @@ def test_no_source_file_names_an_existing_database_or_writes_outside_its_own_sto
         "backup.py",
         "designation.py",
         "documents.py",
+        "learning.py",  # LEARN-01: content-free owner feedback, its own new file (learning.db) and a key derived from the memory key
         "mail.py",
         "memory.py",  # the owner's governed memory: its own new file (memory.db) and key
         "photo_index.py",  # the photos index: its own encrypted store (photos.db), keyed from the documents key
@@ -214,7 +215,7 @@ def test_restart_after_committed_allow_before_queue_uses_same_task_and_rechecks_
     assert w.store.creator(task) == "client-mac-0001" and w.store.checkpoint(task) == ("policy_checked", {"model_mode": "auto"})
     final = w.service.run(task)
     if consent_after_restart:
-        assert final["state"] == "completed" and len(w.model.calls) == 1
+        assert final["state"] == "completed" and [call.purpose for call in w.model.calls] == ["plan", "answer"]  # one decision, one answer
     else:
         assert (final["state"], final["terminal_reason"]) == ("failed", "denied")
         assert w.retriever.calls == [] and w.model.calls == []

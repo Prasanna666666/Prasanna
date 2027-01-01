@@ -807,6 +807,9 @@ OPENAPI_10 = yaml.safe_load((DIR / "openapi.yaml").read_text())
 OPENAPI_11_PATH = DIR / "openapi-1.1.yaml"
 OPENAPI_11 = yaml.safe_load(OPENAPI_11_PATH.read_text())
 NEW_PATHS = {
+    "/v1/learning",  # Continuous Intelligence: owner-only, content-free aggregate report
+    "/v1/learning/feedback",  # owner-only, content-free outcome signal
+    "/v1/learning/recommendation",  # owner-only advisory recommendation; never applied automatically
     "/v1/sources",  # owner-only GET list of the sources Atlas can use and their state
     "/v1/tasks/{task_id}/work",  # CHAT-01: the asking client's own task, what it searched and read so far
     "/v1/insights",  # INS-01: owner or enrolled paired phone, GET only; 3 to 5 short cards, numbers from code
@@ -1063,7 +1066,8 @@ def normalised(op):
     )
     out = yaml.safe_load(text)
     out["responses"].pop("405", None)
-    out["parameters"] = [p for p in out.get("parameters", []) if p != {"$ref": "#/components/parameters/ApiVersion"}] or None
+    # ... and the 1.1-only follow=0 switch of the event stream.
+    out["parameters"] = [p for p in out.get("parameters", []) if p != {"$ref": "#/components/parameters/ApiVersion"} and p.get("name") != "follow"] or None
     for response in out["responses"].values():
         response.get("headers", {}).pop("X-Atlas-Api-Version", None)
         if not response.get("headers", True):
@@ -1076,6 +1080,22 @@ def test_openapi_1_1_is_valid_and_every_reference_resolves():
     assert OPENAPI_11["openapi"].startswith("3.1") and OPENAPI_11["info"]["version"] == "1.1"
     names = set(re.findall(r"atlas-contracts\.1\.1\.schema\.json#/\$defs/([A-Za-z]+)", OPENAPI_11_PATH.read_text()))
     assert names and names <= set(contracts.type_names("1.1"))
+
+
+def test_no_openapi_mapping_repeats_a_key():
+    """A YAML parser keeps only the last of two equal keys, so a broken edit (a whole copy of the file pasted inside it) would otherwise pass."""
+
+    class Strict(yaml.SafeLoader):
+        pass
+
+    def mapping(loader, node):
+        keys = [loader.construct_object(key, deep=True) for key, _ in node.value]
+        assert len(keys) == len(set(keys)), f"repeated key near line {node.start_mark.line + 1}: {sorted(keys)[:5]}"
+        return yaml.SafeLoader.construct_mapping(loader, node)
+
+    Strict.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, mapping)
+    for path in (OPENAPI_11_PATH, OPENAPI_11_PATH.with_name("openapi.yaml")):
+        yaml.load(path.read_text(encoding="utf-8"), Loader=Strict)  # noqa: S506 - a SafeLoader subclass
 
 
 def test_openapi_1_1_keeps_every_1_0_path_and_operation_id_and_adds_only_the_declared_new_paths():

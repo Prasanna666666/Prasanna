@@ -80,7 +80,7 @@ KINDS = {
     "trip": ("Trip", "/pages/travel"),
     "unusual_expense": ("Unusual expense", "/pages/money"),
     "bill_due": ("Planned bill", "/pages/money"),
-    "priority_message": ("Priority mail", "/mail"),
+    "priority_message": ("Priority mail", "/home"),
     "weather_report": ("Weather", ""),
     "trip_update": ("Travel update", "/pages/travel"),
 }
@@ -1175,7 +1175,7 @@ def today_page(link: Any, today: date, extra: str = "", step: str = "") -> bytes
     )
     if link is not None:
         body += invoices_web.receipt_reply(link.fetch("/v1/invoice-monitor"))
-    more = "<p class='more-links'><a href='/calendar'>Calendar</a><a href='/occasions'>Dates</a><a href='/mail'>Mail</a><a href='/history'>Past chats</a></p>"
+    more = "<p class='more-links'><a href='/calendar'>Calendar</a><a href='/occasions'>Dates</a><a href='/history'>Past chats</a></p>"
     refreshed = datetime.now().astimezone()
     last_updated = refreshed.strftime("%Y-%m-%d %H:%M:%S %Z")
     refresh_script = """<script>

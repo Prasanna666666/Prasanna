@@ -3472,8 +3472,8 @@ class TaskService:
         today = self.today_date()
         try:
             currency, spent_today, usual = insights.spending_split(transactions(list(d.finance_records())), today)
-        except CalcError:
-            return {"state": "conflict"}  # several currencies, or records that cannot be counted: no sum is shown and none is added up
+        except CalcError:  # e.g. two currencies in the window: no daily figure, never a failed Today page
+            return {"state": "unavailable"}
         if MONEY_DOMAIN not in d.policy.revalidate(token, d.clock())[0]:
             return {"state": "denied"}
         return {

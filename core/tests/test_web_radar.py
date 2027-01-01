@@ -43,7 +43,8 @@ def test_an_approved_interest_surfaces_dated_evidence_once_and_obeys_correction_
         page = send(link, state_dir, "/radar/add", text="data engineer Utrecht")
         assert "Saved." in page and "Matches your interest &#x27;data engineer Utrecht&#x27;: found data, engineer, utrecht." in page
         assert page.count("<h3>") == 1 and "(New)" in page and "Date written in the passage: 2026-12-20." in page and "salary 70000 EUR" in page
-        assert "Prepare a question to check it" in page and "/home?draft=Does+" in page and "weak match" in page
+        assert "Prepare a question to check it" in page and "/home?draft=Does+" in page
+        assert "soup" not in page  # noise sharing one word is left out: by the search ranking, or counted as a weak match by the page
         key, memory_id = _field(page, "key"), _field(page, "memory_id")
 
         again = radar.page(link, state_dir).decode()  # a restart reads the same file and the same saved interest

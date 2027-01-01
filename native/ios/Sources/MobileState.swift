@@ -112,6 +112,8 @@ final class MobileState: ObservableObject {
     @Published private(set) var handoffNotice: String?
     @Published private(set) var pairingNotice: String?
     @Published private(set) var isSubmitting = false
+    /// The turn whose task is being read now. A pending turn that is not being read offers Resume.
+    @Published private(set) var watching: UUID?
     @Published private(set) var isReadingHandoff = false
     @Published private(set) var citationText: String?
     @Published private(set) var citationNotice: String?
@@ -241,6 +243,7 @@ final class MobileState: ObservableObject {
         guard !reconnecting else { return }
         reconnecting = true
         defer { reconnecting = false }
+        watching = nil
         for attempt in 1...5 {
             guard foreground, let session else { return }
             linkState = .reconnecting
@@ -249,6 +252,7 @@ final class MobileState: ObservableObject {
                 guard foreground else { return }
                 handoffs = result
                 linkState = .authorized
+                if let id = unresolvedTurn?.id, turn(id)?.taskID != nil { Task { await refreshTask(id) } }
                 return
             }
         }
@@ -360,9 +364,13 @@ final class MobileState: ObservableObject {
 
     private func monitor(_ id: UUID, epoch: UInt64) async {
         guard let session, let taskID = turn(id)?.taskID else { return }
+        watching = id
+        defer { if workEpoch == epoch { watching = nil } }
         // Bounded foreground polling of an existing task, not new tasks or
         // background work. Report the Core's real phase; do not fabricate ETA.
-        for _ in 0..<20 {
+        // A question may run for the whole of its budget.
+        let deadline = Date().addingTimeInterval(TimeInterval(TaskRequest.Budget.ask.maxSeconds + 60))
+        while Date() < deadline {
             guard foreground, isAuthorized, workEpoch == epoch, !Task.isCancelled else { return }
             do {
                 let current = try await session.client.task(taskID)
@@ -387,7 +395,7 @@ final class MobileState: ObservableObject {
                 return
             }
         }
-        update(id) { $0.issue = "Still waiting for the Core. You can refresh or ask it to stop." }
+        update(id) { $0.issue = "Still waiting for the Core. You can resume or ask it to stop." }
     }
 
     /// Only tasks submitted on this device are stoppable. Shared handoffs are
@@ -470,6 +478,7 @@ final class MobileState: ObservableObject {
     /// switcher is obscured by the view, and answers are re-read when needed.
     func pauseForeground() {
         foreground = false
+        watching = nil
         workEpoch &+= 1
         handoffEpoch &+= 1
         closeHandoff()
@@ -498,6 +507,7 @@ final class MobileState: ObservableObject {
 
     private func invalidateDisplays(reason: String) {
         linkState = .failed(reason)
+        watching = nil
         controlled = nil
         workEpoch &+= 1
         handoffEpoch &+= 1

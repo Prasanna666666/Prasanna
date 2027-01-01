@@ -32,16 +32,17 @@ struct MobileDomainView: View {
     var body: some View {
         AtlasPageView(name: page, page: surface, notice: notice, lastUpdated: lastUpdated) { state.openNextStep(.settings, draft: nil) }
             .background(AtlasStyle.canvas.ignoresSafeArea())
-            .refreshable { await reload() }
+            .refreshable { _ = await reload() }
             .task {
                 while !Task.isCancelled {  // live while it is on the screen
-                    await reload()
-                    try? await Task.sleep(for: .seconds(300))
+                    let loaded = await reload()
+                    try? await Task.sleep(for: loaded ? .seconds(300) : .seconds(15))
                 }
             }
     }
 
-    private func reload() async {
+    @discardableResult
+    private func reload() async -> Bool {
         let page = self.page
         let result = await DomainCall.run(state) { try await $0.page(page) }
         if let fresh = result.0 {
@@ -49,7 +50,8 @@ struct MobileDomainView: View {
             withAnimation(.easeOut(duration: 0.25)) { surface = fresh; lastUpdated = Date() }
             if first, page == .today { await LocalNotifier.announceToday(fresh.insights) }
         }
-        notice = surface == nil ? result.1 : nil
+        notice = result.0 == nil ? result.1 : nil
+        return result.0 != nil
     }
 }
 
@@ -102,14 +104,13 @@ struct MobileSettingsView: View {
                 CanvasPage {
                     VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
                         ScreenHeader(title: "Settings")
-                        VStack(alignment: .leading, spacing: 0) {
+                        SettingsCard {
                             ForEach(MobileSettingsPage.allCases) { item in
                                 Button { page = item } label: {
                                     MobileSettingsRow(title: item.title, detail: summary(item))
                                 }
                                 .buttonStyle(.plain)
                             }
-                            HairlineRule()
                         }
                     }
                 }
@@ -495,7 +496,7 @@ struct MobileMailView: View {
         CanvasPage {
             VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
                 ScreenHeader(title: "Mail")
-                if let lastUpdated { Text("Updated at \\(lastUpdated.formatted(date: .omitted, time: .shortened))").font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted) }
+                if let lastUpdated { Text("Updated at \(lastUpdated.formatted(date: .omitted, time: .shortened))").font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted) }
                 content
             }
         }

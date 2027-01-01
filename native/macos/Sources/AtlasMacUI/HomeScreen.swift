@@ -10,15 +10,19 @@ struct HomeScreen: View {
 
     var body: some View {
         Group {
-            if model.turns.isEmpty {
+            if model.turns.isEmpty && model.pendingQuestion == nil {
                 VStack(spacing: 26) {
                     Spacer()
                     Image(systemName: "a.circle.fill").font(.system(size: 58)).foregroundStyle(AtlasStyle.accent).accessibilityHidden(true)
                     Text(greeting).font(AtlasStyle.display(38)).foregroundStyle(AtlasStyle.text).accessibilityAddTraits(.isHeader)
                     AskField(model: model).frame(maxWidth: 720)
                     if model.connected && model.allowedSources.isEmpty && model.isFirstRun {
-                        Button("Allow Atlas to read your records") { Task { await model.allowDefaultSources() } }
-                            .buttonStyle(.borderedProminent).controlSize(.large).tint(AtlasStyle.accent)
+                        VStack(spacing: 8) {
+                            Button("Allow Atlas to read your records") { Task { await model.allowDefaultSources() } }
+                                .buttonStyle(AtlasButtonStyle(solid: true))
+                            QuietLine(text: "Documents, photos, calendar, notes and mail, read on this Mac. Money and health follow after a tested backup, in Settings.")
+                                .multilineTextAlignment(.center)
+                        }
                     } else if let notice = model.modelNotice {
                         QuietLine(text: notice)
                     }
@@ -30,7 +34,7 @@ struct HomeScreen: View {
                 ChatScreen(model: model).transition(.opacity)
             }
         }
-        .animation(.spring(duration: 0.4), value: model.turns.isEmpty)
+        .animation(.spring(duration: 0.4), value: model.turns.isEmpty && model.pendingQuestion == nil)
         .task { await model.refreshToday(); await model.refreshHistory() }
     }
 

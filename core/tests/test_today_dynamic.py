@@ -7,6 +7,7 @@ from __future__ import annotations
 import re
 from datetime import date
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 from test_insights import _Consent
@@ -14,7 +15,7 @@ from test_pages import _owner, _page
 
 from atlas_core import insights
 from atlas_core.errors import CoreError
-from atlas_core.finance_calc import Tx
+from atlas_core.finance_calc import CalcError, Tx
 
 TODAY = date(2026, 12, 28)
 FILE_NAME = re.compile(r"[A-Za-z0-9_-]+\.[A-Za-z]{2,4}\b")
@@ -93,12 +94,12 @@ def _file_name_in(card: dict) -> bool:
 def test_a_synthetic_trip_bill_and_reading_produce_candidates_with_their_facts():
     cards = insights.today_candidates(money=_bills(), documents=_documents(), trips=[_trip()], health_week=_week(), spending=_spending(), today=TODAY)
     titles = {card["title"] for card in cards}
-    assert {"Next trip", "Bills due this month", "Change from 7-day average", "Spending today", "Recent documents"} <= titles
+    assert {"Next trip", "Bills due this month", "Health readings this week", "Spent today", "Recent documents"} <= titles
     assert next(c for c in cards if c["title"] == "Next trip")["detail"] == "Lisbon · 5 days to go"
-    change = next(c for c in cards if c["title"] == "Change from 7-day average")
-    assert change["value"] == "-3.00 bpm" and change["detail"] == "heart_rate on 2026-12-27, average 64.00 bpm"
-    spent = next(c for c in cards if c["title"] == "Spending today")
-    assert spent["value"] == "EUR 42.00" and spent["detail"] == "110% above a usual day of EUR 20.00"
+    week = next(c for c in cards if c["title"] == "Health readings this week")  # a count only: no reading is interpreted
+    assert week["value"] == "3" and week["detail"] == "Recorded in the last seven days"
+    spent = next(c for c in cards if c["title"] == "Spent today")
+    assert spent["value"] == "EUR 42.00" and spent["detail"] == "Usual day: EUR 20.00"
 
 
 def test_a_recent_document_counts_only_when_dated_in_the_last_seven_days():
@@ -107,17 +108,18 @@ def test_a_recent_document_counts_only_when_dated_in_the_last_seven_days():
     assert recent[0]["value"] == "1" and recent[0]["detail"] == "Newest dated 2026-12-26"
 
 
-def test_the_usual_day_is_the_mean_expense_of_the_thirty_days_before_and_income_and_other_currencies_are_left_out():
+def test_the_usual_day_is_the_mean_expense_of_the_thirty_days_before_and_income_is_left_out_and_currencies_are_never_mixed():
     txs = [
         Tx("r1", "2026-12-28", Decimal("42.00"), "expense", "food", "m", "EUR"),
         Tx("r2", "2026-11-27", Decimal("300.00"), "expense", "food", "m", "EUR"),  # outside the thirty days before today
         Tx("r3", "2026-12-01", Decimal("60.00"), "expense", "food", "m", "EUR"),
         Tx("r4", "2026-12-02", Decimal("999.00"), "income", "pay", "m", "EUR"),
-        Tx("r5", "2026-12-03", Decimal("10.00"), "expense", "food", "m", "USD"),
     ]
     currency, today, usual = insights.spending_split(txs, TODAY)
     assert (currency, today) == ("EUR", Decimal("42.00"))
     assert usual == Decimal("60.00") / 30
+    with pytest.raises(CalcError, match="mixed_currency"):
+        insights.spending_split([*txs, Tx("r5", "2026-12-03", Decimal("10.00"), "expense", "food", "m", "USD")], TODAY)
 
 
 def test_a_source_with_no_data_gives_no_candidate():
@@ -226,7 +228,7 @@ def test_today_is_refreshed_on_each_request_and_not_cached(tmp_path):
     h.w.service.today_spending = lambda: _spending(today="5.00", usual="20.00")
     second = _page(h, "today")[1]["insights"]
     assert first != second
-    assert any(card["title"] == "Spending today" and card["value"] == "EUR 5.00" for card in second)
+    assert any(card["title"] == "Spent today" and card["value"] == "EUR 5.00" for card in second)
 
 
 @pytest.mark.parametrize("reply", ["", "garbage", "0|zero is not a line", "99|out of range"])
@@ -235,3 +237,16 @@ def test_an_unusable_reply_gives_the_fixed_order_and_never_an_error(tmp_path, re
     h.w.service._insight_plan = lambda instruction, facts, sources, choice: reply
     status, body = _page(h, "today")
     assert status == 200 and len(body["insights"]) >= insights.TODAY_MIN
+
+
+def test_two_currencies_in_the_window_leave_out_the_daily_figure_instead_of_failing_the_page(tmp_path, monkeypatch):
+    h = _harness(tmp_path)
+    service = type(h.w.service)
+    monkeypatch.setattr(service, "_summary_permit", lambda self, *args: object())
+    monkeypatch.setattr(h.w.service, "_d", SimpleNamespace(finance_records=list, clock=h.w.service._d.clock))
+
+    def mixed(*_args):
+        raise CalcError("mixed_currency")
+
+    monkeypatch.setattr(insights, "spending_split", mixed)
+    assert service.today_spending(h.w.service) == {"state": "unavailable"}

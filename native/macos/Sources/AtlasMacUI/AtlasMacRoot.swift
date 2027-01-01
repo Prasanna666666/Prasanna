@@ -1,13 +1,14 @@
 import AtlasMacClient
 import SwiftUI
 
-/// Root of the Atlas window: a deep ink sidebar beside a warm canvas. Each sidebar item shows one screen.
+/// Root of the Atlas window: the website's light sidebar beside the canvas. Each sidebar item shows one screen.
 @MainActor
 public struct AtlasMacRoot: View {
     @StateObject private var model: WorkspaceModel
     // Settings (AtlasPreferences): appearance applies to the whole window; a text size change rebuilds the tree so the tokens re-read it.
     @AppStorage(AtlasPreferences.appearanceKey) private var appearance = AtlasPreferences.Appearance.system
     @AppStorage(AtlasPreferences.textSizeKey) private var textSize = AtlasPreferences.TextSize.standard
+    @Environment(\.colorScheme) private var colorScheme
     public init(connection: (any SignedOwnerCoreConnection)?) {
         _model = StateObject(wrappedValue: WorkspaceModel(connection: connection))
     }
@@ -73,9 +74,11 @@ public struct AtlasMacRoot: View {
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 10) {
-                Wayfinder().fill(AtlasStyle.accent).frame(width: 22, height: 22)
-                Text("Atlas").font(.system(size: 22, weight: .semibold, design: .serif))
-                    .foregroundStyle(AtlasStyle.inkText)
+                Wayfinder().fill(AtlasPalette.mint).frame(width: 24, height: 24)
+                    .frame(width: 36, height: 36)
+                    .background(AtlasPalette.rail, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .accessibilityHidden(true)
+                Text("Atlas").font(.system(size: 22, weight: .bold)).foregroundStyle(AtlasStyle.text)
             }
             .padding(.horizontal, 12).padding(.bottom, 28)
             ForEach(model.railDestinations) { destination in
@@ -84,7 +87,7 @@ public struct AtlasMacRoot: View {
             Spacer()
             VStack(alignment: .leading, spacing: 8) {
                 Text(model.connected ? "Private Core connected" : (model.refreshing ? "Reconnecting" : "Core unavailable"))
-                    .font(.system(size: 12)).foregroundStyle(AtlasStyle.inkMuted)
+                    .font(.system(size: 12)).foregroundStyle(AtlasStyle.muted)
                 Button("Try again") { Task { await model.refreshConnection() } }
                     .buttonStyle(.plain).font(.system(size: 13, weight: .medium))
                     .foregroundStyle(AtlasStyle.accent)
@@ -94,7 +97,7 @@ public struct AtlasMacRoot: View {
         }
         .padding(.vertical, 28).padding(.horizontal, 12)
         .frame(maxHeight: .infinity, alignment: .topLeading)
-        .background(AtlasStyle.ink)
+        .background(AtlasStyle.canvas)
     }
 
     private func navigationRow(_ destination: WorkspaceModel.Destination) -> some View {
@@ -102,13 +105,14 @@ public struct AtlasMacRoot: View {
         return Button { model.destination = destination } label: {
             HStack(spacing: 12) {
                 Image(systemName: destination.icon).frame(width: 20)
-                    .foregroundStyle(destination.railTint)
+                    .foregroundStyle(destination.railTint(dark: colorScheme == .dark))
                 Text(destination.sidebarTitle).font(.system(size: 15, weight: selected ? .semibold : .regular))
-                    .foregroundStyle(selected ? AtlasStyle.inkText : AtlasStyle.inkMuted)
+                    .foregroundStyle(selected ? AtlasStyle.text : AtlasStyle.muted)
                 Spacer()
             }
             .padding(.horizontal, 12).padding(.vertical, 9)
-            .background(selected ? Color.white.opacity(0.08) : Color.clear, in: RoundedRectangle(cornerRadius: 10))
+            .background(RoundedRectangle(cornerRadius: 15, style: .continuous).fill(selected ? AtlasPalette.surface : Color.clear)
+                .shadow(color: .black.opacity(selected && colorScheme == .light ? 0.12 : 0), radius: 8, y: 3))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

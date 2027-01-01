@@ -7,7 +7,7 @@ struct DocumentsScreen: View {
     @ObservedObject var model: WorkspaceModel
 
     var body: some View {
-        AtlasPageView(name: .documents, page: model.pages[.documents], lastUpdated: model.pageUpdatedAt[.documents]) { model.openNextStep(.settings) }
+        AtlasPageView(name: .documents, page: model.pages[.documents], notice: model.pageNotices[.documents], lastUpdated: model.pageUpdatedAt[.documents]) { model.openNextStep(.settings) }
             .task { await model.keepPage(.documents) }
     }
 }
@@ -18,7 +18,7 @@ struct EnergyScreen: View {
     @ObservedObject var model: WorkspaceModel
 
     var body: some View {
-        AtlasPageView(name: .energy, page: model.pages[.energy], lastUpdated: model.pageUpdatedAt[.energy]) { model.openNextStep(.settings) }
+        AtlasPageView(name: .energy, page: model.pages[.energy], notice: model.pageNotices[.energy], lastUpdated: model.pageUpdatedAt[.energy]) { model.openNextStep(.settings) }
         .task { await model.keepPage(.energy) }
     }
 }
@@ -69,11 +69,7 @@ struct InvestmentsScreen: View {
     }
 
     private func group<Content: View>(_ title: String, @ViewBuilder _ content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(title).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted).padding(.bottom, 8)
-            content()
-            HairlineRule()
-        }
+        SettingsCard(title, content: content)
     }
 
     private func line(_ label: String, _ value: String) -> some View {

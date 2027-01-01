@@ -261,25 +261,6 @@ def test_calendar_records_are_readable_through_the_link():
     assert atlas_core_link.CoreLink(Client()).fetch("/v1/records/calendar") == {"records": []}
 
 
-# ---- item 4: Mail ----------------------------------------------------------------------------------------------------
-
-
-def test_mail_attachment_and_purge_routes_answer_without_a_mail_site(served):
-    site, _, port = served
-    status, _, _ = request(port, "GET", "/mail/attachment?id=x&name=y", site)
-    assert status == 200
-    body, headers = form({})
-    status, _, page = request(port, "POST", "/mail/purge", site, body=body, headers=headers)
-    assert status == 200 and "not connected" in page.lower()
-
-
-def test_mail_draft_delete_route_answers_without_a_mail_site(served):
-    site, _, port = served
-    body, headers = form({"id": "draft-0001"})
-    status, _, page = request(port, "POST", "/mail/draft/delete", site, body=body, headers=headers)
-    assert status == 200 and "not connected" in page.lower()
-
-
 # ---- item 5: chat Stop -----------------------------------------------------------------------------------------------
 
 

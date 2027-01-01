@@ -12,8 +12,14 @@ from atlas_core.gate import ModelAnswer
 from atlas_core.intelligence import Signals, partial_answers
 
 
-def _naming(tmp_path, reply):
+def _naming(tmp_path, reply, resident="tfb"):
+    """A gateway that may name kinds, with `resident` already in memory (None: nothing loaded). Only with a fallback resident and the primary not is
+    a kind worth asking for: a cold start loads the primary at once, and a resident primary already answers every kind without a swap."""
     gw, rt, sig, _ = gateway_world(tmp_path)
+    if resident is not None:
+        sig["s"] = Signals(choice=resident)
+        gw.generate(_context_for(QUICK_Q))
+        assert gw._rt.loaded() == {resident}
     sig["s"] = Signals()
     gw._names_kinds = True
     seen, original = [], rt.complete
@@ -42,6 +48,13 @@ def test_the_rounds_of_one_answer_ask_for_the_kind_once(tmp_path):
     gw.generate(context)
     gw.generate(context)
     assert [row[1] for row in seen].count("route") == 1
+
+
+@pytest.mark.parametrize("resident", [None, "prim"])
+def test_no_extra_model_call_is_spent_on_a_kind_at_a_cold_start_or_with_the_primary_resident(tmp_path, resident):
+    gw, seen = _naming(tmp_path, "quick", resident)
+    assert gw.generate(_context_for(QUICK_Q)).identity[0] == "prim"
+    assert [row[1] for row in seen] == ["answer"]
 
 
 def test_an_explicit_model_is_never_asked_for_a_kind(tmp_path):

@@ -7,7 +7,7 @@ struct TodayScreen: View {
     @ObservedObject var model: WorkspaceModel
 
     var body: some View {
-        AtlasPageView(name: .today, page: model.pages[.today], lastUpdated: model.pageUpdatedAt[.today]) { model.openNextStep(.settings) }
+        AtlasPageView(name: .today, page: model.pages[.today], notice: model.pageNotices[.today], lastUpdated: model.pageUpdatedAt[.today]) { model.openNextStep(.settings) }
         .task { await model.keepPage(.today) }
     }
 }

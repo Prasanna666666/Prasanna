@@ -282,6 +282,9 @@ def test_provider_comparison_fetches_only_selected_message_and_keeps_finance_and
 
     try:
         assert post("/v1/consent", {"sources": ["finance"]}).status == 201
+        refused = post(prefix + "search", {"query": "lease"})
+        assert refused.status == 403 and not contacts  # a signed-in Gmail is still not read without the owner's mail consent
+        assert post("/v1/consent", {"sources": ["mail"]}).status == 201
         core.indexes["finance"].scan()
         while core.indexes["finance"].run(20)["pending"]:
             pass

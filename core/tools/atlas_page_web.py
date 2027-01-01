@@ -65,7 +65,7 @@ AREA_LINKS = {
     "money": "/pages/money",
     "wellbeing": "/pages/health",
     "papers": "/pages/documents",
-    "inbox": "/mail",
+    "inbox": "/home",
     "travel": "/pages/travel",
     "photos": "/pages/photos",
 }
@@ -795,7 +795,9 @@ def page(
     action = "" if empty and not first and not photos else _action(name, running)
     title = TITLES[name]
     said = f"<span class='kicker'>{today.strftime('%A')} {today.day} {MONTHS_LONG[today.month - 1]}</span>" if name == "today" else ""
-    updated = f"<span class='kicker'>Last updated {datetime.now().astimezone().strftime('%Y-%m-%d %H:%M:%S')}</span>" if name in LIVE_REFRESH_PAGES else ""
+    # Below the page, not in its header: the title stays where every other page has it, and the frame's "draw only what changed" comparison
+    # does not see a clock that differs on every fetch.
+    updated = f"<p class='kicker'>Last updated {datetime.now().astimezone().strftime('%Y-%m-%d %H:%M:%S')}</p>" if name in LIVE_REFRESH_PAGES else ""
     head = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
         f"<title>Atlas {_e(title)}</title><style>{_CSS}{PAGE_CSS}</style></head><body>"
@@ -803,7 +805,7 @@ def page(
     scripts = f"<script>{PHOTO_SCRIPT}</script>" if name in ("photos", "today") else ""
     if name in LIVE_REFRESH_PAGES:
         scripts += f"<script>{LIVE_REFRESH_SCRIPT}</script>"
-    content = f"<div class='page p-{name}' data-live='{'5' if running else '30'}'><header class='top'><div>{said}<h1>{_e(title)}</h1>{updated}</div>{action}</header>{body}</div>{scripts}"
+    content = f"<div class='page p-{name}' data-live='{'5' if running else '30'}'><header class='top'><div>{said}<h1>{_e(title)}</h1></div>{action}</header>{body}</div>{updated}{scripts}"
     return (head + open_shell(SECTION.get(name, name)) + content + close_shell() + "</body></html>").encode()
 
 

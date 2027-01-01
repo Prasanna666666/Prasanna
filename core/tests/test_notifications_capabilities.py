@@ -144,7 +144,7 @@ def test_the_capability_registry_says_what_this_core_really_has_over_signed_1_1(
     found = _by_id(caps)
     assert found[("source", "documents")] == ("off", False)  # a reader, not turned on yet
     assert found[("source", "mail")] == ("not_set_up", False)  # this Core has no mailbox
-    assert found[("source", "mail_attachment")] == ("not_built", False)  # deferred in the policy rules
+    assert found[("source", "mail_attachment")] == ("not_set_up", False)  # read live from the mail provider, and this Core has none
     assert found[("records", "calendar")] == ("available", False) and found[("records", "finance")] == ("not_set_up", False)
     assert all(state == "not_set_up" for (kind, _), (state, _) in found.items() if kind == "connector")  # no credential store: nothing connected
     assert found[("research", "public_web")] == ("not_set_up", False) and found[("browser", "page_reading")] == ("not_set_up", False)
