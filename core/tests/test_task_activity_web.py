@@ -196,6 +196,8 @@ def test_running_checkpoint_does_not_block_independent_foreground_acknowledgemen
     reached, release = Event(), Event()
 
     def hold():
+        if not world.model.calls[-1].passages:
+            return  # the planning call reads nothing and comes before retrieval; the model is held while it drafts
         reached.set()
         if not release.wait(5):
             raise RuntimeError("test model was not released")

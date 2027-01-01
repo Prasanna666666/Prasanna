@@ -25,7 +25,7 @@ Delivery-gate criteria (stage exit checks, CI and release gates) are not product
 | Actions, connectors and agents | 47 | 34 | 1 | 0 | 12 | 0 |
 | Finance and health | 12 | 10 | 0 | 0 | 2 | 0 |
 | Life domains | 11 | 8 | 0 | 0 | 3 | 0 |
-| Mail, calendar and communication | 13 | 8 | 5 | 0 | 0 | 0 |
+| Mail, calendar and communication | 14 | 8 | 6 | 0 | 0 | 0 |
 | Model and inference | 4 | 1 | 1 | 0 | 2 | 0 |
 | Photos and documents | 17 | 15 | 2 | 0 | 0 | 0 |
 | Product and experience | 60 | 39 | 5 | 0 | 16 | 0 |
@@ -34,9 +34,9 @@ Delivery-gate criteria (stage exit checks, CI and release gates) are not product
 | Search and memory | 23 | 19 | 2 | 0 | 2 | 0 |
 | Security and privacy | 13 | 9 | 0 | 0 | 4 | 0 |
 | Travel | 6 | 5 | 1 | 0 | 0 | 0 |
-| **All** | **251** | **178** | **17** | **0** | **56** | **0** |
+| **All** | **252** | **178** | **18** | **0** | **56** | **0** |
 
-In scope (excluding Dropped): **251**. Built: **178** of 251.
+In scope (excluding Dropped): **252**. Built: **178** of 252.
 <!-- counts:end -->
 
 ## Requirements
@@ -80,6 +80,7 @@ In scope (excluding Dropped): **251**. Built: **178** of 251.
 | UC-049 | Mail, calendar and communication | Treat calendar invite title, description, attendees and links as untrusted; they cannot trigger external actions or policy changes. | Use cases (use-case register) | Built | `core/tests/test_calendar_injection.py` code: `core/src/atlas_core/contracts.py`, `core/src/atlas_core/egress.py`, `core/src/atlas_core/mlx_runtime.py`, `core/src/atlas_core/records.py` | Calendar invite text is fenced as untrusted data in the model prompt; a hostile invite causes no send, erase, link fetch, grant change or approval, and an approval id written into it is refused (test_calendar_injection.py, 5 passed). |
 | CAL-01 | Mail, calendar and communication | Read the owner's agenda and plan around it; create the owner's own calendar events without approval. | Owner inventory (20 Dec 2026); PRD §3.3 | Built | `core/tests/test_calendar_plan.py`; `core/tests/test_actions.py`; `core/tests/test_domains.py` code: `core/src/atlas_core/actions.py`, `core/src/atlas_core/answer.py`, `core/src/atlas_core/api.py`, `core/src/atlas_core/app.py`, `core/src/atlas_core/calendar_plan.py`, `core/src/atlas_core/contracts.py`, `core/src/atlas_core/egress.py`, `core/src/atlas_core/errors.py`, `core/src/atlas_core/evidence.py`, `core/src/atlas_core/finance_calc.py`, `core/src/atlas_core/identity.py`, `core/src/atlas_core/mail.py`, `core/src/atlas_core/migration.py`, `core/src/atlas_core/record_actions.py`, `core/src/atlas_core/records.py`, `core/src/atlas_core/recordstore.py`, `core/src/atlas_core/review.py`, `core/src/atlas_core/service.py`, `core/src/atlas_core/values.py` | The agenda is the website's own calendar records; free windows are planned from them with no Apple source (test_calendar_plan.py: atlas_only basis, incomplete data never read as free). The owner creates their own calendar events without approval (test_actions.py). Native Apple reading is part of the dropped Mac app (MAC-DROP-02) and is not in this row. |
 | MAIL-11 | Mail, calendar and communication | While an Atlas website dashboard is open, its Gmail evidence refreshes automatically using bounded polling; the scheduled 05:00 catch-up remains recovery, not mailbox indexing. | Owner direction, 28–29 Dec 2026 | Partly built | `core/tests/test_live_mail_evidence.py`; `core/tests/test_web_briefing.py`; `core/tests/test_manual_refresh.py`; `core/tests/test_mail_connect_web.py` code: `core/src/atlas_core/live_mail_evidence.py`, `core/src/atlas_core/pages.py`, `core/src/atlas_core/api.py`, `core/tools/atlas_page_web.py`, `core/tools/atlas_briefing_web.py` | Website Today, Money, Health, Energy, Travel and Documents pages re-read live Gmail evidence every five minutes while visible and show the local last-updated time; hidden tabs defer refresh until visible. Documents is included because its dashboard displays live mail-attachment facts. The 05:00 catch-up remains separate recovery. No mailbox index is created. Regression tests cover the five-minute interval and visibility handling; hosted tests on the final head are pending. Native Mac dashboard testing remains on hold and is excluded from this requirement count. |
+| MAIL-12 | Mail, calendar and communication | Every mail, body and attachments, passes a malware check on this computer before a dashboard, chat or the owner can use it: fixed rules for programs, scripts, macros, active PDF content and archives, and ClamAV with definitions no older than 72 hours. A mail that is blocked or could not be checked is not used. | Owner direction, 1 Jan 2027 | Partly built | `core/tests/test_mail_safety.py` code: `core/src/atlas_core/mail_safety.py` | Check built and tested (14 tests; one scan of the EICAR test string through real ClamAV 1.5.5 with a local signature). Not yet called by the mail read paths. |
 
 
 ### Actions, connectors and agents

@@ -4,7 +4,7 @@
 The Core side they rely on, and the host scripts, are tested by `core/tests/test_native_remote_clients.py` and `core/tests/test_native_host_service.py` (synthetic data).
 
 ## Contents
-- `AtlasClient/`: a separate SwiftUI client candidate with its own app model and screens. It is not the native Mac app under `native/macos/` and is not evidence of four-client parity. Its `AtlasRemoteKit` package is shared infrastructure for signing, pairing, reply verification and transport; do not duplicate those responsibilities in client apps.
+- `AtlasClient/`: the `AtlasRemoteKit` package only: signing, pairing, enrolment, reply verification and transport, used by both `native/macos` and `native/ios`. It holds no app or screens. Do not duplicate these responsibilities in client apps.
 - `host/`: the launch-at-boot definition for the Mac mini.
 
 ## What each client may do (decided by the Core, not the app)

@@ -1955,8 +1955,17 @@ class TaskService:
 
         def read(source: str) -> Retrieved:
             # each source is read with its planned query (chat_plan); the owner's question when no plan was accepted
-            query = (queries or {}).get(source, question)
-            return self._retrieval.fetch(token, d.retriever, query, d.clock(), d.policy, d.clock, only=source, stopped=stopped)
+            def one(query: str) -> Retrieved:
+                return self._retrieval.fetch(token, d.retriever, query, d.clock(), d.policy, d.clock, only=source, stopped=stopped)
+
+            planned = (queries or {}).get(source)
+            if planned is None:
+                return one(question)
+            queries_here = planned.split(chat_plan.BETWEEN)
+            if len(queries_here) == 1:
+                return one(planned)
+            found = _merged([one(query) for query in queries_here])
+            return found if found.passages else _merged([found, one(question)])  # the owner's own words, when several planned searches find nothing
 
         deadline = min(datetime.fromisoformat(d.store.record(task_id)["deadline"]), token.expires_at)
         gathered, rows = ask_workforce.collect(owner, token.permitted, deadline, d.clock, stopped, read)

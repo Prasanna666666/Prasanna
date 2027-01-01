@@ -112,14 +112,16 @@ def close_shell(quick_find: bool = True) -> str:
 SCRIPT = r"""
 (function(){
   var root=document.documentElement,key='atlas-theme',nonce=(document.currentScript||{}).nonce||'';
-  try{var saved=localStorage.getItem(key);if(saved)root.setAttribute('data-theme',saved);}catch(e){}
   var on=document.addEventListener.bind(document),winOn=window.addEventListener.bind(window),every=window.setInterval.bind(window);
+  /* Light by day, dark from 19:00 to 07:00 on this computer's clock, unless the owner picked Light or Dark. */
+  function theme(){var saved='';try{saved=localStorage.getItem(key)||'';}catch(e){}var hour=new Date().getHours();root.setAttribute('data-theme',saved||(hour>=7&&hour<19?'light':'dark'));}
+  theme();every(theme,60000);on('visibilitychange',theme);winOn('storage',theme);
   var calm=matchMedia('(prefers-reduced-motion: reduce)');
   function smooth(run){if(document.startViewTransition&&!calm.matches)return document.startViewTransition(run).updateCallbackDone;run();return Promise.resolve();}
   function dialog(){return document.getElementById('palette');}
   on('click',function(e){
     if(e.target.closest('#theme')){
-      var dark=(root.getAttribute('data-theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'))==='dark';
+      var dark=root.getAttribute('data-theme')==='dark';
       var next=dark?'light':'dark';smooth(function(){root.setAttribute('data-theme',next);});try{localStorage.setItem(key,next);}catch(x){}
     }
     if(e.target.closest('#palette-open-small')&&dialog())dialog().showModal();
@@ -169,7 +171,7 @@ SCRIPT = r"""
       });
     }).then(function(){root.classList.remove('going');});
   }
-  window.atlasGo=go;
+  window.atlasGo=go;window.atlasTheme=theme;
   on('click',function(e){
     if(e.defaultPrevented||e.button||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;
     var a=e.target.closest('a[href]');if(!a||a.target||a.hasAttribute('download')||a.hasAttribute('data-shot'))return;
