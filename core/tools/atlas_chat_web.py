@@ -74,14 +74,17 @@ def length_notice(question: str) -> str | None:
 
 
 def _connected(link: Any) -> list[str]:
-    """The sources the owner has connected: only these are asked, and none when none is on, so a greeting is still answered and nothing is read.
-    Where the consent state cannot be read, the usual sources are named and the Core checks each permission."""
+    """The sources the owner has connected. Asking only these keeps their saved facts usable; the Core still checks every permission."""
+    fetch = getattr(link, "fetch", None)
+    allowed = active_sources(fetch(CONSENT_PATH)) if fetch is not None else set()
+    return [source for source in ALL_SOURCES if source in allowed] or SOURCES
+
+
+def _chat_scope(link: Any) -> list[str]:
+    """The sources a chat message names: none when the consent state was read and none is on, so a greeting is still answered and nothing is read."""
     fetch = getattr(link, "fetch", None)
     state = fetch(CONSENT_PATH) if fetch is not None else None
-    if not isinstance(state, dict):
-        return SOURCES
-    allowed = active_sources(state)
-    return [source for source in ALL_SOURCES if source in allowed]
+    return [] if isinstance(state, dict) and not active_sources(state) else _connected(link)
 
 
 ASK_SECONDS = 900  # a full answer from a large local model takes its time; Stop is always there, and a silent model is ended by the Core much sooner
@@ -96,7 +99,7 @@ def start(link: Any, question: str, *, follow: str = "", temporary: bool = False
         return None
     body: dict[str, Any] = {
         "objective": text,
-        "source_scope": _connected(link),
+        "source_scope": _chat_scope(link),
         "budget": {"max_seconds": ASK_SECONDS, "max_retries": 1},
         "idempotency_key": uuid.uuid4().hex,
     }

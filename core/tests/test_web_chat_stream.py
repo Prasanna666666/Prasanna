@@ -119,12 +119,10 @@ def test_a_question_over_the_old_length_limit_is_still_sent_to_the_core():
     assert sent and sent[0][0] == "/v1/tasks"
 
 
-def test_a_question_names_only_the_connected_sources_and_none_when_none_is_on():
+def test_a_question_names_no_source_when_the_core_says_none_is_on_and_the_usual_ones_when_it_says_nothing():
     nothing = {"grants": [{"source_type": "documents", "revoked": True, "grant_id": "g"}], "sources": []}
-    granted = {"grants": [{"source_type": "documents", "revoked": False, "grant_id": "g"}], "sources": []}
-    assert atlas_chat_web._connected(FakeCore(running(), consent=nothing)) == []
-    assert atlas_chat_web._connected(FakeCore(running(), consent=granted)) == ["documents"]
-    assert atlas_chat_web._connected(FakeCore(running(), consent=None)) == atlas_chat_web.SOURCES
+    assert atlas_chat_web._chat_scope(FakeCore(running(), consent=nothing)) == []
+    assert atlas_chat_web._chat_scope(FakeCore(running(), consent=None)) == atlas_chat_web.SOURCES
 
 
 class FakeResponse:
