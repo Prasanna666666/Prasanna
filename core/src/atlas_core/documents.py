@@ -653,7 +653,6 @@ CREATE TABLE IF NOT EXISTS watch_snapshot (rel_path TEXT PRIMARY KEY, size INTEG
 """
 # A mixed PDF stays failed for full-document coverage and old readers. Only its
 # verified text-layer pages are a searchable source in this reader.
-UNDERSTAND_LIMIT = 500  # the newest documents the local model reads by itself; older ones are found and read when a question needs them
 _SEARCHABLE = "(status='indexed' OR (status='failed' AND reason IN ('ocr_required','unread_document_parts') AND text IS NOT NULL))"
 POSTINGS_DDL = """
 CREATE TABLE IF NOT EXISTS postings (term TEXT NOT NULL, key TEXT NOT NULL, PRIMARY KEY (term, key)) WITHOUT ROWID;
@@ -672,57 +671,6 @@ class IndexStore:
     _hash_cache: dict[tuple[str, str], str]
     hook: Callable[[str], None] | None = None
     _write_guard: Callable[[], None] | None = None  # the access check that must pass INSIDE every write (see _transaction)
-
-    def _prepare_understood(self, table: str) -> None:
-        """What the local model worked out about each item (understanding.Meaning), beside the item it belongs to. Whenever an item goes, changes or is
-        emptied, the triggers remove its note in the same transaction, so a withdrawn or deleted source leaves nothing behind."""
-        gone = "BEGIN DELETE FROM understood WHERE source_id=%s.source_id; END;"
-        self._conn.executescript(
-            "CREATE TABLE IF NOT EXISTS understood (source_id TEXT PRIMARY KEY, content_sha TEXT NOT NULL, kind TEXT NOT NULL, about TEXT NOT NULL, due TEXT, amount TEXT);"
-            f"CREATE TRIGGER IF NOT EXISTS understood_gone AFTER DELETE ON {table} {gone % 'OLD'}"
-            f"CREATE TRIGGER IF NOT EXISTS understood_replaced AFTER INSERT ON {table} {gone % 'NEW'}"
-            f"CREATE TRIGGER IF NOT EXISTS understood_changed AFTER UPDATE OF content_sha ON {table} WHEN NEW.content_sha IS NOT OLD.content_sha {gone % 'NEW'}"
-        )
-
-    def _require(self) -> None:
-        raise NotImplementedError
-
-    def _newest_items(self) -> str:
-        """The SQL for the newest items this index can have read: source_id, content_sha and the text the model may see."""
-        raise NotImplementedError
-
-    def not_understood(self, limit: int) -> list[tuple[str, str, str]]:
-        """The newest items the model has not read as they are now: (source id, content version, text)."""
-        self._require()
-        with self._lock:
-            rows = self._conn.execute(
-                f"SELECT i.source_id, i.content_sha, i.words FROM ({self._newest_items()}) i LEFT JOIN understood u "  # nosec B608 - fixed SQL of this class
-                "ON u.source_id=i.source_id AND u.content_sha=i.content_sha WHERE u.source_id IS NULL AND i.content_sha IS NOT NULL LIMIT ?",
-                (limit,),
-            ).fetchall()
-        return [(str(r[0]), str(r[1]), str(r[2] or "")) for r in rows]
-
-    def understood(self) -> dict[str, tuple[str, str, str | None, str | None]]:
-        """What the model worked out, for the items that still read exactly as they did then: source id -> (kind, about, due, amount)."""
-        self._require()
-        with self._lock:
-            rows = self._conn.execute(
-                f"SELECT u.source_id, u.kind, u.about, u.due, u.amount FROM understood u JOIN ({self._newest_items()}) i "  # nosec B608 - fixed SQL of this class
-                "ON u.source_id=i.source_id AND u.content_sha=i.content_sha"
-            ).fetchall()
-        return {str(r[0]): (str(r[1]), str(r[2]), r[3], r[4]) for r in rows}
-
-    def keep_understood(self, source_id: str, content_sha: str, meaning: tuple[str, str, str | None, str | None]) -> None:
-        """Store what the model worked out, only while the item still has that content and may still be read."""
-        self._require()
-        with self._lock:
-            self._transaction(
-                lambda: self._conn.execute(
-                    f"INSERT OR REPLACE INTO understood SELECT i.source_id, i.content_sha, ?, ?, ?, ? FROM ({self._newest_items()}) i "  # nosec B608 - fixed SQL of this class
-                    "WHERE i.source_id=? AND i.content_sha=?",
-                    (*meaning, source_id, content_sha),
-                )
-            )
 
     result_limit = RESULT_LIMIT  # PRD-Q09: a search returns at most this many passages; the retrieval reports when it hit the limit
 
@@ -1002,7 +950,6 @@ class DocumentIndex(IndexStore):
                 except BaseException:
                     self._conn.execute("ROLLBACK")
                     raise
-        self._prepare_understood("docs")
         self._prepare_postings(lambda: ((r["rel_path"], r["text"]) for r in self._conn.execute(f"SELECT rel_path, text FROM docs WHERE {_SEARCHABLE}")))  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
         with self._lock:
             budget = self._meta("owner_scan_budget")
@@ -1063,10 +1010,6 @@ class DocumentIndex(IndexStore):
         except BaseException:
             self._conn.execute("ROLLBACK")
             raise
-
-    def _newest_items(self) -> str:
-        name = "'File: ' || rel_path || char(10) || coalesce(text, '')"
-        return f"SELECT source_id, content_sha, {name} AS words FROM docs WHERE {_SEARCHABLE} ORDER BY mtime DESC, rel_path LIMIT {UNDERSTAND_LIMIT}"  # nosec B608 - fixed names
 
     def close(self) -> None:
         """Close the document index database connection."""
@@ -1536,6 +1479,23 @@ class DocumentIndex(IndexStore):
         with self._lock:
             rows = self._conn.execute("SELECT source_id, content_sha, mtime FROM docs WHERE status='indexed'").fetchall()
         return {r["source_id"]: (str(r["content_sha"]), _dated(r["mtime"])) for r in rows}
+
+    def reading_items(self) -> dict[str, tuple[str, str | None, bool]] | None:
+        """Every item with text the ledger can read, scanned pages the owner reviewed included: id -> (version, time, whether the file is only
+        partly readable). None while this source is not permitted."""
+        if not self._access.permitted(self.source_type):
+            return None
+        with self._lock:
+            rows = self._conn.execute(f"SELECT source_id, content_sha, mtime, status FROM docs WHERE {_SEARCHABLE}").fetchall()  # nosec B608 - fixed SQL
+            reviewed = (
+                self._conn.execute(
+                    "SELECT r.evidence_id, r.draft_digest, d.mtime FROM ocr_reviewed r JOIN docs d USING(source_id) WHERE r.scan_version=d.content_sha"
+                ).fetchall()
+                if self.ocr_drafts_available
+                else []
+            )
+        found = {r["source_id"]: (str(r["content_sha"]), _dated(r["mtime"]), r["status"] != "indexed") for r in rows}
+        return found | {r["evidence_id"]: (str(r["draft_digest"]), _dated(r["mtime"]), False) for r in reviewed}
 
     def with_words(self, words: Sequence[str], limit: int) -> tuple[list[str], bool]:
         """The source ids of the readable documents that contain any of these words, newest first, and whether there are more than `limit`. Text the

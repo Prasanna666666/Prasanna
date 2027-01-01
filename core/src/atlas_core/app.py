@@ -22,7 +22,7 @@ import stat
 import threading
 import time
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import astuple, dataclass, field, replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta, tzinfo
 from pathlib import Path
 from typing import Any
@@ -122,6 +122,7 @@ from .identity import BootstrapGate, ClientRegistry, write_durably
 from .intelligence import Gateway, ModelRuntime, ModelUnavailable, Router, RuntimeFailure, Signals
 from .invoice_monitor_control import InvoiceMonitorControl
 from .learning import LearningStore
+from .ledger import Ledger
 from .live_home import LiveHome
 from .live_mail_evidence import LiveMailEvidence
 from .location_triggers import LocationTriggers
@@ -305,7 +306,7 @@ class CoreConfig:
     records: Mapping[str, tuple[Mailbox, str]] = field(
         default_factory=dict
     )  # Stage 5 domains: source type -> (read-only record source, that store's own key); one encrypted index per type
-    understand: tuple[str, ...] = ()  # the sources whose new items the local model reads by itself (understanding.py)
+    understand: tuple[str, ...] = ()  # the sources whose items are read in full for the ledger (ledger.py)
     watch_pace: Mapping[str, str] = field(
         default_factory=dict
     )  # "morning" or "asked" for a source (source_watch.PACES); one not named is looked at every few minutes
@@ -576,6 +577,14 @@ class Core:
             raise
         return indexes
 
+    def _build_ledger(self, c: CoreConfig) -> Ledger | None:
+        """The encrypted ledger over the sources the model reads; its key is derived from the documents key, so there is no new Keychain item."""
+        read = {name: self.indexes[name] for name in c.understand if name in self.indexes}
+        if not read:
+            return None
+        key = hmac.new(c.documents_key.encode(), b"atlas item ledger v1", hashlib.sha256).hexdigest()
+        return Ledger(c.data_dir / "ledger.db", key, read, access=self.access)
+
     def _build(self, c: CoreConfig) -> None:
         self._build_local_sources(c)
         self._build_task_services(c)
@@ -597,6 +606,7 @@ class Core:
         )
         self.access = SourceAccess(self.designation, c.os_permissions, c.clock, provider_backed=provider_sources)
         self.indexes = self._build_indexes(c)
+        self.ledger = self._build_ledger(c)
         configured = set(self.indexes)
         if c.mail_public_clients:
             configured.update({load_rules().mail_index_source, load_rules().attachment_type})
@@ -711,6 +721,7 @@ class Core:
                 scope=self._open_scope,
                 mode=self.mode.get,
                 model_choice=self.model_choice.get,
+                ledger=self.ledger,
                 model_eligible=self._model_eligible,
                 personal_source_priority=self._personal_source_priority,
                 asked_photo=asked_photos.passage,
@@ -2193,6 +2204,8 @@ class Core:
             self.source_watch.stop(source_type, "source_revoked")  # the watcher stops before anything else is read, and forgets its baseline
             self._scanned.pop(source_type, None)  # a new grant starts from an empty index and a fresh scan at once
             index.purge()
+            if self.ledger is not None:
+                self.ledger.purge(source_type)  # a revoked source takes what was read from it
             self.service.purge_source_type(source_type)
 
         return purge
@@ -2303,27 +2316,44 @@ class Core:
         self._look_at_photos()
 
     def _read_new_items(self) -> None:
-        """Optional model enrichment for sources explicitly named by policy's read_by_model list (currently mail only).
-        This is not document retrieval: DocumentIndex searches its persistent encrypted postings index and returns exact passages without
-        asking the model to read the folder. New/changed documents are extracted into that index by _index_slice; foreground questions
-        pre-empt both maintenance workers. A missing or busy model leaves eligible enrichment items unread for a later round."""
-        for source_type in self.config.understand:
-            index = self.indexes.get(source_type)
-            if not isinstance(index, DocumentIndex | MailIndex) or time.monotonic() < self._read_again_at:
-                continue
+        """The reading agent: every item of the ledger's sources, newest first, one window per model call, a few calls per round. A question
+        always comes first; what could not be read now stays waiting. The smaller installed model reads first; what it leaves doubtful is read
+        again by the everyday primary (ledger.step)."""
+        ledger = self.ledger
+        if ledger is None or time.monotonic() < self._read_again_at:
+            return
+        try:
+            for source_type in ledger.sources:
+                if self._foreground_requested() or self._stop.is_set():
+                    return
+                ledger.sync(source_type)
+            small, large = self._reading_models()
+            choices = {"small": small, "large": large}
+
+            def reader(source: str, window: str, tier: str) -> str:
+                return self.service.read_window(source, window, choices[tier])
+
             for _ in range(READ_SLICE):
-                if self._foreground_requested() or self._host_pressure != "normal" or self._stop.is_set() or not self.access.permitted(source_type):
+                if self._foreground_requested() or self._host_pressure != "normal" or self._stop.is_set():
                     return
-                try:
-                    item = next(iter(index.not_understood(1)), None)
-                    if item is None:
-                        break
-                    source_id, version, text = item
-                    index.keep_understood(source_id, version, astuple(self.service.understand(source_type, text)))
-                except (CoreError, MailError, ModelUnavailable, RuntimeFailure, PermissionRevoked, PolicyViolation) as error:
-                    self._read_again_at = time.monotonic() + READ_AGAIN_SECONDS
-                    self.config.log.emit("reading.waits", "service", "reading-agent", error_code="internal_error", exception=type(error).__name__)
+                if not ledger.step(reader, small=small is not None):
                     return
+        except (CoreError, MailError, ModelUnavailable, RuntimeFailure, PermissionRevoked, PolicyViolation) as error:
+            self._read_again_at = time.monotonic() + READ_AGAIN_SECONDS
+            self.config.log.emit("reading.waits", "service", "reading-agent", error_code="internal_error", exception=type(error).__name__)
+
+    def _reading_models(self) -> tuple[str | None, str | None]:
+        """(the smaller model that reads first, the primary that reads what it leaves doubtful): imported, verified, everyday (never the deep
+        tier). (None, None) when there is no smaller one: the usual model then reads everything."""
+        found = getattr(self, "_reader_models", None)
+        if found is not None and time.monotonic() - found[0] < READ_AGAIN_SECONDS:
+            return found[1]
+        eligible = {item["model_id"] for item in self._eligible_choices() if item["role"] != "deep"}
+        entries = sorted((e for e in self.config.manifest.entries() if e.model_id in eligible), key=lambda e: (e.resident_bytes, e.model_id))
+        primary = next((e for e in entries if e.role == "primary"), None)
+        pair = (entries[0].model_id, primary.model_id) if primary and entries[0].resident_bytes < primary.resident_bytes else (None, None)
+        self._reader_models = (time.monotonic(), pair)
+        return pair
 
     def _look_at_photos(self) -> None:
         """The photo agent: first takes over what an earlier photo index already found, so it can be searched at once, then looks at
@@ -2370,16 +2400,17 @@ class Core:
         return False
 
     def _found_by_reading(self, today: date) -> list[tuple[str, str, dict[str, Any]]]:
-        """What the reading agent found with a day attached, as rows of the day view: soon under To do, later under Coming up."""
+        """The ledger's unpaid, coming entries as rows of the day view: soon under To do, later under Coming up."""
+        if self.ledger is None:
+            return []
+        linked, _ = self.service.ledger_entries(frozenset(self.ledger.sources) | {MONEY_DOMAIN})
         found = []
-        for source_type in self.config.understand:
-            index = self.indexes.get(source_type)
-            if not isinstance(index, DocumentIndex | MailIndex) or not self.access.permitted(source_type):
-                continue
-            for kind, about, due, _ in index.understood().values():
-                if about and due and kind != "information":
-                    late = (date.fromisoformat(due) - today).days > day_glance.DUE_DAYS
-                    found.append(("read_later" if late else "read", about, {"due_on": due}))
+        for entry in linked:
+            about = entry.about or entry.party
+            wanted = entry.due and entry.kind != "information" and (entry.due >= today.isoformat() or entry.status(today) == "overdue")
+            if about and wanted and entry.paid_on is None:
+                late = (date.fromisoformat(entry.due) - today).days > day_glance.DUE_DAYS
+                found.append(("read_later" if late else "read", about, {"due_on": entry.due}))
         return found
 
     def _prepare_watch_review(self, source: str, grant: str, rule: str, raw_refs: dict[str, str]) -> None:
@@ -2695,6 +2726,7 @@ class Core:
             ]
             self._remaining_closers = [
                 *(index.close for index in self.indexes.values()),
+                *([] if self.ledger is None else [self.ledger.close]),
                 *self.config.closers,
                 *(store.close for store in internal if store is not None),
             ]

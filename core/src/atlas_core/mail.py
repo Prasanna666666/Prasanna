@@ -22,7 +22,7 @@ import inspect
 import json
 import re
 import threading
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -49,7 +49,6 @@ from .evidence import dated as _dated
 from .mail_attachment_facts import MAX_FACTS, AttachmentStore, attachment_facts
 from .policy import PermissionRevoked
 from .rules import Rules, load_rules
-from .understanding import ACTIONS
 
 DERIVED_LIMIT = 3  # worked-out pages in one result
 MESSAGE_PARTS = 8  # matching parts one message may give, so that one long thread does not fill the result
@@ -496,32 +495,10 @@ class MailIndex(IndexStore):
                 self._conn.executescript(_SCHEMA)
                 if self._conn.execute("PRAGMA user_version").fetchone()[0] > SCHEMA_VERSION:
                     raise ValueError("newer index than this code understands")
-            self._prepare_understood("msgs")
             self._prepare_postings(self._texts)
         except BaseException:
             self._conn.close()
             raise
-
-    def not_understood(self, limit: int) -> list[tuple[str, str, str]]:
-        """The newest messages the model has not read. A connector that leaves the mail where it is gives the words now, for this one reading."""
-        found = super().not_understood(limit)
-        if not self._mailbox.keeps_words_elsewhere:
-            return found
-        with self._lock:
-            names = {str(r[0]): str(r[1]) for r in self._conn.execute("SELECT source_id, message_id FROM msgs WHERE status='indexed'")}
-        items = []
-        for source_id, version, text in found:
-            if source_id in names:
-                items.append((source_id, version, self._mailbox.words(names[source_id]) or text))
-                self._keep_unopened(source_id, self._mailbox.unopened)
-        return items
-
-    def _keep_unopened(self, source_id: str, files: Sequence[tuple[str, str]]) -> None:
-        """Remember which attached files were not opened and why, newest last, in the encrypted index; the owner is told."""
-        kept = [row for row in self._unopened() if row[0] != source_id]
-        rows = [*kept, *([source_id, name[:120], reason] for name, reason in files)][-MAX_UNOPENED:]
-        if rows != self._unopened():
-            self._transaction(lambda: self._set_meta("unopened", json.dumps(rows)))
 
     def _unopened(self) -> list[list[str]]:
         try:
@@ -537,10 +514,6 @@ class MailIndex(IndexStore):
         with self._lock:
             here = {str(row[0]) for row in self._conn.execute("SELECT source_id FROM msgs WHERE status='indexed'")}
         return [{"name": name or "a file", "reason": reason} for source_id, name, reason in reversed(self._unopened()) if source_id in here]
-
-    def _newest_items(self) -> str:
-        words = "'From: ' || coalesce(sender, '') || char(10) || 'Subject: ' || coalesce(subject, '') || char(10) || coalesce(body, '')"
-        return f"SELECT source_id, content_sha, {words} AS words FROM msgs WHERE status='indexed' ORDER BY sort_ts DESC, source_id LIMIT {USEFUL_SCAN_LIMIT}"  # nosec B608 - fixed SQL, a constant limit
 
     def close(self) -> None:
         """Close the underlying database connection."""
@@ -816,15 +789,9 @@ class MailIndex(IndexStore):
             ).fetchall()
         out: list[dict[str, Any]] = []
         cap = max(0, min(limit, 100))
-        read = self.understood()
         for r in rows:
             if len(out) >= cap:
                 break
-            if (known := read.get(r["source_id"])) is not None:  # the model has read this message: what it says it is, and what code could confirm
-                kind, _, day, money = known
-                if kind in ACTIONS:
-                    out.append({"source_id": r["source_id"], "kind": kind, "sender": r["sender"], "date": iso_utc(r["sort_ts"]), "amount": money, "due": day})
-                continue
             if (kind := useful_kind(r["subject"] or "", r["body"] or "") or "") == "":
                 continue
             body = r["body"] or ""

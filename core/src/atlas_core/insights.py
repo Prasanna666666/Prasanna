@@ -12,6 +12,7 @@ from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
+from . import entries
 from .finance_calc import MONEY_DOMAIN, CalcError, Tx, total
 from .health_calc import HEALTH_DOMAIN
 from .rules import load_rules
@@ -86,7 +87,7 @@ def document_cards(documents: Sequence[Mapping[str, Any]] | None) -> list[dict[s
     return cards
 
 
-def mail_cards(mail: Mapping[str, Any] | None) -> list[dict[str, str]]:
+def mail_cards(mail: Mapping[str, Any] | None, today: date | None = None) -> list[dict[str, str]]:
     """Owner-actionable live mail and safety-checked attachment facts, with numbers computed here."""
     if not mail or mail.get("state") != "available":
         return []
@@ -106,10 +107,13 @@ def mail_cards(mail: Mapping[str, Any] | None) -> list[dict[str, str]]:
         cards = []
     dates = sorted(str(item["date"])[:10] for item in items if item.get("date"))
     owed = sorted([(str(item["due"]), str(item.get("amount") or ""), str(item.get("currency") or "")) for item in items + attachments if item.get("due")])
+    if today is not None:  # the nearest coming day first; only when none is coming, the earliest past one
+        owed.sort(key=lambda row: (row[0][:10] < today.isoformat(), row[0]))
     if owed:
         due, amount, currency = owed[0]
         amount_label = f"{currency} {amount}".strip()
-        cards.append(_card("inbox", "Next due", due, f"Amount {amount_label}" if amount else "Due date in the recent provider sample"))
+        title = "Overdue" if today is not None and due[:10] < today.isoformat() else "Next due"  # a past day is overdue, never "next"
+        cards.append(_card("inbox", title, due, f"Amount {amount_label}" if amount else "Due date in the recent provider sample"))
     elif attachments:
         amounts = [(str(item["amount"]), str(item.get("currency") or "")) for item in attachments if item.get("amount")]
         if amounts:
@@ -120,6 +124,39 @@ def mail_cards(mail: Mapping[str, Any] | None) -> list[dict[str, str]]:
     elif dates:
         cards.append(_card("inbox", "Earliest dated item", dates[0], f"{len(dates)} dated items in the recent provider sample"))
     return cards[:2]
+
+
+LEDGER_KINDS = {"bill": "money", "appointment_travel": "travel", "delivery": "inbox", "reply_owed": "inbox", "deadline": "papers"}
+
+
+def _entry_card(kind: str, title: str, value: str, detail: str, found: Sequence[entries.Entry]) -> dict[str, str]:
+    """A card from ledger entries, naming the sources they come from."""
+    sources = list(dict.fromkeys(row.source_type for entry in found for row in entry.rows))
+    named = f"{detail} · from {', '.join(name.replace('_', ' ') for name in sources)}"
+    card = _card(kind, title, value, named[:160])
+    mail = _RULES["mail_index_source"]
+    return card | {"source": mail if mail in sources else _RULES["document_index_source"]}
+
+
+def ledger_cards(ledger: Mapping[str, Any] | None) -> list[dict[str, str]]:
+    """Overdue first, then the nearest coming thing of each kind, from the linked entries; sums per currency, never added across."""
+    if not ledger or not ledger.get("entries"):
+        return []
+    today: date = ledger["today"]
+    found = [e for e in ledger["entries"] if e.kind in LEDGER_KINDS]
+    cards = []
+    late = [e for e in found if e.status(today) == "overdue"]
+    if late:
+        total = entries.total_text(late)
+        detail = total or ", ".join(e.party or e.about for e in late[:3])
+        cards.append(_entry_card(LEDGER_KINDS[late[0].kind], "Overdue", str(len(late)), detail or "See the list", late))
+    for kind, mapped in LEDGER_KINDS.items():
+        coming = next((e for e in found if e.kind == kind and e.status(today) == "upcoming"), None)
+        if coming is not None:
+            sum_text = entries.money(coming.amount, coming.currency) if coming.amount is not None else ""
+            detail = " · ".join(part for part in (coming.party or coming.about, sum_text) if part) or "No name given"
+            cards.append(_entry_card(mapped, f"Next {entries.NAMES[kind][0]}", str(coming.due), detail, [coming]))
+    return cards
 
 
 def _today_spending_card(spending: Mapping[str, Any] | None) -> dict[str, str] | None:
@@ -165,6 +202,7 @@ def today_candidates(  # noqa: PLR0913 - one named input per source
     spending: Mapping[str, Any] | None = None,
     health_week: Mapping[str, Any] | None = None,
     today: date | None = None,
+    ledger: Mapping[str, Any] | None = None,
 ) -> list[dict[str, str]]:
     """Every card the Today page may choose from, across the granted inputs only (an ungranted or missing input contributes nothing).
     `spending` (money grant), `health_week` (Health grant) and `today` (the owner's date) are optional; without them their cards are not made."""
@@ -180,9 +218,10 @@ def today_candidates(  # noqa: PLR0913 - one named input per source
     if health_card is not None:
         health_group = [health_card, *health_group]
     groups = (
+        ledger_cards(ledger)[:TODAY_PER_KIND],
         money_group[:TODAY_PER_KIND],
         document_cards(documents)[:TODAY_PER_KIND],
-        mail_cards(mail)[:TODAY_PER_KIND],
+        mail_cards(mail, today)[:TODAY_PER_KIND],
         travel_group[:TODAY_PER_KIND],
         health_group[:TODAY_PER_KIND],
     )
@@ -270,7 +309,7 @@ def _numbers(value: str) -> set[str]:
     return set(NUMBER.findall(value))
 
 
-def compute_cards(
+def compute_cards(  # noqa: PLR0913 - one named input per source
     *,
     money: Mapping[str, Any] | None = None,
     documents: Sequence[Mapping[str, Any]] | None = None,
@@ -278,15 +317,18 @@ def compute_cards(
     travel: Mapping[str, Any] | None = None,
     health: Mapping[str, Any] | None = None,
     trips: Sequence[Mapping[str, Any]] | None = None,
+    today: date | None = None,
+    ledger: Mapping[str, Any] | None = None,
 ) -> list[dict[str, str]]:
     """Build at most five deterministic cards, with no more than two per granted area."""
     travel_cards = _simple_domain_cards("travel", travel)[:2]
     if trips:
         travel_cards = [_card("travel", "Trips on file", str(len(trips)), "Connected travel records"), *travel_cards][:2]
     groups = (
+        ledger_cards(ledger)[:2],
         money_cards(money)[:2],
         document_cards(documents)[:2],
-        mail_cards(mail)[:2],
+        mail_cards(mail, today)[:2],
         travel_cards,
         _simple_domain_cards("wellbeing", health)[:2],
     )

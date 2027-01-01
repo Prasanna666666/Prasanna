@@ -1145,7 +1145,12 @@ class CoreApi:
         def may(area: str) -> bool:
             return owner or service.device_may_ask([service.page_source(area)])
 
+        stamps = dict(mail_stamps)
         inputs = self._page_inputs(page, owner, may)
+        ledger = self._insight_read(lambda: service.page_ledger(page, lambda source: owner or service.device_may_ask([source])))
+        if ledger:
+            inputs["ledger"] = ledger
+            stamps |= {source: service.source_read_stamp([source]) for source in ledger["coverage"]}
         if not inputs:
             return self._reply(200, service.page_body(page, {}, []) | {"model_unavailable": False}, "PageView", "1.1")
         card_areas = [area for area in inputs if area in service.page_card_areas()]
@@ -1154,6 +1159,8 @@ class CoreApi:
             sources.append("travel")  # the trip weather facts are the Travel records' facts: the model sees them under that grant
         if "inbox" in inputs and inputs["inbox"].get("attachments"):
             sources.append(service.attachment_source())  # the model may only see attachment facts under that grant
+        if ledger:
+            sources = list(dict.fromkeys([*sources, *ledger["coverage"]]))  # the model may see a ledger card only under its sources' grants
         card_inputs: dict[str, Any] = dict(  # noqa: C408 - the names of the keyword arguments they become
             money=inputs.get("money"),
             documents=inputs.get("papers"),
@@ -1162,6 +1169,7 @@ class CoreApi:
             health=inputs.get("wellbeing"),
             sources=sources,
             trips=inputs.get("trips"),
+            ledger=ledger or None,
         )
         if page == "today":
             # the candidates from every granted area; the model picks three to five and writes their headlines, the code keeps the numbers
@@ -1176,7 +1184,7 @@ class CoreApi:
 
         def delivery_guard() -> None:
             self._check_current_read(lambda: self._owner_or_paired(client))
-            self._check_mail_source_stamps(mail_stamps)
+            self._check_mail_source_stamps(stamps)
 
         reply.delivery_guard = delivery_guard
         return reply
