@@ -130,6 +130,7 @@ from .location_triggers import LocationTriggers
 from .mail import Mailbox, MailError, MailIndex
 from .mail_compose import DraftStore
 from .mail_mirror import MIRROR_FILE, MailMirror, MirroredAndLive
+from .mail_send import MailOutbox
 from .mcp_connector import McpOwnerPort, McpServers
 from .memory import SCHEMA_VERSION as memory_schema
 from .memory import MemoryStore
@@ -836,6 +837,7 @@ class Core:
             attachment_authority=self._mail_attachment_authority,
         )
         self.mail_mirror, self.live_mail = self._build_mail_reading(c, mail_sessions)
+        self.mail_outbox = self._build_mail_outbox(c, mail_sessions)
         if c.mail_public_clients:
             self._retriever.set_live_mail(self.live_mail)
             self._sources.set_live_mail(self.live_mail)
@@ -858,6 +860,7 @@ class Core:
             else None
         )
         self.api = self._build_api(c)
+        self.api.mail_outbox = self.mail_outbox
 
     def _initialize_runtime_locks(self) -> None:
         self.server: UnixServer | None = None
@@ -970,6 +973,27 @@ class Core:
         )
         self.direct_mail.on_forgotten(mirror.purge)
         return mirror, MirroredAndLive(mirror, live) if others else mirror
+
+    def _build_mail_outbox(self, c: CoreConfig, sessions: ProviderMailSession) -> MailOutbox | None:
+        """Gmail drafts and sending: the send action exists only here, behind the gateway's per-message approval."""
+        if self.mail_mirror is None:
+            return None
+        outbox = MailOutbox(
+            DraftStore(c.data_dir / "mail-drafts", hmac.new(c.mail_key.encode(), b"atlas mail drafts v1", hashlib.sha256).digest()),
+            owner=self._mail_owner,
+            sessions=sessions,
+            link=self.direct_mail,
+            transport=connector_request,
+            reply_seed=self.mail_mirror.reply_seed,
+            clock=c.clock,
+        )
+        if self.action_gateway is not None:
+            outbox.register(self.action_gateway)
+        return outbox
+
+    def _mail_owner(self) -> str | None:
+        owner = self.clients.active_owner()
+        return owner if isinstance(owner, str) and self.clients.is_owner(owner) else None
 
     def _mail_sync_yields(self) -> bool:
         """The mail copy waits while the owner's question runs or the computer is critically low on memory."""

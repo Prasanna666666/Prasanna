@@ -27,7 +27,7 @@ from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from email.message import EmailMessage
-from email.utils import parsedate_to_datetime
+from email.utils import getaddresses, parsedate_to_datetime
 from pathlib import Path
 from time import monotonic
 from typing import Any
@@ -41,6 +41,7 @@ from .documents import POSTINGS_DDL, IndexStore, iso_utc, question_terms
 from .evidence import StoredSource, sha256_text
 from .mail import MAX_BODY_CHARS, MAX_FIELD_CHARS, MailIndex, Parsed, body_runs, source_id_for, useful_mail_facts
 from .mail_attachment_facts import MAX_FACTS, attachment_facts, extracted_attachment_entry
+from .mail_compose import ADDRESS, MAX_RECIPIENTS
 from .rules import load_rules
 
 MIRROR_FILE = "mail-mirror.db"
@@ -59,18 +60,25 @@ _RAW_LIMIT = 40_000_000  # one message as Gmail sends it
 _TEXT_PARTS = 3  # matching parts of one attachment given to the model
 _ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+_REPLY_HEADERS = (("message_id", "Message-ID"), ("references", "References"), ("reply_to", "Reply-To"), ("to", "To"), ("cc", "Cc"))
 _OK, _FORBIDDEN, _NOT_FOUND, _BUSY, _SERVER_ERROR = 200, 403, 404, 429, 500
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS pending (id TEXT PRIMARY KEY, urgent INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS msg (id TEXT PRIMARY KEY, key TEXT UNIQUE, source_id TEXT UNIQUE, sender TEXT, date TEXT, subject TEXT, body TEXT,
-  sort_ts REAL, status TEXT NOT NULL, labels TEXT NOT NULL, has_files INTEGER NOT NULL, fact TEXT, listed INTEGER NOT NULL DEFAULT 1);
+  sort_ts REAL, status TEXT NOT NULL, labels TEXT NOT NULL, has_files INTEGER NOT NULL, fact TEXT, reply TEXT NOT NULL, listed INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS att (source_id TEXT PRIMARY KEY, key TEXT UNIQUE, message_id TEXT NOT NULL, name TEXT, body TEXT, status TEXT NOT NULL,
   fact TEXT, sort_ts REAL);
 CREATE INDEX IF NOT EXISTS att_message ON att (message_id);
 CREATE INDEX IF NOT EXISTS msg_newest ON msg (sort_ts);
 """
 log = logging.getLogger(__name__)
+
+
+def _addresses(values: list[str], *, exclude: set[str]) -> list[str]:
+    """The well-formed addresses in header values, each once."""
+    found = (address for _, address in getaddresses(values))
+    return list(dict.fromkeys(a for a in found if ADDRESS.match(a) and a.lower() not in exclude))[:MAX_RECIPIENTS]
 
 
 class _Backoff(OSError):
@@ -487,6 +495,7 @@ class MailMirror(IndexStore):
         sender = date = subject = body = ""
         sort_ts, status, has_files = None, "ok", False
         files: list[tuple[str, str, str, str, str | None]] = []
+        reply = {"thread_id": str(value.get("threadId", ""))[:128]}
         with_files = self._granted(load_rules().attachment_type) is not None
         try:
             data = str(value["raw"])
@@ -496,6 +505,7 @@ class MailMirror(IndexStore):
             with contextlib.suppress(ValueError, TypeError, OverflowError, OSError, IndexError):
                 sort_ts = parsedate_to_datetime(_header(message, "Date")).timestamp()
                 date = iso_utc(sort_ts) or ""
+            reply |= {name: _header(message, header) for name, header in _REPLY_HEADERS}
             decorative = _inline_pictures(message)
             has_files = any(part.get_filename() and part.get_filename() not in decorative for part in message.walk())
             body = _body(message)
@@ -508,14 +518,15 @@ class MailMirror(IndexStore):
         fact = useful_mail_facts(identity, sender, date, subject, body, provider="gmail") if status == "ok" else None
         parsed = Parsed(identity, sender or "Not recorded", date or "Not recorded", subject or "Not recorded", body, sort_ts)
         row = (identity, "m:" + identity, source_id_for(f"gmail:{identity}"), parsed.sender, parsed.date, parsed.subject, body, sort_ts, status,
-               " ".join(sorted(_labels(value.get("labelIds")))), int(has_files), json.dumps(fact) if fact else None)  # fmt: skip
+               " ".join(sorted(_labels(value.get("labelIds")))), int(has_files), json.dumps(fact) if fact else None,
+               json.dumps(reply))  # fmt: skip
         return _Copied(row, parsed.text() if status == "ok" else "", tuple(files))
 
     def _store(self, identity: str, copied: _Copied | None) -> None:
         self._remove(identity)
         if copied is None:
             return
-        self._conn.execute("INSERT INTO msg VALUES (?,?,?,?,?,?,?,?,?,?,?,?,1)", copied.message)
+        self._conn.execute("INSERT INTO msg VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,1)", copied.message)
         if copied.text:
             self._post(copied.message[1], copied.text)
         for source_id, name, text, status, fact in copied.files:
@@ -560,6 +571,28 @@ class MailMirror(IndexStore):
             source = self.get(source_id)
             if source is not None:
                 yield source_id, source.version_sha256, source.text
+
+    def reply_seed(self, source_id: str, reply_all: bool = False) -> dict[str, Any] | None:
+        """The recipients, subject and thread headers of a reply to one copied message; None when it may not be read."""
+        row, kind = self._row(source_id)
+        if row is None or kind != load_rules().mail_index_source:
+            return None
+        headers = json.loads(row["reply"])
+        with self._lock:
+            mine = self._meta("account").lower()
+        sender = headers.get("reply_to") or row["sender"]
+        to = _addresses([sender], exclude={mine}) or _addresses([headers.get("to", "")], exclude={mine})
+        copied = _addresses([headers.get("to", ""), headers.get("cc", "")], exclude={mine, *(a.lower() for a in to)}) if reply_all else []
+        subject = "" if row["subject"] == "Not recorded" else row["subject"]
+        original = headers.get("message_id", "")
+        return {
+            "to": to,
+            "cc": copied,
+            "subject": (subject if subject.lower().startswith("re:") else f"Re: {subject}")[:300],
+            "thread_id": headers.get("thread_id", ""),
+            "in_reply_to": original[:998],
+            "references": " ".join(f"{headers.get('references', '')} {original}".split()[-20:])[:4000],
+        }
 
     def flags(self, source_id: str) -> tuple[tuple[str, ...], bool] | None:
         """(Gmail label ids, including CATEGORY_*, and whether files came with it) of the message an item belongs to; None when not readable."""

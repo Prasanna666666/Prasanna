@@ -73,34 +73,6 @@ def test_a_changed_message_after_approval_is_not_sent():
     assert sent == []
 
 
-def test_the_mac_sender_refuses_where_there_is_no_mac(monkeypatch):
-    def no_osascript(*a, **k):
-        raise FileNotFoundError("osascript")
-
-    monkeypatch.setattr(mc.subprocess, "run", no_osascript)
-    with pytest.raises(mc.ComposeError) as refused:
-        mc.mac_send(["dana@example.invalid"], "s", "b")
-    assert refused.value.code == "not_on_a_mac"
-
-
-def test_the_mac_sender_passes_the_message_as_arguments_not_script_text(monkeypatch):
-    calls = []
-
-    class Done:
-        returncode = 0
-
-    def record(args, **kwargs):
-        calls.append(args)
-        return Done()
-
-    monkeypatch.setattr(mc.subprocess, "run", record)
-    tricky = 'Hello"\n do shell script "rm -rf ~"'
-    mc.mac_send(["dana@example.invalid"], "subject", tricky)
-    args = calls[0]
-    assert tricky not in args[2]  # the script text never contains the message
-    assert tricky in args and "dana@example.invalid" in args
-
-
 def test_a_saved_draft_is_proposed_shown_exactly_and_sent_only_on_the_owners_approval(tmp_path):
     g, sent = gateway()
     store = mc.DraftStore(tmp_path / "drafts", KEY)

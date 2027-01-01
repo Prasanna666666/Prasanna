@@ -386,6 +386,13 @@ class ProviderMailSession:
             return None
         return link.credentials.access_token, lambda: self._link_current(link)
 
+    def can_send(self, owner: str, provider: str) -> bool:
+        """Whether this owner's live sign-in includes permission to send."""
+        with self._lock:
+            self._prune(self._clock())
+            link = self._links.get(provider)
+        return link is not None and link.owner == owner and link.credentials.can_send
+
     def message_ids(self, owner: str, provider: str, ticket: str) -> tuple[str, ...]:
         """The provider's message ids of a current search ticket of this owner; empty otherwise."""
         if not self.may_deliver(owner, provider, ticket):

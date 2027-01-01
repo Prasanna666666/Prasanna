@@ -15342,6 +15342,203 @@
         }
       }
     },
+    "MailDraft": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "One draft as kept, encrypted, on this computer. Owner-only.",
+      "required": [
+        "draft_id",
+        "to",
+        "cc",
+        "bcc",
+        "subject",
+        "body",
+        "thread_id",
+        "in_reply_to",
+        "references",
+        "updated"
+      ],
+      "properties": {
+        "draft_id": {
+          "type": "string",
+          "pattern": "^mail-[0-9a-f]{24}$"
+        },
+        "to": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "string",
+            "maxLength": 254
+          }
+        },
+        "cc": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "string",
+            "maxLength": 254
+          }
+        },
+        "bcc": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "string",
+            "maxLength": 254
+          }
+        },
+        "subject": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "body": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "thread_id": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "in_reply_to": {
+          "type": "string",
+          "maxLength": 998
+        },
+        "references": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "updated": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "MailDraftDiscard": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "discarded"
+      ],
+      "properties": {
+        "discarded": {
+          "type": "boolean"
+        }
+      }
+    },
+    "MailDraftList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "drafts",
+        "can_send"
+      ],
+      "properties": {
+        "drafts": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "draft_id",
+              "to",
+              "subject",
+              "updated"
+            ],
+            "properties": {
+              "draft_id": {
+                "type": "string",
+                "pattern": "^mail-[0-9a-f]{24}$"
+              },
+              "to": {
+                "type": "array",
+                "maxItems": 20,
+                "items": {
+                  "type": "string",
+                  "maxLength": 254
+                }
+              },
+              "subject": {
+                "type": "string",
+                "maxLength": 300
+              },
+              "updated": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          }
+        },
+        "can_send": {
+          "type": "boolean",
+          "description": "False until Gmail is reconnected with permission to send."
+        }
+      }
+    },
+    "MailDraftRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "draft_id"
+      ],
+      "properties": {
+        "draft_id": {
+          "type": "string",
+          "pattern": "^mail-[0-9a-f]{24}$"
+        }
+      }
+    },
+    "MailDraftSave": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Create (no draft_id; reply_to seeds recipients, subject and thread) or autosave a draft. Owner-only; never logged.",
+      "required": [],
+      "properties": {
+        "draft_id": {
+          "type": "string",
+          "pattern": "^mail-[0-9a-f]{24}$"
+        },
+        "reply_to": {
+          "type": "string",
+          "pattern": "^m[0-9a-f]{24}$"
+        },
+        "reply_all": {
+          "type": "boolean"
+        },
+        "to": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "string",
+            "maxLength": 254
+          }
+        },
+        "cc": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "string",
+            "maxLength": 254
+          }
+        },
+        "bcc": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "string",
+            "maxLength": 254
+          }
+        },
+        "subject": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "body": {
+          "type": "string",
+          "maxLength": 20000
+        }
+      }
+    },
     "MailUseful": {
       "type": "object",
       "additionalProperties": false,

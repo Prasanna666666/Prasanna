@@ -1,13 +1,4 @@
-"""Legacy draft/send helper; NOT the current Gmail connector.
-
-Draft storage and approval/idempotency primitives are covered by synthetic tests.
-The sender below uses Apple Mail via osascript and is not a Gmail API sender; it is
-not wired into the current Core provider-mail request path and must not be presented
-as Gmail write/send capability. Gmail currently has provider-side search and
-selected-message reading. Gmail draft/reply/send through the Gmail API remains an
-implementation gap until a Gmail-scoped sender is wired to the approval gateway
-and tested against fake Gmail transport. Apple Mail is not a supported connector.
-"""
+"""Encrypted drafts and the checks a message passes before it is kept or sent. Gmail sending is `mail_send`; occasion messages keep their drafts here."""
 
 from __future__ import annotations
 
@@ -17,9 +8,7 @@ import json
 import os
 import re
 import secrets
-import subprocess  # nosec B404 - subprocess or XML import: every call uses a fixed argument list, no shell
 import tempfile
-import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -36,8 +25,8 @@ KEY_BYTES = 32
 MAX_BODY = 20_000
 MAX_SUBJECT = 300
 MAX_RECIPIENTS = 20
+MAX_ADDRESS = 254
 ADDRESS = re.compile(r"[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(\.[A-Za-z0-9-]{1,63})+\Z")
-SEND_TIMEOUT = 30.0
 ACTION = "mail.send"
 Sender = Callable[[list[str], str, str], dict[str, Any]]
 
@@ -63,8 +52,23 @@ def check_message(to: list[str], subject: str, body: str) -> dict[str, Any]:
     return {"to": list(to), "subject": subject, "body": body}
 
 
+def check_draft(message: dict[str, Any]) -> dict[str, Any]:
+    """An unfinished message worth keeping: recipients and words may still be missing or half typed, but nothing may break a header or the bounds."""
+    for name in ("to", "cc", "bcc"):
+        people = message.get(name, [])
+        if not isinstance(people, list) or len(people) > MAX_RECIPIENTS or not all(isinstance(a, str) and len(a) <= MAX_ADDRESS and a.isprintable() for a in people):
+            raise ComposeError("bad_recipients")
+    for name, most in (("subject", MAX_SUBJECT), ("thread_id", 128), ("in_reply_to", 998), ("references", 4000)):
+        value = message.get(name, "")
+        if not isinstance(value, str) or len(value) > most or "\n" in value or "\r" in value:
+            raise ComposeError("bad_subject")
+    if not isinstance(message.get("body", ""), str) or len(message.get("body", "")) > MAX_BODY:
+        raise ComposeError("bad_body")
+    return message
+
+
 class DraftStore:
-    """Encrypted drafts inside Atlas. Nothing is written to Apple Mail here."""
+    """Encrypted drafts inside Atlas."""
 
     def __init__(self, root: Path, key: bytes) -> None:
         if not isinstance(key, bytes) or len(key) != KEY_BYTES:
@@ -77,12 +81,22 @@ class DraftStore:
     def _aad(self, draft_id: str) -> bytes:
         return hashlib.sha256(draft_id.encode()).digest()
 
-    def save(self, draft_id: str, message: dict[str, Any], *, owner_active: Callable[[], bool] = lambda: True) -> None:
+    def save(
+        self,
+        draft_id: str,
+        message: dict[str, Any],
+        *,
+        owner_active: Callable[[], bool] = lambda: True,
+        check: Callable[[dict[str, Any]], object] | None = None,
+    ) -> None:
         """Write the sealed draft. `owner_active` is re-checked just before the draft file is replaced (the commit point); a revoked owner
         leaves the draft file and the manifest unchanged. The manifest is written only after the draft file, so it never lists a missing draft."""
         if not re.fullmatch(r"[a-z0-9-]{1,64}", draft_id):
             raise ComposeError("bad_draft_id")
-        check_message(message["to"], message["subject"], message["body"])
+        if check is None:
+            check_message(message["to"], message["subject"], message["body"])
+        else:
+            check(message)
         self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
         os.chmod(self.root, 0o700)
         nonce = secrets.token_bytes(NONCE_BYTES)
@@ -163,32 +177,7 @@ class DraftStore:
         return True
 
 
-def mac_send(to: list[str], subject: str, body: str) -> dict[str, Any]:
-    """Send through Apple Mail via osascript, where that is available. The message travels as arguments, never inside the script text."""
-    script = (
-        "on run argv\n"
-        'tell application "Mail"\n'
-        "set m to make new outgoing message with properties {subject:item 1 of argv, content:item 2 of argv, visible:false}\n"
-        "repeat with a in items 3 thru -1 of argv\n"
-        "tell m to make new to recipient at end of to recipients with properties {address:a}\n"
-        "end repeat\n"
-        "send m\n"
-        "end tell\n"
-        "end run\n"
-    )
-    try:
-        argv = ["osascript", "-e", script, subject, body, *to]
-        done = subprocess.run(argv, capture_output=True, text=True, timeout=SEND_TIMEOUT, check=False)  # noqa: S603  (no shell)  # nosec B603 - fixed argument list, no shell; the operands are fixed or generated
-    except FileNotFoundError:
-        raise ComposeError("not_on_a_mac") from None
-    except subprocess.TimeoutExpired:
-        raise ComposeError("send_outcome_unknown") from None
-    if done.returncode != 0:
-        raise ComposeError("send_refused")  # the mail program's text is never returned
-    return {"done": True, "sent_at": int(time.time())}
-
-
-def register_send(gateway: ActionGateway, sender: Sender = mac_send) -> None:
+def register_send(gateway: ActionGateway, sender: Sender) -> None:
     """Register `mail.send`. Each send needs the owner's approval for its exact recipients, subject and body, once."""
 
     def handler(payload: dict[str, Any]) -> dict[str, Any]:

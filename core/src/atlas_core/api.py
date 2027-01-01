@@ -258,6 +258,9 @@ UNREADABLE_PAGE = "/v1/index/unreadable/page"
 UNREADABLE_SCAN = "/v1/index/unreadable/scan-input"
 INSIGHTS = "/v1/insights"  # INS-01: 3 to 5 short cards over the granted sources; owner or enrolled paired phone; GET only
 LIBRARY_DOCUMENTS = "/v1/library/documents"  # NA-93: the owner's document names, no query; GET, owner only
+MAIL_DRAFTS = "/v1/mail/drafts"  # owner-only: GET the saved drafts, POST to create or autosave one. Sending is the approved "mail.send" action
+MAIL_DRAFT_OPEN = "/v1/mail/drafts/open"
+MAIL_DRAFT_DISCARD = "/v1/mail/drafts/discard"
 MAIL_USEFUL = "/v1/mail/useful"  # owner-only GET: Mail items to act on (kind, sender, date); no query, no subject or body
 OCR_DRAFT_SEARCH = "/v1/library/scan-drafts"
 OCR_DRAFT_REVIEW = "/v1/library/scan-drafts/review"
@@ -544,6 +547,7 @@ class CoreApi:
         self._connect_optional_ports(ports)
         self._service, self._registry, self._log = service, registry, log
         self._consent, self._bootstrap, self._mode = ports.get("consent"), ports.get("bootstrap"), ports.get("mode")
+        self.mail_outbox: Any = None  # MailOutbox, set by the composition root when Gmail is configured
         self._model_choice = ports.get("model_choice")
         self._ops, self._devices = ports.get("ops"), ports.get("devices")
         self._clock = clock or (lambda: datetime.now(UTC))
@@ -735,6 +739,9 @@ class CoreApi:
             LEARNING_RECOMMENDATION: lambda: self._learning_recommendation(request, client),
             LIBRARY_DOCUMENTS: lambda: self._library_documents(request, client),
             MAIL_USEFUL: lambda: self._mail_useful(request, client),
+            MAIL_DRAFTS: lambda: self._mail_drafts(request, client, MAIL_DRAFTS),
+            MAIL_DRAFT_OPEN: lambda: self._mail_drafts(request, client, MAIL_DRAFT_OPEN),
+            MAIL_DRAFT_DISCARD: lambda: self._mail_drafts(request, client, MAIL_DRAFT_DISCARD),
             OCR_DRAFT_SEARCH: lambda: self._ocr_draft_search(request, client),
             OCR_DRAFT_REVIEW: lambda: self._ocr_draft_review(request, client),
             DOCUMENT_SCAN_BUDGET: lambda: self._document_scan_budget(request, client),
@@ -1031,6 +1038,29 @@ class CoreApi:
         validate("UnreadablePageRequest", body, "1.1")
         port, source = self._consent, body["source_type"]
         return self._reply_under_sources([source], client, lambda: self._reply(200, port.unreadable_page(source, body.get("cursor")), "UnreadablePage", "1.1"))
+
+    def _mail_drafts(self, request: Request, client: str, path: str) -> Response:
+        """The owner's Gmail drafts. Nothing here sends: sending is `mail.send` through the Action Gateway."""
+        listing = path == MAIL_DRAFTS and request.method == "GET" and not request.body
+        if not listing and request.method != "POST":
+            raise _method_error(request)
+        if urlsplit(request.target).query:
+            raise CoreError("invalid_request")
+        if not self._active_local_owner(client):
+            raise CoreError("forbidden")
+        outbox = self.mail_outbox
+        if outbox is None:
+            raise CoreError("not_found")
+        if listing:
+            return self._owner_reply(client, outbox.listing(), "MailDraftList")
+        body = self._json_body(request)
+        if path == MAIL_DRAFTS:
+            validate("MailDraftSave", body, "1.1")
+            return self._owner_reply(client, outbox.save(body, owner_active=lambda: self._active_local_owner(client)), "MailDraft")
+        validate("MailDraftRef", body, "1.1")
+        if path == MAIL_DRAFT_OPEN:
+            return self._owner_reply(client, outbox.open(body["draft_id"]), "MailDraft")
+        return self._owner_reply(client, outbox.discard(body["draft_id"]), "MailDraftDiscard")
 
     def _mail_useful(self, request: Request, client: str) -> Response:
         if request.method != "GET":
