@@ -16,32 +16,61 @@ MAX_FACTS = 200
 _CONTROL_MIN = 32
 
 _BILL_TERMS = re.compile(r"\b(invoice|bill|payment due|amount due|pay by|payment reminder|overdue|total due|grand total)\b", re.I)
-_AMOUNT_TEXT = re.compile(r"(?<![\w.,])((?:\d{1,7}|\d{1,3}(?:[.,]\d{3})+)[.,]\d{2})(?![\d])")
+_CURRENCY = r"(?:EUR|USD|GBP|CHF|CAD|AUD|INR|JPY|Rs\.?|[€$£₹])"
+# one money figure: grouped or plain digits with optional cents, its sign, and not a piece of a date, a percentage or a longer number
+_FIGURE = (
+    r"(?P<before>" + _CURRENCY + r")?\s?(?P<sign>[-−])?\s?(?P<before2>" + _CURRENCY + r")?\s?"
+    r"(?<![\d.,])(?P<number>(?:\d{1,3}(?:[.,]\d{3})+|\d{1,9})(?:[.,]\d{2})?)(?![\d]|[.,/-]\d|\s?%)"
+    r"(?:\s?(?P<after>" + _CURRENCY + r")(?![A-Za-z]))?"
+)
+_STRONG_LABEL = (
+    r"(?:grand\s+total|total\s+(?:amount\s+)?(?:due|payable|to\s+pay)|(?:total\s+)?amount\s+(?:due|payable|to\s+pay)|balance\s+due|amount\s+to\s+pay"
+    r"|(?:invoice|bill)\s+total|total\s+amount)"
+)
+_WEAK_LABEL = r"(?<!sub )(?<!sub-)total"
+_BETWEEN = r"(?:\s*\((?:incl|including|inkl)[^)\n]{0,16}\))?(?:\s+(?:is|of))?[ \t:=]*\n?[ \t]*"
+_LABELLED = tuple(re.compile(r"\b" + label + _BETWEEN + _FIGURE, re.I) for label in (_STRONG_LABEL, _WEAK_LABEL))
+_ANY_FIGURE = re.compile(_FIGURE, re.I)
 _DUE_DATE = re.compile(r"\b(?:due(?:\s+date)?|pay\s+by|payment\s+by|deadline|expires|valid\s+until|payable\s+by)\b[^\d]{0,32}(\d{4}-\d{2}-\d{2})(?!\d)", re.I)
-_CURRENCY_CODE = re.compile(r"(?<![A-Z])(EUR|USD|GBP|CHF|CAD|AUD|INR|JPY)(?![A-Z])", re.I)
 _CURRENCY_SYMBOLS = {"€": "EUR", "£": "GBP", "₹": "INR"}
+
+
+def _money(match: re.Match[str]) -> tuple[str, str | None] | None:
+    """(signed amount as a plain decimal, currency code when written) of one matched figure; a bare whole number is not money."""
+    number = match["number"]
+    cents = len(number) > 3 and number[-3] in ".,"  # noqa: PLR2004 - a separator and two digits
+    mark = match["before"] or match["before2"] or match["after"]
+    if not cents and mark is None:
+        return None
+    whole, part = (number[:-3], number[-2:]) if cents else (number, "00")
+    value = f"{int(whole.replace('.', '').replace(',', ''))}.{part}"
+    currency = None
+    if mark is not None:
+        currency = _CURRENCY_SYMBOLS.get(mark, "INR" if mark.lower().startswith("rs") else (mark.upper() if mark.isalpha() else None))
+    return (f"-{value}" if match["sign"] else value), currency
+
+
+def stated_amount(text: str, *, alone: bool = False) -> tuple[str, str | None] | None:
+    """The amount a bill states: the figure beside a total or amount-due label. None when the labelled figures disagree. With `alone`, a text
+    without such a label may still state exactly one figure with a currency."""
+    for pattern in _LABELLED:
+        found = {money for match in pattern.finditer(text) if (money := _money(match)) is not None}
+        if found:
+            return next(iter(found)) if len({value for value, _ in found}) == 1 else None
+    if alone:
+        found = {money for match in _ANY_FIGURE.finditer(text) if (money := _money(match)) is not None and money[1] is not None}
+        if len(found) == 1:
+            return next(iter(found))
+    return None
 
 
 def extracted_attachment_entry(name: str, kind: str, text: str) -> dict[str, Any]:
     """Extract only conservative bill amount and due-date facts from already safety-checked text."""
     entry: dict[str, Any] = {"name": name, "type": kind}
-    if _BILL_TERMS.search(text):
-        amount = _AMOUNT_TEXT.search(text)
-        if amount is not None:
-            raw_amount = amount.group(1)
-            if "." in raw_amount and "," in raw_amount:
-                decimal = "." if raw_amount.rfind(".") > raw_amount.rfind(",") else ","
-                thousands = "," if decimal == "." else "."
-                entry["amount"] = raw_amount.replace(thousands, "").replace(decimal, ".")
-            else:
-                entry["amount"] = raw_amount.replace(",", ".")
-            context = text[max(0, amount.start() - 12) : amount.end() + 12]
-            code = _CURRENCY_CODE.search(context)
-            symbol = next((currency for glyph, currency in _CURRENCY_SYMBOLS.items() if glyph in context), None)
-            if code is not None:
-                entry["currency"] = code.group(1).upper()
-            elif symbol is not None:
-                entry["currency"] = symbol
+    if _BILL_TERMS.search(text) and (stated := stated_amount(text)) is not None:
+        entry["amount"] = stated[0]
+        if stated[1] is not None:
+            entry["currency"] = stated[1]
     due = _DUE_DATE.search(text)
     if due is not None:
         try:

@@ -187,7 +187,7 @@ class ProviderMailSearch:
         """Fetch one selected message from the provider and return its checked plain text."""
         raw = self._fetch_original(selection, identity, token, scope, generation, current=current)
         try:
-            message = read_plain_exported_message(raw, include_subject=True)
+            message = read_plain_exported_message(raw, include_subject=True, html_fallback=True)
         except AttachmentRefused:
             if not allow_attachment_only or not current():
                 raise OSError("mail_preview_unavailable") from None

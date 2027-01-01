@@ -25,6 +25,7 @@ import time
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import astuple, dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta, tzinfo
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -128,6 +129,7 @@ from .live_mail_evidence import LiveMailEvidence
 from .location_triggers import LocationTriggers
 from .mail import Mailbox, MailError, MailIndex
 from .mail_compose import DraftStore
+from .mail_mirror import MIRROR_FILE, MailMirror, MirroredAndLive
 from .mcp_connector import McpOwnerPort, McpServers
 from .memory import SCHEMA_VERSION as memory_schema
 from .memory import MemoryStore
@@ -833,7 +835,7 @@ class Core:
             domain=self._answer_mail_domain,
             attachment_authority=self._mail_attachment_authority,
         )
-        self.live_mail = LiveMailEvidence(self.direct_mail, self.clients, self.access, tuple(c.mail_public_clients))
+        self.mail_mirror, self.live_mail = self._build_mail_reading(c, mail_sessions)
         if c.mail_public_clients:
             self._retriever.set_live_mail(self.live_mail)
             self._sources.set_live_mail(self.live_mail)
@@ -949,6 +951,29 @@ class Core:
         configured = self.config.records[domain][0]
         entries = configured.owner_medication_entries(ids) if domain == HEALTH_DOMAIN and isinstance(configured, StoredRecords) else []
         return stored_lines(ids, [record for record in read() if record.domain == domain], entries)
+
+    def _build_mail_reading(self, c: CoreConfig, sessions: ProviderMailSession) -> tuple[MailMirror | None, Any]:
+        """How chat, pages and citations read mail: Gmail from its encrypted local copy (kept by a background sync), Outlook live."""
+        others = tuple(name for name in c.mail_public_clients if name != "gmail")
+        live = LiveMailEvidence(self.direct_mail, self.clients, self.access, others)
+        if "gmail" not in c.mail_public_clients:
+            return None, live
+        mirror = MailMirror(
+            c.data_dir / MIRROR_FILE,
+            hmac.new(c.mail_key.encode(), b"atlas mail mirror v1", hashlib.sha256).hexdigest(),
+            clients=self.clients,
+            access=self.access,
+            link=self.direct_mail,
+            sessions=sessions,
+            transport=connector_request,
+            yield_to=self._mail_sync_yields,
+        )
+        self.direct_mail.on_forgotten(mirror.purge)
+        return mirror, MirroredAndLive(mirror, live) if others else mirror
+
+    def _mail_sync_yields(self) -> bool:
+        """The mail copy waits while the owner's question runs or the computer is critically low on memory."""
+        return self._host_pressure == "critical" or self._foreground_requested()
 
     def _live_mail_coverage(self) -> dict[str, Callable[[], dict[str, Any]]]:
         """Coverage for the live mail sources; the reader is built after the task service, so it is looked up when asked."""
@@ -2239,6 +2264,8 @@ class Core:
                 self._listener = self._start_worker(self.server.serve_forever)
                 self._start_worker(self._work)
                 self._start_worker(self._maintenance_loop)
+                if self.mail_mirror is not None:
+                    self._start_worker(partial(self.mail_mirror.run, self._stop))
                 if self.connectors is not None:
                     self._start_worker(self.connectors.verify_all)
                     self._start_worker(self._external_watch_loop)
@@ -2714,6 +2741,7 @@ class Core:
             ]
             self._remaining_closers = [
                 *(index.close for index in self.indexes.values()),
+                *([] if self.mail_mirror is None else [self.mail_mirror.close]),
                 *self.config.closers,
                 *(store.close for store in internal if store is not None),
             ]

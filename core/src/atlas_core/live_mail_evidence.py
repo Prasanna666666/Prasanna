@@ -263,13 +263,13 @@ class LiveMailEvidence:
         return source, parsed
 
     @staticmethod
-    def _passage(source: StoredSource, part: str, start: int, end: int) -> dict[str, Any]:
+    def _passage(source: StoredSource, part: str | None, start: int, end: int) -> dict[str, Any]:
         return {
             "evidence": {
                 "source_id": source.source_id,
                 "source_type": source.source_type,
                 "version_sha256": source.version_sha256,
-                "locator": {"kind": "message_part", "message_part": part},
+                "locator": {"kind": "span_only"} if part is None else {"kind": "message_part", "message_part": part},
                 "span": {"start": start, "end": end},
             },
             "text": source.text[start:end],
@@ -336,14 +336,13 @@ class LiveMailEvidence:
                 source_id,
                 rules.attachment_type,
                 text,
-                parts={"attachment": (0, len(text))},
                 sensitivity=rules.sensitivity_of(rules.attachment_type),
                 title=name,
             )
             self._remember(selected.owner, selected.provider, self._link(selected.owner, selected.provider), source)
             score = float(matched(words, text))
             if score > 0:
-                found.append((score, self._passage(source, "attachment", 0, len(text))))
+                found.append((score, self._passage(source, None, 0, len(text))))
         return found
 
     def search(self, source_type: str, query: str) -> list[dict[str, Any]]:  # noqa: C901, PLR0911, PLR0912 - fail-closed permission and provider boundaries

@@ -20,7 +20,7 @@ from .provider_mail_oauth import MailCredentials
 from .provider_mail_search import MailSelection, ProviderMailSearch, ProviderMessage
 
 _SELECTION_SECONDS = 120
-_MAX_SELECTIONS = 12
+_MAX_SELECTIONS = 64  # one question and the pages open beside it each hold their own ticket
 
 
 @dataclass(frozen=True)
@@ -376,6 +376,15 @@ class ProviderMailSession:
         with self._lock:
             chosen = self._selected.get(ticket)
         return chosen is not None and chosen.link.owner == owner and chosen.link.credentials.provider == provider and self._selection_current(ticket, chosen)
+
+    def access(self, owner: str, provider: str) -> tuple[str, Callable[[], bool]] | None:
+        """This owner's live access token and whether its link still stands, for the Core's own mail copy; None without a link."""
+        with self._lock:
+            self._prune(self._clock())
+            link = self._links.get(provider)
+        if link is None or link.owner != owner:
+            return None
+        return link.credentials.access_token, lambda: self._link_current(link)
 
     def message_ids(self, owner: str, provider: str, ticket: str) -> tuple[str, ...]:
         """The provider's message ids of a current search ticket of this owner; empty otherwise."""

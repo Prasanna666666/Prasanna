@@ -300,14 +300,14 @@ def attachments_visual(page: str, attachments: Sequence[Mapping[str, Any]], _cur
             "value": " · ".join(
                 part
                 for part in (
-                    a.get("sender"),
-                    a.get("date"),
                     f"{a['currency']} {a['amount']}"
                     if a.get("amount") and a.get("currency")
                     else f"amount {a['amount']} (currency not identified)"
                     if a.get("amount")
                     else None,
                     f"due {a['due']}" if a.get("due") else None,
+                    a.get("sender"),  # last: a long row is cut at the end, never before the amount
+                    a.get("date"),
                 )
                 if part
             ),

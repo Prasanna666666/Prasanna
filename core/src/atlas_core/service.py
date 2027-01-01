@@ -3421,7 +3421,10 @@ class TaskService:
         if token is None:
             return {"state": "denied"}
         today = self.today_date()
-        currency, spent_today, usual = insights.spending_split(transactions(list(d.finance_records())), today)
+        try:
+            currency, spent_today, usual = insights.spending_split(transactions(list(d.finance_records())), today)
+        except CalcError:  # several currencies cannot be added: no spending figure, and the rest of the page still loads
+            return {"state": "mixed_currency"}
         if MONEY_DOMAIN not in d.policy.revalidate(token, d.clock())[0]:
             return {"state": "denied"}
         return {

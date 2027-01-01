@@ -46,7 +46,7 @@ from .document_formats import paragraph_blocks
 from .documents import FETCH_CHUNK, TRIAGE_LIMIT, IndexStore, iso_utc, matched, question_terms
 from .evidence import StoredSource, sha256_text
 from .evidence import dated as _dated
-from .mail_attachment_facts import MAX_FACTS, AttachmentStore, attachment_facts
+from .mail_attachment_facts import MAX_FACTS, AttachmentStore, attachment_facts, stated_amount
 from .policy import PermissionRevoked
 from .rules import Rules, load_rules
 from .understanding import ACTIONS
@@ -402,7 +402,6 @@ CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 
 
 USEFUL_SCAN_LIMIT = 500
-_AMOUNT = re.compile(r"(?<![\w.,])(\d{1,7}[.,]\d{2})(?![\d])")
 _ISO_DAY = re.compile(r"(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)")
 
 
@@ -446,14 +445,14 @@ def useful_mail_facts(
             sent = iso_utc(to_epoch(date))
         except (ValueError, OverflowError, OSError):
             sent = None
-    amount = _AMOUNT.search(body) if kind == "bill" else None
+    stated = stated_amount(body, alone=True) if kind == "bill" else None
     due = _ISO_DAY.search(body)
     return {
         "source_id": source_id_for(f"{provider}:{message_id}" if provider else message_id),
         "kind": kind,
         "sender": sender or "",
         "date": sent,
-        "amount": amount.group(1) if amount else None,
+        "amount": stated[0] if stated else None,
         "due": due.group(0) if due and _valid_day(due.group(0)) else None,
     }
 
@@ -828,7 +827,7 @@ class MailIndex(IndexStore):
             if (kind := useful_kind(r["subject"] or "", r["body"] or "") or "") == "":
                 continue
             body = r["body"] or ""
-            amount = _AMOUNT.search(body) if kind == "bill" else None
+            stated = stated_amount(body, alone=True) if kind == "bill" else None
             due = _ISO_DAY.search(body)
             out.append(
                 {
@@ -836,7 +835,7 @@ class MailIndex(IndexStore):
                     "kind": kind,
                     "sender": r["sender"],
                     "date": iso_utc(r["sort_ts"]),
-                    "amount": amount.group(1) if amount else None,
+                    "amount": stated[0] if stated else None,
                     "due": due.group(0) if due and _valid_day(due.group(0)) else None,
                 }
             )

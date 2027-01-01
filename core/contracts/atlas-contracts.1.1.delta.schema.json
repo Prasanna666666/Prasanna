@@ -7334,6 +7334,11 @@
                     "type": "null"
                   }
                 ]
+              },
+              "excluded": {
+                "type": "string",
+                "const": "Promotions, spam and bin are left out",
+                "description": "What this source leaves out on purpose (mail: promotions, spam and bin)."
               }
             }
           }
@@ -7706,7 +7711,7 @@
                   "string",
                   "null"
                 ],
-                "pattern": "^[0-9]{1,7}[.,][0-9]{2}$",
+                "pattern": "^-?[0-9]{1,12}[.,][0-9]{2}$",
                 "description": "A money amount found in a bill, as written; null when none is found."
               },
               "due": {
@@ -7739,6 +7744,39 @@
                 ],
                 "format": "date-time"
               }
+            }
+          }
+        },
+        "sync": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "copied",
+            "total",
+            "unreadable",
+            "complete"
+          ],
+          "description": "How much of the mailbox the local mail copy holds: copied n of total.",
+          "properties": {
+            "copied": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "total": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "unreadable": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "complete": {
+              "type": "boolean"
+            },
+            "excluded": {
+              "type": "string",
+              "const": "Promotions, spam and bin are left out",
+              "description": "What this source leaves out on purpose (mail: promotions, spam and bin)."
             }
           }
         }

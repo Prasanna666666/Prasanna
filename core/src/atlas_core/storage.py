@@ -30,7 +30,17 @@ CATEGORIES = {
         "health-records.db-shm",
     ),
     "action_audit": ("actions-audit.jsonl", "actions-idempotency.jsonl", "sync-receipts.jsonl"),
-    "indexes": ("documents.db", "documents.db-wal", "documents.db-shm", "mail.db", "mail.db-wal", "mail.db-shm"),
+    "indexes": (
+        "documents.db",
+        "documents.db-wal",
+        "documents.db-shm",
+        "mail.db",
+        "mail.db-wal",
+        "mail.db-shm",
+        "mail-mirror.db",
+        "mail-mirror.db-wal",
+        "mail-mirror.db-shm",
+    ),
 }
 # what pressure may do, by level; every entry pauses or warns, none deletes
 ACTIONS = {

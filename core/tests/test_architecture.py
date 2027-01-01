@@ -168,6 +168,7 @@ LAYER = {
     "speech": 1,  # PRD-4-21: on-device recogniser only, reviewed transcript, typed fallback
     "screen_summary": 1,  # UC-036: one-shot screen summary on explicit owner request; no continuous capture
     "live_mail_evidence": 5,  # provider-backed mail evidence; shared chat and dashboard retrieval, no mailbox index
+    "mail_mirror": 5,  # MAIL-01: the encrypted local copy of Gmail, its sync, and the evidence and page reads over it
     "mail_attachment_facts": 1,  # INS-01 / PAGE-01: pure attachment facts from stored entries; imports nothing; no network
     "learning": 4,  # encrypted, owner-scoped learning store
     "mail_compose": 2,  # encrypted drafts and approval-gated send (through actions only)

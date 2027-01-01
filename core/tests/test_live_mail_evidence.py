@@ -149,7 +149,7 @@ def test_pages_and_dashboards_use_the_same_live_connector_for_mail_and_attachmen
                 "kind": "bill",
                 "sender": "billing@example.invalid",
                 "date": "2026-12-01T09:00:00Z",
-                "amount": None,
+                "amount": "500.00",  # "500 EUR": a whole figure with its currency is money
                 "due": None,
             }
         ],

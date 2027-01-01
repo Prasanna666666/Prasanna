@@ -44,6 +44,7 @@ class ProviderMailConnect:
         self._lock = threading.Lock()
         self._resume_lock = threading.Lock()
         self._active: _SignIn | None = None
+        self.forgotten: Callable[[], None] | None = None  # told when the owner disconnects Gmail, so what was copied from it is deleted
         self._epoch = 0  # moves when a link is replaced by a new sign-in or ended, never when the same kept sign-in is resumed
         self._closed = False
 
@@ -207,6 +208,8 @@ class ProviderMailConnect:
         if pending is not None:
             pending.callback.close()
             pending.oauth.cancel(owner)
+        if provider == "gmail" and self.forgotten is not None:
+            self.forgotten()
         return cleared, revoked
 
     def close(self) -> None:
@@ -241,6 +244,14 @@ class DesktopMailPort:
     def close(self) -> None:
         """Close the connection store."""
         self._connect.close()
+
+    def ensure(self, owner: str, provider: str, *, owner_current: Callable[[], bool]) -> None:
+        """Resume the kept sign-in when there is no live link."""
+        self._connect.ensure(owner, provider, owner_current=owner_current)
+
+    def on_forgotten(self, callback: Callable[[], None]) -> None:
+        """Call this when the owner disconnects Gmail."""
+        self._connect.forgotten = callback
 
     def link_stamp(self, owner: str, provider: str, current: Callable[[], bool]) -> int | None:
         """The sign-in that evidence read now belongs to; None when there is none. No network."""
