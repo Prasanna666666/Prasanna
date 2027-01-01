@@ -112,3 +112,10 @@ def test_partial_answer_stream_shows_only_the_written_answer_text():
     broken = AnswerTextStream()
     assert "".join(broken.feed(c) for c in ['{"answer": "a\\', "u00"]) == "a"
     assert AnswerTextStream().feed("plain reply") == "plain reply"
+
+
+def test_a_reasoning_block_that_never_closed_is_not_an_answer():
+    from atlas_core.mlx_runtime import _without_thinking
+
+    assert _without_thinking("<|channel>thought\nThinking Process: 1.") == ""
+    assert _without_thinking("<|channel>thought\nx<channel|>The total is 4.") == "The total is 4."

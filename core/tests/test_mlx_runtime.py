@@ -251,7 +251,8 @@ def test_the_model_chat_template_wraps_the_prompt_before_generation():
     seen = {}
 
     class Tokenizer:
-        def apply_chat_template(self, messages, tokenize, add_generation_prompt):
+        def apply_chat_template(self, messages, tokenize, add_generation_prompt, enable_thinking):
+            assert enable_thinking is False
             assert tokenize is False and add_generation_prompt is True
             return f"<turn>{messages[0]['content']}</turn>"
 

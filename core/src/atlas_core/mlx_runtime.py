@@ -318,7 +318,8 @@ _THINKING = re.compile(r"<\|channel>.*?<channel\|>", re.DOTALL)  # Gemma 4 write
 
 def _without_thinking(text: str) -> str:
     """The model's reasoning block is not part of the answer; a reply left inside it would be parsed as uncited text."""
-    return _THINKING.sub("", text).replace("<channel|>", "").strip()
+    kept = _THINKING.sub("", text).replace("<channel|>", "")
+    return kept.split("<|channel>")[0].strip()  # a block that never closed has no answer in it
 
 
 _PASSAGE_MARK = re.compile(r"[ \t]*⟦[^⟧\n]*⟧")  # Atlas's own mark around a passage, copied into the reply: it is no part of the answer
@@ -563,7 +564,8 @@ class MlxEngine:
         self.last_usage = {}
         tokenizer = self._pair[1]
         if callable(getattr(tokenizer, "apply_chat_template", None)):  # an instruction-tuned model stops its turn only inside its own chat template
-            prompt = tokenizer.apply_chat_template([{"role": "user", "content": prompt}], tokenize=False, add_generation_prompt=True)
+            # no reasoning block: Gemma 4 otherwise writes pages of it before the answer, which is slow and can be cut off before any answer
+            prompt = tokenizer.apply_chat_template([{"role": "user", "content": prompt}], tokenize=False, add_generation_prompt=True, enable_thinking=False)
         try:
             for response in run(self._pair[0], tokenizer, prompt=prompt, max_tokens=max_tokens, prompt_progress_callback=reading):
                 reported = {
