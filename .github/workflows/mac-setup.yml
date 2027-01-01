@@ -22,6 +22,7 @@ jobs:
           ATLAS_SETUP_QUIET: "1"
           ATLAS_BRANCH: ${{ github.ref_name }}
           ATLAS_MODEL_REPO: mlx-community/gemma-4-e2b-it-4bit
+          ATLAS_LOAD_DIAGNOSTIC: "1"  # prints what the model answered to the made-up sample questions, never owner text
           ATLAS_DEVELOPER_DIR: /Library/Developer/CommandLineTools  # as on a Mac without Xcode
         run: /bin/bash scripts/setup_mac.sh && test -x "$HOME/Applications/Atlas.app/Contents/MacOS/AtlasMacApp"
       - name: The recommended models exist
