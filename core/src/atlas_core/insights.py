@@ -130,7 +130,10 @@ def mail_cards(mail: Mapping[str, Any] | None, today: date | None = None) -> lis
 LEDGER_KINDS = {"bill": "money", "appointment_travel": "travel", "delivery": "inbox", "reply_owed": "inbox", "deadline": "papers"}
 
 
-def _entry_card(kind: str, title: str, value: str, detail: str, found: Sequence[entries.Entry]) -> dict[str, str]:
+URGENT_DAYS = 3  # this close to its day, or past it, a thing cannot wait
+
+
+def _entry_card(kind: str, title: str, value: str, detail: str, found: Sequence[entries.Entry]) -> dict[str, Any]:
     """A card from ledger entries, naming the sources they come from."""
     sources = list(dict.fromkeys(row.source_type for entry in found for row in entry.rows))
     named = f"{detail} · from {', '.join(name.replace('_', ' ') for name in sources)}"
@@ -139,7 +142,7 @@ def _entry_card(kind: str, title: str, value: str, detail: str, found: Sequence[
     return card | {"source": mail if mail in sources else _RULES["document_index_source"]}
 
 
-def ledger_cards(ledger: Mapping[str, Any] | None) -> list[dict[str, str]]:
+def ledger_cards(ledger: Mapping[str, Any] | None) -> list[dict[str, Any]]:
     """Overdue first, then the nearest coming thing of each kind, from the linked entries; sums per currency, never added across."""
     if not ledger or not ledger.get("entries"):
         return []
@@ -150,13 +153,15 @@ def ledger_cards(ledger: Mapping[str, Any] | None) -> list[dict[str, str]]:
     if late:
         total = entries.total_text(late)
         detail = total or ", ".join(e.party or e.about for e in late[:3])
-        cards.append(_entry_card(LEDGER_KINDS[late[0].kind], "Overdue", str(len(late)), detail or "See the list", late))
+        cards.append(_entry_card(LEDGER_KINDS[late[0].kind], "Overdue", str(len(late)), detail or "See the list", late) | {"urgent": True})
     for kind, mapped in LEDGER_KINDS.items():
         coming = next((e for e in found if e.kind == kind and e.status(today) == "upcoming"), None)
         if coming is not None:
             sum_text = entries.money(coming.amount, coming.currency) if coming.amount is not None else ""
             detail = " · ".join(part for part in (coming.party or coming.about, sum_text) if part) or "No name given"
-            cards.append(_entry_card(mapped, f"Next {entries.NAMES[kind][0]}", str(coming.due), detail, [coming]))
+            card = _entry_card(mapped, f"Next {entries.NAMES[kind][0]}", str(coming.due), detail, [coming])
+            soon = (date.fromisoformat(str(coming.due)) - today).days <= URGENT_DAYS
+            cards.append(card | {"urgent": True} if soon else card)
     return cards
 
 
@@ -289,7 +294,19 @@ def today_pick(cards: Sequence[dict[str, str]], reply: str) -> list[dict[str, st
         if key not in keys:
             keys.add(key)
             chosen.append(card)
-    return chosen[:TODAY_ITEMS]
+    return _urgent_first(chosen, cards)
+
+
+def _urgent_first(chosen: Sequence[dict[str, str]], cards: Sequence[Mapping[str, str]]) -> list[dict[str, str]]:
+    """What cannot wait leads and is never dropped for the model's picks: code ranks it (overdue before coming). The model's headline stays."""
+
+    def key(card: Mapping[str, str]) -> tuple[str, str, str]:
+        return card["kind"], card["value"], card["detail"]
+
+    worded = {key(card): card for card in chosen}
+    urgent = [dict(worded.get(key(card), card)) for card in cards if card.get("urgent")]
+    taken = {key(card) for card in urgent}
+    return [*urgent, *(card for card in chosen if key(card) not in taken)][:TODAY_ITEMS]
 
 
 def parse_order(reply: str, count: int) -> list[int]:
@@ -316,7 +333,7 @@ def today_mix(cards: Sequence[dict[str, str]], order: Sequence[int] | None = Non
             chosen.append(index)
         if len(chosen) >= TODAY_ITEMS:
             break
-    return [dict(ranked[j]) for j in sorted(chosen)[:TODAY_ITEMS]]
+    return _urgent_first([dict(ranked[j]) for j in sorted(chosen)[:TODAY_ITEMS]], cards)
 
 
 def _words(value: str) -> int:

@@ -1153,6 +1153,8 @@ class CoreApi:
             stamps |= {source: service.source_read_stamp([source]) for source in ledger["coverage"]}
         if not inputs:
             return self._reply(200, service.page_body(page, {}, []) | {"model_unavailable": False}, "PageView", "1.1")
+        if page == "today":  # the date Today is ranked by, and the news catalogue (bundled with Atlas: nothing is fetched)
+            inputs |= {"today": service.today_date(), "news": service.news_briefing(service.today_date())}
         card_areas = [area for area in inputs if area in service.page_card_areas()]
         sources = list(dict.fromkeys(service.page_source(area) for area in card_areas))
         if "trips" in inputs:

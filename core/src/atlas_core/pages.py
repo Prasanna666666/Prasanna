@@ -60,6 +60,7 @@ MAX_ITEMS = 12  # a visual never carries more than this many items; the rest is 
 MAX_LABEL = 60
 MAX_VALUE = 120
 LEDGER_KEY = "ledger"  # the input key of the linked entries and reading counts (ledger.py); it is not a page area
+TODAY_KEY, NEWS_KEY = "today", "news"  # the date Today is ranked by, and the saved news catalogue
 LEDGER_PAGES: Mapping[str, tuple[str, ...]] = {page: tuple(kinds) for page, kinds in _RULES["ledger_pages"].items()}
 READ_TITLE = "Read by Atlas"
 LEDGER_TITLES = {
@@ -410,6 +411,64 @@ def trip_map_visual(pins: Sequence[Mapping[str, Any]]) -> dict[str, Any] | None:
     return {"kind": "map", "title": "Trips on the map", "value": str(len(items)), "items": items}
 
 
+MAIL_TITLE, NEWS_TITLE = "Mail needing you", "News"  # the website draws these two by their titles
+ROW_TEXT = 60
+LATE_DAYS = 30  # older unpaid mail stays on the Money page
+
+
+def _short(text: object) -> str:
+    value = " ".join(str(text or "").split())
+    return value if len(value) <= ROW_TEXT else value[: ROW_TEXT - 1].rstrip() + "…"
+
+
+def _on_a_card(found: Sequence[entries.Entry], today: date) -> set[str]:
+    """The items behind the cards that cannot wait (insights.ledger_cards), so they are not listed a second time."""
+    shown = [entry for entry in found if entry.kind in insights.LEDGER_KINDS and entry.status(today) == "overdue"]
+    for kind in insights.LEDGER_KINDS:
+        coming = next((e for e in found if e.kind == kind and e.status(today) == "upcoming"), None)
+        if coming is not None and (date.fromisoformat(str(coming.due)) - today).days <= insights.URGENT_DAYS:
+            shown.append(coming)
+    return {row.source_id for entry in shown for row in entry.rows}
+
+
+def mail_needing_you(inputs: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Only the mail that asks something of the owner: a reply owed, or a bill or deadline about to fall. Never the whole mailbox."""
+    today: date | None = inputs.get(TODAY_KEY)
+    if today is None:
+        return None
+    found = list((inputs.get(LEDGER_KEY) or {}).get("entries") or [])
+    seen = _on_a_card(found, today)
+    rows: list[dict[str, str]] = []
+    mail_source = load_rules().mail_index_source
+    for entry in found:
+        ids = {row.source_id for row in entry.rows}
+        if entry.kind != "reply_owed" or entry.status(today) not in ("upcoming", "undated") or ids & seen:
+            continue
+        if any(row.source_type == mail_source for row in entry.rows):
+            due = f"Reply by {entry.due}" if entry.due else "Waiting for your reply"
+            rows.append({"label": _short(entry.party or entry.about or "A message"), "value": due})
+        seen |= ids
+    for item in (inputs.get("inbox") or {}).get("items") or []:
+        if item.get("source_id") in seen:
+            continue
+        due = str(item.get("due") or "")[:10]
+        if item.get("kind") == "reply_owed":
+            why = "Waiting for your reply"
+        elif item.get("kind") in ("bill", "deadline") and due and -LATE_DAYS <= (date.fromisoformat(due) - today).days <= insights.URGENT_DAYS:
+            why = f"Due {due}"
+        else:
+            continue
+        rows.append({"label": _short(item.get("sender") or "A message"), "value": why})
+    return _visual("list", MAIL_TITLE, str(len(rows)), rows)
+
+
+def news_visual(news: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """The saved catalogue's newest stories; it says how far it goes, because nothing is fetched."""
+    stories = list((news or {}).get("stories") or [])
+    rows = [{"label": _short(s["title"]), "value": _short(f"{s['sources'][0]['publisher']} · {s['published']}")} for s in stories]
+    return _visual("list", NEWS_TITLE, f"Saved to {news['catalogue_through']}, not live", rows) if news else None
+
+
 def today_page(cards: Sequence[Mapping[str, str]]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """The day's mixed items (insights.today_mix: a short list from every granted area, in the model's order). Each row is the item's title and its
     value with the computed detail; no per-area visual is added, so no one area fills the page."""
@@ -465,7 +524,9 @@ def build(page: str, inputs: Mapping[str, Any], cards: Sequence[Mapping[str, str
             "status": "ok",
             "page": page,
             "summary": summary,
-            "visuals": _with_ledger(inputs, [*visuals, *day_glance.visuals(inputs.get(DAY_KEY) or {})]),
+            "visuals": _with_ledger(
+                inputs, [*visuals, *day_glance.visuals(inputs.get(DAY_KEY) or {}), *_keep(mail_needing_you(inputs)), *_keep(news_visual(inputs.get(NEWS_KEY)))]
+            ),
             "insights": [dict(card) for card in cards],
             "missing": [],
         }

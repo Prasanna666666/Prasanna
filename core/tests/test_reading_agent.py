@@ -9,7 +9,7 @@ from decimal import Decimal
 import pytest
 from test_ask_workforce import DomainWorld
 
-from atlas_core import entries
+from atlas_core import entries, insights, pages
 from atlas_core.evidence import StoredSource
 from atlas_core.gate import ModelAnswer
 from atlas_core.ledger import Ledger, Row
@@ -268,3 +268,28 @@ def test_asking_for_all_bills_is_answered_by_code_from_the_whole_ledger(tmp_path
         assert set(purposes) <= {"plan"}  # the answer itself took no model call
     finally:
         world.close()
+
+
+# -- Today's data -----------------------------------------------------------------------------------------------------------------------------
+
+
+def _today_ledger(*rows):
+    return {"entries": entries.link(list(rows)), "coverage": {}, "today": TODAY}
+
+
+def test_what_cannot_wait_is_marked_by_code_and_leads_whatever_the_model_picks():
+    ledger = _today_ledger(_row("late", due="2026-12-20"), _row("soon", due="2027-03-01", party="Far", kind="deadline"))
+    found = insights.ledger_cards(ledger)
+    assert [card.get("urgent", False) for card in found] == [True, False, False][: len(found)]
+    other = [{"kind": "papers", "title": "Documents", "value": "2", "detail": "Newest", "source": "documents", "action": "Open Documents"}]
+    assert insights.today_pick(other + found, "1|Documents")[0]["title"] == "Overdue"
+
+
+def test_mail_needing_you_lists_only_what_asks_something_and_news_says_it_is_not_live():
+    ledger = _today_ledger(_row("m2", "mail", None, None, None, party="Sam", kind="reply_owed"))
+    inbox = {"items": [{"source_id": "m4", "kind": "appointment", "sender": "Newsletter"}, {"source_id": "m5", "kind": "reply_owed", "sender": "Kim"}]}
+    inputs = {"ledger": ledger, "inbox": inbox, "today": TODAY, "news": {"catalogue_through": "2026-12-12", "stories": []}}
+    body = pages.build("today", inputs, [])
+    named = {visual["title"]: visual for visual in body["visuals"]}
+    assert [row["label"] for row in named["Mail needing you"]["items"]] == ["Sam", "Kim"]
+    assert "News" not in named  # no recent story: the empty card is not sent
