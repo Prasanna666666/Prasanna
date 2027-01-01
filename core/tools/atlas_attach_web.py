@@ -305,11 +305,6 @@ def original_reading(site: Any, path: str, content_sha256: str) -> Reading:
     return read_document(path, data)
 
 
-def original_text(site: Any, path: str, content_sha256: str) -> str:
-    """The text of exactly the original the Core named by path and content hash. ValueError when it is elsewhere or its bytes differ."""
-    return original_reading(site, path, content_sha256).text
-
-
 def from_folder(site: Any, name: str) -> Attached:
     """One file of the documents folder, put on the question."""
     try:

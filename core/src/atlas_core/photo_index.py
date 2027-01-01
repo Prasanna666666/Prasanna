@@ -548,13 +548,6 @@ def _moment(stamp: str) -> datetime:
     return moment if moment.tzinfo is not None else moment.replace(tzinfo=UTC)
 
 
-def _has_zone(stamp: str) -> bool:
-    try:
-        return datetime.fromisoformat(stamp).utcoffset() is not None
-    except ValueError:
-        return False
-
-
 def _km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     """Great-circle distance in kilometres."""
     p1, p2 = math.radians(lat1), math.radians(lat2)

@@ -10,7 +10,7 @@
 
 ## Known limits
 
-No security acceptance has been granted. Open items are recorded in [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md), and the threat review in [core/docs/THREAT_REVIEW.md](core/docs/THREAT_REVIEW.md) is explicitly not complete for later read surfaces, connectors and the native clients. In particular:
+No security acceptance has been granted. Open items are recorded in [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md). In particular:
 
 - On a Mac the local model runs only in a deny-by-default worker, and documents open only after that Mac proved the closed profile. This is not yet an accepted sandbox guarantee (SEC-04).
 

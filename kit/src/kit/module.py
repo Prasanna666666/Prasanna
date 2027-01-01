@@ -52,8 +52,3 @@ def S(description: str, **extra: Any) -> dict[str, Any]:
 def N(description: str) -> dict[str, Any]:
     """A number parameter schema with its description."""
     return {"type": "number", "description": description}
-
-
-def INT(description: str) -> dict[str, Any]:
-    """An integer parameter schema with its description."""
-    return {"type": "integer", "description": description}

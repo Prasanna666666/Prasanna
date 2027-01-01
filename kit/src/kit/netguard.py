@@ -69,14 +69,3 @@ def install() -> None:
     socket.socket.connect = connect  # type: ignore[method-assign,assignment]
     socket.socket.connect_ex = connect_ex  # type: ignore[method-assign,assignment]
     _installed = True
-
-
-def uninstall() -> None:  # tests only
-    """Remove the network guard (tests only)."""
-    global _installed
-    if _installed:
-        socket.getaddrinfo = _orig["gai"]
-        socket.socket.connect = _orig["connect"]  # type: ignore[method-assign]
-        socket.socket.connect_ex = _orig["connect_ex"]  # type: ignore[method-assign]
-        _installed = False
-        _allowed_ips.clear()

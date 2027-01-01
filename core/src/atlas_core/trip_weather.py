@@ -105,11 +105,6 @@ def card_detail(fact: Mapping[str, Any]) -> str:
     return f"{str(fact['condition']).capitalize()} in {fact['destination']} · {days_text(fact)}"
 
 
-def item_text(fact: Mapping[str, Any]) -> str:
-    """The fact on one trip item of the Travel page."""
-    return f"Weather at destination: {temperature_text(fact)}, {fact['condition']} · {days_text(fact)}"
-
-
 def _planned_with_destination(rows: Sequence[Mapping[str, Any]]) -> list[tuple[Mapping[str, Any], str]]:
     """Every planned trip with a destination name, dated trips first by date, undated last; capped at MAX_TRIPS."""
     found = []

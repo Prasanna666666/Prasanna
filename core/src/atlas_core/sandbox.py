@@ -662,11 +662,6 @@ def mac_worker_candidate_profile(
     )
 
 
-def mac_parser_candidate_profile(python: str) -> str:
-    """Candidate for the public HTML/feed parser process: no network, nothing writable, no private read (`public_parser`)."""
-    return mac_worker_candidate_profile([], python=python, remote_https=False)
-
-
 def mac_document_candidate_profile(python: str) -> str:
     """Candidate for the document parser process: it receives the document on stdin, so no network, nothing writable, no private read.
     The separate native OCR helper the document worker may start is NOT covered here: it needs its own profile, verified on a Mac."""

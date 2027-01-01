@@ -829,19 +829,6 @@ CALCULATIONS = {
 }
 
 
-def compute_controls() -> str:
-    """Render the calculation choices and input boxes for the controls form."""
-    options = "".join(f"<option value='{kind}'>{_e(label)}</option>" for kind, (label, _) in CALCULATIONS.items())
-    boxes = "".join(
-        f"<input name='{name}' maxlength='200' aria-label='{label}'> " for name, label in (("a", "First value"), ("b", "Second value"), ("c", "Third value"))
-    )
-    return (
-        "<details><summary>Exact calculation (no model)</summary><form method='post' action='/compute'>"
-        f"<label>Calculate <select name='kind'>{options}</select></label> {boxes}<button type='submit'>Calculate</button>"
-        "<p><small>Examples: .1+.2 &middot; 2.5, km, m &middot; 2027-01-31, 1</small></p></form></details>"
-    )
-
-
 def compute_block(link: Any, form: dict[str, str]) -> str:
     """The Core's signed `/v1/compute` result with its method. A clamped date is said; an inexact decimal is shown as a fraction."""
     kind = form.get("kind", "")

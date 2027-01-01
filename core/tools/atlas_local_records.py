@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 import atlas_cache_box
 
-from atlas_core.finance_calc import MONEY_DOMAIN, by_month, currencies, transactions
+from atlas_core.finance_calc import MONEY_DOMAIN
 from atlas_core.health_calc import HEALTH_DOMAIN, summarise
 from atlas_core.records import Record, RecordError
 from atlas_core.trip_compare import compare_trips
@@ -70,24 +70,6 @@ def health_payload(records: list[Record]) -> dict[str, Any] | None:
     except REFUSED:
         return None
     return {"state": "ready" if records else "empty", "reading_count": len(records), "measures": measures, "computed_by_code": True}
-
-
-def finance_payload(records: list[Record]) -> dict[str, Any] | None:
-    """Build the finance payload from the records, or None when they are refused."""
-    try:
-        txs = transactions(records)
-        codes = currencies(txs)
-        months = [{"month": month, "expenses": str(total)} for month, total in sorted(by_month(txs).items())]
-    except REFUSED:
-        return None
-    currency = codes[0] if len(codes) == 1 else ("mixed" if codes else "EUR")
-    return {
-        "state": "ready" if txs else "empty",
-        "currency": currency,
-        "transaction_count": len(txs),
-        "months": months,
-        "computed_by_code": True,
-    }
 
 
 class ExportedRecords:

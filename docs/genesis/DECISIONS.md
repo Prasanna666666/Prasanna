@@ -2093,3 +2093,7 @@ Owner: "Merge everything". The work on claude/admiring-wright-gedeql goes to gen
 - The 32 GB default is the 26B in 6-bit (owner, 1 Jan 2027: 4-bit is not enough, 6-bit is the sweet spot), about 21.6 GB as listed on Hugging Face. It runs alone: with a small model it would pass 65% of memory. `26b-4bit e2b` keeps the two-model switching. Whether 6-bit passes the install check and runs at speed on a 32 GB Apple chip is not yet measured.
 - Auto also switches by swapping (owner, 1 Jan 2027: switching is an option if loading takes no more than 5 seconds): when the two models do not fit together, Auto swaps to the quick one only after the primary's own load was measured at 5 seconds or less on this computer, and never while the owner's records are in hand. The 32 GB default is now 26B 6-bit plus E2B.
 - MAIL-12 and the install check (1 Jan 2027): on a first install the virus scanner may not be up, and the made-up mail in the model check was held, so the model was refused. That check alone skips the antivirus step for Atlas's own fixed text; the fixed rules still run and the owner's mail is unchanged.
+
+## 1 Jan 2027: obsolete code and documents removed (owner)
+
+Removed 31 functions and classes nothing called, 17 historical or superseded documents, the two tests that only checked those documents, and the appended history of the audit record. Git history keeps them. Current canonical documents, including this register, stay.

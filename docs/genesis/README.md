@@ -30,7 +30,6 @@ Native macOS/iOS/iPadOS applications and private enrolled-device access are in s
 | Public Internet, network and egress controls | [Internet and network policy](INTERNET_AND_NETWORK_POLICY.md) | Public research is not cloud inference |
 | Collaboration, change control and acceptance | [Delivery protocol](DELIVERY_PROTOCOL.md) | Sole process authority |
 | Current independent acceptance and pending counts | [Closure register](ACCEPTANCE_TEST_MATRIX.md) | Sole live approval status; no copied counts |
-| Branch/commit provenance | [Branch-history reconciliation](BRANCH_HISTORY_RECONCILIATION.md) | Historical inventory; not a substitute for current-head verification |
 
 ## Read order
 

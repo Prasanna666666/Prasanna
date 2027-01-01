@@ -33,17 +33,6 @@ _OPERATORS = frozenset({"and", "or", "not"})
 
 
 @dataclass(frozen=True)
-class ToolRequest:
-    """A request from the model to call one tool with its words."""
-
-    tool: str
-    words: tuple[str, ...]
-    sender: str | None = None
-    since: str | None = None  # ISO date, inclusive
-    until: str | None = None  # ISO date, inclusive
-
-
-@dataclass(frozen=True)
 class Plan:
     """The plan for a chat turn: the query for each permitted source and whether the model plan was accepted."""
 

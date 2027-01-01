@@ -301,47 +301,6 @@ _CANCEL = {
 }
 
 
-def evidence_section(evidence: dict[str, Any] | None, asked: dict[str, Any], trip_id: str = "") -> str:
-    """SCR-05: what the owner's own quotes and bookings cost and refund, under editable assumptions, each with its document lines."""
-    head = "<section id='evidence'><h2>Quotes and bookings in your documents</h2>"
-    if evidence is None:
-        return head + "<p role='status'>The Core did not return them.</p></section>"
-    if evidence.get("state") == "off":
-        return head + "<p>Atlas may not read your documents, so none are shown. <a href='/consent'>Change what Atlas may read</a>.</p></section>"
-    form = (
-        f"<form method='post' action='{ASSUME_PATH}'><input type='hidden' name='trip' value='{_text(trip_id)}'>"
-        f"<label>Travellers <input name='travellers' type='number' min='1' max='{MAX_TRAVELLERS}' value='{_text(asked.get('travellers', 1))}' required></label>"
-        f"<label>If cancelled on <input name='cancel_on' type='date' value='{_text(asked.get('cancel_on', ''))}'></label>"
-        "<button type='submit'>Recalculate</button></form>"
-    )
-    rows = []
-    for quote in evidence.get("quotes") or []:
-        unit = quote["currency"]
-        basis = f"{quote['stated']} {unit} per person x {evidence['travellers']}" if quote["per_person"] else "one stated total"
-        refund = ""
-        if quote["cancellation"] == "refundable":
-            refund = f"Refund {quote['refund']} {unit}, you lose {quote['loss']} {unit}"
-        elif quote["cancellation"] == "nonrefundable":
-            refund = f"You lose {quote['loss']} {unit}: {_CANCEL['nonrefundable']}"
-        elif quote["cancellation"] in _CANCEL:
-            refund = f"Refund unknown: {_CANCEL[quote['cancellation']]}"
-        lines = "".join(f"<li>Line {_text(line['number'])}: {_text(line['text'])}</li>" for line in quote["lines"])
-        lowest = " <strong>Lowest quote in this currency</strong>" if quote["source_id"] in evidence.get("lowest_ids", []) else ""
-        rows.append(
-            f"<li class='card'><h3>{_text(quote['provider'] or quote['name'])}</h3><p>{_text(quote['kind'])}: <b>{_text(quote['total'])} {_text(unit)}</b> "
-            f"({_text(basis)}){lowest}</p>"
-            + (f"<p>{_text(refund)}</p>" if refund else "")
-            + f"<details><summary>Source: {_text(quote['name'])}</summary><ul>{lines}</ul></details></li>"
-        )
-    unread = "".join(f"<li>{_text(p['name'])} ({_text(p['kind'])})</li>" for p in evidence.get("unread") or [])
-    body = f"<ul>{''.join(rows)}</ul>" if rows else "<p>No travel quote or booking confirmation with one clear price was found.</p>"
-    if unread:
-        body += f"<p>Not read clearly, so no figure is shown:</p><ul>{unread}</ul>"
-    if evidence.get("state") == "partial":
-        body += "<p>Some documents are still being read, so this list may be incomplete.</p>"
-    return head + "" + form + body + "</section>"
-
-
 def trips_section(listing: dict[str, Any] | None, selected: str = "", *, today: date | None = None) -> str:
     """Trips as visual cards only: upcoming or underway first, then past, not taken or undated. No forms and no text paragraphs.
     The card whose id is `selected` is marked as the current one. Read only."""

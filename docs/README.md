@@ -16,7 +16,6 @@ The evolved Atlas product and target are specified in [Project Genesis](genesis/
 - [Delivery protocol](genesis/DELIVERY_PROTOCOL.md)
 - [Current acceptance register (sole live approval counts)](genesis/ACCEPTANCE_TEST_MATRIX.md)
 - [Requirements (single source of truth)](REQUIREMENTS.md)
-- [Branch-history reconciliation](genesis/BRANCH_HISTORY_RECONCILIATION.md)
 
 ## Historical implementation and review evidence
 

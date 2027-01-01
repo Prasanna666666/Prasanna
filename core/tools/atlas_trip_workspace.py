@@ -46,17 +46,6 @@ def _input(name: str, label: str, value: str = "", *, required: bool = True) -> 
     return f"<label>{_e(label)} <input name='{name}' value='{_e(value)}'{' required' if required else ''}></label>"
 
 
-def new_trip_form() -> str:
-    """Render the form for planning a new trip."""
-    return (
-        "<details class='card'><summary>Plan a new trip</summary><form method='post' action='/travel/new'>"
-        + _input("title", "Trip name")
-        + _input("starts", "Start with offset (e.g. 2027-01-03T10:00+01:00)")
-        + _input("ends", "End with offset")
-        + "<button type='submit'>Create local trip</button></form></details>"
-    )
-
-
 def _hidden(trip: dict[str, Any], row: dict[str, Any] | None = None) -> str:
     fields = {"trip": trip["id"], "version": trip["version"], "entry": row["id"] if row else "", "nonce": secrets.token_hex(16)}
     return "".join(f"<input type='hidden' name='{name}' value='{_e(value)}'>" for name, value in fields.items())

@@ -8,7 +8,6 @@ switches the website to it. The chat's document index is set when the Core start
 from __future__ import annotations
 
 import html
-import re
 import subprocess
 import sys
 from collections.abc import Callable
@@ -115,31 +114,6 @@ def save_folders(site: Any, form: dict[str, str], home: Path) -> tuple[bool, str
     site.docs = Path(docs)
     site.photos = Path(photos) if photos else Path(docs)
     return True, "Saved."
-
-
-def _folder_card(site: Any) -> str:
-    """Your folders: the current folder as text, and one button per folder that opens the Mac's picker. No path is typed."""
-    photos = "the same folder as documents" if site.photos == site.docs else f"<strong>{_e(site.photos)}</strong>"
-    return (
-        f"<div>Documents: <strong>{_e(site.docs)}</strong></div>"
-        "<form method='post' action='/setup/choose'><input type='hidden' name='kind' value='docs'>"
-        "<button class='btn ghost' type='submit'>Choose documents folder</button></form>"
-        f"<div>Photos: {photos}</div>"
-        "<form method='post' action='/setup/choose'><input type='hidden' name='kind' value='photos'>"
-        "<button class='btn ghost' type='submit'>Choose photos folder</button></form>"
-    )
-
-
-def _chat_internet_card(on: bool | None) -> str:
-    """The owner's "Internet for answers" switch: plain words, one button that flips it, nothing typed."""
-    if on is None:
-        return "<div class='muted'>Internet for answers: not reported.</div>"
-    word, label, change = ("on", "Turn off", "off") if on else ("off", "Turn on", "on")
-    checked = "true" if on else "false"
-    return (
-        f"<form method='post' action='/setup/save'><input type='hidden' name='chat_internet' value='{change}'>"
-        f"<div>Internet for answers: <strong>{word}</strong></div><button class='btn' type='submit' role='switch' aria-checked='{checked}'>{label}</button></form>"
-    )
 
 
 def _backup_card(backup: dict[str, Any] | None) -> str:
@@ -394,13 +368,6 @@ def _places_card(places: dict[str, Any] | None) -> str:
         if places.get("wants_location")
         else "<div class='line-row' role='status'><strong>Place reminders</strong><span class='muted'>Off</span></div>"
     )
-
-
-def _host_line(panel: str) -> str:
-    """The host panel is a card elsewhere; in Settings it is one status line, and its explanation is left out."""
-    title = re.search(r"role='status'><strong>(.*?)</strong>", panel)
-    link = re.search(r"<a href='/actions'>.*?</a>", panel)
-    return f"<div>Home host: <strong>{title.group(1) if title else 'unavailable'}</strong></div>" + (f"<div>{link.group(0)}</div>" if link else "")
 
 
 SETTINGS_SCRIPT = """<script>(function(){var root=document.documentElement;function show(){var now='';try{now=localStorage.getItem('atlas-theme')||'';}catch(e){}document.querySelectorAll('[data-theme-pick]').forEach(function(b){var on=b.getAttribute('data-theme-pick')===now;b.classList.toggle('on',on);b.setAttribute('aria-pressed',String(on));});}

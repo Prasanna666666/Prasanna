@@ -6,7 +6,6 @@ happened to use. A kind that is exactly a concept's name needs no model."""
 
 from __future__ import annotations
 
-import re
 from collections.abc import Iterable
 from typing import Any
 
@@ -73,45 +72,3 @@ def resolve(conn, client, model: str, concepts: dict[str, str], kinds: Iterable[
             decided += 1
     conn.commit()
     return decided
-
-
-class Concepts:
-    """An app's concepts (its own config file: a name and a plain description each) and everything an app needs to work with them: what a kind of file means, a query condition, the model's one-time
-    decision for new kinds, and giving each stored file its concept. Written once here: an app only declares what its concepts are."""
-
-    def __init__(self, path) -> None:
-        import json
-        from pathlib import Path
-
-        raw = json.loads(Path(path).read_text())
-        self.items: dict[str, str] = {normal(k): str(v) for k, v in raw.items() if not k.startswith("_")}
-
-    def __contains__(self, name: str) -> bool:
-        return normal(name) in self.items
-
-    def of(self, conn, kind: Any) -> str:
-        """The concept of one kind of file in this connection, or '' when none is decided."""
-        return concept_of(conn, self.items, kind)
-
-    def clause(self, *wanted: str, column: str = "concept", kind_column: str = "kind", negate: bool = False) -> tuple[str, tuple[str, ...]]:
-        """A query condition and its values: the stored concept is one of these, or the kind is one of their own names (a file nobody has decided about yet). Only the app's own concepts can be
-        asked for."""
-        unknown = [w for w in wanted if w not in self.items]
-        if unknown:
-            raise KeyError(f"not a concept of this app: {unknown}")
-        marks = ",".join("?" for _ in wanted)
-        inside = f"({column} IN ({marks}) OR LOWER(REPLACE({kind_column}, '_', ' ')) IN ({marks}))"
-        return (f"NOT {inside}" if negate else inside), (*wanted, *wanted)
-
-    def resolve(self, conn, client, model: str, kinds: Iterable[Any], control=None) -> int:
-        """Decide the concept of new kinds with the model when a client and model are given; returns how many were decided."""
-        return resolve(conn, client, model, self.items, kinds, control) if client is not None and model else 0
-
-    def refresh(self, conn, table: str, kind_column: str = "kind", concept_column: str = "concept") -> None:
-        """Every stored file gets the concept its kind means (a kind that is a concept's own name needs no decision)."""
-        for name in (table, kind_column, concept_column):  # SQL identifiers are not bound parameters: only plain names are accepted
-            if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,63}", name):
-                raise ValueError("invalid_identifier")
-        for (kind,) in conn.execute(f"SELECT DISTINCT {kind_column} FROM {table}").fetchall():  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
-            conn.execute(f"UPDATE {table} SET {concept_column}=? WHERE {kind_column}=?", (self.of(conn, kind), kind))  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
-        conn.commit()

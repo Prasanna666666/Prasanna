@@ -47,7 +47,7 @@ A pure, deterministic operation. It deep-copies the 1.0 document, keeps its root
 | `pending` has `os_access` | `os_access_missing` | yes |
 | `state = partial` and `pending` has `not_yet_indexed` | `partial_work` | no: Stage 2 uses `partial_work` for other partial work |
 | `failed` is non-empty | `partial_work` | no (same reason) |
-`searched = total` for `complete` cannot be expressed in a schema; it is an invariant for the coverage implementation package (pending test in `STAGE3_TRACEABILITY.md`).
+`searched = total` for `complete` cannot be expressed in a schema; it is an invariant for the coverage implementation package.
 
 ### Library and model-unavailable search coverage
 

@@ -258,11 +258,6 @@ class Site:
             self._pinned = None
 
 
-def label_text(photo, labels: dict) -> str:
-    own = labels.get(photo.digest, [])
-    return f"<br>label: {html.escape(', '.join(own))}" if own else ""
-
-
 def _photo_catalogue(site):
     with site.lock:
         if site.scan.snapshot()["status"] == "running":

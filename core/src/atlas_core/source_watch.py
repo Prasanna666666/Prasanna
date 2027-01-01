@@ -637,12 +637,6 @@ class SourceWatchers:
             **({"last_poll_unavailable": entry["last_poll_unavailable"]} if source_type.startswith(EXTERNAL_PREFIX) else {}),
         }
 
-    def reads_attachments(self, source_type: str) -> bool:
-        """Whether the owner lets the files attached to this source's items be read."""
-        with self._lock:
-            entry = self._state.get(source_type)
-            return source_type in self._unopened and entry is not None and entry["attachments"] is True
-
     def detects(self, source_type: str) -> list[str]:
         """The kinds of thing the owner lets Atlas look for in this source."""
         with self._lock:

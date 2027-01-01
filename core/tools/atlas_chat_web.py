@@ -1526,101 +1526,6 @@ class Line:
     line: int
 
 
-def document_lines(link: Any, site: Any, words: list[str]) -> Found:
-    name = "Documents"
-    if site.docs is None or not words or not _documents_allowed(link) or not site.folder_unchanged():
-        return Found(name, [], "unavailable: not read (not allowed, no folder or no word to look for).", False)
-    result = direct_search(
-        site.docs,
-        " OR ".join(words),
-        prefer=words,
-        max_files=SHORTLIST_MAX_FILES,
-        max_bytes=SHORTLIST_MAX_BYTES,
-        max_entries=SHORTLIST_ENTRIES,
-        max_seconds=SHORTLIST_SECONDS,
-        first=(SHORTLIST_FILES, SHORTLIST_BYTES),
-    )
-    if result.state == "refused":
-        return Found(name, [], f"unavailable: {result.reason}", False)
-    left = result.over_bound or result.listing_limit or result.unreadable or result.unsupported or result.unlisted
-    partial = bool(left) or result.state.startswith("partial")
-    note = f"{result.read} file(s) read just now" + (
-        "; partial: some files or matches were not read or not kept." if partial else "; complete for these words."
-    )
-    return Found(name, list(result.hits), note, not partial, lambda: _documents_allowed(link) and site.folder_unchanged())
-
-
-def public_lines(link: Any, words: list[str]) -> Found:
-    """One public lookup of `words`, which the caller has limited to words of the owner's own question. The page is dated or said to be undated."""
-    name = "Public web"
-    look = getattr(link, "public_lookup", None)
-    if look is None or not words:
-        return Found(name, [], "unavailable: nothing was sent.", False)
-    query = " ".join(words)
-    reply = look(query)
-    page = reply.get("result")
-    if not isinstance(page, dict):
-        return Found(name, [], f"unavailable: {reply.get('message') or 'the lookup did not run.'}", False)
-    published = page.get("published_at")
-    dated = f"published {published}" if published else "no publication date reported"
-    label = f"Public web, unverified: {page.get('domain')} ({dated}, read {page.get('retrieved_at')})"
-    rows = [(n, text.strip()) for n, text in enumerate(str(page.get("text", "")).splitlines(), 1) if text.strip()]
-    tests = [compile_query(word) for word in words]
-    matching = [row for row in rows if any(test(row[1]) for test in tests)]
-    lines = [Line(text, label, "line", n) for n, text in (matching or rows)[:RESEARCH_PAGE_LINES]]
-    partial = " The page was cut short." if page.get("truncated") or len(matching or rows) > RESEARCH_PAGE_LINES else ""
-    return Found(name, lines, f"sent \u201c{query}\u201d; one page, {dated}. One page is not a complete search.{partial}", False)
-
-
-def research_block(link: Any, question: str, words: list[str], plan: list[tuple[str, str]], found: list[Found]) -> str:
-    """The plan, each lookup's outcome, then one cited answer over all of them: a line held by two sources is sent once and names both."""
-    seen: dict[str, Any] = {}
-    also: dict[str, list[str]] = {}
-    for source in found:
-        if not source.current():  # withdrawn or replaced while the others were read: nothing of it goes to the model
-            source.lines, source.note, source.complete = [], "unavailable: permission or folder changed while reading.", False
-        for hit in source.lines:
-            key = " ".join(hit.excerpt.split()).casefold()
-            if key not in seen:
-                seen[key] = hit
-            elif hit.file != seen[key].file and hit.file not in also.setdefault(key, []):
-                also[key].append(hit.file)
-    items, sent, why = _model_quotes(link, question, words, list(seen.values()))
-    if not all(source.current() for source in found):
-        return "<h2>Research for your question</h2><p role='alert'>A permission or folder changed while Atlas was working, so nothing is shown.</p>"
-    steps = "".join(f"<li>{_e(name)}: {_e(query)}</li>" for name, query in plan)
-    outcomes = "".join(f"<li>{_e(source.name)}: {_e(source.note)}</li>" for source in found)
-    head = (
-        "<h2>Research for your question</h2><h3>Plan</h3>"
-        + (f"<ul>{steps}</ul>" if steps else "<p role='status'>No local model planned a lookup.</p>")
-        + f"<h3>Progress</h3><ul>{outcomes}</ul>"
-    )
-    if not items:
-        return "<p class='reply' role='status'>I couldn’t confirm an answer.</p>" + folded(
-            head + f"<p>Cited answer: unavailable. {why or 'No source gave a line to cite.'}</p>"
-        )
-    quoted = "".join(
-        _quote_item(hit, part, "".join(f"; also in {_e(name)}" for name in also.get(" ".join(hit.excerpt.split()).casefold(), []))) for hit, part in items
-    )
-    figures = {hit.file: tuple(sorted(set(_FIGURES.findall(part)))) for hit, part in items if _FIGURES.search(part)}
-    differ = (
-        "<p role='status'>Possible conflict: the quoted sources give different figures or dates, and Atlas does not choose between them. "
-        + " ".join(f"{_e(file)}: {_e(', '.join(values))}." for file, values in figures.items())
-        + "</p>"
-        if len(set(figures.values())) > 1
-        else ""
-    )
-    missing = [source.name for source in found if not source.complete]
-    complete = (
-        f"<p role='status'>Uncertain: coverage is partial or unavailable for {_e(', '.join(missing))}, so this may not be the whole answer.</p>"
-        if missing
-        else "<p role='status'>Every planned lookup was complete for its words.</p>"
-    )
-    return f"<ul class='citations quotes'>{quoted}</ul>{differ}" + folded(
-        f"{head}{complete}<p>Cited by your local model. Exact quotes only, chosen from {sent} line(s) of these lookups. Nothing was indexed or saved.</p>"
-    )
-
-
 def direct_only_search(link: Any, site: Any, query: str) -> str:
     """Home "Search only" without filters. Documents are read from disk, so an edit is seen by the next search with no scan. With a Core, plain
     words also search its saved index (mail, photos, other formats); operators apply to the documents read here only."""
@@ -1663,23 +1568,6 @@ def _sources_searched(coverage: Mapping[str, Any], filters: Mapping[str, Any]) -
     return f"<h2>Sources searched</h2><ul class='limits'>{status}<li>Finance records and Health records: not part of this search.</li></ul>"
 
 
-def filter_controls(values: Mapping[str, str]) -> str:
-    """The optional filter fields, part of the question form (form='home-ask'). Left empty, the question is answered as before."""
-
-    def field(name: str, label: str, kind: str = "text") -> str:
-        return f"<label>{label} <input form='home-ask' type='{kind}' name='{name}' value='{_e(values.get(name, ''))}'></label> "
-
-    is_open = " open" if any(values.get(name) for name in FILTER_FIELDS) else ""
-    return (
-        f"<details class='filters'{is_open}><summary>Filters: time, size, place (optional)</summary>"
-        "<p>With a filter, Atlas searches your sources and writes no answer. A source that cannot apply a filter is skipped and says so.</p>"
-        f"<p>{field('since', 'Taken from', 'date')}{field('until', 'Taken to', 'date')}</p>"
-        f"<p>{field('min_kb', 'Smallest size (KB, 1024 bytes)')}{field('max_kb', 'Largest size (KB)')}</p>"
-        f"<p>{field('lat', 'Latitude')}{field('lon', 'Longitude')}{field('radius_km', 'Within (km)')}</p></details>"
-        "<p><button type='submit' form='home-ask' name='search_only' value='1'>Search only (no answer), showing every source searched</button></p>"
-    )
-
-
 # ---- SRC-07 / UC-001: one reviewed document compared with the Finance records (POST /v1/picked-text/ask-with-domain) -------------------------------
 COMPARE_BYTES = 12_000  # the Core's limit for one reviewed text
 COMPARE_QUESTION = 400  # the Core's limit for the question
@@ -1687,20 +1575,6 @@ KEPT_COMPARISONS = 5
 _AMOUNT = re.compile(r"(?<![\w.,-])-?[0-9]{1,12}\.[0-9]{2,6}(?![\w]|[.,][0-9])")
 _CODE = "(EUR|USD|GBP|CHF|SEK|NOK|DKK|PLN|JPY|INR)"
 _CURRENCY_AT = re.compile(rf"(?<![A-Z]){_CODE}(?![A-Z])")
-
-
-def compare_controls(files: list[str]) -> str:
-    """Step one: the owner picks one document and states the question. Nothing is read or sent until then."""
-    options = "".join(f"<option>{_e(name)}</option>" for name in files)
-    if not options:
-        return ""
-    return (
-        "<details class='compare'><summary>Compare a document with your Finance records</summary>"
-        "<form method='post' action='/compare/review'>"
-        f"<label>Document <select name='file'>{options}</select></label> "
-        f"<label>Question <input name='question' maxlength='{COMPARE_QUESTION}' required placeholder='Does the rent payment match the lease?'></label> "
-        "<button type='submit'>Review the document text</button></form></details>"
-    )
 
 
 def _file_answer(name: str, question: str, text: str, digest: str, reply: Mapping[str, Any] | None) -> str:

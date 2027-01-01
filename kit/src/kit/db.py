@@ -439,15 +439,5 @@ def migrate(conn: sqlite3.Connection, modules: list[Module], after: Callable[[sq
         after(conn)
 
 
-def get_setting(conn: sqlite3.Connection, key: str, default: str = "") -> str:
-    row = conn.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
-    return row["value"] if row else default
-
-
-def set_setting(conn: sqlite3.Connection, key: str, value: str) -> None:
-    conn.execute("INSERT OR REPLACE INTO settings VALUES (?, ?)", (key, value))
-    conn.commit()
-
-
 def rows(cur: sqlite3.Cursor) -> list[dict]:
     return [dict(r) for r in cur.fetchall()]

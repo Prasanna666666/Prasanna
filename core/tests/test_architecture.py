@@ -371,18 +371,6 @@ def test_every_acceptance_criterion_has_at_least_one_test_that_provides_evidence
     assert sorted(_criteria_in_tests()) == list(range(1, 17))
 
 
-@pytest.mark.criterion(12)
-def test_the_traceability_matrix_names_every_criterion_and_only_tests_that_exist():
-    doc = (ROOT / "docs" / "TRACEABILITY.md").read_text()
-    existing = {t for tests in _criteria_in_tests().values() for t in tests}
-    for number in range(1, 17):
-        assert re.search(rf"^\| {number} \|", doc, re.MULTILINE), f"criterion {number} is missing from docs/TRACEABILITY.md"
-    named = set(re.findall(r"tests/test_[a-z_]+\.py::test_[a-z0-9_]+", doc))
-    assert named and named <= existing, sorted(named - existing)
-    for gap in ("G-2", "G-3", "G-5", "G-9", "G-13"):
-        assert gap in doc
-
-
 # ---- canonical documents (docs/genesis): the owner's decisions are applied in place, the roadmap is single, the approval list is closed -------------------
 GENESIS = ROOT.parent / "docs" / "genesis"
 HISTORICAL = re.compile(
@@ -417,9 +405,8 @@ def genesis_files() -> list[Path]:
     # were superseded later. These policy/roadmap assertions apply to canonical
     # current documents, not archived conversations or branch-history reports.
     historical_archives = set(GENESIS.glob("HISTORICAL_*.md"))
-    historical_reports = {GENESIS / "BRANCH_HISTORY_RECONCILIATION.md"}
     return [
-        *[p for p in sorted(GENESIS.glob("*.md")) if p not in historical_archives | historical_reports],
+        *[p for p in sorted(GENESIS.glob("*.md")) if p not in historical_archives],
         ROOT.parent / "CLAUDE.md",
     ]
 

@@ -43,7 +43,6 @@ Run platform-specific checks through the repository CI workflow. Do not claim a 
 
 ## Recovery and rollback
 
-The current branch-wide rollback and recovery boundaries are documented in docs/BRANCH_ROLLBACK_AND_RECOVERY.md. The older docs/ROLLBACK.md is a historical Stage 2 package note, not a current recovery procedure.
 
 ### Preview a holdings snapshot offline
 

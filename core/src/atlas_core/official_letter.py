@@ -90,10 +90,6 @@ class Reading:
     asks: list[str]
     deadline: dict[str, Any] | None  # the earliest unambiguous date on a line that sets a deadline
 
-    def as_dict(self) -> dict[str, Any]:
-        """Return the reading as a dictionary with its references, dates, amounts and asks."""
-        return {"references": self.references, "dates": self.dates, "amounts": self.amounts, "asks": self.asks, "deadline": self.deadline}
-
 
 def _read_line(line: str, references: list[dict[str, str]], dates: list[dict[str, Any]], amounts: list[dict[str, Any]], asks: list[str]) -> None:
     """Add what one non-empty line says: references, dates, amounts and requests."""

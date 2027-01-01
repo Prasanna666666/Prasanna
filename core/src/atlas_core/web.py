@@ -136,11 +136,6 @@ class WebReader:
                 self._save(remaining)
         return self.hosts()
 
-    # -- reading ----------------------------------------------------------------------------------------------------------------------------------
-    def read_feed(self, url: str, *, request_active: Callable[[], bool] | None = None) -> dict[str, object]:
-        """Read a feed URL as a feed and return its content."""
-        return self.read(url, as_feed=True, request_active=request_active)
-
     def read(self, url: str, *, as_feed: bool = False, outline: bool = False, request_active: Callable[[], bool] | None = None) -> dict[str, object]:
         """Read a URL, optionally as a feed or an outline, while the request is still active."""
         self._active(request_active)
