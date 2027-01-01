@@ -83,6 +83,9 @@ def runtime():
         strict = sys.platform == "darwin"
         scope = WorkerReadScope(str(Path(MODEL).resolve().parent)) if strict else None
         engine = Engine("mlx", owner_scope=scope, strict_mlx_candidate=strict)
+        if strict:
+            engine._read_roots = (str(Path(MODEL).resolve()),)
+            engine._command()  # a refused sandbox profile says why here; the load below only says isolation_unavailable
         engine.load(str(Path(MODEL).resolve()))
     assert engine.network_denied in ("launcher", "seccomp")
     made = MlxRuntime(engine)

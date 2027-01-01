@@ -51,5 +51,5 @@ jobs:
         working-directory: /Users/runner/atlas
         run: |
           .atlas-venv/bin/python3 -m pip install -q pytest pillow pyyaml
-          .atlas-venv/bin/python3 -c "import pathlib, sys; sys.path.insert(0, 'scripts'); import get_model; p = pathlib.Path.home() / 'timing-model'; p.mkdir(); get_model.download('mlx-community/gemma-4-e2b-it-4bit', p)"
-          cd core && ATLAS_REAL_MODEL_DIR="$HOME/timing-model" ../.atlas-venv/bin/python3 -m pytest -q -s -p no:cacheprovider --tb=short tests/test_real_model.py
+          .atlas-venv/bin/python3 -c "import pathlib, sys; sys.path.insert(0, 'scripts'); import get_model; p = pathlib.Path.home() / 'timing-data' / 'model'; p.mkdir(parents=True); get_model.download('mlx-community/gemma-4-e2b-it-4bit', p)"
+          cd core && ATLAS_REAL_MODEL_DIR="$HOME/timing-data/model" ../.atlas-venv/bin/python3 -m pytest -q -s -p no:cacheprovider --tb=short tests/test_real_model.py
