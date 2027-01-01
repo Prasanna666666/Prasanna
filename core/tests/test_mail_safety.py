@@ -1,4 +1,4 @@
-"""SEC-MAIL: the mail malware check. Synthetic files only; clamd is a small local stand-in that speaks its INSTREAM protocol."""
+"""MAIL-12: the mail malware check. Synthetic files only; clamd is a small local stand-in that speaks its INSTREAM protocol."""
 
 from __future__ import annotations
 

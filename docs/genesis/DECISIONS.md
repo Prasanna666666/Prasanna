@@ -2040,3 +2040,11 @@ Owner's words: "Why are answers so short? Allow the model to do its thing"; "Let
 ### 1 Jan 2027 - An unreadable search plan searches the owner's own words
 
 Recommended option taken (owner direction: answers must be accurate and must not go missing; reading connected sources needs no further permission). When the planning model is unavailable, or its plan cannot be read or is rejected after one more try, the Core looks up the owner's exact question in the sources this request already permits. It sends no model-written query and widens no permission. A plan that reads and chooses no source still reads nothing. This replaces the fail-closed rule of 28 Dec (commit 81b509f7). Evidence: `core/tests/test_chat_evals.py`.
+
+### 1 Jan 2027 - Gmail: encrypted local copy, consent, exclusions, sending and the malware check
+
+1. Gmail is kept as an encrypted copy on this computer (SQLCipher, owner's key), synced newest first in the background, then every few minutes. It replaces the on-demand-only rule of 28 Dec 2026. Reason: owner direction; answers must be fast, complete and repeatable.
+2. Promotions, spam and bin are not copied, indexed, read or shown, attachments included. A message moving out of them is picked up; one moving in is removed. Reason: owner direction; bin is the recommended safe addition.
+3. Connecting Gmail or Outlook is the read permission (mail and attachments). Disconnecting withdraws it and deletes the copy. Reason: owner direction: no permission to read, only to send.
+4. Sending needs one approval per message, bound to the exact recipients, subject and body, through the Action Gateway (`mail.send`). No remembered approval, no automatic send, no retry of an unknown outcome. The Apple Mail send path is removed.
+5. Every mail passes `mail_safety` before anything of its content is stored, indexed or shown (MAIL-12). Blocked or unchecked mail shows only sender and subject with the reason; unchecked mail is read again once the scanner answers.
