@@ -129,7 +129,7 @@ def test_page_draws_visuals_from_the_core_and_no_text_list():
 def test_page_with_no_source_says_in_one_line_that_nothing_is_there():
     html = atlas_page_web.block(_FakeLink({"status": "no_source", "visuals": []}), "health")
     assert html.startswith("<section class='empty-frame' data-kind='empty'>")
-    assert re.sub(r"<[^>]+>", "", html).strip() == "Nothing here yet. Add your data in Settings."
+    assert re.sub(r"<[^>]+>", "", html).strip() == "Nothing here yet."
     assert "<a " not in html and "<button" not in html and "Allow" not in html and "Connect" not in html
 
 

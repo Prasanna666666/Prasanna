@@ -2235,6 +2235,12 @@ def _purge_retired_mail(docs: Path) -> None:
         print("Old mail attachment text could not be removed from your documents folder; Atlas tries again at the next start.")
 
 
+def _start_background(site: Site) -> None:
+    """At start, not at the first question: earlier photo labels are taken over and the owner's sources are switched on, so pages have content."""
+    threading.Thread(target=atlas_photos.take_over_legacy, args=(site.photos,), daemon=True, name="atlas-earlier-photos").start()
+    threading.Thread(target=chat_web.grant_defaults, args=(site.core_link,), daemon=True, name="atlas-sources").start()
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--docs", default="atlas-docs", help="folder for your documents (created if missing)")
@@ -2263,7 +2269,6 @@ def main() -> int:
         atlas_cache_box.activate(atlas_cache_box.key_from_keychain())
     except (KeychainError, OSError, ValueError):
         print("Owner labels and saved photo data are off: the website's Keychain key is not available on this computer.")
-    threading.Thread(target=atlas_photos.take_over_legacy, args=(site.photos,), daemon=True, name="atlas-earlier-photos").start()
     local = atlas_local_records.open_exports(Path(options.records).resolve() if options.records else None)
     site.core_fetch, site.core_post = local.fetch, local.post  # Health and Finance: from the exported files; Travel: always
     if options.core_socket:
@@ -2273,6 +2278,7 @@ def main() -> int:
             parser.error(str(error))
         site.core_fetch, site.core_post, site.core_link = link.fetch, link.post, link
         site.host_plan = _existing_host_plan(options, docs, photos)
+    _start_background(site)
     Handler.site = site
     server = BoundedThreadingHTTPServer((HOST, PORT), Handler)
     _install_stop_signal(server)

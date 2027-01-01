@@ -2116,4 +2116,4 @@ The Mac app window is a web view of the website on 127.0.0.1, so there is one se
 
 ## 1 Jan 2027: an empty page says so in one line (owner: why is it blank)
 
-The wordless picture read as a broken page. It now says "Nothing here yet. Add your data in Settings." The chat box also sits above the bottom menu on a phone.
+The wordless picture read as a broken page. It now says "Nothing here yet." The owner's sources are switched on when the website starts, not at the first question. The chat box also sits above the bottom menu on a phone.

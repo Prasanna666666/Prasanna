@@ -284,7 +284,7 @@ def _find(answer: Mapping[str, Any], title: str) -> dict[str, Any] | None:
 def _empty(name: str = "") -> str:
     """Nothing to show yet: a quiet picture of the page and one line saying so, so that it does not read as broken. No button."""
     icon = {"money": "money", "health": "wellbeing", "documents": "papers", "travel": "travel", "photos": "photos", "energy": "energy"}.get(name, "photos")
-    return f"<section class='empty-frame' data-kind='empty'><div class='ghosts' aria-hidden='true'><i></i><i></i><i></i></div>{_icon(icon)}<p>Nothing here yet. Add your data in Settings.</p></section>"
+    return f"<section class='empty-frame' data-kind='empty'><div class='ghosts' aria-hidden='true'><i></i><i></i><i></i></div>{_icon(icon)}<p>Nothing here yet.</p></section>"
 
 
 # -- the pages ----------------------------------------------------------------------------------------------------------------------------------
