@@ -37,12 +37,17 @@ struct OwnerKeyFile {
         return try? JSONDecoder().decode(Enrolment.self, from: data)
     }
 
-    /// Replaces any earlier file. The file is created with 0600 permissions from the start, so the key is never readable by others.
+    /// Replaces any earlier file in one step: the new key is written beside it with 0600 permissions from the start, then renamed over it,
+    /// so there is never a moment without a key and the key is never readable by others.
     func save(_ enrolment: Enrolment) throws {
-        guard erase() else { throw WriteError.unwritable }
         try FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let data = try JSONEncoder().encode(enrolment)
-        guard FileManager.default.createFile(atPath: url.path, contents: data, attributes: [.posixPermissions: 0o600]) else {
+        let fresh = Self.folder.appendingPathComponent("." + url.lastPathComponent + "." + UUID().uuidString)
+        guard FileManager.default.createFile(atPath: fresh.path, contents: data, attributes: [.posixPermissions: 0o600]) else {
+            throw WriteError.unwritable
+        }
+        guard rename(fresh.path, url.path) == 0 else {
+            try? FileManager.default.removeItem(at: fresh)
             throw WriteError.unwritable
         }
     }

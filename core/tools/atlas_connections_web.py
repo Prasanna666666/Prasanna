@@ -190,10 +190,15 @@ _GMAIL_STATES = {
 def _gmail_card(gmail: Gmail) -> str:
     """One Gmail connection, owned and permission-gated by the Core."""
     word, tone = _GMAIL_STATES.get(gmail.status, _GMAIL_STATES["unavailable"])
-    parts = "<p>One live, read-only Gmail connector serves the Home chat and shared pages. Messages and attachments are not copied into a local index.</p>"
+    parts = (
+        "<p>One Gmail connector serves the Home chat and shared pages from an encrypted copy on this computer, without promotions, spam or bin. "
+        "Disconnecting deletes the copy. A message is sent only when you approve that message.</p>"
+    )
     if gmail.status == "connected":
         if gmail.account:
             parts += f"<p>Account: <strong>{_e(gmail.account)}</strong></p>"
+        else:  # UC-027: never leave the owner guessing which mailbox this is
+            parts += "<p>Account: not named by Google for this sign-in.</p>"
         parts += _checked(gmail.last_check)
         actions = _button(GMAIL_DISCONNECT, {}, "Disconnect Gmail")
     elif gmail.status == "waiting":

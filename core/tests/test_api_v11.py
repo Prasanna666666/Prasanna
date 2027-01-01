@@ -405,7 +405,8 @@ def test_coverage_freezes_each_source_before_generation_and_withdrawal_removes_d
     core._d.coverage["documents"] = lambda: report(searched=1, total=4, pending=3)
 
     def complete_and_grow(*args, **kwargs):
-        core._d.coverage["documents"] = lambda: report(searched=10, total=10)
+        if h.w.retriever.calls:  # the planning call comes before the search; the index grows only once the sources were read
+            core._d.coverage["documents"] = lambda: report(searched=10, total=10)
         return original(*args, **kwargs)
 
     monkeypatch.setattr(core._model, "generate", complete_and_grow)
@@ -661,3 +662,15 @@ def test_owner_pauses_and_resumes_an_agent_run_over_api_1_1_and_a_paired_device_
     _, plain = owner.json("POST", "/v1/tasks", request(key="idem-key-pause-0002"), version="1.1")
     assert owner.json("POST", f"/v1/agent-runs/{plain['task_id']}/pause", version="1.1")[0] == 404  # not an agent run
     assert owner.json("POST", "/v1/agent-runs/agent-unknown-0001/pause", version="1.1")[0] == 404
+
+
+def test_follow_0_returns_the_events_so_far_as_one_complete_reply_instead_of_a_held_stream(h):
+    status, created = h.json("POST", "/v1/tasks", request(), version="1.1")
+    assert status == 201
+    queued = h.call("GET", f"/v1/tasks/{created['task_id']}/events?after=0&follow=0", version="1.1")
+    assert queued.status == 200 and queued.stream is None and queued.headers["content-type"] == "text/event-stream"  # answered at once, task unfinished
+    assert h.call("GET", f"/v1/tasks/{created['task_id']}/events?after=0&follow=2", version="1.1").status == 400
+    tid = done(h)
+    reply = h.call("GET", f"/v1/tasks/{tid}/events?after=0&follow=0", version="1.1").for_delivery()
+    events = [json.loads(x[6:]) for x in reply.body.decode().splitlines() if x.startswith("data: ")]
+    assert reply.stream is None and any(e["type"] == "final" for e in events)

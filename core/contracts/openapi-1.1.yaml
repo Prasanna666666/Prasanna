@@ -175,6 +175,15 @@ paths:
         schema:
           minimum: 0
           type: integer
+      - in: query
+        name: follow
+        required: false
+        description: 0 returns the events written so far and closes (a complete, signed reply); absent or 1 keeps the stream open while the task works.
+        schema:
+          type: string
+          enum:
+          - '0'
+          - '1'
       - $ref: '#/components/parameters/ApiVersion'
       responses:
         '200':
@@ -1215,37 +1224,6 @@ paths:
             application/json:
               schema:
                 $ref: ./atlas-contracts.1.1.schema.json#/$defs/MailboxAttachmentAnswer
-        '400':
-          $ref: '#/components/responses/ErrorVersioned'
-        '403':
-          $ref: '#/components/responses/ErrorVersioned'
-        '404':
-          $ref: '#/components/responses/ErrorVersioned'
-        '405':
-          $ref: '#/components/responses/ErrorVersioned'
-        '409':
-          $ref: '#/components/responses/ErrorVersioned'
-  /v1/mail/attachments/mailbox-search/preview:
-    post:
-      operationId: previewIndexedMailboxAttachmentMatch
-      summary: Reopen the exact matching attachment under the same signed mailbox search.
-      x-atlas-status: served by the Core for the signed current local owner with separate qualified attachment access; no persistent attachment index or Ask
-      parameters:
-      - $ref: '#/components/parameters/ApiVersion'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: ./atlas-contracts.1.1.schema.json#/$defs/MailboxAttachmentSearchPreview
-      responses:
-        '200':
-          description: A bounded private mailbox search result
-          headers: *id001
-          content:
-            application/json:
-              schema:
-                $ref: ./atlas-contracts.1.1.schema.json#/$defs/AttachmentReviewPreview
         '400':
           $ref: '#/components/responses/ErrorVersioned'
         '403':
@@ -3083,7 +3061,89 @@ paths:
         required: false
         schema:
           type: string
-          pattern: '^[a-z][a-z0-9_.-]{0,47}    get:
+          pattern: '^[a-z][a-z0-9_.-]{0,47}$'
+      responses:
+        '200':
+          description: Aggregate workflow feedback counts, without individual events or personal content.
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/LearningReport
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
+  /v1/learning/recommendation:
+    get:
+      operationId: getContinuousIntelligenceRecommendation
+      summary: Return a confidence-qualified advisory workflow strategy; no recommendation is applied automatically. Owner client only.
+      x-atlas-status: served by the Core when repeated feedback is sufficient; otherwise recommendation is null
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      - name: workflow
+        in: query
+        required: true
+        schema:
+          type: string
+          pattern: '^[a-z][a-z0-9_.-]{0,47}$'
+      responses:
+        '200':
+          description: The advisory recommendation, or null until sufficient evidence exists.
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/LearningRecommendationResult
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
+  /v1/learning/feedback:
+    post:
+      operationId: recordContinuousIntelligenceFeedback
+      summary: Record an explicit, content-free owner outcome signal for a workflow strategy. No prompts, answers or source content are accepted.
+      x-atlas-status: served by the Core when the local encrypted learning store is available; owner only
+      parameters:
+      - $ref: '#/components/parameters/ApiVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./atlas-contracts.1.1.schema.json#/$defs/LearningFeedbackRequest
+      responses:
+        '201':
+          description: Feedback signal recorded.
+          headers: *id001
+          content:
+            application/json:
+              schema:
+                $ref: ./atlas-contracts.1.1.schema.json#/$defs/LearningFeedbackReceipt
+        '400':
+          $ref: '#/components/responses/ErrorVersioned'
+        '401':
+          $ref: '#/components/responses/ErrorVersioned'
+        '403':
+          $ref: '#/components/responses/ErrorVersioned'
+        '404':
+          $ref: '#/components/responses/ErrorVersioned'
+        '405':
+          $ref: '#/components/responses/ErrorVersioned'
+  /v1/pages/{page}:
+    get:
       operationId: getPage
       summary: One page per screen (today, money, health, photos, energy, travel, documents) built by the Core from every source the caller may see. Numbers are computed by code; the local model only words the insight cards. Owner or enrolled paired phone; no query. Status no_source with empty visuals when no source is granted or visible.
       x-atlas-status: served by the Core (Pages, PAGE-01) under the grant of each source it reads
@@ -5668,7 +5728,7 @@ paths:
       responses:
         '200':
           description: The change summary since the durable baseline, computed by code (ids, kinds, times, counts and record titles only)
-          headers: &id002_1
+          headers: &id002
             X-Atlas-Api-Version:
               $ref: '#/components/headers/ApiVersionEcho'
           content:
@@ -5699,7 +5759,7 @@ paths:
       responses:
         '200':
           description: One page, with either the next cursor or the final receipt
-          headers: *id002_1
+          headers: *id002
           content:
             application/json:
               schema:
@@ -5732,7 +5792,7 @@ paths:
       responses:
         '200':
           description: The baseline moved; the summary against the new baseline
-          headers: *id002_1
+          headers: *id002
           content:
             application/json:
               schema:
@@ -6729,7 +6789,7 @@ paths:
       responses:
         '201':
           description: The memory as stored
-          headers: &id003_1
+          headers: &id003
             X-Atlas-Api-Version:
               $ref: '#/components/headers/ApiVersionEcho'
           content:
@@ -6758,7 +6818,7 @@ paths:
       responses:
         '200':
           description: The current ephemeral practice state
-          headers: *id003_1
+          headers: *id003
           content:
             application/json:
               schema:
@@ -6784,7 +6844,7 @@ paths:
       responses:
         '200':
           description: The current practice state or idle after ending
-          headers: *id003_1
+          headers: *id003
           content:
             application/json:
               schema:
@@ -6819,7 +6879,7 @@ paths:
       responses:
         '200':
           description: The checked plan, or why there is none
-          headers: *id003_1
+          headers: *id003
           content:
             application/json:
               schema:
@@ -6850,7 +6910,7 @@ paths:
       responses:
         '200':
           description: The result
-          headers: *id003_1
+          headers: *id003
           content:
             application/json:
               schema:
@@ -6883,7 +6943,7 @@ paths:
       responses:
         '201':
           description: The result
-          headers: *id003_1
+          headers: *id003
           content:
             application/json:
               schema:
@@ -6916,7 +6976,7 @@ paths:
       responses:
         '200':
           description: The result
-          headers: *id003_1
+          headers: *id003
           content:
             application/json:
               schema:
@@ -6949,7 +7009,7 @@ paths:
       responses:
         '201':
           description: The result
-          headers: *id003_1
+          headers: *id003
           content:
             application/json:
               schema:
@@ -6982,7 +7042,7 @@ paths:
       responses:
         '200':
           description: The result
-          headers: *id003_1
+          headers: *id003
           content:
             application/json:
               schema:
@@ -7015,7 +7075,7 @@ paths:
       responses:
         '200':
           description: The matching memories with provenance and correction history. Current-only recall omits earlier values. In task context mode only the current, authorized Ask task supplies the query.
-          headers: *id003_1
+          headers: *id003
           content:
             application/json:
               schema:
@@ -7048,7 +7108,7 @@ paths:
       responses:
         '200':
           description: The corrected memory
-          headers: *id003_1
+          headers: *id003
           content:
             application/json:
               schema:
@@ -7081,7 +7141,7 @@ paths:
       responses:
         '200':
           description: The memory with its expiry
-          headers: *id003_1
+          headers: *id003
           content:
             application/json:
               schema:
@@ -7114,7 +7174,7 @@ paths:
       responses:
         '200':
           description: The deletion receipt once approved, or the needs_approval outcome (nothing deleted) when no approval_id was sent
-          headers: *id003_1
+          headers: *id003
           content:
             application/json:
               schema:
@@ -7182,7 +7242,7 @@ paths:
       responses:
         '200':
           description: The deletion audit, after local cleanup is confirmed
-          headers: *id003_1
+          headers: *id003
           content:
             application/json:
               schema:
@@ -7786,113 +7846,6 @@ paths:
         '405':
           $ref: '#/components/responses/ErrorVersioned'
         '409':
-          $ref: '#/components/responses/ErrorVersioned'
-  /v1/learning/recommendation:
-    get:
-      operationId: getContinuousIntelligenceRecommendation
-      summary: Return a confidence-qualified advisory workflow strategy; no recommendation is applied automatically. Owner client only.
-      x-atlas-status: served by the Core when repeated feedback is sufficient; otherwise recommendation is null
-      parameters:
-      - $ref: '#/components/parameters/ApiVersion'
-      - name: workflow
-        in: query
-        required: true
-        schema:
-          type: string
-          pattern: '^[a-z][a-z0-9_.-]{0,47}    post:
-      operationId: recordContinuousIntelligenceFeedback
-      summary: Record an explicit, content-free owner outcome signal for a workflow strategy. No prompts, answers or source content are accepted.
-      x-atlas-status: served by the Core when the local encrypted learning store is available; owner only
-      parameters:
-      - $ref: '#/components/parameters/ApiVersion'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: ./atlas-contracts.1.1.schema.json#/$defs/LearningFeedbackRequest
-      responses:
-        '201':
-          description: Feedback signal recorded.
-          headers: *id001
-          content:
-            application/json:
-              schema:
-                $ref: ./atlas-contracts.1.1.schema.json#/$defs/LearningFeedbackReceipt
-        '400':
-          $ref: '#/components/responses/ErrorVersioned'
-        '401':
-          $ref: '#/components/responses/ErrorVersioned'
-        '403':
-          $ref: '#/components/responses/ErrorVersioned'
-        '404':
-          $ref: '#/components/responses/ErrorVersioned'
-        '405':
-          $ref: '#/components/responses/ErrorVersioned'
-  /v1/pages/{page}:
-    get:
-      operationId: getPage
-      summary: One page per screen (today, money, health, photos, energy, travel, documents) built by the Core from every source the caller may see. Numbers are computed by code; the local model only words the insight cards. Owner or enrolled paired phone; no query. Status no_source with empty visuals when no source is granted or visible.
-      x-atlas-status: served by the Core (Pages, PAGE-01) under the grant of each source it reads
-      parameters:
-      - in: path
-        name: page
-        required: true
-        schema:
-          type: string
-          enum:
-          - today
-          - money
-          - health
-          - photos
-          - energy
-          - travel
-          - documents
-      - $ref: '#/components/parameters/ApiVersion'
-      responses:
-        '200':
-          description: The page. Empty visuals are never sent; status no_source means nothing was read. The travel page may carry a visual of kind map (its items are trip pins with id, title, latitude, longitude and detail); a pin exists only for a planned trip whose destination geocodes, and never carries invented coordinates.
-          headers: *id001
-          content:
-            application/json:
-              schema:
-                $ref: ./atlas-contracts.1.1.schema.json#/$defs/PageView
-        '403':
-          $ref: '#/components/responses/ErrorVersioned'
-        '404':
-          $ref: '#/components/responses/ErrorVersioned'
-        '405':
-          $ref: '#/components/responses/ErrorVersioned'
-  /v1/learning/feedback:
-    post:
-      operationId: recordContinuousIntelligenceFeedback
-      summary: Record an explicit, content-free owner outcome signal for a workflow strategy. No prompts, answers or source content are accepted.
-      x-atlas-status: served by the Core when the local encrypted learning store is available; owner only
-      parameters:
-      - $ref: '#/components/parameters/ApiVersion'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: ./atlas-contracts.1.1.schema.json#/$defs/LearningFeedbackRequest
-      responses:
-        '201':
-          description: Feedback signal recorded.
-          headers: *id001
-          content:
-            application/json:
-              schema:
-                $ref: ./atlas-contracts.1.1.schema.json#/$defs/LearningFeedbackReceipt
-        '400':
-          $ref: '#/components/responses/ErrorVersioned'
-        '401':
-          $ref: '#/components/responses/ErrorVersioned'
-        '403':
-          $ref: '#/components/responses/ErrorVersioned'
-        '404':
-          $ref: '#/components/responses/ErrorVersioned'
-        '405':
           $ref: '#/components/responses/ErrorVersioned'
   /v1/mail/drafts:
     get:

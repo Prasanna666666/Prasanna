@@ -73,7 +73,8 @@ def test_nothing_is_offered_without_the_core_or_a_mailbox(tmp_path):
         ({"source": "photos", "now": "yes"}, []),
         ({"source": "mail", "auto": "off"}, [{"watcher_id": "mail", "paused": True}]),
         ({"source": "notes", "auto": "on"}, [{"watcher_id": "notes", "paused": False}]),
-        ({"source": "documents", "auto": "off"}, []),
+        ({"source": "documents", "auto": "off"}, [{"watcher_id": "documents", "paused": True}]),
+        ({"source": "mail", "auto": "later"}, []),
         ({"source": "connector_home", "now": "yes"}, []),
         ({}, []),
     ],
@@ -89,9 +90,6 @@ def test_global_refresh_targets_only_connected_non_stopped_sources():
         _row("photos", "asked", state="paused"),
         _row("notes", "morning"),
     ]
-    assert web.refresh_requests(rows) == [
-        {"watcher_id": "mail", "update_now": True},
-        {"watcher_id": "documents", "update_now": True},
-        {"watcher_id": "photos", "update_now": True},
-        {"watcher_id": "notes", "update_now": True},
-    ]
+    # the morning sources first, then documents and photos: a paused automatic schedule still catches up when the owner asks
+    assert web.refresh_requests(rows) == [{"watcher_id": source, "update_now": True} for source in ("mail", "notes", "documents", "photos")]
+    assert web.refresh_requests([_row("mail", "morning", state="stopped")]) == []

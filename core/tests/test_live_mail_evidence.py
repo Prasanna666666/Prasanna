@@ -118,7 +118,7 @@ def test_chat_attachment_passages_require_both_grants_and_use_the_quarantined_pr
     sources = _Sources({})
     sources.set_live_mail(live)
     source = sources.get(evidence["source_id"])
-    assert source is not None and "500.00 EUR" in source.text
+    assert source is not None and "Invoice total 500.00 EUR." in source.text
     assert port.calls.count("attachments") == 1
 
 

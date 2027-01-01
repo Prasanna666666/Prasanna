@@ -44,7 +44,7 @@ Tailscale is a free app that makes a private, encrypted link between your own de
 
 ## C. Pair Atlas (once)
 
-1. Open Atlas on the Mac. Check that Tailscale is on, on both devices.
+1. Open Atlas on the Mac. Check that Tailscale is on, on both devices. In **Settings → More**, switch on **Connect iPhone**. It is off until you do, and switching it off closes the link.
 2. In Finder press **Command + Shift + G**, type `~/atlas/scripts`, press **Return**.
 3. Double-click **connect_iphone.command**. The first time, if the Mac refuses: right-click it → **Open**.
 4. The window shows **Address: 100.…** — that is the Tailscale address. It copies a pairing code that works for **5 minutes**.

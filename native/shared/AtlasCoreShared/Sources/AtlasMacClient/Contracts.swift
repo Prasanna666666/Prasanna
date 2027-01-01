@@ -811,6 +811,11 @@ public struct MemoryDeleteOutcome: Decodable, Sendable {
     public let category: Int?
 }
 
+public struct MemoryDeletionResult: Decodable, Sendable {
+    public let deleted: [String]
+    public let notFound: [String]
+}
+
 public struct MemorySearchRequest: Encodable, Sendable {
     public let query: String
     public let settingsPage: Bool

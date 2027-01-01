@@ -23,6 +23,9 @@ class Core:
         self.state = "connected"
         self.calls: list[tuple[str, dict]] = []
 
+    def fetch(self, path: str) -> dict:
+        return {}  # the Home and Connections pages read the Core's switches and connected apps; none here
+
     def mail(self, operation: str, body: dict) -> dict:
         self.calls.append((operation, body))
         if operation == "status":

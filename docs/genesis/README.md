@@ -46,21 +46,13 @@ Native macOS/iOS/iPadOS applications and private enrolled-device access are in s
 10. [Internet and network policy](INTERNET_AND_NETWORK_POLICY.md)
 11. [Delivery protocol](DELIVERY_PROTOCOL.md)
 12. [Handover](HANDOVER.md)
-13. [Stage 3 execution plan](STAGE-3-EXECUTION-PLAN.md)
-14. [Stage 3 baseline audit](STAGE-3-BASELINE-AUDIT.md)
-15. [Stage 2 work package](STAGE-2-WORK-PACKAGE.md)
-16. [G-O17 platform/runtime ADR](ADR-G-O17-PLATFORM-RUNTIME.md)
-17. [Stage 3 contract delta](STAGE-3-CONTRACT-DELTA.md) — historical/superseded; WP3.1 authority is `core/docs/CONTRACT_1_1.md`.
+13. [G-O17 platform/runtime ADR](ADR-G-O17-PLATFORM-RUNTIME.md)
 
 ## Implementation and acceptance boundary
 
 These documents define what Atlas is intended to do. They are not proof that a capability is implemented, integrated, tested on target hardware, accepted or released. Those claims require exact-commit code and test evidence.
 
 At the 2026-11-25 reconciliation, PR #8 is open, draft and unmerged. Its branch contains macOS app, Core, iOS client, tests and technical documentation. Stage 2 and WP3.1/WP3.2 have bounded exact-commit acceptances recorded in [Handover](HANDOVER.md). Stage 3 is not accepted; final-stage gates remain open. Stage 4–8 work is present on the branch but is not architect-reviewed or accepted. See Implementation conformance (deleted 20 Dec 2026; see docs/REQUIREMENTS.md) and the technical stage records in `core/docs/`.
-
-The current [software handoff scope](../../core/docs/CURRENT_SOFTWARE_HANDOFF_SCOPE.md)
-keeps testing on a Mac separate from software completion and portable evidence.
-The full product scope has not been reduced.
 
 ## Status vocabulary
 

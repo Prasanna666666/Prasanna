@@ -21,5 +21,5 @@ Dated summary of changes in this repository, newest first. Git history is the fu
 
 ## 20 Dec 2026
 
-- The Docker/Ollama stack (`atlas/`, `library/`, `finance/`, `images/`), the earlier Mac app folders and the root `up.sh`, `update.sh` and `down.sh` were removed. Historical reports are in `docs/legacy/`.
+- The Docker/Ollama stack (`atlas/`, `library/`, `finance/`, `images/`), the earlier Mac app folders and the root `up.sh`, `update.sh` and `down.sh` were removed. Historical reports are in Git history.
 - The product is the feature set in [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md).

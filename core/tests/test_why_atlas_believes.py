@@ -53,14 +53,18 @@ def _envelope(answer: str, passages: list[dict], store) -> dict:
     return build_envelope(item, store)
 
 
+# Two paragraphs of this length never fit one search window (DECISIONS 60), so the cited passage stays one block and keeps its paragraph or section number
+PAD = " Unrelated filler sentence." * 36
+
+
 @pytest.fixture
 def sources(tmp_path):
     docs = make(
         tmp_path,
         {
             "report.pdf": pdf([["Cover page."], ["The total due is 1250.50 euro, payable by 2026-03-14."]]),
-            "letter.docx": docx(["Dear owner,", "The deposit of 300.00 euro was returned."]),
-            "note.txt": "Shopping list.\n\nThe gym costs 45.90 euro a month.",
+            "letter.docx": docx(["Dear owner." + PAD, "The deposit of 300.00 euro was returned." + PAD]),
+            "note.txt": "Shopping list." + PAD + "\n\nThe gym costs 45.90 euro a month." + PAD,
         },
         times={"report.pdf": MTIME, "letter.docx": MTIME, "note.txt": MTIME},
     )

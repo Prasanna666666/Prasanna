@@ -51,6 +51,6 @@ def test_unreadable_documents_and_ungranted_mail_do_not_produce_an_answer(tmp_pa
             ("reply", (), ()),
         ]  # the model plans, then replies seeing no content; a reply that is not one is not shown
         plan = core.service._d.store.checkpoint(task_id)[1]["chat_plan"]
-        assert plan["reason"] == "source_not_permitted" and set(plan["queries"]) == {"documents"}  # the plan cannot widen the grant
+        assert plan["reason"] == "source_not_permitted" and plan["proposed"] is False and plan["queries"] == {}  # the plan cannot widen the grant
     finally:
         world.close()

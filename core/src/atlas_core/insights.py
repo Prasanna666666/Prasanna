@@ -15,6 +15,7 @@ from typing import Any
 from .finance_calc import MONEY_DOMAIN, CalcError, Tx, total
 from .health_calc import HEALTH_DOMAIN
 from .rules import load_rules
+from .trip_weather import card_detail, days_text, temperature_text
 
 MAX_CARDS = 5
 MIN_TO_COMPARE = 2  # months or readings needed before one can be compared with another
@@ -161,6 +162,34 @@ def _health_week_card(health_week: Mapping[str, Any] | None) -> dict[str, str] |
     return _card("wellbeing", "Health readings this week", str(count), "Recorded in the last seven days")
 
 
+def _bill_card(summary: Mapping[str, Any] | None) -> list[dict[str, str]]:
+    """The planned bills due by the month end, from the Finance month-end projection (computed by code)."""
+    projection = (summary or {}).get("month_end") if summary and summary.get("state") == "ready" else None
+    if summary is None or not projection or not int(projection.get("bill_count", 0)):
+        return []
+    owed = f"{summary.get('currency', 'EUR')} {Decimal(str(projection['bills_due'])):,.2f}"
+    return [_card("money", "Bills due this month", owed, f"{projection['bill_count']} planned bills by {projection['month_end']}")]
+
+
+def recent_document_card(documents: Sequence[Mapping[str, Any]] | None, today: date | None) -> list[dict[str, str]]:
+    """The documents whose indexed date falls in the last RECENT_DAYS days, counted by code. No file name is shown."""
+    if not documents or today is None:
+        return []
+    first, last = (today - timedelta(days=RECENT_DAYS - 1)).isoformat(), today.isoformat()
+    recent = [str(d["modified"])[:10] for d in documents if d.get("modified") and first <= str(d["modified"])[:10] <= last]
+    return [_card("papers", "Recent documents", str(len(recent)), f"Newest dated {max(recent)}")] if recent else []
+
+
+def _next_trip_card(trips: Sequence[Mapping[str, Any]] | None) -> list[dict[str, str]]:
+    """The nearest upcoming trip: its name, destination and the days to go (computed by trip_weather); without those facts, the trip count."""
+    if not trips:
+        return []
+    first = trips[0]
+    if "destination" not in first or "days_until" not in first:
+        return [_card("travel", "Trips on file", str(len(trips)), "Connected travel records")]
+    return [_card("travel", "Next trip", str(first.get("title") or first["destination"]), f"{first['destination']} · {days_text(first)}")]
+
+
 def today_candidates(  # noqa: PLR0913 - one named input per source
     *,
     money: Mapping[str, Any] | None = None,
@@ -175,23 +204,14 @@ def today_candidates(  # noqa: PLR0913 - one named input per source
 ) -> list[dict[str, str]]:
     """Every card the Today page may choose from, across the granted inputs only (an ungranted or missing input contributes nothing).
     `spending` (money grant), `health_week` (Health grant) and `today` (the owner's date) are optional; without them their cards are not made."""
-    money_group = money_cards(money)
-    spending_card = _today_spending_card(spending)
-    if spending_card is not None:
-        money_group = [spending_card, *money_group]
-    travel_group = _simple_domain_cards("travel", travel)
-    if trips:
-        travel_group = [_card("travel", "Trips on file", str(len(trips)), "Connected travel records"), *travel_group]
-    health_group = _simple_domain_cards("wellbeing", health)
-    health_card = _health_week_card(health_week)
-    if health_card is not None:
-        health_group = [health_card, *health_group]
+    spent = _today_spending_card(spending)
+    week = _health_week_card(health_week)
     groups = (
-        money_group[:TODAY_PER_KIND],
-        document_cards(documents)[:TODAY_PER_KIND],
-        mail_cards(mail)[:TODAY_PER_KIND],
-        travel_group[:TODAY_PER_KIND],
-        health_group[:TODAY_PER_KIND],
+        ([spent] if spent else []) + money_cards(money) + _bill_card(money),  # today's spending first: the most time-relevant money card
+        recent_document_card(documents, today) + document_cards(documents),
+        mail_cards(mail),
+        _next_trip_card(trips) + _simple_domain_cards("travel", travel),
+        ([week] if week else []) + _simple_domain_cards("wellbeing", health),
     )
     return [card for group in groups for card in group]
 
@@ -287,14 +307,14 @@ def compute_cards(
     trips: Sequence[Mapping[str, Any]] | None = None,
 ) -> list[dict[str, str]]:
     """Build at most five deterministic cards, with no more than two per granted area."""
-    travel_cards = _simple_domain_cards("travel", travel)[:2]
+    travel_group = _simple_domain_cards("travel", travel)
     if trips:
-        travel_cards = [_card("travel", "Trips on file", str(len(trips)), "Connected travel records"), *travel_cards][:2]
+        travel_group = [_trip_card(trips), *travel_group]
     groups = (
         money_cards(money)[:2],
         document_cards(documents)[:2],
         mail_cards(mail)[:2],
-        travel_cards,
+        travel_group[:2],
         _simple_domain_cards("wellbeing", health)[:2],
     )
     cards: list[dict[str, str]] = []
@@ -303,6 +323,14 @@ def compute_cards(
         if len(cards) >= MAX_CARDS:
             break
     return cards[:MAX_CARDS]
+
+
+def _trip_card(trips: Sequence[Mapping[str, Any]]) -> dict[str, str]:
+    """WTH-02: the weather at the nearest trip's destination (every number comes from trip_weather); without a weather fact, the trip count."""
+    first = trips[0]
+    if "temperature_c" not in first:
+        return _card("travel", "Trips on file", str(len(trips)), "Connected travel records")
+    return _card("travel", "Weather at destination", temperature_text(first), card_detail(first))
 
 
 def _simple_domain_cards(kind: str, source: Mapping[str, Any] | None) -> list[dict[str, str]]:
@@ -325,15 +353,16 @@ def facts(cards: Sequence[Mapping[str, str]]) -> list[str]:
 
 def spending_split(items: Sequence[Tx], today: date) -> tuple[str, Decimal, Decimal]:
     """Return today's expenses and the mean daily expense over the preceding fixed window, in one currency."""
-    expenses = [item for item in items if item.kind == "expense"]
+    today_key = today.isoformat()
+    start_key = (today - timedelta(days=SPENDING_WINDOW)).isoformat()
+    # only the days that are summed: an old expense in another currency must not take today's figure away for good
+    expenses = [item for item in items if item.kind == "expense" and start_key <= item.day <= today_key]
     currencies = {item.currency for item in expenses}
     if len(currencies) > 1:
         raise CalcError("mixed_currency")
     currency = next(iter(currencies), items[0].currency if items else "EUR")
-    today_key = today.isoformat()
-    start_key = (today - timedelta(days=SPENDING_WINDOW)).isoformat()
     spent_today = total([item for item in expenses if item.day == today_key])
-    prior = total([item for item in expenses if start_key <= item.day < today_key])
+    prior = total([item for item in expenses if item.day < today_key])
     usual = (prior / Decimal(SPENDING_WINDOW)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     return currency, spent_today, usual
 

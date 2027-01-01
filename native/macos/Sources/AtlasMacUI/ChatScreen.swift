@@ -18,6 +18,10 @@ struct ChatScreen: View {
                             AskBubble(turn.question)
                             AtlasReply(model: model, turn: turn)
                         }
+                        if let question = model.pendingQuestion { pending(question) }
+                        if model.running && model.monitoringStopped {
+                            Button("Resume") { model.resumeStatus() }.buttonStyle(AtlasButtonStyle())
+                        }
                         Color.clear.frame(height: 1).id("chat-bottom")
                     }
                     .frame(maxWidth: AtlasStyle.columnWidth, alignment: .leading)
@@ -43,10 +47,30 @@ struct ChatScreen: View {
         .background(AtlasStyle.canvas)
     }
 
+    /// The question before the Core has accepted it: a spinner while it is sent, and the choice to send it again if it was not confirmed.
+    @ViewBuilder private func pending(_ question: String) -> some View {
+        AskBubble(question)
+        if model.submitting {
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                QuietLine(text: "Sending…")
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 10) {
+                QuietLine(text: "The Core did not confirm this question.")
+                HStack(spacing: 12) {
+                    Button("Try again") { Task { await model.retrySubmission() } }
+                        .buttonStyle(AtlasButtonStyle(solid: true))
+                    Button("Discard") { model.abandonRetry() }.buttonStyle(AtlasButtonStyle())
+                }
+            }
+        }
+    }
+
     private var header: some View {
         HStack {
             Spacer()
-            if !model.running {
+            if !model.running && model.pendingQuestion == nil {
                 Button { model.newChat() } label: { Image(systemName: "square.and.pencil").font(.system(size: 17)) }
                     .buttonStyle(.plain).foregroundStyle(AtlasStyle.muted).accessibilityLabel("New chat")
             }
@@ -59,7 +83,7 @@ struct ChatScreen: View {
     /// Changes whenever a turn is added, changes state or receives its answer, so the column follows the newest content.
     private var scrollKey: String {
         let last = model.turns.last
-        return "\(model.turns.count)|\(last?.taskID ?? "")|\(last?.state.rawValue ?? "")|\(last?.answer?.answer.count ?? 0)|\(last?.streamed.text.count ?? 0)"
+        return "\(model.pendingQuestion ?? "")|\(model.submitting)|\(model.turns.count)|\(last?.taskID ?? "")|\(last?.state.rawValue ?? "")|\(last?.answer?.answer.count ?? 0)|\(last?.streamed.text.count ?? 0)"
     }
 }
 
@@ -72,7 +96,7 @@ struct AtlasReply: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            ReplyView(text: words, work: turn.work, working: turn.taskID == model.activeTaskID && turn.answer == nil && !turn.state.terminal,
+            ReplyView(text: words, work: turn.work, working: turn.taskID == model.activeTaskID && !model.monitoringStopped && turn.answer == nil && !turn.state.terminal,
                       sources: turn.answer.map { ReplySource.of($0) } ?? [], answeredBy: turn.answer?.answeredBy) { index in
                 guard let answer = turn.answer, answer.citations.indices.contains(index) else { return }
                 Task { await model.openSource(taskID: turn.taskID, index: index, citation: answer.citations[index]) }
@@ -84,8 +108,7 @@ struct AtlasReply: View {
                     Button("Not helpful") { Task { await model.recordLearningFeedback(taskID: turn.taskID, answer: answer, signal: "unhelpful") } }
                     Button("Needs correction") { Task { await model.recordLearningFeedback(taskID: turn.taskID, answer: answer, signal: "corrected") } }
                 }
-                .buttonStyle(.borderless)
-                .font(AtlasStyle.body)
+                .buttonStyle(AtlasButtonStyle())
             }
             if let learned = model.learningRecommendation, learned.advisoryOnly, model.turns.last?.taskID == turn.taskID {
                 VStack(alignment: .leading, spacing: 4) {
@@ -94,10 +117,9 @@ struct AtlasReply: View {
                         .font(AtlasStyle.body).foregroundStyle(AtlasStyle.text)
                     Text("Recommendation only. Atlas will not change its settings without your approval.")
                         .font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
-                    if learned.requiresOwnerApproval,
-                       model.modelChoice?.eligible?.contains(where: { $0.modelId == learned.recommendedStrategy }) == true {
+                    if learned.requiresOwnerApproval, model.modelID(for: learned) != nil {
                         Button("Use this model") { Task { await model.applyLearningRecommendation() } }
-                            .buttonStyle(.borderless)
+                            .buttonStyle(AtlasButtonStyle())
                     }
                 }
                 .padding(.top, 4)

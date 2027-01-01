@@ -329,6 +329,22 @@ class GatedRetrieval:
         return excluded, returned
 
 
+def _within_budget(passages: Sequence[dict[str, Any]], budget: int) -> list[dict[str, Any]]:
+    """The passages that fit, in their given order. When not all fit, the sources take turns, so a long source never pushes another one out."""
+    by_source: dict[str, list[int]] = {}
+    for index, passage in enumerate(passages):
+        by_source.setdefault(passage["evidence"]["source_type"], []).append(index)
+    turns = sorted((turn, index) for indexes in by_source.values() for turn, index in enumerate(indexes))
+    chosen: set[int] = set()
+    used = 0
+    for _, index in turns:
+        size = len(passages[index]["text"])
+        if used + size <= budget:
+            chosen.add(index)
+            used += size
+    return [passage for index, passage in enumerate(passages) if index in chosen]
+
+
 class ContextBuilder:
     """Build the model context from retrieved passages within the labels and rules."""
 
@@ -348,15 +364,10 @@ class ContextBuilder:
         windows: Sequence[tuple[str, str]] = (),
     ) -> ModelContext:
         """Build the model context from the question, passages and rules, keeping only what is allowed."""
-        kept: list[dict[str, Any]] = []
-        used = 0
         for passage in passages:
             if not token.allows_item(passage["evidence"]["source_type"], self._labels.of(passage), now):
                 raise PolicyViolation("passage_not_permitted")
-            if used + len(passage["text"]) > self._budget:
-                continue  # dropped, and said so: truncated is carried to the answer's limitations
-            kept.append(passage)
-            used += len(passage["text"])
+        kept = _within_budget(passages, self._budget)  # any passage left out is said so: truncated is carried to the answer's limitations
         names = tuple(sorted(token.permitted)) if purpose in PLANNING else ()
         today = now.date().isoformat() if purpose == "agent_plan" else f"{now:%A} {now.day} {now:%B %Y}"
         return ModelContext(

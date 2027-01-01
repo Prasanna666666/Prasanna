@@ -259,7 +259,7 @@ def test_selected_provider_question_checks_original_uses_only_local_evidence_and
         {"gmail": "synthetic.apps.googleusercontent.com"},
         sessions,
         ProviderMailConnect(sessions),
-        answer=lambda text, snap, question, current: answer_provider_message(text, snap, question, current, model, h.w.clock),
+        answer=lambda text, snap, attachments, question, current: answer_provider_message(text, snap, question, current, model, h.w.clock),
     )
     path = "/v1/provider-mail/gmail/"
     status, results = h.json("POST", path + "search", {"query": "invoice"}, version="1.1")
@@ -592,7 +592,9 @@ def test_signed_selected_message_can_list_attachments_then_preview_only_chosen_p
     scope = "https://www.googleapis.com/auth/gmail.readonly" if provider == "gmail" else "Mail.Read"
     sessions.install(CLIENT, MailCredentials(provider, scope, 360, "syntheticToken", None), owner_current=lambda: True)
     h = _connected(Harness(World(tmp_path, [])))
-    h.api._direct_mail = DesktopMailPort({provider: "synthetic-client"}, sessions, ProviderMailConnect(sessions))
+    h.api._direct_mail = DesktopMailPort(
+        {provider: "synthetic-client"}, sessions, ProviderMailConnect(sessions), attachment_authority=lambda _owner, current: current
+    )
     path = f"/v1/provider-mail/{provider}/"
     status, selection = h.json("POST", path + "search", {"query": "itinerary"}, version="1.1")
     assert status == 200 and selection["count"] == 2
@@ -642,11 +644,11 @@ def test_signed_selected_message_can_list_attachments_then_preview_only_chosen_p
     html.add_attachment("Attachment from HTML-only mail.", filename="html-invoice.txt")
     raw[0] = html.as_bytes()
     status, attached_only = h.json("POST", path + "preview", chosen, version="1.1")
-    assert status == 200 and attached_only["attachment_only"] is True and attached_only["text"] == ""
+    assert status == 200 and "attachment_only" not in attached_only  # an HTML-only mail is read as inert words: no link, nothing loaded
+    assert attached_only["text"].strip() == "unrendered body"
     html_pick = chosen | {"original_sha256": attached_only["original_sha256"]}
     status, single_file = h.json("POST", path + "attachments", html_pick | {"part": "1"}, version="1.1")
     assert status == 200 and single_file["text"].strip() == "Attachment from HTML-only mail."
-    assert h.json("POST", path + "ask", html_pick | {"question": "What does this say?"}, version="1.1")[0] == 409
     assert all("invalid.example" not in url for url in seen)
     sessions.disconnect(CLIENT, provider)
     with pytest.raises(CoreError):

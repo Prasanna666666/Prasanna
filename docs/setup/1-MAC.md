@@ -50,10 +50,10 @@ If Atlas is already open, just switch back to it. If it stops responding, quit w
 
 1. If the Mac asks to allow access to files, a drive, Calendar, Reminders or Notes, click **Allow**.
 2. Open **Settings** → **Your data**.
-3. **Documents** → confirm the authorised folder is available. Atlas searches it through macOS Spotlight; it does not need a separate full-text indexing pass.
-4. **Photos** → **Update now**. The first time takes long; leave the Mac on.
-5. **Notes, reminders and calendar** → **Update now**.
-6. Go to **Chat** and ask something about one of your documents. Atlas uses Spotlight to find relevant files, then reads only selected matches. Unsupported or unreadable files are reported; Atlas must not silently create a duplicate full-text index.
+3. **Documents** → confirm the folder. Atlas reads it into an encrypted search index on this Mac.
+4. **Photos** → **Refresh now**. The first time takes long; leave the Mac on.
+5. **Notes, reminders and calendar** → **Refresh now**.
+6. Go to **Chat** and ask something about one of your documents. Files Atlas cannot read are listed.
 
 ## Every day
 
@@ -63,8 +63,7 @@ If Atlas is already open, just switch back to it. If it stops responding, quit w
 - In a browser instead: click **Atlas Website**, also in **Applications**.
 
 - Mail and notes update by themselves at **05:00**. The Mac must be on; if it slept, they update when it wakes.
-- Documents are discovered through macOS Spotlight; Atlas does not maintain a duplicate full-text document index by default. For a question, it searches only authorised locations, reads relevant matches on demand, and cites the original file and page/paragraph where available. Any fallback for a format or location Spotlight cannot search must be explicit, bounded and temporary—not a silent full-library indexing job.
-- Photos may have a separate catalogue/recognition workflow; that is not document full-text indexing.
+- Documents and photos are kept in an encrypted index on the Mac. Mail is never indexed.
 
 ## If setup fails
 

@@ -7,7 +7,7 @@ struct TravelScreen: View {
     @ObservedObject var model: WorkspaceModel
 
     var body: some View {
-        AtlasPageView(name: .travel, page: model.pages[.travel], lastUpdated: model.pageUpdatedAt[.travel]) { model.openNextStep(.settings) }
+        AtlasPageView(name: .travel, page: model.pages[.travel], notice: model.pageNotices[.travel], lastUpdated: model.pageUpdatedAt[.travel]) { model.openNextStep(.settings) }
         .task { await model.keepPage(.travel) }
     }
 }

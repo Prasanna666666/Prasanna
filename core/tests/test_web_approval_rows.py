@@ -4,7 +4,6 @@ a recording sender in place of any real transport."""
 from __future__ import annotations
 
 import http.server
-import os
 import re
 import sys
 import threading
@@ -20,9 +19,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import atlas_core_link
 import atlas_web
 from test_memory import MemoryWorld
-
-from atlas_core import mail_compose
-from atlas_core.actions import ActionGateway
 
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 INVITE = {"to": "alex@example.invalid", "event": "synthetic-event", "terms": "synthetic terms"}

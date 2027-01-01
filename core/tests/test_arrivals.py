@@ -263,9 +263,11 @@ def test_a_japanese_question_finds_its_japanese_passage_including_one_character_
     index.watch_arrivals()
     drain(index)
     total = list(index.search("documents", "支払総額はいくらですか"))
-    assert [p["text"] for p in total][:1] == ["支払総額は5800円です。"] and resolve(total[0]["evidence"], index) == total[0]["text"]
-    assert found(index, "猫") == ["猫の本を買った。"]  # a one-character word, found and cited by its exact block
-    assert found(index, "本") == ["猫の本を買った。"]
+    # the best file first; search returns the text around the match (DECISIONS 60) as one exact, citable stretch
+    assert "支払総額は5800円です。" in total[0]["text"] and resolve(total[0]["evidence"], index) == total[0]["text"]
+    for one in ("猫", "本"):  # a one-character word, found in that file and in no other
+        [passage] = list(index.search("documents", one))
+        assert "猫の本を買った。" in passage["text"] and resolve(passage["evidence"], index) == passage["text"]
     assert found(index, "カタカナ") == ["ｶﾀｶﾅ表記のメモ ＰＤＦ版"]  # half-width katakana matched in its ordinary form
     assert found(index, "pdf") == ["ｶﾀｶﾅ表記のメモ ＰＤＦ版"]  # full-width Latin matched as ordinary letters
     assert found(index, "犬") == []  # a character that is not there is not found

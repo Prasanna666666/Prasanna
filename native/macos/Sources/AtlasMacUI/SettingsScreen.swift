@@ -67,14 +67,13 @@ struct SettingsScreen: View {
                     VStack(alignment: .leading, spacing: AtlasStyle.spacing) {
                         ScreenHeader(title: "Settings")
                         accountHeader
-                        VStack(alignment: .leading, spacing: 0) {
+                        SettingsCard {
                             ForEach(SettingsPage.allCases) { item in
                                 Button { page = item } label: {
                                     SettingsRow(title: item.title, detail: summary(item))
                                 }
                                 .buttonStyle(.plain)
                             }
-                            HairlineRule()
                         }
                         .frame(maxWidth: AtlasStyle.columnWidth, alignment: .leading)
                     }
@@ -194,18 +193,21 @@ struct SettingsScreen: View {
                     TextField("Search saved memory", text: $memoryQuery)
                         .textFieldStyle(.roundedBorder)
                     Button("Search") { Task { await model.loadMemories(query: memoryQuery) } }
-                        .disabled(model.memoryBusy)
+                        .buttonStyle(AtlasButtonStyle()).disabled(model.memoryBusy)
                 }
+                .padding(.vertical, 8)
                 HStack(spacing: 10) {
                     TextField("Add a memory you explicitly want saved", text: $newMemoryText)
                         .textFieldStyle(.roundedBorder)
                     Button("Save") {
                         let value = newMemoryText.trimmingCharacters(in: .whitespacesAndNewlines)
                         guard !value.isEmpty else { return }
-                        Task { await model.saveMemory(value); newMemoryText = "" }
+                        Task { if await model.saveMemory(value) { newMemoryText = "" } }
                     }
+                    .buttonStyle(AtlasButtonStyle(solid: true))
                     .disabled(model.memoryBusy || newMemoryText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
+                .padding(.bottom, 8)
                 if let records = model.memories?.items, !records.isEmpty {
                     ForEach(records) { record in
                         VStack(alignment: .leading, spacing: 7) {
@@ -244,7 +246,7 @@ struct SettingsScreen: View {
                                     .foregroundStyle(.orange)
                             }
                             .buttonStyle(.plain).font(AtlasStyle.body).foregroundStyle(AtlasStyle.accent)
-                            if let preview = model.memorySourcePreview {
+                            if let preview = model.memorySourcePreview, model.memorySourcePreviewID == record.memoryId {
                                 Text(preview.text).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
                             }
                         }
@@ -257,7 +259,7 @@ struct SettingsScreen: View {
                 }
                 if let outcome = model.memoryDeleteOutcome {
                     row("Deletion request", outcome.status == "needs_approval"
-                         ? "Approval required; nothing was deleted"
+                         ? "Nothing is deleted yet. Approve it under Activity."
                          : outcome.status)
                 }
                 if let audit = model.memoryDeletionAudit, !audit.items.isEmpty {
@@ -271,9 +273,9 @@ struct SettingsScreen: View {
             }
             if !shownUpdates.isEmpty {
                 group("Updates") {
-                    Button(model.refreshing ? "Refreshing" : "Refresh now") { Task { await model.refreshAll() } }
-                        .disabled(model.refreshing)
-                        .buttonStyle(.plain).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.accent)
+                    Button(model.updatingSources ? "Refreshing" : "Refresh now") { Task { await model.refreshAll() } }
+                        .disabled(model.updatingSources)
+                        .buttonStyle(AtlasButtonStyle()).padding(.vertical, 8)
                     ForEach(shownUpdates) { update in
                         updateRow(update)
                         if update.pace == "morning" {
@@ -394,7 +396,7 @@ struct SettingsScreen: View {
                     Text(label).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.text)
                     Spacer()
                     Button("Allow") { Task { await model.allowSource(source) } }
-                        .buttonStyle(.plain).font(AtlasStyle.body).foregroundStyle(AtlasStyle.accent)
+                        .buttonStyle(AtlasButtonStyle())
                 }
                 .padding(.vertical, AtlasStyle.rowPadding)
             }
@@ -473,6 +475,14 @@ struct SettingsScreen: View {
                 } else {
                     row("Loading sources", "")
                 }
+            }
+            group("iPhone") {
+                toggleRow("Connect iPhone", Binding(
+                    get: { model.phoneRelayOn },
+                    set: { on in Task { await model.setPhoneRelay(on) } }
+                ))
+                .disabled(model.restartingCore)
+                row("Away from home", "Uses Tailscale on this Mac and the iPhone")
             }
             group("Connected devices") {
                 let devices = model.devices?.devices.filter { !$0.isRevoked } ?? []
@@ -565,7 +575,7 @@ struct SettingsScreen: View {
                     // Documents: the button opens the system folder picker, never a text box.
                     let shown = source.id == "documents" ? "Choose folder" : label
                     Button(shown) { runSourceAction(source, action) }
-                        .buttonStyle(.plain).font(AtlasStyle.body).foregroundStyle(AtlasStyle.accent)
+                        .buttonStyle(AtlasButtonStyle())
                 }
             }
             .padding(.vertical, AtlasStyle.rowPadding)
@@ -624,12 +634,8 @@ struct SettingsScreen: View {
     // MARK: Shared rows
 
     private func group<Content: View>(_ title: String, @ViewBuilder _ content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(title).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted).padding(.bottom, 8)
-            content()
-            HairlineRule()
-        }
-        .frame(maxWidth: AtlasStyle.columnWidth, alignment: .leading)
+        SettingsCard(title, content: content)
+            .frame(maxWidth: AtlasStyle.columnWidth, alignment: .leading)
     }
 
     private func row(_ label: String, _ value: String) -> some View {

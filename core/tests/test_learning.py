@@ -6,8 +6,8 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from conftest import KEY
-from test_operations_api import OpsWorld
 from test_client import atlas_client
+from test_operations_api import OpsWorld
 
 from atlas_core.errors import CoreError
 from atlas_core.learning import LearningStore

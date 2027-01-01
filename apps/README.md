@@ -24,21 +24,8 @@ Push notifications (needs Apple push credentials), camera scanning of the invite
 Set your own signing team in Xcode. None is configured here.
 
 ## Mac mini setup
-Needs Atlas installed in a Python environment on the Mac, its store keys and signed model manifest as the Core requires, and a private network (for example a VPN)
-for access away from home. Never forward a router port to the relay.
 
-1. In the Mac client (`AtlasClient/`, a source candidate not yet built or run here), copy the two values it shows.
-2. On a data folder with no owner yet (keep the path short; the socket path is limited):
-
-       python3 apps/host/first_owner.py --data-dir "$HOME/Library/Application Support/Atlas/core" --client-id ID --public-key KEY -- SERVE_OPTIONS
-
-3. Write and load the service:
-
-       python3 apps/host/install_service.py --data-dir "$HOME/Library/Application Support/Atlas/core" --relay-bind 100.x.y.z:8765 -- SERVE_OPTIONS
-       launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/app.atlas.core.plist
-
-   `SERVE_OPTIONS` are `atlas_core.serve` options such as `--documents-source documents=FOLDER`, `--manifest-pubkey FILE`, `--relay-tls-certificate`, `--relay-tls-key`.
-4. In the Mac client press Connect. Under Devices make an invite with `https://100.x.y.z:8765` and paste it into the phone.
+Use [the Mac guide](../docs/setup/1-MAC.md) and [the iPhone guide](../docs/setup/3-IPHONE.md).
 
 ## Limits
 - **Sign-in:** this is a LaunchAgent. After a restart or power cut the Core runs only once the owner's session is open (the Keychain is locked before that). Unattended

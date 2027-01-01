@@ -123,7 +123,7 @@ class MacDriver:
             raise ActionNotPerformed("not_macos")
         try:
             done = subprocess.run(  # noqa: S603 - fixed script, arguments as argv  # nosec B603 B607
-                ["osascript", "-e", script, *args],  # noqa: S607 - fixed executable name
+                ["osascript", "-e", script, *(["--"] if args and args[0].startswith("-") else []), *args],  # noqa: S607 - fixed executable name
                 capture_output=True,
                 text=True,
                 timeout=TIMEOUT_SECONDS,

@@ -26,55 +26,77 @@ final class CoreSupervisor {
     private var agentDomain: String { "gui/\(getuid())" }
     private var agentService: String { agentDomain + "/" + CoreSupervisor.agentLabel }
 
-    /// Keeps the Core's optional remote relay bound only to this Mac's live Tailscale IPv4 address.
-    /// This is app-managed; the owner never has to run the connect_iphone shell script.
-    @discardableResult
-    private func configureTailscaleRelay() -> Bool {
-        let candidates = [
-            "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
-            NSHomeDirectory() + "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
-        ]
-        let executable = candidates.first { FileManager.default.isExecutableFile(atPath: $0) }
-        var desired: String?
-        if let executable {
-            let process = Process()
-            let output = Pipe()
-            process.executableURL = URL(fileURLWithPath: executable)
-            process.arguments = ["ip", "-4"]
-            process.standardOutput = output
-            process.standardError = FileHandle.nullDevice
-            if (try? process.run()) != nil {
-                let data = output.fileHandleForReading.readDataToEndOfFile()
-                process.waitUntilExit()
-                if process.terminationStatus == 0, let text = String(data: data, encoding: .utf8) {
-                    let host = text.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
-                    let parts = host.split(separator: ".", omittingEmptySubsequences: false)
-                    let octets = parts.compactMap { UInt8($0) }
-                    if octets.count == 4, octets[0] == 100, (64...127).contains(octets[1]) {
-                        desired = host + ":8766"
-                    }
-                }
-            }
+    /// The address this app last wrote to `phone-address`. Only that value is ever replaced or removed; one the owner saved is left alone.
+    private static let writtenRelayKey = "atlas.native.relayAddressWritten"
+
+    /// The owner's "Connect iPhone" switch. Off by default; a phone set up earlier (a saved `phone-address`) counts as on.
+    private static let relaySwitchKey = "atlas.native.connectIPhone"
+    private static var relayAddressFile: URL { URL(fileURLWithPath: dataDir, isDirectory: true).appendingPathComponent("phone-address") }
+    var phoneRelayOn: Bool {
+        UserDefaults.standard.bool(forKey: Self.relaySwitchKey) || FileManager.default.fileExists(atPath: Self.relayAddressFile.path)
+    }
+
+    /// Sets the switch and restarts the Core. Off removes the saved address, so the relay is not opened again. True when the Core answers.
+    func setPhoneRelay(_ on: Bool) async -> Bool {
+        UserDefaults.standard.set(on, forKey: Self.relaySwitchKey)
+        if !on {
+            try? FileManager.default.removeItem(at: Self.relayAddressFile)
+            UserDefaults.standard.removeObject(forKey: Self.writtenRelayKey)
         }
-        let addressFile = URL(fileURLWithPath: Self.dataDir, isDirectory: true).appendingPathComponent("phone-address")
+        return await restart()
+    }
+
+    /// While the switch is on, keeps the Core's remote relay bound to this Mac's live Tailscale IPv4 address.
+    /// This is app-managed; the owner never has to run the connect_iphone shell script. True when the saved address changed.
+    private func configureTailscaleRelay() async -> Bool {
+        guard phoneRelayOn else { return false }
+        UserDefaults.standard.set(true, forKey: Self.relaySwitchKey)  // an earlier set-up stays on while Tailscale is briefly off
+        let desired = await Task.detached(priority: .userInitiated) { CoreSupervisor.tailscaleAddress() }.value.map { $0 + ":8766" }
+        let addressFile = Self.relayAddressFile
         let current = (try? String(contentsOf: addressFile, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard current != desired else { return false }
+        let written = UserDefaults.standard.string(forKey: Self.writtenRelayKey)
+        guard current != desired, current == nil || current == written else { return false }
         do {
-            try FileManager.default.createDirectory(at: addressFile.deletingLastPathComponent(), withIntermediateDirectories: true,
-                                                    attributes: [.posixPermissions: 0o700])
             if let desired {
-                if FileManager.default.fileExists(atPath: addressFile.path) {
-                    try FileManager.default.removeItem(at: addressFile)
-                }
-                guard FileManager.default.createFile(atPath: addressFile.path, contents: Data((desired + "\n").utf8),
-                                                     attributes: [.posixPermissions: 0o600]) else { return false }
-            } else if FileManager.default.fileExists(atPath: addressFile.path) {
+                try FileManager.default.createDirectory(at: addressFile.deletingLastPathComponent(), withIntermediateDirectories: true,
+                                                        attributes: [.posixPermissions: 0o700])
+                try Data((desired + "\n").utf8).write(to: addressFile, options: .atomic)
+                try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: addressFile.path)
+                UserDefaults.standard.set(desired, forKey: Self.writtenRelayKey)
+            } else {
+                // The app's own address is stale without Tailscale, and the Core would wait for it at start.
+                guard current != nil else { return false }
                 try FileManager.default.removeItem(at: addressFile)
+                UserDefaults.standard.removeObject(forKey: Self.writtenRelayKey)
             }
             return true
         } catch {
             return false
         }
+    }
+
+    /// Asks the Tailscale app for this Mac's tailnet address. Blocks, so it runs off the main thread; a tool that does not answer is ended.
+    private nonisolated static func tailscaleAddress() -> String? {
+        let candidates = [
+            "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
+            NSHomeDirectory() + "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
+        ]
+        guard let executable = candidates.first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else { return nil }
+        let process = Process()
+        let output = Pipe()
+        process.executableURL = URL(fileURLWithPath: executable)
+        process.arguments = ["ip", "-4"]
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        guard (try? process.run()) != nil else { return nil }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 5) { if process.isRunning { process.terminate() } }
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0, let text = String(data: data, encoding: .utf8) else { return nil }
+        let host = text.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
+        let octets = host.split(separator: ".", omittingEmptySubsequences: false).compactMap { UInt8($0) }
+        guard octets.count == 4, octets[0] == 100, (64...127).contains(octets[1]) else { return nil }
+        return host
     }
 
     /// The arguments the Core starts with. The LaunchAgent and the app's own fallback process use the same ones.
@@ -108,7 +130,7 @@ final class CoreSupervisor {
     /// Connects straight to the Core if its socket already answers. Otherwise loads the LaunchAgent, and starts the Core as a child
     /// process only if the LaunchAgent cannot be loaded. Then waits (bounded) until the socket answers.
     func ensureRunning() async -> Bool {
-        let relayChanged = configureTailscaleRelay()
+        let relayChanged = await configureTailscaleRelay()
         if Self.socketAnswers() {
             guard relayChanged else { return true }
             _ = await Self.launchctl(["bootout", agentService])

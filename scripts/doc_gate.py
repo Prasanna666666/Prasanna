@@ -32,7 +32,6 @@ REQUIREMENTS = ROOT / "docs" / "REQUIREMENTS.md"
 AUDIT = ROOT / "docs" / "AUDIT_2026-12-20.md"
 CODE_DIRS = ("core/src", "core/tools", "core/tests", "kit/src", "kit/tests", "scripts")
 EXCLUDED = (
-    "docs/legacy/",
     "HISTORICAL_",
     "__pycache__",
     ".venv/",

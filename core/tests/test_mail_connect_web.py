@@ -67,7 +67,7 @@ def send(port, method, path, *, cookie=None):
 def test_documents_dashboard_refreshes_live_mail_evidence_while_visible():
     assert "documents" in atlas_page_web.LIVE_REFRESH_PAGES
     assert "p-documents" in atlas_page_web.LIVE_REFRESH_SCRIPT
-    assert "delay=3600000" in atlas_page_web.LIVE_REFRESH_SCRIPT
+    assert "delay=300000" in atlas_page_web.LIVE_REFRESH_SCRIPT  # MAIL-11: every five minutes while the page is visible
 
 
 def test_connect_page_requires_the_website_sign_in_cookie(server):

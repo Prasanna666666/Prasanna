@@ -1773,9 +1773,8 @@ class TaskService:
         """The model decides whether personal sources are needed before any source is read.
 
         For the active local owner, the planner runs first and selects only relevant permitted sources.
-        A plan with no lookup means no retrieval. A plan that could not be read decides nothing, so the owner's own words are looked up
-        in the saved indexes of the permitted sources (milliseconds): an answer never goes missing because of one garbled reply. Non-owner/paired
-        clients retain the conservative direct-retrieval path and are never given the owner's planner.
+        A plan with no lookup means no retrieval. A plan that could not be read is asked for once more; if it still cannot be read, the owner's
+        own words are looked up in the saved indexes of the permitted sources. A paired device is planned the same way within its own grants.
         """
         d = self._d
 
@@ -1784,7 +1783,6 @@ class TaskService:
             return self._step(task_id, lambda: self._retrieval.fetch(token, d.retriever, query, d.clock(), d.policy, d.clock, only=only))
 
         creator = d.store.creator(task_id)
-        owner_planner = bool(creator and d.owner_client_active is not None and d.owner_client_active(creator))
 
         def own_words() -> Retrieved:
             d.store.note(task_id, {"retrieval_started": sorted(token.permitted)}, d.clock())
@@ -1794,7 +1792,8 @@ class TaskService:
                 lambda: self._with_previous_question(task_id, token, self._retrieval.fetch(token, d.retriever, question, d.clock(), d.policy, d.clock)),
             )
 
-        if not owner_planner or not token.permitted or not self._can_plan(task_id):
+        # A paired phone is planned like the owner: the plan only narrows what its own grants permit. Actions and memory stay owner-only.
+        if not creator or not token.permitted or not self._can_plan(task_id):
             return own_words()
 
         # Intent and source selection precede retrieval. The planner receives no document passages.
@@ -1819,11 +1818,9 @@ class TaskService:
             d.store.note(task_id, {"retrieval_started": sorted(queries)}, d.clock())
             d.faults.hit("after:attempt")
         if not queries:
-            # A rejected or unavailable plan is not permission to fan the owner's question
-            # out across every permitted source. Fail closed: the answer path can still
-            # respond conversationally or state that personal evidence is unavailable.
-            # A personal-data lookup happens only after the model selects its sources.
-            return Retrieved([])
+            # A plan that chose no source reads nothing. One that could not be read, even on the second try, decided nothing, so the
+            # owner's own words are looked up in the saved indexes: an answer does not go missing because of a garbled reply.
+            return Retrieved([]) if plan.get("proposed") else own_words()
         found = _merged([read(query, source) for source, asked in sorted(queries.items()) for query in asked.split(chat_plan.BETWEEN)])
         return (
             found if found.passages else _merged([found, *(read(question, source) for source in sorted(queries))])
@@ -1861,6 +1858,9 @@ class TaskService:
             # an unclassified planning error: the plan is optional, so it degrades to no plan and the direct search answer stands (not a crash of the task)
             text = ""
         plan = chat_plan.validate(text, token.permitted, question)
+        if text and plan.reason == "not_a_plan":  # one more try for a garbled reply, so a personal question is not answered as if there were nothing to read
+            with contextlib.suppress(ModelUnavailable, RuntimeFailure, _StepCrashed):  # the first, rejected plan stands
+                plan = chat_plan.validate(self._step(task_id, lambda: self._plan_call(task_id, token, context)).text, token.permitted, question)
         d.store.note(
             task_id,
             {
@@ -1884,6 +1884,9 @@ class TaskService:
         started as such. Only for the owner on this Mac, and only where actions exist. Marked in the task, so a restart resumes it as an errand."""
         d = self._d
         saved = d.store.checkpoint(task_id)[1]
+        creator = d.store.creator(task_id)
+        if creator is None or d.owner_client_active is None or not d.owner_client_active(creator):
+            return False
         if not saved.get("chat_plan", {}).get("errand") or d.agent_act is None or len(token.permitted) > ask_workforce.MAX_SOURCES:
             return False
         if "errand" not in saved:
@@ -2301,9 +2304,8 @@ class TaskService:
         facts, turns, chat_record, background, planned, talk, alone, ranked, context = setup
         try:
             saved = d.store.checkpoint(task_id)[1]
-            # A failed intent pass must not trigger personal-data retrieval, but it must not
-            # disable ordinary conversation either. The direct reply path is deliberately
-            # evidence-free: plain_reply rejects unsupported claims about the owner.
+            if saved.get("plan_refused") and "specialist_grants" not in saved:
+                raise ModelUnavailable("plan_refused")  # a question the model just refused to plan is not put to it again
             mode, choice = saved.get("model_mode"), saved.get("model_choice")
             priority = "background" if background else None
             notes = () if alone or background else self._specialist_notes(task_id, token, question, ranked)
@@ -3423,8 +3425,8 @@ class TaskService:
         today = self.today_date()
         try:
             currency, spent_today, usual = insights.spending_split(transactions(list(d.finance_records())), today)
-        except CalcError:  # several currencies cannot be added: no spending figure, and the rest of the page still loads
-            return {"state": "mixed_currency"}
+        except CalcError:  # e.g. two currencies in the window: no daily figure, never a failed Today page
+            return {"state": "unavailable"}
         if MONEY_DOMAIN not in d.policy.revalidate(token, d.clock())[0]:
             return {"state": "denied"}
         return {

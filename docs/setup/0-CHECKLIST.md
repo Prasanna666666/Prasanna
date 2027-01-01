@@ -30,7 +30,7 @@ Someone else helping you, or another AI? Give them [this page](5-FOR-A-HELPER.md
 
 **From time to time**
 
-- [ ] Photos may need **Update now** after adding or changing photos. Documents are searched through Spotlight on demand; Gmail is searched through its connector when the question needs mail. No routine document or mailbox indexing pass is required.
+- [ ] After adding or changing documents or photos, press **Settings → Your data → Refresh now**. Atlas keeps an encrypted search index of them on the Mac. Gmail is read live and is not indexed.
 - [ ] To update Atlas, use the app's built-in update control when available; the installer is for deliberate installation/recovery, not everyday startup.
 
 ## Tell Atlas about you

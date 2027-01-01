@@ -32,8 +32,6 @@ PAGES = [
     "/finance",
     "/finance/review",
     "/travel",
-    "/mail",
-    "/mail/drafts",
     "/apple",
     "/mail/connect",
     "/connections",

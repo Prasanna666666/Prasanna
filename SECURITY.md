@@ -12,8 +12,7 @@
 
 No security acceptance has been granted. Open items are recorded in [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md), and the threat review in [core/docs/THREAT_REVIEW.md](core/docs/THREAT_REVIEW.md) is explicitly not complete for later read surfaces, connectors and the native clients. In particular:
 
-- The macOS model worker's sandbox profile is not least privilege, so the repository does not claim an accepted local-only sandbox guarantee.
-- The website on a Mac refuses the on-Mac model and document-reading workers until a least-privilege profile is verified (see [README.md](README.md)).
+- On a Mac the local model runs only in a deny-by-default worker, and documents open only after that Mac proved the closed profile. This is not yet an accepted sandbox guarantee (SEC-04).
 
 ## Reporting a vulnerability
 

@@ -13,6 +13,8 @@ from urllib.parse import urlencode
 
 import pytest
 
+from atlas_core import documents
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
 import atlas_core_link
@@ -56,7 +58,9 @@ def _asked(world, files):
     return core.service.answer_v11(task_id), page
 
 
-def test_an_ask_that_hit_the_passage_limit_is_partial_on_the_answer_and_the_page(world):
+def test_an_ask_that_hit_the_passage_limit_is_partial_on_the_answer_and_the_page(world, monkeypatch):
+    monkeypatch.setattr(documents, "RESULT_LIMIT", 8)  # the limit is 100 passages (DECISIONS 60); a small one keeps the case to a few files
+    monkeypatch.setattr(documents.DocumentIndex, "result_limit", 8)
     answer, page = _asked(world, {f"note{n}.txt": f"Warranty number {n} is synthetic." for n in range(12)})
     assert answer["coverage"]["state"] == "partial" and answer["coverage"]["total"] is None
     assert answer["coverage"]["sources"] == [{"source_type": "documents", "state": "partial", "searched": 12, "total": None}]
@@ -75,7 +79,7 @@ def test_every_index_reports_its_own_limit_to_the_gate(world):
     core, _link = start(world, {"boiler.txt": "Synthetic."})
     retriever = core.service._d.retriever
     assert {name: retriever.result_limit(name) for name in core.indexes} == {name: index.result_limit for name, index in core.indexes.items()}
-    assert retriever.result_limit("documents") == 8 and retriever.result_limit("not_configured") is None
+    assert retriever.result_limit("documents") == documents.RESULT_LIMIT == 100 and retriever.result_limit("not_configured") is None
 
 
 def test_the_models_own_search_does_not_drop_the_limit_the_first_search_hit(tmp_path):

@@ -84,11 +84,19 @@ def test_spending_split_uses_today_and_the_fixed_preceding_window():
 
 def test_spending_split_refuses_to_combine_currencies():
     items = [
-        Tx("2026-12-29", "expense", Decimal("30.00"), "EUR"),
+        Tx("one", "2026-12-29", Decimal("30.00"), "expense", "other", "shop", "EUR"),
         Tx("two", "2026-12-28", Decimal("20.00"), "expense", "other", "shop", "USD"),
     ]
     with pytest.raises(CalcError, match="mixed_currency"):
         insights.spending_split(items, date(2026, 12, 29))
+
+
+def test_an_expense_older_than_the_window_in_another_currency_does_not_hide_todays_spending():
+    items = [
+        Tx("one", "2026-12-29", Decimal("30.00"), "expense", "other", "shop", "EUR"),
+        Tx("two", "2026-01-02", Decimal("20.00"), "expense", "other", "shop", "USD"),
+    ]
+    assert insights.spending_split(items, date(2026, 12, 29)) == ("EUR", Decimal("30.00"), Decimal("0.00"))
 
 
 def test_today_candidates_use_all_granted_areas_and_the_code_computed_daily_facts():
@@ -153,7 +161,8 @@ def test_a_reply_that_is_too_long_or_malformed_keeps_the_computed_wording():
 
 def test_only_title_and_detail_are_ever_changed_by_the_model():
     cards = insights.document_cards(_docs("a.txt"))
-    worded = insights.apply_wording(cards, "1|Papers on file|Newest: a.txt")
+    assert insights.apply_wording(cards, "1|Papers on file|Newest: a.txt") == cards  # a file name is never accepted as card wording
+    worded = insights.apply_wording(cards, "1|Papers on file|Ready to search")
     assert worded[0]["title"] == "Papers on file"
     assert {key: worded[0][key] for key in ("kind", "value", "source", "action")} == {key: cards[0][key] for key in ("kind", "value", "source", "action")}
 
@@ -211,11 +220,11 @@ def test_documents_only_returns_cards_and_a_model_failure_keeps_them_with_the_fl
 
 def test_the_model_cannot_change_a_number_on_the_route(tmp_path):
     h = _owner_with_documents(tmp_path)
-    h.w.service.insight_wording = lambda facts, sources: "1|Papers on file|Newest: a.txt 7"  # 7 is not computed
+    h.w.service.insight_wording = lambda facts, sources: "1|Papers on file|Ready, 7 of them"  # 7 is not computed
     _, body = h.json("GET", INSIGHTS, version="1.1")
     assert body["model_unavailable"] is False
     assert body["cards"][0]["value"] == "2" and body["cards"][0]["title"] == "Documents indexed"
-    h.w.service.insight_wording = lambda facts, sources: "1|Papers on file|Newest: a.txt"
+    h.w.service.insight_wording = lambda facts, sources: "1|Papers on file|Ready to search"
     _, body = h.json("GET", INSIGHTS, version="1.1")
     assert body["cards"][0]["value"] == "2" and body["cards"][0]["title"] == "Papers on file"
 

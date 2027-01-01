@@ -11,13 +11,9 @@ from __future__ import annotations
 import contextlib
 import threading
 
-
 from atlas_core.actions import ActionGateway
 from atlas_core.connectors import ConnectorHub, MemorySecrets
 from atlas_core.errors import CoreError
-
-
-
 
 PREVIOUS_ADDRESS = "http://127.0.0.1:9100/atlas"
 NEW_ADDRESS = "http://127.0.0.1:9200/atlas"

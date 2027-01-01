@@ -210,7 +210,8 @@ def test_the_card_shows_one_core_owned_gmail_connector_without_duplicate_sign_in
     assert "<strong>Connected</strong>" in card
     assert "Home chat and shared pages" in card
     assert "Website sign-in:" not in card and "Core sign-in for answers:" not in card
-    assert "Last successful check" not in card and "Account:" not in card
+    assert "Last successful check: none recorded for this connection yet." in card
+    assert "Account: not named by Google for this sign-in." in card  # no time or address is invented
 
 
 def test_the_card_shows_the_account_and_last_check_returned_by_the_core():
@@ -496,6 +497,7 @@ def test_the_core_status_reply_after_a_restart_carries_the_sealed_time_and_accou
 
 def test_a_check_that_cannot_be_stored_is_reported_on_the_status_reply_and_the_card(tmp_path):
     from atlas_connections_web import Gmail, _gmail_card
+
     from atlas_core import contracts
     from atlas_core.provider_mail_connect import DesktopMailPort
 
@@ -521,7 +523,8 @@ def test_the_gmail_card_shows_the_core_time_and_account_without_a_second_sign_in
     current = status(Link())
     assert current == {"status": "not_connected", "last_check": WHEN.isoformat(), "account": ADDRESS}
     card = _gmail_card(Gmail(status=current["status"], last_check=WHEN, account=ADDRESS))
-    assert "Last successful check:" in card and f"Account: <strong>{ADDRESS}</strong>" in card
+    assert "Last successful check:" in card and f"made for <strong>{ADDRESS}</strong>, before restart" in card
+    assert "Account:" not in card  # a stored address of a disconnected sign-in is history, not a connected account
     assert "Website sign-in:" not in card and "Core sign-in for answers:" not in card
 
 

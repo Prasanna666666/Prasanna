@@ -10,6 +10,8 @@ struct AtlasMacApplication: App {
         // The UI shows the Core's log folder and restarts the Core through these hooks (AtlasMacUI never reaches into this target).
         CoreHost.dataFolder = CoreSupervisor.dataDir
         CoreHost.restart = { await CoreSupervisor.shared.restart() }
+        CoreHost.phoneRelayOn = { CoreSupervisor.shared.phoneRelayOn }
+        CoreHost.setPhoneRelay = { await CoreSupervisor.shared.setPhoneRelay($0) }
     }
 
     var body: some Scene {

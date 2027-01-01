@@ -56,13 +56,13 @@ Everything stays on your Mac. Atlas reads your files; it does not change them.
 
 ![A Mac permission window](img/d-allow.webp)
 
-### 2. Press Update now
+### 2. Press Refresh now
 
 - Open **Settings → Your data**.
-- Press **Update now** at notes (1), documents (2) and photos (3).
+- Press **Refresh now** at notes (1), documents (2) and photos (3).
 - Photos take long the first time. Leave the Mac on.
 
-![Settings, Your data, with three Update now buttons marked](img/s-update.webp)
+![Settings, Your data, with three Refresh now buttons marked](img/s-update.webp)
 
 ### 3. Ask your first question
 
@@ -234,7 +234,7 @@ Four tabs: General, Your data, Notifications, Backup. Every switch works at once
 |---|---|---|
 | 05:00 | Mail and notes update by themselves | The Mac must be on. If it slept, they update when it wakes. |
 | Any time | Ask in Chat | On the Mac, in the browser, on the iPhone. |
-| New files | Press Update now | Documents and photos update only when you say so. |
+| New files | Press Refresh now | Documents and photos update only when you say so. |
 | New version | Paste the install line again | Quit Atlas first. Your data stays. |
 
 ## If something does not work
@@ -242,8 +242,8 @@ Four tabs: General, Your data, Notifications, Backup. Every switch works at once
 | You see | Do this |
 |---|---|
 | Chat says there is no model | Quit Atlas, paste the install line again. |
-| Documents or notes stay empty | Mac **System Settings → Privacy & Security**: allow Atlas and Python under Files & Folders, Calendars, Reminders, Automation. Then **Update now**. |
-| Photos stay empty | Plug in the drive, then **Update now**. |
+| Documents or notes stay empty | Mac **System Settings → Privacy & Security**: allow Atlas and Python under Files & Folders, Calendars, Reminders, Automation. Then **Refresh now**. |
+| Photos stay empty | Plug in the drive, then **Refresh now**. |
 | Finance and Health are closed | **Settings → Backup** must say **Restore verified**. |
 | Gmail stops after 7 days | At Google: **Google Auth Platform → Audience → Publish app**. Connect once more. |
 | The iPhone does not connect | Tailscale must be on, on both. The Mac must be awake with Atlas open. |

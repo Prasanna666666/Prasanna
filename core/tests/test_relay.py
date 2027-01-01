@@ -249,7 +249,6 @@ def test_only_the_known_listeners_exist_and_none_binds_a_wildcard_or_public_addr
     assert set(found) == {
         "local_files_bridge",
         "desktop_bridge",
-        "mail_bridge",
         "provider_mail_loopback",
         "transport",
         "atlas_web",

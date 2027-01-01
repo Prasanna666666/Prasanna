@@ -4240,9 +4240,20 @@ class CoreApi:
             raise CoreError("invalid_request") from None
         if after < 0:
             raise CoreError("invalid_request")  # a sequence number is never negative (audit 21 Dec: a negative cursor was accepted)
-        self._service.get(task_id)  # 404 before the stream opens
+        follow = query.get("follow", ["1"])[0] if version == "1.1" else "1"
+        if follow not in ("0", "1"):
+            raise CoreError("invalid_request")
+        task = self._service.get(task_id)  # 404 before the stream opens
         self._log.emit("stream.opened", "stream", correlation, count=after)
-        return Response(200, {"content-type": SSE, "cache-control": "no-store"}, stream=self._follow(task_id, after, version, client))
+        headers = {"content-type": SSE, "cache-control": "no-store"}
+        if follow == "1":
+            return Response(200, headers, stream=self._follow(task_id, after, version, client))
+
+        # follow=0: the events written so far as one complete body, so it is answered at once and a paired device can verify its signature.
+        def current() -> Response:
+            return Response(200, headers, b"".join(self._follow(task_id, after, version, client, wait=False)))
+
+        return self._reply_under_sources(task["source_scope"], client, current)
 
     def begin_shutdown(self) -> None:
         """The Core is closing: every open stream ends at its next step (the client resumes with ?after=) so that no handler is reading a store that is about to close."""
@@ -4260,7 +4271,7 @@ class CoreApi:
                 return
             yield frame
 
-    def _follow(self, task_id: str, after: int, version: str, client: str | None = None) -> Iterator[bytes]:
+    def _follow(self, task_id: str, after: int, version: str, client: str | None = None, *, wait: bool = True) -> Iterator[bytes]:
         """Follow a task's events. Before each event leaves, the stream is still wanted (the Core is not closing; a paired device is still active and still within the device source ceiling) and the event is
         checked once more against the grants as they are now, so a revocation or a withdrawal during an open stream stops delivery at the very next event."""
         deadline = time.monotonic() + FOLLOW_SECONDS
@@ -4273,6 +4284,8 @@ class CoreApi:
                     return
                 after = queued["seq"]
                 yield data
+            if not wait:
+                return
             if self._service.get(task_id)["state"] in TERMINAL and not self._service.events_after(task_id, after, version):
                 return
             if time.monotonic() > deadline:

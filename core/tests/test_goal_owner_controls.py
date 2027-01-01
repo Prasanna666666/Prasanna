@@ -76,9 +76,10 @@ def test_the_goal_page_hands_the_same_goal_to_the_planner(world):  # noqa: F811
 
 def test_the_native_mac_client_can_start_pause_and_resume_a_run():
     """Swift is not compiled here; the source is checked to start an agent run and to use the pause and resume routes."""
-    native = Path(__file__).resolve().parents[2] / "native" / "macos" / "Sources"
-    assert '"agent-\\(UUID().uuidString)"' in (native / "AtlasMacClient" / "Contracts.swift").read_text()
-    assert "/v1/agent-runs/" in (native / "AtlasMacClient" / "CoreClient.swift").read_text()
+    native = Path(__file__).resolve().parents[2] / "native"
+    client = native / "shared" / "AtlasCoreShared" / "Sources" / "AtlasMacClient"  # the one Swift client of the Mac and iPhone apps
+    assert '"agent-\\(UUID().uuidString)"' in (client / "Contracts.swift").read_text()
+    assert "/v1/agent-runs/" in (client / "CoreClient.swift").read_text()
     # 27 Dec 2026 redesign: the chat screen no longer has the agent toggle; the model keeps start, pause and reply.
-    model = (native / "AtlasMacUI" / "WorkspaceModel.swift").read_text()
+    model = (native / "macos" / "Sources" / "AtlasMacUI" / "WorkspaceModel.swift").read_text()
     assert "func ask(agent: Bool = false)" in model and "setAgentPaused" in model and "replyToAgentRun" in model

@@ -17,7 +17,7 @@ from atlas_core import documents as documents_module
 from atlas_core import memory as memory_module
 from atlas_core import photo_folder
 from atlas_core.access import AllowAll
-from atlas_core.documents import DocumentIndex, source_id_for
+from atlas_core.documents import DocumentIndex, _file_version, source_id_for
 from atlas_core.memory import MemoryStore
 from atlas_core.records import Record
 from atlas_core.recordstore import RecordStore
@@ -86,16 +86,19 @@ def _docs(tmp_path: Path, count: int) -> tuple[Path, DocumentIndex]:
     return root, index
 
 
-def test_repeated_searches_hash_each_unchanged_document_once(tmp_path):
+def test_repeated_searches_read_no_unchanged_document_and_a_citation_hashes_it_once(tmp_path):
     _root, index = _docs(tmp_path, 12)
     reads: list[str] = []
     real_read = index.scanner.read
     index.scanner.read = lambda rel: (reads.append(rel), real_read(rel))[1]
     first = list(index.search("documents", "unique3token"))
-    after_first = len(reads)
     for _ in range(5):
         assert list(index.search("documents", "unique3token")) == first
-    assert after_first == 1 and len(reads) == after_first  # the one candidate is hashed once, then reused
+    assert reads == []  # an unchanged file (same stat identity) is searched from the index without reading it
+    source_id = source_id_for("doc003.txt")
+    for _ in range(5):
+        assert index.get(source_id) is not None
+    assert reads == ["doc003.txt"]  # what an answer cites is compared byte for byte, and that hash is reused while the file is unchanged
     index.scanner.read = real_read
 
 
@@ -114,7 +117,7 @@ def test_the_hash_cache_is_keyed_by_path_size_and_times(tmp_path):
     _root, index = _docs(tmp_path, 2)
     before = index.scanner.stat_file("doc000.txt")
     digest = index._content_sha("doc000.txt")
-    assert index._hash_cache[("doc000.txt", before.st_size, before.st_mtime_ns, before.st_ctime_ns)] == digest
+    assert index._hash_cache[("doc000.txt", _file_version(before))] == digest
     assert index._content_sha("doc000.txt") == digest
 
 
