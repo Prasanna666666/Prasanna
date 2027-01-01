@@ -853,8 +853,8 @@ def _check_pack_command(command: str, args: list[str], out: TextIO) -> int:
         return EXIT_USAGE
     try:
         count = _pack_count(command, args, stage=stage, capacity=capacity, replacement=replacement, expected=expected)
-    except (ModelUnavailable, RuntimeFailure):
-        out.write(f"{command}: refused offline_inference_unavailable\n")
+    except (ModelUnavailable, RuntimeFailure) as error:  # the cause is a closed code, never content
+        out.write(f"{command}: refused offline_inference_unavailable ({error})\n")
         return EXIT_REFUSED
     except ModelRejected as error:
         out.write(f"{command}: refused {error.reason}\n")
@@ -885,8 +885,8 @@ def _install_pack_command(
         else:
             out.write(f"{command}: refused unavailable\n")
             return EXIT_REFUSED
-    except (ModelUnavailable, RuntimeFailure):
-        out.write(f"{command}: refused offline_inference_unavailable\n")
+    except (ModelUnavailable, RuntimeFailure) as error:  # the cause is a closed code, never content
+        out.write(f"{command}: refused offline_inference_unavailable ({error})\n")
         return EXIT_REFUSED
     except (KeychainError, OSError, ValueError):
         out.write(f"{command}: refused could_not_complete\n")
@@ -909,8 +909,8 @@ def _switch_pack_command(args: list[str], out: TextIO, switch: PackSwitcher | No
         return EXIT_REFUSED
     try:
         count = switch(Path(args[0]), Path(args[1]))
-    except (ModelUnavailable, RuntimeFailure):
-        out.write(f"{command}: refused offline_inference_unavailable\n")
+    except (ModelUnavailable, RuntimeFailure) as error:  # the cause is a closed code, never content
+        out.write(f"{command}: refused offline_inference_unavailable ({error})\n")
         return EXIT_REFUSED
     except (keyrestore.KeyRestoreError, ModelRejected) as error:
         reason = error.reason if isinstance(error, ModelRejected) else error.code

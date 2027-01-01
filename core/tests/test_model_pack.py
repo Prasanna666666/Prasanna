@@ -87,7 +87,7 @@ def test_model_pack_command_first_install_and_failures(tmp_path):
 
     assert invoke(lambda dest, chosen, trusted: install_fresh_model_pack(
         chosen, dest, trusted, RECORD_KEY, verify_staged=reject_verified_candidate,
-    )) == (1, "install-model-pack: refused offline_inference_unavailable\n")  # fmt: skip
+    )) == (1, "install-model-pack: refused offline_inference_unavailable (synthetic_verification_failure)\n")  # fmt: skip
     assert not list(target.iterdir()) and not list(data.glob(".model-import-*"))
     assert invoke() == (0, "install-model-pack: ok 1\n")
     loaded = ModelStore(target, Manifest.from_files(target, key), RECORD_KEY).verify_for_load("primary-1")
