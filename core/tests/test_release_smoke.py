@@ -6,6 +6,7 @@ import pytest
 from test_app import World
 
 from atlas_core.intelligence import RuntimeFailure
+from atlas_core.mail_safety import scan_now as REAL_SCAN  # taken at import, before the test setup replaces it
 from atlas_core.mlx_runtime import MlxRuntime
 from atlas_core.release_smoke import _FIXTURE_AMOUNT, _FIXTURE_DIRECTIVE_MARKER, _MeasuredReleaseRuntime, _verify_model_resources, _verify_sourced_answer
 
@@ -428,3 +429,17 @@ def test_release_check_worker_imports_existing_core_and_kit_folders():
     roots = [Path(p) for p in release_smoke._worker_module_roots()]
     assert [p.is_dir() for p in roots] == [True, True]
     assert (roots[1] / "kit" / "__init__.py").is_file() or (roots[1] / "kit").is_dir()
+
+
+def test_the_install_check_needs_no_running_virus_scanner(monkeypatch):
+    from atlas_core import mail_safety
+
+    def down(_data):
+        raise mail_safety.ScannerUnavailable("scanner_not_running")
+
+    monkeypatch.setattr(mail_safety, "clamd_scan", down)
+    monkeypatch.setattr(mail_safety, "scan_now", REAL_SCAN)
+    assert not mail_safety.check_text("The Cedar Pencil invoice total is 38.61 EUR.").usable  # the owner's mail still waits for the scanner
+    with mail_safety.own_fixture():
+        assert mail_safety.check_text("The Cedar Pencil invoice total is 38.61 EUR.").usable
+    assert not mail_safety.check_text("The Cedar Pencil invoice total is 38.61 EUR.").usable

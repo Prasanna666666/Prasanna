@@ -28,6 +28,7 @@ from .identity import H_VERSION, sign_request
 from .intelligence import ModelRuntime, Router, RuntimeFailure, Signals
 from .isolated import IsolatedEngine
 from .mail import InMemoryMailbox
+from .mail_safety import own_fixture
 from .mlx_runtime import MlxRuntime
 from .model_pack import install_fresh_model_pack
 from .models import Manifest, ModelStore
@@ -287,8 +288,10 @@ def _exercise_signed_ask(
     elapsed, finished = [], []
     for trial, fixture in enumerate(fixtures):
         index = core.indexes[fixture.source]
-        index.scan()
-        if index.run(10)["pending"]:
+        with own_fixture():  # the made-up message below is Atlas's own text
+            index.scan()
+            pending = index.run(10)["pending"]
+        if pending:
             raise RuntimeFailure("release_index_not_ready")
         started = monotonic_ns()
         path = _run_fixture(core, key, fixture, trial)

@@ -17,7 +17,9 @@ import struct
 import threading
 import time
 import zipfile
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime
 from email.message import Message
@@ -207,9 +209,23 @@ class MailHeld(OSError):
         self.verdict = verdict
 
 
+_OWN_FIXTURE: ContextVar[bool] = ContextVar("atlas_own_fixture", default=False)
+
+
+@contextmanager
+def own_fixture() -> Iterator[None]:
+    """Only for the install check's made-up message, which is fixed text in Atlas itself: the fixed rules still run, the virus scanner is not needed.
+    On a first install the scanner may not be up yet, and the check must judge the model, not the scanner."""
+    token = _OWN_FIXTURE.set(True)
+    try:
+        yield
+    finally:
+        _OWN_FIXTURE.reset(token)
+
+
 def scan_now(data: bytes) -> str | None:
     """The scanner in use, looked up at call time."""
-    return clamd_scan(data)
+    return None if _OWN_FIXTURE.get() else clamd_scan(data)
 
 
 def check_text(text: str) -> Verdict:
