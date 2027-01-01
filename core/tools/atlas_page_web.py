@@ -282,9 +282,9 @@ def _find(answer: Mapping[str, Any], title: str) -> dict[str, Any] | None:
 
 
 def _empty(name: str = "") -> str:
-    """Nothing to show yet: a quiet picture of the page. No text, no button."""
+    """Nothing to show yet: a quiet picture of the page and one line saying so, so that it does not read as broken. No button."""
     icon = {"money": "money", "health": "wellbeing", "documents": "papers", "travel": "travel", "photos": "photos", "energy": "energy"}.get(name, "photos")
-    return f"<section class='empty-frame' data-kind='empty' aria-hidden='true'><div class='ghosts'><i></i><i></i><i></i></div>{_icon(icon)}</section>"
+    return f"<section class='empty-frame' data-kind='empty'><div class='ghosts' aria-hidden='true'><i></i><i></i><i></i></div>{_icon(icon)}<p>Nothing here yet. Add your data in Settings.</p></section>"
 
 
 # -- the pages ----------------------------------------------------------------------------------------------------------------------------------
@@ -966,7 +966,7 @@ a.tilecard{transition:transform .3s cubic-bezier(.2,.8,.2,1),box-shadow .3s}a.ti
 .stub{grid-area:stub;display:grid;place-content:center;text-align:center;border-left:3px dashed var(--bg);background:var(--accent-soft)}.stub b{font-size:2.5rem;line-height:1;letter-spacing:-.05em;color:var(--accent)}.stub small{font-weight:600}
 .facts{grid-area:facts;display:flex;flex-wrap:wrap;gap:2px 14px;padding:16px 22px 18px;color:var(--muted)}.facts strong{color:var(--ink)}
 /* nothing yet */
-.empty-frame{position:relative;display:grid;place-items:center;min-height:min(60vh,520px);border-radius:34px;background:linear-gradient(150deg,var(--accent-soft),transparent 75%);overflow:hidden}.empty-frame>.i{width:64px;height:64px;color:var(--accent);stroke-width:1.2;animation:breathe 4s ease-in-out infinite}
+.empty-frame{position:relative;display:grid;place-items:center;min-height:min(60vh,520px);border-radius:34px;background:linear-gradient(150deg,var(--accent-soft),transparent 75%);overflow:hidden}.empty-frame>p{position:relative;margin:12px 24px 0;text-align:center;font-weight:650}.empty-frame{align-content:center}.empty-frame>.i{width:64px;height:64px;color:var(--accent);stroke-width:1.2;animation:breathe 4s ease-in-out infinite}
 .ghosts{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:22px}.ghosts i{width:26%;aspect-ratio:.86;border-radius:26px;background:var(--surface);opacity:.5}.ghosts i:first-child{transform:rotate(-5deg)}.ghosts i:last-child{transform:rotate(5deg)}@keyframes breathe{50%{transform:scale(1.08)}}
 /* arrive once */
 .page:not(.settled) :is(.hero,.cover,.collage,.shelf-head,.atlas-map){animation:rise .55s cubic-bezier(.2,.8,.2,1) both}.page:not(.settled) .bento>*{animation:rise .55s cubic-bezier(.2,.8,.2,1) both}.bento>:nth-child(1){animation-delay:.06s}.bento>:nth-child(2){animation-delay:.12s}.bento>:nth-child(3){animation-delay:.18s}.bento>:nth-child(n+4){animation-delay:.24s}

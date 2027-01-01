@@ -127,7 +127,7 @@ HOME_CSS = """
 .home .attached{background:var(--surface-2);border-radius:24px}
 @media (max-width:820px){
 .content:has(.home){padding:0 18px}
-.home .composer{bottom:0;padding-bottom:100px}.home.fresh .composer{padding:0}
+.home .composer{bottom:0;padding-bottom:100px}.home.fresh .composer{padding:0 0 100px}
 .home .page-head{top:14px;right:14px}
 .home .suggestions{flex-direction:column;align-items:flex-start;padding-left:14px}
 .home.fresh .suggestions{padding-bottom:120px}

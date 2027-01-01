@@ -1,5 +1,7 @@
 # 3. iPhone
 
+**The simple way (same screens as the Mac):** install Tailscale on the iPhone or iPad and sign in with the account the Mac uses, open the address the Mac set-up printed in Safari, then tap Share and "Add to Home Screen". The Mac must be on with Atlas open. The rest of this page is for the separate native app.
+
 The iPhone app talks to the Atlas Core on your Mac. The Mac must be on, awake and logged in. **Install and pair once; after that, opening Atlas on iPhone reconnects automatically.** You do not reinstall, re-pair, or repeat setup each time. If the Mac is asleep or unreachable, the app tells you it cannot connect; it does not pretend an old answer is current.
 
 **First:** finish [the Mac guide](1-MAC.md).

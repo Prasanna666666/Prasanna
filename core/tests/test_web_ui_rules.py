@@ -126,21 +126,22 @@ def test_page_draws_visuals_from_the_core_and_no_text_list():
     assert "<p" not in html  # no explanation paragraph
 
 
-def test_page_with_no_source_shows_a_blank_frame_only():
+def test_page_with_no_source_says_in_one_line_that_nothing_is_there():
     html = atlas_page_web.block(_FakeLink({"status": "no_source", "visuals": []}), "health")
-    assert html.startswith("<section class='empty-frame' data-kind='empty' aria-hidden='true'>") and re.sub(r"<[^>]+>", "", html).strip() == ""
-    assert "<a " not in html and "<button" not in html and "<p>" not in html and "Allow" not in html and "Connect" not in html
+    assert html.startswith("<section class='empty-frame' data-kind='empty'>")
+    assert re.sub(r"<[^>]+>", "", html).strip() == "Nothing here yet. Add your data in Settings."
+    assert "<a " not in html and "<button" not in html and "Allow" not in html and "Connect" not in html
 
 
-def test_page_with_no_core_shows_the_same_blank_frame():
+def test_page_with_no_core_shows_the_same_frame():
     html = atlas_page_web.block(None, "travel")
     assert "empty-frame" in html and "<a " not in html and "Connect" not in html
 
 
-def test_empty_money_page_has_no_button_and_no_paragraph():
+def test_empty_money_page_has_no_button_and_one_line():
     page_html = atlas_page_web.block(_FakeLink({"status": "no_source", "visuals": []}), "money")
-    assert "<button" not in page_html and "<a " not in page_html and "<p>" not in page_html and "<p " not in page_html
-    assert re.sub(r"<[^>]+>", "", page_html).strip() == ""  # no line of text at all
+    assert "<button" not in page_html and "<a " not in page_html
+    assert page_html.count("<p>") == 1
     assert "empty-frame" in page_html
 
 

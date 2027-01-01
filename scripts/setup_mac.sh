@@ -188,5 +188,10 @@ fi
 
 echo
 echo "Atlas is set up. From now on click Atlas, or Atlas Website for your browser. Both are in your Applications folder and start everything."
+# iPhone and iPad open the same pages over the owner's private Tailscale network.
+if [ -z "$QUIET" ]; then
+  if ! command -v tailscale >/dev/null 2>&1 && [ ! -d /Applications/Tailscale.app ] && [ -n "$BREW" ]; then "$BREW" install --quiet --cask tailscale-app; fi
+  "$ENV/bin/python3" scripts/phone_access.py
+fi
 # Start it: the Mac app, whose window shows the website's pages; without the app, the website in the browser.
 [ -n "$QUIET" ] || open "$HOME/Applications/Atlas.app" 2>/dev/null || open "$HOME/Applications/Atlas Website.app"

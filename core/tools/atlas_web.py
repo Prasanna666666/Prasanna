@@ -119,6 +119,20 @@ FONT_FILES = {
 MAX_UPLOAD = 20 * 1024 * 1024
 ALLOWED = {".txt", ".md", ".pdf", ".docx"}
 COOKIE = "atlas_token"
+HOME_SCREEN = b"<meta name='apple-mobile-web-app-capable' content='yes'><meta name='apple-mobile-web-app-title' content='Atlas'>"  # iPhone, iPad
+
+
+def remote_access(settings: Path) -> dict[str, str] | None:
+    """The name and account scripts/phone_access.py wrote down, or None when the file is absent or not as written."""
+    try:
+        held = json.loads(settings.read_text())
+        host, login = held["host"], held["login"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    usable = isinstance(host, str) and isinstance(login, str) and host.endswith(".ts.net") and "@" in login
+    return {"host": host, "login": login} if usable else None
+
+
 INLINE_SCRIPT = re.compile(rb"<script\b(?![^>]*\ssrc\s*=)([^>]*)>", re.IGNORECASE)  # F2: a script tag without src
 PLAIN_FAILURE = b"Something went wrong inside Atlas. Nothing was changed. Try again, or restart Atlas if it keeps happening."
 
@@ -183,6 +197,7 @@ class Site:
             self._pin()  # pinned at start, so a later move of the path cannot change which folder receives uploads
         self.photos = photos or docs  # the photo folder (may hold sub-folders); the documents folder when none is given
         self.token = secrets.token_urlsafe(16)
+        self.remote: dict[str, str] | None = None  # the owner's iPhone and iPad over Tailscale; None keeps the website on this Mac only
         self.home_kept = atlas_home_keep.Kept(docs)  # SCR-01: the open conversation and unsent words
         self.scan = ScanJob()
         self.browsing = compare_web.Comparisons()  # BRW-03: the sample product comparison, in memory only
@@ -576,7 +591,7 @@ class Handler(BaseHTTPRequestHandler):
         nonce = secrets.token_urlsafe(16)  # F2: a fresh nonce for every response; only inline scripts that carry it run
         if kind.startswith("text/html"):
             body = self._typed_in_chat(body)
-            body = body.replace(b"</head>", FAVICON_LINK + b"</head>", 1)
+            body = body.replace(b"</head>", FAVICON_LINK + HOME_SCREEN + b"</head>", 1)
             body = INLINE_SCRIPT.sub(lambda tag: b'<script nonce="' + nonce.encode() + b'"' + tag.group(1) + b">", body)
         self.send_response(status)
         self.send_header("Content-Type", kind)
@@ -602,16 +617,31 @@ class Handler(BaseHTTPRequestHandler):
         """F4: a constant-time comparison. Both sides are bytes, so a header with odd characters cannot raise."""
         return hmac.compare_digest(given.encode("utf-8", "replace"), self.site.token.encode("utf-8"))
 
+    def _remote_ok(self) -> bool:
+        """A request from the owner's own Tailscale account through `tailscale serve`, which adds this header itself and drops any sent to it.
+        A page of another site cannot use it: the browser says where such a request comes from."""
+        remote = self.site.remote
+        return (
+            remote is not None
+            and self.headers.get("Host", "") == remote["host"]
+            and self.headers.get("Tailscale-User-Login", "") == remote["login"]
+            and self.headers.get("Sec-Fetch-Site", "same-origin") in ("same-origin", "none")
+        )
+
     def _cookie_ok(self) -> bool:
+        if self._remote_ok():
+            return True
         jar = self.headers.get("Cookie", "")
         return any(self._same_token(part.strip().removeprefix(f"{COOKIE}=")) for part in jar.split(";") if part.strip().startswith(f"{COOKIE}="))
 
     def _host_ok(self) -> bool:
-        return self.headers.get("Host", "").split(":")[0] in ("127.0.0.1", "localhost")
+        return self._remote_ok() or self.headers.get("Host", "").split(":")[0] in ("127.0.0.1", "localhost")
 
     def _origin_ok(self) -> bool:
         """F3: a browser sends Origin on a cross-site POST. An Origin must be this server's own; with no Origin the POST must carry the token."""
         origin = self.headers.get("Origin")
+        if self.site.remote is not None and self._remote_ok():
+            return origin == f"https://{self.site.remote['host']}"  # no cookie stands behind these, so the Origin must say it
         if origin is None:
             return self._cookie_ok()
         return origin == f"http://{HOST}:{self.server.server_port}"
@@ -2225,7 +2255,7 @@ def main() -> int:
     if photos is not None:
         photos.mkdir(parents=True, exist_ok=True)
     site = Site(docs, save_topics=not options.no_index, photos=photos)
-    site.old_pages_closed = True
+    site.old_pages_closed, site.remote = True, remote_access(Path.home() / "Library" / "Application Support" / "Atlas" / "website" / "remote.json")
     site.speech = _mac_speech()
     # UC-060: playback only from a host-qualified installed offline renderer for this platform; otherwise None and Hear stays disabled
     site.playback, _ = speech_playback.qualify(speech_playback.PROFILES, sys.platform, playback_web.answer_resolver(lambda: site.core_link))

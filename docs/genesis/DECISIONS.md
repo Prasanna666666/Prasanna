@@ -2109,3 +2109,11 @@ The installer installs Homebrew itself when it is missing (the virus scanner nee
 ## 1 Jan 2027: the Mac app shows the website's pages (owner: every app identical, common code common)
 
 The Mac app window is a web view of the website on 127.0.0.1, so there is one set of screens; other addresses open in the browser. This replaces the 24 Dec direction that the Mac client's own SwiftUI screens are the product. The old screens in native/macos/Sources/AtlasMacUI are no longer shown and are removed once the window is confirmed on the owner's Mac. The iPhone app keeps its own screens until the website can be reached from the phone with the phone's pairing and signing, which it cannot today.
+
+## 1 Jan 2027: iPhone and iPad open the website over Tailscale (owner)
+
+`tailscale serve` publishes the website to the owner's own tailnet only, never the public Internet. The website accepts such a request without its token when Tailscale's identity header names the owner's account, the host is this Mac's tailnet name, and the request is not from another site; changes also need the right Origin. The phone then has the same authority as the website on the Mac, which is wider than the paired native app had. A program of another user account on this Mac could forge that header on 127.0.0.1; the Mac is a single-owner computer. Add to Home Screen replaces installing the native app.
+
+## 1 Jan 2027: an empty page says so in one line (owner: why is it blank)
+
+The wordless picture read as a broken page. It now says "Nothing here yet. Add your data in Settings." The chat box also sits above the bottom menu on a phone.
