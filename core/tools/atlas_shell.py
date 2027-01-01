@@ -11,6 +11,7 @@ from html import escape
 TOP = (
     ("home", "Chat", "/home", "M4 5h16v11H9l-5 4zM8 9h8M8 12h5"),
     ("today", "Today", "/pages/today", "M12 3v2m0 14v2M3 12h2m14 0h2M5.6 5.6 7 7m10 10 1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"),
+    ("mail", "Mail", "/mail", "M4 6h16v12H4zM4 7l8 6 8-6"),
 )
 MY_LIFE = (
     ("photos", "Photos", "/pages/photos", "M4 5h16v14H4zM4 16l4.5-4.5L12 15l2.5-2.5L20 17M9 9.5a1.2 1.2 0 1 0 0-.01"),
@@ -34,7 +35,6 @@ QUIET = (
 OTHERS = (
     ("radar", "Radar", "/radar", "M12 3a9 9 0 1 0 9 9M12 7a5 5 0 1 0 5 5M12 12l7-7"),
     ("practice", "Practice", "/practice", "M4 5h16v11H9l-5 4zM8 9h8M8 12h5"),
-    ("mail", "Mail", "/mail/connect", "M4 6h16v12H4zM4 7l8 6 8-6"),
     ("occasions", "Dates", "/occasions", "M7 3v3m10-3v3M4 8h16v12H4zM8 12h3m2 0h3M8 16h3"),
     ("calendar", "Calendar", "/calendar", "M4 5h16v15H4zM4 10h16M8 3v4m8-4v4M8 14h3m2 0h3M8 17h3"),
 )

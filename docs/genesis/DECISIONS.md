@@ -2049,3 +2049,7 @@ Recommended option taken (owner direction: answers must be accurate and must not
 3. Connecting Gmail or Outlook is the read permission (mail and attachments). Disconnecting withdraws it and deletes the copy. Reason: owner direction: no permission to read, only to send.
 4. Sending needs one approval per message, bound to the exact recipients, subject and body, through the Action Gateway (`mail.send`). No remembered approval, no automatic send, no retry of an unknown outcome. The Apple Mail send path is removed.
 5. Every mail passes `mail_safety` before anything of its content is stored, indexed or shown (MAIL-12). Blocked or unchecked mail shows only sender and subject with the reason; unchecked mail is read again once the scanner answers.
+
+### 1 Jan 2027 - One Mail screen on the website
+
+Owner direction: a mail page that leads through the mail needing action, opens messages and attachments, and writes and sends. `/mail` is that one screen, with its own menu entry after Today. It replaces the earlier rule of no separate mail page for this one address only; the old search and read addresses stay closed. It shows what needs the owner first, then recent mail and drafts. Held mail shows sender and subject only. Sending shows the exact message and needs "Send now" each time. Evidence: `core/tests/test_web_mail_screen.py`.

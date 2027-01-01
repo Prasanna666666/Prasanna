@@ -66,6 +66,7 @@ import atlas_letter_web  # noqa: E402
 import atlas_library_web  # noqa: E402
 import atlas_local_records  # noqa: E402
 import atlas_mail_connect_web as mail_connect_web  # noqa: E402
+import atlas_mail_web as mail_web  # noqa: E402
 import atlas_memory_web  # noqa: E402
 import atlas_next_workspaces  # noqa: E402
 import atlas_occasions_web  # noqa: E402
@@ -1346,6 +1347,13 @@ class Handler(BaseHTTPRequestHandler):
             return self._today(query.get("step", [""])[0][:64])
         if parts.path == atlas_briefing_web.TODAY_SOURCE:
             return self._send(200, atlas_briefing_web.today_source(self.site.core_link, query, self._today_document, self.site.docs))
+        if parts.path == mail_web.PATH:
+            return self._send(200, mail_web.page(self.site.core_link, query))
+        if parts.path == mail_web.FILE_PATH:  # a checked attachment, always a download
+            found = mail_web.attachment(self.site.core_link, query)
+            if found is None:
+                return self._send(404, b"That file is not available.", "text/plain; charset=utf-8")
+            return self._send(200, found[0], "application/octet-stream", {"Content-Disposition": f"attachment; filename*=UTF-8''{found[1]}"})
         if parts.path == "/mail/connect":
             return self._send(200, mail_connect_web.connect_page(self.site.core_link, query.get("notice", [""])[0][:200]))
         if parts.path == "/chat/live":  # the open chat reads the running answer from here; the page itself is never fetched again for it
@@ -1438,6 +1446,17 @@ class Handler(BaseHTTPRequestHandler):
         notice = mail_connect_web.disconnect(self.site.core_link)
         self._send(303, b"", "text/plain", {"Location": "/connections?notice=" + quote(notice[:200])})
 
+    def _mail_post(self, path: str) -> None:
+        """The Mail screen's forms: write, save, discard, review and send."""
+        try:
+            form = read_form(self, mail_web.MAX_FORM_BYTES, keep_blank=True)
+        except ValueError:
+            return self._send(413, b"The form is empty or too large.", "text/plain")
+        body, location = mail_web.post(self.site.core_link, path, form)
+        if body is None:
+            return self._send(303, b"", "text/plain", {"Location": location})
+        return self._send(200, body)
+
     def _connections_post(self, path: str) -> None:
         """CON-01: connection actions use the Core-owned provider connector."""
         length = int(self.headers.get("Content-Length", "0") or 0)
@@ -1462,6 +1481,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._workspace_post(parts.path)
         if parts.path in ("/mail/connect", "/mail/disconnect"):
             return self._gmail_post(parts.path)
+        if parts.path in mail_web.POST_PATHS:
+            return self._mail_post(parts.path)
         if parts.path == "/attachments/review":  # UC-L05: confirm one recognised draft through the Core
             if self.site.core_post is None:
                 return self._send(200, atlas_attachment_web.render("", None, "Sign in to the Core to confirm text."))

@@ -109,7 +109,7 @@ def test_disconnect_uses_the_core_and_clears_the_single_connection(server):
 
 def test_separate_mail_search_and_read_pages_are_not_served(server):
     port, site, _ = server
-    for path in ("/mail", "/mail/gmail/read", "/mail/gmail/ask", "/mail/drafts", "/mail/attachment"):
+    for path in ("/mail/gmail/read", "/mail/gmail/ask", "/mail/drafts", "/mail/attachment"):  # /mail is the one Mail screen (owner, 1 Jan 2027)
         status, _, _ = send(port, "GET", path, cookie=site.token)
         assert status == 404
     status, _, location = send(port, "GET", "/mail/gmail", cookie=site.token)

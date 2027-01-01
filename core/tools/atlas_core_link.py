@@ -72,6 +72,7 @@ FETCH_PATHS = frozenset(
         "/v1/records/contacts",  # UC-L25: the two contacts of a possible-duplicate notice
         "/v1/attention",  # UC-L25: which two records a possible-duplicate notice is about
         "/v1/storage",  # UC-L24, UC-L25: the storage view, read only
+        "/v1/mail/drafts",  # the owner's saved drafts
         "/v1/actions/receipts",  # UC-015: what was done and what can be undone
         "/v1/actions/policy",  # UC-015: which actions are reversible and how
         "/v1/actions/pending",  # PRD-4-01: the approval queue (names and expiry only; each draft is read by review)
@@ -194,6 +195,12 @@ POST_PATHS = frozenset(
 # MAIL-03 / PRD-O04: one selected message's attachments. The access switch and the four selected-message routes only; never a mailbox-wide attachment search.
 ATTACHMENT_PATHS = frozenset(
     {
+        "/v1/mail/list",  # the Mail screen: reads from the checked local copy
+        "/v1/mail/open",
+        "/v1/mail/attachment",
+        "/v1/mail/drafts",  # saved drafts; nothing here sends
+        "/v1/mail/drafts/open",
+        "/v1/mail/drafts/discard",
         "/v1/mail/attachments/access",
         "/v1/mail/attachments/review",
         "/v1/mail/attachments/preview",
@@ -374,6 +381,15 @@ class CoreLink:
             return None
         try:
             value = self._client.post_json("/v1/actions", {"action": name, "payload": dict(payload), "idempotency_key": idempotency_key})
+        except ClientError:
+            return None
+        return value if isinstance(value, dict) else None
+
+    def mail_send(self, payload: dict[str, Any], idempotency_key: str, approval_id: str = "") -> dict[str, Any] | None:
+        """Ask to send, or send, one message through the Core's Action Gateway. The Core binds the owner's approval to this exact payload."""
+        body = {"action": "mail.send", "payload": dict(payload), "idempotency_key": idempotency_key} | ({"approval_id": approval_id} if approval_id else {})
+        try:
+            value = self._client.post_json("/v1/actions", body)
         except ClientError:
             return None
         return value if isinstance(value, dict) else None

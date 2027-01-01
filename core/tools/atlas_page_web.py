@@ -644,7 +644,8 @@ def _day_glance(answer: Mapping[str, Any]) -> str:
         part = _find(answer, title)
         if part:
             rows = "".join(f"<li><b>{_e(row['label'])}</b><small>{_e(words(row['value']))}</small></li>" for row in part["items"])
-            out += f"<section class='plan-card{' later' if title == 'Coming up' else ''}' aria-label='{title}'><h2>{title}</h2><ul>{rows}</ul></section>"
+            head = f"<a href='/mail'>{title}</a>" if title == "Mail needing you" else title
+            out += f"<section class='plan-card{' later' if title == 'Coming up' else ''}' aria-label='{title}'><h2>{head}</h2><ul>{rows}</ul></section>"
     return f"<div class='day'>{out}</div>" if out else ""
 
 

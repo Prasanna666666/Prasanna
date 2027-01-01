@@ -25,7 +25,7 @@ playwright = pytest.importorskip("playwright.sync_api")
 
 PAGES = ["/home", "/today", "/photos", "/documents", "/health", "/travel", "/finance", "/house", "/actions", "/settings", "/radar", "/practice"]
 VIEWPORTS = [(1280, 800), (1024, 768), (768, 1024), (600, 800), (430, 932), (390, 844)]
-WORKSPACES = ["Chat", "Today", "Photos", "Documents", "Health", "Travel", "Finance", "Home & Energy", "Activity", "Settings"]
+WORKSPACES = ["Chat", "Today", "Mail", "Photos", "Documents", "Health", "Travel", "Finance", "Home & Energy", "Activity", "Settings"]
 
 FIT = """
 () => {
@@ -83,7 +83,7 @@ def test_the_sidebar_holds_the_workspaces_activity_and_settings_only(served):
         assert page.goto(base + "/home").status == 200
         labels = page.evaluate("() => Array.from(document.querySelectorAll('aside.side nav a')).map(a => a.textContent.trim())")
         assert labels == WORKSPACES, labels
-        for name in ("Radar", "Practice", "Mail", "Dates", "Calendar", "Plans"):
+        for name in ("Radar", "Practice", "Dates", "Calendar", "Plans"):
             assert name not in labels, name
     finally:
         page.close()

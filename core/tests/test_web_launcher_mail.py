@@ -91,7 +91,7 @@ def test_the_home_form_has_no_separate_gmail_or_per_question_web_mode(server):
 
 def test_no_separate_mail_search_read_or_attachment_pages_are_served(server):
     port, site, _, _ = server
-    for path in ("/mail", "/mail/gmail/read", "/mail/gmail/ask", "/mail/drafts", "/mail/attachment"):
+    for path in ("/mail/gmail/read", "/mail/gmail/ask", "/mail/drafts", "/mail/attachment"):  # /mail is the one Mail screen (owner, 1 Jan 2027)
         status, _, _ = request(port, "GET", path, cookie=site.token)
         assert status == 404
     status, _, location = request(port, "GET", "/mail/gmail", cookie=site.token)
