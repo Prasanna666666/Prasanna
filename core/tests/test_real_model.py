@@ -21,6 +21,7 @@ from atlas_core.attachment_answer import answer_offline_sample
 from atlas_core.intelligence import RuntimeFailure
 from atlas_core.isolated import IsolatedEngine
 from atlas_core.mlx_runtime import MlxRuntime
+from atlas_core.sandbox import WorkerReadScope
 
 MODEL = os.environ.get("ATLAS_REAL_MODEL_DIR", "")
 pytestmark = pytest.mark.skipif(not MODEL, reason="needs a real model folder (ATLAS_REAL_MODEL_DIR)")
@@ -78,8 +79,11 @@ def runtime():
         engine = IsolatedEngine("llama_cpp")  # the runtime for a machine without Apple's graphics chip, in the unchanged closed worker
         engine.load_with_context(MODEL, CONTEXT)
     else:
-        engine = Engine("mlx")
-        engine.load(MODEL)
+        # on a Mac the worker starts only under the strict profile, as the installed Core starts it
+        strict = sys.platform == "darwin"
+        scope = WorkerReadScope(str(Path(MODEL).resolve().parent)) if strict else None
+        engine = Engine("mlx", owner_scope=scope, strict_mlx_candidate=strict)
+        engine.load(str(Path(MODEL).resolve()))
     assert engine.network_denied in ("launcher", "seccomp")
     made = MlxRuntime(engine)
     made._loaded = {"real"}
