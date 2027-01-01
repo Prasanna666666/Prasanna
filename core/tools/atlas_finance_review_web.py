@@ -313,10 +313,7 @@ def _figures(view: dict[str, Any]) -> str:
     listed = _records(view["records"]) if view["records"] else "<p>No records in these dates.</p>"
     if view["record_count"] > len(view["records"]):
         listed += f"<p>The newest {len(view['records'])} of {view['record_count']} are listed. Choose shorter dates to see the others.</p>"
-    return (
-        f"<div class='fin-panels'>{''.join(cards)}</div><p><small>Currencies are never added together or converted.</small></p>"
-        f"<details><summary>Records in these dates ({view['record_count']})</summary>{listed}</details>"
-    )
+    return f"<div class='fin-panels'>{''.join(cards)}</div><details><summary>Records in these dates ({view['record_count']})</summary>{listed}</details>"
 
 
 def _filters(view: dict[str, Any], kept: dict[str, str]) -> str:
@@ -433,9 +430,7 @@ def _plans(view: dict[str, Any], kept: dict[str, str], typed: dict[str, str]) ->
         panels.append(f"<section class='fin-panel' id='plan-{_text(unit)}'><h3>{_text(unit)}</h3>{_scenario_form(baseline, kept, typed)}{result}</section>")
     if not panels:
         return ""
-    return (
-        f"<h2>Plan ahead</h2><p>Change any figure and recalculate. Exact decimals, computed by code. Nothing is saved, paid or invested.</p>{''.join(panels)}"
-    )
+    return f"<h2>Plan ahead</h2>{''.join(panels)}"
 
 
 def page(view: dict[str, Any] | None, kept: dict[str, str], notice: str = "", typed: dict[str, str] | None = None) -> bytes:
@@ -466,8 +461,7 @@ def page(view: dict[str, Any] | None, kept: dict[str, str], notice: str = "", ty
     return (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
         "<title>Finance review</title><style>" + _CSS + _PAGE_CSS + _CSS_REVIEW + "</style></head><body>" + open_shell("finance")
-        + "<div class='content-head'><h1>Review your money</h1><p class='lead'>Atlas checks your records and documents. You decide. Nothing is merged, deleted or paid. "
-        "<a href='/pages/money'>Back to Finance</a></p></div>"
+        + "<div class='content-head'><h1>Review your money</h1></div>"
         + _notice(notice) + body + close_shell() + "</body></html>"
     ).encode()  # fmt: skip
 
@@ -536,8 +530,7 @@ def _source_page(result: dict[str, Any] | None) -> bytes:
         body = (
             f"<p><strong>Original locator:</strong> {_text(result['path'])}</p>"
             f"<p><strong>Checked text version:</strong> <code>{_text(result['version'])}</code></p>"
-            "<p>The selected original still matches the indexed bytes. These are the exact extracted or reviewed lines used by Finance, "
-            "including whitespace; not a native rendering of the file.</p>" + rows
+            "" + rows
         )
     return (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"

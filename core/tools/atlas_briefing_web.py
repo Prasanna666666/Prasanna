@@ -329,7 +329,7 @@ def notifications_page(link: Any, notice: str = "") -> bytes:
     return _page(
         "Notifications",
         notice,
-        f"<p>Normal notifications wait during quiet hours, 22:00 to 07:00. Opening a review changes nothing.</p>{listed}<h2>Categories</h2><ul>{switches}</ul>",
+        f"{listed}<h2>Categories</h2><ul>{switches}</ul>",
     )
 
 
@@ -363,10 +363,7 @@ def duplicate_page(link: Any, item_id: str) -> bytes:
     reply = link.fetch(ATTENTION) if link is not None else None
     if reply is None:
         return _page(title, "", "<p>The pair cannot be read now: the Core did not answer.</p>")
-    scope = (
-        "<p><small>These notices are about calendar events and contacts. Repeated money entries are not shown here: "
-        "see the <a href='/pages/money'>Finance page</a>.</small></p><p><a href='/notifications'>Back to notifications</a></p>"
-    )
+    scope = "<p><a href='/notifications'>Back to notifications</a></p>"
     for item in _rows(reply.get("items")):
         key, area = str(item.get("key")), str(item.get("area"))
         parts = key.split(":")

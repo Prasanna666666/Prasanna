@@ -688,7 +688,7 @@ def _calendar_card(found: tuple[list[dict[str, Any]], bool] | None, choice: Choi
     hidden = {"metric": choice.metric, "range": choice.span, **(choice.dates() if choice.span == "custom" else {})}
     keep = "".join(f"<input type='hidden' name='{name}' value='{text(value)}'>" for name, value in hidden.items())
     return (
-        "<section class='card' id='appointments'><h2>Appointments</h2><p class='note'>Your calendar records from this period onwards. Atlas does not guess which are medical; search for the ones you mean.</p>"
+        "<section class='card' id='appointments'><h2>Appointments</h2>"
         f"<form method='get' action='/health#appointments'>{keep}<label>Search your calendar <input name='find' value='{text(choice.find)}' maxlength='80'></label> <button type='submit'>Search</button></form>"
         f"{f'<ul>{items}</ul>' if items else '<p>No calendar records match.</p>'}{more}{partial}</section>"
     )

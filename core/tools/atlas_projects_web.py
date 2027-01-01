@@ -311,7 +311,7 @@ def _local_body(snapshot: Snapshot | None, view: str, today: date, offset: str, 
     explain = (
         "<p>Your own application stages and suitability notes. Saving a stage does not contact an employer or submit an application.</p>"
         if view == "career"
-        else "<p>Your saved deliverables, decisions and deadlines.</p>"
+        else ""
     )
     if focus and not any(row["id"] == focus for row in visible):
         explain += "<p role='alert'>That project is not in this returned view.</p>"
@@ -357,10 +357,7 @@ def _work_body(link: Any, today: date) -> str:
         if stage in WORK_GROUPS:
             cards.setdefault(stage, []).append(_work_card(row, by_id, today))
     coverage = "More items exist at this service; this list is partial." if report.get("more") else "Complete reported list for this service only."
-    return (
-        "<p>Explicit read from the one currently connected work service. These are provider-reported statuses, not your personal records. No write, external message or second provider is requested here.</p>"
-        + f"<p class='prj-summary' role='status'>{len(rows)} reported items. {_e(coverage)}</p>{_columns(WORK_GROUPS, cards)}"
-    )
+    return "" + f"<p class='prj-summary' role='status'>{len(rows)} reported items. {_e(coverage)}</p>{_columns(WORK_GROUPS, cards)}"
 
 
 def page(link: Any, today: date, view: str = "local", *, notice: str = "", receipt: str = "", offset: str = "", focus: str = "", draft_html: str = "") -> bytes:  # noqa: PLR0913 - one view and its optional owner draft

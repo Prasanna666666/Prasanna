@@ -251,7 +251,7 @@ def _feed_result(result: dict[str, Any], today: date, *, public: bool = False) -
         "<label>Focus on my interests <input id='news-interest' type='search' placeholder='AI, technology, science…' maxlength='120'></label>"
         "<label>Reported calendar date <select id='news-days'><option value=''>All returned dates</option>"
         f"<option value='{today.isoformat()}'>Today</option><option value='{(today - timedelta(days=6)).isoformat()}'>Last 7 calendar days</option>"
-        "</select></label><p class='news-meta'>Filters only these returned headlines, on this computer; your interest text is not sent to the publisher.</p>"
+        "</select></label>"
         f"<p id='news-visible' class='news-meta' role='status'>{len(rows)} of {len(rows)} returned headlines shown.</p>"
         f"<div class='news-grid'>{''.join(_headline(row) for row in rows)}</div>"
         + _source_reports(result.get("source_reports"))
@@ -272,8 +272,7 @@ def _brief_options() -> str:
         "<label>News interest (matches at least one full word) <input name='interest' maxlength='120' placeholder='AI models, astronomy, chips'></label>"
         "<label>Look back <select name='days'><option value='7'>7 days</option><option value='30'>30 days</option><option value='1'>24 hours</option></select></label>"
         "<label><input type='checkbox' name='brief' value='yes'> Use the local model to select exact source quotes about this interest</label>"
-        "<p>Atlas sends only selected public feed data to its local model, never your interest or personal records to a publisher. "
-        "No automated refresh is enabled here.</p></details>"
+        "</details>"
     )
 
 
@@ -307,7 +306,7 @@ def _html(body: str) -> bytes:
     return (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
         f"<title>Atlas News</title><style>{CSS}{PAGE_CSS}</style></head><body>{open_shell('news')}"
-        "<header class='news-top'><div><h1>News desk</h1><p>Follow developments without mixing reports, analysis and speculation.</p></div>"
+        "<header class='news-top'><div><h1>News desk</h1></div>"
         "<a href='/pages/today'>Back to Today</a></header>"
         f"{body}{close_shell()}<script>{PAGE_SCRIPT}</script></body></html>"
     ).encode()
@@ -373,7 +372,7 @@ def _brief_result(brief: dict[str, Any]) -> str:
     return (
         f"<section class='card'><h2>Your news briefing: {_e(brief.get('interest'))}</h2><p>As of {_e(brief.get('as_of'))}; previous {_e(brief.get('days'))} days.</p>"
         f"<p class='news-coverage'>{counts} Publisher claims, not independently verified. Different URLs may cover the same event; no claim of complete live coverage.</p>"
-        "<p>Headlines match at least one full word from your selected interest; matches are ranked by word count then date. This is not semantic retrieval. Conflicts from returned feed snapshots are listed separately even if outside this interest or date range.</p>"
+        ""
         + _source_reports(brief.get("source_reports"))
         + _conflict_panel(brief.get("conflict_evidence"), coverage.get("conflicts_omitted"))
         + (

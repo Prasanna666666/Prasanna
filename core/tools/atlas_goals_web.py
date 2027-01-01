@@ -152,10 +152,7 @@ def _goal(goal: dict[str, Any]) -> str:
 
 
 def _prepare_form(goal: dict[str, Any], milestone_id: str | None, label: str) -> str:
-    return (
-        f"<form method='post' action='/goals/prepare'>{_ids(goal, milestone_id=milestone_id or '')}<button class='btn' type='submit'>{label}</button></form>"
-        "<p class='muted'>The local model reads only the sources you allowed. Nothing is changed.</p>"
-    )
+    return f"<form method='post' action='/goals/prepare'>{_ids(goal, milestone_id=milestone_id or '')}<button class='btn' type='submit'>{label}</button></form>"
 
 
 def _focus(found: dict[str, Any]) -> str:

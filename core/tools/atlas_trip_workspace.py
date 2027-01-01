@@ -153,7 +153,7 @@ def map_svg(rows: list[dict[str, Any]]) -> str:
     names = "".join(f"<li>{_e(r['title'])}, {_e(r['place'])}</li>" for r in placed)
     return (
         f"<figure class='card'><svg viewBox='0 0 {MAP_WIDTH} {MAP_HEIGHT}' width='100%' role='img' aria-label='Map of {len(placed)} trip stops in time order'>"
-        f"{''.join(lines)}{marks}</svg><figcaption>North is up. Drawn from your coordinates; dashed lines are straight, not routes.</figcaption>"
+        f"{''.join(lines)}{marks}</svg>"
         f"<ol>{names}</ol><ul>{''.join(legs)}</ul></figure>"
     )
 
@@ -206,7 +206,7 @@ def panel(trip: dict[str, Any], bookings: list[dict[str, Any]] | None = None) ->
         days.setdefault(day, []).append(block)
     listing = "".join(f"<section><h3>{_e(day)}</h3><div class='panels'>{''.join(blocks)}</div></section>" for day, blocks in days.items())
     return (
-        "<section><h2>Editable trip plan</h2><p>Stops are ordered by exact time, and edits stay on this trip. Travel buffers and speeds are your assumptions; no map route or live travel time has been checked.</p>"
+        "<section><h2>Editable trip plan</h2>"
         + map_svg(rows)
         + (
             f"<p role='alert'>{len(alerts)} scheduling conflicts</p><ul>{warnings}</ul>"

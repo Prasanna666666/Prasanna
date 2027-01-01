@@ -322,6 +322,4 @@ def respond(path: str, form: dict[str, str], summary: dict[str, Any] | None, fet
         if chosen
         else "<p>Choose what to take to your appointment, then read it through before you save it.</p>"
     )
-    return _page(
-        f"{shown}{review}{_form(form, measures, parts, entries, calendar, digest, log is not None)}<p class='note'>Atlas does not keep or send the dossier. The file is saved by your browser.</p>"
-    ), {}
+    return _page(f"{shown}{review}{_form(form, measures, parts, entries, calendar, digest, log is not None)}"), {}

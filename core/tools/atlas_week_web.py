@@ -269,7 +269,7 @@ def _history(plan: dict[str, Any]) -> str:
         for row in reversed(revisions)
     )
     return (
-        "<section class='card'><h2>Earlier meal plans</h2><p>Each previous plan is preserved, including same-week revisions. Opening one keeps your current plan in history.</p>"
+        "<section class='card'><h2>Earlier meal plans</h2>"
         + f"<p class='note'>{len(revisions)} of {MAX_ARCHIVE} preserved revisions. At the limit, replacing a plan is refused rather than deleting history.</p>"
         + f"<ul>{rows}</ul></section>"
     )

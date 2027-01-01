@@ -194,7 +194,7 @@ def _chart(item: dict[str, Any], key: str) -> str:
         f"<svg class='spark' viewBox='0 0 320 100' role='group' aria-label='{_text(name)}'>"
         f"<line class='axis' x1='0' y1='92' x2='320' y2='92'/>{line}{points}</svg>"
         f"<ul class='visually-hidden'>{values}</ul>"
-        f"<p class='note'>Dashed line joins the first and latest reading only.{gap}</p>{picks}"
+        f"<p class='note'>{gap.strip()}</p>{picks}"
     )
 
 
@@ -362,7 +362,7 @@ def _goal_body(goal: dict[str, str], progress: dict[str, Any]) -> str:
         return (
             f"<p><strong>{progress['met_days']} of {progress['recorded']}</strong> recorded days met, in the last {GOAL_DAYS} days.{left}</p>"
             f"<progress max='{GOAL_DAYS}' value='{progress['met_days']}' aria-label='Days met'></progress><ul>{rows}</ul>"
-            "<p class='note'>A day's total adds every reading of that day. Two devices recording the same activity are both counted.</p>"
+            ""
         )
     said = f"<p>Latest {_text(progress['latest'])} {unit} on {_text(progress['latest_date'])}: <strong>"
     said += "target met</strong>." if progress["met"] else f"{_text(progress['remaining'])} {unit} to go</strong>."
@@ -409,7 +409,7 @@ def goals_section(summary: dict[str, Any] | None, held: dict[str, Any] | None, s
         "<label>Direction <select name='direction'><option value='at_least'>At least</option><option value='at_most'>At most</option></select></label> "
         "<label>Target <input name='target' required inputmode='decimal' maxlength='20'></label> <button type='submit'>Save goal</button></form></details>"
     )
-    return f"{head}{notice}{rows or '<p>No goals yet.</p>'}{asked}{form}<p class='note'>The targets are your own. Atlas gives no advice on what they should be.</p></section>"
+    return f"{head}{notice}{rows or '<p>No goals yet.</p>'}{asked}{form}</section>"
 
 
 def health_page(  # noqa: PLR0913 - one optional part of the page per argument

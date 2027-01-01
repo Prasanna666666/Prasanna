@@ -180,11 +180,7 @@ def _source_controls(keys: tuple[str, ...]) -> str:
             f"<li><a href='{_e(href)}' target='_blank' rel='noopener noreferrer'>{_e(label)}</a> "
             f"<button type='submit' name='{REMOVE_FIELD}' value='{_e(key)}'>Remove this source</button></li>"
         )
-    return (
-        "<details><summary>Selected sources</summary><p>Only removal here drops a selected source; other edits do not.</p><ul>"
-        + "".join(rows)
-        + "</ul></details>"
-    )
+    return "<details><summary>Selected sources</summary><ul>" + "".join(rows) + "</ul></details>"
 
 
 def _form(form: Mapping[str, str], evidence: Sequence[Evidence], picked_keys: tuple[str, ...], field_errors: Mapping[str, str] | None = None) -> str:
@@ -214,16 +210,14 @@ def _form(form: Mapping[str, str], evidence: Sequence[Evidence], picked_keys: tu
         + "</label>"
         + (field_error("priority-error", priority_error) if priority_error else "")
         + "</div>"
-        "<p class='muted'>Use amounts in the selected currency and hours, not cents. Enter 0 only for a known zero; leave unknowns blank. "
-        "Enter a range with two dots (100..150). Choose an available source and leave the amount blank to use its value. Editing a sourced amount makes it your assumption.</p>"
+        ""
         "<div class='tiles'>"
         + "".join(_editor(form, n, evidence) for n in OPTIONS[:-1])
         + "</div>"
         + _third_option(form, evidence)
         + _source_controls(picked_keys)
         + "<details><summary>Add another checked source</summary>"
-        "<p>Open the source of another answer in a new tab. Copy its ‘Use this source in a decision comparison’ link here. "
-        "Your existing comparison stays in place. Atlas rechecks the exact citation; it does not open the link.</p>"
+        ""
         f"<label>Atlas source link <input name='{ADD_FIELD}' maxlength='512' value='{_e(retry_link)}'></label>"
         "<button type='submit'>Add source</button></details>" + _hidden_review_note(form) + "<button type='submit'>Compare scenarios</button></form>"
     )
@@ -277,11 +271,7 @@ def _visual(results: tuple[Outcome, ...], currency: str, priority: Priority) -> 
         else:
             width = interval.high * 100 // maximum
             rows.append(f"<li><span>{label}</span> <meter min='0' max='100' value='{width}' aria-label='{label}'>{width}% of highest upper bound</meter></li>")
-    return (
-        f"<div class='card'><h3>{title}</h3><p>Bar length shows the upper stated amount, relative to the highest upper bound. Ranges remain visible.</p><ul>"
-        + "".join(rows)
-        + "</ul></div>"
-    )
+    return f"<div class='card'><h3>{title}</h3><ul>" + "".join(rows) + "</ul></div>"
 
 
 def _results(choice: Choice, form: Mapping[str, str], evidence: Sequence[Evidence], allow_save: bool) -> str:
@@ -290,8 +280,7 @@ def _results(choice: Choice, form: Mapping[str, str], evidence: Sequence[Evidenc
     heading = "Consider " + recommendation.winner if recommendation.winner is not None else "Compare before deciding"
     return (
         f"<section aria-label='Decision outcome'><h2>{_e(choice.title)} · {choice.months} months</h2>"
-        f"<div class='card'><h3>{_e(heading)}</h3><p>{_e(recommendation.reason)}</p><p>Recommendation follows your stated priority only. "
-        "Cost = one-off + monthly × months; time = monthly hours × months. No inflation, interest, exchange rates or missing costs are inferred.</p></div>"
+        f"<div class='card'><h3>{_e(heading)}</h3><p>{_e(recommendation.reason)}</p></div>"
         "<div class='tiles'>"
         + "".join(_result_card(outcome, choice.currency) for outcome in results)
         + "</div>"
@@ -331,9 +320,7 @@ def _retention(choice: Choice, form: Mapping[str, str], evidence: Sequence[Evide
     """
     return (
         "<details class='card'><summary>Remember my decision (optional)</summary>"
-        "<p>Record the option you chose and your reasons in your own words. This is your note, not a verified source fact. "
-        "Atlas saves no comparison figures or recommendation automatically. Later answers may use your saved note. "
-        "Keep it until you delete it, or set an expiry below. You can correct or delete it in Memory.</p>"
+        ""
         f"<form method='post' action='{REMEMBER_PATH}'>" + _review_fields(form, evidence) + f"<input type='hidden' name='topic' value='{_e(choice.title)}'>"
         "<input type='hidden' name='category' value='life_context'>"
         "<input type='hidden' name='confidence' value='confirmed'>"

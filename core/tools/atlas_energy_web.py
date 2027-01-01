@@ -105,7 +105,6 @@ def _room_controls(evidence: Evidence, room_map: dict[str, Any] | None) -> str:
     return (
         "<details><summary>Saved rooms · review meter assignments</summary>"
         + held
-        + "<p>Choose the meter you recognize and name its room. This saves an owner label, never a heater change or summed room reading.</p>"
         + (f"<ul>{listed}</ul>" if listed else "<p>No room assignments yet.</p>")
         + "<form method='post' action='/house/room-map' aria-label='Review energy meter room assignment'>"
         + f"<input type='hidden' name='revision' value='{_e(room_map['revision'])}'>"
@@ -159,7 +158,7 @@ def _tariff_controls(values: dict[str, str]) -> str:
         + _input("energy_tariff_from", "Rate effective from (UTC)", values["energy_tariff_from"], "date")
         + _input("energy_tariff_to", "Rate effective through (UTC)", values["energy_tariff_to"], "date")
         + _input("compare", "Alternative EUR/kWh", values["compare"], attrs="inputmode='decimal' maxlength='10'")
-        + "</div><p class='energy-note'>Owner-entered tariff and reference, not independently verified. No fixed charges or live bill.</p></details>"
+        + "</div></details>"
     )
 
 
@@ -170,7 +169,7 @@ def _scenario_controls(values: dict[str, str]) -> str:
         + _input("energy_watts", "Assumed rated watts", values["energy_watts"], attrs="inputmode='decimal' maxlength='10'")
         + _input("energy_usual", "Usual equivalent full-power hours/day", values["energy_usual"], attrs="inputmode='decimal' maxlength='10'")
         + _input("energy_proposed", "Proposed equivalent full-power hours/day", values["energy_proposed"], attrs="inputmode='decimal' maxlength='10'")
-        + "</div><p class='energy-note'>Simple power × hours assumption, not a prediction of heat demand, cycling or weather. Choose the matching device meter to compare with actual evidence.</p></details>"
+        + "</div></details>"
     )
 
 
@@ -235,11 +234,7 @@ def _chart(selection: Selection) -> str:
         else:
             mark = "<span class='energy-gap' aria-hidden='true'>?</span>"
         marks.append(f"<span class='energy-day' role='img' aria-label='{_e(label)}' title='{_e(label)}'>{mark}<span aria-hidden='true'>{day.day}</span></span>")
-    return (
-        "<div class='energy-chart'><div class='energy-days'>"
-        + "".join(marks)
-        + "</div></div><p class='energy-note'>Each bar is a complete measured UTC day. A question mark means the evidence is missing, partial or estimated, not zero.</p>"
-    )
+    return "<div class='energy-chart'><div class='energy-days'>" + "".join(marks) + "</div></div>"
 
 
 def _rate_selection(selection: Selection, values: dict[str, str]) -> Selection:
@@ -320,7 +315,7 @@ def _card(meter: Meter, selection: Selection, values: dict[str, str]) -> str:
         + _coverage(meter)
         + _anomalies(selection)
         + f"<details><summary>Dates and source readings</summary>{listed}{gaps}"
-        "<p>Source: connected home bridge (read for this view), not a device allocation.</p></details></section>"
+        "</details></section>"
     )
 
 
@@ -378,7 +373,7 @@ def _scenario(values: dict[str, str], selected: tuple[Meter, ...], days: tuple, 
         "<section class='meter-card'><h3>Schedule scenario · estimate</h3>"
         f"<p>{len(days)} selected day(s), {_fmt(scenario.watts)} W assumed: usual {_fmt(before)} kWh; proposed {_fmt(after)} kWh. "
         f"Assumed difference {_fmt(after - before)} kWh. Not a forecast, heating command or confirmed savings.</p>"
-        "<p class='energy-note'>Full-day assumptions over the selected calendar dates, even if the report covers only part of a date. Actual quantities are compared only on complete measured dates below.</p>"
+        ""
     )
     if len(selected) != 1 or selected[0].identity == "whole" or values["energy_meter"].startswith("saved-room:") or values["energy_meter"] == "room":
         return (

@@ -53,7 +53,7 @@ def _signal(signal: Signal) -> str:
         f"<section class='material-card'><h3>{_e(signal.title)}</h3><p>{_e(signal.reason)}</p>"
         f"<p><strong>Suggested next step:</strong> {_e(signal.next_step)}</p>"
         f"<details><summary>Why this appeared and source evidence</summary><p>Reviewed rule {_e(signal.rule)} · priority {signal.priority}/5. Source {_e(signal.source)}.</p>"
-        f"<ul>{evidence}</ul><p class='material-note'>Source locators are the adapter's references, not independent evidence that a provider is still current.</p></details></section>"
+        f"<ul>{evidence}</ul></details></section>"
     )
 
 

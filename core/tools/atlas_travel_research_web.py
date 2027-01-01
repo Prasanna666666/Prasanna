@@ -52,7 +52,7 @@ def form() -> str:
     return (
         "<details class='card'><summary>Research routes, stays and travel requirements</summary><p>Choose exact public pages from already approved websites. Atlas reads each once; no trip data or personal context is sent. The local model only selects exact source text. No rules, food or access are assumed current or guaranteed.</p>"
         f"<form method='post' action='{RESEARCH}'>{''.join(rows)}<button>Compare selected evidence</button></form></details>"
-        "<details class='card'><summary>Compare provider booking quotes</summary><p>Enter two or three exact received quote IDs. Atlas reads them only; nothing is booked or paid.</p>"
+        "<details class='card'><summary>Compare provider booking quotes</summary>"
         f"<form method='post' action='{QUOTE_COMPARE}'><label>Quote 1 <input name='quote1' required></label><label>Quote 2 <input name='quote2' required></label><label>Quote 3 <input name='quote3'></label><button>Compare reviewed quotes</button></form></details>"
     )
 

@@ -187,7 +187,7 @@ def _shown_text(item: attach_web.Attached) -> str:
             f"<li>{_e(text)} <small>{'hard to read, check it' if score < attach_web.LOW_CONFIDENCE else 'read clearly'} ({score:.2f})</small></li>"
             for text, score in reading.words
         )
-        return f"{note}<ol class='read-lines'>{rows}</ol><p><small>To correct a word, use Ask about this: the words can be edited before you ask.</small></p>"
+        return f"{note}<ol class='read-lines'>{rows}</ol>"
     cut = "<p><small>Only the first part is shown. Open the original to see the rest.</small></p>" if len(item.text) > SHOWN else ""
     return f"{note}<pre>{_e(item.text[:SHOWN])}</pre>{cut}"
 
@@ -284,7 +284,7 @@ def compare_two(site: Any, names: list[str]) -> str:
         f"<section class='card'><h3>Only in {one}</h3>{_only(facts[0], facts[1], items[1].name, capped[1], partly[1])}</section>"
         f"<section class='card'><h3>Only in {two}</h3>{_only(facts[1], facts[0], items[0].name, capped[0], partly[0])}</section></div>"
         f"<div class='diff' tabindex='0' role='region' aria-label='Line by line comparison'><table><colgroup><col class='n'><col><col class='n'><col></colgroup><thead><tr><th colspan='2'>{one}</th><th colspan='2'>{two}</th></tr></thead>"
-        f"<tbody>{_differences(left, right)}</tbody></table></div><p><small>Compared line by line on this computer. Neither file was changed.</small></p></section>"
+        f"<tbody>{_differences(left, right)}</tbody></table></div></section>"
     )
 
 

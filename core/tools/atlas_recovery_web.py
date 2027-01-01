@@ -126,7 +126,7 @@ def page(state: dict[str, Any] | None, notice: str = "", *, running: bool = Fals
         "<li>Only after reviewing the result, use the existing local replacement restore procedure to an empty destination. "
         "The new device must enrol afresh; previous grants and pairings do not become active.</li>"
         "<li>Re-authorise sources, re-import the approved model and rebuild indexes. Originals and connector secrets are not in the archive.</li></ol>"
-        "<p>Preparation is not a real hardware restore and does not activate keys, change current data, or grant access.</p></section>"
+        "</section>"
     )
     return (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'>"

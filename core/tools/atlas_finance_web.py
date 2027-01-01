@@ -280,7 +280,7 @@ def _forms() -> str:
         "<form method='post' action='/finance/remove'>"
         "<label>Record id <input name='id' required pattern='manual-fin-.*' placeholder='manual-fin-...'></label>"
         "<button type='submit'>Remove entry</button></form>"
-        "<h2>Reconcile a statement</h2><p>You normally do not need this: <a href='/finance/review'>Review your money</a> compares your records for you.</p>"
+        "<h2>Reconcile a statement</h2>"
         "<p>Paste one JSON object with two lists, &quot;statement&quot; and &quot;ledger&quot;. Each row has id, booked_on, currency, amount_minor and reference.</p>"
         "<form method='post' action='/finance/reconcile'>"
         "<label>Lists <textarea name='lists' rows='8' required></textarea></label>"
@@ -729,14 +729,7 @@ def _charts(summary: dict[str, Any], can_write: bool = False) -> str:
             f"<h3>{_text(code)}, {_text(row.get('month'))}</h3>"
             + _bars([("Money in", f"{row.get('income')} {code}", income, "one"), ("Money out", f"{row.get('expense')} {code}", expense, "two")], drill)
         )
-    panels.append(
-        "<h2>Money in and out</h2>"
-        + (
-            "".join(flows) + "<p><small>Latest recorded month per currency. Nothing is converted.</small></p>"
-            if flows
-            else "<p>No income or expense is recorded yet.</p>"
-        )
-    )
+    panels.append("<h2>Money in and out</h2>" + ("".join(flows) if flows else "<p>No income or expense is recorded yet.</p>"))
     return "<div class='fin-panels'>" + "".join(f"<section class='fin-panel'>{p}</section>" for p in panels) + _timeline(summary) + "</div>"
 
 
@@ -795,7 +788,7 @@ def _what_if(summary: dict[str, Any], values: dict[str, str], results: dict[str,
         + "<button type='submit'>Calculate loan</button></form>"
     )
     return (
-        "<h2 id='what-if'>What if</h2><p>Calculated by code with exact decimals. Nothing is saved, and this is not a forecast or advice.</p>"
+        "<h2 id='what-if'>What if</h2>"
         f"<div class='fin-panels'><section class='fin-panel'><h3>Change a monthly amount</h3>{monthly}{results.get('monthly', '')}</section>"
         f"<section class='fin-panel'><h3>Loan assumptions</h3>{loan}{results.get('loan', '')}</section></div>"
     )

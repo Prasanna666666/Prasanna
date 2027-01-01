@@ -282,10 +282,7 @@ def page(link: Any, docs: Path, notice: str = "", *, now: datetime | None = None
     state = load_state(docs)
     saved = interests(link)
     paused = state["paused"] is True
-    head = (
-        "<p>What may need a decision, from your briefing, notifications and your own interests. It is checked when you open this page. "
-        "Atlas sends, books and pays nothing.</p>"
-    )
+    head = ""
     head += _button("/radar/pause", "Resume the radar" if paused else "Pause the radar", paused="no" if paused else "yes")
     if saved is None:
         manage = "<h2>Your interests</h2><p>Your interests could not be read. Saved facts may not be set up.</p>"
@@ -297,10 +294,7 @@ def page(link: Any, docs: Path, notice: str = "", *, now: datetime | None = None
             if len(saved) < MAX_INTERESTS
             else f"<p>{MAX_INTERESTS} interests are saved, which is the most.</p>"
         )
-        manage = (
-            f"<h2>Your interests</h2>{'<ul>' + rows + '</ul>' if rows else '<p>No interest yet.</p>'}{add}"
-            "<p><small>Interests are saved facts: see their history or delete them on the <a href='/memory'>Memory page</a>.</small></p>"
-        )
+        manage = f"<h2>Your interests</h2>{'<ul>' + rows + '</ul>' if rows else '<p>No interest yet.</p>'}{add}"
     if paused:
         return _document(head + "<p role='status'>Paused. Nothing is checked until you resume.</p>" + manage, notice)
     active = []

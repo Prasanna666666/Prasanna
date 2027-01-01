@@ -113,7 +113,7 @@ def _setup(plan: HostPlan | None) -> str:
     )
     client = plan.client_arguments()
     detail = (
-        f"<pre>{escape(chr(10).join(client))}</pre><p>The local website attaches to the same Core socket with its existing owner key file; no separate Core is started.</p>"
+        f"<pre>{escape(chr(10).join(client))}</pre>"
         if client is not None
         else "<p>Choose the website's documents folder before previewing its attach-only launch.</p>"
     )

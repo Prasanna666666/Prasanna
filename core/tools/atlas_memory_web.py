@@ -229,7 +229,7 @@ def page(  # noqa: PLR0913 - one page, each optional argument is one thing it ca
             facts += "<p class='muted'>More facts match. Search for a word to narrow the list.</p>"
     alert = f"<p class='card' role='status'><strong>{_e(notice)}</strong></p>" if notice else ""
     body = (
-        "<div class='content-head'><h1>Memory</h1><p class='lead'>What Atlas remembers, why, and how to correct it.</p></div>"
+        "<div class='content-head'><h1>Memory</h1></div>"
         f"{alert}{confirm}{_preview(preview, preview_of) if preview else ''}"
         "<form method='post' action='/memory/search' class='card'><p><label>Find a saved fact "
         f"<input name='query' size='40' value='{_e(query)}'></label> <label>Category <select name='category'>{_options(CATEGORIES, category, 'all')}</select></label> "
@@ -421,7 +421,7 @@ def feedback_form(task_id: str) -> str:
         "<details class='feedback'><summary>Give feedback</summary>"
         f"<form method='post' action='/memory/feedback'>{_hidden(task=task_id)}<label>What should Atlas know next time? "
         f"<input name='feedback' size='48' maxlength='{TEXT_LIMIT}' required></label> <button type='submit'>Send</button></form>"
-        "<p><small>Atlas proposes what to remember. Nothing is saved until you accept it.</small></p></details>"
+        "</details>"
     )
 
 

@@ -209,10 +209,7 @@ def _selection(values: Mapping[str, str]) -> tuple[Interval, Interval, tuple[str
 
 def page(values: Mapping[str, str], loader: SourceLoader) -> bytes:
     """Normal GET entry point. Merely opening Today / Life Rewind reads no sources."""
-    head = (
-        "<div class='content-head'><p><a href='/pages/today'>Today</a> / Life Rewind</p>"
-        "<h1>What changed?</h1><p class='lead'>Compare two periods of your life using the evidence you choose to include.</p></div>"
-    )
+    head = "<div class='content-head'><p><a href='/pages/today'>Today</a> / Life Rewind</p><h1>What changed?</h1></div>"
     controls = _controls(values)
     if values.get("compare") != "1":
         return _shell(head + controls + "<p>Choose two periods to begin. No sources have been read.</p>")
@@ -276,7 +273,7 @@ def source_page(snapshots: Iterable[Snapshot], key: str, reader: Callable[[Evide
     ref = original.ref
     label = "Version" if ref.kind == "original" else "Record view"
     if ref.kind == "original" and ref.domain == "documents":
-        head += "<p>This is the exact current checked passage from the selected answer citation, not the entire document.</p>"
+        head += ""
     if ref.kind == "record_view":
         head = (
             head.replace("<h1>Original evidence</h1>", "<h1>Recorded evidence</h1>")
@@ -284,7 +281,7 @@ def source_page(snapshots: Iterable[Snapshot], key: str, reader: Callable[[Evide
         )
     if file_query and ref.domain in FILE_DOMAINS:
         link = _e(f"{FILE_ROUTE}?{file_query}")
-        head += f"<p><a class='btn' href='{link}'>Open the stored file</a><br><small>The file is checked against this record before it is opened.</small></p>"
+        head += f"<p><a class='btn' href='{link}'>Open the stored file</a></p>"
     if file_query and ref.domain in ATTACHED_DOMAINS:
         head += _attached(ref, file_query)
     return _shell(

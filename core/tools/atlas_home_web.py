@@ -174,7 +174,7 @@ def projects_panel(report: dict[str, Any] | None) -> str:
         )
     partial = "<p role='status'><strong>Partial list:</strong> the work service has more projects than are shown here.</p>" if report.get("more") else ""
     listed = f"<ul>{''.join(items)}</ul>" if items else "<p>No project was reported.</p>"
-    return f"<h2>Work projects</h2><p><small>Read just now from your connected work service; nothing is changed there.</small></p>{partial}{listed}"
+    return f"<h2>Work projects</h2>{partial}{listed}"
 
 
 LOOKUP_LIMIT = 256  # the Core's limit for a public query
@@ -217,13 +217,7 @@ def lookup_block(link: Any, query: str) -> str:
     )
 
 
-START_NOTE = (
-    "<p><small>Opening this page starts no scan. Search reads your documents folder only when you ask. "
-    "The one Home chat uses the Core's shared, consent-gated evidence path: allowed documents are searched locally, "
-    "and Gmail messages plus safety-checked attachments are read live when relevant. "
-    "Mail and attachment bodies are never stored in a local index. Documents and photos follow their own incremental indexing controls; "
-    "public web access is controlled in Settings.</small></p>"
-)
+START_NOTE = ""
 
 
 def _conversation_controls(follow: str, temporary: bool, ticked: bool = False) -> str:

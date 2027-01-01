@@ -133,7 +133,7 @@ def _link_form(app: Mapping[str, Any], label: str) -> str:
         "<label>Access token <input type='password' name='token' required maxlength='500' autocomplete='off'></label>"
         f"<fieldset><legend>Allow only what you tick</legend>{boxes}</fieldset>"
         f"<button type='submit'>{_e(label)} {_e(app['title'])}</button></form>"
-        "<p><small>Atlas checks the address once now. The token is kept in the Core's secret store and is not shown again.</small></p></details>"
+        "</details>"
     )
 
 
@@ -266,8 +266,9 @@ def _devices(link: Any) -> str:
     return (
         "<h2>Your devices</h2>"
         + (f"<div class='panels'>{cards}</div>" if cards else "<p>No device is paired.</p>")
-        + "<details><summary>Pair a device</summary><p>This works only for a device that already runs an Atlas client able to reach this Core. "
-        "The code works once, for five minutes.</p>" + _button(PAIR, {}, "Show a pairing code") + "</details>"
+        + "<details><summary>Pair a device</summary>"
+        + _button(PAIR, {}, "Show a pairing code")
+        + "</details>"
     )
 
 
@@ -306,8 +307,7 @@ def _adapter_card(row: Mapping[str, Any]) -> str:
 
 def _adapter_declare_form() -> str:
     return (
-        "<details><summary>Declare an adapter</summary><p><small>Declaring only records the form for review. It verifies, approves and installs nothing. "
-        "Write each tool pair as <code>name=tool</code>, separated by commas.</small></p>"
+        "<details><summary>Declare an adapter</summary>"
         f"<form method='post' action='{ADAPTER_DECLARE}'>"
         "<label>Name <input name='name' required maxlength='40' autocomplete='off' placeholder='tasks-server'></label>"
         "<label>Catalogue entry <input name='connector' required maxlength='30' autocomplete='off' placeholder='work'></label>"
@@ -337,7 +337,7 @@ def page(link: Any, gmail: Gmail, receipt: str = "") -> bytes:
     """Render the Connections page listing each connected service and what it may read or change."""
     body = (
         "<div class='content-head'><h1>Connections</h1>"
-        "<p class='lead'>What Atlas is connected to, and what each connection may read or change. Nothing connects by itself.</p></div>"
+        "</div>"
         f"{receipt}<p class='pill-row'><a href='/consent'>Your files and records</a><a href='/sites'>Signed-in sites</a><a href='/settings'>Settings</a></p>"
         f"<h2>Mail</h2><div class='panels'>{_gmail_card(gmail)}</div>{_services(link)}"
         f"{_adapters(link) if link is not None else ''}{_devices(link) if link is not None else ''}"

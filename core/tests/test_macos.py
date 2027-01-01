@@ -1282,11 +1282,11 @@ def test_packaged_local_model_cannot_select_a_weaker_or_alternate_worker(monkeyp
     monkeypatch.setattr(host, "IsolatedEngine", remember)
     opts = HostOptions(documents=None, mail=None, require_strict_local_model=True)
     host._model_configuration(tmp_path, opts, HostEnv())
-    assert selected == [("mlx", True)]
+    assert selected == [("mlx", True), ("mlx", True)]  # the main worker and the quick model's worker, both strict
     opts.allow_signed_gguf = True
     with pytest.raises(LocalRuntimeUnavailable, match="cannot select an alternate"):
         host._model_configuration(tmp_path, opts, HostEnv())
-    assert selected == [("mlx", True)]
+    assert selected == [("mlx", True), ("mlx", True)]  # the main worker and the quick model's worker, both strict
 
 
 def test_command_line_carries_strict_release_policy_independently_of_updates(monkeypatch):

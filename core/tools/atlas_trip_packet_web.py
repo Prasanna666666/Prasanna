@@ -149,7 +149,6 @@ def handle(path: str, form: dict[str, str], link: Any, flow: Workflow, now: date
                     f"<p>Packet ready. Save this access code separately; it is shown once.</p><code>{_e(code)}</code>"
                     + _step(DOWNLOAD, download, "Download encrypted trip packet")
                     + _step(CANCEL, download, "Discard packet")
-                    + "<p>Open offline with the Atlas trip packet reader. No live lookup occurs; remove downloaded copies yourself when no longer needed.</p>"
                 )
     if path == REVIEW and link is not None:
         trip_id = form.get("trip", "")

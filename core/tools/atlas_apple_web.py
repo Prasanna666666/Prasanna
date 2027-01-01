@@ -145,7 +145,7 @@ def apple_page(connected: bool, notice: str = "", docs: Path | None = None) -> b
         listed = (f"<h2>Open reminders</h2><ul>{reminders}</ul>" if reminders else "") + (f"<h2>Notes</h2><ul>{notes}</ul>" if notes else "")
         if len(reminder_items) > SHOWN or len(note_items) > SHOWN:
             listed += f"<p>Only the first {SHOWN} reminders and {SHOWN} notes from the last sync are listed here.</p>"
-        body = f"{notice}<p>Each one can be undone. Nothing is deleted from here. The lists are from the last sync of your Mac.</p>{reminder}{note}{listed}"
+        body = f"{notice}{reminder}{note}{listed}"
     html = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
         "<title>Reminders and Notes</title><style>" + _CSS + "</style></head>"

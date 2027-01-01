@@ -98,7 +98,7 @@ def page(link: Any, notice: str = "") -> bytes:
         + _CSS
         + "</style></head><body>"
         + open_shell("home")
-        + "<div class='content-head'><h1>Operate an app</h1><p class='lead'>Only the windows you choose, only while this is on.</p></div>"
+        + "<div class='content-head'><h1>Operate an app</h1></div>"
         + alert
         + body
         + close_shell()

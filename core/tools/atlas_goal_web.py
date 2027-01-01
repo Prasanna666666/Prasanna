@@ -144,7 +144,7 @@ def _steps_form(goal: str, steps: list[str]) -> str:
 
     return (
         "<form method='post' action='/goal/review' class='card'><h2>Two local steps</h2>"
-        "<p class='muted'>One calendar event and one note on this computer. Nothing is sent to anyone. You review them before they run.</p>"
+        ""
         + field("title", "Event title", goal[:TITLE_LIMIT], extra=f"maxlength='{TITLE_LIMIT}' required")
         + field("day", "Date", kind="date")
         + field("start", "Start (HH:MM)")
@@ -180,7 +180,7 @@ def _work(goal: str) -> str:
     """UC-004: the same goal handed to the local model to plan over registered tools, with visible steps, pause, stop and approvals."""
     return (
         f"<form method='post' action='/chat' class='card'>{_hidden({'q': goal, 'agent': '1'})}<h2>Work through it</h2>"
-        "<p class='muted'>The local model plans the steps for this goal. Anything consequential waits for your approval.</p>"
+        ""
         "<p><button class='btn' type='submit'>Work through it</button></p></form>"
     )
 

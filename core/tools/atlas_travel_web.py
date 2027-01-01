@@ -245,7 +245,7 @@ def _checklist(fields: dict[str, Any], trip_id: str = "", version: str = "") -> 
     return (
         f"<h3>Booking and budget checklist</h3><p><progress max='{len(CHECKLIST)}' value='{done}'></progress> {done} of {len(CHECKLIST)} checks done</p>"
         f"<p>Booking: {_text(fields.get('booking') or 'none recorded')}</p><ul class='checks'>{items}</ul>{listing}"
-        "<p><small>A trip record holds no amounts. Exact totals come from the option comparison and the booking preview below.</small></p>"
+        ""
     )
 
 
@@ -339,7 +339,7 @@ def evidence_section(evidence: dict[str, Any] | None, asked: dict[str, Any], tri
         body += f"<p>Not read clearly, so no figure is shown:</p><ul>{unread}</ul>"
     if evidence.get("state") == "partial":
         body += "<p>Some documents are still being read, so this list may be incomplete.</p>"
-    return head + "<p>Figures are computed by code from the lines shown. Currencies are not converted or added.</p>" + form + body + "</section>"
+    return head + "" + form + body + "</section>"
 
 
 def trips_section(listing: dict[str, Any] | None, selected: str = "", *, today: date | None = None) -> str:
@@ -641,7 +641,7 @@ def _tick_result(link: Any, trip_id: str, version: str, item: str, nonce: str) -
     undo_form = (
         f"<form method='post' action='{UNDO_PATH}'><input type='hidden' name='action_id' value='{action_id}'>"
         f"<input type='hidden' name='trip' value='{_text(trip_id)}'><button type='submit'>Undo this tick</button></form>"
-        "<p><small>The change is also listed on the <a href='/actions'>Actions</a> page, with its undo.</small></p>"
+        ""
     )
     return f"Ticked: {label}, at {_receipt_time(link, action_id)}.", undo_form
 
