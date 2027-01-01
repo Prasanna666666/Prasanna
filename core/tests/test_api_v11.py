@@ -405,7 +405,8 @@ def test_coverage_freezes_each_source_before_generation_and_withdrawal_removes_d
     core._d.coverage["documents"] = lambda: report(searched=1, total=4, pending=3)
 
     def complete_and_grow(*args, **kwargs):
-        core._d.coverage["documents"] = lambda: report(searched=10, total=10)
+        if h.w.retriever.calls:  # the planning call comes before the search; the index grows only once the sources were read
+            core._d.coverage["documents"] = lambda: report(searched=10, total=10)
         return original(*args, **kwargs)
 
     monkeypatch.setattr(core._model, "generate", complete_and_grow)

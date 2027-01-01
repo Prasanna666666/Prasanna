@@ -265,7 +265,7 @@ def test_batch_attachment_review_extracts_selected_text_with_one_original_fetch(
     def fixture(method, url, headers, payload, *, require_public, before_send):
         assert method == "GET" and payload is None and require_public and before_send()
         requests.append(url)
-        if url.endswith("/messages"):
+        if "/messages?" in url:
             return 200, json.dumps({"value": [{"id": _ID}]}).encode()
         assert url.endswith(f"/messages/{_ID}/$value")
         return 200, original

@@ -16,13 +16,13 @@ good_python() { for P in python3.13 python3.12 python3.11 python3.14 /usr/local/
 pick_folder() { osascript -e "POSIX path of (choose folder with prompt \"$1\")" 2>/dev/null | sed 's:/*$::'; }
 core_up() { "$ENV/bin/python3" -c 'import socket,sys; s=socket.socket(socket.AF_UNIX); s.settimeout(1); s.connect(sys.argv[1])' "$DATA/core.sock" 2>/dev/null; }
 
-step "1 of 9: checking this Mac"
+step "1 of 10: checking this Mac"
 [ "$(uname -s)" = "Darwin" ] || stop "this is not a Mac."
 [ "$(uname -m)" = "arm64" ] || stop "Atlas needs a Mac with an Apple chip (M1 or newer)."
 [ "$(sw_vers -productVersion | cut -d. -f1)" -ge 14 ] || stop "update macOS to version 14 or newer first."
 echo "This Mac is fine."
 
-step "2 of 9: Apple's command line tools"
+step "2 of 10: Apple's command line tools"
 if ! xcode-select -p >/dev/null 2>&1; then
   xcode-select --install 2>/dev/null
   echo "Click Install in the window that opened. This waits until it is done."
@@ -30,7 +30,7 @@ if ! xcode-select -p >/dev/null 2>&1; then
 fi
 echo "Ready."
 
-step "3 of 9: Python"
+step "3 of 10: Python"
 if ! good_python >/dev/null; then
   PKG="$(mktemp -d)/python.pkg"
   curl -fL --progress-bar "$PYTHON_PKG" -o "$PKG" || stop "Python could not be downloaded. Check the internet and try again."
@@ -44,7 +44,7 @@ CERTS="$(ls -d /Applications/Python\ 3.1*/Install\ Certificates.command 2>/dev/n
 if [ -n "$CERTS" ]; then /bin/bash "$CERTS" >/dev/null 2>&1 || true; fi  # without it this Python cannot open secure websites
 echo "Ready."
 
-step "4 of 9: Atlas"
+step "4 of 10: Atlas"
 if [ -d "$HOME_DIR/.git" ]; then
   git -C "$HOME_DIR" fetch --quiet origin "$BRANCH" || stop "Atlas could not be updated. Check the internet and try again."
   git -C "$HOME_DIR" checkout --quiet "$BRANCH" 2>/dev/null || git -C "$HOME_DIR" checkout --quiet -b "$BRANCH" FETCH_HEAD || stop "files in $HOME_DIR were changed by hand. Rename that folder and run this again."
@@ -62,7 +62,7 @@ echo "Installing its parts. This takes some minutes."
 "$ENV/bin/python3" -m pip install --quiet --disable-pip-version-check -e "./kit[secure]" -e "./core[dev,pdf,macos,heic,mlx]" || stop "the parts could not be installed. Check the internet and try again."
 echo "Atlas is in $HOME_DIR."
 
-step "5 of 9: your folders and your city"
+step "5 of 10: your folders and your city"
 if [ -z "$QUIET" ]; then
   if [ ! -s "$HOME/.atlas_docs_folder" ]; then F="$(pick_folder 'Choose your documents folder')"; [ -n "$F" ] && printf '%s\n' "$F" > "$HOME/.atlas_docs_folder"; fi
   if [ ! -s "$HOME/.atlas_photos_folder" ]; then F="$(pick_folder 'Choose your photos folder (it can be on a drive)')"; [ -n "$F" ] && printf '%s\n' "$F" > "$HOME/.atlas_photos_folder"; fi
@@ -77,7 +77,7 @@ fi
 if [ ! -e "$DATA/search-service" ]; then (umask 077; printf '%s\n' 'https://en.wikipedia.org/w/index.php?search={query}' > "$DATA/search-service"); fi  # used only after you switch Internet on
 echo "Saved."
 
-step "6 of 9: this Mac's owner key"
+step "6 of 10: this Mac's owner key"
 # This installer is run only for installation/updates: stop the old Core so it cannot keep using old code.
 # The app starts it again on its next launch. Never stop/re-enrol as part of ordinary app startup.
 launchctl bootout "gui/$(id -u)/com.atlas.core" 2>/dev/null || true
@@ -104,7 +104,7 @@ else
 fi
 echo "Ready."
 
-step "7 of 9: the AI model"
+step "7 of 10: the AI model"
 if [ -s "$DATA/models/manifest.json" ] && [ -s "$DATA/model-signing.pub" ]; then
   echo "Already installed (model manifest and signing key found). Skipping model download."
 elif [ -s "$DATA/models/manifest.json" ]; then
@@ -113,7 +113,7 @@ else
   "$ENV/bin/python3" scripts/get_model.py ${ATLAS_MODEL_REPO:+--repo "$ATLAS_MODEL_REPO"} || echo "Atlas works without the model, but chat cannot answer yet. Run this line again later to get it."
 fi
 
-step "8 of 9: backup"
+step "8 of 10: backup"
 if [ -z "$QUIET" ] && [ ! -e "$DATA/backup-settings.json" ]; then
   echo "Money and Health open only after a backup has been made and tested."
   echo "Choose a recovery phrase of at least 12 characters and write it on paper: nobody can recover it for you. Nothing shows while you type."
@@ -129,7 +129,35 @@ if [ -z "$QUIET" ] && [ ! -e "$DATA/backup-settings.json" ]; then
   fi
 fi
 
-step "9 of 9: the Mac app"
+step "9 of 10: the malware scanner for mail (ClamAV)"
+# Atlas opens no mail it could not check: without this scanner every mail shows as "Not checked yet".
+BREW="$(command -v brew || ls /opt/homebrew/bin/brew /usr/local/bin/brew 2>/dev/null | head -1)"
+scanner() {
+  "$BREW" list clamav >/dev/null 2>&1 || "$BREW" install --quiet clamav || return 1
+  P="$("$BREW" --prefix)"; C="$P/etc/clamav"; AGENTS="$HOME/Library/LaunchAgents"
+  mkdir -p "$C" "$P/var/run/clamav" "$P/var/lib/clamav" "$AGENTS" || return 1
+  [ -s "$C/freshclam.conf" ] || sed '/^Example/d' "$C/freshclam.conf.sample" > "$C/freshclam.conf" || return 1
+  if [ ! -s "$C/clamd.conf" ]; then
+    { sed '/^Example/d' "$C/clamd.conf.sample"; echo "LocalSocket $P/var/run/clamav/clamd.sock"; echo "LocalSocketMode 600"; echo "StreamMaxLength 30M"; } > "$C/clamd.conf" || return 1
+  fi
+  "$P/bin/freshclam" --quiet || return 1  # the definitions must be there before the scanner can start
+  agent() {  # name, program, argument, extra launchd keys
+    printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' '<plist version="1.0"><dict>' "<key>Label</key><string>$1</string>" \
+      "<key>ProgramArguments</key><array><string>$2</string><string>$3</string></array>" '<key>RunAtLoad</key><true/>' "$4" '</dict></plist>' > "$AGENTS/$1.plist"
+    launchctl bootout "gui/$(id -u)/$1" 2>/dev/null
+    launchctl bootstrap "gui/$(id -u)" "$AGENTS/$1.plist"
+  }
+  agent com.atlas.freshclam "$P/bin/freshclam" --quiet '<key>StartInterval</key><integer>21600</integer>' || return 1
+  agent com.atlas.clamd "$P/sbin/clamd" --foreground '<key>KeepAlive</key><true/>'
+}
+if [ -n "$BREW" ] && scanner; then
+  echo "Mail is checked by ClamAV on this Mac. Its definitions are updated every six hours."
+else
+  echo "The malware scanner is NOT installed, so Atlas holds every mail back as 'Not checked yet'."
+  echo "Install Homebrew from https://brew.sh and run this again."
+fi
+
+step "10 of 10: the Mac app"
 mkdir -p "$HOME/Applications"
 WEBSITE_APP=scripts/website_app.sh  # made after the Mac app, whose icon it shares
 LOG="$(mktemp)"

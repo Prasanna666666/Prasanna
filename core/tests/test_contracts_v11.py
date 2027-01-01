@@ -491,6 +491,45 @@ def new_string_fields(node, path="", out=None):
 # News briefs are bounded public editorial copy from the bundled catalogue only; the GET route accepts no private input and returns no model-generated text.
 # None of these fields is permitted as log content. Owner object maps are enumerated separately below.
 ALLOWED_FREE_TEXT = {
+    # the Mail screen: the owner's own mail to the owner on the local socket; never logged.
+    "MailList/properties/messages/items/properties/from",
+    "MailList/properties/messages/items/properties/subject",
+    "MailList/properties/messages/items/properties/snippet",
+    "MailList/properties/messages/items/properties/held",
+    "MailList/properties/messages/items/properties/attachments/items/properties/name",
+    "MailList/properties/messages/items/properties/attachments/items/properties/mime",
+    "MailMessage/properties/from",
+    "MailMessage/properties/subject",
+    "MailMessage/properties/snippet",
+    "MailMessage/properties/held",
+    "MailMessage/properties/attachments/items/properties/name",
+    "MailMessage/properties/attachments/items/properties/mime",
+    "MailMessage/properties/text",
+    "MailMessage/properties/to",
+    "MailMessage/properties/cc",
+    "MailMessage/properties/thread_id",
+    "MailMessage/properties/message_id_header",
+    "MailMessage/properties/references",
+    "MailListRequest/properties/query",
+    "MailAttachment/properties/name",
+    "MailAttachment/properties/mime",
+    "MailAttachment/properties/data_base64",
+    # MAIL-04: the owner's own draft (recipients, words, reply headers), owner only on the local socket, encrypted at rest, never logged.
+    "MailDraftSave/properties/to/items",
+    "MailDraftSave/properties/cc/items",
+    "MailDraftSave/properties/bcc/items",
+    "MailDraftSave/properties/subject",
+    "MailDraftSave/properties/body",
+    "MailDraft/properties/to/items",
+    "MailDraft/properties/cc/items",
+    "MailDraft/properties/bcc/items",
+    "MailDraft/properties/subject",
+    "MailDraft/properties/body",
+    "MailDraft/properties/thread_id",
+    "MailDraft/properties/in_reply_to",
+    "MailDraft/properties/references",
+    "MailDraftList/properties/drafts/items/properties/to/items",
+    "MailDraftList/properties/drafts/items/properties/subject",
     # MAIL-10: the name of a mail attachment that was not opened, shown to the owner in Settings with the reason; owner only, never logged.
     "Watcher/properties/unopened/items/properties/name",
     # /v1/sources: the source's fixed name, its state in fixed words and the fixed next step; owner only, no record text.
@@ -813,6 +852,12 @@ NEW_PATHS = {
     "/v1/sources",  # owner-only GET list of the sources Atlas can use and their state
     "/v1/tasks/{task_id}/work",  # CHAT-01: the asking client's own task, what it searched and read so far
     "/v1/insights",  # INS-01: owner or enrolled paired phone, GET only; 3 to 5 short cards, numbers from code
+    "/v1/mail/list",  # MAIL: owner-only Mail screen over the checked local copy
+    "/v1/mail/open",
+    "/v1/mail/attachment",
+    "/v1/mail/drafts",  # MAIL-04: owner-only encrypted Gmail drafts; sending is the approval-gated "mail.send" action, not a path
+    "/v1/mail/drafts/open",
+    "/v1/mail/drafts/discard",
     "/v1/mail/useful",  # owner-only GET list of Mail items to act on (kind, sender, date); no query, no subject or body
     "/v1/library/documents",  # NA-93: owner-only GET list of indexed document names, no query; names and dates only
     "/v1/pages/{page}",  # PAGE-01: owner or enrolled paired phone, GET only; one page per screen, numbers from code, model words the cards only

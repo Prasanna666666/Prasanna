@@ -131,6 +131,7 @@ def test_foundation_database_open_calls_pin_connector_scope_path_and_key():
             ("tasks.py", "TaskStore"),
         )
     }
+    expected["mail_mirror.py"] = [("MailMirror._open", own, ("self._path", "self._key"))]  # the encrypted copy of Gmail, its own file
     # Reviewed exceptions are specific to private scratch copies / managed backups.
     expected["backup.py"] = sorted(
         [

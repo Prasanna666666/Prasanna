@@ -190,6 +190,7 @@ def test_no_source_file_names_an_existing_database_or_writes_outside_its_own_sto
         "documents.py",
         "learning.py",  # LEARN-01: content-free owner feedback, its own new file (learning.db) and a key derived from the memory key
         "mail.py",
+        "mail_mirror.py",  # the encrypted copy of Gmail (mail-mirror.db), keyed from the mail key
         "memory.py",  # the owner's governed memory: its own new file (memory.db) and key
         "photo_index.py",  # the photos index: its own encrypted store (photos.db), keyed from the documents key
         "recordstore.py",

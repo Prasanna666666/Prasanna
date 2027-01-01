@@ -18,6 +18,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit
 from .connector_transport import request
 
 _GOOGLE_SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
+_GOOGLE_SEND_SCOPE = "https://www.googleapis.com/auth/gmail.send"  # used only for a message the owner approved (mail_send)
 _GRAPH_SCOPE = "https://graph.microsoft.com/Mail.Read"
 _PROVIDERS = {
     "gmail": ("https://accounts.google.com/o/oauth2/v2/auth", "https://oauth2.googleapis.com/token", _GOOGLE_SCOPE),
@@ -50,6 +51,7 @@ class MailCredentials:
     valid_until: float
     access_token: str = field(repr=False)
     refresh_token: str | None = field(repr=False)
+    can_send: bool = False
 
 
 @dataclass(frozen=True)
@@ -72,7 +74,7 @@ def _authorization_url(attempt: _Attempt, *, lasting: bool = False) -> str:
     challenge = base64.urlsafe_b64encode(hashlib.sha256(attempt.verifier.encode("ascii")).digest()).decode("ascii").rstrip("=")
     fields = {
         "client_id": attempt.client_id,
-        "scope": scope,
+        "scope": f"{scope} {_GOOGLE_SEND_SCOPE}" if attempt.provider == "gmail" else scope,
         "redirect_uri": attempt.redirect,
         "response_type": "code",
         "state": attempt.state,
@@ -124,7 +126,9 @@ def _token_result(raw: bytes, provider: str, now: float) -> MailCredentials:
     token, refresh, seconds = value.get("access_token"), value.get("refresh_token"), value.get("expires_in")
     if not _is_token(token) or (refresh is not None and not _is_token(refresh)) or type(seconds) is not int or not 1 <= seconds <= _MAX_LIFETIME:
         raise OSError("mail_sign_in_reply_invalid")
-    return MailCredentials(provider, actual, now + seconds, token, None)  # a session never retains a refresh credential
+    return MailCredentials(
+        provider, actual, now + seconds, token, None, can_send=provider == "gmail" and _GOOGLE_SEND_SCOPE in granted
+    )  # a session never retains a refresh credential
 
 
 def _renewal_token(raw: bytes) -> str | None:
@@ -156,7 +160,7 @@ def renewed(
 
 
 def _checked_read_scope(provider: str, scopes: set[str]) -> str:
-    if provider == "gmail" and scopes == {_GOOGLE_SCOPE}:
+    if provider == "gmail" and _GOOGLE_SCOPE in scopes and scopes <= {_GOOGLE_SCOPE, _GOOGLE_SEND_SCOPE}:
         return _GOOGLE_SCOPE
     if provider == "outlook":
         normalized = {scope.removeprefix("https://graph.microsoft.com/").lower() for scope in scopes}

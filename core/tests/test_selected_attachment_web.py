@@ -21,6 +21,8 @@ import atlas_chat_web  # noqa: E402
 import atlas_core_link  # noqa: E402
 from atlas_client import ClientError  # noqa: E402
 
+from atlas_core.mail_safety import require_clean  # noqa: E402
+
 DOCX = "vnd.openxmlformats-officedocument.wordprocessingml.document"
 FILES = [
     ("receipt.txt", "text", "plain", b"Maple Lantern receipt.\nInvoice total 470.50 EUR.\n"),
@@ -53,7 +55,9 @@ class SignedClient:
 
 
 @pytest.fixture
-def site(tmp_path):
+def site(tmp_path, monkeypatch):
+    # These tests are about the review's own refusals behind the mail check; the check would hold this whole message for its program file (tested below).
+    monkeypatch.setattr("atlas_core.mail.require_clean", lambda raw: raw)
     email = EmailMessage()
     email.set_content(MESSAGE["body"])
     for name, kind, subtype, data in FILES:
@@ -85,6 +89,14 @@ def open_attachment(call, message, part):
     listed = page.selected_post(call, message | {"action": "list"}).decode()
     fields = message | {"ticket": hidden(listed, "ticket"), "part": str(part)}
     return fields, page.selected_post(call, fields | {"action": "preview"}).decode()
+
+
+def test_a_message_with_a_program_attached_is_not_opened_for_review(site, monkeypatch):
+    call, message, _mailbox, _client = site
+    monkeypatch.setattr("atlas_core.mail.require_clean", require_clean)
+    page.selected_post(call, message | {"action": "allow"})
+    listed = page.selected_post(call, message | {"action": "list"}).decode()
+    assert "tool.exe" not in listed and "receipt.txt" not in listed
 
 
 def test_nothing_is_read_until_the_owner_allows_review_and_lists_the_picked_message(site):

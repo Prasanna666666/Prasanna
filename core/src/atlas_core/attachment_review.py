@@ -23,6 +23,7 @@ from email import policy
 from email.message import EmailMessage
 from email.parser import BytesParser
 from email.utils import parsedate_to_datetime
+from html.parser import HTMLParser
 from itertools import islice
 from pathlib import PurePosixPath
 from typing import Any, Protocol, cast
@@ -827,12 +828,13 @@ def _selected_date(root: EmailMessage) -> str | None:
         return None
 
 
-def read_plain_exported_message(raw: bytes, *, include_subject: bool = False) -> dict[str, Any]:
+def read_plain_exported_message(raw: bytes, *, include_subject: bool = False, html_fallback: bool = False) -> dict[str, Any]:
     """Read the exact primary plain body, with an optional inert label for a selected mail preview."""
     root = _message(raw)
     if root.get_content_maintype() == "message" or root.get_content_disposition() == "attachment" or root.get_filename():
         raise AttachmentRefused("message_plain_text_unavailable")
-    text = _plain_body_text(root)
+    html_only = html_fallback and root.get_body(preferencelist=("plain",)) is None
+    text = _html_body_text(root) if html_only else _plain_body_text(root)
     result = {"status": "message_read", "snapshot": hashlib.sha256(raw).hexdigest(), "text": text}
     if include_subject:
         subject, sender, date = _selected_subject(root), _selected_sender(root), _selected_date(root)
@@ -843,6 +845,72 @@ def read_plain_exported_message(raw: bytes, *, include_subject: bool = False) ->
         if date is not None:
             result["date"] = date
     return result
+
+
+_HIDDEN_TAGS = frozenset({"script", "style", "head", "title", "noscript", "template", "svg"})
+_VOID_TAGS = frozenset({"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"})
+_BREAK_TAGS = frozenset({"br", "p", "div", "li", "tr", "table", "h1", "h2", "h3", "h4", "h5", "h6"})
+_HIDDEN_STYLE = re.compile(r"display\s*:\s*none|visibility\s*:\s*hidden", re.I)
+
+
+class _Text(HTMLParser):
+    """Visible words only. Nothing is fetched, run or followed; links and images contribute no text of their own."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.out: list[str] = []
+        self._hidden: list[str] = []  # the open tags from the first hidden element inwards
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        """Break the line at a block, and start leaving words out at a hidden element."""
+        if tag in _BREAK_TAGS:
+            self.out.append("\n")
+        elif tag == "td":
+            self.out.append(" ")
+        if tag in _VOID_TAGS:
+            return
+        hidden = tag in _HIDDEN_TAGS or any(name == "hidden" or (name == "style" and _HIDDEN_STYLE.search(value or "")) for name, value in attrs)
+        if self._hidden or hidden:
+            self._hidden.append(tag)
+
+    def handle_endtag(self, tag: str) -> None:
+        """End the line of a block, and the hidden stretch with its element."""
+        if tag in self._hidden:
+            del self._hidden[len(self._hidden) - 1 - self._hidden[::-1].index(tag) :]
+        if tag in _BREAK_TAGS:
+            self.out.append("\n")
+
+    def handle_data(self, data: str) -> None:
+        """Keep visible words."""
+        if not self._hidden:
+            self.out.append(data)
+
+
+def html_text(html: str) -> str:
+    """The readable text of an HTML body, one line per block."""
+    parser = _Text()
+    parser.feed(html)
+    parser.close()
+    lines = (" ".join(line.split()) for line in "".join(parser.out).split("\n"))
+    return "\n".join(line for line in lines if line)
+
+
+def _html_body_text(root: EmailMessage) -> str:
+    """The primary HTML body as inert text, under the same bounds as a plain body."""
+    part = root.get_body(preferencelist=("html",))
+    if part is None or part.get_content_type() != "text/html" or part.get_content_disposition() == "attachment" or part.get_filename() or part.defects:
+        raise AttachmentRefused("message_plain_text_unavailable")
+    payload = part.get_payload(decode=True)
+    if not isinstance(payload, bytes) or part.defects or not 1 <= len(payload) <= MAX_REVIEW_MESSAGE_BYTES:
+        raise AttachmentRefused("message_plain_text_unavailable")
+    try:
+        text = html_text(payload.decode(part.get_content_charset() or "utf-8", errors="strict"))
+    except (LookupError, UnicodeError, AssertionError):
+        raise AttachmentRefused("message_plain_text_unavailable") from None
+    text = _CONTROL_BYTES.sub(" ", text)
+    if not text.strip() or len(text.encode("utf-8")) > _MESSAGE_TEXT_BYTES:
+        raise AttachmentRefused("message_plain_text_unavailable")
+    return text
 
 
 def _plain_body_text(root: EmailMessage) -> str:

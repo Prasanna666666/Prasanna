@@ -13,7 +13,7 @@ Updated 31 December 2026. Earlier checkpoints are in Git history.
 
 - The **Core** (`core/src/atlas_core`) owns permissions, data, retrieval and the local model.
 - **Chat:** the model first chooses which of the owner's sources a message needs, or none. No source is chosen by keyword list.
-- **Mail:** Gmail is read live through the Core. There is no local mail index and no separate mail page.
+- **Mail:** Gmail is copied, encrypted, to this computer and read from there; every mail is malware-checked first. Drafts, approved send and the Mail screen routes exist in the Core; no separate mail page yet.
 - **Clients:** the website (`core/tools/atlas_web.py`), the Mac app (`native/macos`) and the iPhone app (`native/ios`). The two apps share `native/shared/AtlasCoreShared`.
 
 ## Checks

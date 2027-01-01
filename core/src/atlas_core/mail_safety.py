@@ -7,15 +7,20 @@ answer, its virus definitions are old, or a part cannot be looked into, the mail
 
 from __future__ import annotations
 
+import email
+import email.policy
+import hashlib
 import io
 import os
 import socket
 import struct
+import threading
 import time
 import zipfile
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime
+from email.message import Message
 from pathlib import Path
 
 CLEAN, BLOCKED, UNCHECKED = "clean", "blocked", "unchecked"
@@ -185,3 +190,96 @@ def check_mail(parts: Iterable[Part], scan: Callable[[bytes], str | None] = clam
     if unread or not seen:
         return Verdict(UNCHECKED, tuple(dict.fromkeys(unread or ["nothing_to_check"])))
     return Verdict(CLEAN)
+
+
+# -- whole messages, as every mail read path has them -----------------------------------------------------------------------------------------
+_SCANNER_REASONS = frozenset({"no_scanner", "scanner_not_answering", "scanner_error", "no_definitions", "old_definitions"})
+_REMEMBERED, _REMEMBER_SECONDS = 512, 3600.0
+_seen: dict[str, tuple[float, Verdict]] = {}
+_seen_lock = threading.Lock()
+
+
+class MailHeld(OSError):
+    """This message did not pass the check, so nothing in it may be used. The text is a fixed code."""
+
+    def __init__(self, verdict: Verdict) -> None:
+        super().__init__("mail_blocked" if verdict.state == BLOCKED else "mail_not_checked")
+        self.verdict = verdict
+
+
+def scan_now(data: bytes) -> str | None:
+    """The scanner in use, looked up at call time."""
+    return clamd_scan(data)
+
+
+def check_text(text: str) -> Verdict:
+    """The verdict on one message already reduced to text."""
+    return check_mail([Part("", text.encode("utf-8", errors="replace"))], scan_now)
+
+
+def message_parts(raw: bytes) -> list[Part]:
+    """The headers, every text body (plain and HTML alike) and every file of one message, decoded."""
+    message: Message = email.message_from_bytes(raw, policy=email.policy.compat32)
+    parts = [Part("", raw.split(b"\r\n\r\n", 1)[0].split(b"\n\n", 1)[0])]
+    for leaf in message.walk():
+        if leaf.is_multipart():
+            continue
+        payload = leaf.get_payload(decode=True)
+        if not isinstance(payload, bytes):
+            continue
+        name = leaf.get_filename() or ("" if leaf.get_content_maintype() == "text" else "part")
+        parts.append(Part(name, payload))
+    return parts
+
+
+def check_raw(raw: bytes) -> Verdict:
+    """The verdict on a message's bytes; a clean or blocked one is remembered for an hour, so one message is not scanned at every read."""
+    key, now = hashlib.sha256(raw).hexdigest(), time.monotonic()
+    with _seen_lock:
+        known = _seen.get(key)
+        if known is not None and known[0] > now:
+            return known[1]
+    try:
+        verdict = check_mail(message_parts(raw), scan_now)
+    except (ValueError, TypeError, LookupError, RecursionError):
+        return Verdict(UNCHECKED, ("damaged_message",))
+    if verdict.state != UNCHECKED:
+        with _seen_lock:
+            _seen[key] = (now + _REMEMBER_SECONDS, verdict)
+            while len(_seen) > _REMEMBERED:
+                del _seen[next(iter(_seen))]
+    return verdict
+
+
+def require_clean(raw: bytes) -> bytes:
+    """The bytes back when the message passed; otherwise MailHeld."""
+    verdict = check_raw(raw)
+    if not verdict.usable:
+        raise MailHeld(verdict)
+    return raw
+
+
+def forget_verdicts() -> None:
+    """Drop what was remembered (tests, and a change of scanner)."""
+    with _seen_lock:
+        _seen.clear()
+
+
+def scanner_running() -> bool:
+    """Whether clamd answers now with current definitions."""
+    try:
+        scan_now(b"atlas")
+    except ScannerUnavailable:
+        return False
+    return True
+
+
+def waits_for_scanner(reasons: Iterable[str]) -> bool:
+    """Whether a held message only waits for the scanner, so checking it again later can clear it."""
+    found = set(reasons)
+    return bool(found) and found <= _SCANNER_REASONS
+
+
+def held_label(state: str, reasons: Iterable[str]) -> str:
+    """The plain words shown instead of a held message."""
+    return "Blocked: " + ", ".join(reason.replace("_", " ") for reason in reasons) if state == BLOCKED else "Not checked yet"

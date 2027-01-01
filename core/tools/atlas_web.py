@@ -106,6 +106,7 @@ from atlas_core.policy import load_rules  # noqa: E402
 from atlas_core.speech import SpeechInput  # noqa: E402
 from atlas_core.speech_mac import MacSpeechRecogniser  # noqa: E402
 from atlas_core.speech_playback import SpeechPlayback  # noqa: E402
+from atlas_core.storage import purge_retired  # noqa: E402
 
 sys.path[:0] = [str(ROOT / "src"), str(ROOT.parent / "kit" / "src"), str(ROOT / "client"), str(ROOT / "tests")]
 HOST, PORT = "127.0.0.1", 8765
@@ -2172,6 +2173,12 @@ def _open_sign_in_link(options, link: str) -> None:
         webbrowser.open(link.replace("/?token=", "/settings?token=") if options.setup else link)
 
 
+def _purge_retired_mail(docs: Path) -> None:
+    """The website's mail pages are gone: their copy of attachment text goes too. `.atlas-drafts` stays, it may hold the owner's unsent drafts."""
+    if purge_retired(docs, directories=(".atlas-attachment-text",)):
+        print("Old mail attachment text could not be removed from your documents folder; Atlas tries again at the next start.")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--docs", default="atlas-docs", help="folder for your documents (created if missing)")
@@ -2187,6 +2194,7 @@ def main() -> int:
         parser.error("--core-socket and --core-key go together")
     docs = Path(options.docs).resolve()
     docs.mkdir(parents=True, exist_ok=True)
+    _purge_retired_mail(docs)
     photos = Path(options.photos).resolve() if options.photos else None
     if photos is not None:
         photos.mkdir(parents=True, exist_ok=True)

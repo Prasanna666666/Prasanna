@@ -85,7 +85,7 @@ PLAIN_FILES = (
 # codes, ids and times only; ATLAS-ACT-019): without them a key replayed after a restore would run its action again. The Core's identity key and
 # the device list are NOT backed up: devices pair again after a restore
 HISTORY_DIR, HISTORY_NAME = "history", "designation-history.db"
-DERIVED = ("documents.db", "mail.db", "models")  # named in the manifest so a reader can see they are deliberately absent
+DERIVED = ("documents.db", "mail.db", "mail-mirror.db", "models")  # named in the manifest so a reader can see they are deliberately absent
 
 
 def storage_inventory(*, include_memory: bool = False) -> list[dict[str, str]]:

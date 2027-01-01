@@ -25,6 +25,7 @@ from sentinels import (  # noqa: F401  (re-exported: every test imports them fro
     SENTINEL_SUBJECT,
 )
 
+from atlas_core import mail_safety
 from atlas_core.answer import LanguageIn
 from atlas_core.events import SafeLog
 from atlas_core.evidence import StoredSource, sha256_text
@@ -264,3 +265,10 @@ def parse_events(lines: list[str]) -> list[dict[str, Any]]:
 def labels(store: FixtureStore | None = None) -> SourceLabels:
     """The trusted labels of the fixture sources (what the gate uses; a retriever's own claim about sensitivity is never read)."""
     return SourceLabels(store or FixtureStore())
+
+
+@pytest.fixture(autouse=True)
+def _mail_scanner_finds_nothing(monkeypatch):
+    """No clamd runs in CI: mail passes the signature scan (the fixed rules still apply); test_mail_safety.py tests the scanner itself."""
+    mail_safety.forget_verdicts()
+    monkeypatch.setattr(mail_safety, "scan_now", lambda _data: None)
