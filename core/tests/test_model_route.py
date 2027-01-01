@@ -139,7 +139,7 @@ def test_result_carries_no_question_text():
 
 
 def test_route_kind_version_moved_because_the_kind_is_now_the_models_choice():
-    assert model_route.ROUTE_KIND_VERSION == "2"
+    assert model_route.ROUTE_KIND_VERSION == "3"
 
 
 def test_kind_prompt_uses_prior_user_questions_to_resolve_follow_ups():

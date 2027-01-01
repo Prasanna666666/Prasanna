@@ -595,22 +595,37 @@ class MlxRuntime:
     """`ModelRuntime` over an `Engine`: it builds the prompt, reads the engine's text as it streams (stopping at once when asked to), and parses the reply without trusting it.
     Only a model whose manifest entry says runtime `mlx` is loaded, and only from the staged folder the model store verified."""
 
-    def __init__(self, engine: Engine | None = None) -> None:
+    def __init__(self, engine: Engine | None = None, side: Engine | None = None) -> None:
         self._engine: Engine = engine or MlxEngine()
+        self._side = side  # a second worker, so the small quick model stays loaded beside the main one
         self._loaded: set[str] = set()
+        self._on_side: set[str] = set()  # the loaded models that the second worker holds
+
+    @property
+    def keeps_two(self) -> bool:
+        """Whether a small model can stay loaded beside the main one."""
+        return self._side is not None
 
     def load(self, verified: VerifiedModel) -> None:
         """Load a verified MLX model, refusing any model that is not for the MLX runtime."""
         if verified.entry.runtime != "mlx":
             raise RuntimeFailure("wrong_runtime")
-        self._engine.load(str(verified.root))
-        self._loaded = {verified.entry.model_id}
+        name, side = verified.entry.model_id, self._side is not None and verified.entry.role == "text_fallback"
+        worker = self._side if side and self._side is not None else self._engine
+        worker.load(str(verified.root))
+        replaced = {model for model in self._loaded if (model in self._on_side) == side}  # each worker holds one model
+        self._loaded = (self._loaded - replaced) | {name}
+        self._on_side = (self._on_side - replaced) | ({name} if side else set())
+
+    def _holder(self, model_id: str) -> Engine:
+        return self._side if model_id in self._on_side and self._side is not None else self._engine
 
     def unload(self, model_id: str) -> None:
         """Unload the model if it is loaded and forget its identifier."""
         if model_id in self._loaded:
-            self._engine.unload()
+            self._holder(model_id).unload()
         self._loaded.discard(model_id)
+        self._on_side.discard(model_id)
 
     def loaded(self) -> frozenset[str]:
         """Return the identifiers of the models currently loaded."""
@@ -622,6 +637,7 @@ class MlxRuntime:
         """Generate a completion for the prompt with the named model, applying the token cap when one is given."""
         if model_id not in self._loaded:
             raise RuntimeFailure("not_loaded")
+        engine = self._holder(model_id)
         prompt = build_prompt(context)
         if len(prompt) > max_context * CHARS_PER_TOKEN:
             raise RuntimeFailure("context_too_large")  # never silently cut the evidence: the caller falls back or reports unavailable
@@ -634,10 +650,10 @@ class MlxRuntime:
         draft = (
             AnswerTextStream() if sink is not None else None
         )  # the owner sees the answer text as it is produced; the verified answer is still the final event
-        interruptible = getattr(self._engine, "stream_interruptible", None)
+        interruptible = getattr(engine, "stream_interruptible", None)
         started, first = monotonic(), None
         try:
-            stream = interruptible(prompt, max_new_tokens, should_stop) if callable(interruptible) else self._engine.stream(prompt, max_new_tokens)
+            stream = interruptible(prompt, max_new_tokens, should_stop) if callable(interruptible) else engine.stream(prompt, max_new_tokens)
             for chunk in stream:
                 if should_stop():
                     raise Preempted
@@ -653,11 +669,11 @@ class MlxRuntime:
             if os.environ.get("ATLAS_LOAD_DIAGNOSTIC") == "1":  # opt-in; the release check's fixtures are synthetic, so this shows only synthetic text
                 print("reply_diagnostic", len(parts), repr("".join(parts)[:400]), file=sys.stderr, flush=True)
         except Preempted:
-            if not worker_holds_model(self._engine):
+            if not worker_holds_model(engine):
                 self._loaded.discard(model_id)
             raise
         measured: dict[str, float] = {"generation_ms": round((monotonic() - started) * 1000)}
         if first is not None:
             measured["first_token_ms"] = round((first - started) * 1000)
-        measured.update(usage_numbers(getattr(self._engine, "last_usage", None)))
+        measured.update(usage_numbers(getattr(engine, "last_usage", None)))
         return replace(parse_answer(_without_thinking("".join(parts)), context), metrics=measured)

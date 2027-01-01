@@ -14,6 +14,8 @@ Free disk space: about 65 GB while it installs on a Mac with 32 GB memory or mor
    /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Prasanna666666/Prasanna/genesis-stage2-foundation/scripts/setup_mac.sh)"
    ```
 
+   **Several models:** the first install asks which ones you want; type one number or several. To change them later, put `ATLAS_MODELS="26b 14b" ` (any of `26b`, `26b-4bit`, `14b`, `e4b`, `e2b`; the first is the main one) in front of the line. A 32 GB Mac gets the 26B in 6-bit and the small E2B (keep 90 GB of disk free while it installs). Auto switches to the small one for short questions that need nothing of yours only if the 26B loads back within 5 seconds on your Mac; otherwise the 26B answers everything. `ATLAS_MODELS="26b-4bit e2b"` keeps both loaded, so switching is instant. Chat has a menu to choose one yourself.
+
    **To use Mistral's 14B model** (Ministral 3 14B, about 9 GB, Macs with 16 GB memory or more; keep about 40 GB of disk free while it installs), paste this line instead. It does the same set-up with that model, and on a Mac that already has Atlas it updates Atlas and switches the model:
 
    ```

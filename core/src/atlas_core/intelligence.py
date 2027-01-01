@@ -13,6 +13,7 @@ switch: a switch happens inside one `generate`, under the same permit and contex
 from __future__ import annotations
 
 import hashlib
+import os
 import threading
 from collections import OrderedDict
 from collections.abc import Callable, Iterator, Sequence
@@ -35,6 +36,8 @@ ROUTED = ("plan", "agent_plan", "specialist", "answer", "reply", "talk")  # the 
 MAX_CONCURRENCY = 2
 MAX_NAMED_ROUTE_CACHE = 128  # one interactive plus one background
 DEFAULT_CONTEXT = 32768
+SWITCH_SECONDS = 5.0  # Auto swaps to the quick model only when the main one has been measured to load back within this
+TOGETHER_SHARE = 0.65  # the part of this computer's memory the main and the quick model may take together
 
 
 _PARTIAL_SINK: ContextVar[Callable[[str], None] | None] = ContextVar("atlas_partial_answer_sink", default=None)
@@ -249,10 +252,17 @@ class DegradationPlanner:
         self._done = 0
 
 
+def _physical_bytes() -> int:
+    try:
+        return int(os.sysconf("SC_PAGE_SIZE")) * int(os.sysconf("SC_PHYS_PAGES"))
+    except (ValueError, OSError):
+        return 0  # unknown: keep one model
+
+
 class Gateway:
     """`ModelGateway` implementation: verified models only, deterministic routing, capability-preserving fallback, one answer per call carrying the model identity.
 
-    Two models are never resident together and a model is never unloaded while an inference is using it. Interactive work has priority IN FLIGHT: a background inference polls
+    One model is resident at a time, except that a small quick model may stay loaded beside the main one when both fit. A model is never unloaded while an inference is using it. Interactive work has priority IN FLIGHT: a background inference polls
     `should_stop` between pieces of output and is stopped (the background caller gets `ModelUnavailable("preempted")` and may retry) as soon as an interactive request is waiting, an
     interactive request needs a different model, or memory pressure holds background work. An interactive request that must wait for another model waits a bounded time, then gets
     `ModelUnavailable("busy")`. When memory is short the recorded degradation order is followed step by step (`DegradationPlanner`); the need is the weights plus the context
@@ -299,6 +309,7 @@ class Gateway:
         self._host_background_hold = False
         self._planner = DegradationPlanner()
         self._used = monotonic()  # when a model was last asked for or finished
+        self._load_seconds: dict[str, float] = {}  # how long each model last took to load on this computer
         self._cond = threading.Condition()
         self._active: dict[str, int] = {}  # model id -> inferences running on it
         self._switchers = 0  # interactive requests waiting for another model to become free
@@ -307,17 +318,32 @@ class Gateway:
 
     # -- loading ---------------------------------------------------------------------------------------------------------------------------
     def warm(self) -> bool:
-        """Load the model a first question would use, before one is asked, so that question does not wait for the load. False when there is none to load."""
+        """Load the models a first question would use, before one is asked, so that question does not wait for a load. False when there is none to load."""
         try:
-            entry = self._entry(self._router.route(self._signals()).chain[0])
-            self._acquire_model(entry, background=True, warm_only=False)
+            signals = self._signals()
+            entry = self._entry(self._router.route(signals).chain[0])
+            wanted = [entry]
+            if signals.choice == "auto" and signals.mode == "default":
+                quick = self._entry(self._router.route(replace(signals, kind=model_route.QUICK)).chain[0])
+                if quick.model_id != entry.model_id and self._stays_beside(entry, quick):
+                    wanted.append(quick)
+            for each in wanted:
+                self._acquire_model(each, background=True, warm_only=False)
+                with self._cond:
+                    self._used = monotonic()
+                    self._active[each.model_id] -= 1
+                    self._cond.notify_all()
         except (ModelUnavailable, ModelRejected, RuntimeFailure):
             return False  # the first question reports why
-        with self._cond:
-            self._used = monotonic()
-            self._active[entry.model_id] -= 1
-            self._cond.notify_all()
         return True
+
+    def _stays_beside(self, first: ManifestEntry, second: ManifestEntry) -> bool:
+        """Whether these two may be loaded together: the main model and a smaller quick one, on a computer with the memory for both."""
+        pair = {first.role: first, second.role: second}
+        if not getattr(self._rt, "keeps_two", False) or set(pair) != {"primary", "text_fallback"}:
+            return False
+        small, main = pair["text_fallback"], pair["primary"]
+        return small.resident_bytes < main.resident_bytes and small.resident_bytes + main.resident_bytes <= _physical_bytes() * TOGETHER_SHARE
 
     def release_idle(self, after: float = IDLE_SECONDS) -> bool:
         """Free the memory of a model nobody has used for `after` seconds; the next question loads it again. Never while an answer is being written."""
@@ -351,9 +377,11 @@ class Gateway:
         retired = self._staged.pop(entry.model_id, None)  # a forcibly interrupted worker may have lost its resident model
         if retired is not None:
             self._store.release(retired)
-        for other in sorted(self._rt.loaded()):  # one resident model at a time (the deep tier: the primary is unloaded first): a fallback replaces, never joins
-            self._unload(other)
-        self._make_room(entry)
+        for other in sorted(self._rt.loaded()):  # only the main and the quick model are ever loaded together; anything else replaces what was there
+            if not self._stays_beside(self._entry(other), entry):
+                self._unload(other)
+        if not self._rt.loaded():
+            self._make_room(entry)
         staged = self._store.stage(self._store.verify_for_load(entry.model_id))
         try:
             load_bounded = getattr(self._rt, "load_with_context", None)
@@ -438,8 +466,13 @@ class Gateway:
         if not loaded:
             return None  # cold start: load the primary once and let the planner understand the request; never load a second model just to classify it
         primary = self._router.route(replace(signals, kind=model_route.RESEARCH)).chain[0]
-        if primary in loaded:
-            return None  # the resident primary is already the best general route; an extra classifier would add latency without avoiding a model swap
+        quick = self._router.route(replace(signals, kind=model_route.QUICK)).chain[0]
+        both = quick != primary and quick in loaded and primary in loaded
+        swaps = quick != primary and self._load_seconds.get(primary, SWITCH_SECONDS + 1) <= SWITCH_SECONDS
+        if primary in loaded and not (both or swaps):
+            return None  # only the main model is loaded and it is slow to load back: keep it
+        if (both or swaps) and (context.passages or context.facts or context.web):
+            return None  # the owner's records are in hand: the main model reads them, whatever the question looks like
         # Cache only digests. Include prior user questions because "and last year?" can mean
         # different things in different conversations; prior answers and source content never enter the classifier.
         question_digest = hashlib.sha256(context.question.encode("utf-8")).hexdigest()
@@ -454,7 +487,7 @@ class Gateway:
         if len(firsts) < 2:  # noqa: PLR2004 - one model answers every kind: nothing to choose
             return None
         chain = self._router.route(signals).chain
-        ready = [model for model in chain if model in self._rt.loaded()] or [self._router.route(replace(signals, kind=model_route.QUICK)).chain[0]]
+        ready = [quick] if both else [model for model in chain if model in self._rt.loaded()] or [quick]
         if not self._sched.acquire("interactive", timeout=30):
             return None
         try:
@@ -520,7 +553,10 @@ class Gateway:
             self._active[model_id] = self._active.get(model_id, 0) + 1  # reserved before the lock is released
             self._loading = model_id
         try:
+            cold, started = model_id not in self._rt.loaded(), monotonic()
             self._prepare(entry)  # unlocked: only the reservation and the _loading marker keep other threads out
+            if cold:
+                self._load_seconds[model_id] = monotonic() - started
         except BaseException:
             with self._cond:
                 self._active[model_id] -= 1

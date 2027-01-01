@@ -20,10 +20,12 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import shutil
 import sys
 from pathlib import Path
 
+from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
@@ -86,6 +88,21 @@ def _files(source: Path, kept: list[Path]) -> list[dict[str, object]]:
     ]
 
 
+def _earlier_entries(
+    pack: Path, key: Ed25519PrivateKey, model_id: str
+) -> list[dict[str, object]]:
+    """The models already in the pack. Only a pack that this same key signed is added to."""
+    try:
+        body = (pack / "manifest.json").read_bytes()
+        key.public_key().verify((pack / "manifest.sig").read_bytes(), body)
+    except (OSError, InvalidSignature):
+        raise SystemExit(f"{pack} is not a pack signed with this key") from None
+    entries = json.loads(body)["entries"]
+    if any(item["model_id"] == model_id for item in entries):
+        raise SystemExit(f"{model_id} is already in the pack")
+    return entries
+
+
 def build(args: argparse.Namespace) -> None:
     source = Path(args.source_dir).expanduser().resolve()
     pack = Path(args.pack_dir).expanduser().resolve()
@@ -93,10 +110,11 @@ def build(args: argparse.Namespace) -> None:
         raise SystemExit(
             f"{LICENCE_NAME} is missing from {source}; the pack cannot be signed without it"
         )
-    if pack.exists() and any(pack.iterdir()):
+    if not args.add and pack.exists() and any(pack.iterdir()):
         raise SystemExit(f"{pack} already has files; choose an empty folder")
 
     key = _load_key(Path(args.key_file).expanduser())
+    earlier = _earlier_entries(pack, key, args.model_id) if args.add else []
     kept, skipped = _included(source)
     files = _files(source, kept)
     licence = next(f for f in files if f["path"] == LICENCE_NAME)
@@ -118,7 +136,7 @@ def build(args: argparse.Namespace) -> None:
         "resident_bytes": args.resident_bytes,
         "files": files,
     }
-    document = {"manifest_version": 1, "entries": [entry]}
+    document = {"manifest_version": 1, "entries": [*earlier, entry]}
     body = canonical(document)
 
     pack.mkdir(parents=True, exist_ok=True)
@@ -143,9 +161,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("source_dir")
     parser.add_argument("pack_dir")
     parser.add_argument("key_file")
+    parser.add_argument(
+        "--add",
+        action="store_true",
+        help="add this model to the pack already in pack_dir",
+    )
     parser.add_argument("--model-id", required=True)
     parser.add_argument(
-        "--role", default="primary", choices=["primary", "text_fallback", "deep"]
+        "--role",
+        default="primary",
+        choices=["primary", "multimodal_fallback", "text_fallback", "deep"],
     )
     parser.add_argument("--developer", required=True)
     parser.add_argument("--developer-jurisdiction", required=True)

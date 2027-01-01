@@ -23,7 +23,7 @@ One line in Terminal installs or updates everything and starts Atlas:
 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Prasanna666666/Prasanna/genesis-stage2-foundation/scripts/setup_mac.sh)"
 ```
 
-With Mistral's 14B model instead of the default: put `ATLAS_MODEL_REPO=mlx-community/Ministral-3-14B-Instruct-2512-4bit ` in front of that line.
+The first install asks which models you want; type one number or several. To change them later, put `ATLAS_MODELS="26b 14b" ` (any of `26b`, `26b-4bit`, `14b`, `e4b`, `e2b`, the first one is the main model) in front of that line. A 32 GB Mac gets the 26B in 6-bit and the small E2B (keep 90 GB of disk free while it installs). Auto switches to the small one for short questions that need nothing of yours only if the 26B loads back within 5 seconds on your Mac; otherwise the 26B answers everything. `ATLAS_MODELS="26b-4bit e2b"` keeps both loaded, so switching is instant. Chat has a menu to choose one yourself.
 
 Start with [your checklist](docs/setup/0-CHECKLIST.md). First comes [the Mac guide](docs/setup/1-MAC.md): one line to paste. Then [the website](docs/setup/2-WEBSITE.md), [the iPhone](docs/setup/3-IPHONE.md) and [clearing the blockers](docs/setup/4-BLOCKERS.md).
 

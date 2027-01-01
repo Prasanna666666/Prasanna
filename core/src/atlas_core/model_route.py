@@ -20,7 +20,7 @@ from dataclasses import dataclass
 
 QUICK, RESEARCH, LONG = "quick", "research", "long"
 KINDS = (QUICK, RESEARCH, LONG)
-ROUTE_KIND_VERSION = "2"  # 2: the kind is the model's own choice (was a keyword and word-count rule in version 1)
+ROUTE_KIND_VERSION = "3"  # 3: anything about the owner is research, so the quick model never handles it
 
 # the everyday role each class prefers, in order; `multimodal_fallback` is never used for text and `deep` is never mapped
 KIND_ROLES: Mapping[str, tuple[str, ...]] = {
@@ -30,8 +30,8 @@ KIND_ROLES: Mapping[str, tuple[str, ...]] = {
 }
 
 KIND_OPTIONS = (
-    f"{QUICK}: something one short answer can settle.",
-    f"{RESEARCH}: a question that needs sources, several facts or a comparison.",
+    f"{QUICK}: one short answer settles it, with nothing of the owner's needed.",
+    f"{RESEARCH}: it needs the owner's records, sources, several facts or a comparison.",
     f"{LONG}: a request to draft, rewrite or analyse, or a long or multi-part question.",
 )
 

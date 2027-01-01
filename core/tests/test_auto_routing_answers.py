@@ -13,7 +13,8 @@ from test_intelligence import world as gateway_world
 from test_model_choice import OWNER_ID, _ask, _start, owner
 
 from atlas_core.gate import ContextBuilder, ModelUnavailable, task_mode
-from atlas_core.intelligence import Router, Signals
+from atlas_core.intelligence import ModelAnswer, Router, Signals
+from atlas_core.mlx_runtime import MlxRuntime
 from atlas_core.policy import InMemoryGrants, PolicyEngine
 
 QUICK_Q = "What time is it in a synthetic city?"  # the model is scripted below; no wording of this text picks a model
@@ -142,3 +143,89 @@ def test_research_mode_keeps_its_own_chain_under_auto(tmp_path):
     gw, *_ = gateway_world(tmp_path)  # deep approved here as if an evaluation passed (DECISIONS 8.3)
     chain = gw._router.route(Signals(mode="research", choice="auto", kind="quick")).chain
     assert chain[0] == "deep"  # the deep tier stays first in Research mode; the kind does not move the primary ahead of it
+
+
+# -- the main and the quick model loaded together, so Auto switches by question without a reload ---------------------------------------------------
+
+
+def _pair_world(tmp_path):
+    gw, rt, sig, _ = gateway_world(tmp_path, sizes={"prim": 100, "mfb": 100, "tfb": 20})
+    sig["s"] = Signals()
+    rt.keeps_two = True
+    return gw, rt
+
+
+def _bare(question: str, purpose: str = "plan"):
+    _, token = PolicyEngine(InMemoryGrants([grant("documents")])).decide(["documents"], T0)
+    return ContextBuilder(labels()).build(token, question, [], T0, purpose=purpose)
+
+
+def test_the_main_and_the_quick_model_are_both_loaded_at_the_start(tmp_path):
+    gw, rt = _pair_world(tmp_path)
+    assert gw.warm() is True and rt.loaded() == {"prim", "tfb"}
+
+
+def test_auto_switches_by_question_between_the_two_loaded_models(tmp_path):
+    gw, rt = _pair_world(tmp_path)
+    gw.warm()
+    loads = list(rt.history)
+    gw._kind_picker = lambda question: "quick"
+    assert gw.generate(_bare(QUICK_Q)).identity[0] == "tfb"
+    gw._kind_picker = lambda question: "research"
+    assert gw.generate(_bare(RESEARCH_Q)).identity[0] == "prim"
+    assert rt.loaded() == {"prim", "tfb"} and rt.history == loads  # nothing was loaded or unloaded to switch
+
+
+def test_the_owners_records_always_go_to_the_main_model(tmp_path):
+    gw, _rt = _pair_world(tmp_path)
+    gw._names_kinds = True
+    gw.warm()
+    assert gw.generate(_context_for(QUICK_Q)).identity[0] == "prim"  # a passage is in hand, so no kind is asked for
+
+
+def test_a_quick_model_that_does_not_fit_is_not_loaded_beside_the_main_one(tmp_path, monkeypatch):
+    gw, rt = _pair_world(tmp_path)
+    monkeypatch.setattr("atlas_core.intelligence._physical_bytes", lambda: 100)
+    gw.warm()
+    assert rt.loaded() == {"prim"}
+
+
+def test_the_small_model_runs_in_its_own_worker_and_unloading_one_keeps_the_other():
+    class Worker:
+        def __init__(self) -> None:
+            self.path = None
+
+        def load(self, path):
+            self.path = path
+
+        def unload(self):
+            self.path = None
+
+    class Verified:
+        def __init__(self, model_id, role):
+            self.entry = type("E", (), {"runtime": "mlx", "model_id": model_id, "role": role})
+            self.root = model_id
+
+    main, side = Worker(), Worker()
+    runtime = MlxRuntime(main, side=side)
+    runtime.load(Verified("big", "primary"))
+    runtime.load(Verified("small", "text_fallback"))
+    assert (main.path, side.path, runtime.loaded()) == ("big", "small", {"big", "small"})
+    runtime.unload("small")
+    assert (main.path, side.path, runtime.loaded()) == ("big", None, {"big"})
+
+
+@pytest.mark.parametrize(("seconds", "expected"), [(3.0, "tfb"), (9.0, "prim")])
+def test_auto_swaps_models_only_when_the_main_one_loads_back_within_five_seconds(tmp_path, seconds, expected):
+    gw, rt, sig, _ = gateway_world(tmp_path, sizes={"prim": 100, "mfb": 100, "tfb": 20})
+    sig["s"] = Signals()  # the two do not stay loaded together here: one at a time
+    gw._names_kinds = True
+    gw.warm()
+    gw._load_seconds["prim"] = seconds
+    complete = rt.complete
+
+    def named(model_id, context, *a, **kw):
+        return ModelAnswer("quick") if context.purpose == "route" else complete(model_id, context, *a, **kw)
+
+    rt.complete = named
+    assert gw.generate(_bare(QUICK_Q)).identity[0] == expected

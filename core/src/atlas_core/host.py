@@ -336,7 +336,11 @@ def _model_configuration(data_dir: Path, options: HostOptions, env: HostEnv) -> 
     scope = WorkerReadScope(str(data_dir), tuple(str(entry[1]) for entry in (options.documents, options.mail) if entry is not None))
     if options.require_strict_local_model and options.allow_signed_gguf:
         raise LocalRuntimeUnavailable("the packaged local model cannot select an alternate worker profile")
-    mlx = MlxRuntime(IsolatedEngine("mlx", owner_scope=scope, strict_mlx_candidate=options.require_strict_local_model))
+    strict = options.require_strict_local_model
+    mlx = MlxRuntime(
+        IsolatedEngine("mlx", owner_scope=scope, strict_mlx_candidate=strict),
+        side=IsolatedEngine("mlx", owner_scope=scope, strict_mlx_candidate=strict),  # starts no process until a small model is loaded
+    )
     if options.allow_signed_gguf:
         return _alternate_runtime(manifest, options, mlx, scope)
     admitted = Manifest(entry for entry in manifest.entries() if entry.runtime == "mlx")

@@ -105,11 +105,25 @@ fi
 echo "Ready."
 
 step "7 of 10: the AI model"
-WANTED="${ATLAS_MODEL_REPO:-}"  # a model asked for by name also replaces an installed one
-if [ -s "$DATA/models/manifest.json" ] && { [ -z "$WANTED" ] || grep -qF "\"${WANTED##*/}\"" "$DATA/models/manifest.json"; }; then
+WANTED="${ATLAS_MODELS:-${ATLAS_MODEL_REPO:-}}"  # models asked for by name (26b 26b-4bit 14b e4b e2b), one or several; they replace the installed ones
+MISSING=""
+for ONE in $WANTED; do
+  case "$ONE" in
+    26b) NAME=gemma-4-26b-a4b-it-6bit ;;
+    26b-4bit) NAME=gemma-4-26b-a4b-it-4bit ;;
+    14b) NAME=Ministral-3-14B-Instruct-2512-4bit ;;
+    e4b|e2b) NAME="gemma-4-$ONE-it-4bit" ;;
+    *) NAME="${ONE##*/}" ;;
+  esac
+  grep -qF "\"$NAME\"" "$DATA/models/manifest.json" 2>/dev/null || MISSING=yes
+done
+if [ -s "$DATA/models/manifest.json" ] && [ -z "$MISSING" ] && [ -z "${ATLAS_CHOOSE_MODELS:-}" ]; then
   echo "The model is already installed. Nothing to download."
 else
-  "$ENV/bin/python3" scripts/get_model.py ${WANTED:+--repo "$WANTED"} || echo "The model was not installed. A model that was already here is kept; without one, chat cannot answer yet. Run this line again later."
+  ASK=()
+  for ONE in $WANTED; do ASK+=(--repo "$ONE"); done
+  if [ -z "$WANTED" ] && [ -z "$QUIET" ]; then ASK=(--choose); fi
+  "$ENV/bin/python3" scripts/get_model.py ${ASK[@]+"${ASK[@]}"} || echo "The model was not installed. A model that was already here is kept; without one, chat cannot answer yet. Run this line again later."
 fi
 
 step "8 of 10: backup"

@@ -103,3 +103,20 @@ def test_download_metadata_is_left_out_of_the_signed_pack(tmp_path):
     assert not (model / ".gitattributes").exists()
     assert not (model / ".cache").exists()
     assert _release_check(pack) == "0 verify-release-model-pack: ok 1"
+
+
+def test_several_models_share_one_signed_store(tmp_path):
+    source, key, pack = _source(tmp_path), _key(tmp_path), tmp_path / "pack"
+    _run(_args(source, pack, key))
+    second = _args(source, pack, key)
+    second[second.index("--model-id") + 1] = "small-one"
+    _run([*second, "--role", "text_fallback", "--add"])
+    entries = Manifest.from_files(pack, pack / "public.key").entries()
+    assert {entry.model_id: entry.role for entry in entries} == {"gemma-4-26b-a4b-it-6bit": "primary", "small-one": "text_fallback"}
+    assert _release_check(pack).startswith("0 ")
+    with pytest.raises(SystemExit, match="already in the pack"):
+        _run([*second, "--add"])
+    with pytest.raises(SystemExit, match="not a pack signed"):
+        other = tmp_path / "other"
+        other.mkdir()
+        _run([*_args(source, pack, _key(other)), "--add"])

@@ -72,7 +72,7 @@ def test_the_saved_search_address_is_used_only_when_it_is_well_formed(tmp_path):
 def test_the_model_fits_the_macs_memory():
     choose = script("scripts/get_model.py").choose
     assert [choose(n * 2**30).split("/")[1] for n in (64, 32, 24, 16, 8)] == [
-        "gemma-4-26b-a4b-it-4bit", "gemma-4-26b-a4b-it-4bit", "gemma-4-e4b-it-4bit", "gemma-4-e4b-it-4bit", "gemma-4-e2b-it-4bit",
+        "gemma-4-26b-a4b-it-6bit", "gemma-4-26b-a4b-it-6bit", "gemma-4-e4b-it-4bit", "gemma-4-e4b-it-4bit", "gemma-4-e2b-it-4bit",
     ]  # fmt: skip
 
 
@@ -146,3 +146,15 @@ def test_the_signed_manifest_names_the_real_maker_and_an_unknown_family_is_refus
     assert maker("mlx-community/Ministral-3-14B-Instruct-2512-4bit") == ("Mistral AI", "FR")
     with pytest.raises(SystemExit):
         maker("somebody/Unknown-14B-4bit")
+
+
+def test_several_models_are_chosen_by_number_or_name():
+    module = script("scripts/get_model.py")
+    assert module.pick("", 32 * 2**30)[0].endswith("26b-a4b-it-6bit")
+    _, big, mid, _, small = [repo for _, repo, _ in module.OFFERED]
+    assert module.roles([big, small]) == ["primary", "text_fallback"]
+    assert module.roles([big, mid, small]) == ["primary", "multimodal_fallback", "text_fallback"]
+    assert module.roles([small, big]) == ["primary", "multimodal_fallback"]
+    assert module.pick("1, 5 e2b", 32 * 2**30) == [module.OFFERED[0][1], module.OFFERED[4][1]]
+    with pytest.raises(SystemExit, match="no model called"):
+        module.pick("99", 32 * 2**30)

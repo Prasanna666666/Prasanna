@@ -27,7 +27,7 @@ jobs:
       - name: The recommended models exist
         if: always()
         run: |
-          for m in gemma-4-26b-a4b-it-4bit gemma-4-e4b-it-4bit; do
+          for m in gemma-4-26b-a4b-it-6bit gemma-4-26b-a4b-it-4bit gemma-4-e4b-it-4bit; do
             "$HOME/atlas/.atlas-venv/bin/python3" -c "from huggingface_hub import HfApi; i=HfApi().model_info('mlx-community/$m', files_metadata=True); print('$m', i.sha, round(sum(s.size or 0 for s in i.siblings)/1e9,1), 'GB', (i.config or {}).get('model_type'))"
           done
       - name: Read a document and answer a question
