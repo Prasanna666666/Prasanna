@@ -313,9 +313,6 @@ class CoreConfig:
         default_factory=dict
     )  # Stage 5 domains: source type -> (read-only record source, that store's own key); one encrypted index per type
     understand: tuple[str, ...] = ()  # the sources whose items are read in full for the ledger (ledger.py)
-    watch_pace: Mapping[str, str] = field(
-        default_factory=dict
-    )  # "morning" or "asked" for a source (source_watch.PACES); one not named is looked at every few minutes
     index_on_grant: bool = False  # chat is open on all the owner's data: a source is indexed as soon as it is allowed, without a second "Index now"
     search_own_records: bool = False  # a question may also be asked of the owner's own trips, events, promises, notes and projects (the edits store)
     clock: Callable[[], datetime] = lambda: datetime.now(UTC)
@@ -654,14 +651,12 @@ class Core:
             prepare_sources=frozenset({load_rules().document_index_source} & self.indexes.keys()),
             prepare_review=self._prepare_watch_review,
             on_change=self._background_event,
-            resumed=self.indexing.choose,
-            # Documents and Photos use the normal incremental watcher cadence when enabled; their Settings switches pause/resume it.
-            # Keep morning-only cadence for the sources that explicitly request it.
-            pace={
-                source: pace for source, pace in c.watch_pace.items() if source not in {c.documents[0] if c.documents else "", c.photos[0] if c.photos else ""}
-            },
+            resumed=self._look_again,
             kinds={} if c.photos is None or c.photo_look is None else {c.photos[0]: PHOTO_KINDS},
         )  # UC-038: one watcher per local source, its cadence and budget; a source that is not permitted is not looked at
+        for source_type, index in self.indexes.items():
+            if hasattr(index, "every"):  # photos are walked at the owner's frequency too
+                index.every = partial(self.source_watch.every, source_type)
         self.obligations = Obligations(
             c.data_dir,
             lambda grant: (
@@ -809,7 +804,9 @@ class Core:
         self.desktop = DesktopPort(DesktopSession(lister), lister)
         for source_type, index in self.indexes.items():  # a revocation removes the index AND what tasks derived from it
             self.designation.register_purge(source_type, self._purger(source_type, index))
-        self.consent = ConsentService(self.designation, self.access, self.indexes, c.os_requester, look_now=self.source_watch.look_now, indexing=self.indexing)
+        self.consent = ConsentService(
+            self.designation, self.access, self.indexes, c.os_requester, look_now=self.source_watch.look_now, indexing=self.indexing, progress=self._progress
+        )
         self.clients = c.clients or ClientRegistry(path=c.data_dir / "clients.json")
         self.operations = self._build_operations(c)
         text_egress = c.web_public_pages
@@ -994,6 +991,7 @@ class Core:
             sessions=sessions,
             transport=connector_request,
             yield_to=self._mail_sync_yields,
+            every=lambda: self.source_watch.every(load_rules().mail_index_source),
         )
         return mirror, MirroredAndLive(mirror, live) if others else mirror
 
@@ -1067,6 +1065,31 @@ class Core:
     def _mail_owner(self) -> str | None:
         owner = self.clients.active_owner()
         return owner if isinstance(owner, str) and self.clients.is_owner(owner) else None
+
+    def _look_again(self, source_type: str) -> None:
+        """The owner saved a source's update choice or pressed Update now: its files, and the mail copy, are looked at without waiting."""
+        self.indexing.choose(source_type)
+        index = self.indexes.get(source_type)
+        if index is not None and hasattr(index, "request_scan"):
+            index.request_scan()
+        if source_type == load_rules().mail_index_source and self.mail_mirror is not None:
+            self.mail_mirror.look_now()
+
+    def _progress(self, source_type: str, report: Mapping[str, Any]) -> Mapping[str, Any]:
+        """What the status bar counts: mail and its attachments as copied, and photos as looked at."""
+        rules, index = load_rules(), self.indexes.get(source_type)
+        mirror = getattr(self, "mail_mirror", None)
+        if source_type == rules.mail_index_source and mirror is not None:
+            parts = [mirror.coverage(kind) for kind in (source_type, rules.attachment_type)]
+            return {
+                **report,
+                **{key: sum(part[key] for part in parts) for key in ("searched", "total", "pending", "failed")},
+                "scan_complete": parts[0]["scan_complete"],
+            }
+        if self.config.photo_look is not None and isinstance(index, PhotoIndex):
+            waiting = index.waiting()
+            return {**report, "searched": report["total"] - waiting, "pending": waiting}
+        return report
 
     def _mail_sync_yields(self) -> bool:
         """The mail copy waits while the owner's question runs or the computer is critically low on memory."""
@@ -2746,7 +2769,7 @@ class Core:
                 self._own_change.add(source_type)
 
     def _read_apple_notes(self, source_type: str) -> None:
-        """The morning (or asked) update of notes also reads Apple Notes and Reminders on this Mac, and takes in only what that wrote: the rest of
+        """Each update of notes also reads Apple Notes and Reminders on this Mac, and takes in only what that wrote: the rest of
         the documents folder still waits for the owner. On a machine without them, or without the owner's permission, nothing is written."""
         if source_type in self._own_change:
             self._own_change.discard(source_type)

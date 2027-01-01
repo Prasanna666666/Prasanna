@@ -1,4 +1,4 @@
-"""Travel and Home & Energy workspaces through the website's real Handler over a real Core: synthetic records only."""
+"""Travel and Home workspaces through the website's real Handler over a real Core: synthetic records only."""
 
 from __future__ import annotations
 

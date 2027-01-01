@@ -56,13 +56,12 @@ Everything stays on your Mac. Atlas reads your files; it does not change them.
 
 ![A Mac permission window](img/d-allow.webp)
 
-### 2. Press Refresh now
+### 2. Press Update now
 
 - Open **Settings → Your data**.
-- Press **Refresh now** at notes (1), documents (2) and photos (3).
+- Press **Update now**. It updates mail and attachments, documents, photos, and notes, reminders and calendar.
+- Choose how often they update by themselves: 5 minutes, 15 minutes, 1 hour or 1 day.
 - Photos take long the first time. Leave the Mac on.
-
-![Settings, Your data, with three Refresh now buttons marked](img/s-update.webp)
 
 ### 3. Ask your first question
 
@@ -208,11 +207,11 @@ What you spent, where it went, and what is left at month end. **+** imports a st
 
 ![Finance screen](img/finance.webp)
 
-### Home & Energy
+### Home
 
 What your home uses each day. It needs a meter bridge first; say which meter you have.
 
-![Home & Energy screen](img/energy.webp)
+![Home screen](img/energy.webp)
 
 ### Activity
 
@@ -232,9 +231,9 @@ Four tabs: General, Your data, Notifications, Backup. Every switch works at once
 
 | When | What | Good to know |
 |---|---|---|
-| 05:00 | Mail and notes update by themselves | The Mac must be on. If it slept, they update when it wakes. |
+| Every 5 minutes | Everything updates by itself | The Mac must be on. Change how often in Settings. |
 | Any time | Ask in Chat | On the Mac, in the browser, on the iPhone. |
-| New files | Press Refresh now | Documents and photos update only when you say so. |
+| Right away | Press Update now | One button for everything. |
 | New version | Paste the install line again | Quit Atlas first. Your data stays. |
 
 ## If something does not work
@@ -242,8 +241,8 @@ Four tabs: General, Your data, Notifications, Backup. Every switch works at once
 | You see | Do this |
 |---|---|
 | Chat says there is no model | Quit Atlas, paste the install line again. |
-| Documents or notes stay empty | Mac **System Settings → Privacy & Security**: allow Atlas and Python under Files & Folders, Calendars, Reminders, Automation. Then **Refresh now**. |
-| Photos stay empty | Plug in the drive, then **Refresh now**. |
+| Documents or notes stay empty | Mac **System Settings → Privacy & Security**: allow Atlas and Python under Files & Folders, Calendars, Reminders, Automation. Then **Update now**. |
+| Photos stay empty | Plug in the drive, then **Update now**. |
 | Finance and Health are closed | **Settings → Backup** must say **Restore verified**. |
 | Gmail stops after 7 days | At Google: **Google Auth Platform → Audience → Publish app**. Connect once more. |
 | The iPhone does not connect | Tailscale must be on, on both. The Mac must be awake with Atlas open. |

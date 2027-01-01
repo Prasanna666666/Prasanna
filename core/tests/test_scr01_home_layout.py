@@ -25,7 +25,7 @@ playwright = pytest.importorskip("playwright.sync_api")
 
 PAGES = ["/home", "/today", "/photos", "/documents", "/health", "/travel", "/finance", "/house", "/actions", "/settings", "/radar", "/practice"]
 VIEWPORTS = [(1280, 800), (1024, 768), (768, 1024), (600, 800), (430, 932), (390, 844)]
-WORKSPACES = ["Chat", "Today", "Mail", "Photos", "Documents", "Health", "Travel", "Finance", "Home & Energy", "Activity", "Settings"]
+WORKSPACES = ["Chat", "Today", "Photos", "Documents", "Health", "Travel", "Finance", "Home", "Mail", "Activity", "Settings"]
 
 FIT = """
 () => {

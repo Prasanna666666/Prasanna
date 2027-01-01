@@ -13,7 +13,7 @@ import math
 import threading
 import time
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -31,6 +31,7 @@ LOOK_ORDER = 5_000  # photos put in order at a time for the photo agent
 FIND_LIMIT = 500  # most photos one search returns
 EARTH_RADIUS_KM = 6371.0
 KM_PER_DEGREE = 111.2  # about, for the bounding box only; the exact distance is checked after it
+LOOKED_COUNT_SECONDS = 10.0
 SCAN_INTERVAL_SECONDS = 60.0  # the folder is walked at most this often; the maintenance loop calls run every round
 LOCATION_DECIMALS = 2  # PRIV-P4: a stored latitude and longitude are rounded to two places (about 1 km) unless the owner opts into precise location
 
@@ -122,7 +123,9 @@ class PhotoIndex:
         self._run_lock = threading.Lock()  # one read of the folder at a time; searches need only `_lock`
         self._to_look: tuple[str, list[str]] = ("", [])
         self._last_scan = float("-inf")
+        self._counted = (float("-inf"), 0)  # when the looked-at photos were last counted, and how many
         self._scan_requested = False
+        self.every: Callable[[], float | None] = lambda: SCAN_INTERVAL_SECONDS  # the owner's update frequency; None: only when asked
         self._conn = connect(path, key)
         self._conn.isolation_level = None  # explicit transactions only
         self._conn.execute("PRAGMA secure_delete = ON")  # purged rows' pages are overwritten in the file, not merely unlinked
@@ -236,8 +239,9 @@ class PhotoIndex:
         if not self._access.permitted(self.source_type):
             return {}
         now = time.monotonic()
-        if not self._scan_requested and now - self._last_scan < SCAN_INTERVAL_SECONDS:
-            return {}  # walked recently: nothing to do until the interval passes or a scan is requested
+        every = self.every()
+        if not self._scan_requested and (every is None or now - self._last_scan < every):
+            return {}  # walked recently, or updated only when asked: nothing to do until then
         with self._run_lock:
             self._scan_requested = False
             self._last_scan = now
@@ -248,6 +252,7 @@ class PhotoIndex:
             truncated = len(entries) >= MAX_FILES  # the folder was cut at the read bound: photos beyond it were not seen, so none is removed
             scanned = self._scan_entries(entries, known, yield_to)
             if scanned is None:
+                self._scan_requested = True  # it gave way to a question: it goes on in the next round, not at the next interval
                 return {}
             changed, present = scanned
             return self._finish_scan(known, changed, present, truncated=truncated)
@@ -311,6 +316,21 @@ class PhotoIndex:
         with self._lock:
             rows = self._conn.execute("SELECT details FROM photos WHERE instr(details, '\"shows\"')>0").fetchall()
         return Counter(thing for (raw,) in rows for thing in json.loads(raw)["shows"].split(", ")).most_common(limit)
+
+    def looked(self) -> int:
+        """How many photos have been looked at; counted at most every ten seconds, for the status bar."""
+        with self._lock:
+            if time.monotonic() - self._counted[0] >= LOOKED_COUNT_SECONDS:
+                self._counted = (
+                    time.monotonic(),
+                    self._conn.execute("SELECT count(*) FROM photos WHERE kind='photo' AND instr(details, '\"looked\"')>0").fetchone()[0],
+                )
+            return self._counted[1]
+
+    def waiting(self) -> int:
+        """Photos not yet looked at."""
+        with self._lock:
+            return max(0, self._conn.execute("SELECT count(*) FROM photos WHERE kind='photo'").fetchone()[0] - self.looked())
 
     def coverage(self) -> dict[str, Any]:
         """Summarise how much of the photo folder is indexed, with the newest photo and whether the scan is done."""

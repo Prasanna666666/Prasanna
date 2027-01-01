@@ -235,6 +235,7 @@ class MailMirror(IndexStore):
         transport: Callable[..., tuple[int, bytes]],
         clock: Callable[[], float] = monotonic,
         yield_to: Callable[[], bool] = lambda: False,
+        every: Callable[[], float | None] = lambda: _HISTORY_SECONDS,
     ) -> None:
         self._path, self._key = path, key
         self._clients, self._permits, self._link, self._sessions = clients, access, link, sessions
@@ -244,6 +245,7 @@ class MailMirror(IndexStore):
         self._generation = 0  # moves when the copy is deleted or closed, so work in flight cannot write it back
         self._checked_link: int | None = None  # the sign-in whose account was compared with the copy's
         self._history_at: float | None = None
+        self._every, self._wanted = every, False  # how often new mail is looked for (None: only when asked), and a look asked for now
         self._rechecked_at: float | None = None
         self._failures = 0
         self._paused: str | None = None
@@ -280,6 +282,10 @@ class MailMirror(IndexStore):
             self._checked_link, self._history_at = None, None
             for suffix in ("", "-wal", "-shm", "-journal"):
                 Path(f"{self._path}{suffix}").unlink(missing_ok=True)
+
+    def look_now(self) -> None:
+        """Look for new mail at the next step, whatever the frequency."""
+        self._wanted = True
 
     def drop_files(self) -> None:
         """Delete every copied attachment text (the Mail Attachments grant ended)."""
@@ -407,8 +413,10 @@ class MailMirror(IndexStore):
         if self._state("listed") != "done":
             self._list_page(token, current)
             return 0.0
-        if self._history_at is None or self._clock() - self._history_at >= _HISTORY_SECONDS:
+        every = self._every()
+        if self._wanted or (every is not None and (self._history_at is None or self._clock() - self._history_at >= every)):
             self._history(token, current)
+            self._wanted = False
         if self._copy_batch(token, current):
             return _BATCH_PAUSE
         self._recheck(current)

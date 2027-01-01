@@ -183,6 +183,21 @@ def safe_name(raw: str) -> str | None:
     return name if name and Path(name).suffix.lower() in ALLOWED else None
 
 
+READ_NAMES = {"mail": "Mail and attachments", "documents": "Documents", "notes": "Notes", "photos": "Photos"}
+
+
+def read_progress(status: Any) -> list[dict[str, Any]]:
+    """How far each source has been read, as a percentage and the number left. A source nobody asked to be read is not shown."""
+    rows = []
+    for row in (status or {}).get("sources", []):
+        name, total, left = READ_NAMES.get(row.get("source_type")), row.get("total"), row.get("pending")
+        if name is None or not total or (row.get("indexing_off") and row.get("source_type") != "mail"):
+            continue
+        left = min(max(left or 0, 0), total)
+        rows.append({"name": name, "percent": (total - left) * 100 // total, "left": left})
+    return rows
+
+
 class FolderMoved(OSError):
     """DOC-02: the documents path no longer names the folder that was chosen; nothing is written."""
 
@@ -1240,9 +1255,10 @@ class Handler(BaseHTTPRequestHandler):
         if not asked:
             return self._send(400, b"The form is too large or not valid.", "text/plain")
         link = self.site.core_link
-        if link is not None and asked == [{"watcher_id": "all", "update_now": True}]:
+        if link is not None and asked[0]["watcher_id"] == "all":
             current = link.fetch(atlas_briefing_web.WATCHERS)
-            asked = atlas_setup_web.refresh_requests((current or {}).get("watchers", []))
+            change = {key: value for key, value in asked[0].items() if key != "watcher_id"}
+            asked = atlas_setup_web.every_source((current or {}).get("watchers", []), change)
         done = [link.post(f"{atlas_briefing_web.WATCHERS}/settings", body) for body in asked] if link is not None else []
         if not any(done):  # a source that is not here (no mailbox) has nothing to change
             return self._send(303, b"", "text/plain", {"Location": "/setup?notice=" + quote("That did not work. Try again.")})
@@ -1349,6 +1365,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, atlas_attachment_web.render(query, drafts if self.site.core_post else None))
         if parts.path == atlas_attachment_web.SELECTED_ROUTE:  # MAIL-03 / PRD-O04: one picked message's attachments; a visit reads nothing
             return self._send(200, atlas_attachment_web.selected_page(self._attachment_call(), query))
+        if parts.path == "/status.json":  # what is being read right now, for the bars in Settings: names and counts only
+            link = self.site.core_link
+            rows = read_progress(link.fetch("/v1/index/status") if link is not None else None)
+            return self._send(200, json.dumps({"sources": rows}).encode(), "application/json")
         if parts.path in ("/settings", "/setup"):
             return self._settings(query)
         if parts.path in atlas_page_web.REPLACED and not parts.query:  # one screen for each part of life: the earlier address opens it

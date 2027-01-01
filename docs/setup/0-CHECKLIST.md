@@ -30,7 +30,7 @@ Someone else helping you, or another AI? Give them [this page](5-FOR-A-HELPER.md
 
 **From time to time**
 
-- [ ] After adding or changing documents or photos, press **Settings → Your data → Refresh now**. Atlas keeps an encrypted search index of them on the Mac. Your mail is copied to this Mac, encrypted, and updates by itself.
+- [ ] After adding or changing documents or photos, press **Settings → Your data → Update now**. Atlas keeps an encrypted search index of them on the Mac. Your mail is copied to this Mac, encrypted, and updates by itself.
 - [ ] To update Atlas, use the app's built-in update control when available; the installer is for deliberate installation/recovery, not everyday startup.
 
 ## Tell Atlas about you

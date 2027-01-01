@@ -1,4 +1,4 @@
-"""UC-038: the Settings page updates documents and photos from a button, and stops or starts the morning mail update. A fake Core only."""
+"""UC-038: the Settings page sets one update frequency, updates everything from a button, and switches automatic updates. A fake Core only."""
 
 from types import SimpleNamespace
 
@@ -15,12 +15,10 @@ def _row(source, pace, **more):
     return {"watcher_id": source, "pace": pace, "state": "active", "last_poll_at": None, **more}
 
 
-def test_settings_has_one_global_refresh_button_and_keeps_auto_switches(tmp_path):
+def test_settings_has_one_frequency_and_one_update_button_and_keeps_auto_switches(tmp_path):
     page = web.settings_page(_site(tmp_path, _row("mail", "morning"), _row("documents", "asked"), _row("photos", "asked", updating=True))).decode()
-    assert page.count("Refresh now</button>") == 1
-    assert "incremental catch-up for documents and photos" in page
-    assert "does not rebuild their indexes" in page
-    assert "Update now</button>" not in page and "Index now</button>" not in page
+    assert page.count("Update now</button>") == 1 and "Update every" in page
+    assert all(f"name='every' value='{minutes}'" in page for minutes in (5, 15, 60, 1440))
     assert "Not updated yet" in page and "Updating now" in page
     assert "role='switch' class='switch' aria-checked='true' aria-label='Update mail automatically'" in page
 
@@ -71,6 +69,8 @@ def test_nothing_is_offered_without_the_core_or_a_mailbox(tmp_path):
     [
         ({"source": "all", "now": "yes"}, [{"watcher_id": "all", "update_now": True}]),
         ({"source": "photos", "now": "yes"}, []),
+        ({"source": "all", "every": "15"}, [{"watcher_id": "all", "cadence_minutes": 15}]),
+        ({"source": "all", "every": "2"}, []),
         ({"source": "mail", "auto": "off"}, [{"watcher_id": "mail", "paused": True}]),
         ({"source": "notes", "auto": "on"}, [{"watcher_id": "notes", "paused": False}]),
         ({"source": "documents", "auto": "off"}, [{"watcher_id": "documents", "paused": True}]),
@@ -83,13 +83,7 @@ def test_a_control_asks_only_for_what_it_says(form, body):
     assert web.update_requests(form) == body
 
 
-def test_global_refresh_targets_only_connected_non_stopped_sources():
-    rows = [
-        _row("mail", "morning"),
-        _row("documents", "asked", state="paused"),
-        _row("photos", "asked", state="paused"),
-        _row("notes", "morning"),
-    ]
-    # the morning sources first, then documents and photos: a paused automatic schedule still catches up when the owner asks
-    assert web.refresh_requests(rows) == [{"watcher_id": source, "update_now": True} for source in ("mail", "notes", "documents", "photos")]
-    assert web.refresh_requests([_row("mail", "morning", state="stopped")]) == []
+def test_one_change_goes_to_every_connected_source():
+    rows = [_row("mail", "x"), _row("documents", "x", state="paused"), _row("photos", "x", state="stopped"), _row("notes", "x"), _row("finance", "x")]
+    assert web.every_source(rows, {"update_now": True}) == [{"watcher_id": source, "update_now": True} for source in ("mail", "notes", "documents")]
+    assert web.every_source([], {"cadence_minutes": 5}) == []

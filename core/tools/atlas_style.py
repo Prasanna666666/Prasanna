@@ -113,6 +113,9 @@ li{margin:.55rem 0}
 .content>h1,.content>:is(.content-head,.top) h1,.content>.page>.top{display:flex;align-items:center;min-height:52px;margin:0 0 24px}
 .content>h1,.content>.page>.top h1{font-size:clamp(2.2rem,5vw,3.2rem);letter-spacing:-.045em;line-height:1}
 .tabbar{display:none}
+#reading{display:grid;gap:10px;padding:12px 0;font-size:.9rem}
+#reading[hidden]{display:none}#reading div{display:grid;grid-template-columns:11em 1fr auto;gap:12px;align-items:center}#reading progress{width:100%}
+@media (max-width:760px){#reading div{grid-template-columns:8em 1fr auto;gap:8px}}
 .lives{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;padding:0 16px 16px}
 .life{--hue:#14675c;--hue-soft:#e2eeea;display:grid;justify-items:start;align-content:space-between;gap:20px;min-height:104px;padding:16px;border-radius:22px;background:var(--hue-soft);color:var(--ink);font-size:.95rem}
 .life:hover{text-decoration:none}.life svg{width:26px;height:26px;color:var(--hue)}

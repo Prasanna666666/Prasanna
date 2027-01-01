@@ -12,7 +12,7 @@ struct DocumentsScreen: View {
     }
 }
 
-/// Home & Energy: the Core's energy page. The Core computes the split and the missing time; this screen lays out what it returns.
+/// Home: the Core's energy page. The Core computes the split and the missing time; this screen lays out what it returns.
 @MainActor
 struct EnergyScreen: View {
     @ObservedObject var model: WorkspaceModel

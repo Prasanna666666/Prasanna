@@ -21,7 +21,7 @@ struct MobileSession: Sendable {
 /// On a phone the rail is one list; on iPad it is the sidebar.
 enum MobileDestination: String, CaseIterable, Identifiable {
     case home = "Home", today = "Today", photos = "Photos", documents = "Documents", mail = "Mail", health = "Health"
-    case travel = "Travel", finance = "Finance", energy = "Home & Energy", activity = "Activity", settings = "Settings"
+    case travel = "Travel", finance = "Finance", energy = "Home", activity = "Activity", settings = "Settings"
     var id: String { rawValue }
     /// NA-60: the phone's tab bar, in order Today, Chat, Money, Me; everything else sits under "More".
     static let phoneTabs: [MobileDestination] = [.today, .home, .finance, .settings]

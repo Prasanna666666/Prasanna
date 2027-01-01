@@ -28,7 +28,7 @@ TITLES = {
     "money": "Finance",
     "health": "Health",
     "photos": "Photos",
-    "energy": "Home & Energy",
+    "energy": "Home",
     "travel": "Travel",
     "documents": "Documents",
 }

@@ -175,7 +175,7 @@ def _days(plan: dict[str, Any], today: date, opened: str) -> str:
 
 
 def shopping_rows(plan: dict[str, Any], action: str) -> str:
-    """The meal plan's shopping lines with their check-offs. `action` is the posting page, so Home & Energy can show the same list."""
+    """The meal plan's shopping lines with their check-offs. `action` is the posting page, so Home can show the same list."""
     rows = []
     for row in plan["shopping"]:
         unit = row["unit"]

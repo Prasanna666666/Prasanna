@@ -105,7 +105,9 @@ class ConsentService:
         requester: Callable[[str], None] | None = None,
         look_now: Callable[[str], object] | None = None,
         indexing: IndexingChoice | None = None,
+        progress: Callable[[str, Mapping[str, Any]], Mapping[str, Any]] = lambda _source, report: report,
     ) -> None:
+        self._progress = progress  # how far a source really is, where its index alone does not say (photos looked at, the mail copy)
         self._indexing = indexing  # None: no opt-in gate (a caller that drives its own indexes)
         self._triage_session = secrets.token_hex(16)
         self._look_now = look_now  # makes a source's folder watcher due at once (the owner's "index now")
@@ -218,7 +220,8 @@ class ConsentService:
         space = memory = False
         newest: float | None = None
         sources: list[dict[str, Any]] = []
-        for source_type, report in sorted(reports.items()):
+        for source_type, counted in sorted(reports.items()):
+            report = self._progress(source_type, counted)
             indexed += report["searched"]
             total += report["total"]
             seen = report.get("newest_ts")

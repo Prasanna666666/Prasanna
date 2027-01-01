@@ -24,7 +24,7 @@ public struct PageTheme {
         case .photos:
             return PageTheme(colors: dark ? [hex(0x43263A), hex(0xF3A3CB), hex(0xFFD0E5)] : [hex(0x6F1D4B), hex(0xA12D6D), hex(0xD16A9D)], tint: hex(dark ? 0xF3A3CB : 0xA12D6D), symbol: "photo", title: "Photos")
         case .energy:
-            return PageTheme(colors: dark ? [hex(0x41351A), hex(0xECC66B), hex(0xF8DFA3)] : [hex(0x5A3A08), hex(0x85580A), hex(0xB98A2C)], tint: hex(dark ? 0xECC66B : 0x85580A), symbol: "bolt", title: "Home & Energy")
+            return PageTheme(colors: dark ? [hex(0x41351A), hex(0xECC66B), hex(0xF8DFA3)] : [hex(0x5A3A08), hex(0x85580A), hex(0xB98A2C)], tint: hex(dark ? 0xECC66B : 0x85580A), symbol: "bolt", title: "Home")
         case .travel:
             return PageTheme(colors: dark ? [hex(0x2C3B20), hex(0xB5DA8B), hex(0xD8EDB8)] : [hex(0x2B4B12), hex(0x3D6A17), hex(0x78A64A)], tint: hex(dark ? 0xB5DA8B : 0x3D6A17), symbol: "globe.europe.africa", title: "Travel")
         case .documents:
@@ -169,7 +169,7 @@ public struct AtlasPageView: View {
         }
     }
 
-    // MARK: Finance, Photos, Home & Energy
+    // MARK: Finance, Photos, Home
 
     private func figures(_ page: PageSurface) -> some View {
         let lead = page.visuals.first { !$0.rows.isEmpty }

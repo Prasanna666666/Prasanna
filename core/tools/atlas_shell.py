@@ -19,7 +19,7 @@ MY_LIFE = (
     ("health", "Health", "/pages/health", "M12 21s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 5.6-7 10-7 10z"),
     ("travel", "Travel", "/pages/travel", "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3.4 3.4 3.4 14.600 0 18M12 3c-3.400 3.400-3.400 14.600 0 18"),
     ("finance", "Finance", "/pages/money", "M4 19V9m6 10V5m6 14v-7m4 7H2"),
-    ("house", "Home & Energy", "/pages/energy", "M13 3 5 14h6l-1 7 8-11h-6z"),
+    ("house", "Home", "/pages/energy", "M13 3 5 14h6l-1 7 8-11h-6z"),
 )
 QUIET = (
     ("actions", "Activity", "/actions", "M4 7h11M11 4l4 3-4 3M20 17H9M13 14l-4 3 4 3"),
@@ -75,9 +75,9 @@ def _link(active: str, key: str, label: str, path: str, icon: str) -> str:
 
 
 def _links(active: str) -> str:
-    """Home and Today first, then the My life group."""
-    top = "".join(_link(active, *row) for row in TOP)
-    life = "".join(_link(active, *row) for row in MY_LIFE)
+    """Chat and Today first, then the My life group, with Mail under its other sources (owner)."""
+    top = "".join(_link(active, *row) for row in TOP if row[0] != "mail")
+    life = "".join(_link(active, *row) for row in (*MY_LIFE, *(row for row in TOP if row[0] == "mail")))
     return f"<div class='rail-top'>{top}</div><p class='rail-head' id='my-life'>My life</p><div role='group' aria-labelledby='my-life'>{life}</div>"
 
 
@@ -111,6 +111,20 @@ def close_shell(quick_find: bool = True) -> str:
 # answer changed. Without script every link and form still works as a plain one.
 SCRIPT = r"""
 (function(){
+  function status(){
+    var box=document.getElementById('reading'),wait=3000;  // the bars live in one place, Settings; elsewhere nothing is asked
+    (!box||document.hidden?Promise.resolve(null):fetch('/status.json',{credentials:'same-origin'}).then(function(r){return r.ok?r.json():null;})).then(function(data){
+      if(!data)return;
+      box.textContent='';
+      data.sources.forEach(function(row){
+        var line=document.createElement('div'),name=document.createElement('span'),bar=document.createElement('progress'),said=document.createElement('b');
+        name.textContent=row.name;bar.max=100;bar.value=row.percent;var more=row.left;said.textContent=row.percent+'%'+(more?' · '+more.toLocaleString()+' left':'');
+        line.appendChild(name);line.appendChild(bar);line.appendChild(said);box.appendChild(line);
+      });
+      box.hidden=!box.firstChild;
+    }).catch(function(){}).then(function(){setTimeout(status,wait);});
+  }
+  status();
   var root=document.documentElement,key='atlas-theme',nonce=(document.currentScript||{}).nonce||'';
   var on=document.addEventListener.bind(document),winOn=window.addEventListener.bind(window),every=window.setInterval.bind(window);
   /* Light by day, dark from 19:00 to 07:00 on this computer's clock, unless the owner picked Light or Dark. */

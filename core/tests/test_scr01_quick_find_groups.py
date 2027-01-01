@@ -20,7 +20,7 @@ from test_site_sessions import CHROMIUM  # noqa: E402
 
 playwright = pytest.importorskip("playwright.sync_api")
 
-MY_LIFE_ORDER = ["Photos", "Documents", "Health", "Travel", "Finance", "Home & Energy"]
+MY_LIFE_ORDER = ["Photos", "Documents", "Health", "Travel", "Finance", "Home"]
 
 
 def test_the_menu_holds_the_six_screens_and_nothing_else():

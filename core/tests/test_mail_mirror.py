@@ -356,3 +356,23 @@ def test_the_core_writes_one_reply_ahead_and_waits_while_a_question_is_running()
     Core._prepare_replies(core)
     Core._prepare_replies(core)
     assert saved == [{"reply_to": "src-1", "body": "Yes, I can."}] and marked == [("prepared", "src-1")]
+
+
+def test_new_mail_is_looked_for_at_the_chosen_frequency_and_when_asked(tmp_path):
+    looked = []
+    held = [None]
+    mirror = MailMirror(
+        tmp_path / "m.db", "0" * 64, clients=None, access=None, link=None, sessions=None, transport=None, clock=lambda: 10.0, every=lambda: held[0]
+    )
+    mirror._link = type("L", (), {"link_stamp": lambda *_: 1})()
+    mirror._checked_link, mirror._history_at = 1, 0.0
+    mirror._state = lambda key: "done" if key == "listed" else "x"
+    mirror._files_grant = mirror._recheck = lambda current: None
+    mirror._copy_batch = lambda token, current: False
+    mirror._history = lambda token, current: looked.append(1)
+    for every, asked, expected in ((None, False, 0), (60.0, False, 0), (5.0, False, 1), (None, True, 2), (None, False, 2)):
+        held[0] = every
+        if asked:
+            mirror.look_now()
+        mirror._sync("owner", "grant", "token", lambda: True)
+        assert len(looked) == expected

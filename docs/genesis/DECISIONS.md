@@ -2121,3 +2121,19 @@ The wordless picture read as a broken page. It now says "Nothing here yet." The 
 ## 1 Jan 2027: photos and scans are read (owner: why are photos in attachments not scanned)
 
 Photos and scanned pages attached to mail, and scanned PDFs in the documents folder, are read by Apple's recognition on the Mac and searched like other text, marked "Read from a picture" because a character can be misread. This replaces, for these, the rule that recognised text is only a draft for review. Mail pictures are virus-checked first and are decoded in the Core process, as photos are.
+
+## 1 Jan 2027: one update frequency and one Update now button (owner)
+
+Owner's words: "add a common auto update frequency for all also giving an update button"; "One update now button for all including photos emails documents attachments everything". Mail and its attachments, documents, photos, and notes with reminders and calendar share one frequency (5 minutes by default; 5, 15, 60 minutes or 1 day), and one **Update now** looks at all of them at once. The per-source on/off switches remain, and now also stop the mail copy and the photo walk. This replaces item 21 (mail and notes each morning, documents and photos only when asked).
+
+## 1 Jan 2027: a live status bar (owner)
+
+Owner's words: "Status bar need to be shown in real time or type", "With percentage". The owner then asked for one place ("why not ask at one place"): the bars are in **Settings → Your data**, under the frequency and Update now, one per source with the percentage and how many are left, refreshed every 3 seconds. No other page shows them. Mail counts the mail copy and its attachments, and a photo counts once it has been looked at, not when it is only listed. Names and counts only.
+
+## 1 Jan 2027: Mail sits under the other sources in the side menu (owner)
+
+Owner's words: "Move Mail under the other sources", "side bar". In the side menu Mail is listed after Home & Energy. The phone's bottom bar keeps Chat, Today and Mail.
+
+## 1 Jan 2027: the page is called Home (owner)
+
+Owner's words: "Call it just home, it's not just energy". The Home and Energy page is named **Home** on the website and in the Mac, iPhone and iPad apps.

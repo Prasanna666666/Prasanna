@@ -44,7 +44,7 @@ Google asks you to make your own key. It is free.
 6. **Clients → Create client** → type **Desktop app** → **Create**. Keep the window with the **Client ID** and **Client secret** open.
 7. Website: open **http://127.0.0.1:8765/mail/connect**. Paste both. Click **Connect Gmail**.
 8. On Google's page choose your account. If it warns the app is not verified: **Advanced → Go to Atlas**. Allow.
-9. **Settings → Your data → Mail → Refresh now**.
+9. **Settings → Your data → Mail → Update now**.
 
 Google ends a test sign-in after **7 days**. To stop that: **Google Auth Platform → Audience → Publish app**. Then connect once more. It stays private to you.
 Never send the client secret to anyone.

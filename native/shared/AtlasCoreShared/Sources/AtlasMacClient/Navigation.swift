@@ -11,7 +11,7 @@ public enum AtlasDestination: String, CaseIterable, Identifiable, Hashable, Send
     case health = "Health"
     case travel = "Travel"
     case finance = "Finance"
-    case energy = "Home & Energy"
+    case energy = "Home"
     case investments = "Investments"
     case activity = "Activity"
     case settings = "Settings"

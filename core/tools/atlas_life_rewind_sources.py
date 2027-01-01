@@ -35,7 +35,7 @@ RECORD_DATES = {
     "contacts": (),
 }
 RECORD_DATED = ("notes", "contacts")
-PURCHASE_PREFIX = "purchase-"  # a purchase saved from the Home & Energy page: its record date is the day it was bought
+PURCHASE_PREFIX = "purchase-"  # a purchase saved from the Home page: its record date is the day it was bought
 PHOTOS = "/v1/photos/timeline"
 MAX_PHOTO_PAGES = 4
 MAX_PHOTO_PAGE_ROWS = 100

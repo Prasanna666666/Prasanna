@@ -427,16 +427,27 @@ def _when(row: dict[str, Any]) -> str:
 MORNING = {"mail": "Mail", "notes": "Notes, reminders and calendar"}
 
 
-def _refresh_button(rows: dict[str, dict[str, Any]]) -> str:
-    """One Settings action refreshes every connected, non-stopped source."""
-    eligible = any(source in rows and rows[source].get("state") != "stopped" for source in (*MORNING, "documents", "photos"))
-    if not eligible:
+EVERY = {5: "5 min", 15: "15 min", 60: "1 hour", 1440: "1 day"}  # the one frequency all automatic updates share
+UPDATED = (*MORNING, "documents", "photos")
+
+
+def _update_controls(rows: dict[str, dict[str, Any]]) -> str:
+    """How often everything updates by itself, and one button that updates every connected source now."""
+    connected = [rows[source] for source in UPDATED if source in rows and rows[source].get("state") != "stopped"]
+    if not connected:
         return ""
-    return "<form method='post' action='/setup/update'><input type='hidden' name='source' value='all'><input type='hidden' name='now' value='yes'><button class='soft' type='submit' aria-label='Refresh all connected sources now'>Refresh now</button></form>"
+    chosen = {row.get("cadence_minutes") for row in connected}
+    choices = "".join(
+        f"<button class='soft' type='submit' name='every' value='{minutes}' aria-pressed='{'true' if chosen == {minutes} else 'false'}'>{label}</button>"
+        for minutes, label in EVERY.items()
+    )
+    often = f"<form method='post' action='/setup/update'><input type='hidden' name='source' value='all'><span class='controls'>{choices}</span></form>"
+    now = "<form method='post' action='/setup/update'><input type='hidden' name='source' value='all'><input type='hidden' name='now' value='yes'><button class='soft' type='submit' aria-label='Update all connected sources now'>Update now</button></form>"
+    return f"<div class='line-row wraps'><span class='what'><strong>Update every</strong></span><span class='controls'>{often}</span></div><div class='line-row wraps'><span class='what'><strong>Update everything</strong></span><span class='controls'>{now}</span></div>"
 
 
 def _morning_rows(rows: dict[str, dict[str, Any]]) -> str:
-    """Mail and notes retain their independent automatic-update switches."""
+    """Mail and notes keep their own automatic-update switches."""
     out = ""
     for source, name in MORNING.items():
         if (row := rows.get(source)) is None:
@@ -444,7 +455,7 @@ def _morning_rows(rows: dict[str, dict[str, Any]]) -> str:
         on, label = row.get("state") != "paused", f"Update {name.lower()} automatically"
         switch = _switch(label, "/setup/update", on, {"source": source, "auto": "off" if on else "on"})
         out += _row(name, detail=_when(row), icon=source)
-        out += f"<div class='sub-row'><span>{'Every morning at 05:00' if on else 'Every morning: off'}</span>{switch}</div>"
+        out += f"<div class='sub-row'><span>{'Updates by itself' if on else 'Updates only with Update now'}</span>{switch}</div>"
         if "attachments" in row:
             out += _attachments_row(source, row)
     return out
@@ -475,17 +486,19 @@ def _attachments_row(source: str, row: dict[str, Any]) -> str:
     return out
 
 
-def refresh_requests(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Build one refresh request per connected source, including paused automatic schedules."""
-    available = {str(row.get("watcher_id")): row for row in rows if isinstance(row, dict) and row.get("pace") and row.get("state") != "stopped"}
-    return [{"watcher_id": source, "update_now": True} for source in (*MORNING, "documents", "photos") if source in available]
+def every_source(rows: list[dict[str, Any]], change: dict[str, Any]) -> list[dict[str, Any]]:
+    """One change, for each connected source, including those whose automatic update is off."""
+    available = {str(row.get("watcher_id")) for row in rows if isinstance(row, dict) and row.get("state") != "stopped"}
+    return [{"watcher_id": source, **change} for source in UPDATED if source in available]
 
 
 def update_requests(form: dict[str, str]) -> list[dict[str, Any]]:
     """What an update control asks the Core for; nothing for a form this page never made."""
     source = form.get("source", "")
-    if source == "all" and form.get("now") == "yes":
-        return [{"watcher_id": "all", "update_now": True}]
+    if source == "all":
+        every = {str(minutes): minutes for minutes in EVERY}.get(form.get("every", ""))
+        change = {"update_now": True} if form.get("now") == "yes" else {"cadence_minutes": every} if every else None
+        return [] if change is None else [{"watcher_id": "all", **change}]
     if source in MORNING and form.get("auto") in ("on", "off"):
         return [{"watcher_id": source, "paused": form["auto"] == "off"}]
     if source in ("documents", "photos") and form.get("auto") in ("on", "off"):
@@ -629,7 +642,7 @@ def settings_page(  # noqa: PLR0913 - one named input per group
         off if chat_internet is None else _switch("Internet for answers", "/setup/save", chat_internet, {"chat_internet": "off" if chat_internet else "on"})
     )
     watched = link.fetch("/v1/watchers") if link is not None else None
-    rows = {str(row["watcher_id"]): row for row in (watched or {}).get("watchers", []) if row.get("pace") and row.get("state") != "stopped"}
+    rows = {str(row["watcher_id"]): row for row in (watched or {}).get("watchers", []) if row.get("state") != "stopped"}
     listed = _source_rows(link.fetch("/v1/sources")) if link is not None else ""
     themes = "<span class='themes' role='group' aria-label='Theme'><button type='button' data-theme-pick='light'>Light</button><button type='button' data-theme-pick='dark'>Dark</button><button type='button' data-theme-pick=''>Auto</button></span>"
     notices = _notice_rows(link.fetch("/v1/notifications") if link is not None else None)
@@ -651,8 +664,8 @@ def settings_page(  # noqa: PLR0913 - one named input per group
             "Your data",
             _read_tiles(index)
             + (
-                f"<div class='lines'><div class='line-row'><span class='what'><strong>Connected sources</strong><small>Refresh now performs an incremental catch-up for documents and photos; it does not rebuild their indexes.</small></span><span class='controls'>{_refresh_button(rows)}</span></div></div>"
-                if _refresh_button(rows)
+                f"<div class='lines'>{_update_controls(rows)}<div id='reading' role='status' aria-live='polite' hidden></div></div>"
+                if _update_controls(rows)
                 else ""
             )
             + "<div class='lines'>"
@@ -718,6 +731,9 @@ a.line-row:hover{text-decoration:none}a.line-row:hover .go{transform:translateX(
 .switch{position:relative;flex:none!important;width:56px;height:34px;min-height:0;padding:0;border-radius:99px;background:var(--field-line);transition:background .25s}.switch i{position:absolute;left:4px;top:4px;width:26px;height:26px;border-radius:50%;background:#fff;box-shadow:0 2px 6px rgba(0,0,0,.25);transition:transform .3s cubic-bezier(.2,1.3,.4,1)}
 .switch[aria-checked=true]{background:var(--accent)}.switch[aria-checked=true] i,.switch[aria-busy][aria-checked=false] i{transform:translateX(22px)}.switch[aria-busy][aria-checked=true] i{transform:none}
 .soft{min-height:38px;padding:6px 16px;border-radius:99px;background:var(--accent-soft);color:var(--ink);font-size:.9rem}
+.controls button.soft[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink)}
+.line-row.wraps,.line-row.wraps .controls{flex-wrap:wrap}.line-row.wraps form{max-width:100%;margin:0}
+@media (max-width:760px){.line-row.wraps>.controls,.line-row.wraps form,.line-row.wraps form .controls{width:100%;justify-content:flex-start}}
 .tall{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;align-content:center;justify-content:stretch;min-height:70px}.tall .what{display:flex;justify-content:space-between}.meter{display:block;height:8px;border-radius:99px;background:var(--surface-2);overflow:hidden}.meter i{display:block;height:100%;border-radius:99px;background:var(--accent)}.meter.high i{background:#c4680d}
 .more-sizes{margin:0;padding:12px 0;font-size:.9rem}.themes{display:flex;gap:3px;padding:4px;border-radius:99px;background:var(--surface-2)}.themes button{min-height:34px;padding:4px 14px;border-radius:99px;background:none;color:var(--ink);font-size:.9rem}.themes button.on{background:var(--surface);box-shadow:var(--lift)}
 .state{display:flex;align-items:center;gap:8px;font-weight:600}.state::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--ok)}

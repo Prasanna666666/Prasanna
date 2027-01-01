@@ -2,6 +2,12 @@
 
 Dated summary of changes in this repository, newest first. Git history is the full record; decisions are in [docs/genesis/DECISIONS.md](docs/genesis/DECISIONS.md).
 
+## 1 Jan 2027
+
+- Photos and scanned pages attached to mail, and scanned PDFs in the documents folder, are read on the Mac.
+- One update frequency for everything (5, 15, 60 minutes or 1 day) and one **Update now** button; live progress bars in Settings.
+- Mail is under the other sources in the side menu. The Home and Energy page is now **Home**.
+
 ## 27 Dec 2026
 
 - Fix pass (commit `f28b6db6`): concurrency races; reliability (encryption recovery, server timeouts and shutdown, browser profile sweep, durable state); health and finance erasure with a read audit; restore round-trip tests and a real old-schema fixture; build and CI pins with a licence gate; secure delete for purge; sealed notifications file; coarse photo location; bounded error logging; HTTP bearer guard; fail-closed signing; accessibility focus and contrast; architecture and long-function fixes.

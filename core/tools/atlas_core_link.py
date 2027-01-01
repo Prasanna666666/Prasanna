@@ -67,7 +67,7 @@ FETCH_PATHS = frozenset(
         "/v1/records/projects",
         "/v1/records/commitments",
         "/v1/records/notes",  # UC-063: the owner's own dismiss and snooze choices on Today
-        "/v1/records/inventory",  # Home & Energy: warranty, return and repair dates, first page, read only
+        "/v1/records/inventory",  # Home: warranty, return and repair dates, first page, read only
         "/v1/records/groceries",  # UC-066: the owner's own shopping items
         "/v1/records/contacts",  # UC-L25: the two contacts of a possible-duplicate notice
         "/v1/attention",  # UC-L25: which two records a possible-duplicate notice is about

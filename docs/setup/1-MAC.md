@@ -61,9 +61,8 @@ If Atlas is already open, just switch back to it. If it stops responding, quit w
 1. If the Mac asks to allow access to files, a drive, Calendar, Reminders or Notes, click **Allow**.
 2. Open **Settings** → **Your data**.
 3. **Documents** → confirm the folder. Atlas reads it into an encrypted search index on this Mac.
-4. **Photos** → **Refresh now**. The first time takes long; leave the Mac on.
-5. **Notes, reminders and calendar** → **Refresh now**.
-6. Go to **Chat** and ask something about one of your documents. Files Atlas cannot read are listed.
+4. **Update now** (one button for everything). The first time takes long; leave the Mac on.
+5. Go to **Chat** and ask something about one of your documents. Files Atlas cannot read are listed.
 
 ## Every day
 
@@ -72,7 +71,7 @@ If Atlas is already open, just switch back to it. If it stops responding, quit w
 - After a restart Atlas is ready as soon as you log in. If you close its window, it keeps working for your iPhone.
 - In a browser instead: click **Atlas Website**, also in **Applications**.
 
-- Mail updates while Atlas runs; notes update at **05:00**. The Mac must be on.
+- Everything updates by itself every 5 minutes while Atlas runs (changeable in Settings). The Mac must be on.
 - Documents, photos and a copy of your mail (without promotions, spam or bin) are kept encrypted on the Mac.
 
 ## If setup fails
