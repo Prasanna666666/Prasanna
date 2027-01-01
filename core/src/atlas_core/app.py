@@ -129,6 +129,7 @@ from .ledger import Ledger, MirrorSource
 from .live_home import LiveHome
 from .live_mail_evidence import LiveMailEvidence
 from .location_triggers import LocationTriggers
+from .mail import SCHEMA_VERSION as mail_schema
 from .mail import Mailbox, MailError, MailIndex
 from .mail_compose import DraftStore
 from .mail_mirror import MIRROR_FILE, MailMirror, MirroredAndLive
@@ -359,6 +360,7 @@ def current_schemas() -> dict[str, int]:
         "designation": designation_schema,
         "records": records_schema,
         "document_index": documents_schema,
+        "mail_index": mail_schema,  # older installs hold this file, and a local mail adapter still writes it
         "memory": memory_schema,
         "approval_journal": APPROVAL_SCHEMA_VERSION,
     }

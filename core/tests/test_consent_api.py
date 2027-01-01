@@ -257,8 +257,11 @@ def test_a_source_withdrawn_while_a_later_source_is_read_is_left_out_of_the_sign
         alone = core.indexes["mail"].coverage()
         mail_cov, real = core.indexes["mail"], core.indexes["mail"].coverage
 
+        once = threading.Lock()
+
         def mail_coverage_while_documents_is_withdrawn():
-            core.designation.withdraw("documents", "withdraw-during-read")
+            if once.acquire(blocking=False):  # background work reads coverage too; the owner withdraws once
+                core.designation.withdraw("documents", "withdraw-during-read")
             return real()
 
         mail_cov.coverage = mail_coverage_while_documents_is_withdrawn
