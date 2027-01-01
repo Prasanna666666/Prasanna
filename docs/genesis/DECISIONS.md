@@ -2068,4 +2068,8 @@ Owner: the page should be ready with Atlas's actions waiting for approval, not a
 
 - One card for each message that waits. The Core writes the reply ahead with the local model, as an encrypted draft. "Approve" sends exactly the words on the card, bound by their digest and the single-use `mail.send` approval; a reply with a part left in brackets cannot be approved.
 - A bill gets a calendar reminder on the day the mail names, saved only on approval. Atlas pays nothing and has no bank link; the card shows the amount, account number (only if its check digits hold) and reference from the mail for the owner's bank app.
-- "Not now" puts a message aside (`POST /v1/mail/dismiss`). Every card has the same buttons: Approve, Edit, Not now. The rest of the recent mail is a short list under the cards (owner: "where is the mail list"), with no search box; searching mail is done in Chat.
+- "Dismiss" (first called "Not now"; renamed because it does not come back) puts a message aside (`POST /v1/mail/dismiss`). Every card has the same buttons: Approve, Edit, Dismiss. The rest of the recent mail is a short list under the cards (owner: "where is the mail list"), with no search box; searching mail is done in Chat.
+
+## 1 Jan 2027 - Mail page in the other pages' design, with popups
+
+Owner: the lists should be small and open as popups, following the other pages' design. Tiles count what is to pay, answer and confirm; two list cards, "Waiting for you" and "Recent emails", each line opening a popup (a waiting one with Approve, Edit, Dismiss; a recent one with the message and its files). With nothing waiting, one "All clear" tile shows and the recent list takes the full width.

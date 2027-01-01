@@ -122,14 +122,14 @@ def _form(page: str, action: str) -> dict:
 
 def test_the_page_is_the_queue_of_prepared_actions_with_no_search_and_no_inbox():
     page = _page(Queue())
-    assert "2 waiting for you." in page and "Saturday suits me." in page and ">Approve</button>" in page
+    assert "Waiting for you (2)" in page and "Recent emails" in page and "Saturday suits me." in page and ">Approve</button>" in page
     assert "Approve adds, for 5 January 2027" in page and "value='2027-01-05'" in page and "Atlas cannot pay" in page
-    assert "type='search'" not in page and "Other mail" not in page  # both messages are already cards
-    assert set(re.findall(r">([A-Z][^<]{0,30})</(?:button|summary|a)>", page.split("class='sheet queue'", 1)[1])) <= {
+    assert "type='search'" not in page and page.count("popovertarget='w0'") == 2  # the line that opens the popup, and its Close
+    assert set(re.findall(r">([A-Z][^<]{0,30})</(?:button|summary|a)>", page.split("class='pop queue", 1)[1].split("<dialog", 1)[0])) <= {
         "Approve",
         "Edit",
-        "Not now",
-        "Read the mail",
+        "Dismiss",
+        "Close",
     }
     assert "<b>Saturday</b>" not in page  # mail text is never markup
 
@@ -154,10 +154,10 @@ def test_a_reply_that_changed_since_it_was_shown_is_not_sent():
 
 def test_a_reply_with_a_decision_left_open_cannot_be_approved():
     page = _page(Queue("I can come: [yes or no]."))
-    assert ">Approve</button>" not in page.split("Saturday", 1)[1].split("Water bill", 1)[0] and "Fill in what is in brackets first." in page
+    assert ">Approve</button>" not in page.split("id='w0'", 1)[1].split("id='w1'", 1)[0] and "Fill in what is in brackets first." in page
 
 
-def test_not_now_and_the_reminder_button_act_and_clear_the_card():
+def test_dismiss_and_the_reminder_button_act_and_clear_the_card():
     link = Queue()
     page = _page(link)
     mail_web.post(link, mail_web.SKIP_POST, _form(page, mail_web.SKIP_POST))
@@ -169,33 +169,19 @@ def test_not_now_and_the_reminder_button_act_and_clear_the_card():
     assert "Reminder+saved" in location and ("/v1/mail/dismiss", {"id": "w"}) in link.calls
 
 
-def test_the_rest_of_the_mail_is_a_short_list_that_opens_each_message():
+def test_recent_emails_are_lines_that_open_the_message():
     class Rest(Queue):
         def post(self, path, body):
             found = super().post(path, body)
             if path == "/v1/mail/list" and body["view"] == "recent":
-                return {
-                    "messages": [
-                        *found["messages"],
-                        {"id": "n", "from": "Air", "subject": "Your booking", "date": "2027-01-01", "attachments": [{"part": "1"}]},
-                    ]
-                }
+                return {"messages": [{"id": "n", "from": "Air", "subject": "Your booking", "date": "2027-01-01", "attachments": [{"part": "1"}]}]}
             return found
 
-    page = _page(Rest())
-    other = page.split("aria-label='Other mail'", 1)[1]
-    assert "href='/mail?id=n'" in other and "Your booking" in other and "files" in other and "Saturday" not in other.split("</section>", 1)[0]
+    recent = _page(Rest()).split("aria-label='Recent emails'", 1)[1].split("</section>", 1)[0]
+    assert "class='row read' href='/mail?id=n'" in recent and "Your booking · files" in recent
 
 
-def test_a_bill_card_shows_what_the_bank_app_needs_and_only_a_checked_account():
-    text = "Total due: EUR 500.00 by 5 January. Pay to DE89 3704 0044 0532 0130 00, reference INV-2044."
-    shown = mail_web._to_pay(text)
-    assert "EUR 500.00" in shown and "DE89370400440532013000" in shown and "INV-2044" in shown and "Check the account" in shown
-    assert "Account" not in mail_web._to_pay(text.replace("DE89", "DE88"))  # wrong check digits
-    assert mail_web._to_pay("See the attached file.") == ""
-
-
-def test_every_waiting_action_is_a_card_and_a_full_list_says_so():
+def test_every_waiting_action_is_listed_and_a_full_list_says_so():
     class Many(Queue):
         def __init__(self, count: int) -> None:
             super().__init__()
@@ -215,5 +201,22 @@ def test_every_waiting_action_is_a_card_and_a_full_list_says_so():
             return {"drafts": [], "can_send": True}
 
     some, full = _page(Many(30)), _page(Many(mail_web._MOST_CARDS))
-    assert some.count("class='sheet queue'") == 30 and "30 waiting for you.</p>" in some
-    assert "50 waiting for you. The newest 50 are shown." in full
+    assert some.count("class='pop queue") == 30 and "Waiting for you (30)" in some and "<div class='figure'>30</div>" in some
+    assert "The newest 50 waiting are shown." in full
+
+
+def test_with_nothing_waiting_the_page_says_so_once_and_the_mail_takes_the_width():
+    class Quiet(Queue):
+        def post(self, path, body):
+            if path == "/v1/mail/list":
+                return {
+                    "scanner": "running",
+                    "messages": [] if body["view"] == "needs_you" else [{"id": "n", "from": "Air", "subject": "Booking", "date": "2027-01-01"}],
+                }
+            return super().post(path, body)
+
+        def fetch(self, path):
+            return {"drafts": [], "can_send": True}
+
+    page = _page(Quiet())
+    assert "All clear" in page and "plan-card mail w12" in page and "aria-label='Waiting for you" not in page

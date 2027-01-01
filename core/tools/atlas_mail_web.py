@@ -21,7 +21,7 @@ from typing import Any
 from urllib.parse import quote, urlencode
 
 import atlas_calendar_web as calendar_web
-from atlas_page_web import _CSS, PAGE_CSS
+from atlas_page_web import _CSS, PAGE_CSS, _fill, _icon
 from atlas_shell import close_shell, open_shell
 
 from atlas_core.mail_attachment_facts import stated_amount
@@ -42,18 +42,21 @@ MAIL_CSS = """
 .sheet dt{color:var(--muted)}.sheet dd{margin:0;overflow-wrap:anywhere}.files{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px;padding:0;list-style:none}
 .files a{display:inline-flex;gap:8px;padding:10px 14px;border:1px solid var(--line);border-radius:14px;text-decoration:none;color:inherit}
 .acts{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px;align-items:center}.acts form{margin:0}.compose{display:grid;gap:14px}.compose label,.compose input{width:100%}
-.compose textarea{min-height:16rem}.held{color:var(--warn,#a05a00)}.queue .kicker{color:var(--accent);font-weight:650}.queue .from{color:var(--muted);margin:0}
-.ready{border:1px solid var(--line);border-radius:18px;padding:14px 18px;margin-top:14px}.ready .body{margin-top:8px}.ready small{color:var(--muted)}
-.queue details{margin-top:12px}.queue summary{cursor:pointer;color:var(--muted)}.remind{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0}
-.queue .acts button,.queue .acts a.btn,.queue .acts .edit>summary{box-sizing:border-box;height:46px;min-height:46px;margin:0;display:inline-flex;align-items:center;justify-content:center;min-width:7.5em;font:inherit;font-weight:650;border-radius:12px;text-decoration:none}
-.queue .acts>a.btn,.queue .acts>form:last-of-type:not(.remind) button,.queue .acts .edit>summary{background:transparent;color:var(--accent);border:1px solid var(--line);box-shadow:none;cursor:pointer}
-.queue .acts{align-items:flex-start}.queue .edit{margin:0}.queue .edit>summary{list-style:none;padding:0 18px}.queue .edit[open]>summary{margin-bottom:10px}
-.other a{display:flex;justify-content:space-between;gap:16px;padding:13px 0;border-top:1px solid var(--line);color:inherit;text-decoration:none}.other a:first-of-type{border-top:0}
-.other span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.other time{color:var(--muted);white-space:nowrap}
-.sheet.queue{padding:16px 20px;margin-top:12px}.queue h2{font-size:1.05rem;margin:0}.queue .kicker{display:inline-block;margin-right:10px;font-size:.86rem}.queue h2{display:inline}
-.queue .from{font-size:.86rem;margin:2px 0 0}.queue details{margin-top:6px}.queue .files{margin-top:8px}.queue .files a{padding:6px 10px}
-.queue .ready{padding:10px 14px;margin-top:8px;border-radius:14px}.queue .ready .body{margin-top:4px}.queue .ready dl{margin:6px 0;gap:2px 14px}.queue .acts{margin-top:10px}
-@media (max-width:700px){.sheet{padding:18px}}
+.compose textarea{min-height:16rem}.held{color:var(--warn,#a05a00)}
+.plan-card.mail li{display:block;padding:0}.plan-card.mail li:before{display:none}
+.row{display:grid;grid-template-columns:4px minmax(0,1fr) auto;gap:2px 12px;align-items:center;width:100%;min-height:0;margin:0;padding:9px 0;border:0;background:none;box-shadow:none;border-radius:0;color:var(--ink);font:inherit;text-align:left;text-decoration:none;cursor:pointer}
+.row:hover{text-decoration:none;filter:none;background:color-mix(in srgb,var(--ink) 5%,transparent)}.row i{grid-row:span 2;align-self:stretch;border-radius:4px;background:var(--accent)}
+.row b,.row span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.row b{font-weight:600}.row span{grid-column:2/-1;color:var(--muted);font-size:.86rem;font-weight:400}.row small{color:var(--muted);white-space:nowrap;font-weight:400}
+.plan-card.mail{gap:4px;align-content:start;justify-content:flex-start}.scroll{max-height:60vh;overflow:auto}
+[popover],.reader{width:min(640px,94vw);max-height:88vh;overflow:auto;margin:auto;padding:24px;border:0;border-radius:26px;background:var(--surface);color:var(--ink);box-shadow:var(--lift-2)}
+[popover]::backdrop,.reader::backdrop{background:rgba(8,12,11,.55)}.pop h2,.reader h2{margin:4px 0 0;font-size:1.25rem}.pop .kicker{color:var(--accent)}.pop .from{color:var(--muted);margin:4px 0 0}
+.shut{float:right;margin:0;min-height:36px;padding:4px 14px;background:transparent;color:var(--accent);border:1px solid var(--line);box-shadow:none;border-radius:12px}.plan-card.mail ul{align-content:start}.reader .sheet{box-shadow:none;padding:0;margin:0}
+.theirs{max-height:24vh;overflow:auto;margin-top:12px;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--muted);line-height:1.5}
+.ready{border:1px solid var(--line);border-radius:18px;padding:14px 18px;margin-top:14px}.ready .body{margin-top:8px;white-space:pre-wrap;overflow-wrap:anywhere}.ready small{color:var(--muted)}.ready dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 16px;margin:8px 0}.ready dt{color:var(--muted)}.ready dd{margin:0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.remind{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0}
+.pop .acts button,.pop .acts a.btn,.pop .acts .edit>summary{box-sizing:border-box;height:46px;min-height:46px;margin:0;display:inline-flex;align-items:center;justify-content:center;min-width:7.5em;font:inherit;font-weight:650;border-radius:12px;text-decoration:none}
+.pop .acts>a.btn,.pop .acts>form:last-of-type:not(.remind) button,.pop .acts .edit>summary{background:transparent;color:var(--accent);border:1px solid var(--line);box-shadow:none;cursor:pointer}
+.pop .acts{align-items:flex-start}.pop .edit{margin:0}.pop .edit>summary{list-style:none;padding:0 18px}.pop .edit[open]>summary{margin-bottom:10px}
 """
 
 
@@ -90,7 +93,7 @@ def _link(**query: str) -> str:
     return f"{PATH}?{urlencode(query)}"
 
 
-WRITE = _button(DRAFT_POST, "Write a new mail")
+WRITE = f"<form class='act' method='post' action='{DRAFT_POST}'><button type='submit' aria-label='Write a new mail' title='Write a new mail'>{_icon('add')}</button></form>"
 _MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
 _SAID_DAY = re.compile(r"\b(\d{4}-\d\d-\d\d)\b|\b(\d{1,2})(?:st|nd|rd|th)?\s+(" + "|".join(_MONTHS) + r")[a-z]*\.?(?:\s+(\d{4}))?", re.IGNORECASE)
 
@@ -156,7 +159,7 @@ def _reply_block(draft: Mapping[str, Any], mail: str, can_send: bool) -> str:
     why = "" if approve else "<small>Fill in what is in brackets first.</small>" if left else "<small>Allow sending for Gmail to approve from here.</small>"
     return (
         f"<div class='ready'><small>Reply ready. Approve sends it · To {_e(', '.join(draft.get('to') or []))}{copies} · {_e(draft.get('subject'))}</small><div class='body'>{_e(body)}</div></div>"
-        f"<div class='acts'>{approve}<a class='btn' href='{_e(_link(draft=ident))}'>Edit</a>{_button(SKIP_POST, 'Not now', mail=mail, draft_id=ident)}{why}</div>"
+        f"<div class='acts'>{approve}<a class='btn' href='{_e(_link(draft=ident))}'>Edit</a>{_button(SKIP_POST, 'Dismiss', mail=mail, draft_id=ident)}{why}</div>"
     )
 
 
@@ -164,7 +167,7 @@ def _action(message: Mapping[str, Any], opened: Mapping[str, Any], draft: Mappin
     ident = str(message.get("id"))
     if draft is not None:
         return _reply_block(draft, ident, can_send)
-    skip = _button(SKIP_POST, "Not now", mail=ident)
+    skip = _button(SKIP_POST, "Dismiss", mail=ident)
     if message.get("needs") != "pay":
         return f"<div class='acts'><small>The reply is not written yet.</small>{_button(DRAFT_POST, 'Edit', reply_to=ident)}{skip}</div>"
     title = f"Pay: {message.get('subject') or _name(message.get('from'))}"[:100]
@@ -192,19 +195,35 @@ def _reminder(ident: str, title: str, due: str, details: str, skip: str) -> str:
     return f"{ready}<div class='acts'>{buttons}{skip}</div>"
 
 
-def _card(link: Any, message: Mapping[str, Any], drafts: Mapping[str, Mapping[str, Any]], can_send: bool) -> str:
-    ident = str(message.get("id"))
-    title = NEEDS.get(str(message.get("needs")), ("Waiting", "inbox"))[0]
-    head = (
-        f"<span class='kicker'>{title}</span><h2>{_e(message.get('subject') or '(no subject)')}</h2>"
-        f"<p class='from'>{_e(_name(message.get('from')))} · {_e(str(message.get('date', ''))[:10])}</p>"
+def _popup(ident: str, kind: str, label: str, title: str, inner: str) -> str:
+    return (
+        f"<div popover id='{ident}' class='pop queue k-{kind}'><button type='button' class='shut' popovertarget='{ident}' popovertargetaction='hide'>Close</button>"
+        f"<span class='kicker'>{label}</span><h2>{_e(title or '(no subject)')}</h2>{inner}</div>"
     )
+
+
+def _row(kind: str, title: str, detail: str, side: str, opens: str = "", href: str = "") -> str:
+    """One line of a list. It opens its popup, or the message read into the reader."""
+    inner = f"<i></i><b>{_e(title)}</b><small>{_e(side)}</small><span>{_e(detail)}</span>"
+    if opens:
+        return f"<li class='k-{kind}'><button type='button' class='row' popovertarget='{opens}'>{inner}</button></li>"
+    return f"<li class='k-{kind}'><a class='row read' href='{_e(href)}'>{inner}</a></li>"
+
+
+def _card(link: Any, number: int, message: Mapping[str, Any], drafts: dict[str, Mapping[str, Any]], can_send: bool) -> tuple[str, str]:
+    """(the line in the list, its popup) for one message that waits."""
+    ident, name = str(message.get("id")), f"w{number}"
+    label, kind = NEEDS.get(str(message.get("needs")), ("Waiting", "inbox"))
+    sender, subject = _name(message.get("from")), str(message.get("subject") or "(no subject)")
+    row = _row(kind, sender, f"{label} · {subject}", str(message.get("date", ""))[:10], name)
+    said = f"<p class='from'>{_e(sender)} · {_e(str(message.get('date', ''))[:10])}</p>"
     if message.get("held"):
-        return f"<article class='sheet queue'>{head}<p class='held'>{_e(message.get('held'))}. Its text and files stay closed.</p><div class='acts'>{_button(SKIP_POST, 'Not now', mail=ident)}</div></article>"
+        inner = f"{said}<p class='held'>{_e(message.get('held'))}. Its text and files stay closed.</p><div class='acts'>{_button(SKIP_POST, 'Dismiss', mail=ident)}</div>"
+        return row, _popup(name, kind, label, subject, inner)
     opened = link.post("/v1/mail/open", {"id": ident}) or {}
-    read = f"<details><summary>Read the mail</summary><div class='body'>{_e(opened.get('text'))}</div></details>"
     draft = drafts.pop(str(opened.get("message_id_header") or "-"), None)
-    return f"<article class='sheet queue'>{head}{_files(ident, opened)}{read}{_action(message, opened, draft, can_send)}</article>"
+    inner = f"{said}{_files(ident, opened)}<div class='theirs'>{_e(opened.get('text'))}</div>{_action(message, opened, draft, can_send)}"
+    return row, _popup(name, kind, label, subject, inner)
 
 
 def _drafts(link: Any, listed: Mapping[str, Any]) -> tuple[dict[str, Mapping[str, Any]], list[Mapping[str, Any]]]:
@@ -223,16 +242,45 @@ def _drafts(link: Any, listed: Mapping[str, Any]) -> tuple[dict[str, Mapping[str
     return replies, others
 
 
-def _other(link: Any, waiting: list[Mapping[str, Any]]) -> str:
-    """The rest of the recent mail, a short list to open from. No search: Chat finds mail."""
-    queued = {str(m.get("id")) for m in waiting}
+_READER = (
+    "<dialog class='reader' aria-label='Message'><form method='dialog'><button class='shut'>Close</button></form><div></div></dialog>"
+    "<script>(()=>{const box=document.querySelector('.reader');for(const line of document.querySelectorAll('a.read'))line.addEventListener('click',async event=>{"
+    "event.preventDefault();const answer=await fetch(line.href);const found=new DOMParser().parseFromString(await answer.text(),'text/html').querySelector('article.sheet');"
+    "if(!found){location.href=line.href;return}box.querySelector('div').replaceChildren(found);box.showModal()})})();"
+    "for(const field of document.querySelectorAll('input[name=zone]'))field.value=Intl.DateTimeFormat().resolvedOptions().timeZone</script>"
+)
+
+
+def _recent(link: Any) -> str:
+    """The latest mail, each line opening in the reader. No search: Chat finds mail."""
     listed = link.post("/v1/mail/list", {"view": "recent", "limit": _MOST_OTHER}) or {}
-    rows = "".join(
-        f"<a href='{_e(_link(id=str(m.get('id'))))}'><span><b>{_e(_name(m.get('from')))}</b> · {_e(m.get('subject') or '(no subject)')}"
-        f"{' · ' + _e(m.get('held')) if m.get('held') else ''}</span><time>{_e(str(m.get('date', ''))[:10])}{' · files' if m.get('attachments') else ''}</time></a>"
-        for m in [m for m in listed.get("messages", []) if str(m.get("id")) not in queued]
+    return "".join(
+        _row(
+            "inbox",
+            _name(m.get("from")),
+            " · ".join(filter(None, (str(m.get("subject") or "(no subject)"), str(m.get("held") or ""), "files" if m.get("attachments") else ""))),
+            str(m.get("date", ""))[:10],
+            href=_link(id=str(m.get("id"))),
+        )
+        for m in listed.get("messages", [])
     )
-    return f"<section class='sheet other' aria-label='Other mail'><h2>Other mail</h2>{rows}</section>" if rows else ""
+
+
+def _tiles(messages: list[Mapping[str, Any]]) -> str:
+    """One tile for each kind of thing waiting: how many, and who."""
+    found = [(label, kind, [m for m in messages if m.get("needs") == need]) for need, (label, kind) in NEEDS.items()]
+    found = [entry for entry in found if entry[2]]
+    tiles = "".join(
+        f"<div class='tilecard story urgent k-{kind} {size}'><span class='kicker'>{label}</span><div class='figure'>{len(these)}</div>"
+        f"<small>{_e(', '.join(dict.fromkeys(_name(m.get('from')) for m in these[:3])))}</small></div>"
+        for (label, kind, these), size in zip(found, _fill(len(found)), strict=True)
+    )
+    return f"<div class='bento'>{tiles}</div>" if tiles else ""
+
+
+def _list_card(title: str, rows: str, width: str = "w6") -> str:
+    inner = f"<ul class='scroll'>{rows}</ul>" if rows else "<p>Nothing here yet.</p>"
+    return f"<section class='tilecard plan-card mail {width}' aria-label='{title}'><h2>{title}</h2>{inner}</section>"
 
 
 def _queue(link: Any, notice: str) -> bytes:
@@ -251,15 +299,18 @@ def _queue(link: Any, notice: str) -> bytes:
     saved = link.fetch("/v1/mail/drafts") or {}
     can_send = bool(saved.get("can_send"))
     replies, others = _drafts(link, saved)
-    cards = [_card(link, message, replies, can_send) for message in listed.get("messages", [])]
-    cards += [
-        f"<article class='sheet queue'><span class='kicker'>Your draft</span><h2>{_e(d.get('subject') or '(no subject)')}</h2>{_reply_block(d, '', can_send)}</article>"
-        for d in [*others, *replies.values()]
-    ]
-    more = f" The newest {_MOST_CARDS} are shown." if len(listed.get("messages", [])) >= _MOST_CARDS else ""
-    count = f"<p role='status'>{len(cards)} waiting for you.{more}</p>" if cards else "<div class='sheet'><h2>Nothing is waiting for you</h2></div>"
-    zone = "<script>for(const f of document.querySelectorAll('input[name=zone]'))f.value=Intl.DateTimeFormat().resolvedOptions().timeZone</script>"
-    return _page(said + count + "".join(cards) + _other(link, listed.get("messages", [])) + zone, WRITE)
+    messages = listed.get("messages", [])
+    cards = [_card(link, number, message, replies, can_send) for number, message in enumerate(messages)]
+    for number, d in enumerate([*others, *replies.values()]):
+        name, title = f"d{number}", str(d.get("subject") or "(no subject)")
+        row = _row("inbox", ", ".join(d.get("to") or []) or "No recipient", f"Your draft · {title}", str(d.get("updated", ""))[:10], name)
+        cards.append((row, _popup(name, "inbox", "Your draft", title, _reply_block(d, "", can_send))))
+    if len(messages) >= _MOST_CARDS:
+        said += _note(f"The newest {_MOST_CARDS} waiting are shown.")
+    lists = _list_card(f"Waiting for you ({len(cards)})", "".join(row for row, _ in cards)) if cards else ""
+    lists += _list_card("Recent emails", _recent(link), "w6" if cards else "w12")
+    clear = "" if cards else "<div class='bento'><div class='tilecard calm w12'><h2>Waiting for you</h2><div class='figure'>All clear</div></div></div>"
+    return _page(f"{said}{_tiles(messages)}{clear}<div class='bento'>{lists}</div>{''.join(popup for _, popup in cards)}{_READER}", WRITE)
 
 
 def _open(link: Any, ident: str) -> bytes:
