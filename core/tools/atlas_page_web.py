@@ -58,6 +58,7 @@ ICONS = {
     "travel": "M10.5 13.5 3 11l1.5-1.5 7 .5L16 5.500a1.600 1.600 0 0 1 2.500 2.500L14 12.500l.5 7L13 21z",
     "photos": "M4 5h16v14H4zM4 16l4.500-4.500L12 15l2.500-2.500L20 17",
     "energy": "M13 3 5 14h6l-1 7 8-11h-6z",
+    "today": "M12 3v3m0 12v3M3 12h3m12 0h3M12 8c.6 2.600 1.400 3.400 4 4-2.600.6-3.400 1.400-4 4-.6-2.600-1.400-3.400-4-4 2.600-.6 3.400-1.400 4-4z",
     "scan": "M20 11a8 8 0 1 0-2.300 6M20 5v6h-6",
     "add": "M12 5v14M5 12h14",
 }
@@ -108,6 +109,7 @@ def _figure(value: object) -> str:
     """A large number that never wraps; the cents are smaller."""
     said = _e(words(value))
     said = re.sub(r"(\d)(\.\d\d)(?!\d)", r"\1<small>\2</small>", said)
+    said = re.sub(r"^(\d+)( documents)$", r"\1<small>\2</small>", said)
     return f"<div class='figure'>{said}</div>"
 
 
@@ -152,7 +154,7 @@ def _bars(items: Sequence[Mapping[str, str]], *, coloured: bool = False) -> str:
     return f"<div class='bars'>{rows}</div>"
 
 
-def _line(points: Sequence[tuple[str, float, str]], *, tips: bool = True) -> str:
+def _line(points: Sequence[tuple[str, float, str]], *, tips: bool = True, mark: int = -1) -> str:
     """A smooth line with a soft fill. `points` are (day, value, value text), oldest first; the curve never overshoots a reading."""
     if len(points) < 2:  # noqa: PLR2004 - a line needs two points
         return ""
@@ -170,7 +172,7 @@ def _line(points: Sequence[tuple[str, float, str]], *, tips: bool = True) -> str
             f"<li tabindex='0' style='left:{x / 10 - width / 2:.2f}%;width:{width:.2f}%;--y:{y / 3:.1f}%' data-tip='{_e(words(day))} · {_e(text)}'></li>"
             for (x, y), (day, _value, text) in zip(xy, points, strict=True)
         )
-    end = f"<b class='end' style='left:100%;top:{xy[-1][1] / 3:.1f}%'></b>"
+    end = f"<b class='end' style='left:{xy[mark][0] / 10:.1f}%;top:{xy[mark][1] / 3:.1f}%'></b>"  # the latest, or the reading the story names
     return (
         f"<div class='line'><svg viewBox='0 0 1000 300' preserveAspectRatio='none' role='img' aria-label='{_e(words(points[0][0]))} to {_e(words(points[-1][0]))}'>"
         f"<path class='fill' d='{path}V300H0Z'/><path class='stroke' pathLength='1' d='{path}'/></svg>{end}<ol>{hits}</ol></div>"
@@ -327,7 +329,15 @@ def _money(answer: Mapping[str, Any], ctx: SimpleNamespace) -> str:
     if ahead:
         cells += f"<section class='tilecard w5 calm' data-kind='list'><h2>Left at month end</h2>{_figure(ahead['value'])}<ul class='rows'>{_bills(ctx) or _steps(ahead['items'])}</ul></section>"
     used = ("Spending by month", TITLE_CATEGORY_PREFIX, "Month-end balance", "Share of the last two months")
-    return out + _grid(cells + _rest(answer, used))
+    return (out or _uncounted(ctx)) + _grid(cells + _rest(answer, used))
+
+
+def _uncounted(ctx: SimpleNamespace) -> str:
+    """Why there are no totals when one record cannot be counted: an empty page would say nothing is there."""
+    summary = ctx.fetch("/v1/finance/summary") if ctx.fetch is not None else None
+    if not isinstance(summary, dict) or summary.get("state") != "failed":
+        return ""
+    return "<p role='alert'>Totals are not shown: one of your Finance records could not be counted. Open + to check the latest import.</p>"
 
 
 def _rest(answer: Mapping[str, Any], used: Sequence[str]) -> str:
@@ -461,7 +471,7 @@ def _photos(answer: Mapping[str, Any], ctx: SimpleNamespace) -> str:
             if _ISO.fullmatch(month)
             else f"<div class='wall'>{shots}</div>"
         )
-    return out
+    return out + "<p class='tidy'><a href='/photos/duplicates'>Free up space: duplicate and blurred photos</a></p>"
 
 
 _SUFFIX = re.compile(r"\.[A-Za-z0-9]{1,5}$")
@@ -496,6 +506,7 @@ def _documents(answer: Mapping[str, Any], ctx: SimpleNamespace) -> str:
     )
     total = sum(_amount(k["value"]) for k in (kinds or {}).get("items", [])) or 1.0
     strip = "".join(f"<i class='c{n % 6 + 1}' style='flex:{_amount(k['value']) / total:.3f}'></i>" for n, k in enumerate((kinds or {}).get("items", [])))
+    total_said = f"{listed['value']} documents" if str(listed["value"]).isdigit() else listed["value"]
     sheets = ""
     for n, item in enumerate(sorted(listed["items"], key=lambda i: str(i.get("value", "")), reverse=True)):
         name = str(item["label"])
@@ -507,7 +518,7 @@ def _documents(answer: Mapping[str, Any], ctx: SimpleNamespace) -> str:
             f"<a class='sheet' href='/documents?name={quote(name)}' style='--n:{n}'><span class='paper'>{_first_words(ctx.docs, name) or '<i></i><i></i><i></i><i></i><i></i>'}<em class='c{colour}'>{_e(kind or 'File')}</em></span>"
             f"<strong>{_e(plain[:1].upper() + plain[1:])}</strong><small>{_e(words(item.get('value', '')))}</small></a>"
         )
-    out = f"<section class='shelf-head'>{_figure(listed['value'])}<div><div class='strip-types'>{strip}</div><ul class='key'>{legend}</ul></div></section><div class='sheets'>{sheets}</div>"
+    out = f"<section class='shelf-head'>{_figure(total_said)}<div><div class='strip-types'>{strip}</div><ul class='key'>{legend}</ul></div></section><div class='sheets'>{sheets}</div>"
     return out + _grid(_rest(answer, ("Documents",)))
 
 
@@ -630,29 +641,112 @@ def _garment(label: str) -> str:
     return f"<svg viewBox='0 0 24 24' aria-hidden='true'><path d='{path}'/></svg>"
 
 
-def _day_glance(answer: Mapping[str, Any]) -> str:
-    """The day itself, first on the page: the weather with the days ahead, what is planned, what is due and what is coming up. A part with nothing is not drawn."""
-    out = ""
-    weather = _find(answer, "Weather")
+_CLOCK = re.compile(r"Today (\d\d):(\d\d)")
+DAY_OPENS, DAY_ENDS, LANES = 7, 22, 3  # the hours the day's arc spans at least, and the rows the event labels hang in
+
+
+def _arc(share: float) -> float:
+    """How far down the day's arc is at this share of the day, in percent of the scene."""
+    return 46 - 36 * (1 - (2 * share - 1) ** 2)
+
+
+def _scene(answer: Mapping[str, Any], ctx: SimpleNamespace) -> str:
+    """Your day under its own sky: the weather is the backdrop, the events hang from the day's arc, and a light marks the time now."""
+    weather, plan = _find(answer, "Weather"), _find(answer, "Your day")
+    if not weather and not plan:
+        return ""
+    top, sky = "", ""
     if weather:
         now, _, sky = str(weather["value"]).partition(" ")
         ahead = ""
         for row in weather["items"][1:]:
             span, _, rest = str(row["value"]).partition(", ")
             kind, _, rain = rest.partition(" ")
-            ahead += f"<li><span>{_e(_weekday(row['label']))}</span>{_sky(kind)}<small>{_e(rain if kind in ('rain', 'storm', 'snow') else '')}</small><b>{_e(span.replace(' to ', ' / '))}</b></li>"
-        out += f"<section class='forecast on-{_e(sky)}' aria-label='Weather'>{_sky(sky)}<div class='figure'>{_e(now)}</div><p>{_e(sky.capitalize())}</p><ul>{ahead}</ul></section>"
-    clothes = _find(answer, "What to wear")
-    if clothes:
-        items = "".join(f"<li>{_garment(row['label'])}<b>{_e(row['label'])}</b><small>{_e(row['value'])}</small></li>" for row in clothes["items"])
-        out += f"<section class='wear' aria-label='What to wear'><h2>Wear today</h2><ul>{items}</ul></section>"
-    for title in ("Your day", "To do", "Coming up", "Mail needing you", "News", "Scores"):
-        part = _find(answer, title)
-        if part:
+            wet = f"<small>{_e(rain)}</small>" if kind in ("rain", "storm", "snow") and rain else ""
+            ahead += f"<li><span>{_e(_weekday(row['label']))}</span>{_sky(kind)}<b>{_e(span.replace(' to ', ' / '))}</b>{wet}</li>"
+        top = (
+            f"<div class='weather' aria-label='Weather' role='group'><div class='figure'>{_e(now)}</div><p>{_sky(sky)}{_e(sky.capitalize())}</p></div>"
+            f"<ul class='ahead'>{ahead}</ul>"
+        )
+    drops = "".join(f"<i style='--x:{n * 37 % 101};--d:{n * 53 % 29};--s:{n * 7 % 5}'></i>" for n in range(36)) if sky in ("rain", "storm", "snow") else ""
+    return (
+        f"<section class='scene on-{_e(sky or 'plain')}' aria-label='Your day'><div class='fx' aria-hidden='true'>{drops}</div>{top}"
+        f"{_ribbon(plan['items'], ctx) if plan else ''}</section>"
+    )
+
+
+def _ribbon(items: Sequence[Mapping[str, str]], ctx: SimpleNamespace) -> str:
+    """The timed events of today on the arc; what has no time, or is tomorrow, stands below it."""
+    timed = [(int(at[1]) + int(at[2]) / 60, row) for row in items if (at := _CLOCK.fullmatch(str(row["value"])))]
+    rest = [row for row in items if not _CLOCK.fullmatch(str(row["value"]))]
+    clock = datetime.now().astimezone()
+    hour = clock.hour + clock.minute // 10 / 6 if clock.date() == ctx.today else None  # in steps of ten minutes, so an open page is not redrawn all the time
+    first = min([DAY_OPENS, *(int(at) for at, _ in timed)])
+    last = max([DAY_ENDS, *(int(at) + 1 for at, _ in timed)])
+    share = lambda at: (at - first) / (last - first)  # noqa: E731
+    flags = ""
+    for n, (at, row) in enumerate(timed):
+        x = share(at)
+        flags += (
+            f"<li class='{'past ' if hour is not None and at < hour else ''}{'left' if x > 0.55 else ''}' style='--x:{x * 100:.1f}%;--y:{_arc(x):.1f}%;--lane:{(LANES - 1) - n % LANES}'>"  # noqa: PLR2004
+            f"<i></i><span><small>{_e(str(row['value']).removeprefix('Today '))}</small> <b>{_e(row['label'])}</b></span></li>"
+        )
+    sun = (
+        f"<div class='now' style='--x:{share(hour) * 100:.1f}%;--y:{_arc(share(hour)):.1f}%'><span>Now</span></div>"
+        if hour is not None and first <= hour <= last
+        else ""
+    )
+    path = "M0 46Q50 -26 100 46"
+    hours = "".join(f"<span style='--x:{share(h) * 100:.1f}%'>{h:02d}</span>" for h in range(first + 1, last, 4))
+    arc = (
+        f"<div class='arc'><svg viewBox='0 0 100 100' preserveAspectRatio='none' aria-hidden='true'><path d='{path}'/></svg>"
+        f"<div class='hours' aria-hidden='true'>{hours}</div><ol>{flags}</ol>{sun}</div>"
+        if timed
+        else ""
+    )
+    also = "".join(f"<li><small>{_e(words(row['value']))}</small> <b>{_e(row['label'])}</b></li>" for row in rest)
+    return f"<h2>Your day</h2>{arc}" + (f"<ul class='also'>{also}</ul>" if also else "")
+
+
+_DAYS = re.compile(r"(.*?)(\d+) (days?\b.*)")
+
+
+def _ticket(row: Mapping[str, str]) -> str:
+    """One thing to do as a card that opens the chat on it: how long is left is the largest thing on it."""
+    *facts, when = words(row["value"]).split(" · ")
+    found = _DAYS.fullmatch(when)
+    left = (
+        f"<small>{_e(found[1])}</small><strong>{_e(found[2])}</strong><small>{_e(found[3])}</small>" if found else f"<strong class='word'>{_e(when)}</strong>"
+    )
+    near = max(4, 100 - int(found[2]) * 100 // 30) if found and "late" not in found[3] else 100
+    fact = f"<em>{_e(' · '.join(facts))}</em>" if facts else ""
+    return (
+        f"<button type='submit' class='ticket{' soon' if not found or near == 100 else ''}' name='q' value='{_e('Tell me about ' + str(row['label']))}'>"  # noqa: PLR2004
+        f"<span class='left' style='--near:{near}%'>{left}</span><span class='what'><b>{_e(row['label'])}</b>{fact}</span></button>"
+    )
+
+
+def _agenda(answer: Mapping[str, Any]) -> str:
+    """What is to be done and what is coming up as tickets; mail, news and scores as short headlines."""
+    out = ""
+    for title in ("To do", "Coming up"):
+        if part := _find(answer, title):
+            tickets = "".join(_ticket(row) for row in part["items"])
+            out += f"<form class='tickets' method='post' action='/chat' aria-label='{title}' style='--many:{len(part['items'])}'><h2>{title}</h2><div>{tickets}</div></form>"
+    for title in ("Mail needing you", "News", "Scores"):
+        if part := _find(answer, title):
             rows = "".join(f"<li><b>{_e(row['label'])}</b><small>{_e(words(row['value']))}</small></li>" for row in part["items"])
             head = f"<a href='/mail'>{title}</a>" if title == "Mail needing you" else title
-            out += f"<section class='plan-card{' later' if title == 'Coming up' else ''}' aria-label='{title}'><h2>{head}</h2><ul>{rows}</ul></section>"
-    return f"<div class='day'>{out}</div>" if out else ""
+            out += f"<section class='headlines' aria-label='{title}' style='--many:{min(2, len(part['items']))}'><h2>{head}</h2><ul>{rows}</ul></section>"
+    return f"<div class='agenda'>{out}</div>" if out else ""
+
+
+def _wear(answer: Mapping[str, Any]) -> str:
+    clothes = _find(answer, "What to wear")
+    if not clothes:
+        return ""
+    items = "".join(f"<li>{_garment(row['label'])}<b>{_e(row['label'])}</b><small>{_e(row['value'])}</small></li>" for row in clothes["items"])
+    return f"<section class='wear' aria-label='What to wear'><h2>Wear today</h2><ul>{items}</ul></section>"
 
 
 def _weekday(iso: str) -> str:
@@ -663,60 +757,24 @@ def _weekday(iso: str) -> str:
 
 
 def _today(answer: Mapping[str, Any], ctx: SimpleNamespace) -> str:
-    """Today is a front page. The Core (its model) picks the stories and their order; each story is drawn with its own area's picture."""
+    """Today is a front page: one lead story, what cannot wait, the day under its sky, more stories, this day in an earlier year, then what to do."""
     stories = [dict(c) for c in answer.get("insights", []) if not c.get("urgent") and not str(c.get("title", "")).startswith(_COUNTS)]
-    burning = [c for c in answer.get("insights", []) if c.get("urgent")][:3]
-    now = "".join(
-        f"<a class='tilecard story urgent k-{_e(c.get('kind', ''))} {size}' href='{AREA_LINKS.get(str(c.get('kind', '')), '/today')}'><span class='kicker'>{_icon(c['kind']) if c.get('kind') in ICONS else ''}{_e(words(c.get('title', '')))}</span>"
-        f"<div class='figure'>{_e(words(c.get('value', '')))}</div><small>{_e(words(c.get('detail', '')))}</small></a>"
-        for c, size in zip(burning, _fill(len(burning)), strict=True)
-    )
     planned = trips(ctx.fetch, ctx.today)
-    photos = sorted(ctx.photos, key=lambda p: p.taken, reverse=True)
-    cells, seen, drawn = [], set(), set()
-    for story in stories:
-        kind = str(story.get("kind", ""))
-        monthly = kind != "money" or not any("Spending in" in str(s.get("title")) for s in stories) or "Spending in" in str(story.get("title"))
-        art = _story_art(kind, ctx, planned) if kind not in drawn and monthly else ""  # the monthly bars belong to the month's own story
-        if art:
-            drawn.add(kind)
-        seen.add(kind)
-        if kind == "wellbeing" and art:
-            lead = _measures(_answer(ctx.fetch, "health"))[0]  # the reading itself, not how many there are
-            shown = {**story, "title": _title(lead["measure"]), "value": f"{lead['value']} {lead['unit']}", "detail": lead["when"]}
-            cells.append((kind, shown, art))
-            continue
-        cells.append((kind, story, art))
-    if planned and "travel" not in seen:
+    if planned and not any(s.get("kind") == "travel" for s in stories):
         count, unit = _togo(planned[0], ctx.today)
-        cells.insert(0, ("travel", {"title": planned[0]["place"], "value": f"{count} {unit}".strip(), "detail": _span(planned[0])}, ""))
-    out = ""
-    cover = _photo_of(planned[0]["place"], photos) if planned else None
-    lead = next((c for c in cells if c[0] == "travel"), None) if cover is not None else None
-    if lead is not None:
-        cells.remove(lead)
-        count, unit = _togo(planned[0], ctx.today)
-        out = (
-            f"<a class='cover' href='/pages/travel'><img src='{_large(cover)}' alt=''><div><span class='kicker'>{_e(_span(planned[0]))}</span>"
-            f"<h2>{_e(planned[0]['place'])}</h2></div><div class='count'><b>{_e(count)}</b><small>{_e(unit)}</small></div></a>"
-        )
-    tiles = ""
-    cells.sort(key=lambda cell: not cell[2])  # stable: the stories with a picture lead, each in the Core's order
-    pictured = sum(1 for cell in cells if cell[2])
-    sizes = ["w6"] * (pictured - pictured % 2) + ["w12"] * (pictured % 2) + _fill(len(cells) - pictured)
-    for n, ((kind, story, art), size) in enumerate(zip(cells, sizes, strict=True)):
-        tiles += (
-            f"<a class='tilecard story k-{_e(kind)} {size}' href='{AREA_LINKS.get(kind, '/today')}' style='--n:{n}'><span class='kicker'>{_icon(kind) if kind in ICONS else ''}{_e(words(story.get('title', '')))}</span>"
-            f"<div class='figure'>{_e(words(story.get('value', '')))}</div><small>{_e(words(story.get('detail', '')))}</small>{art}</a>"
-        )
-    tiles += _on_this_day(photos, ctx.today, past_trips(ctx.fetch, ctx.today))
-    if len(photos) >= 4:  # noqa: PLR2004 - the memory strip holds four pictures
-        tiles += "<section class='memory w12'>" + "".join(_shot(p) for p in photos[:6]) + "</section>"
-    first = f"<section class='burning' aria-label='Cannot wait'><h2>Cannot wait</h2>{_grid(now)}</section>" if now else ""
-    return first + _day_glance(answer) + out + _grid(tiles)
+        stories.append({"kind": "travel", "title": planned[0]["place"], "value": f"{count} {unit}".strip(), "detail": _span(planned[0])})
+    burning = "".join(
+        f"<a class='k-{_e(c.get('kind', ''))}' href='{AREA_LINKS.get(str(c.get('kind', '')), '/today')}'><span class='kicker'>{_mark(c)}{_e(words(c.get('title', '')))}</span>"
+        f"{_huge(c.get('value', ''))}<small class='detail'>{_e(words(c.get('detail', '')))}</small></a>"
+        for c in [c for c in answer.get("insights", []) if c.get("urgent")][:3]
+    )
+    now = f"<section class='burning' aria-label='Cannot wait'><h2>Cannot wait</h2><div>{burning}</div></section>" if burning else ""
+    memory = _on_this_day(ctx.photos, ctx.today, past_trips(ctx.fetch, ctx.today), ctx.used)  # before the stories, which then show other photos
+    lead, more = (_poster(stories[0], ctx, "bright", "lead", linked=True) if stories else ""), _posters(stories[1:], ctx, linked=True)
+    return lead + now + _scene(answer, ctx) + more + memory + _agenda(answer) + _wear(answer)
 
 
-def _on_this_day(photos: Sequence[Any], today: date | None, past: Sequence[Mapping[str, Any]] = ()) -> str:
+def _on_this_day(photos: Sequence[Any], today: date | None, past: Sequence[Mapping[str, Any]] = (), used: set[str] | None = None) -> str:
     """This day in the latest earlier year that has something to remember: where the owner was (Travel records) and that day's photos.
     Only a date the camera wrote counts (never a file's own time), so nothing is placed on a day it may not be from."""
     if today is None:
@@ -731,12 +789,15 @@ def _on_this_day(photos: Sequence[Any], today: date | None, past: Sequence[Mappi
     ago = today.year - year
     title = f"On this day, {ago} year{'s' if ago > 1 else ''} ago"
     shot = [p for p in then if int(p.taken[:4]) == year]
+    if used is not None:
+        used.update(p.file for p in shot[:5])
     trip = next((t for t in away if t["end"].year == year), None)
     near = list(dict.fromkeys(p.place for p in shot if p.place))[:2]
     told = f"You were on your {_span(trip)} trip to {trip['place']}." if trip else (f"You were near {' and '.join(near)}." if near else "")
     line = f"<p>{_e(told)}</p>" if told else ""
-    shots = "".join(_shot(p) for p in shot[:6])
-    return f"<section class='w12' aria-label='{title}'><h2>{title}</h2>{line}" + (f"<div class='memory'>{shots}</div>" if shots else "") + "</section>"
+    shots = "".join(_shot(p, large=n == 0) for n, p in enumerate(shot[:5]))
+    art = f"<div class='prints'>{shots}</div>" if shots else _rings(ago)
+    return f"<section class='flashback{'' if shots else ' plain'}' aria-label='{title}'>{art}<div class='told'><h2>{title}</h2>{line}</div></section>"
 
 
 def _on(today: date, year: int) -> date:
@@ -748,26 +809,274 @@ def _on(today: date, year: int) -> date:
 
 
 def _fill(count: int) -> list[str]:
-    """Widths for `count` small tiles so that every row is full: rows of three, and a last row of two or four halves, or one whole."""
+    """Widths for `count` small tiles (the Mail page's) so that every row is full: rows of three, and a last row of two or four halves, or one whole."""
     if count % 3 == 1 and count > 1:
         return ["w4"] * (count - 4) + ["w6"] * 4
     return ["w4"] * (count - count % 3) + {0: [], 1: ["w12"], 2: ["w6", "w6"]}[count % 3]
 
 
-def _story_art(kind: str, ctx: SimpleNamespace, planned: Sequence[Mapping[str, Any]]) -> str:
-    """The small picture on a story: the area's own chart, from the area's own page."""
-    if kind == "money":
-        months = _find(_answer(ctx.fetch, "money"), "Spending by month")
-        return _columns(months["items"]) if months else ""
-    if kind == "wellbeing":
-        measures = _measures(_answer(ctx.fetch, "health"))
-        return _line(readings(ctx.post, measures[0]["measure"], measures[0]["unit"]), tips=False) if measures else ""
-    if kind == "travel" and planned and ctx.locate is not None:
-        at = ctx.locate(planned[0]["place"])
-        drawn = _map([{"title": planned[0]["place"], "latitude": at[0], "longitude": at[1]}]) if at else ""
-        # the card it sits in is itself a link, and a link inside a link breaks the card apart
-        return re.sub(r"<a class='pin([^>]*?) href='[^']*'([^>]*)>(.*?)</a>", r"<span class='pin\1\2>\3</span>", drawn)
-    return ""
+# -- what Atlas noticed, as posters -------------------------------------------------------------------------------------------------------------
+# A card's picture is chosen from its kind and from what its own text states; a card that states nothing to draw gets its area's sign. Every
+# bar, dot and ring stands for a figure on the card or for the owner's own records, never for anything else.
+
+_LEADS = re.compile(r"([+-]?[€$£₹]?-?\d[\d,]*)((?:\.\d+)?)(\s?[%°])?(?:\s+(.+))?")
+_SAME = re.compile(
+    r"(?:\bwas|\bfrom|\bunder|\busual day:|\blowest: \w+,|\bbefore[^:.]*:)\s+(?P<cur>[A-Z]{3} )?(?P<n>\d[\d,]*(?:\.\d+)?)(?: (?P<unit>[^\s.]+))?", re.IGNORECASE
+)
+_ABOVE = re.compile(r"(?P<cur>[A-Z]{3}) (?P<n>\d[\d,]*(?:\.\d+)?) above\b")
+_WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+_TONES = ("deep", "paper", "bright", "deep", "paper", "bright")
+MOST_DOTS = 400
+HALF = 30  # days in each half of the picture of a measure
+NARROW, WIDE = 0.3, 0.62  # widths of a thin and a normal character, in em, to fit a figure to its poster
+
+
+def _context(**given: Any) -> SimpleNamespace:
+    """What the drawing functions may read. `used` holds the pictures already shown, so that no two posters share one."""
+    return SimpleNamespace(**{"fetch": None, "post": None, "photos": (), "locate": None, "today": None, "docs": None, "used": set(), **given})
+
+
+def _mark(card: Mapping[str, Any]) -> str:
+    return _icon(str(card["kind"])) if card.get("kind") in ICONS else ""
+
+
+def _width(text: str) -> float:
+    return sum(NARROW if c in ",.'°iIl " else WIDE for c in text)
+
+
+def _huge(value: object) -> str:
+    """The card's value as large as its poster allows: the figure first, its unit smaller below it, words as they are."""
+    said = words(value)
+    found = _LEADS.fullmatch(said)
+    if not found:
+        longest = max((_width(word) for word in said.split()), default=1.0)
+        return f"<div class='figure text' style='--w:{max(longest, _width(said) / 2, 2.4):.2f}'>{_e(said)}</div>"
+    whole, cents, sign, unit = found[1], found[2], found[3] or "", found[4] or ""
+    if len(unit) == 1:  # "16.0 C" is one figure
+        sign, unit = f" {unit}", ""
+    symbol = re.match(r"[^\d]*", whole)[0]  # type: ignore[index]
+    dated = unit.split(" ")[0] in (*MONTHS, *MONTHS_LONG)  # a date does not count up
+    digits = f"<span{'' if dated else ' data-count'}>{_e(whole[len(symbol) :])}</span>"
+    small = f"<small class='cents'>{_e(cents)}</small>" if cents else ""
+    width = _width(whole + sign) + _width(cents) * 0.5
+    return f"<div class='figure' style='--w:{max(width, 1.5):.2f}'>{_e(symbol)}{digits}{small}{_e(sign)}{f' <small class=unit>{_e(unit)}</small>' if unit else ''}</div>"
+
+
+def _poster(card: Mapping[str, Any], ctx: SimpleNamespace, tone: str, size: str, *, linked: bool = False, n: int = 0) -> str:
+    """One thing Atlas noticed: its title, its value very large, its detail, and a picture of what it says."""
+    kind = str(card.get("kind", ""))
+    said = SimpleNamespace(kind=kind, title=str(card.get("title", "")), value=str(card.get("value", "")), detail=str(card.get("detail", "")))
+    art, name = next(((drawn, draw.__name__.removeprefix("_art_")) for draw in _ARTS if (drawn := draw(said, ctx))), (_sign(kind), "sign"))
+    tag, link = ("a", f" href='{AREA_LINKS.get(kind, '/today')}'") if linked else ("section", "")
+    return (
+        f"<{tag} class='poster k-{_e(kind)} t-{tone} a-{name} {size}'{link} style='--n:{n}'><div class='say'><h2 class='kicker'>{_mark(card)}{_e(words(said.title))}</h2>"
+        f"{_huge(said.value)}<small class='detail'>{_e(words(said.detail))}</small></div><div class='art' aria-hidden='true'>{art}</div></{tag}>"
+    )
+
+
+def _posters(cards: Sequence[Mapping[str, Any]], ctx: SimpleNamespace, *, linked: bool = False) -> str:
+    """The other stories around the lead: rows of unequal widths, and never the same colour side by side."""
+    count = len(cards)
+    sizes = ["w12"] if count == 1 else (["w7", "w5", "w5", "w7"] * (count // 4 + 1))[: count - count % 2] + ["w12"] * (count % 2)
+    drawn = "".join(_poster(c, ctx, _TONES[n % len(_TONES)], size, linked=linked, n=n) for n, (c, size) in enumerate(zip(cards, sizes, strict=True)))
+    return _grid(drawn)
+
+
+def _places(ctx: SimpleNamespace) -> list[str]:
+    """The places the owner's trips and photos name, the longest name first."""
+    if not hasattr(ctx, "places"):
+        went = [t["place"] for past in (False, True) for t in trips(ctx.fetch, ctx.today, past=past)] if ctx.today else []
+        ctx.places = sorted({p.split(",")[0].strip() for p in (*went, *(_place(p) for p in ctx.photos)) if p.strip()}, key=lambda p: (-len(p), p))
+    return ctx.places
+
+
+def _named(said: SimpleNamespace, ctx: SimpleNamespace) -> str:
+    text = f"{said.title} {said.value} {said.detail}".lower()
+    return next((p for p in _places(ctx) if re.search(rf"\b{re.escape(p.lower())}\b", text)), "")
+
+
+def _art_photo(said: SimpleNamespace, ctx: SimpleNamespace) -> str:
+    """The owner's own photo of the place a travel story is about, filling the poster."""
+    place = _named(said, ctx) if said.kind == "travel" else ""
+    there = [p for p in ctx.photos if place and _place(p).lower() == place.lower() and p.file not in ctx.used]
+    if not there:
+        return ""
+    photo = next((p for p in there if p.width >= p.height), there[0])
+    ctx.used.add(photo.file)
+    return f"<img src='{_large(photo)}' alt=''>"
+
+
+def _art_map(said: SimpleNamespace, ctx: SimpleNamespace) -> str:
+    """Where it is, when there is no photo of it yet."""
+    place = _named(said, ctx) if said.kind == "travel" and ctx.locate is not None else ""
+    at = ctx.locate(place) if place and f"map {place}" not in ctx.used else None
+    if not at:
+        return ""
+    ctx.used.add(f"map {place}")
+    drawn = _map([{"title": place, "latitude": at[0], "longitude": at[1]}], ratio=1.5)
+    # the poster is itself a link, and a link inside a link breaks it apart
+    return re.sub(r"<a class='pin([^>]*?) href='[^']*'([^>]*)>(.*?)</a>", r"<span class='pin\1\2>\3</span>", drawn)
+
+
+def _art_prints(said: SimpleNamespace, ctx: SimpleNamespace) -> str:
+    """The photos a photo story counts, as a few prints: those of its place, or of its month."""
+    if said.kind != "photos":
+        return ""
+    place, text = _named(said, ctx), f"{said.title} {said.value}"
+    month = next((f"{text[at.end() :].strip()[:4]}-{n:02d}" for n, name in enumerate(MONTHS_LONG, 1) if (at := re.search(rf"\b{name}\b", text))), "")
+    those = [p for p in ctx.photos if (_place(p).lower() == place.lower() if place else bool(month) and p.taken.startswith(month))]
+    fresh = sorted(those, key=lambda p: p.file in ctx.used)  # what was not shown yet comes first
+    ctx.used.update(p.file for p in fresh[:5])
+    return "".join(f"<img src='{_large(p)}' alt=''>" for p in fresh[:5])
+
+
+def _art_coins(said: SimpleNamespace, _ctx: SimpleNamespace) -> str:
+    """The same charge, as often as it was taken."""
+    times = re.search(r"\b([2-6]) times\b", said.detail) if said.kind == "money" else None
+    return f"<b>{_e(words(said.value))}</b>" * int(times[1]) if times else ""
+
+
+def _before(said: SimpleNamespace) -> tuple[float, str] | None:
+    """The earlier or usual figure the detail states, when it is in the same unit as the value."""
+    found, value = _SAME.search(said.detail), _LEADS.fullmatch(words(said.value))
+    if not found or not value:
+        return None
+    unit = (value[4] or "").split(" ")[0]
+    if (found["cur"] or "").strip() != (said.value[:3] if _MONEY.match(said.value) else "") or (
+        not found["cur"] and (found["unit"] or "").rstrip(",.") != unit
+    ):
+        return None
+    return _amount(found["n"]), words(f"{found['cur'] or ''}{found['n']}")
+
+
+def _art_week(said: SimpleNamespace, _ctx: SimpleNamespace) -> str:
+    """The week, with the day the story is about standing out and the day it is compared with at its own height."""
+    top = next((n for n, day in enumerate(_WEEKDAYS) if re.search(rf"\b{day}s?\b", said.title)), None)
+    if top is None:
+        return ""
+    low = next((n for n, day in enumerate(_WEEKDAYS) if f"Lowest: {day}" in said.detail), None)
+    other, now = _before(said), _amount(said.value) or 1.0
+    bars = ""
+    for n, day in enumerate(_WEEKDAYS):
+        height = 1.0 if n == top else min(1.0, other[0] / now) if other and n == low else 0.0
+        bars += f"<li class='{'on' if n == top else 'low' if height else ''}'><i style='--h:{height:.3f}'></i><span>{day[:1]}</span></li>"
+    return f"<ol>{bars}</ol>"
+
+
+def _art_halves(said: SimpleNamespace, ctx: SimpleNamespace) -> str:
+    """The readings of a measure as dots: the last 30 days against the 30 before, each with the average the card states."""
+    other = _before(said) if said.kind == "wellbeing" and "30 days" in f"{said.title} {said.detail}" else None
+    points = [(day, v) for d, v, _ in _readings_of(said, ctx) if (day := _day(d)) and 0 <= (ctx.today - day).days < 2 * HALF] if other else []
+    if other is None or len(points) < 10:  # noqa: PLR2004 - too few dots are no picture
+        return ""
+    now = _amount(said.value)
+    low, high = min(v for _, v in points), max(v for _, v in points)
+    at = lambda v: 92 - (v - low) / ((high - low) or 1.0) * 84  # noqa: E731
+    dots = "".join(
+        f"<i class='{'on' if (ago := (ctx.today - d).days) < HALF else ''}' style='left:{(59 - ago) / 59 * 100:.1f}%;top:{at(v):.1f}%'></i>" for d, v in points
+    )
+    return f"{dots}<hr style='top:{at(other[0]):.1f}%'><hr class='on' style='top:{at(now):.1f}%'>"
+
+
+def _art_duel(said: SimpleNamespace, _ctx: SimpleNamespace) -> str:
+    """Two columns: what it was, and what it is now."""
+    other, now = _before(said), _amount(said.value)
+    top = max(other[0], now) if other else 0.0
+    if other is None or top <= 0:
+        return ""
+    value = re.sub(r" .*", "", words(said.value))
+    return f"<ol><li style='--h:{other[0] / top:.3f}'><b>{_e(other[1])}</b><i></i></li><li class='on' style='--h:{now / top:.3f}'><b>{_e(value)}</b><i></i></li></ol>"
+
+
+def _art_above(said: SimpleNamespace, _ctx: SimpleNamespace) -> str:
+    """One column, with the part that is above the usual lifted off it."""
+    found, now = _ABOVE.search(said.detail), _amount(said.value)
+    more = _amount(found["n"]) if found else 0.0
+    if not found or not 0 < more < now:
+        return ""
+    return f"<div style='--more:{more / now:.3f}'><i class='on'><b>+{_e(words(found['cur'] + ' ' + found['n']))}</b></i><i></i></div>"
+
+
+def _art_share(said: SimpleNamespace, _ctx: SimpleNamespace) -> str:
+    """A share as a hundred dots, as many lit as the percentage says."""
+    found = re.fullmatch(r"(\d{1,3})%", said.value)
+    return _dots(100, int(found[1])) if found and int(found[1]) <= 100 else ""  # noqa: PLR2004
+
+
+def _art_names(said: SimpleNamespace, _ctx: SimpleNamespace) -> str:
+    """The names the detail lists, as a stack of cards."""
+    names = [name.strip() for name in said.detail.rpartition(": ")[2].split(",")] if ": " in said.detail else []
+    if len(names) < 2 or any(_NUMBER.search(name) or len(name) > 40 for name in names):  # noqa: PLR2004
+        return ""
+    return "".join(f"<span style='--n:{n}'><i>{_e(name[:1].upper())}</i>{_e(name)}</span>" for n, name in enumerate(names[:4]))
+
+
+def _art_rings(said: SimpleNamespace, _ctx: SimpleNamespace) -> str:
+    """A memory as the rings of a tree: one for each year."""
+    found = re.match(r"(\d{1,2}) years? ago", said.value)
+    return _rings(int(found[1])) if found else ""
+
+
+def _art_tally(said: SimpleNamespace, _ctx: SimpleNamespace) -> str:
+    """A count as that many marks: payments, photos, or the days still to go."""
+    found = re.search(r"\b(\d[\d,]*) (?:payments|photos|days to go|days?$)", f"{said.detail} · {said.value}")
+    count = int(_amount(found[1])) if found else 0
+    return _dots(count, count) if 2 <= count <= MOST_DOTS else ""  # noqa: PLR2004
+
+
+def _art_pile(said: SimpleNamespace, _ctx: SimpleNamespace) -> str:
+    """A small count of papers as a pile of that many sheets."""
+    count = int(said.value) if said.kind in ("papers", "inbox", "travel") and re.fullmatch(r"\d", said.value) else 0
+    return "".join(f"<i style='--n:{n}'></i>" for n in range(count))
+
+
+def _readings_of(said: SimpleNamespace, ctx: SimpleNamespace) -> list[tuple[str, float, str]]:
+    """The history of the measure a health story names."""
+    if said.kind != "wellbeing" or ctx.post is None or ctx.today is None:
+        return []
+    title = said.title.lower()
+    found = next((m for m in _measures(_answer(ctx.fetch, "health")) if m["measure"].replace("_", " ").lower() in title), None)
+    return readings(ctx.post, found["measure"], found["unit"]) if found else []
+
+
+def _art_trace(said: SimpleNamespace, ctx: SimpleNamespace) -> str:
+    points = _readings_of(said, ctx)
+    named = re.search(r"\d{4}-\d{2}-\d{2}", said.detail)  # a story about one day marks that day
+    at = next((n for n, point in enumerate(points) if named and point[0][:10] == named[0]), -1)
+    return _line(points, tips=False, mark=at)
+
+
+def _art_months(said: SimpleNamespace, ctx: SimpleNamespace) -> str:
+    """The months of spending, for a story about one of them."""
+    if said.kind != "money" or not re.search(r"\d{4}-\d{2}\b(?!-)", f"{said.title} {said.detail}"):
+        return ""
+    months = _find(_answer(ctx.fetch, "money"), "Spending by month")
+    return _columns(months["items"]) if months else ""
+
+
+_ARTS = (
+    _art_photo, _art_map, _art_prints, _art_coins, _art_week, _art_halves, _art_duel, _art_above, _art_share, _art_names, _art_rings, _art_tally, _art_pile,
+    _art_trace, _art_months,
+)  # fmt: skip
+
+
+def _dots(count: int, lit: int) -> str:
+    across = count if count <= 10 else max(10, min(25, round((count * 1.6) ** 0.5)))  # noqa: PLR2004
+    return f"<div style='--across:{across}'>{'<i class=on></i>' * lit}{'<i></i>' * (count - lit)}</div>"
+
+
+def _rings(years: int) -> str:
+    """One ring for each year, the newest outermost."""
+    count = max(1, min(years, 40))
+    return (
+        "<svg class='years' viewBox='-50 -50 100 100' aria-hidden='true'>"
+        + "".join(f"<circle r='{48 * (n + 1) / (count + 1) + 1:.1f}'/>" for n in range(count))
+        + "<circle class='heart' r='3'/></svg>"
+    )
+
+
+def _sign(kind: str) -> str:
+    return _icon(kind if kind in ICONS else "today")
 
 
 DRAW: dict[str, Callable[[Mapping[str, Any], SimpleNamespace], str]] = {
@@ -778,11 +1087,11 @@ DRAW: dict[str, Callable[[Mapping[str, Any], SimpleNamespace], str]] = {
 def block(link: Any, name: str, *, photos: Sequence[Any] = (), locate: Callable[[str], Any] | None = None, today: date | None = None, docs: Any = None) -> str:
     """The page body for one Core page: only what the Core and the owner's own catalogue hold; with none, the quiet empty picture."""
     fetch = getattr(link, "fetch", None)
-    ctx = SimpleNamespace(fetch=fetch, post=getattr(link, "post", None), photos=photos, locate=locate, today=today or date.today(), docs=docs)  # noqa: DTZ011 - the day on this computer
+    ctx = _context(fetch=fetch, post=getattr(link, "post", None), photos=photos, locate=locate, today=today or date.today(), docs=docs)  # noqa: DTZ011 - the day on this computer
     answer = _answer(fetch, name)
     drawn = DRAW[name](answer, ctx)
     if name != "today":
-        drawn = _noticed(answer) + drawn
+        drawn = _noticed(answer, ctx) + drawn
     return drawn or _empty(name)
 
 
@@ -791,15 +1100,13 @@ _COUNTS = ("Recent documents", "Documents indexed", "Latest document date", "Tra
 _SHOWN_ALREADY = ("Spending in", "Change on last month", *_COUNTS)
 
 
-def _noticed(answer: Mapping[str, Any]) -> str:
-    """What Atlas noticed on this page's own data, first on the page."""
+def _noticed(answer: Mapping[str, Any], ctx: SimpleNamespace | None = None) -> str:
+    """What Atlas noticed on this page's own data, first on the page: the first card large, the others around it."""
     cards = [c for c in answer.get("insights", []) if not str(c.get("title", "")).startswith(_SHOWN_ALREADY)]
-    tiles = "".join(
-        f"<section class='tilecard story k-{_e(c.get('kind', ''))} {size}'><span class='kicker'>{_icon(c['kind']) if c.get('kind') in ICONS else ''}{_e(words(c.get('title', '')))}</span>"
-        f"<div class='figure'>{_e(words(c.get('value', '')))}</div><small>{_e(words(c.get('detail', '')))}</small></section>"
-        for c, size in zip(cards, _fill(len(cards)), strict=True)
-    )
-    return f"<section class='noticed' aria-label='Atlas noticed'>{_grid(tiles)}</section>" if tiles else ""
+    if not cards:
+        return ""
+    ctx = ctx or _context()
+    return f"<section class='noticed' aria-label='Atlas noticed'>{_poster(cards[0], ctx, 'bright', 'lead')}{_posters(cards[1:], ctx)}</section>"
 
 
 # The earlier screens' addresses. Each now opens the one page for that part of life; what can be added or changed there is behind its "+" (`?view=records`).
@@ -870,7 +1177,7 @@ def page(
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
         f"<title>Atlas {_e(title)}</title><style>{_CSS}{PAGE_CSS}</style></head><body>"
     )
-    scripts = f"<script>{PHOTO_SCRIPT}</script>" if name in ("photos", "today") else ""
+    scripts = f"<script>{COUNT_SCRIPT}</script>" + (f"<script>{PHOTO_SCRIPT}</script>" if name in ("photos", "today") else "")
     if name in LIVE_REFRESH_PAGES:
         scripts += f"<script>{LIVE_REFRESH_SCRIPT}</script>"
     content = f"<div class='page p-{name}' data-live='{'5' if running else '30'}'><header class='top'><div>{said}<h1>{_e(title)}</h1></div>{action}</header>{body}</div>{updated}{scripts}"
@@ -893,6 +1200,21 @@ LIVE_REFRESH_SCRIPT = """
 })();
 """
 
+
+# The large figures count up once when they come into view. The text ends exactly as it was sent; with reduced motion nothing moves.
+COUNT_SCRIPT = """
+(function(){
+  if(matchMedia('(prefers-reduced-motion: reduce)').matches||!('IntersectionObserver' in window))return;
+  var seen=new IntersectionObserver(function(list){list.forEach(function(e){
+    if(!e.isIntersecting)return;seen.unobserve(e.target);
+    var el=e.target,said=el.textContent,end=Number(said.replace(/,/g,'')),from=performance.now(),page=el.closest('.page');
+    if(!(end>3)||!page||page.classList.contains('settled'))return;
+    requestAnimationFrame(function step(now){var k=Math.min(1,Math.max(0,(now-from)/1100)),n=Math.round(end*(1-Math.pow(1-k,4)));
+      el.textContent=k<1?(said.indexOf(',')>0?n.toLocaleString('en-US'):String(n)):said;if(k<1)requestAnimationFrame(step);});
+  });},{threshold:.4});
+  document.querySelectorAll('.page [data-count]').forEach(function(el){seen.observe(el);});
+})();
+"""
 
 # Photos open full screen in place (arrows and swipe move, Esc closes), and a place filters the wall without a new page.
 PHOTO_SCRIPT = """
@@ -976,29 +1298,84 @@ a.tilecard{transition:transform .3s cubic-bezier(.2,.8,.2,1),box-shadow .3s}a.ti
 .ledger{background:linear-gradient(140deg,#0d2b4f,#1c569c 70%,#2b6fbf)}
 .pulse{background:linear-gradient(140deg,#7a1730,#b8324a 60%,#c8483f);grid-template-columns:1fr;gap:8px;padding-bottom:0}.pulse .line{height:170px;margin:0 calc(-1*clamp(24px,3.6cqi,40px))}.pulse .end{left:calc(100% - 26px)!important;display:none}
 .sun{background:radial-gradient(circle at 92% -10%,#d98b16,transparent 46%),linear-gradient(140deg,#5c3500,#8a5406 60%,#9c600a)}
-/* Today: a front page */
-.day{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;margin-bottom:16px}.day>*{display:flex;flex-direction:column;min-width:0;padding:22px 22px 16px;border-radius:30px;box-shadow:var(--lift)}
-.forecast{position:relative;overflow:hidden;color:#fff;background:linear-gradient(155deg,#2b6c8f,#4d9aa6)}.on-clear{background:linear-gradient(155deg,#d9822b,#efb04a)}.on-rain,.on-storm{background:linear-gradient(155deg,#22384f,#3f6b86)}.on-snow,.on-fog{background:linear-gradient(155deg,#5b7486,#93aab5)}
-.forecast svg{fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}.forecast>svg{position:absolute;right:14px;top:14px;width:104px;height:104px;opacity:.9}.forecast .figure,.forecast li span,.forecast li b,.forecast li small{color:inherit}.forecast .figure{font-size:4rem;line-height:1;font-weight:650;letter-spacing:-.04em}.forecast p{margin:6px 0 0;font-weight:600;color:inherit}
-.forecast ul,.plan-card ul{list-style:none;margin:auto 0 0;padding:0;display:grid}.forecast li{display:grid;grid-template-columns:3em 24px 1fr auto;gap:10px;align-items:center;padding:8px 0;border-top:1px solid rgba(255,255,255,.22)}.forecast li svg{width:22px;height:22px}.forecast li small{color:inherit;opacity:.9}
-.day>.wear{order:1;grid-column:span 2;background:var(--surface);gap:16px}.day>.later{order:2;min-height:0}.wear h2{margin:0;font-size:1.05rem;color:var(--muted);font-weight:600}.wear ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px 16px}
-.wear li{display:grid;grid-template-columns:46px auto;column-gap:12px;align-items:center}.wear svg{grid-row:span 2;width:46px;height:46px;padding:10px;border-radius:15px;background:var(--accent-soft);fill:none;stroke:var(--accent);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}.wear b{font-weight:600;align-self:end}.wear small{color:var(--muted);align-self:start}
-.plan-card{background:var(--surface);color:var(--ink);text-decoration:none}.plan-card:hover{text-decoration:none;box-shadow:var(--lift-2)}.plan-card h2{margin:0 0 6px;font-size:1.05rem;color:var(--muted);font-weight:600}.plan-card ul{margin:0}.plan-card li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;align-items:baseline;padding:9px 0 9px 16px;position:relative}.plan-card li:before{content:'';position:absolute;left:0;top:11px;bottom:11px;width:4px;border-radius:4px;background:var(--accent)}.plan-card b{font-weight:600;overflow-wrap:anywhere}.plan-card small{color:var(--muted);text-align:right}
-.cover{position:relative;display:flex;align-items:flex-end;justify-content:space-between;gap:20px;min-height:var(--stage);padding:clamp(24px,3.6cqi,40px);border-radius:34px;overflow:hidden;color:#fff;isolation:isolate;box-shadow:var(--lift-2)}
-.cover:hover{text-decoration:none}.cover>img{position:absolute;inset:0;z-index:-2;width:100%;height:100%;object-fit:cover;aspect-ratio:auto;transition:transform 1.2s cubic-bezier(.2,.8,.2,1)}.cover:hover>img{transform:scale(1.04)}
-.cover::before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(to top,rgba(6,20,17,.82),rgba(6,20,17,.12) 62%)}
-.cover .kicker{color:#fff;font-size:1rem}.cover h2{margin:4px 0 0;font-size:clamp(3rem,9cqi,6rem);line-height:.95;letter-spacing:-.055em;color:#fff}
-.count{text-align:right;line-height:1}.count b{display:block;font-size:clamp(2.6rem,7cqi,4.6rem);letter-spacing:-.05em}.count small{color:#fff;font-size:1rem;font-weight:600}
-.story{gap:8px}.story .columns,.story .line{height:110px;margin-top:auto}.story .columns li>span{display:none}.story .figure{font-size:clamp(1.7rem,3.6cqi,2.5rem);white-space:normal}.story>small{color:var(--muted);font-size:.95rem}.story .kicker{color:var(--accent)}
-.noticed{margin-bottom:18px}@media (max-width:760px){.noticed .bento>.story{grid-column:1/-1!important}}.burning{margin-bottom:22px}.burning h2{margin:0;font-size:1.05rem;color:var(--muted);font-weight:600}.burning .bento{margin-top:12px}.day>*{padding:20px 22px 12px}.wear{align-content:start}.day>.wear{grid-column:1/-1}.day>.later{order:0}.wear ul{grid-template-columns:repeat(auto-fit,minmax(180px,1fr))!important}.forecast li{padding:5px 0}.forecast ul{margin-top:12px}.forecast .figure{font-size:3.2rem}.forecast>svg{width:76px;height:76px}.story.urgent{background:color-mix(in srgb,var(--accent) 12%,var(--surface))}.story.urgent .figure{color:var(--accent)}
-.k-money{--accent:#1f5fae}.k-wellbeing{--accent:#b3313f}.k-papers,.k-inbox{--accent:#5546b8}.k-travel{--accent:#3d6a17}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .k-money{--accent:#9cc4f7}:root:not([data-theme="light"]) .k-wellbeing{--accent:#ffa3a5}:root:not([data-theme="light"]) :is(.k-papers,.k-inbox){--accent:#beb5ff}:root:not([data-theme="light"]) .k-travel{--accent:#b5da8b}}
-:root[data-theme="dark"] .k-money{--accent:#9cc4f7}:root[data-theme="dark"] .k-wellbeing{--accent:#ffa3a5}:root[data-theme="dark"] :is(.k-papers,.k-inbox){--accent:#beb5ff}:root[data-theme="dark"] .k-travel{--accent:#b5da8b}
-.memory{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px}.memory .shot{aspect-ratio:1;border-radius:20px}
+/* What Atlas noticed: posters in full colour. The two strong tones are the same by day and by night. */
+.page{--bright:#8fe3c9;--bright-ink:#05302a;--deep:#0f3b33;--pop:#8ad5c2}
+.k-money{--bright:#a5d0ff;--bright-ink:#06224a;--deep:#0d3474;--pop:#8cc4ff}.k-wellbeing{--bright:#ffb4a2;--bright-ink:#4a0d14;--deep:#7d1732;--pop:#ffab9b}.k-travel{--bright:#d2ee76;--bright-ink:#1b3206;--deep:#1d4c28;--pop:#cdea74}
+.k-papers,.k-inbox{--bright:#cdc2ff;--bright-ink:#21145f;--deep:#34278f;--pop:#c9bdff}.k-photos{--bright:#ffb5da;--bright-ink:#4d0b33;--deep:#771c53;--pop:#ffb0d9}
+.poster{position:relative;max-width:none;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);gap:22px;min-width:0;min-height:380px;padding:26px 28px;border-radius:34px;overflow:hidden;isolation:isolate;transition:transform .45s cubic-bezier(.2,.8,.2,1),box-shadow .45s}
+a.poster:hover{text-decoration:none;transform:translateY(-6px);box-shadow:0 34px 60px -30px rgba(0,0,0,.55)}
+.t-bright{background:var(--bright);color:var(--bright-ink);--on:var(--bright-ink);--off:color-mix(in srgb,var(--bright-ink) 20%,transparent);--back:var(--bright)}
+.t-deep{background:var(--deep);color:#fff;--on:var(--pop);--off:rgba(255,255,255,.2);--back:var(--deep)}
+.t-paper{background:var(--surface);color:var(--ink);box-shadow:var(--lift);--on:var(--accent);--off:color-mix(in srgb,var(--accent) 22%,transparent);--back:var(--surface)}
+.say{container-type:inline-size;display:flex;flex-direction:column;gap:10px;min-width:0;position:relative;z-index:1}
+.poster .kicker,.burning .kicker{margin:0;color:inherit;font-size:1.06rem;font-weight:700;letter-spacing:-.015em;line-height:1.25}.t-paper .kicker,.t-paper .figure:not(.text){color:var(--accent)}
+.poster .figure,.burning .figure{--most:7.5rem;color:inherit;font-weight:800;line-height:.9;letter-spacing:-.065em;white-space:normal;font-size:clamp(2.4rem,calc(98cqi/var(--w)),var(--most));margin:4px 0 2px -.03em}
+.poster .figure.text{--most:3.9rem;line-height:.96;letter-spacing:-.055em;text-wrap:balance;overflow-wrap:anywhere}
+.poster .figure small,.burning .figure small{opacity:1}.figure .cents{margin-left:.14em;font-size:.42em;vertical-align:.95em;letter-spacing:-.03em;font-weight:750}.figure .unit{display:block;margin-left:.07em;margin-top:.35em;font-size:clamp(1.15rem,.26em,2rem);letter-spacing:-.03em;font-weight:700;line-height:1.1}
+.detail{color:inherit;font-size:1.02rem;line-height:1.42;font-weight:550;text-wrap:pretty;opacity:.92}
+.art{position:relative;min-width:0;min-height:150px;display:grid}
+.poster.w7:not(.a-photo),.poster.w12:not(.a-photo),.poster.lead:not(.a-photo){grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+:is(.w7,.w12,.lead):not(.a-photo)>.say .detail{margin-top:auto;padding-top:14px}:is(.w7,.w12):not(.a-photo)>.art{max-height:330px;align-self:end}.w12>.art,.w7:is(.a-map,.a-duel)>.art{max-height:none!important;align-self:stretch!important;min-height:260px}.w7>.art{min-height:270px}.a-week>.art,.a-halves>.art,.a-trace>.art{width:100%}.w5 .years{max-height:230px}.poster.w12{min-height:320px}.w7:is(.a-week,.a-halves,.a-pile):not(.a-photo){grid-template-columns:minmax(0,1fr) minmax(0,1.15fr)}.poster.lead{min-height:460px;padding:clamp(26px,3.6cqi,44px);border-radius:40px;gap:clamp(22px,4cqi,56px)}.lead .figure{--most:12rem}.lead .figure.text{--most:7rem}.lead .kicker{font-size:1.35rem}.lead .detail{font-size:1.3rem;line-height:1.34;margin-top:auto;max-width:25em}.lead .figure{margin-top:12px}
+/* their pictures */
+.a-photo{color:#fff;background:#10201c}.a-photo .art{position:absolute;inset:0;z-index:-1}.a-photo .art img{width:100%;height:100%;object-fit:cover;aspect-ratio:auto;transition:transform 1.4s cubic-bezier(.2,.8,.2,1)}a.a-photo:hover .art img{transform:scale(1.05)}
+.a-photo .art::after{content:"";position:absolute;inset:0;background:linear-gradient(to top,rgba(4,16,13,.9),rgba(4,16,13,.5) 46%,rgba(4,16,13,.12) 78%)}.a-photo .say{justify-content:flex-end;grid-row:1/-1}.a-photo :is(.kicker,.figure.figure){color:#fff}.a-photo .detail{margin-top:0}
+.a-map .art{margin:-28px -28px -28px 0}.lead.a-map .art{margin:calc(-1*clamp(26px,3.6cqi,44px)) calc(-1*clamp(26px,3.6cqi,44px)) calc(-1*clamp(26px,3.6cqi,44px)) 0}.w5.a-map .art{margin:0 -28px -26px}.poster .map{height:100%;min-height:210px;background:color-mix(in srgb,var(--on) 10%,var(--back))}.poster .map path{fill:color-mix(in srgb,var(--on) 30%,var(--back));stroke:var(--back)}.poster .pin i{background:var(--on);border-color:#fff;animation:beat 2.4s ease-in-out infinite}@keyframes beat{50%{box-shadow:0 0 0 14px color-mix(in srgb,var(--on) 0%,transparent)}0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--on) 60%,transparent)}}
+.a-prints .art{place-items:center;min-height:240px}.a-prints .art img{grid-area:1/1;width:min(54%,230px);aspect-ratio:.84;object-fit:cover;border:7px solid #fff;border-bottom-width:24px;border-radius:5px;box-shadow:0 16px 30px -12px rgba(0,0,0,.5);transition:transform .6s cubic-bezier(.2,.8,.2,1)}
+.a-prints img:nth-child(1){transform:rotate(-3deg);z-index:3}.a-prints img:nth-child(2){transform:translate(44%,-4%) rotate(9deg);z-index:2}.a-prints img:nth-child(3){transform:translate(-43%,3%) rotate(-12deg);z-index:2}.a-prints img:nth-child(4){transform:translate(27%,-13%) rotate(17deg)}.a-prints img:nth-child(5){transform:translate(-28%,-12%) rotate(-20deg)}
+.a-coins .art{display:flex;align-items:center;justify-content:center}.a-coins b{display:grid;place-items:center;flex:0 1 200px;min-width:0;aspect-ratio:1;border-radius:50%;background:var(--on);color:var(--back);font-size:1.45rem;letter-spacing:-.05em;box-shadow:inset 0 0 0 9px var(--on),inset 0 0 0 11px color-mix(in srgb,var(--back) 45%,transparent),0 14px 30px -14px rgba(0,0,0,.5);animation:drop .7s cubic-bezier(.2,1.3,.4,1) both}.a-coins b+b{margin-left:-7%;background:var(--back);color:inherit;box-shadow:inset 0 0 0 3px var(--on),inset 0 0 0 12px var(--back),inset 0 0 0 13px var(--off);animation-delay:.18s;transform:rotate(12deg)}
+.a-week ol,.a-duel ol{display:flex;align-items:stretch;gap:clamp(5px,1.4cqi,14px);margin:0;padding:0;list-style:none;min-height:170px}.a-week li{flex:1;display:flex;flex-direction:column;justify-content:flex-end;gap:10px;margin:0;text-align:center;font-weight:700}
+.a-week li i{display:block;width:100%;height:calc((100% - 34px)*var(--h));min-height:0;aspect-ratio:auto;border-radius:99px;background:var(--off);transform-origin:bottom;animation:grow .9s cubic-bezier(.2,.8,.2,1) both}.a-week li:not(.on,.low) i{height:auto;aspect-ratio:1}.a-week .on i{background:var(--on)}.a-week .low i{background:none;box-shadow:inset 0 0 0 3px var(--on)}.a-week li:not(.on,.low) span{opacity:.75}
+.a-duel li{flex:1;display:flex;flex-direction:column;justify-content:flex-end;gap:10px;margin:0}.a-duel li b{font-size:1.35rem;letter-spacing:-.04em;font-variant-numeric:tabular-nums}.a-duel li i{display:block;height:calc((100% - 40px)*var(--h));border-radius:22px 22px 0 0;background:var(--off);transform-origin:bottom;animation:grow .9s cubic-bezier(.2,.8,.2,1) both}.a-duel .on i{background:var(--on);animation-delay:.25s}.a-duel .art{margin-bottom:-26px}.lead.a-duel .art{margin-bottom:calc(-1*clamp(26px,3.6cqi,44px))}.lead.a-duel li b{font-size:1.8rem}.lead.a-duel li i{border-radius:30px 30px 0 0}
+.a-halves .art{margin:10px 6px}.a-halves .art>i{position:absolute;width:9px;height:9px;margin:-4.5px;border-radius:50%;background:var(--off);animation:fade .8s both}.a-halves .art>.on{background:var(--on)}.lead.a-halves .art>i{width:13px;height:13px;margin:-6.5px}.a-halves hr{position:absolute;left:0;width:48%;margin:-2px 0 0;height:4px;border:0;border-radius:9px;background:color-mix(in srgb,var(--on) 46%,var(--back))}.a-halves hr.on{left:52%;background:var(--on)}
+.a-above .art{display:grid;justify-items:center}.a-above .art>div{display:flex;flex-direction:column;gap:9px;width:min(62%,230px);height:100%;min-height:200px}.a-above i{flex:1 1 0;display:grid;place-items:center;border-radius:20px;background:var(--off)}.a-above i.on{flex:0 0 calc(100%*var(--more));min-height:44px;background:var(--on);color:var(--back);transform:translateX(13%) rotate(4deg);animation:drop .8s cubic-bezier(.2,1.3,.4,1) both}.a-above i{font-style:normal}.a-above b{font-size:1.2rem;letter-spacing:-.04em;color:var(--back)}
+.a-share .art>div,.a-tally .art>div{align-self:end;display:grid;grid-template-columns:repeat(var(--across),minmax(0,1fr));gap:clamp(3px,.7cqi,7px)}:is(.a-share,.a-tally) i{aspect-ratio:1;border-radius:50%;background:var(--off)}:is(.a-share,.a-tally) .on{background:var(--on)}
+.a-names .art{align-content:center;justify-items:start}.a-names .art span{display:flex;align-items:center;gap:13px;padding:10px 24px 10px 10px;border-radius:99px;background:var(--on);color:var(--back);font-size:1.2rem;font-weight:750;letter-spacing:-.03em;margin:-4px 0 -4px calc(var(--n)*12%);max-width:calc(100% - var(--n)*12%);white-space:nowrap;transform:rotate(calc(var(--n)*3deg - 4deg));box-shadow:0 10px 22px -12px rgba(0,0,0,.6),0 0 0 4px var(--back);animation:fade .6s both;animation-delay:calc(var(--n)*.12s)}.a-names i{display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:var(--back);color:var(--on);font-style:normal;flex:none}.t-paper.a-names i,.t-deep.a-names i{color:var(--on)}
+.years{width:100%;height:100%;max-height:420px;overflow:visible}.years circle{fill:none;stroke:var(--on);stroke-width:1.1;opacity:.85}.years .heart{fill:var(--on)}
+.a-rings .art{margin:-10px -60px -70px 0}
+.a-pile .art{place-items:center}.a-pile .art i{grid-area:1/1;width:min(50%,200px);aspect-ratio:.78;border-radius:8px 30px 8px 8px;background:linear-gradient(var(--off),var(--off)) 20px 30%/46% 7px no-repeat,linear-gradient(var(--off),var(--off)) 20px 44%/66% 7px no-repeat,linear-gradient(var(--off),var(--off)) 20px 58%/58% 7px no-repeat,var(--back);box-shadow:inset 0 0 0 3px var(--on);transform:translateX(calc(var(--n)*24px - 36px)) rotate(calc(var(--n)*9deg - 12deg))}
+.a-trace .line,.a-months .columns{height:100%;min-height:150px;--accent:var(--on)}.a-trace .line .end{box-shadow:0 0 0 6px var(--off)}.a-trace .line .stroke{stroke-width:3.5;stroke-dasharray:none;animation:none}.a-trace .line svg{animation:unveil 1.3s cubic-bezier(.3,.6,.2,1) both}@keyframes unveil{from{clip-path:inset(-20px 100% -20px -20px)}to{clip-path:inset(-20px)}}.a-months .columns li>i{background:var(--off)}.a-months .columns li:last-child>i{background:var(--on)}.a-months .columns li>span{color:inherit}
+.a-sign .art{overflow:visible}.a-sign .art::before{content:"";position:absolute;right:-120px;bottom:-140px;width:380px;aspect-ratio:1;border-radius:50%;background:repeating-radial-gradient(circle,transparent 0 21px,var(--off) 22px 24px)}.a-sign .art .i{position:absolute;right:0;bottom:-16px;width:min(64%,210px);height:auto;stroke:var(--on);stroke-width:1.1}
+/* Today: what cannot wait */
+.burning{margin-top:18px;padding:24px 28px 28px;border-radius:34px;background:#ff6b42;color:#2b0a00}.burning>h2{margin:0 0 18px;font-size:1.06rem;font-weight:750;color:inherit}.burning>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:22px 0}.burning a{container-type:inline-size;display:grid;align-content:start;gap:8px;padding:0 26px;color:inherit;border-left:3px solid rgba(43,10,0,.28)}.burning a:first-child{padding-left:0;border:0}.burning a:hover{text-decoration:none}.burning a:hover .figure{text-decoration:underline;text-decoration-thickness:4px}.burning .figure{--most:4.6rem;order:-1}.burning .figure.text{--most:3rem}
+/* Today: the day under its own sky */
+.scene{position:relative;display:grid;grid-template-columns:auto minmax(0,1fr);gap:20px 40px;align-items:start;margin-top:18px;padding:clamp(24px,3.4cqi,40px);border-radius:40px;overflow:hidden;isolation:isolate;color:#fff;background:linear-gradient(168deg,#0f3b33,#1b6a5b)}
+.scene h2{grid-column:1/-1;margin:6px 0 -14px;font-size:1.06rem;font-weight:700;color:#fff}.scene svg{fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.on-rain,.on-storm{background:linear-gradient(168deg,#0e1b30,#1f4363 62%,#35708b)}.on-clear{background:linear-gradient(168deg,#0b3f8f,#2468b8 64%,#2f78c4)}.on-snow,.on-fog{background:linear-gradient(168deg,#2c4257,#4d6c82)}.on-cloudy{background:linear-gradient(168deg,#1d3a48,#376a78)}
+.weather .figure{font-size:clamp(6rem,15cqi,10rem);font-weight:800;line-height:.8;letter-spacing:-.08em;color:#fff}.weather p{display:flex;align-items:center;gap:8px;margin:18px 0 0;font-size:1.35rem;font-weight:700;letter-spacing:-.03em}.weather p svg{width:30px;height:30px}
+.ahead{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:8px;justify-self:end;width:min(100%,520px)}.ahead li{display:grid;justify-items:center;align-content:start;gap:7px;margin:0;padding:12px 2px;font-variant-numeric:tabular-nums}.ahead li:first-child{border-radius:22px;background:rgba(255,255,255,.14)}.ahead svg{width:30px;height:30px}.ahead span{font-weight:700}.ahead b{white-space:nowrap;font-size:.95rem}.ahead small{color:#fff;font-weight:600}
+.arc{position:relative;grid-column:1/-1;height:330px;margin:0 10px}.arc svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}.arc path{stroke:rgba(255,255,255,.62);stroke-width:2.5;stroke-dasharray:1 9;vector-effect:non-scaling-stroke}.arc ol{margin:0;padding:0;list-style:none}
+.arc li{position:absolute;left:var(--x);top:var(--y);height:calc(60% + var(--lane)*15% - var(--y));margin:0;border-left:2px solid rgba(255,255,255,.55)}.arc li>i{position:absolute;left:-10px;top:-9px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 0 0 6px rgba(255,255,255,.22)}
+.arc li>span{position:absolute;top:100%;left:-2px;display:flex;gap:9px;align-items:baseline;width:max-content;max-width:min(60cqi,340px);padding:9px 17px;border-radius:4px 22px 22px 22px;background:#fff;color:#0c1f2c;box-shadow:0 12px 26px -14px rgba(0,0,0,.6)}.arc li.left>span{left:auto;right:0;border-radius:22px 4px 22px 22px}.arc li b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.arc li small{color:inherit;font-weight:700;font-variant-numeric:tabular-nums;opacity:.72}.arc .past>i{background:transparent;border:3px solid #fff}.arc .past>span{background:rgba(190,212,224,.94)}
+.now{position:absolute;left:var(--x);top:var(--y);width:26px;height:26px;margin:-13px;border-radius:50%;background:#ffd166;box-shadow:0 0 0 9px rgba(255,209,102,.28),0 0 60px 22px rgba(255,209,102,.5);animation:glow 3.4s ease-in-out infinite}.now span{position:absolute;left:50%;bottom:calc(100% + 11px);transform:translateX(-50%);color:#ffdf94;font-weight:750;font-size:.95rem}@keyframes glow{50%{box-shadow:0 0 0 14px rgba(255,209,102,.18),0 0 80px 34px rgba(255,209,102,.4)}}
+.hours span{position:absolute;left:var(--x);top:49%;transform:translateX(-50%);font-size:.82rem;font-weight:600;opacity:.8;display:none}
+.also{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:10px 28px;padding-top:18px;border-top:1px solid rgba(255,255,255,.28)}.also li{margin:0;font-size:1.05rem}.also small{margin-right:8px;color:#fff;opacity:.85;font-size:.95rem}
+.fx{position:absolute;inset:0;z-index:-1;overflow:hidden}.fx i{position:absolute;left:calc(var(--x)*1%);top:-60px;width:2px;height:calc(26px + var(--s)*9px);border-radius:9px;background:linear-gradient(transparent,rgba(255,255,255,.5));animation:rain calc(.9s + var(--s)*.14s) linear infinite;animation-delay:calc(var(--d)*-.09s)}@keyframes rain{to{transform:translate(-60px,820px)}}
+.on-snow .fx i{width:calc(5px + var(--s)*1px);height:calc(5px + var(--s)*1px);border-radius:50%;background:rgba(255,255,255,.75);animation:snow calc(9s + var(--s)*2s) linear infinite;animation-delay:calc(var(--d)*-.7s)}@keyframes snow{50%{transform:translate(26px,410px)}to{transform:translate(-14px,820px)}}
+.on-clear .fx::before{content:"";position:absolute;right:-110px;bottom:-150px;width:400px;height:400px;border-radius:50%;background:radial-gradient(circle,#ffc54d 0 34%,rgba(255,180,60,.42) 35%,transparent 70%);animation:breathe 7s ease-in-out infinite}
+:is(.on-cloudy,.on-fog) .fx::before,:is(.on-cloudy,.on-fog) .fx::after{content:"";position:absolute;left:-20%;top:-90px;width:70%;height:240px;border-radius:50%;background:rgba(255,255,255,.17);filter:blur(34px);animation:drift 26s ease-in-out infinite alternate}:is(.on-cloudy,.on-fog) .fx::after{left:40%;top:60px;animation-duration:36s}@keyframes drift{to{transform:translateX(50%)}}
+/* Today: this day in an earlier year */
+.flashback{position:relative;display:grid;align-items:end;min-height:520px;margin-top:18px;border-radius:40px;overflow:hidden;isolation:isolate;color:#fff;background:var(--deep);--on:var(--pop)}.flashback .told{position:relative;z-index:2;padding:clamp(24px,3.6cqi,44px);max-width:min(100%,46rem);pointer-events:none}.flashback h2{margin:0;color:#fff;font-size:clamp(2.7rem,7.4cqi,5.6rem);font-weight:800;line-height:.94;letter-spacing:-.06em}.flashback p{margin:16px 0 0;font-size:1.3rem;font-weight:600;line-height:1.35;color:#fff}
+.flashback .prints .shot:first-child{position:absolute;inset:0;border-radius:0;z-index:0}.flashback .prints .shot:first-child::after{content:"";position:absolute;inset:0;background:linear-gradient(to top,rgba(4,16,13,.88),rgba(4,16,13,.3) 52%,transparent 76%)}.flashback .prints .shot:not(:first-child){position:absolute;z-index:3;right:calc(32px + var(--at,0)*128px);top:32px;width:150px;aspect-ratio:.84;border:6px solid #fff;border-bottom-width:20px;border-radius:5px;box-shadow:0 18px 34px -14px rgba(0,0,0,.7);transform:rotate(5deg)}.flashback .shot:nth-child(3){--at:1;transform:rotate(-6deg)!important}.flashback .shot:nth-child(4){--at:2;transform:rotate(3deg)!important}.flashback .shot:nth-child(5){--at:3;transform:rotate(-3deg)!important}
+.flashback.plain{min-height:340px}.plain .years{position:absolute;right:-60px;top:-30px;width:min(70%,460px);height:460px;max-height:none}
+/* Today: what to do, and what to wear */
+.agenda{display:flex;flex-wrap:wrap;gap:34px 28px;margin-top:40px}.agenda>*{flex:var(--many) 1 calc(var(--many)*170px);min-width:min(100%,250px);margin:0}.agenda h2,.wear h2{margin:0 0 14px;font-size:1.5rem;letter-spacing:-.04em}.agenda h2 a{color:inherit}
+.tickets{display:block}.tickets>div{display:grid;width:100%;grid-template-columns:repeat(auto-fit,minmax(min(100%,164px),1fr));gap:12px}.ticket{display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;gap:26px;min-height:190px;width:100%;padding:18px 18px 16px;border:0;border-radius:26px;background:var(--surface);color:var(--ink);font:inherit;text-align:left;box-shadow:var(--lift);cursor:pointer;transition:transform .3s cubic-bezier(.2,.8,.2,1),box-shadow .3s}.ticket:hover{transform:translateY(-5px) rotate(-1deg);box-shadow:var(--lift-2);filter:none}
+.ticket .left{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 6px;width:100%;padding-bottom:13px;background:linear-gradient(var(--accent),var(--accent)) 0 100%/var(--near) 5px no-repeat,linear-gradient(var(--accent-soft),var(--accent-soft)) 0 100%/100% 5px no-repeat}.ticket strong{font-size:3.5rem;font-weight:800;line-height:.86;letter-spacing:-.07em;color:var(--accent)}.ticket strong.word{font-size:1.72rem;line-height:1.1;letter-spacing:-.05em}.ticket small{font-weight:650;color:var(--muted);font-size:.95rem}.ticket .what{display:grid;gap:2px;width:100%;line-height:1.25}.ticket .what b{font-size:1.08rem;font-weight:700;letter-spacing:-.02em;overflow-wrap:anywhere}.ticket em{font-weight:600;font-variant-numeric:tabular-nums}
+.ticket.soon{background:var(--deep);color:#fff}.ticket.soon :is(strong,small,em){color:#fff}.ticket.soon .left{background:linear-gradient(var(--pop),var(--pop)) 0 100%/100% 5px no-repeat}
+.headlines ul{display:grid;gap:14px}.headlines li{margin:0;padding-top:14px;border-top:3px solid var(--ink)}.headlines b{display:block;font-size:1.5rem;font-weight:750;line-height:1.12;letter-spacing:-.045em;text-wrap:balance;overflow-wrap:anywhere}.headlines small{display:block;margin-top:8px;font-weight:600}
+.wear{margin-top:40px}.wear ul{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:8px}.wear li{display:grid;justify-items:center;align-content:start;gap:3px;margin:0;text-align:center;line-height:1.2}.wear svg{width:min(100%,84px);height:auto;aspect-ratio:1;margin-bottom:8px;padding:20%;border-radius:50%;background:var(--accent-soft);fill:none;stroke:var(--accent);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}.wear b{font-weight:700;letter-spacing:-.02em}.wear small{font-weight:500}
+.noticed{margin-bottom:18px}
+/* the Mail page's tiles */
+.story{gap:8px}.story .figure{font-size:clamp(1.7rem,3.6cqi,2.5rem);white-space:normal}.story>small{color:var(--muted);font-size:.95rem}.story .kicker{color:var(--accent)}.story.urgent{background:color-mix(in srgb,var(--accent) 12%,var(--surface))}.story.urgent .figure{color:var(--accent)}
+.plan-card{background:var(--surface);color:var(--ink)}.plan-card h2{margin:0 0 6px;font-size:1.05rem;color:var(--muted);font-weight:600}.plan-card ul{margin:0;padding:0;list-style:none;display:grid}.plan-card li{position:relative}
+.k-money{--accent:#1f5fae}.k-wellbeing{--accent:#b3313f}.k-papers,.k-inbox{--accent:#5546b8}.k-travel{--accent:#3d6a17}.k-photos{--accent:#a12d6d}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .k-money{--accent:#9cc4f7}:root:not([data-theme="light"]) .k-wellbeing{--accent:#ffa3a5}:root:not([data-theme="light"]) :is(.k-papers,.k-inbox){--accent:#beb5ff}:root:not([data-theme="light"]) .k-travel{--accent:#b5da8b}:root:not([data-theme="light"]) .k-photos{--accent:#f3a3cb}}
+:root[data-theme="dark"] .k-money{--accent:#9cc4f7}:root[data-theme="dark"] .k-wellbeing{--accent:#ffa3a5}:root[data-theme="dark"] :is(.k-papers,.k-inbox){--accent:#beb5ff}:root[data-theme="dark"] .k-travel{--accent:#b5da8b}:root[data-theme="dark"] .k-photos{--accent:#f3a3cb}
 /* Photos: a gallery */
 .shot{display:block;position:relative;overflow:hidden;border-radius:14px;background:var(--surface-2)}.shot img{width:100%;height:100%;aspect-ratio:auto;object-fit:cover;transition:transform .7s cubic-bezier(.2,.8,.2,1)}.shot:hover img{transform:scale(1.05)}
 .collage{display:grid;grid-template-columns:2fr 1fr 1fr;grid-template-rows:repeat(2,calc(var(--stage)/2 - 5px));gap:10px;border-radius:34px;overflow:hidden}.collage .shot{border-radius:0}.collage .big{grid-row:span 2}
 .things{display:flex;gap:8px;margin:4px 0 6px;overflow-x:auto;padding:4px;scrollbar-width:none}.thing{flex:0 0 auto;min-height:36px;padding:6px 14px;border:0;border-radius:99px;background:var(--accent-soft);color:var(--ink);font:inherit;font-size:.88rem;cursor:pointer}.thing em{font-style:normal;color:var(--muted)}
+.tidy{margin:22px 0 0}.tidy a{display:inline-block;padding:11px 18px;border-radius:999px;border:1px solid currentColor;text-decoration:none;font-weight:600}
 .places{display:flex;gap:14px;margin:26px 0 6px;overflow-x:auto;padding:6px 4px 10px;scrollbar-width:none}
 .place{flex:0 0 auto!important;display:flex;align-items:center;gap:10px;min-height:52px;padding:6px 20px 6px 6px;border-radius:99px;background:var(--surface);color:var(--ink);box-shadow:var(--lift);font-size:.95rem}.place:first-child{padding-left:20px}.place img{width:40px;height:40px;border-radius:50%}.place.on{background:var(--accent);color:var(--accent-ink)}
 .month h2{margin:28px 0 12px;font-size:1.25rem}.wall{display:flex;flex-wrap:wrap;gap:8px}.wall::after{content:"";flex:1000 1 0}
@@ -1007,7 +1384,7 @@ a.tilecard{transition:transform .3s cubic-bezier(.2,.8,.2,1),box-shadow .3s}a.ti
 .viewer-box p{position:absolute;left:0;right:0;bottom:22px;margin:0 auto;text-align:center;color:#fff;font-weight:600;text-shadow:0 1px 8px #000}.viewer-box button{position:absolute;display:grid;place-items:center;width:52px;height:52px;padding:0;border-radius:50%;background:rgba(255,255,255,.16);color:#fff;font-size:1.8rem;line-height:1}.viewer-box .prev{left:18px;top:calc(50% - 26px)}.viewer-box .next{right:18px;top:calc(50% - 26px)}.viewer-box .shut{right:18px;top:18px}
 @keyframes fade{from{opacity:0}}
 /* Documents: sheets on a shelf */
-.shelf-head{display:grid;grid-template-columns:minmax(0,1fr);align-content:space-between;gap:24px;min-height:var(--stage);padding:clamp(24px,3.6cqi,40px);border-radius:34px;color:#fff;background:linear-gradient(140deg,#2c2369,#5546b8)}.shelf-head .figure{font-size:clamp(3.4rem,8cqi,5.4rem);color:#fff}
+.shelf-head{display:grid;grid-template-columns:minmax(0,1fr);align-content:space-between;gap:24px;min-height:240px;padding:clamp(24px,3.6cqi,40px);border-radius:34px;color:#fff;background:linear-gradient(140deg,#2c2369,#5546b8)}.shelf-head .figure{font-size:clamp(3.4rem,8cqi,5.4rem);color:#fff}
 .strip-types{display:flex;gap:4px;height:16px}.strip-types i{border-radius:99px;background:#fff}.strip-types i:nth-child(n+2){opacity:.62}.strip-types i:nth-child(n+3){opacity:.36}.key{display:flex;flex-wrap:wrap;gap:6px 22px;margin-top:14px}.key li{margin:0;font-weight:600}.key b{margin-left:8px;opacity:.85}.key em{display:none}
 .sheets{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:30px 20px;margin-top:20px}.sheet strong{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:8px}.paper{grid-auto-rows:max-content;-webkit-mask:linear-gradient(#000 60%,rgba(0,0,0,.88))}.paper::after{content:'';position:absolute;inset:auto 0 0;height:52%;background:linear-gradient(transparent,var(--surface) 44%)}.paper em{z-index:1}.paper b,.paper span{display:block;overflow:hidden;color:var(--muted);font-size:.8rem;font-weight:500;line-height:1.35;overflow-wrap:anywhere}.paper b{color:var(--ink);font-size:.95rem;font-weight:700;letter-spacing:-.02em}.sheet{display:grid;gap:3px;min-width:0;align-content:start;color:var(--ink);animation:rise .5s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(var(--n)*30ms)}.sheet:hover{text-decoration:none}.sheet strong{margin-top:10px;line-height:1.3}.sheet small{font-weight:500}
 .paper{position:relative;display:grid;align-content:start;gap:11px;aspect-ratio:.92;overflow:hidden;padding:24px 22px;border-radius:6px 30px 14px 14px;background:var(--surface);box-shadow:var(--lift);transition:transform .35s cubic-bezier(.2,.8,.2,1),box-shadow .35s}.sheet:hover .paper{transform:translateY(-8px) rotate(-1.2deg);box-shadow:var(--lift-2)}
@@ -1021,7 +1398,7 @@ a.tilecard{transition:transform .3s cubic-bezier(.2,.8,.2,1),box-shadow .3s}a.ti
 .pass{position:relative}.pass h2 a{color:inherit;text-decoration:none}.pass h2 a::after{content:"";position:absolute;inset:0;z-index:2}
 .passes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:18px;margin-top:18px}
 .pass{display:grid;grid-template:"art stub" 170px "facts stub" auto/minmax(0,1fr) 112px;border-radius:28px;background:var(--surface);box-shadow:var(--lift);overflow:hidden;scroll-margin:24px;animation:rise .5s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(var(--n)*60ms);transition:box-shadow .3s,transform .3s}.pass:hover{transform:translateY(-4px);box-shadow:var(--lift-2)}.pass:target{box-shadow:0 0 0 3px var(--accent),var(--lift-2)}
-.art{grid-area:art;position:relative;display:flex;align-items:flex-end;padding:18px 22px;overflow:hidden}.art::after{content:"";position:absolute;inset:0;background:linear-gradient(to top,rgba(6,20,17,.72),transparent 70%)}.art img,.sky{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;aspect-ratio:auto}.art h2{position:relative;z-index:1;margin:0;color:#fff;font-size:2rem;letter-spacing:-.045em}
+.pass .art{grid-area:art;position:relative;display:flex;align-items:flex-end;padding:18px 22px;overflow:hidden}.pass .art::after{content:"";position:absolute;inset:0;background:linear-gradient(to top,rgba(6,20,17,.72),transparent 70%)}.pass .art img,.sky{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;aspect-ratio:auto}.pass .art h2{position:relative;z-index:1;margin:0;color:#fff;font-size:2rem;letter-spacing:-.045em}
 .s0{background:radial-gradient(circle at 74% 34%,#fff3d6 0 7%,transparent 8%),linear-gradient(#e58b6b,#6f4a83)}.s1{background:radial-gradient(circle at 26% 30%,#fff 0 5%,transparent 6%),linear-gradient(#1b3a6b,#2f8a84)}.s2{background:radial-gradient(circle at 70% 30%,#ffe9e2 0 8%,transparent 9%),linear-gradient(#d98aa0,#7d5a94)}.s3{background:radial-gradient(circle at 40% 32%,#fff6d0 0 7%,transparent 8%),linear-gradient(#4aa0b5,#2d6a55)}
 .stub{grid-area:stub;display:grid;place-content:center;text-align:center;border-left:3px dashed var(--bg);background:var(--accent-soft)}.stub b{font-size:2.5rem;line-height:1;letter-spacing:-.05em;color:var(--accent)}.stub small{font-weight:600}
 .facts{grid-area:facts;display:flex;flex-wrap:wrap;gap:2px 14px;padding:16px 22px 18px;color:var(--muted)}.facts strong{color:var(--ink)}
@@ -1029,13 +1406,18 @@ a.tilecard{transition:transform .3s cubic-bezier(.2,.8,.2,1),box-shadow .3s}a.ti
 .empty-frame{position:relative;display:grid;place-items:center;min-height:min(60vh,520px);border-radius:34px;background:linear-gradient(150deg,var(--accent-soft),transparent 75%);overflow:hidden}.empty-frame>p{position:relative;margin:12px 24px 0;text-align:center;font-weight:650}.empty-frame{align-content:center}.empty-frame>.i{width:64px;height:64px;color:var(--accent);stroke-width:1.2;animation:breathe 4s ease-in-out infinite}
 .ghosts{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:22px}.ghosts i{width:26%;aspect-ratio:.86;border-radius:26px;background:var(--surface);opacity:.5}.ghosts i:first-child{transform:rotate(-5deg)}.ghosts i:last-child{transform:rotate(5deg)}@keyframes breathe{50%{transform:scale(1.08)}}
 /* arrive once */
-.page:not(.settled) :is(.hero,.cover,.collage,.shelf-head,.atlas-map){animation:rise .55s cubic-bezier(.2,.8,.2,1) both}.page:not(.settled) .bento>*{animation:rise .55s cubic-bezier(.2,.8,.2,1) both}.bento>:nth-child(1){animation-delay:.06s}.bento>:nth-child(2){animation-delay:.12s}.bento>:nth-child(3){animation-delay:.18s}.bento>:nth-child(n+4){animation-delay:.24s}
-.page.settled *{animation:none!important}
+.page:not(.settled) :is(.hero,.poster.lead,.burning,.scene,.flashback,.collage,.shelf-head,.atlas-map){animation:rise .55s cubic-bezier(.2,.8,.2,1) both}.page:not(.settled) .bento>*{animation:rise .55s cubic-bezier(.2,.8,.2,1) both}.bento>:nth-child(1){animation-delay:.06s}.bento>:nth-child(2){animation-delay:.12s}.bento>:nth-child(3){animation-delay:.18s}.bento>:nth-child(n+4){animation-delay:.24s}
+.page.settled :not(.fx,.fx *,.now){animation:none!important}
 @keyframes rise{from{opacity:0;transform:translateY(16px)}}
 @container (max-width:760px){
-.day{grid-template-columns:minmax(0,1fr);gap:12px;margin-bottom:12px}.day>.plan-card{min-height:0;order:2}.day>.wear{grid-column:auto}.wear ul{grid-template-columns:repeat(2,minmax(0,1fr))}.wear li{grid-template-columns:42px auto}.wear svg{width:42px;height:42px}.bento{gap:12px}.bento>*{grid-column:1/-1!important}.bento>.story.w4{grid-column:span 6!important}.hero{grid-template-columns:minmax(0,1fr);gap:26px;border-radius:28px}.hero .columns,.hero .line{height:126px}.hero .columns{gap:4px}.hero .columns li>span{font-size:.62rem;overflow:visible;margin:0 -4px}
+.poster.poster:not(.a-photo){grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}.poster.poster{min-height:0;padding:24px 22px;border-radius:30px;gap:24px}.poster.a-photo.a-photo{min-height:400px}.poster.lead.lead{min-height:520px;padding:26px 24px;border-radius:34px}.poster.lead .detail{margin-top:4px;font-size:1.14rem}.lead .kicker{font-size:1.14rem}.poster .art{min-height:170px}.poster.a-map.a-map .art{margin:0 -24px -26px}.a-duel.a-duel .art{margin-bottom:-26px;min-height:230px}.a-names .art span{font-size:1.06rem}.a-names.a-names .art{min-height:190px}.poster .figure.text{--most:3.4rem}.lead .figure.text.text{--most:4.6rem}
+.burning{padding:22px 22px 24px;border-radius:30px}.burning a{padding:0;border:0}.burning a+a{padding-top:20px;border-top:3px solid rgba(43,10,0,.28)}
+.on-clear .fx::before{right:-60px;top:-70px;bottom:auto;width:190px;height:190px}.scene{grid-template-columns:minmax(0,1fr);border-radius:34px;padding:26px 20px;gap:22px}.weather{display:flex;align-items:flex-end;gap:16px}.weather .figure{font-size:7.4rem}.weather p{margin:0 0 4px}.ahead{width:100%;gap:2px}.ahead b{font-size:.82rem}.arc{height:330px;margin:0 6px}.arc li>span{max-width:66cqi;padding:8px 14px;font-size:.95rem}.scene h2{margin-bottom:-4px}
+.flashback{min-height:480px;border-radius:34px}.flashback p{font-size:1.1rem}.flashback .prints .shot:not(:first-child){width:104px;top:20px;right:calc(20px + var(--at,0)*88px)}
+.agenda{gap:30px;margin-top:32px}.agenda>*{flex-basis:100%}.tickets>div{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.tickets .ticket:last-child:nth-child(odd){grid-column:1/-1;min-height:0}.wear ul{gap:0}.wear b{font-size:.65rem;letter-spacing:-.035em;overflow-wrap:normal}.wear small{display:none}.wear svg{max-width:54px}
+.bento{gap:12px}.bento>*{grid-column:1/-1!important}.bento>.story.w4{grid-column:span 6!important}.hero{grid-template-columns:minmax(0,1fr);gap:26px;border-radius:28px}.hero .columns,.hero .line{height:126px}.hero .columns{gap:4px}.hero .columns li>span{font-size:.62rem;overflow:visible;margin:0 -4px}
 .donut-wrap{grid-template-columns:1fr;justify-items:center}.donut-wrap .bars{width:100%}.ring{width:min(210px,70%)}
-.page{--stage:340px}.cover{border-radius:28px}.memory{grid-template-columns:repeat(3,minmax(0,1fr))}.collage{grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:240px 90px;border-radius:26px}.collage .big{grid-row:auto;grid-column:1/-1}
+.page{--stage:340px}.collage{grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:240px 90px;border-radius:26px}.collage .big{grid-row:auto;grid-column:1/-1}
 .cell{flex-basis:calc(var(--r)*108px)}.sheets{grid-template-columns:1fr 1fr;gap:24px 14px}.shelf-head{grid-template-columns:1fr;border-radius:28px}.atlas-map{border-radius:28px}.pin span{font-size:.78rem;padding:4px 9px}.pass{grid-template-columns:minmax(0,1fr) 92px}.passes{gap:12px}}
 @media (prefers-reduced-motion:reduce){.page *{animation:none!important;transition:none!important}}
 }

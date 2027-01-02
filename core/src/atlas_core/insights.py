@@ -14,7 +14,7 @@ from typing import Any
 
 from . import entries
 from .finance_calc import MONEY_DOMAIN, CalcError, Tx, total
-from .findings import link_findings
+from .findings import link_findings, memories
 from .health_calc import HEALTH_DOMAIN
 from .rules import load_rules
 from .trip_weather import card_detail, days_text, temperature_text
@@ -37,6 +37,11 @@ TODAY_INSTRUCTION = (
     "Pick the three to five numbered lines most worth the owner's attention today. Prefer what costs money, what cannot wait and what links two things. For each pick, write one short headline (under twelve words) "
     "using only that line's facts. Reply with one line per pick: the line number, a pipe, then the headline. Nothing else."
 )
+PICK_INSTRUCTION = (
+    "Pick the five numbered lines the owner would find most interesting, surprising or useful. Prefer what they would not have noticed themselves. "
+    "Reply with the five line numbers only, the best first, separated by commas."
+)
+PICKED = 5
 MAX_WORDS = 11  # each reworded field stays under 12 words
 WORDING_PARTS = 3
 NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
@@ -252,7 +257,8 @@ def today_candidates(  # noqa: PLR0913 - one named input per source
     week = _health_week_card(health_week)
     groups = (
         link_findings(ledger, trips)[:TODAY_PER_KIND],  # the dots between sources lead
-        list(findings)[:TODAY_PER_KIND],
+        memories(ledger)[:1],
+        list(findings),
         ledger_cards(ledger)[:TODAY_PER_KIND],
         ([spent] if spent else []) + money_cards(money) + _bill_card(money),  # today's spending first: the most time-relevant money card
         recent_document_card(documents, today) + document_cards(documents),
@@ -286,6 +292,12 @@ def parse_headlines(reply: str, cards: Sequence[Mapping[str, str]]) -> list[tupl
         if len(picks) == TODAY_ITEMS:
             break
     return picks
+
+
+def picked(cards: Sequence[dict[str, str]], reply: str) -> list[dict[str, str]]:
+    """The cards the model chose, in its order, filled up in the code's order. Only numbers are read from the reply."""
+    order = list(dict.fromkeys(int(n) - 1 for n in re.findall(r"\d+", reply) if 0 < int(n) <= len(cards)))
+    return [cards[i] for i in [*order, *(i for i in range(len(cards)) if i not in order)][:PICKED]]
 
 
 def today_pick(cards: Sequence[dict[str, str]], reply: str, exact: Sequence[Mapping[str, str]] = ()) -> list[dict[str, str]]:
@@ -374,11 +386,13 @@ def compute_cards(  # noqa: PLR0913 - one named input per source
     travel_group = _simple_domain_cards("travel", travel)
     if trips:
         travel_group = [_trip_card(trips), *travel_group]
+    owed = ledger_cards(ledger)[:2]
     groups = (
-        ledger_cards(ledger)[:2],
+        [card for card in owed if card.get("urgent")],
+        list(findings)[:PICKED],
         link_findings(ledger, trips)[:1],
-        list(findings)[:3],
         money_cards(money)[:2],
+        [card for card in owed if not card.get("urgent")],
         document_cards(documents)[:2],
         mail_cards(mail, today)[:2],
         travel_group[:2],

@@ -105,6 +105,7 @@ def _row(folder: Path, item: sqlite3.Row, maximum_bytes: int) -> tuple[str, dict
         "width": width,
         "height": height,
         "look": "",
+        "blurred": False,  # not judged: the original is not opened
         "lat": lat,
         "lon": lon,
     }

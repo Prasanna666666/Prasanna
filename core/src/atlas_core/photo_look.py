@@ -103,13 +103,18 @@ def _opened(path: Path) -> tuple[Image.Image | None, dict[int, Any], float]:
     return None, {}, 1.0
 
 
+def blurred(grey: Image.Image) -> bool:
+    """The edges of a small grey copy hardly vary: nothing in the photo is sharp."""
+    return bool(ImageStat.Stat(grey.filter(ImageFilter.FIND_EDGES)).stddev[0] < BLURRED)
+
+
 def _itself(picture: Image.Image, exif: dict[int, Any], shape: float) -> list[str]:
     """What the photo is like as a picture: its light, sharpness, shape, colours, and the part of the day it was taken in."""
     grey = picture.convert("L")
-    light, edges = ImageStat.Stat(grey).mean[0], ImageStat.Stat(grey.filter(ImageFilter.FIND_EDGES)).stddev[0]
+    light = ImageStat.Stat(grey).mean[0]
     found = [
         *(["dark photo"] if light < DARK else ["bright photo"] if light > BRIGHT else []),
-        *(["blurred"] if edges < BLURRED else []),
+        *(["blurred"] if blurred(grey) else []),
         *(["panorama"] if shape >= WIDE else []),
     ]
     main = colours(picture)

@@ -28,6 +28,7 @@ ATTEMPTS = 2  # replies that are not the list asked for, before a window counts 
 MAX_TITLE = 80
 SMALL, LARGE = "small", "large"
 
+LOOKS_FOR = 1  # raised when the reader learns a new kind of thing: what was already read is read once more, keeping what it found
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS items (
   source TEXT NOT NULL, id TEXT NOT NULL, version TEXT NOT NULL, dated TEXT, title TEXT NOT NULL DEFAULT '', text_sha TEXT NOT NULL DEFAULT '',
@@ -179,6 +180,9 @@ class Ledger:
             self._conn.isolation_level = None
             self._conn.execute("PRAGMA secure_delete = ON")
             self._conn.executescript(_SCHEMA)
+            if self._conn.execute("PRAGMA user_version").fetchone()[0] < LOOKS_FOR:
+                self._conn.execute("UPDATE items SET state='waiting', next=0, attempts=0, failed=0 WHERE state='read'")
+                self._conn.execute(f"PRAGMA user_version = {LOOKS_FOR}")
         except BaseException:
             self._conn.close()
             raise

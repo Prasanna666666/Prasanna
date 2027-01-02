@@ -3452,19 +3452,46 @@ class TaskService:
         """PAGE-01: the page body from the granted inputs and their computed cards (numbers from code; no model text is read here)."""
         return pages.build(page, inputs, cards)
 
-    def money_findings(self) -> list[dict[str, Any]]:
-        """INS-02: what the bank records show (subscriptions, price rises, double charges, large payments), under a current Finance grant only."""
-        d = self._d
-        if d.finance_records is None:
-            return []
-        token = self._summary_permit(MONEY_DOMAIN, None)
-        if token is None:
-            return []
+    def noticed(self, page: str, inputs: Mapping[str, Any]) -> list[dict[str, Any]]:
+        """INS-02: every finding one page may show, from the sources the page was given and the links between them (findings.py). The records are
+        read under a current grant for exactly their own domain; on the Travel page a trip is set beside the money and readings of its days."""
+        today, trips, found = self.today_date(), list(inputs.get(pages.TRIP_RECORDS_KEY) or []), []
+        beside = bool(trips) and page in pages.TRIP_PAGES
+        money = self._granted_records(MONEY_DOMAIN, self._d.finance_records) if "money" in inputs or beside else []
+        readings = self._granted_records(HEALTH_DOMAIN, self._d.health_records) if "wellbeing" in inputs or beside else []
         try:
-            found = findings.money_findings(transactions(list(d.finance_records())), self.today_date())
+            paid = transactions(money)
         except CalcError:  # records that cannot be counted show nothing
+            paid = []
+        if "money" in inputs:
+            found += findings.money_findings(paid, today)
+        if "wellbeing" in inputs:
+            found += findings.health_findings(readings, today)
+        found = findings.trip_findings(trips, today, paid, readings) + found  # what links two sources comes first
+        return (
+            found
+            + findings.photo_findings(inputs.get("photos"))
+            + findings.memories(inputs.get(pages.LEDGER_KEY), always=tuple(pages.PAGE_AREAS.get(page, ())) == ("papers",))
+        )  # the Documents page keeps one on show
+
+    def _granted_records(self, domain: str, read: Callable[[], list[Any]] | None) -> list[Any]:
+        """One domain's records under a current grant for exactly that domain, checked again after the read; [] without it."""
+        d = self._d
+        token = self._summary_permit(domain, None) if read is not None else None
+        if token is None or read is None:
             return []
-        return found if MONEY_DOMAIN in d.policy.revalidate(token, d.clock())[0] else []
+        records = list(read())
+        return records if domain in d.policy.revalidate(token, d.clock())[0] else []
+
+    def choose(self, found: list[dict[str, Any]], sources: list[str]) -> list[dict[str, Any]]:
+        """The findings worth telling: the local model picks by number, so no word or figure is its own. Without it, the code's order holds."""
+        if len(found) <= insights.PICKED:
+            return found
+        try:
+            return insights.picked(found, self._insight_plan(insights.PICK_INSTRUCTION, insights.facts(found), sources, None))
+        except Exception as error:  # noqa: BLE001 - the model is optional for the choice; log the error class only
+            log.info("insights choice without the model: %s", type(error).__name__)
+            return found[: insights.PICKED]
 
     def insight_cards(  # noqa: PLR0913 - one named input per source
         self, *, money, documents, mail, travel, health, sources: list[str], trips=None, ledger=None, found=()

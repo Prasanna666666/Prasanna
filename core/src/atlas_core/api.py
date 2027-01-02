@@ -1185,10 +1185,11 @@ class CoreApi:
         names = self._service.insight_sources()
         granted: list[str] = []
         money, docs, mail, travel, health, trips = self._insight_inputs(owner, names, granted)
+        found = self._service.noticed("", {"money": money} if money is not None else {})
         if not granted:
             return self._reply(200, {"status": "no_source", "cards": []}, "InsightList", "1.1")
         cards, model_unavailable = self._service.insight_cards(
-            money=money, documents=docs, mail=mail, travel=travel, health=health, sources=granted, trips=trips, found=self._money_found(money)
+            money=money, documents=docs, mail=mail, travel=travel, health=health, sources=granted, trips=trips, found=self._service.choose(found, granted)
         )
         log.info("insights served: sources=%d cards=%d", len(granted), len(cards))
         reply = self._reply(200, {"status": "ok", "cards": cards, "model_unavailable": model_unavailable}, "InsightList", "1.1")
@@ -1200,7 +1201,7 @@ class CoreApi:
         reply.delivery_guard = delivery_guard
         return reply
 
-    def _page(self, request: Request, page: str, client: str, version: str) -> Response:
+    def _page(self, request: Request, page: str, client: str, version: str) -> Response:  # noqa: PLR0912 - one read per source
         """PAGE-01: one page per screen, built by the Core. Each source is read only when the caller may see it (the owner, or a paired device the
         policy allows for that source) and only under its own grant; the insight cards are the INS-01 cards, worded by the local model without
         changing a number. Owner or enrolled paired phone; GET only; no query."""
@@ -1246,8 +1247,12 @@ class CoreApi:
             sources=sources,
             trips=inputs.get("trips"),
             ledger=ledger or None,
-            found=self._money_found(inputs.get("money")),
         )
+        found = service.noticed(page, inputs) if owner else []
+        if found:  # the model may see a finding only under the grants of every source it was made from
+            used = [str(card["source"]) for card in found] + (["travel"] if inputs.get("trip_records") else [])
+            sources = card_inputs["sources"] = list(dict.fromkeys([*sources, *used]))
+            card_inputs["found"] = found if page == "today" else service.choose(found, sources)
         if page == "today":
             # the candidates from every granted area; the model picks three to five and writes their headlines, the code keeps the numbers
             cards, model_unavailable = service.today_cards(
@@ -1273,12 +1278,6 @@ class CoreApi:
             return {}
         spending = self._insight_read(self._service.today_spending) if page == "today" else None
         return {"money": money} | ({"spending": spending} if spending is not None and spending.get("state") == "ready" else {})
-
-    def _money_found(self, money: Mapping[str, Any] | None) -> list[dict[str, Any]]:
-        """INS-02: the money findings, only where the Finance summary itself may be shown."""
-        if money is None or money.get("state") == "denied":
-            return []
-        return list(self._insight_read(self._service.money_findings) or [])
 
     def _trip_inputs(self) -> dict[str, Any]:
         """The trips of a page: their weather, their map pins (pages.MAP_KEY) and their records as cards (pages.TRIP_RECORDS_KEY); an empty part is left out."""

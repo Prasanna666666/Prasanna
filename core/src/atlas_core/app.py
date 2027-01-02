@@ -208,6 +208,7 @@ def _travel_trip_rows(edits: Any, access: Any) -> list[dict[str, Any]]:
             "id": stored.record.record_id,
             "title": stored.record.title,
             "starts": stored.record.fields.get("starts"),
+            "ends": stored.record.fields.get("ends"),
             "destination": stored.record.fields.get("destination"),
             "journey_status": stored.record.fields.get("journey_status", "planned"),
         }
@@ -2595,7 +2596,7 @@ class Core:
         found = []
         for entry in linked:
             about = entry.about or entry.party
-            wanted = entry.due and entry.kind != "information" and (entry.due >= today.isoformat() or entry.status(today) == "overdue")
+            wanted = entry.due and entry.kind not in ("information", "moment") and (entry.due >= today.isoformat() or entry.status(today) == "overdue")
             if about and wanted and entry.paid_on is None:
                 late = (date.fromisoformat(str(entry.due)) - today).days > day_glance.DUE_DAYS
                 found.append(("read_later" if late else "read", about, {"due_on": entry.due}))

@@ -2151,3 +2151,11 @@ Chat had no "My life" button on iPhone and iPad. It has it now; the panel holds 
 ## 2 Jan 2027: page faults found with filled pages (owner)
 
 Fixed: the map and News squeezed on Today; a zero travel count beside a planned trip; findings missing from their own pages; overlapping Finance labels; the chat box at the bottom of an empty Mac screen; count-only cards shown as news.
+
+## 2 Jan 2027: facts on every page, chosen by the model (owner)
+
+Owner: "Don't hard code. I just gave examples"; "Why is no page having the cool AI fact that I asked". Code now works out many true statements (money habits, health changes and weekdays, trip cost and steps, photo library facts, memories the reader found in documents). The local model picks which to tell by number only, so no word or figure is its own. A memory is any moment the reader marks, shown only with the day its own text names. Items already read are read once more for moments, keeping what was found before.
+
+## 2 Jan 2027: pages redesigned so what was noticed leads (owner)
+
+Owner: "Make opus to redesign the pages to make it attractive and stand out from the rest". Every noticed fact is a full-colour poster with a large figure and a picture chosen from the card's kind and text, never from a list of titles. Figures of different units are never compared. A page shows up to five facts. The Photos page links to duplicate and blurred photo cleanup; nothing is ticked in advance.

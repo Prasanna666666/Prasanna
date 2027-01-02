@@ -28,6 +28,7 @@ NAMES = {
     "reply_owed": ("reply owed", "replies owed"),
     "deadline": ("deadline", "deadlines"),
     "information": ("note", "notes"),
+    "moment": ("moment", "moments"),
 }
 _WORD = re.compile(r"\w{3,}")
 

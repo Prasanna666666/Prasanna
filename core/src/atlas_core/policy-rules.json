@@ -365,9 +365,9 @@
   },
   "page_attachment_pages": ["money", "documents"],
   "ledger_pages": {
-    "today": ["bill", "appointment_travel", "delivery", "reply_owed", "deadline"],
+    "today": ["bill", "appointment_travel", "delivery", "reply_owed", "deadline", "moment"],
     "money": ["bill"],
     "travel": ["appointment_travel"],
-    "documents": ["bill", "appointment_travel", "delivery", "reply_owed", "deadline"]
+    "documents": ["bill", "appointment_travel", "delivery", "reply_owed", "deadline", "moment"]
   }
 }

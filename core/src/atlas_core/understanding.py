@@ -16,7 +16,7 @@ from decimal import Decimal
 from typing import Any
 
 ACTIONS = ("bill", "appointment_travel", "delivery", "reply_owed", "deadline")  # kinds that ask something of the owner
-KINDS = (*ACTIONS, "information")
+KINDS = (*ACTIONS, "information", "moment")
 MAX_ABOUT = 90
 MAX_PARTY = 60
 WINDOW = 6_000  # characters the model reads at once; a longer item is read window by window, all of it
@@ -282,6 +282,8 @@ def _one(said: dict[str, Any], text: str, found: list[Amount], dated: date | Non
         if not spans:
             spans.append(at)
     about = _about(said.get("about"), text)
+    if kind == "moment" and (due is None or not about):
+        kind = "information"  # a memory needs the day its own text names
     if not (due or amount or reference or (kind in ACTIONS and (about or party))):
         return None
     start, end = _quote(text, spans)

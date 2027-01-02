@@ -35,6 +35,8 @@ import atlas_photo_legacy
 from atlas_query import matches, parse
 from PIL import Image, ImageOps, UnidentifiedImageError
 
+from atlas_core.photo_look import SIDE, blurred
+
 try:  # HEIC, the iPhone format: Pillow's optional reader where it is installed, else the Mac's own converter (open_picture)
     from pillow_heif import register_heif_opener
 
@@ -152,6 +154,7 @@ class Photo:
     width: int = 0  # filled by the catalogue; 0 = not measured
     height: int = 0
     look: str = ""  # the picture's shape and colours in short, for finding look-alikes (see _look)
+    blurred: bool = False
     lat: float | None = None  # only measured GPS
     lon: float | None = None
 
@@ -285,6 +288,15 @@ def _look(path: Path) -> str:
     return f"{int(bits, 2):016x}" + upright.resize((4, 4), Image.Resampling.BOX).tobytes().hex()
 
 
+def _soft(path: Path) -> bool:
+    """Whether nothing in the photo is sharp (photo_look.blurred), judged on the same small copy the photo reader uses."""
+    with open_picture(path) as image:
+        image.draft("RGB", (SIDE, SIDE))
+        grey = ImageOps.exif_transpose(image).convert("L")
+    grey.thumbnail((SIDE, SIDE))
+    return blurred(grey)
+
+
 def _apart(one: Photo, other: Photo) -> int | None:
     """In how many of the 64 shape points two photos differ, or None when they do not look alike."""
     points = (int(one.look[:16], 16) ^ int(other.look[:16], 16)).bit_count()
@@ -323,7 +335,7 @@ MAX_PAGE_DIGITS = 9
 MIN_DUPLICATE_MEMBERS = 2
 VIEW_ENTRY_LIMIT = 2000  # bound traversal before stat, including non-photo files
 LOCKED_READ_LIMIT = 200  # with no key nothing can be saved, so every view or scan reads at most this many new photos (bounded, never all)
-ROW_KEYS = frozenset({"size_bytes", "mtime", "taken", "source", "kind", "album", "place", "digest", "width", "height", "look"})
+ROW_KEYS = frozenset({"size_bytes", "mtime", "taken", "source", "kind", "album", "place", "digest", "width", "height", "look", "blurred"})
 _catalogue_lock = threading.RLock()
 
 
@@ -364,6 +376,7 @@ def _row(folder: Path, path: Path) -> dict:
         with open_picture(path) as image:
             width, height = ImageOps.exif_transpose(image).size if image.getexif().get(ORIENTATION, 1) != 1 else image.size
         look = _look(path)
+        soft = _soft(path)
         digest = _sha(path)
     except UNREADABLE:
         return {**key, "unreadable": True}
@@ -374,6 +387,7 @@ def _row(folder: Path, path: Path) -> dict:
         "width": width,
         "height": height,
         "look": look,
+        "blurred": soft,
         "lat": position[0] if position else None,
         "lon": position[1] if position else None,
         **key,
@@ -1445,11 +1459,28 @@ def duplicates_view(photos: list[Photo], labels: dict, view: dict[str, str] | No
         )
     if not near:
         out.append("<p>No photos that look alike.</p>")
+    out.append(_blurred(photos[:], labels))
     previous = f"<a href='{_link('/photos/duplicates', {}, page=str(page - 1))}'>Previous groups</a>" if page > 1 else ""
     following = f"<a href='{_link('/photos/duplicates', {}, page=str(page + 1))}'>Next groups</a>" if page < pages else ""
     missing = sum(not p.look for p in photos)
     note = f"<p>{missing} saved photos have no current shape/colour comparison fingerprint; look-alike coverage is partial.</p>" if missing else ""
     return note + "".join(out) + f"<p>Page {page} of {pages} · {len(exact)} exact groups · {len(near)} look-alike groups.</p><p>{previous} {following}</p>"
+
+
+def _blurred(photos: list[Photo], labels: dict) -> str:
+    """The photos with nothing sharp in them, newest first; none is ticked in advance."""
+    soft = sorted((p for p in photos if p.blurred), key=lambda p: (p.taken, p.file), reverse=True)
+    if not soft:
+        return "<p>No blurred photos.</p>"
+    cards = "".join(
+        _comparison(p, labels, f"<p><label><input type='checkbox' name='f' value='{_e(p.file)}'> Move this one to the trash</label></p>", "")
+        for p in soft[:MAX_GROUPS]
+    )
+    more = f" The first {MAX_GROUPS} are shown." if len(soft) > MAX_GROUPS else ""
+    return (
+        f"<form method='post' action='/photos/act'><h2>Blurred: {len(soft)} photos</h2><p>Nothing in these looks sharp. Look before you choose.{more}</p>"
+        f"<div class='compare'>{cards}</div><p><button name='action' value='trash-review'>Review moving the ticked ones to trash</button></p></form>"
+    )
 
 
 def trash_view(folder: Path) -> str:

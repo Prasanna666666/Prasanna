@@ -121,8 +121,8 @@ UNDERSTAND_INSTRUCTIONS = (  # understanding.checked_facts keeps only what the i
     'to you. List every thing in it that the owner may need, leaving none out, and reply with one JSON object only: {"facts": [{"kind": "...", '
     '"about": "...", "due": "YYYY-MM-DD" or null, "amount": "..." or null, "party": "..." or null, "reference": "..." or null}]}. kind is one of: '
     '"bill" (money to pay), "appointment_travel" (a visit, booking or trip), "delivery" (something on its way), "reply_owed" (a person waits for an '
-    'answer), "deadline" (something else to do or renew by a day), "information" (nothing asked, such as a payment already made). about is one short '
-    "plain line, at most ten words. due is the day the owner must act or be there, only if the text names it. amount is copied exactly as written, "
+    'answer), "deadline" (something else to do or renew by a day), "moment" (a day in the owner\'s own life they may like to look back on years later, whatever it was, that really happened), "information" (anything else). about is one short '
+    "plain line, at most ten words. due is the day the owner must act or be there, or the day a moment happened, only if the text names it. amount is copied exactly as written, "
     "with its sign and currency. party is who it is from or with, and reference is an invoice, booking, order, policy or tracking number, both copied "
     'exactly as written. When there is nothing, reply {"facts": []}.'
 )
