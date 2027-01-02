@@ -371,7 +371,7 @@ def _places_card(places: dict[str, Any] | None) -> str:
 
 
 SETTINGS_SCRIPT = """<script>(function(){var root=document.documentElement;function show(){var now='';try{now=localStorage.getItem('atlas-theme')||'';}catch(e){}document.querySelectorAll('[data-theme-pick]').forEach(function(b){var on=b.getAttribute('data-theme-pick')===now;b.classList.toggle('on',on);b.setAttribute('aria-pressed',String(on));});}
-document.querySelectorAll('[data-theme-pick]').forEach(function(b){b.addEventListener('click',function(){var want=b.getAttribute('data-theme-pick');if(want)root.setAttribute('data-theme',want);try{if(want)localStorage.setItem('atlas-theme',want);else localStorage.removeItem('atlas-theme');}catch(e){}if(window.atlasTheme)window.atlasTheme();show();});});show();var tabs=document.querySelectorAll("input[name=tab]");try{var kept=document.getElementById(sessionStorage.getItem("atlas-settings-tab")||"");if(kept)kept.checked=true;}catch(e){}tabs.forEach(function(b){b.addEventListener("change",function(){try{sessionStorage.setItem("atlas-settings-tab",b.id);}catch(e){}});});})();</script>"""
+document.querySelectorAll('[data-theme-pick]').forEach(function(b){b.addEventListener('click',function(){var want=b.getAttribute('data-theme-pick');if(want)root.setAttribute('data-theme',want);try{if(want)localStorage.setItem('atlas-theme',want);else localStorage.removeItem('atlas-theme');}catch(e){}if(window.atlasTheme)window.atlasTheme();show();});});show();})();</script>"""
 
 
 ICONS = {  # one drawn sign for each line, on a 24 grid
@@ -444,21 +444,6 @@ def _update_controls(rows: dict[str, dict[str, Any]]) -> str:
     often = f"<form method='post' action='/setup/update'><input type='hidden' name='source' value='all'><span class='controls'>{choices}</span></form>"
     now = "<form method='post' action='/setup/update'><input type='hidden' name='source' value='all'><input type='hidden' name='now' value='yes'><button class='soft' type='submit' aria-label='Update all connected sources now'>Update now</button></form>"
     return f"<div class='line-row wraps'><span class='what'><strong>Update every</strong></span><span class='controls'>{often}</span></div><div class='line-row wraps'><span class='what'><strong>Update everything</strong></span><span class='controls'>{now}</span></div>"
-
-
-def _morning_rows(rows: dict[str, dict[str, Any]]) -> str:
-    """Mail and notes keep their own automatic-update switches."""
-    out = ""
-    for source, name in MORNING.items():
-        if (row := rows.get(source)) is None:
-            continue
-        on, label = row.get("state") != "paused", f"Update {name.lower()} automatically"
-        switch = _switch(label, "/setup/update", on, {"source": source, "auto": "off" if on else "on"})
-        out += _row(name, detail=_when(row), icon=source)
-        out += f"<div class='sub-row'><span>{'Updates by itself' if on else 'Updates only with Update now'}</span>{switch}</div>"
-        if "attachments" in row:
-            out += _attachments_row(source, row)
-    return out
 
 
 NOT_OPENED = {
@@ -539,10 +524,11 @@ def _detect_rows(row: dict[str, Any] | None) -> str:
 
 SOURCE_WORDS = {"connected": "Connected", "not_connected": "Not connected", "needs_setup": "Needs one step", "blocked": "Not available yet"}
 SOURCE_PAGES = {
-    "mail": "/connections",
+    "mail": "/mail/connect",
     "travel": "/pages/travel",
     "weather": "/pages/travel",
 }  # where the one step is done; every other source is allowed on /consent
+SHOWN_ABOVE = ("mail", "mail_attachments", "calendar", "notes", "documents", "photos")  # in the list at the top of Settings
 SOURCE_STEPS = {"allow": "Allow", "connect": "Connect", "setup": "Set up"}
 
 
@@ -584,19 +570,73 @@ def _folder_row(label: str, kind: str, folder: Any, updated: dict[str, Any] | No
     return _row(label, controls, where, icon="photo" if kind == "photos" else "file")
 
 
+READ_AS = {"mail": "Mail and attachments", "notes": "Notes", "documents": "Documents", "photos": "Photos"}  # the names /status.json uses
+
+
+def _progress(index: dict[str, Any] | None, source: str) -> str:
+    """The live bar of one source: drawn now, and redrawn by the page's script while reading goes on."""
+    inside = ""
+    for row in (index or {}).get("sources", []):
+        total, left = row.get("total"), row.get("pending")
+        if row.get("source_type") == source and isinstance(total, int) and total and isinstance(left, int) and left > 0:
+            done = (total - min(left, total)) * 100 // total
+            inside = f"<progress max='100' value='{done}'></progress><b>{done}% · {left:,} left</b>"
+    return f"<div class='live' data-read='{READ_AS[source]}'>{inside}</div>"
+
+
+def _step(row: dict[str, Any] | None) -> str:
+    """The one thing still to do for a source, as a button; '' when there is none."""
+    step = SOURCE_STEPS.get(str((row or {}).get("action")))
+    if not row or not step:
+        return ""
+    where = "/consent" if row.get("action") == "allow" else SOURCE_PAGES.get(str(row.get("id")), "/consent")
+    return f"<a class='soft' href='{where}' aria-label='{step} {_e(row.get('title'))}'>{step}</a>"
+
+
+def _state(row: dict[str, Any] | None, watched: dict[str, Any] | None) -> str:
+    """One source's state in words: connected or not, and when it was last updated."""
+    said = [SOURCE_WORDS.get(str((row or {}).get("status")), ""), _when(watched) if watched else ""]
+    return _e(" · ".join(word for word in said if word))
+
+
+def _data_list(site: Any, listed: list[dict[str, Any]], rows: dict[str, dict[str, Any]], index: dict[str, Any] | None) -> str:
+    """Every source once, each with its state, its progress and its own buttons."""
+    sources = {str(row.get("id")): row for row in listed}
+    out = ""
+    mail, watched = sources.get("mail"), rows.get("mail")
+    if mail or watched:
+        name = str((mail or {}).get("title") or MORNING["mail"])
+        controls = _step(mail)
+        if watched:
+            on = watched.get("state") != "paused"
+            controls += _switch("Update mail automatically", "/setup/update", on, {"source": "mail", "auto": "off" if on else "on"})
+        out += _row(name, f"<span class='controls'>{controls}</span>", _state(mail, watched), icon="mail") + _progress(index, "mail")
+        if watched and "attachments" in watched:
+            out += _attachments_row("mail", watched)
+    calendar, notes, watched = sources.get("calendar"), sources.get("notes"), rows.get("notes")
+    if calendar or notes or watched:
+        controls = _step(calendar) + _step(notes)
+        if watched:
+            on = watched.get("state") != "paused"
+            controls += _switch(f"Update {MORNING['notes'].lower()} automatically", "/setup/update", on, {"source": "notes", "auto": "off" if on else "on"})
+        said = _state(notes, watched)
+        if calendar:
+            said = " · ".join(word for word in (said, f"Calendar: {_state(calendar, None).lower()}") if word)
+        out += _row(MORNING["notes"], f"<span class='controls'>{controls}</span>", said, icon="notes") + _progress(index, "notes")
+    out += _folder_row("Documents", "docs", site.docs, rows.get("documents")) + _progress(index, "documents")
+    out += _folder_row("Photos", "photos", site.photos, rows.get("photos")) + _progress(index, "photos")
+    return out
+
+
 def _disk_card(storage: dict[str, Any] | None, core: str) -> str:
-    """The top of Settings: whether Atlas runs, and how full the disk is."""
+    """The top of Settings: whether Atlas runs, and a warning when the disk runs short."""
     ready = "Atlas is running" if core else "Atlas is not running"
     line = f"<span class='run{'' if core else ' off'}'>{ready}</span>"
     if storage is None or storage.get("pressure") not in _PRESSURE:
         return f"<div class='mac'>{line}</div>"
-    free, total = storage.get("free_bytes"), storage.get("total_bytes")
-    used = (1 - free / total) * 100 if isinstance(free, int) and isinstance(total, int) and total else 0
-    level = "" if storage["pressure"] == "ok" else " high"
-    return (
-        f"<div class='mac'>{line}<strong>{_size(free)} free</strong>"
-        f"<span class='meter{level}' role='img' aria-label='{_PRESSURE[storage['pressure']]}'><i style='width:{used:.0f}%'></i></span></div>"
-    )
+    if storage["pressure"] == "ok":  # disk space is news only when it runs short
+        return f"<div class='mac'>{line}</div>"
+    return f"<div class='mac'>{line}<strong>Disk nearly full: {_size(storage.get('free_bytes'))} free</strong></div>"
 
 
 def _read_tiles(index: dict[str, Any] | None) -> str:
@@ -606,7 +646,7 @@ def _read_tiles(index: dict[str, Any] | None) -> str:
         have, whole = row.get("indexed"), row.get("total")
         if not isinstance(have, int) or not isinstance(whole, int) or not whole:
             continue
-        rest = f"<small>{whole - have} not read</small>" if have < whole else ""
+        rest = f"<small>{whole - have} still to read</small>" if have < whole else ""
         out += f"<li><strong>{have}</strong><span>{_e(str(row.get('source_type')).capitalize())}</span>{rest}</li>"
     return f"<ul class='read'>{out}</ul>" if out else ""
 
@@ -630,75 +670,55 @@ def settings_page(  # noqa: PLR0913 - one named input per group
     chat_internet: bool | None = None,
     sources: str = "",
 ) -> bytes:
-    """Settings: how Atlas is doing, then four short tabs. A saved change comes back to the same tab. Each line is a name, its value and one control; nothing is typed."""
+    """Settings: how Atlas is doing, then one page: the connections first, everything occasional under "More". Each line is a name, its value and one control; nothing is typed."""
     alert = f"<div class='toast' role='status'>{_e(notice)}</div>" if notice else ""
     link = getattr(site, "core_link", None)
     if chat_internet is None:  # read the Core's value here: the same owner switch the apps and the chat use
         state = link.fetch(RESEARCH_PATH) if link is not None else None
         chat_internet = state.get("chat_internet") if isinstance(state, dict) and isinstance(state.get("chat_internet"), bool) else None
     off = "<span class='muted'>Unavailable</span>"
-    lookups = off if internet is None else _switch("Public lookups", "/internet/disconnect" if internet else "/internet/connect", internet, {})
-    if internet:
-        lookups += " <a href='/home?lookup=1'>Look something up yourself</a>"
-    answers = (
-        off if chat_internet is None else _switch("Internet for answers", "/setup/save", chat_internet, {"chat_internet": "off" if chat_internet else "on"})
-    )
+    on = bool(internet) and bool(chat_internet)  # one switch for the owner; the Core still keeps its two gates
+    web = off if internet is None or chat_internet is None else _switch("Internet", "/setup/save", on, {"internet": "off" if on else "on"})
     watched = link.fetch("/v1/watchers") if link is not None else None
     rows = {str(row["watcher_id"]): row for row in (watched or {}).get("watchers", []) if row.get("state") != "stopped"}
-    listed = _source_rows(link.fetch("/v1/sources")) if link is not None else ""
+    reply = link.fetch("/v1/sources") if link is not None else None
+    listed = (reply or {}).get("sources", [])
+    rest = _source_rows({"sources": [row for row in listed if row.get("id") not in SHOWN_ABOVE]})
     themes = "<span class='themes' role='group' aria-label='Theme'><button type='button' data-theme-pick='light'>Light</button><button type='button' data-theme-pick='dark'>Dark</button><button type='button' data-theme-pick=''>Auto</button></span>"
     notices = _notice_rows(link.fetch("/v1/notifications") if link is not None else None)
     near = f"<div class='lines'><div class='places-box'>{_places_card(places)}</div></div>" if (places or {}).get("triggers") else ""
-    sizes = f"<details class='lines more-sizes'><summary>Details</summary>{_storage_card(storage, index)}{sources}</details>"
-    tabs = (
-        (
-            "General",
-            "<div class='lines'>"
-            + _row("Internet for answers", answers, "Your data never leaves", icon="globe")
-            + _row("Public lookups", lookups, icon="search")
-            + _row("Theme", themes, icon="theme")
-            + "</div><div class='lines'>"
-            + _row("Memory", href="/memory", icon="memory")
-            + _row("Practice a conversation", href="/home?practice=1", icon="talk")
-            + "</div>",
-        ),
-        (
-            "Your data",
-            _read_tiles(index)
-            + (
-                f"<div class='lines'>{_update_controls(rows)}<div id='reading' role='status' aria-live='polite' hidden></div></div>"
-                if _update_controls(rows)
-                else ""
-            )
-            + "<div class='lines'>"
-            + _morning_rows(rows)
-            + _folder_row("Documents", "docs", site.docs, rows.get("documents"))
-            + _folder_row("Photos", "photos", site.photos, rows.get("photos"))
-            + _detect_rows(rows.get("photos"))
-            + "</div><div class='lines'>"
-            + _row("Connections", href="/connections", icon="link")
-            + _row("What Atlas may read", href="/consent", icon="shield")
-            + (f"<details class='more-sizes'><summary>All sources</summary>{listed}</details>" if listed else "")
-            + "</div>",
-        ),
-        (
-            "Notifications",
-            (f"<div class='lines pairs'>{notices}</div>" if notices else f"<div class='lines'>{_row('Notifications', off, icon='bell')}</div>") + near,
-        ),
-        (
-            "Backup",
-            "<div class='lines'>"
-            + _row("Backup and recovery", detail=_backup_line(backup), href="/recovery", icon="backup")
-            + _row("Emergency packet", href="/emergency", icon="packet")
-            + f"</div>{sizes}",
-        ),
+    controls = _update_controls(rows)  # always in view: update now, and how often by itself
+    connections = (
+        "<h2>Connections</h2>"
+        + (f"<div class='lines'>{controls}</div>" if controls else "")
+        + f"<div class='lines' id='reading'>{_data_list(site, listed, rows, index)}</div>"
     )
-    picks = "".join(
-        f"<input type='radio' name='tab' id='tab-{n}'{' checked' if n == 0 else ''}><label for='tab-{n}'>{title}</label>"
-        for n, (title, _rows) in enumerate(tabs)
+    everyday = (
+        "<div class='lines'>"
+        + _row("Internet", web, "Your data never leaves", icon="globe")
+        + _row("Theme", themes, icon="theme")
+        + _row("Backup and recovery", detail=_backup_line(backup), href="/recovery", icon="backup")
+        + "</div>"
     )
-    panels = "".join(f"<section aria-label='{title}'>{shown}</section>" for title, shown in tabs)
-    body = f"{_disk_card(storage, 'on' if watched is not None else '')}<div class='tabs' role='radiogroup' aria-label='Settings'>{picks}</div>{panels}"
+    more = (
+        "<details class='more-sizes'><summary>More</summary>"
+        + _read_tiles(index)
+        + "<div class='lines'>"
+        + _detect_rows(rows.get("photos"))
+        + rest
+        + _row("All connections", href="/connections", icon="link")
+        + _row("What Atlas may read", href="/consent", icon="shield")
+        + "</div>"
+        + (f"<div class='lines pairs'>{notices}</div>" if notices else f"<div class='lines'>{_row('Notifications', off, icon='bell')}</div>")
+        + near
+        + "<div class='lines'>"
+        + _row("Memory", href="/memory", icon="memory")
+        + _row("Practice a conversation", href="/home?practice=1", icon="talk")
+        + (_row("Search the web yourself", href="/home?lookup=1", icon="search") if internet else "")
+        + _row("Emergency packet", href="/emergency", icon="packet")
+        + f"</div><details class='lines more-sizes'><summary>Details</summary>{_storage_card(storage, index)}{sources}</details></details>"
+    )
+    body = f"{_disk_card(storage, 'on' if watched is not None else '')}{connections}{everyday}{more}"
     page = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
         "<title>Atlas settings</title><style>"
@@ -716,10 +736,7 @@ def settings_page(  # noqa: PLR0913 - one named input per group
 
 SETTINGS_CSS = """
 @layer pages{
-.settings section{display:none;grid-template-columns:minmax(0,1fr)}
-.settings:has(#tab-0:checked) section:nth-of-type(1),.settings:has(#tab-1:checked) section:nth-of-type(2),.settings:has(#tab-2:checked) section:nth-of-type(3),.settings:has(#tab-3:checked) section:nth-of-type(4){display:grid;gap:16px;animation:rise .3s both}@keyframes rise{from{opacity:0;translate:0 8px}}
-.tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin:18px 0;padding:5px;border-radius:99px;background:var(--surface-2)}.tabs input{position:absolute;opacity:0;width:1px;height:1px}.tabs label{display:grid;place-items:center;min-height:44px;margin:0;border-radius:99px;font-weight:600;color:var(--muted);cursor:pointer;text-align:center}
-.tabs input:checked+label{background:var(--surface);color:var(--ink);box-shadow:var(--lift)}.tabs input:focus-visible+label{outline:3px solid var(--accent);outline-offset:2px}
+.settings{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}.settings h2{margin:8px 0 -4px;font-size:1.05rem}.more-sizes>summary{cursor:pointer}details.more-sizes[open]{display:grid;gap:16px}
 .mac{display:grid;grid-template-columns:1fr auto;align-items:center;gap:16px;padding:26px 28px;border-radius:30px;background:linear-gradient(135deg,#0c2f29,#14695c);color:#fff}.mac strong{font-weight:600}.mac .meter{grid-column:1/-1;background:rgba(255,255,255,.22)}.mac .meter i{background:#fff}.mac .meter.high i{background:#ffb35c}
 .run{display:flex;align-items:center;gap:12px;font-size:1.25rem;font-weight:700}.run::before{content:"";width:11px;height:11px;border-radius:50%;background:#6fe3b4;box-shadow:0 0 0 5px rgba(111,227,180,.22)}.run.off::before{background:#ffb35c;box-shadow:0 0 0 5px rgba(255,179,92,.22)}
 .sign{width:40px;height:40px;padding:9px;flex:none;border-radius:13px;background:var(--accent-soft);fill:none;stroke:var(--accent);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.sign~.what{flex:1}
@@ -741,6 +758,6 @@ a.line-row:hover{text-decoration:none}a.line-row:hover .go{transform:translateX(
 .state{display:flex;align-items:center;gap:8px;font-weight:600}.state::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--ok)}
 .places-box{padding:12px 0;display:grid;gap:8px}.places-box details{order:9;margin:0;font-size:.9rem}.places-box form{margin:0;justify-content:space-between}.places-box button{min-height:38px;padding:6px 16px;border-radius:99px;background:var(--accent-soft);color:var(--ink);font-size:.9rem}
 .toast{position:fixed;left:50%;bottom:34px;z-index:20;transform:translateX(-50%);padding:13px 22px;border-radius:99px;background:#10201c;color:#fff;font-weight:600;box-shadow:var(--lift-2);animation:toast 4s both}@keyframes toast{0%{opacity:0;translate:0 20px}8%,86%{opacity:1;translate:0 0}100%{opacity:0;visibility:hidden}}
-@container (max-width:760px){.pairs{grid-template-columns:1fr}.pairs .line-row:nth-child(2){border-top:1px solid var(--line)}.tabs{grid-template-columns:repeat(4,auto);border-radius:22px}.tabs label{padding:0 8px;font-size:.82rem;border-radius:18px}.line-row:has(.controls),.line-row:has(.themes){flex-wrap:wrap}.line-row .themes{margin-left:58px}.line-row .controls{flex:1 0 100%;padding-left:58px}.line-row:has(.controls) .what{flex:1 1 0}.lines{padding:6px 16px}.toast{bottom:110px;white-space:nowrap}}
+@container (max-width:760px){.pairs{grid-template-columns:1fr}.pairs .line-row:nth-child(2){border-top:1px solid var(--line)}.line-row:has(.controls),.line-row:has(.themes){flex-wrap:wrap}.line-row .themes{margin-left:58px}.line-row .controls{flex:1 0 100%;padding-left:58px}.line-row:has(.controls) .what{flex:1 1 0}.lines{padding:6px 16px}.toast{bottom:110px;white-space:nowrap}}
 }
 """

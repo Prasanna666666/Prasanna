@@ -63,7 +63,7 @@ def test_the_page_shows_the_current_folders_as_text_and_offers_one_button_each(t
     site = _site(tmp_path)
     page = setup_web.settings_page(site).decode()
     assert str(site.docs) in page and "action='/setup/choose'" in page and "value='docs'" in page and "value='photos'" in page
-    assert "name='docs'" not in page and "name='photos'" not in page and "Public lookups" in page
+    assert "name='docs'" not in page and "name='photos'" not in page and "Internet" in page
 
 
 def test_choosing_a_folder_in_the_picker_saves_it_as_the_documents_folder(tmp_path):
@@ -110,3 +110,11 @@ def test_the_settings_page_has_no_paragraph_element(tmp_path):
     body = page[page.index("<h1>Settings</h1>") : page.index("</main>")]
     assert re.search(r"<p[\s>]", body) is None
     assert "Atlas never looks things up" not in body and "Atlas does not count" not in body
+
+
+def test_one_internet_switch_is_on_only_when_both_of_the_cores_gates_are(tmp_path):
+    site = _site(tmp_path)
+    for lookups, answers, on in ((True, True, "true"), (True, False, "false"), (False, True, "false")):
+        page = setup_web.settings_page(site, internet=lookups, chat_internet=answers).decode()
+        assert f"aria-checked='{on}' aria-label='Internet'" in page
+        assert "Public lookups" not in page and "Internet for answers" not in page

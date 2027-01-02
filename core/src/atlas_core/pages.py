@@ -379,7 +379,7 @@ def ledger_visuals(found: Mapping[str, Any], room: int) -> list[dict[str, Any]]:
         visuals = visuals[: max(fit, 0)]
         if visuals:
             visuals[-1] = visuals[-1] | {"value": _label_value(f"{visuals[-1]['value']} · more in chat")}
-    return visuals + _keep(read)
+    return visuals + _keep(read) if visuals else []  # a count of files read is not a page: with nothing else there is nothing to show
 
 
 def _label_value(text: str) -> str:

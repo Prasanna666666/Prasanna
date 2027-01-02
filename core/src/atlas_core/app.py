@@ -2546,13 +2546,19 @@ class Core:
 
     def _look_at_photos(self) -> None:
         """The photo agent: first takes over what an earlier photo index already found, so it can be searched at once, then looks at
-        every photo itself, newest first, and adds what that finds."""
+        the photos that index did not know, newest first."""
         index = self.indexes.get(self.config.photos[0]) if self.config.photos else None
         if not isinstance(index, PhotoIndex) or not self.access.permitted(index.source_type):
             return
         earlier = self._earlier_photos = self._earlier_photos or earlier_photos(index.folder)
         if earlier is not None:
-            if not self._photo_round(index, EARLIER_SLICE, lambda details, _path: earlier.look(details), earlier.stamp):
+            kept = " ".join(photo_marks(frozenset(self.source_watch.detects(index.source_type))))
+
+            def taken_over(details: dict[str, str], _path: Path) -> dict[str, str] | None:
+                known = earlier.look(details)
+                return None if known is None else {**known, "looked": kept}  # read already: not looked at a second time
+
+            if not self._photo_round(index, EARLIER_SLICE, taken_over, earlier.stamp):
                 return  # it stays open until every photo has been looked up
             earlier.close()
             self._earlier_photos = None
@@ -2585,7 +2591,8 @@ class Core:
                 self.config.log.emit("photo.not_read", "service", "photo-agent", error_code="internal_error", exception=type(error).__name__)
                 seen = None
             before = [mark for mark in details.get("looked", "").split() if mark not in looked]
-            index.keep_seen(source_id, stat, {**(seen or {}), **({"earlier_index": earlier} if earlier else {"looked": " ".join([*before, *looked])})})
+            noted = {"earlier_index": earlier} if earlier else {"looked": " ".join([*before, *looked])}
+            index.keep_seen(source_id, stat, {**(seen or {}), **noted})
         return False
 
     def _found_by_reading(self, today: date) -> list[tuple[str, str, dict[str, Any]]]:

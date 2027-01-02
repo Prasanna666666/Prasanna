@@ -38,7 +38,7 @@ class EarlierPhotos:
 
     def __init__(self, database: Path) -> None:
         found = database.stat()
-        self.stamp = f"{found.st_size}-{found.st_mtime_ns}"
+        self.stamp = f"{found.st_size}-{found.st_mtime_ns}-2"  # -2: photos taken over now count as read
         self._db = sqlite3.connect(database.resolve().as_uri() + "?mode=ro&immutable=1", uri=True, check_same_thread=False)
         try:
             self._db.execute("PRAGMA query_only=ON")

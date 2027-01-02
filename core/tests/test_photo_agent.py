@@ -106,15 +106,15 @@ def test_each_photo_is_looked_at_once_and_can_be_found_by_what_it_shows(world):
     assert world.looked.count("one.png") == 2
 
 
-def test_results_from_another_computer_are_kept_and_what_is_seen_here_is_added(world):
+def test_photos_an_earlier_index_already_read_count_as_read_and_are_not_looked_at_again(world):
     database = _earlier(world.photos, digest=_digest(world.photos, "one.png"))
     before = database.read_bytes()
     core, index = world.start()
     assert index.coverage()["total"] == 2  # the earlier index's previews are not counted as photos
     core._look_at_photos()
-    assert sorted(world.looked) == ["one.png", "two.png"]
+    assert world.looked == ["two.png"] and index.looked() == 2  # one.png was read by the earlier index: taken over and counted
     text = index.search(PHOTOS, "beach dog")[0]["text"]
-    assert "Shows beach, dog, mountain, snow" in text  # what was known comes first, what was seen here is added
+    assert "Shows beach, dog" in text
     assert "one.png" in text and "A dog runs along the water." in text and "Test Person" in text and "Strandcafe" in text
     assert "Hidden Person" not in text and "maybe" not in text and "/Volumes" not in text
     assert index.search(PHOTOS, "zandvoort")

@@ -520,7 +520,7 @@ def _documents(answer: Mapping[str, Any], ctx: SimpleNamespace) -> str:
         colour = types.index(kind) % 6 + 1 if kind in types else 6
         plain = _SUFFIX.sub("", name).replace("_", " ").replace("-", " ").strip()
         sheets += (
-            f"<a class='sheet' href='/documents?name={quote(name)}' style='--n:{n}'><span class='paper'>{_first_words(ctx.docs, name) or '<i></i><i></i><i></i><i></i><i></i>'}<em class='c{colour}'>{_e(kind or 'File')}</em></span>"
+            f"<a class='sheet' href='/documents/open?name={quote(name)}' style='--n:{n}'><span class='paper'>{_first_words(ctx.docs, name) or '<i></i><i></i><i></i><i></i><i></i>'}<em class='c{colour}'>{_e(kind or 'File')}</em></span>"
             f"<strong>{_e(plain[:1].upper() + plain[1:])}</strong><small>{_e(words(item.get('value', '')))}</small></a>"
         )
     out = f"<section class='shelf-head'>{_figure(total_said)}<div><div class='strip-types'>{strip}</div><ul class='key'>{legend}</ul></div></section><div class='sheets'>{sheets}</div>"
@@ -1095,6 +1095,58 @@ def block(link: Any, name: str, *, photos: Sequence[Any] = (), locate: Callable[
     return drawn or _empty(name)
 
 
+# Questions a tap puts to the chat. They ask; they state nothing.
+QUESTIONS = {
+    "today": ("What needs my attention today?", "What is coming up this week?"),
+    "money": ("What did I spend last month?", "Which bills are due?"),
+    "health": ("What do my health records say?", "When is my next appointment?"),
+    "photos": ("Show my photos from last summer", "Which photos are blurred or twice?"),
+    "energy": ("When do my home contracts renew?", "What did energy cost me?"),
+    "travel": ("What trips do I have coming up?", "Which travel papers do I have?"),
+    "documents": ("What are my newest documents about?", "Which documents need action?"),
+    "mail": ("Which mails need a reply?", "What came in today?"),
+    "actions": ("What have you done for me this week?", "What is waiting for my approval?"),
+}
+FILL_SHOTS = 6
+
+
+def filler(name: str, fetch: Any, photos: Sequence[Any] = ()) -> str:
+    """So that no page is blank or loses its look: the owner's own pictures, then cards for what is not connected, what is still being read and
+    questions to tap. Nothing is made up."""
+    out = ""
+    newest = sorted((p for p in photos if p.width >= p.height), key=lambda p: p.taken, reverse=True)[:FILL_SHOTS]
+    if newest:
+        cells = "".join(f"<div class='cell' style='--r:{(p.width / p.height) if p.height else 1.4:.3f}'>{_shot(p)}</div>" for p in newest)
+        out += f"<section class='month'><h2>Your latest pictures</h2><div class='wall'>{cells}</div></section>"
+    cards = _to_connect(fetch) + _reading_cards(fetch)
+    cards += "".join(
+        f"<form method='post' action='/chat'><button type='submit' class='tile' name='q' value='{_e(q)}'><small>Ask Atlas</small><strong>{_e(q)}</strong></button></form>"
+        for q in QUESTIONS.get(name, ())
+    )
+    return out + (f"<div class='fill'>{cards}</div>" if cards else "")
+
+
+def _reading_cards(fetch: Any) -> str:
+    status = fetch("/v1/index/status") if fetch is not None else None
+    return "".join(
+        f"<a class='tile' href='/settings'><small>Atlas is reading</small><strong>{_e(str(row.get('source_type')).capitalize())}</strong>"
+        f"<progress max='{row['total']}' value='{row['indexed']}'></progress><small>{row['indexed']:,} of {row['total']:,}</small></a>"
+        for row in (status or {}).get("sources", [])
+        if isinstance(row.get("indexed"), int) and isinstance(row.get("total"), int) and row["indexed"] < row["total"]
+    )
+
+
+def _to_connect(fetch: Any) -> str:
+    """A card for each source not connected yet, with its one step."""
+    reply = fetch("/v1/sources") if fetch is not None else None
+    steps = {"allow": ("Allow", "/consent"), "connect": ("Connect", "/mail/connect")}
+    return "".join(
+        f"<a class='tile' href='{steps[row['action']][1]}'><small>Not connected</small><strong>{steps[row['action']][0]} {_e(row.get('title'))}</strong></a>"
+        for row in (reply or {}).get("sources", [])
+        if row.get("action") in steps
+    )
+
+
 # Cards that only repeat what the page already shows large: the month's total and change, and plain counts.
 _COUNTS = ("Recent documents", "Documents indexed", "Latest document date", "Travel items", "Health readings", "Trips on file")  # a count is not news
 _SHOWN_ALREADY = ("Spending in", "Change on last month", *_COUNTS)
@@ -1163,6 +1215,8 @@ def page(
     body = block(link, name, photos=photos, locate=locate, today=today, docs=docs)
     empty = "empty-frame" in body
     first = name in ("documents", "photos") or (name in _CHANGE and link is not None)  # an empty page still offers its first file
+    # the whole screen is never blank: cards for what is still missing and, where no picture is shown yet, the latest ones
+    body += filler(name, getattr(link, "fetch", None), photos if name != "photos" and "data-shot" not in body else ())
     action = "" if empty and not first and not photos else _action(name, running)
     title = TITLES[name]
     said = f"<span class='kicker'>{today.strftime('%A')} {today.day} {MONTHS_LONG[today.month - 1]}</span>" if name == "today" else ""
@@ -1173,7 +1227,7 @@ def page(
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
         f"<title>Atlas {_e(title)}</title><style>{_CSS}{PAGE_CSS}</style></head><body>"
     )
-    scripts = f"<script>{COUNT_SCRIPT}</script>" + (f"<script>{PHOTO_SCRIPT}</script>" if name in ("photos", "today") else "")
+    scripts = f"<script>{COUNT_SCRIPT}</script>" + (f"<script>{PHOTO_SCRIPT}</script>" if "data-shot" in body else "")
     if name in LIVE_REFRESH_PAGES:
         scripts += f"<script>{LIVE_REFRESH_SCRIPT}</script>"
     content = f"<div class='page p-{name}' data-live='{'5' if running else '30'}'><header class='top'><div>{said}<h1>{_e(title)}</h1></div>{action}</header>{body}</div>{updated}{scripts}"

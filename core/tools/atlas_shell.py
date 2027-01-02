@@ -115,13 +115,15 @@ SCRIPT = r"""
     var box=document.getElementById('reading'),wait=3000;  // the bars live in one place, Settings; elsewhere nothing is asked
     (!box||document.hidden?Promise.resolve(null):fetch('/status.json',{credentials:'same-origin'}).then(function(r){return r.ok?r.json():null;})).then(function(data){
       if(!data)return;
-      box.textContent='';
-      data.sources.forEach(function(row){
-        var line=document.createElement('div'),name=document.createElement('span'),bar=document.createElement('progress'),said=document.createElement('b');
-        name.textContent=row.name;bar.max=100;bar.value=row.percent;var more=row.left;said.textContent=row.percent+'%'+(more?' · '+more.toLocaleString()+' left':'');
-        line.appendChild(name);line.appendChild(bar);line.appendChild(said);box.appendChild(line);
+      box.querySelectorAll('[data-read]').forEach(function(line){
+        line.textContent='';
+        data.sources.forEach(function(row){
+          if(row.name!==line.dataset.read||!row.left)return;
+          var bar=document.createElement('progress'),said=document.createElement('b');
+          var more=row.left;bar.max=100;bar.value=row.percent;said.textContent=row.percent+'% · '+more.toLocaleString()+' left';
+          line.appendChild(bar);line.appendChild(said);
+        });
       });
-      box.hidden=!box.firstChild;
     }).catch(function(){}).then(function(){setTimeout(status,wait);});
   }
   status();
@@ -151,7 +153,7 @@ SCRIPT = r"""
   function scoped(add){return function(type,run,opt){opt=typeof opt==='object'&&opt?Object.assign({},opt):{capture:!!opt};if(!opt.signal)opt.signal=life.signal;return add(type,run,opt);};}
   document.addEventListener=scoped(on);window.addEventListener=scoped(winOn);
   window.setInterval=function(){var id=every.apply(null,arguments);timers.push(id);return id;};
-  function own(url){return url.origin===location.origin&&!/^\/(thumb|photos\/image|documents\/picture|static)/.test(url.pathname);}
+  function own(url){return url.origin===location.origin&&!/^\/(thumb|photos\/image|documents\/(picture|open)|mail\/file|static)/.test(url.pathname);}
   var turn=0,ready={};
   function get(url){var hit=ready[url];delete ready[url];if(hit&&Date.now()-hit.at<8000)return hit.page;return ask(url);}
   function ask(url,opt){return fetch(url,Object.assign({credentials:'same-origin',cache:'no-store'},opt||{})).then(function(r){

@@ -29,7 +29,7 @@ from email.policy import default as email_default
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, quote, urlencode, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 
 from atlas_shell import FAVICON, FAVICON_LINK, FAVICON_PATH, close_shell, open_shell
 from atlas_style import CSS as _CSS  # one stylesheet for every page
@@ -1385,7 +1385,8 @@ class Handler(BaseHTTPRequestHandler):
         if parts.path.startswith("/pages/") and parts.path[len("/pages/") :] in atlas_page_web.PAGE_NAMES:  # PAGE-01: visuals read from the Core
             name = parts.path[len("/pages/") :]
             running = name == "photos" and self.site.scan.snapshot()["status"] == "running"
-            photos = _all_photos(self.site) if name in ("photos", "today", "travel") else ()
+            # other pages show only the latest pictures at their foot: what is saved is enough, nothing is read for them
+            photos = _all_photos(self.site) if name in ("photos", "today", "travel") else atlas_photos.saved_catalogue(self.site.photos).photos
             return self._send(
                 200, atlas_page_web.page(self.site.core_link, name, running=running, photos=photos, locate=atlas_photos.place_coordinates, docs=self.site.docs)
             )
@@ -1406,12 +1407,14 @@ class Handler(BaseHTTPRequestHandler):
         if parts.path == atlas_briefing_web.TODAY_SOURCE:
             return self._send(200, atlas_briefing_web.today_source(self.site.core_link, query, self._today_document, self.site.docs))
         if parts.path == mail_web.PATH:
-            return self._send(200, mail_web.page(self.site.core_link, query))
-        if parts.path == mail_web.FILE_PATH:  # a checked attachment, always a download
+            return self._send(200, self._filled("mail", mail_web.page(self.site.core_link, query), query))
+        if parts.path == mail_web.FILE_PATH:  # a checked attachment: a PDF, picture or text opens, anything else is saved
             found = mail_web.attachment(self.site.core_link, query)
             if found is None:
                 return self._send(404, b"That file is not available.", "text/plain; charset=utf-8")
-            return self._send(200, found[0], "application/octet-stream", {"Content-Disposition": f"attachment; filename*=UTF-8''{found[1]}"})
+            kind = mail_web.SHOWN_IN_BROWSER.get(Path(unquote(found[1])).suffix.lower())
+            shown = "inline" if kind else "attachment"
+            return self._send(200, found[0], kind or "application/octet-stream", {"Content-Disposition": f"{shown}; filename*=UTF-8''{found[1]}"})
         if parts.path == "/mail/connect":
             return self._send(200, mail_connect_web.connect_page(self.site.core_link, query.get("notice", [""])[0][:200]))
         if parts.path == "/chat/live":  # the open chat reads the running answer from here; the page itself is never fetched again for it
@@ -1480,12 +1483,35 @@ class Handler(BaseHTTPRequestHandler):
     def _setup_save(self) -> None:
         """Setup: save the folders; when the documents folder changes, the chat's index moves to it now, with no restart."""
         before = Path(self.site.docs).resolve()
-        ok, notice = atlas_setup_web.save_folders(self.site, read_form(self), Path.home())
+        form = read_form(self)
+        if "internet" in form:  # the one Internet switch: the chat's setting and the Core's lookup connection together
+            ok, notice = self._set_internet(str(form["internet"]) == "on")
+        else:
+            ok, notice = atlas_setup_web.save_folders(self.site, form, Path.home())
         if ok and self.site.core_link is not None and Path(self.site.docs).resolve() != before:  # an unchanged folder must not purge the index
             moved = self.site.core_link.post("/v1/index/documents-folder", {"folder": str(self.site.docs)})  # owner-only Core route
             if moved is None:
                 notice = "Saved, but the chat could not switch folders now. Check that Atlas is connected, then save again."
         self._send(303, b"", "text/plain", {"Location": "/settings?notice=" + quote(notice[:200])})
+
+    def _set_internet(self, on: bool) -> tuple[bool, str]:
+        link = self.site.core_link
+        if on and not INTERNET_SEARCH_TEMPLATE:
+            return False, "No search service is set. Set ATLAS_SEARCH_TEMPLATE and restart."
+        connected = link.post(INTERNET_PATH, {"template": INTERNET_SEARCH_TEMPLATE if on else None}) if link is not None else None
+        ok, _said = atlas_setup_web.save_chat_internet(self.site, "on" if on else "off")
+        if connected is None or not ok:
+            return False, "Internet was not changed. Check that Atlas is connected, then try again."
+        return True, "Internet is on." if on else "Internet is off."
+
+    def _filled(self, name: str, body: bytes, query: dict) -> bytes:
+        """The foot of a list page (not of one opened item), so that it is never blank."""
+        if query:
+            return body
+        link = self.site.core_link
+        saved = atlas_photos.saved_catalogue(self.site.photos).photos
+        foot = atlas_page_web.filler(name, link.fetch if link is not None else None, saved)
+        return body.replace(b"</main>", f"<div class='page'>{foot}</div></main>".encode(), 1)
 
     def _setup_choose(self) -> None:
         form = read_form(self)
@@ -1823,6 +1849,11 @@ class Handler(BaseHTTPRequestHandler):
             item = self.site.staged.get(query.get("id", [""])[0])
             found = item is not None and item.picture
             self._send(200 if found else 404, item.picture if item is not None and found else b"Not found", "image/jpeg" if found else "text/plain")
+        elif path == atlas_library_web.OPEN_PATH:
+            found = atlas_library_web.original(self.site, query.get("name", [""])[0])
+            if found is None:
+                return self._send(303, b"", "text/plain", {"Location": "/pages/documents"})
+            self._send(200, found[0], found[1], found[2])
         elif path == atlas_library_web.PICTURE_PATH:
             picture = atlas_library_web.picture(self.site, query.get("f", [""])[0])
             self._send(200 if picture else 404, picture or b"Not found", "image/jpeg" if picture else "text/plain")
@@ -2010,7 +2041,8 @@ class Handler(BaseHTTPRequestHandler):
         decisions = home_web.decisions_panel(link, search) if link is not None and (search or view == "decisions") else ""
         bulk = {} if view == "bulk" and bulk is None else bulk
         tasks = atlas_task_activity_web.panel(link, selected_task)
-        self._send(200, home_web.actions_page(link is not None, receipts, notice, bulk, approvals, decisions, tasks=tasks))
+        page = home_web.actions_page(link is not None, receipts, notice, bulk, approvals, decisions, tasks=tasks)
+        self._send(200, self._filled("actions", page, {"one": [selected_task]} if selected_task or view else {}))
 
     def _actions_post(self, path: str) -> None:
         """UC-015 undo, and the UC-035 bulk steps. Each is one signed Core call; the page then shows the Core's answer."""

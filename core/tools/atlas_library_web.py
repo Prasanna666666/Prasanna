@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import html
+import os
 import re
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -98,6 +99,32 @@ def _collections_path(folder: Path) -> Path:
 def collections(folder: Path) -> dict[str, list[str]]:
     data = cache_box.load_json(_collections_path(folder), "collections")  # SEC-06: sealed; empty when no key is active
     return data if isinstance(data, dict) else {}
+
+
+OPEN_PATH = "/documents/open"
+OPEN_AS = {
+    ".pdf": "application/pdf",
+    ".txt": "text/plain; charset=utf-8",
+    ".md": "text/plain; charset=utf-8",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+}
+MAX_OPEN_BYTES = 100 * 1024 * 1024
+
+
+def original(site: Any, name: str) -> tuple[bytes, str, dict[str, str]] | None:
+    """The owner's document itself, by its file name, wherever it is inside the documents folder. Never a hidden file, a link or anything outside."""
+    kind = OPEN_AS.get(Path(name).suffix.lower())
+    if kind is None or not chat_web._documents_allowed(site.core_link) or not site.folder_unchanged():
+        return None
+    for folder, inner, files in os.walk(site.docs):  # links to folders are not followed
+        inner[:] = sorted(d for d in inner if not d.startswith("."))
+        if name in files and not name.startswith("."):
+            path = Path(folder) / name
+            if path.is_symlink() or path.stat().st_size > MAX_OPEN_BYTES:
+                return None
+            shown = "attachment" if path.suffix.lower() == ".docx" else "inline"  # a browser cannot show a Word file
+            return path.read_bytes(), kind, {"Content-Disposition": f"{shown}; filename*=UTF-8''{quote(name)}"}
+    return None
 
 
 def pictures(site: Any) -> list[str]:

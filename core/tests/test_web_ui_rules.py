@@ -92,13 +92,25 @@ def test_served_stylesheet_uses_the_atlas_green(served):
         assert token in html, token
 
 
-def test_settings_has_four_tabs_in_order_and_each_opens_its_part(served):
+def test_settings_is_one_page_with_the_connections_first_and_the_rest_under_more(served):
     port, site = served
     _, html = _get(port, site, "/settings")
-    tabs = ["General", "Your data", "Notifications", "Backup"]
-    assert re.findall(r"<label for='tab-\d'>([^<]+)</label>", html) == tabs
-    assert re.findall(r"<section aria-label='([^']+)'>", html) == tabs
-    assert "class='card'" not in html.split("<main", 1)[1]
+    body = html.split("<main", 1)[1]
+    assert "role='radiogroup' aria-label='Settings'" not in body
+    assert body.index("<h2>Connections</h2>") < body.index("Internet") < body.index("<summary>More</summary>")
+    assert "class='card'" not in body
+
+
+def test_settings_keeps_update_now_and_how_often_in_view(tmp_path):
+    import types
+
+    import atlas_setup_web
+
+    row = {"watcher_id": "documents", "state": "active", "cadence_minutes": 5, "updated_at": None}
+    link = types.SimpleNamespace(fetch=lambda path: {"watchers": [row]} if path == "/v1/watchers" else None)
+    page = atlas_setup_web.settings_page(types.SimpleNamespace(docs=tmp_path, photos=tmp_path, core_link=link)).decode()
+    shown = page.split("<summary>More</summary>")[0]
+    assert "Update now" in shown and "Update every" in shown
 
 
 def test_page_draws_visuals_from_the_core_and_no_text_list():
@@ -275,3 +287,11 @@ def test_every_page_stands_in_the_same_frame(served, width):
             seen[path] = page.evaluate(FRAME)
         browser.close()
     assert len({tuple(found) for found in seen.values()}) == 1 and seen["/settings"][4] is True, seen
+
+
+def test_a_page_with_nothing_of_its_own_still_ends_in_cards_to_tap():
+    import atlas_page_web
+
+    link = _FakeLink({"status": "no_source", "visuals": []})
+    html = atlas_page_web.page(link, "travel").decode()
+    assert "Nothing here yet." in html and "<div class='fill'>" in html and "What trips do I have coming up?" in html

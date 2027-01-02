@@ -101,7 +101,7 @@ def test_settings_has_one_switch_for_each_kind_the_core_can_raise(tmp_path):
 
 @pytest.mark.parametrize(
     ("status", "action", "words", "href"),
-    [("connected", None, "Connected", None), ("not_connected", "allow", "Allow", "/consent"), ("not_connected", "connect", "Connect", "/connections")],
+    [("connected", None, "Connected", None), ("not_connected", "allow", "Allow", "/consent"), ("not_connected", "connect", "Connect", "/mail/connect")],
 )
 def test_settings_lists_each_source_once_with_its_state_and_one_step(tmp_path, status, action, words, href):
     row = {"id": "mail", "title": "Gmail <b>", "status": status, "detail": "", "action": action, "explain_next": ""}

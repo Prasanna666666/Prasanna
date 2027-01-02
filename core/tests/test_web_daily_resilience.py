@@ -101,7 +101,7 @@ def test_home_keeps_the_local_citation_while_the_explicit_public_lookup_is_unava
         assert "action='/lookup'" not in local  # the chat has one box
         asked = web.call("GET", f"/home?task={task_id}&lookup=1")  # opened from Settings
         assert asked.index("action='/lookup'") < asked.index("<div class='composer'>")  # and nothing is ever below that box
-        assert "href='/home?lookup=1'" in web.call("GET", "/settings")
+        assert "href='/home?lookup=1'" in web.call("GET", "/settings")  # under More, while the Internet is on
         assert network.lookups == 0 and network.transport.calls == []  # an ordinary question looks nothing up
 
         network.drop()

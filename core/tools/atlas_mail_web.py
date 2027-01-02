@@ -143,7 +143,7 @@ def _seen(payload: Mapping[str, Any]) -> str:
 
 def _files(ident: str, message: Mapping[str, Any]) -> str:
     rows = "".join(
-        f"<li><a href='{FILE_PATH}?{_e(urlencode({'id': ident, 'part': str(a.get('part'))}))}' download>{_e(a.get('name'))}<small>{int(a.get('size') or 0) // 1024 + 1} KB</small></a></li>"
+        f"<li><a href='{FILE_PATH}?{_e(urlencode({'id': ident, 'part': str(a.get('part'))}))}'>{_e(a.get('name'))}<small>{int(a.get('size') or 0) // 1024 + 1} KB</small></a></li>"
         for a in ([] if message.get("held") else message.get("attachments") or [])
     )
     return f"<ul class='files'>{rows}</ul>" if rows else ""
@@ -389,8 +389,19 @@ def page(link: Any, query: Mapping[str, list[str]]) -> bytes:
     return _queue(link, one("notice"))
 
 
+SHOWN_IN_BROWSER = {
+    ".pdf": "application/pdf",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+    ".txt": "text/plain; charset=utf-8",
+}  # a checked file of these kinds opens; any other is saved to the computer
+
+
 def attachment(link: Any, query: Mapping[str, list[str]]) -> tuple[bytes, str] | None:
-    """One checked file as (bytes, safe file name), or None. The caller sends it as a download, never for display."""
+    """One checked file as (bytes, safe file name), or None."""
     if link is None:
         return None
     found = link.post("/v1/mail/attachment", {"id": (query.get("id") or [""])[0][:200], "part": (query.get("part") or [""])[0][:20]})
