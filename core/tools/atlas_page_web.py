@@ -432,6 +432,26 @@ def _shot(photo: Any, *, large: bool = False, cls: str = "") -> str:
     )
 
 
+def _clip(video: Any) -> str:
+    """One video as a tile with its day; its file is asked for only when it is played."""
+    said = words(video.taken[:10])
+    return (
+        f"<div class='cell' data-place='' style='--r:1.4'><a class='shot clip' href='/photos/video?f={quote(video.file)}' data-video "
+        f"aria-label='Play video, {_e(said)}'><i></i><span>{_e(said)}</span></a></div>"
+    )
+
+
+def _videos(videos: Sequence[Any]) -> str:
+    """The videos under the photos, newest first; the older ones open with one tap."""
+    if not videos:
+        return ""
+    newest = sorted(videos, key=lambda v: v.taken, reverse=True)
+    out = f"<div class='wall'>{''.join(map(_clip, newest[:WALL]))}</div>"
+    if older := newest[WALL:]:
+        out += f"<details class='more'><summary>{len(older)} more</summary><div class='wall'>{''.join(map(_clip, older))}</div></details>"
+    return f"<section class='month videos'><h2>Videos</h2>{out}</section>"
+
+
 def _asks(name: str, asked: str, rows: list[tuple[str, str]]) -> str:
     """Small buttons that ask the chat about one group of photos."""
     things = "".join(
@@ -443,7 +463,7 @@ def _asks(name: str, asked: str, rows: list[tuple[str, str]]) -> str:
 def _photos(answer: Mapping[str, Any], ctx: SimpleNamespace) -> str:
     photos = sorted(ctx.photos, key=lambda p: p.taken, reverse=True)
     if not photos:  # never tables of counts in place of pictures
-        return (
+        return _videos(ctx.videos) or (
             "<p role='status'>No pictures to show yet. Keep your photo drive connected: they appear here as Atlas reads them.</p>"
             if answer.get("visuals")
             else ""
@@ -476,7 +496,7 @@ def _photos(answer: Mapping[str, Any], ctx: SimpleNamespace) -> str:
             if _ISO.fullmatch(month)
             else f"<div class='wall'>{shots}</div>"
         )
-    return out + "<p class='tidy'><a href='/photos/duplicates'>Free up space: duplicate and blurred photos</a></p>"
+    return out + _videos(ctx.videos) + "<p class='tidy'><a href='/photos/duplicates'>Free up space: duplicate and blurred photos</a></p>"
 
 
 _SUFFIX = re.compile(r"\.[A-Za-z0-9]{1,5}$")
@@ -822,7 +842,7 @@ NARROW, WIDE = 0.3, 0.62  # widths of a thin and a normal character, in em, to f
 
 def _context(**given: Any) -> SimpleNamespace:
     """What the drawing functions may read. `used` holds the pictures already shown, so that no two posters share one."""
-    return SimpleNamespace(**{"fetch": None, "post": None, "photos": (), "locate": None, "today": None, "docs": None, "used": set(), **given})
+    return SimpleNamespace(**{"fetch": None, "post": None, "photos": (), "videos": (), "locate": None, "today": None, "docs": None, "used": set(), **given})
 
 
 def _mark(card: Mapping[str, Any]) -> str:
@@ -1084,10 +1104,19 @@ DRAW: dict[str, Callable[[Mapping[str, Any], SimpleNamespace], str]] = {
 }  # fmt: skip
 
 
-def block(link: Any, name: str, *, photos: Sequence[Any] = (), locate: Callable[[str], Any] | None = None, today: date | None = None, docs: Any = None) -> str:
+def block(
+    link: Any,
+    name: str,
+    *,
+    photos: Sequence[Any] = (),
+    videos: Sequence[Any] = (),
+    locate: Callable[[str], Any] | None = None,
+    today: date | None = None,
+    docs: Any = None,
+) -> str:
     """The page body for one Core page: only what the Core and the owner's own catalogue hold; with none, the quiet empty picture."""
     fetch = getattr(link, "fetch", None)
-    ctx = _context(fetch=fetch, post=getattr(link, "post", None), photos=photos, locate=locate, today=today or date.today(), docs=docs)  # noqa: DTZ011 - the day on this computer
+    ctx = _context(fetch=fetch, post=getattr(link, "post", None), photos=photos, videos=videos, locate=locate, today=today or date.today(), docs=docs)  # noqa: DTZ011 - the day on this computer
     answer = _answer(fetch, name)
     drawn = DRAW[name](answer, ctx)
     if name != "today":
@@ -1200,19 +1229,20 @@ def import_page(name: str, said: str = "", currency: str = "EUR") -> bytes:
     return (head + open_shell(SECTION.get(name, name)) + content + close_shell() + "</body></html>").encode()
 
 
-def page(
+def page(  # noqa: PLR0913 - what the website holds for the page, each by name
     link: Any,
     name: str,
     running: bool = False,
     *,
     photos: Sequence[Any] = (),
+    videos: Sequence[Any] = (),
     locate: Callable[[str], Any] | None = None,
     today: date | None = None,
     docs: Any = None,
 ) -> bytes:
     """The whole screen for one Core page, in the shared frame."""
     today = today or date.today()  # noqa: DTZ011 - the day on this computer
-    body = block(link, name, photos=photos, locate=locate, today=today, docs=docs)
+    body = block(link, name, photos=photos, videos=videos, locate=locate, today=today, docs=docs)
     empty = "empty-frame" in body
     first = name in ("documents", "photos") or (name in _CHANGE and link is not None)  # an empty page still offers its first file
     # the whole screen is never blank: cards for what is still missing and, where no picture is shown yet, the latest ones
@@ -1224,7 +1254,7 @@ def page(
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
         f"<title>Atlas {_e(title)}</title><style>{_CSS}{PAGE_CSS}</style></head><body>"
     )
-    scripts = f"<script>{COUNT_SCRIPT}</script>" + (f"<script>{PHOTO_SCRIPT}</script>" if "data-shot" in body else "")
+    scripts = f"<script>{COUNT_SCRIPT}</script>" + (f"<script>{PHOTO_SCRIPT}</script>" if "data-shot" in body or "data-video" in body else "")
     if name in LIVE_REFRESH_PAGES:
         scripts += f"<script>{LIVE_REFRESH_SCRIPT}</script>"
     content = f"<div class='page p-{name}' data-live='{'5' if running else '30'}'><header class='top'><div>{said}<h1>{_e(title)}</h1></div>{action}</header>{body}</div>{scripts}"
@@ -1279,7 +1309,15 @@ PHOTO_SCRIPT = """
     var x=0;box.addEventListener('pointerdown',function(e){x=e.clientX;});box.addEventListener('pointerup',function(e){var d=e.clientX-x;if(Math.abs(d)>50)show(at+(d<0?1:-1));});
     box.addEventListener('close',function(){box.remove();});
   }
+  function play(a){
+    var v=document.createElement('dialog');v.className='viewer-box';v.innerHTML="<video controls autoplay playsinline></video><button type='button' class='shut' aria-label='Close'>&#215;</button>";
+    var film=v.querySelector('video');film.src=a.getAttribute('href');film.setAttribute('aria-label',a.getAttribute('aria-label'));
+    document.body.appendChild(v);v.showModal();
+    v.addEventListener('click',function(e){if(e.target!==film)v.close();});
+    v.addEventListener('close',function(){film.pause();film.removeAttribute('src');film.load();v.remove();});
+  }
   root.addEventListener('click',function(e){
+    var c=e.target.closest('[data-video]');if(c){e.preventDefault();e.stopPropagation();play(c);return;}
     var a=e.target.closest('[data-shot]');if(a){e.preventDefault();e.stopPropagation();open(a);return;}
     var b=e.target.closest('button[data-place]');if(!b)return;
     function run(){var want=b.getAttribute('data-place');root.querySelectorAll('button[data-place]').forEach(function(x){x.classList.toggle('on',x===b);x.setAttribute('aria-pressed',String(x===b));});
@@ -1426,6 +1464,9 @@ a.poster:hover{text-decoration:none;transform:translateY(-6px);box-shadow:0 34px
 .place{flex:0 0 auto!important;display:flex;align-items:center;gap:10px;min-height:52px;padding:6px 20px 6px 6px;border-radius:99px;background:var(--surface);color:var(--ink);box-shadow:var(--lift);font-size:.95rem}.place:first-child{padding-left:20px}.place img{width:40px;height:40px;border-radius:50%}.place.on{background:var(--accent);color:var(--accent-ink)}
 .month h2{margin:28px 0 12px;font-size:1.25rem}.wall{display:flex;flex-wrap:wrap;gap:8px}.wall::after{content:"";flex:1000 1 0}
 .cell{flex:var(--r) 1 calc(var(--r)*200px);max-width:calc(var(--r)*330px)}.cell[hidden]{display:none}.cell .shot{height:100%;aspect-ratio:var(--r)}
+.shot.clip{background:#1c2a27;color:#fff}.clip i{position:absolute;left:50%;top:50%;width:54px;height:54px;margin:-27px 0 0 -27px;border-radius:50%;background:rgba(255,255,255,.18);transition:background .2s}.clip i::after{content:"";position:absolute;left:21px;top:17px;border-style:solid;border-width:10px 0 10px 16px;border-color:transparent transparent transparent #fff}.clip:hover i{background:rgba(255,255,255,.32)}.clip span{position:absolute;left:12px;bottom:8px;font-size:.8rem;font-weight:600}
+.videos .more>summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:600}
+.viewer-box video{max-width:100vw;max-height:calc(100dvh - 150px);width:auto;height:auto}
 .viewer-box{width:100vw;height:100dvh;max-width:none;max-height:none;margin:0;padding:0;border:0;background:rgba(8,12,11,.96);display:grid;place-items:center;animation:fade .25s both}.viewer-box img{max-width:100vw;max-height:100dvh;width:auto;height:auto;aspect-ratio:auto;object-fit:contain;opacity:0;transform:scale(.97);transition:opacity .3s,transform .3s}.viewer-box img.in{opacity:1;transform:none}
 .viewer-box p{position:absolute;left:0;right:0;bottom:22px;margin:0 auto;text-align:center;color:#fff;font-weight:600;text-shadow:0 1px 8px #000}.viewer-box button{position:absolute;display:grid;place-items:center;width:52px;height:52px;padding:0;border-radius:50%;background:rgba(255,255,255,.16);color:#fff;font-size:1.8rem;line-height:1}.viewer-box .prev{left:18px;top:calc(50% - 26px)}.viewer-box .next{right:18px;top:calc(50% - 26px)}.viewer-box .shut{right:18px;top:18px}
 @keyframes fade{from{opacity:0}}

@@ -20,6 +20,7 @@ import io
 import os
 import secrets
 import shutil
+import stat as stat_module
 import subprocess  # nosec B404 - the Mac's own picture converter only
 import sys
 import tempfile
@@ -29,6 +30,7 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import BinaryIO
 from urllib.parse import quote, urlencode
 
 import atlas_cache_box as cache_box  # SEC-06: sealed cache
@@ -49,6 +51,7 @@ HEIC = frozenset({".heic", ".heif"})
 SIPS = "/usr/bin/sips"  # part of macOS
 ALLOWED = {".jpg", ".jpeg", ".png", ".gif", ".webp"} | (HEIC if HEIC_READER or sys.platform == "darwin" else frozenset())
 MAX_PHOTO_BYTES = 50 * 1024 * 1024
+VIDEO_TYPES = {".mov": "video/quicktime", ".mp4": "video/mp4", ".m4v": "video/mp4"}
 EXIF_IFD = 0x8769
 EXIF_DATE_TAG = 36867  # DateTimeOriginal
 ORIENTATION = 0x0112  # the EXIF tag that says which way up a photo is
@@ -161,6 +164,14 @@ class Photo:
 
 
 @dataclass
+class Video:
+    """A video in the library, known by name and file time only: its bytes are read when the owner plays it, never to list it."""
+
+    file: str
+    taken: str  # ISO time of the file's last change
+
+
+@dataclass
 class PhotoResult:
     """The outcome of a photo search: its state, matching photos and unreadable files."""
 
@@ -175,6 +186,7 @@ class PhotoResult:
     saved_only: int = 0  # previously stored metadata not rechecked this visit
     catalogue_notice: str = ""
     legacy_more: bool = False
+    videos: list[Video] = field(default_factory=list)  # newest first
 
 
 def _files(folder: Path) -> list[Path]:
@@ -437,7 +449,7 @@ def _walk_catalogue(folder: Path, result: PhotoResult, limit: int | None, stoppe
                         continue
                     if entry.is_dir(follow_symlinks=False):
                         directories.append(Path(entry.path))
-                    elif Path(entry.name).suffix.lower() in ALLOWED and entry.is_file(follow_symlinks=False):
+                    elif Path(entry.name).suffix.lower() in ALLOWED | VIDEO_TYPES.keys() and entry.is_file(follow_symlinks=False):
                         yield Path(entry.path), entry.stat(follow_symlinks=False)
         except OSError:
             result.coverage_complete = False  # unreadable directory, never prune unseen records
@@ -457,12 +469,64 @@ def _photos_from_rows(rows: dict[str, dict], result: PhotoResult) -> PhotoResult
     return result
 
 
+VIDEOS_FILE = "videos.json"  # in CACHE_DIR, sealed: {relative path: file time in nanoseconds}
+_videos_seen: dict[Path, dict[str, int]] = {}  # the last walk's list, so videos play when nothing can be saved (no key)
+
+
+def _video_rows(folder: Path) -> dict[str, int]:
+    data = None if cache_box.locked() else cache_box.load_json(folder / CACHE_DIR / VIDEOS_FILE, "videos")
+    saved = data.get("files") if isinstance(data, dict) else None
+    rows = saved if isinstance(saved, dict) else _videos_seen.get(folder, {})
+    return {rel: when for rel, when in rows.items() if isinstance(when, int)}
+
+
+def _keep_videos(folder: Path, walked: dict[str, int], complete: bool) -> dict[str, int]:
+    """A partial walk never treats a video it did not reach as gone."""
+    before = _video_rows(folder)
+    rows = walked if complete else before | walked
+    _videos_seen[folder] = rows
+    if rows != before or not (folder / CACHE_DIR / VIDEOS_FILE).is_file():
+        with contextlib.suppress(cache_box.CacheLocked, OSError):
+            if rows or before:
+                cache_box.save_json(folder / CACHE_DIR / VIDEOS_FILE, "videos", {"files": rows})
+    return rows
+
+
+def _videos(rows: dict[str, int]) -> list[Video]:
+    newest = sorted(rows.items(), key=lambda item: (item[1], item[0]), reverse=True)
+    return [Video(rel, datetime.fromtimestamp(when / 1e9, UTC).isoformat(timespec="seconds")) for rel, when in newest]
+
+
+def open_video(folder: Path, relative: str) -> tuple[BinaryIO, int, str]:
+    """(file, size, content type) of one listed video. Each step is opened without following links, so nothing outside the folder
+    can be reached; a file that is not in the saved list, is hidden or is not a video is refused."""
+    parts = relative.split("/")
+    kind = VIDEO_TYPES.get(Path(relative).suffix.lower())
+    if kind is None or relative not in _video_rows(folder) or parts[0] == "Aperture" or any(not p or p.startswith(".") for p in parts):
+        raise ValueError("not a video in this folder")
+    handle = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        for number, part in enumerate(parts, start=1):
+            flags = os.O_RDONLY | os.O_NOFOLLOW | (os.O_NONBLOCK if number == len(parts) else os.O_DIRECTORY)
+            below = os.open(part, flags, dir_fd=handle)
+            os.close(handle)
+            handle = below
+        info = os.fstat(handle)
+        if not stat_module.S_ISREG(info.st_mode):
+            raise ValueError("not a video in this folder")
+    except BaseException:
+        os.close(handle)
+        raise
+    return os.fdopen(handle, "rb"), info.st_size, kind
+
+
 def saved_catalogue(folder: Path) -> PhotoResult:
     """Atomic saved rows only, so rendering progress never waits for a full traversal."""
     if not folder.is_dir():
         return PhotoResult("unavailable", [], [], [])
     saved = _rows(folder)
-    return _photos_from_rows(saved, PhotoResult("partial", [], [], [], coverage_complete=False, saved_only=len(saved)))
+    videos = _videos(_video_rows(folder))
+    return _photos_from_rows(saved, PhotoResult("partial", [], [], [], coverage_complete=False, saved_only=len(saved), videos=videos))
 
 
 def _legacy_state(folder: Path) -> dict:
@@ -562,9 +626,12 @@ def _legacy_view(folder: Path, saved: dict, result: PhotoResult, stopped: Callab
 def _collect_rows(
     folder: Path, result: PhotoResult, saved: dict, limit: int | None, stopped: Callable[[], bool], progress: Callable[[int], None]
 ) -> tuple[dict, list]:
-    rows, fresh, visited = {}, [], set()
+    rows, fresh, visited, videos = {}, [], set(), {}
     for path, stat in _walk_catalogue(folder, result, limit, stopped, progress):
         rel = path.relative_to(folder).as_posix()
+        if path.suffix.lower() in VIDEO_TYPES:  # listed from its name and file time; the file is not opened
+            videos[rel] = stat.st_mtime_ns
+            continue
         visited.add(rel)
         if stat.st_size > MAX_PHOTO_BYTES:
             result.skipped.append(rel)
@@ -577,6 +644,7 @@ def _collect_rows(
         retained = {rel: row for rel, row in saved.items() if rel not in visited}
         rows.update(retained)
         result.saved_only = len(retained)
+    result.videos = _videos(_keep_videos(folder, videos, result.coverage_complete))
     fresh.sort(reverse=True)  # newest first, so the latest pictures are there first
     return rows, fresh
 

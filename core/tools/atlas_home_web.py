@@ -41,7 +41,7 @@ HOME_CSS = """
 .home .page-head a.new{display:grid;place-items:center;width:46px;height:46px;border-radius:50%;background:var(--surface);color:var(--ink);box-shadow:var(--lift);transition:transform .2s}
 .home .page-head a.new:hover{transform:scale(1.06);text-decoration:none}
 .home .notice{margin:16px 0 0;padding:12px 18px;border-radius:18px;background:var(--accent-soft);color:var(--ink);font-size:.94rem}
-.home .chat-log{flex:1;display:flex;flex-direction:column;gap:26px;padding:88px 0 34px}
+.home .chat-log{flex:1;display:flex;flex-direction:column;justify-content:flex-end;gap:26px;padding:88px 0 12px}
 @media (max-width:760px){.home:not(.fresh) .chat-log{padding-top:84px}}
 .home.fresh .chat-log{flex:0 0 auto;margin-top:auto;padding:0 0 28px}
 .home.fresh .composer{position:static;padding:0;background:none}
@@ -260,7 +260,6 @@ def model_picker(state: dict[str, Any] | None, follow: str = "") -> str:
 # (atlas_chat_web LIVE_SCRIPT). Everything is fetched from this server; without script the forms post as plain ones.
 SEND_SCRIPT = r"""
 (function(){
-  document.documentElement.classList.add('live');
   var nonce=(document.currentScript||{}).nonce||'',calm=matchMedia('(prefers-reduced-motion: reduce)').matches;
   function home(){return document.querySelector('.home');}
   function field(){return document.querySelector('#home-ask input[name=q]');}

@@ -174,7 +174,7 @@ PHOTO_PAGES = {  # UC-026: the photo manager's pages and their titles
     "/photos/trash": "Photo trash",
     "/photos/changes": "Recent photo changes",
 }
-WORKSPACE_PAGES = frozenset({*PHOTO_PAGES, "/photos/image", atlas_library_web.ROUTE})
+WORKSPACE_PAGES = frozenset({*PHOTO_PAGES, "/photos/image", "/photos/video", atlas_library_web.ROUTE})
 WORKSPACE_POSTS = frozenset({"/photos/act", atlas_library_web.COLLECTION_PATH})
 
 
@@ -523,6 +523,28 @@ def thumb_response(site, query: dict, size: int = atlas_photos.THUMB_SIZE) -> tu
         return 200, photo_thumbnail(site.photos, query.get("f", [""])[0], size), "image/jpeg"
     except atlas_photos.UNREADABLE:
         return 404, b"Not found", "text/plain"
+
+
+VIDEO_CHUNK = 64 * 1024
+_RANGE = re.compile(r"bytes=(\d{0,18})-(\d{0,18})")
+
+
+def byte_range(header: str, size: int) -> tuple[int, int] | None:
+    """The (first, last) byte a single Range header asks of a file of `size` bytes; None sends the whole file (no header, or one this
+    server does not take, such as several ranges). ValueError when the range lies outside the file."""
+    found = _RANGE.fullmatch(header.strip())
+    if found is None or found.groups() == ("", ""):
+        return None
+    first, last = found.groups()
+    if not first:  # the last `last` bytes
+        start, end = max(0, size - int(last)), size - 1
+    else:
+        start, end = int(first), min(int(last), size - 1) if last else size - 1
+        if last and int(last) < start:
+            return None
+    if start >= size or end < start:
+        raise ValueError("outside the file")
+    return start, end
 
 
 # CHAT-01: a source withdrawn during an Ask refuses the whole answer; the notice names no source
@@ -1385,10 +1407,17 @@ class Handler(BaseHTTPRequestHandler):
             name = parts.path[len("/pages/") :]
             running = name == "photos" and self.site.scan.snapshot()["status"] == "running"
             # other pages show only the latest pictures at their foot: what is saved is enough, nothing is read for them
-            photos = _all_photos(self.site) if name in ("photos", "today", "travel") else atlas_photos.saved_catalogue(self.site.photos).photos
-            return self._send(
-                200, atlas_page_web.page(self.site.core_link, name, running=running, photos=photos, locate=atlas_photos.place_coordinates, docs=self.site.docs)
+            library = _photo_catalogue(self.site) if name in ("photos", "today", "travel") else atlas_photos.saved_catalogue(self.site.photos)
+            body = atlas_page_web.page(
+                self.site.core_link,
+                name,
+                running=running,
+                photos=library.photos,
+                videos=library.videos,
+                locate=atlas_photos.place_coordinates,
+                docs=self.site.docs,
             )
+            return self._send(200, body)
         if parts.path == "/photos/index":
             return self._send(200, render_index(self.site, query.get("notice", [""])[0][:200], self._photo_query(query)))
         if parts.path == "/apple":
@@ -2076,7 +2105,39 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, atlas_library_web.browser_page(self.site, query))
         if path == "/photos/image":  # UC-026: the selected photo, large
             return self._send(*thumb_response(self.site, query, atlas_photos.LARGE_SIZE))
+        if path == "/photos/video":
+            return self._send_video(query.get("f", [""])[0])
         self._photo_page(path, view={**self._photo_query(query), "f": query.get("f", [""])[0]}, notice=query.get("notice", [""])[0][:200])
+
+    def _send_video(self, relative: str) -> None:
+        """PHO-01: one listed video, in parts of VIDEO_CHUNK, with the byte ranges a browser's player asks for."""
+        try:
+            handle, size, kind = atlas_photos.open_video(self.site.photos, relative)
+        except (OSError, ValueError):
+            return self._send(404, b"Not found", "text/plain")
+        with handle:
+            try:
+                wanted = byte_range(self.headers.get("Range", ""), size)
+            except ValueError:
+                return self._send(416, b"", "text/plain", {"Content-Range": f"bytes */{size}"})
+            start, end = wanted if wanted else (0, size - 1)
+            left = end - start + 1
+            self.send_response(206 if wanted else 200)
+            self.send_header("Content-Type", kind)
+            self.send_header("Content-Length", str(left))
+            self.send_header("Accept-Ranges", "bytes")
+            if wanted:
+                self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            try:
+                handle.seek(start)
+                while left > 0 and (part := handle.read(min(VIDEO_CHUNK, left))):
+                    self.wfile.write(part)
+                    left -= len(part)
+            except OSError:  # the player stopped reading (paused, closed or skipped ahead): it asks again for what it needs
+                self.close_connection = True
 
     @staticmethod
     def _photo_query(query: dict) -> dict[str, str]:
