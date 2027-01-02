@@ -35,7 +35,7 @@ def test_subscriptions_price_rises_double_charges_and_large_payments():
     ]
     cards = {card["title"]: card for card in money_findings(records, TODAY)}
     assert cards["Price went up"]["value"] == "EUR 15.99" and "EUR 36.00 more a year" in cards["Price went up"]["detail"]
-    assert cards["Charged twice?"]["detail"].startswith("cafe charged this 2 times on 2027-01-18")
+    assert cards["Charged twice?"]["detail"].startswith("Cafe charged this 2 times on 2027-01-18")
     assert cards["2 monthly payments"]["value"] == "EUR 45.99 a month" and cards["2 monthly payments"]["detail"].startswith("EUR 551.88 a year if unchanged")
     assert cards["Unusually large"]["value"] == "EUR 900.00"
     assert money_findings([], TODAY) == [] and money_findings(records, date(2027, 6, 1)) == []
@@ -85,3 +85,17 @@ def test_this_day_in_an_earlier_year_brings_back_the_trip_and_the_camera_s_own_p
     told = atlas_page_web._on_this_day([], TODAY, [trip])
     assert "1 year ago" in told and "trip to Porto" in told
     assert atlas_page_web._on_this_day([], date(2027, 2, 20), [trip]) == ""
+
+
+def test_only_a_visited_trip_record_is_a_past_trip():
+    def row(status):
+        return {"id": status, "title": status, "fields": {"destination": "Porto", "starts": "2026-01-18", "ends": "2026-01-22", "journey_status": status}}
+
+    listing = {"records": [row(status) for status in ("visited", "planned", "not_taken")]}
+    assert [trip["id"] for trip in atlas_page_web.past_trips(lambda path: listing, TODAY)] == ["visited"]
+
+
+def test_a_page_shows_what_was_noticed_and_not_the_totals_it_already_shows():
+    card = {"kind": "money", "title": "Price went up", "value": "EUR 15.99", "detail": "StreamCo was EUR 12.99"}
+    shown = atlas_page_web._noticed({"insights": [card, card | {"title": "Spending in 2026-12"}]})
+    assert "Price went up" in shown and "Spending in" not in shown and atlas_page_web._noticed({}) == ""

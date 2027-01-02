@@ -407,6 +407,8 @@ def _simple_domain_cards(kind: str, source: Mapping[str, Any] | None) -> list[di
     if kind == "travel":
         count = len(source.get("quotes", [])) + len(source.get("unread", []))
         label = "Travel items"
+        if not count:
+            return []  # "0 travel items" beside a planned trip is not true of the owner's travel
     else:
         count = int(source.get("reading_count", 0))
         label = "Health readings"

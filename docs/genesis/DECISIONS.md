@@ -2140,8 +2140,14 @@ Owner's words: "Call it just home, it's not just energy". The Home and Energy pa
 
 ## 1 Jan 2027: pages tell the owner things (owner)
 
-Owner's words: "Finance should provide such leaks and other interesting facts and insights. Not just numbers and dashboards"; "they need harness the power of AI"; "Today should connect the dots". Recorded as INS-02. Code finds and computes; the local model words the card and picks for Today, and a reply with a number the code did not compute is dropped. Later the same day, owner: "Every fact needs to be accurate." A finding (INS-02) keeps the code's own words; the model may only choose and order it. Monthly payments need exactly one charge in each of three months, a price rise needs a price that had held, and a count is not shown when two entries may be the same thing. Nostalgia (owner: "it could be facts too", and payments are not nostalgic): on Today, where the owner was on this day in an earlier year (completed trips in the Travel records) and that day's photos with the place they were taken near. Only dates written by the camera count.
+Owner's words: "Finance should provide such leaks and other interesting facts and insights. Not just numbers and dashboards"; "they need harness the power of AI"; "Today should connect the dots". Recorded as INS-02. Code finds and computes; the local model words the card and picks for Today, and a reply with a number the code did not compute is dropped. Later the same day, owner: "Every fact needs to be accurate." A finding (INS-02) keeps the code's own words; the model may only choose and order it. Monthly payments need exactly one charge in each of three months, a price rise needs a price that had held, and a count is not shown when two entries may be the same thing. Nostalgia (owner: "it could be facts too", and payments are not nostalgic): on Today, where the owner was on this day in an earlier year (trips marked visited in the Travel records) and that day's photos with the place they were taken near. Only dates written by the camera count.
 
 ## 1 Jan 2027: the same bottom bar on every phone screen (owner)
 
+Also: what Atlas noticed is shown on the page it belongs to, not only on Today; a count of zero travel items is not shown.
+
 Chat had no "My life" button on iPhone and iPad. It has it now; the panel holds tiles only, so Chat keeps one place to type.
+
+## 2 Jan 2027: page faults found with filled pages (owner)
+
+Fixed: the map and News squeezed on Today; a zero travel count beside a planned trip; findings missing from their own pages; overlapping Finance labels; the chat box at the bottom of an empty Mac screen; count-only cards shown as news.

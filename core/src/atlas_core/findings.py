@@ -68,14 +68,16 @@ def money_findings(transactions: Sequence[Tx], today: date) -> list[dict[str, An
         cards.append(_money("Price went up", _sum(cur, now), f"{shop} was {_sum(cur, before)}. If it stays, {_sum(cur, (now - before) * 12)} more a year"))
     recent = (today - timedelta(days=COMING_DAYS)).isoformat()
     seen: dict[tuple[str, Decimal, str, str], int] = {}
+    written: dict[str, str] = {}
     for t in expenses:
         if t.day >= recent and t.merchant.strip():
             key = (t.day, abs(t.amount), t.currency, " ".join(t.merchant.casefold().split()))
+            written[key[3]] = t.merchant.strip()  # shown as the bank wrote it
             seen[key] = seen.get(key, 0) + 1
     twice = sorted(((key, n) for key, n in seen.items() if n > 1), key=lambda row: -row[0][1])
     if twice:
         (day, amount, cur, shop), count = twice[0]
-        cards.append(_money("Charged twice?", _sum(cur, amount), f"{shop} charged this {count} times on {day}. Check it was meant"))
+        cards.append(_money("Charged twice?", _sum(cur, amount), f"{written[shop]} charged this {count} times on {day}. Check it was meant"))
     if monthly:
         cur = monthly[0][1]
         same = [row for row in monthly if row[1] == cur]

@@ -46,6 +46,7 @@ HOME_CSS = """
 .home.fresh .chat-log{flex:0 0 auto;margin-top:auto;padding:0 0 28px}
 .home.fresh .composer{position:static;padding:0;background:none}
 .home.fresh .suggestions{margin-bottom:auto;padding-bottom:12vh}
+@media (min-width:821px){.home.fresh .composer:last-child{margin-bottom:auto;padding-bottom:12vh}}
 .home .hero{display:flex;flex-direction:column;align-items:center;gap:18px;text-align:center}
 .home .hmark{width:62px;height:62px;padding:13px;border-radius:21px;background:linear-gradient(145deg,#14675c,#0f2b27);fill:#a2d8c8;box-shadow:0 18px 34px -16px rgba(20,103,92,.7);animation:float 6s ease-in-out infinite}
 @keyframes float{50%{transform:translateY(-6px)}}

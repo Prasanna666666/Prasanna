@@ -323,7 +323,7 @@ def _money(answer: Mapping[str, Any], ctx: SimpleNamespace) -> str:
         )
     cells = ""
     if ring:
-        cells += f"<section class='tilecard w7' data-kind='ring'><h2>Where it went</h2>{_donut(ring['items'], ring['value'].split('.')[0], _short(months['items'][0]['label']) if months else '')}</section>"
+        cells += f"<section class='tilecard {'w7' if ahead else 'w12'}' data-kind='ring'><h2>Where it went</h2>{_donut(ring['items'], ring['value'].split('.')[0], _short(months['items'][0]['label']) if months else '')}</section>"
     if ahead:
         cells += f"<section class='tilecard w5 calm' data-kind='list'><h2>Left at month end</h2>{_figure(ahead['value'])}<ul class='rows'>{_bills(ctx) or _steps(ahead['items'])}</ul></section>"
     used = ("Spending by month", TITLE_CATEGORY_PREFIX, "Month-end balance", "Share of the last two months")
@@ -519,7 +519,7 @@ def trips(fetch: Any, today: date, *, past: bool = False) -> list[dict[str, Any]
         data = record.get("fields") or {}
         start, end = _day(data.get("starts")), _day(data.get("ends"))
         status = data.get("journey_status", "planned")
-        if (end or start) is None or ((end or start) < today) != past or status not in (("completed",) if past else ("planned", "underway")):
+        if (end or start) is None or ((end or start) < today) != past or status not in (("visited",) if past else ("planned", "underway")):
             continue
         rows.append(
             {
@@ -534,7 +534,7 @@ def trips(fetch: Any, today: date, *, past: bool = False) -> list[dict[str, Any]
 
 
 def past_trips(fetch: Any, today: date) -> list[dict[str, Any]]:
-    """The trips the owner completed: only a record marked completed is said to have happened."""
+    """the trips the owner took: only a record marked visited is said to have happened."""
     return trips(fetch, today, past=True)
 
 
@@ -664,7 +664,7 @@ def _weekday(iso: str) -> str:
 
 def _today(answer: Mapping[str, Any], ctx: SimpleNamespace) -> str:
     """Today is a front page. The Core (its model) picks the stories and their order; each story is drawn with its own area's picture."""
-    stories = [dict(c) for c in answer.get("insights", []) if not c.get("urgent")]
+    stories = [dict(c) for c in answer.get("insights", []) if not c.get("urgent") and not str(c.get("title", "")).startswith(_COUNTS)]
     burning = [c for c in answer.get("insights", []) if c.get("urgent")][:3]
     now = "".join(
         f"<a class='tilecard story urgent k-{_e(c.get('kind', ''))} {size}' href='{AREA_LINKS.get(str(c.get('kind', '')), '/today')}'><span class='kicker'>{_icon(c['kind']) if c.get('kind') in ICONS else ''}{_e(words(c.get('title', '')))}</span>"
@@ -764,7 +764,9 @@ def _story_art(kind: str, ctx: SimpleNamespace, planned: Sequence[Mapping[str, A
         return _line(readings(ctx.post, measures[0]["measure"], measures[0]["unit"]), tips=False) if measures else ""
     if kind == "travel" and planned and ctx.locate is not None:
         at = ctx.locate(planned[0]["place"])
-        return _map([{"title": planned[0]["place"], "latitude": at[0], "longitude": at[1]}]) if at else ""
+        drawn = _map([{"title": planned[0]["place"], "latitude": at[0], "longitude": at[1]}]) if at else ""
+        # the card it sits in is itself a link, and a link inside a link breaks the card apart
+        return re.sub(r"<a class='pin([^>]*?) href='[^']*'([^>]*)>(.*?)</a>", r"<span class='pin\1\2>\3</span>", drawn)
     return ""
 
 
@@ -777,7 +779,27 @@ def block(link: Any, name: str, *, photos: Sequence[Any] = (), locate: Callable[
     """The page body for one Core page: only what the Core and the owner's own catalogue hold; with none, the quiet empty picture."""
     fetch = getattr(link, "fetch", None)
     ctx = SimpleNamespace(fetch=fetch, post=getattr(link, "post", None), photos=photos, locate=locate, today=today or date.today(), docs=docs)  # noqa: DTZ011 - the day on this computer
-    return DRAW[name](_answer(fetch, name), ctx) or _empty(name)
+    answer = _answer(fetch, name)
+    drawn = DRAW[name](answer, ctx)
+    if name != "today":
+        drawn = _noticed(answer) + drawn
+    return drawn or _empty(name)
+
+
+# Cards that only repeat what the page already shows large: the month's total and change, and plain counts.
+_COUNTS = ("Recent documents", "Documents indexed", "Latest document date", "Travel items", "Health readings", "Trips on file")  # a count is not news
+_SHOWN_ALREADY = ("Spending in", "Change on last month", *_COUNTS)
+
+
+def _noticed(answer: Mapping[str, Any]) -> str:
+    """What Atlas noticed on this page's own data, first on the page."""
+    cards = [c for c in answer.get("insights", []) if not str(c.get("title", "")).startswith(_SHOWN_ALREADY)]
+    tiles = "".join(
+        f"<section class='tilecard story k-{_e(c.get('kind', ''))} {size}'><span class='kicker'>{_icon(c['kind']) if c.get('kind') in ICONS else ''}{_e(words(c.get('title', '')))}</span>"
+        f"<div class='figure'>{_e(words(c.get('value', '')))}</div><small>{_e(words(c.get('detail', '')))}</small></section>"
+        for c, size in zip(cards, _fill(len(cards)), strict=True)
+    )
+    return f"<section class='noticed' aria-label='Atlas noticed'>{_grid(tiles)}</section>" if tiles else ""
 
 
 # The earlier screens' addresses. Each now opens the one page for that part of life; what can be added or changed there is behind its "+" (`?view=records`).
@@ -955,7 +977,7 @@ a.tilecard{transition:transform .3s cubic-bezier(.2,.8,.2,1),box-shadow .3s}a.ti
 .pulse{background:linear-gradient(140deg,#7a1730,#b8324a 60%,#c8483f);grid-template-columns:1fr;gap:8px;padding-bottom:0}.pulse .line{height:170px;margin:0 calc(-1*clamp(24px,3.6cqi,40px))}.pulse .end{left:calc(100% - 26px)!important;display:none}
 .sun{background:radial-gradient(circle at 92% -10%,#d98b16,transparent 46%),linear-gradient(140deg,#5c3500,#8a5406 60%,#9c600a)}
 /* Today: a front page */
-.day{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-bottom:16px}.day>*{display:flex;flex-direction:column;min-width:0;padding:22px 22px 16px;border-radius:30px;box-shadow:var(--lift)}
+.day{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;margin-bottom:16px}.day>*{display:flex;flex-direction:column;min-width:0;padding:22px 22px 16px;border-radius:30px;box-shadow:var(--lift)}
 .forecast{position:relative;overflow:hidden;color:#fff;background:linear-gradient(155deg,#2b6c8f,#4d9aa6)}.on-clear{background:linear-gradient(155deg,#d9822b,#efb04a)}.on-rain,.on-storm{background:linear-gradient(155deg,#22384f,#3f6b86)}.on-snow,.on-fog{background:linear-gradient(155deg,#5b7486,#93aab5)}
 .forecast svg{fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}.forecast>svg{position:absolute;right:14px;top:14px;width:104px;height:104px;opacity:.9}.forecast .figure,.forecast li span,.forecast li b,.forecast li small{color:inherit}.forecast .figure{font-size:4rem;line-height:1;font-weight:650;letter-spacing:-.04em}.forecast p{margin:6px 0 0;font-weight:600;color:inherit}
 .forecast ul,.plan-card ul{list-style:none;margin:auto 0 0;padding:0;display:grid}.forecast li{display:grid;grid-template-columns:3em 24px 1fr auto;gap:10px;align-items:center;padding:8px 0;border-top:1px solid rgba(255,255,255,.22)}.forecast li svg{width:22px;height:22px}.forecast li small{color:inherit;opacity:.9}
@@ -968,7 +990,7 @@ a.tilecard{transition:transform .3s cubic-bezier(.2,.8,.2,1),box-shadow .3s}a.ti
 .cover .kicker{color:#fff;font-size:1rem}.cover h2{margin:4px 0 0;font-size:clamp(3rem,9cqi,6rem);line-height:.95;letter-spacing:-.055em;color:#fff}
 .count{text-align:right;line-height:1}.count b{display:block;font-size:clamp(2.6rem,7cqi,4.6rem);letter-spacing:-.05em}.count small{color:#fff;font-size:1rem;font-weight:600}
 .story{gap:8px}.story .columns,.story .line{height:110px;margin-top:auto}.story .columns li>span{display:none}.story .figure{font-size:clamp(1.7rem,3.6cqi,2.5rem);white-space:normal}.story>small{color:var(--muted);font-size:.95rem}.story .kicker{color:var(--accent)}
-.burning{margin-bottom:22px}.burning h2{margin:0;font-size:1.05rem;color:var(--muted);font-weight:600}.burning .bento{margin-top:12px}.day>*{padding:20px 22px 12px}.wear{align-content:start}.day>.wear{grid-column:1/-1}.day>.later{order:0}.wear ul{grid-template-columns:repeat(auto-fit,minmax(180px,1fr))!important}.forecast li{padding:5px 0}.forecast ul{margin-top:12px}.forecast .figure{font-size:3.2rem}.forecast>svg{width:76px;height:76px}.story.urgent{background:color-mix(in srgb,var(--accent) 12%,var(--surface))}.story.urgent .figure{color:var(--accent)}
+.noticed{margin-bottom:18px}@media (max-width:760px){.noticed .bento>.story{grid-column:1/-1!important}}.burning{margin-bottom:22px}.burning h2{margin:0;font-size:1.05rem;color:var(--muted);font-weight:600}.burning .bento{margin-top:12px}.day>*{padding:20px 22px 12px}.wear{align-content:start}.day>.wear{grid-column:1/-1}.day>.later{order:0}.wear ul{grid-template-columns:repeat(auto-fit,minmax(180px,1fr))!important}.forecast li{padding:5px 0}.forecast ul{margin-top:12px}.forecast .figure{font-size:3.2rem}.forecast>svg{width:76px;height:76px}.story.urgent{background:color-mix(in srgb,var(--accent) 12%,var(--surface))}.story.urgent .figure{color:var(--accent)}
 .k-money{--accent:#1f5fae}.k-wellbeing{--accent:#b3313f}.k-papers,.k-inbox{--accent:#5546b8}.k-travel{--accent:#3d6a17}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .k-money{--accent:#9cc4f7}:root:not([data-theme="light"]) .k-wellbeing{--accent:#ffa3a5}:root:not([data-theme="light"]) :is(.k-papers,.k-inbox){--accent:#beb5ff}:root:not([data-theme="light"]) .k-travel{--accent:#b5da8b}}
 :root[data-theme="dark"] .k-money{--accent:#9cc4f7}:root[data-theme="dark"] .k-wellbeing{--accent:#ffa3a5}:root[data-theme="dark"] :is(.k-papers,.k-inbox){--accent:#beb5ff}:root[data-theme="dark"] .k-travel{--accent:#b5da8b}
