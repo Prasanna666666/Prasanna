@@ -265,19 +265,13 @@ def test_photo_thumbnail_refuses_a_symlink_even_inside_the_folder(tmp_path):
 def test_photo_snapshot_is_newest_first_so_a_capped_read_keeps_the_latest(tmp_path):
     """ledger L25 (photo_index.py metadata_snapshot): the snapshot came back in table order and app.py cuts it at its input limit, so a capped
     timeline could keep older photos and drop newer ones. The snapshot is ordered newest first before any cut."""
-    import sqlite3
-    import threading
-    from types import SimpleNamespace
-
     from atlas_core.photo_index import PhotoIndex
 
-    conn = sqlite3.connect(":memory:")
-    conn.execute("CREATE TABLE photos (id TEXT, kind TEXT, taken TEXT, captured TEXT, details TEXT)")
+    index = PhotoIndex(tmp_path / "photos.db", "k" * 64, tmp_path, "photos", access=SimpleAccess())
     stamps = {"march": "2026-03-05T10:00:00+00:00", "january": "2026-01-05T10:00:00+00:00", "may": "2026-05-05T10:00:00+00:00"}
     for name, stamp in stamps.items():
-        conn.execute("INSERT INTO photos VALUES (?, 'photo', ?, NULL, '{}')", (name, stamp))
-    fake = SimpleNamespace(_lock=threading.Lock(), _conn=conn, source_type="photos")
-    ordered = [record.record_id for record in PhotoIndex.metadata_snapshot(fake)]
+        index._conn.execute("INSERT INTO photos (id, kind, taken, version, epoch) VALUES (?, 'photo', ?, '', 0)", (name, stamp))
+    ordered = [record.record_id for record in index.metadata_snapshot()]
     assert ordered == ["may", "march", "january"]
 
 

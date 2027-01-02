@@ -292,10 +292,9 @@ PAGE_READ_SECONDS = 2.0  # a page reads new photos for this long at most; the re
 
 
 def _photo_catalogue(site):
-    with site.lock:
-        if site.scan.snapshot()["status"] == "running":
-            return atlas_photos.saved_catalogue(site.photos)  # never block foreground on the scan lock
-        return atlas_photos.catalogued(site.photos, seconds=PAGE_READ_SECONDS)
+    if site.scan.snapshot()["status"] == "running":
+        return atlas_photos.saved_catalogue(site.photos)  # never block foreground on the scan lock
+    return atlas_photos.catalogued(site.photos, seconds=PAGE_READ_SECONDS)  # it has its own lock: other pages do not wait on photo reading
 
 
 def _all_photos(site) -> list:

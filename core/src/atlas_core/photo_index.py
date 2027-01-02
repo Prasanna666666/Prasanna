@@ -109,6 +109,25 @@ class PhotoRef:
     version_sha256: str
 
 
+@dataclass(frozen=True)
+class _Held:
+    """What the pages and the reading agent need from one row, worked out once for each version of the row."""
+
+    record: Record | None
+    things: tuple[str, ...]
+    reading: tuple[str, str, bool] | None
+
+
+def _held(source_id: str, source_type: str, kind: str, taken: str, version: str, captured: str | None, raw: str) -> _Held:
+    details = json.loads(raw)
+    seen = seen_text(details)
+    return _Held(
+        snapshot_record(source_id, source_type, kind, taken, captured, details),
+        tuple(details["shows"].split(", ")) if "shows" in details else (),
+        (hashlib.sha256(f"{version}\n{seen}".encode()).hexdigest(), taken if captured is None else captured, False) if seen else None,
+    )
+
+
 class PhotoIndex:
     """Index of the photo folder's metadata in SQLite, with search results capped at the photo result limit."""
 
@@ -125,6 +144,9 @@ class PhotoIndex:
         self._last_scan = float("-inf")
         self._counted = (float("-inf"), 0)  # when the looked-at photos were last counted, and how many
         self._scan_requested = False
+        self._rows_held: dict[str, _Held] | None = None  # every row as last read, so a page does not read the whole library again
+        self._rows_stale: set[str] = set()  # ids written or removed since
+        self._newest_first: list[Record] | None = None
         self.every: Callable[[], float | None] = lambda: SCAN_INTERVAL_SECONDS  # the owner's update frequency; None: only when asked
         self._conn = connect(path, key)
         self._conn.isolation_level = None  # explicit transactions only
@@ -145,6 +167,9 @@ class PhotoIndex:
                 self._conn.execute(f"ALTER TABLE photos ADD COLUMN {column}")  # the filterable fields, so a search runs in the database
         self._conn.execute("CREATE INDEX IF NOT EXISTS photos_by_time ON photos (COALESCE(captured, taken), id)")  # newest first, without a sort
         self._conn.execute("CREATE INDEX IF NOT EXISTS photos_by_place ON photos (latitude, longitude)")  # the place box is read from the index
+        self._conn.execute("CREATE INDEX IF NOT EXISTS photos_by_epoch ON photos (epoch)")  # the counts below are read from indexes, not from every row
+        self._conn.execute("CREATE INDEX IF NOT EXISTS photos_by_kind ON photos (kind)")
+        self._conn.execute("CREATE INDEX IF NOT EXISTS photos_looked ON photos (kind) WHERE instr(details, '\"looked\"')>0")
         self._conn.execute("UPDATE photos SET stat='' WHERE instr(details, 'content_sha256')=0")  # read again once for the content digest (UC-057)
         mode = "precise" if self._precise_location else f"rounded-{LOCATION_DECIMALS}dp"
         if self._meta("location_precision") != mode:  # rows stored under the other setting are read again once, so the stored place follows the setting
@@ -231,6 +256,35 @@ class PhotoIndex:
         except BaseException:
             self._conn.execute("ROLLBACK")
             raise
+        self._rows_stale.update(row[0] for row in changed)
+        self._rows_stale.update(row[0] for row in gone)
+
+    def refresh(self) -> dict[str, _Held]:
+        """Every row as the pages need it: all read the first time, later only the rows written since. The maintenance loop calls it too, so a page
+        seldom waits for the first read."""
+        select = "SELECT id, kind, taken, version, captured, details FROM photos"
+        with self._lock:
+            held = self._rows_held
+            if held is None:
+                held = self._rows_held = {row[0]: _held(row[0], self.source_type, *row[1:]) for row in self._conn.execute(select)}
+                self._rows_stale.clear()
+                self._newest_first = None
+            elif self._rows_stale:
+                stale = list(self._rows_stale)
+                found: dict[str, _Held] = {}
+                for start in range(0, len(stale), WRITE_PART):
+                    part = stale[start : start + WRITE_PART]
+                    marks = ",".join("?" * len(part))
+                    for row in self._conn.execute(f"{select} WHERE id IN ({marks})", part):  # nosec B608 - only placeholders are built
+                        found[row[0]] = _held(row[0], self.source_type, *row[1:])
+                for source_id in stale:
+                    before, now = held.pop(source_id, None), found.get(source_id)
+                    if now is not None:
+                        held[source_id] = now
+                    if (before and before.record) != (now and now.record):  # what a photo shows does not move it on the timeline
+                        self._newest_first = None
+                self._rows_stale.clear()
+            return held
 
     def run(self, _batch: int = 10, *, yield_to: Any = None) -> dict[str, Any]:
         """Bring the rows up to date with the folder, if the owner's grant is current. Unchanged photos are kept as they are;
@@ -310,12 +364,12 @@ class PhotoIndex:
                 "UPDATE photos SET details=?, haystack=? WHERE id=?",
                 (json.dumps(details, sort_keys=True), _columns(row[0], details)[4] + seen_text(details).lower(), source_id),
             )
+            self._rows_stale.add(source_id)
 
     def shown(self, limit: int = 12) -> list[tuple[str, int]]:
         """The things most photos show, with how many photos show each."""
         with self._lock:
-            rows = self._conn.execute("SELECT details FROM photos WHERE instr(details, '\"shows\"')>0").fetchall()
-        return Counter(thing for (raw,) in rows for thing in json.loads(raw)["shows"].split(", ")).most_common(limit)
+            return Counter(thing for row in self.refresh().values() for thing in row.things).most_common(limit)
 
     def looked(self) -> int:
         """How many photos have been looked at; counted at most every ten seconds, for the status bar."""
@@ -435,15 +489,13 @@ class PhotoIndex:
         """The timeline's view of the index (PHO-03): each photo's kind, time and pixel size as a photo record. The EXIF capture time is used
         when it carries a zone; one without a zone cannot be placed in a UTC month, so the file's time stands for it."""
         with self._lock:
-            rows = self._conn.execute("SELECT id, kind, taken, captured, details FROM photos").fetchall()
-        found = []
-        for source_id, kind, taken, captured, raw in rows:
-            record = snapshot_record(source_id, self.source_type, kind, taken, captured, json.loads(raw))
-            if record is not None:
-                found.append(record)  # a row that does not fit the photo record is left out, never shown half-formed
-        # newest first, so a snapshot cut at its input limit keeps the newest photos, not whichever rows the table returned first
-        found.sort(key=lambda record: (_moment(record.fields["taken"]), record.record_id), reverse=True)
-        return found
+            held = self.refresh()
+            if self._newest_first is None:
+                found = [row.record for row in held.values() if row.record is not None]  # a row that does not fit is left out, never shown half-formed
+                # newest first, so a snapshot cut at its input limit keeps the newest photos, not whichever rows the table returned first
+                found.sort(key=lambda record: (_moment(record.fields["taken"]), record.record_id), reverse=True)
+                self._newest_first = found
+            return list(self._newest_first)
 
     def search(self, source_type: str, query: str) -> list[dict[str, Any]]:
         """UC-L24 / PHO-02 for Ask: a photo whose file name or recorded details contain every word is one passage, its text the photo's
@@ -486,8 +538,7 @@ class PhotoIndex:
         if not self._access.permitted(self.source_type):
             return None
         with self._lock:
-            rows = self._conn.execute("SELECT id, version, COALESCE(captured, taken), details FROM photos").fetchall()
-        return {r[0]: (hashlib.sha256(f"{r[1]}\n{seen}".encode()).hexdigest(), r[2], False) for r in rows if (seen := seen_text(json.loads(r[3])))}
+            return {source_id: row.reading for source_id, row in self.refresh().items() if row.reading is not None}
 
     def request_scan(self) -> None:
         """Ask for a scan at the next round, without waiting for the interval (the owner's 'index now')."""
@@ -519,6 +570,8 @@ class PhotoIndex:
             except BaseException:
                 self._conn.execute("ROLLBACK")
                 raise
+            self._rows_held, self._newest_first = None, None  # nothing of a revoked folder stays in memory
+            self._rows_stale.clear()
             self._conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")  # the WAL's copies of the purged pages go to the file and the WAL is reset
 
 

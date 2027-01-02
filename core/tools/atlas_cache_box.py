@@ -52,6 +52,11 @@ def locked() -> bool:
     return _box is None
 
 
+def active() -> object:
+    """The key now in use, only to tell whether data opened earlier was opened with it."""
+    return _box
+
+
 def key_from_keychain(items: KeychainItems | None = None) -> bytes:
     """The website's 256-bit cache key from the Keychain, created on first use (the Core's store rules: never overwritten)."""
     return bytes.fromhex((items or KeychainItems()).secret(KEY_NAME))

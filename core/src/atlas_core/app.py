@@ -2482,9 +2482,16 @@ class Core:
         if self.operations is not None:
             self.operations.sweep_approval_previews()
         self._index_slice()
+        self._keep_photo_rows()
         self._read_new_items()
         self._prepare_replies()
         self._look_at_photos()
+
+    def _keep_photo_rows(self) -> None:
+        """The Photos page is answered from these rows, without reading the whole library while the owner waits."""
+        for index in self.indexes.values():
+            if isinstance(index, PhotoIndex) and self.access.permitted(index.source_type):
+                index.refresh()
 
     def _read_new_items(self) -> None:
         """The reading agent: every item of the ledger's sources, newest first, one window per model call, a few calls per round. A question

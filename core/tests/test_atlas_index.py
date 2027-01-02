@@ -94,7 +94,7 @@ def test_a_stop_keeps_the_chunks_already_finished(folder, monkeypatch):
     monkeypatch.setattr(atlas_index, "CHUNK", 1)
     job = ScanJob()
     job.begin()
-    real_save = atlas_index.save_cache
+    real_save = atlas_index.add_to_cache
     calls = []
 
     def stop_after_first_chunk(*args, **kwargs):
@@ -102,10 +102,10 @@ def test_a_stop_keeps_the_chunks_already_finished(folder, monkeypatch):
         calls.append(1)
         job.stop_requested.set()
 
-    monkeypatch.setattr(atlas_index, "save_cache", stop_after_first_chunk)
+    monkeypatch.setattr(atlas_index, "add_to_cache", stop_after_first_chunk)
     run_scan(folder, job, use_clip=False)
     assert job.status == "stopped" and job.done == 1
-    monkeypatch.setattr(atlas_index, "save_cache", real_save)
+    monkeypatch.setattr(atlas_index, "add_to_cache", real_save)
     rest = job_run(folder)
     assert rest.reused == 1 and rest.computed == 2  # the finished photo was kept, the rest were done now
 

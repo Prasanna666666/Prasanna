@@ -109,12 +109,19 @@ def place_groups(located: Sequence[tuple[float, float, str | None, str | None]],
     index's place name when its photos carry one; else the local model names it from its counts and dates (`namer`, sent no coordinates);
     else it is labelled by its dates ("Photos from March 2024"). Each row is a label, a photo count and how the label was made; no coordinates leave here."""
     groups: list[dict[str, Any]] = []
+    cells: dict[
+        tuple[int, int, int], list[int]
+    ] = {}  # the groups whose first photo is in each cube of PLACE_RADIUS_KM, so a photo is compared with near ones only
     for lat, lon, taken, place in sorted(located, key=lambda row: (row[0], row[1], row[2] or "", row[3] or "")):
-        for group in groups:
+        cell = _cell(lat, lon)
+        near = sorted(number for step in _AROUND for number in cells.get((cell[0] + step[0], cell[1] + step[1], cell[2] + step[2]), ()))
+        for number in near:  # oldest group first: the same group the photo would join if every group were tried
+            group = groups[number]
             if _km_between(group["lat"], group["lon"], lat, lon) <= PLACE_RADIUS_KM:
                 group["members"].append((taken, place))
                 break
         else:
+            cells.setdefault(cell, []).append(len(groups))
             groups.append({"lat": lat, "lon": lon, "members": [(taken, place)]})
     groups.sort(key=lambda group: -len(group["members"]))  # stable: equal counts keep the group order of the sorted photos
     rows: list[dict[str, Any]] = []
@@ -152,14 +159,17 @@ def event_groups(moments: Sequence[tuple[str, str]]) -> list[dict[str, Any]]:
             runs[-1].append(day)
         else:
             runs.append([day])
+    places: dict[str, list[str]] = {}
+    for day, place in moments:
+        if place:
+            places.setdefault(day, []).append(place)
     events = []
-    for run in runs:
-        days = set(run)
-        names = Counter(place for day, place in moments if day in days and place)
+    for run in runs[-MAX_EVENTS:]:  # only the newest are shown
+        names = Counter(place for day in run for place in places.get(day, ()))
         events.append(
             {"first": run[0], "last": run[-1], "photos": sum(per_day[day] for day in run), "place": names.most_common(1)[0][0][:MAX_NAME] if names else ""}
         )
-    return events[::-1][:MAX_EVENTS]
+    return events[::-1]
 
 
 def _ask(namer: Callable[[list[str]], str], facts: list[str]) -> str:
@@ -196,6 +206,16 @@ def _date_label(dates: tuple[str, str] | None) -> str:
     first, last = (date.fromisoformat(stamp) for stamp in dates)
     start = first.strftime("%B %Y")
     return f"Photos from {start}" if start == last.strftime("%B %Y") else f"Photos from {start} to {last.strftime('%B %Y')}"
+
+
+_AROUND = tuple((x, y, z) for x in (-1, 0, 1) for y in (-1, 0, 1) for z in (-1, 0, 1))
+
+
+def _cell(lat: float, lon: float) -> tuple[int, int, int]:
+    """The cube of PLACE_RADIUS_KM a point on the globe is in. Two points within that distance are in the same or a touching cube (poles and date line too)."""
+    p, q = math.radians(lat), math.radians(lon)
+    scale = EARTH_RADIUS_KM / PLACE_RADIUS_KM
+    return math.floor(scale * math.cos(p) * math.cos(q)), math.floor(scale * math.cos(p) * math.sin(q)), math.floor(scale * math.sin(p))
 
 
 def _km_between(lat1: float, lon1: float, lat2: float, lon2: float) -> float:

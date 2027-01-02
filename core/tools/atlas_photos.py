@@ -332,6 +332,7 @@ CATALOGUE_FILE = "catalogue.json"
 LEGACY_PROGRESS = "legacy-catalogue-progress.json"
 CATALOGUE_VERSION = 1
 SAVE_EVERY = 50  # rows are saved this often while photos are being read
+SAVE_SHARE = 20  # and no sooner than this many times the last save's duration after it
 NEW_PER_VIEW = 200  # opening the page reads at most this many new photos; the owner starts a scan for the rest
 MAX_PAGE_DIGITS = 9
 MIN_DUPLICATE_MEMBERS = 2
@@ -341,14 +342,29 @@ ROW_KEYS = frozenset({"size_bytes", "mtime", "taken", "source", "kind", "album",
 _catalogue_lock = threading.RLock()
 
 
+_rows_held: tuple[tuple, dict[str, dict]] | None = None  # the saved rows as last opened: opening them takes seconds for a large library
+
+
 def _rows(folder: Path) -> dict[str, dict]:
     """The saved rows, whatever format wrote them: each row is checked on its own (see _usable), so a row an earlier format kept is reused."""
+    global _rows_held  # noqa: PLW0603 - one held copy for the one photos folder
     if cache_box.locked():
+        _rows_held = None
         return {}
-    data = cache_box.load_json(folder / CACHE_DIR / CATALOGUE_FILE, "catalogue")  # SEC-06: sealed; empty without a key
+    path = folder / CACHE_DIR / CATALOGUE_FILE
+    try:
+        info = path.stat()
+    except OSError:
+        return {}
+    key = (path, info.st_mtime_ns, info.st_size, info.st_ino, cache_box.active())
+    held = _rows_held
+    if held is not None and held[0] == key:
+        return dict(held[1])
+    data = cache_box.load_json(path, "catalogue")  # SEC-06: sealed; empty without a key
     if not isinstance(data, dict) or not isinstance(data.get("files"), dict):
         return {}
-    return data["files"]
+    _rows_held = (key, data["files"])
+    return dict(data["files"])
 
 
 def _usable(row: object) -> bool:
@@ -429,7 +445,7 @@ def _walk_catalogue(folder: Path, result: PhotoResult, limit: int | None, stoppe
 
 def _photos_from_rows(rows: dict[str, dict], result: PhotoResult) -> PhotoResult:
     for rel, row in rows.items():
-        if not _usable(row) or Path(rel).is_absolute() or any(p.startswith(".") for p in Path(rel).parts):
+        if not _usable(row) or rel.startswith(("/", ".")) or "/." in rel:  # plain text checks: a Path for every row takes long for a large library
             continue
         if row.get("unreadable"):
             result.unreadable.append(rel)
@@ -590,6 +606,7 @@ def catalogued(
         selected = fresh if budget is None else fresh[:budget]
         reading(0, len(selected))
         until = None if seconds is None else time.monotonic() + seconds
+        save_took, saved_at = 0.0, 0.0
         for _, rel, path in selected:
             if stopped():
                 result.cancelled = True
@@ -600,8 +617,12 @@ def catalogued(
                 rows[rel] = _row(folder, path)
                 read += 1
                 reading(read, len(selected))
-                if read % SAVE_EVERY == 0:  # a long scan shows what it has read, and keeps it if it is stopped
+                # a long scan shows what it has read, and keeps it if it is stopped; saving a large catalogue takes at most a twentieth of the scan
+                if read % SAVE_EVERY == 0 and time.monotonic() - saved_at >= SAVE_SHARE * save_took:
+                    started = time.monotonic()
                     _save_rows(folder, rows if result.coverage_complete else saved | rows)
+                    saved_at = time.monotonic()
+                    save_took = saved_at - started
             except OSError:
                 result.coverage_complete = False
         result.waiting = len(fresh) - read
@@ -711,6 +732,7 @@ def content_search(folder: Path, query: str, limit: int = 20, **filters) -> list
 
 CACHE_DIR = ".atlas-cache"
 CACHE_FILE = "photos.json"
+CACHE_PARTS = "photos.part-*.json"
 
 
 def _cache_path(folder: Path) -> Path:
@@ -720,16 +742,46 @@ def _cache_path(folder: Path) -> Path:
 def load_cache(folder: Path) -> dict:
     """Saved per-photo data keyed by SHA-256: {"clip": [floats], "ocr": [lines]}. Sealed (SEC-06). Missing, locked or damaged = empty (rebuilt as needed)."""
     data = cache_box.load_json(_cache_path(folder), "photos")
-    return data if isinstance(data, dict) else {}
+    found = data if isinstance(data, dict) else {}
+    for part in _cache_parts(folder):
+        added = cache_box.load_json(part, "photos")
+        for digest, value in (added if isinstance(added, dict) else {}).items():
+            found.setdefault(digest, {}).update(value)
+    return found
+
+
+def _cache_parts(folder: Path) -> list[Path]:
+    """The checkpoints written since the cache was last saved whole, oldest first."""
+    return sorted((folder / CACHE_DIR).glob(CACHE_PARTS))
+
+
+def add_to_cache(folder: Path, entries: dict) -> None:
+    """Keep what was just read, sealed, in a file of its own. Rewriting the whole cache each time stopped every page for seconds on a large library."""
+    try:
+        cache_box.save_json(folder / CACHE_DIR / CACHE_PARTS.replace("*", f"{time.time_ns():020d}"), "photos", entries)
+    except cache_box.CacheLocked:
+        return
+
+
+def cache_is_plain(folder: Path) -> bool:
+    """True for a cache file from before SEC-06, which the next save must write sealed."""
+    try:
+        with _cache_path(folder).open("rb") as handle:
+            return not handle.read(16).startswith(b'{"v": ')
+    except OSError:
+        return False
 
 
 def save_cache(folder: Path, cache: dict, present: set[str]) -> None:
     """Write the cache sealed, keeping only photos that are still in the folder. With no key active nothing is written (fails closed; the photos are read again)."""
     kept = {digest: value for digest, value in cache.items() if digest in present}
+    parts = _cache_parts(folder)  # listed before the write: what they hold is in `cache`
     try:
         cache_box.save_json(_cache_path(folder), "photos", kept)
     except cache_box.CacheLocked:
         return
+    for part in parts:
+        part.unlink(missing_ok=True)
 
 
 def _clip_vectors(folder: Path, photos: list[Photo], cache: dict) -> dict[str, list[float]]:

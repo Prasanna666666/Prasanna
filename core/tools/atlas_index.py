@@ -33,6 +33,8 @@ from atlas_photos import (
     _ocr_for,
     _sha,
     _taken,
+    add_to_cache,
+    cache_is_plain,
     catalogued,
     duplicates,
     events,
@@ -249,12 +251,15 @@ def run_scan(folder: Path, job: ScanJob, use_clip: bool) -> None:
                 _ocr_for(folder, photo, cache)
                 if "meta" not in entry:
                     entry["meta"] = _meta(folder / photo.file)
-            save_cache(folder, cache, present)
+            if missing:
+                add_to_cache(folder, {p.digest: cache[p.digest] for p in chunk})
             computed = len(missing)
             with job.lock:
                 job.done += len(chunk)
                 job.computed += computed
                 job.reused += len(chunk) - computed
+        if cache_is_plain(folder) or any(digest not in present for digest in cache):  # a removed photo's data goes, once, at the end
+            save_cache(folder, cache, present)
         status = "stopped" if job.stop_requested.is_set() and job.done < len(photos) else "done"
         job.update(status=status, finished=datetime.now(UTC).isoformat(timespec="seconds"))
     except Exception as error:  # noqa: BLE001 - shown to the owner; the scan stops and can be run again
