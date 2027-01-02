@@ -314,7 +314,7 @@ def test_a_partly_readable_file_waiting_to_be_read_is_counted_once(tmp_path):
 
 
 def test_one_item_the_reader_fails_on_does_not_hold_up_the_others(tmp_path):
-    ledger = _ledger(tmp_path, _Source({"a": LETTER, "b": LETTER.replace("412.50", "99.00")}))
+    ledger = _ledger(tmp_path, _Source({"a": LETTER.replace("412.50", "99.00"), "b": LETTER}))  # the newer one, b, is read first
     ledger.sync("documents")
 
     def reader(_source, window, _tier):
