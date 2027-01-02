@@ -1,0 +1,70 @@
+{
+  "eggs": [
+    "egg",
+    "eggs",
+    "egg white",
+    "ei",
+    "eieren",
+    "eiwitpoeder",
+    "oeuf",
+    "œuf",
+    "oeufs",
+    "œufs",
+    "अंडा",
+    "अंडे"
+  ],
+  "fish": [
+    "fish",
+    "salmon",
+    "anchovy",
+    "anchovies",
+    "vis",
+    "zalm",
+    "ansjovis",
+    "poisson",
+    "saumon",
+    "anchois",
+    "मछली"
+  ],
+  "meat": [
+    "beef",
+    "pork",
+    "chicken",
+    "lamb",
+    "gelatin",
+    "gelatine",
+    "rundvlees",
+    "varkensvlees",
+    "kip",
+    "lam",
+    "gélatine",
+    "bœuf",
+    "poulet",
+    "मांस"
+  ],
+  "mushrooms": [
+    "mushroom",
+    "mushrooms",
+    "champignon",
+    "champignons",
+    "paddenstoel",
+    "paddenstoelen",
+    "मशरूम"
+  ],
+  "dairy": [
+    "milk",
+    "butter",
+    "whey",
+    "cheese",
+    "melk",
+    "boter",
+    "wei",
+    "kaas",
+    "lait",
+    "beurre",
+    "fromage",
+    "दूध",
+    "मक्खन",
+    "पनीर"
+  ]
+}

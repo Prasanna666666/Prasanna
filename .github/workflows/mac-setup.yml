@@ -1,0 +1,57 @@
+name: Mac set-up
+# Runs the owner's own set-up on a clean hosted Mac, with a small real model: install, sign, check, start, read a made-up PDF, answer one question. Only synthetic data.
+on:
+  push:
+    branches: [genesis-stage2-foundation]
+    paths: ["scripts/setup_mac.sh", "scripts/website_app.sh", "scripts/start_atlas.command", "scripts/get_model.py", "scripts/mac_smoke.py", "apps/host/**", "core/src/atlas_core/sandbox.py", "core/src/atlas_core/serve.py", "core/tools/atlas_core_setup.py", ".github/workflows/mac-setup.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  setup:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-26]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - name: Set up Atlas as the owner would
+        env:
+          ATLAS_SETUP_QUIET: "1"
+          ATLAS_BRANCH: ${{ github.ref_name }}
+          ATLAS_MODEL_REPO: mlx-community/gemma-4-e2b-it-4bit
+          ATLAS_LOAD_DIAGNOSTIC: "1"  # prints what the model answered to the made-up sample questions, never owner text
+          ATLAS_DEVELOPER_DIR: /Library/Developer/CommandLineTools  # as on a Mac without Xcode
+        run: /bin/bash scripts/setup_mac.sh && test -x "$HOME/Applications/Atlas.app/Contents/MacOS/AtlasMacApp"
+      - name: The recommended models exist
+        if: always()
+        run: |
+          for m in gemma-4-26b-a4b-it-6bit gemma-4-26b-a4b-it-4bit gemma-4-e4b-it-4bit; do
+            "$HOME/atlas/.atlas-venv/bin/python3" -c "from huggingface_hub import HfApi; i=HfApi().model_info('mlx-community/$m', files_metadata=True); print('$m', i.sha, round(sum(s.size or 0 for s in i.siblings)/1e9,1), 'GB', (i.config or {}).get('model_type'))"
+          done
+      - name: Read a document and answer a question
+        if: always()
+        working-directory: /Users/runner/atlas
+        run: .atlas-venv/bin/python3 scripts/mac_smoke.py
+      - name: One click on Atlas, one click on Atlas Website
+        if: always()
+        run: |
+          rm -f "$HOME/Library/Application Support/Atlas/Core/core.sock"  # left behind by the test step before this one
+          open "$HOME/Applications/Atlas.app"
+          for _ in $(seq 60); do launchctl print "gui/$(id -u)/com.atlas.core" >/dev/null 2>&1 && [ -S "$HOME/Library/Application Support/Atlas/Core/core.sock" ] && break; sleep 2; done
+          launchctl print "gui/$(id -u)/com.atlas.core" | grep -m1 state
+          "$HOME/Applications/Atlas Website.app/Contents/MacOS/AtlasWebsite" || { tail -40 "$HOME/Library/Application Support/Atlas/website/website.log"; exit 1; }
+          curl -s -o /dev/null -w "website %{http_code}\n" http://127.0.0.1:8765/healthz
+      - name: The closed document and model workers
+        if: always()
+        working-directory: /Users/runner/atlas/core
+        run: ../.atlas-venv/bin/python3 -m pytest -q -p no:cacheprovider tests/test_document_worker.py tests/test_worker_boundaries.py tests/test_mac_setup.py
+      - name: The same model answering on this Mac's chip, with every answer and its time printed
+        if: always()
+        working-directory: /Users/runner/atlas
+        run: |
+          .atlas-venv/bin/python3 -m pip install -q pytest pillow pyyaml
+          .atlas-venv/bin/python3 -c "import pathlib, sys; sys.path.insert(0, 'scripts'); import get_model; p = pathlib.Path.home() / 'timing-data' / 'models' / '.load' / 'model'; p.mkdir(parents=True); get_model.download('mlx-community/gemma-4-e2b-it-4bit', p)"
+          cd core && ATLAS_REAL_MODEL_DIR="$HOME/timing-data/models/.load/model" ../.atlas-venv/bin/python3 -m pytest -q -s -p no:cacheprovider --tb=short tests/test_real_model.py

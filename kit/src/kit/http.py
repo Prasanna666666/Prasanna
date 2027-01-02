@@ -127,8 +127,9 @@ class ModuleHandler(JsonHandler):
         except Fail as failure:
             self._fail(failure.status, failure.message)
         except Exception as exc:  # noqa: BLE001 - the error boundary of a request: report it, log it, keep serving
-            log.failed("request failed", exc, path=path)
-            self._fail(500, f"{type(exc).__name__}: {exc} (in {log.where(exc)})")
+            # The log keeps the type and the place, never the message: a message can quote private text.
+            log.failed("request failed", exc, path=path, where=log.where(exc))
+            self._fail(500, "The request could not be completed.")
         finally:
             conn.close()
 
@@ -156,7 +157,7 @@ def call_local(base: str, method: str, path: str, header: str, unavailable: str,
         headers={header: "1", "Accept": "application/json", **sign.sign(method, parts.path + (f"?{parts.query}" if parts.query else ""))},
     )
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310
+        with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310  # nosec B310 - the scheme is checked to be http or https before this call
             data = json.loads(response.read())
     except urllib.error.HTTPError as exc:  # it answered, with an error: it is running
         raise RuntimeError(f"The service is running but answered with an error (HTTP {exc.code}).") from exc

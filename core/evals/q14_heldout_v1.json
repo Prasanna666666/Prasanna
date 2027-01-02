@@ -1,0 +1,86 @@
+{
+ "version": 1,
+ "description": "PRD-Q14 held-out paraphrased questions with the exact line and source each must cite. Synthetic. Not used to tune code; pinned by SHA-256.",
+ "cases": [
+  {
+   "id": "doc-1",
+   "source": "documents",
+   "file": "lease-harbour.txt",
+   "expect": "The tenancy of the Harbour flat ends on 2027-04-30.",
+   "question": "When do I have to be out of the harbour place?",
+   "query": "tenancy harbour ends"
+  },
+  {
+   "id": "doc-2",
+   "source": "documents",
+   "file": "piano.txt",
+   "expect": "The piano tuner charges 85.00 EUR for each visit.",
+   "question": "What does it cost to have the upright tuned?",
+   "query": "piano tuner charges"
+  },
+  {
+   "id": "doc-3",
+   "source": "documents",
+   "file": "passport.txt",
+   "expect": "The passport renewal appointment is on 2027-02-11 at 09:40.",
+   "question": "Which day do I hand in my travel booklet?",
+   "query": "passport renewal appointment"
+  },
+  {
+   "id": "doc-4",
+   "source": "documents",
+   "file": "roof.txt",
+   "expect": "The slate roof guarantee runs for 12 years from 2024-06-01.",
+   "question": "How long are the tiles overhead covered?",
+   "query": "slate roof guarantee"
+  },
+  {
+   "id": "doc-5",
+   "source": "documents",
+   "file": "vet.txt",
+   "expect": "Biscuit the cat is due a booster vaccination on 2027-05-19.",
+   "question": "When does the pet need its next jab?",
+   "query": "biscuit booster vaccination"
+  },
+  {
+   "id": "doc-6",
+   "source": "documents",
+   "file": "allotment.txt",
+   "expect": "The allotment rent of 42.50 EUR is payable every January.",
+   "question": "What do I owe yearly for the vegetable plot?",
+   "query": "allotment rent payable"
+  },
+  {
+   "id": "doc-7",
+   "source": "documents",
+   "file": "bicycle.txt",
+   "expect": "The bicycle frame number is BX-4471-QZ.",
+   "question": "What is the serial stamped on my bike?",
+   "query": "bicycle frame number"
+  },
+  {
+   "id": "doc-8",
+   "source": "documents",
+   "file": "choir.txt",
+   "expect": "Choir rehearsals moved to Thursday evenings at the library hall.",
+   "question": "Which weeknight do we sing now?",
+   "query": "choir rehearsals moved"
+  },
+  {
+   "id": "mail-newest",
+   "source": "mail",
+   "file": "m25999",
+   "expect": "Synthetic message 25999 about the insurance with reference Q25999.",
+   "question": "What did the latest note about cover say?",
+   "query": "Q25999"
+  },
+  {
+   "id": "mail-old",
+   "source": "mail",
+   "file": "m120",
+   "expect": "Synthetic message 120 about the invoice with reference Q120.",
+   "question": "Find the early bill note I was sent.",
+   "query": "Q120"
+  }
+ ]
+}

@@ -1,0 +1,372 @@
+import AppKit
+import AtlasMacClient
+import SwiftUI
+
+/// Atlas visual tokens. Views take colour, type and spacing from here; no literal values elsewhere.
+enum AtlasStyle {
+    /// Website palette (core/tools/atlas_style.py): light #f4f6f3 / dark #121716 canvas, surface-2 #eceee9 / #252e2b tone.
+    static let canvas = AtlasPalette.canvas
+    static let tone = AtlasPalette.tone
+    static let text = AtlasPalette.ink
+    static let muted = AtlasPalette.muted
+    /// Brand green: #14675c light, #8ad5c2 dark. Used for accent, the one Ask button and selected states.
+    static let accent = AtlasPalette.accent
+    /// Hairline line colour: #dbe0db light, #323c39 dark.
+    static let rule = AtlasPalette.line
+
+    static let columnWidth: CGFloat = AtlasDesignMetrics.columnWidth
+    static let spacing: CGFloat = AtlasDesignMetrics.spacing
+
+    /// Text size from Settings (AtlasPreferences.textSize). Every shared font below is scaled by it.
+    static var textScale: CGFloat { AtlasPreferences.textSize == .large ? AtlasDesignMetrics.largeTextScale : 1 }
+    /// Row padding from Settings (AtlasPreferences.density): compact rows are tighter.
+    static var rowPadding: CGFloat { AtlasPreferences.density == .compact ? AtlasDesignMetrics.compactRowPadding : AtlasDesignMetrics.comfortableRowPadding }
+    /// Headings use the sans face, as on the website (atlas_style.py: --serif is --sans).
+    static func display(_ size: CGFloat = AtlasDesignMetrics.displaySize) -> Font { .system(size: size * textScale, weight: .bold) }
+    static var lead: Font { .system(size: AtlasDesignMetrics.leadSize * textScale) }
+    static var body: Font { .system(size: AtlasDesignMetrics.bodySize * textScale) }
+    static var caption: Font { .system(size: AtlasDesignMetrics.captionSize * textScale) }
+}
+
+/// Owner settings kept on this Mac in UserDefaults (Settings screen). The tokens and the root view read them.
+
+/// The one title of a screen. No context line.
+struct ScreenHeader: View {
+    let title: String
+    var body: some View {
+        Text(title).font(AtlasStyle.display()).foregroundStyle(AtlasStyle.text)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// A Core ISO-8601 timestamp as a short local date, or the raw text when it does not parse.
+func shortDate(_ value: String) -> String {
+    guard let date = timestamp(value) else { return value }
+    return date.formatted(.dateTime.day().month(.abbreviated).year())
+}
+
+/// A hairline divider. The only separator used between rows.
+struct HairlineRule: View {
+    var body: some View { Rectangle().fill(AtlasStyle.rule).frame(height: 1) }
+}
+
+/// A single calm line, used for empty, unavailable and how-to-begin states.
+struct QuietLine: View {
+    let text: String
+    var body: some View {
+        Text(text).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.muted)
+            .frame(maxWidth: AtlasStyle.columnWidth, alignment: .leading)
+    }
+}
+
+/// Page frame: warm canvas, one reading column, generous margins.
+struct CanvasPage<Content: View>: View {
+    let content: Content
+    init(@ViewBuilder content: () -> Content) { self.content = content() }
+    var body: some View {
+        ScrollView {
+            content
+                .frame(maxWidth: AtlasStyle.columnWidth, alignment: .leading)
+                .padding(.horizontal, 56)
+                .padding(.vertical, 56)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .background(AtlasStyle.canvas)
+    }
+}
+
+/// The one next step for a page with nothing to show: a single plain accent button, no explanation.
+struct NextStepButton: View {
+    let title: String
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Text(title).font(AtlasStyle.lead).foregroundStyle(AtlasStyle.accent)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// Vertical bars drawn with native shapes. Heights are scaled from values the Core returned; nothing is estimated here.
+struct BarChart: View {
+    struct Bar: Identifiable {
+        let label: String; let value: Double; let text: String
+        var id: String { label }
+    }
+    let bars: [Bar]
+    /// Called with the tapped bar. Nil leaves the bars inert.
+    var onSelect: ((Bar) -> Void)? = nil
+
+    var body: some View {
+        let largest = bars.map { abs($0.value) }.max() ?? 0
+        HStack(alignment: .bottom, spacing: 12) {
+            ForEach(bars) { bar in
+                Button { onSelect?(bar) } label: {
+                    VStack(spacing: 6) {
+                        Text(bar.text).font(AtlasStyle.caption).monospacedDigit().foregroundStyle(AtlasStyle.muted)
+                        RoundedRectangle(cornerRadius: 4)
+                            .fill(bar.value < 0 ? AtlasStyle.muted : AtlasStyle.accent)
+                            .frame(height: largest > 0 ? CGFloat(max(4, 110 * abs(bar.value) / largest)) : 4)
+                        Text(bar.label).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted).lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .bottom)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(onSelect == nil)
+            }
+        }
+        .frame(height: 170, alignment: .bottom)
+        .frame(maxWidth: AtlasStyle.columnWidth, alignment: .leading)
+    }
+}
+
+/// One value on a drill-in detail: a label and the Core's text for it.
+struct DrillRow {
+    let label: String
+    let value: String
+}
+
+/// What a tapped bar, tile or row opens in place: a title and the Core's values for it.
+struct DrillDetail: Identifiable {
+    let id: String
+    let title: String
+    let rows: [DrillRow]
+
+    /// Builds the rows from optional Core values; a missing or blank value adds no row.
+    static func makeRows(_ pairs: [(label: String, value: String?)]) -> [DrillRow] {
+        var out: [DrillRow] = []
+        for pair in pairs {
+            if let value = pair.value, !value.trimmingCharacters(in: .whitespaces).isEmpty {
+                out.append(DrillRow(label: pair.label, value: value))
+            }
+        }
+        return out
+    }
+}
+
+/// The drill-in shown in place of a page's visual: a back control, the title and the Core's values.
+struct DrillView: View {
+    let detail: DrillDetail
+    let onBack: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 28) {
+            Button(action: onBack) {
+                Label("Back", systemImage: "chevron.left")
+                    .font(AtlasStyle.lead).foregroundStyle(AtlasStyle.accent)
+            }
+            .buttonStyle(.plain)
+            Text(detail.title).font(AtlasStyle.display(20)).foregroundStyle(AtlasStyle.text)
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(detail.rows.enumerated()), id: \.offset) { _, row in
+                    DataRow(label: row.label, value: row.value)
+                }
+                HairlineRule()
+            }
+        }
+        .frame(maxWidth: AtlasStyle.columnWidth, alignment: .leading)
+    }
+}
+
+/// A label, a trailing value and a hairline above it: the one row used for Core lists on these pages.
+struct DataRow: View {
+    let label: String
+    let value: String
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HairlineRule()
+            HStack(spacing: 16) {
+                Text(label).font(AtlasStyle.body).foregroundStyle(AtlasStyle.text)
+                Spacer()
+                Text(value).font(AtlasStyle.body).monospacedDigit().foregroundStyle(AtlasStyle.muted)
+            }
+            .padding(.vertical, 10)
+        }
+    }
+}
+
+/// Briefing sections whose data the Core actually returned (not refused or unavailable).
+@MainActor
+func availableBriefingSections(_ model: WorkspaceModel, areas: [String]? = nil) -> [Briefing.Section] {
+    let sections = model.briefing?.latest?.sections ?? []
+    return sections.filter { section in
+        section.state != "not_permitted" && section.state != "unavailable" &&
+            (areas == nil || areas?.contains(section.area) == true)
+    }
+}
+
+/// Human label for a source type or briefing area: "unusual_expenses" becomes "Unusual expenses".
+func display(_ value: String) -> String {
+    value.replacingOccurrences(of: "_", with: " ").capitalized
+}
+
+/// Whole days from today to a Core date (ISO-8601, or yyyy-MM-dd). Nil when the Core's text does not parse.
+func daysFromToday(_ value: String) -> Int? {
+    var parsed = timestamp(value)
+    if parsed == nil {
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        parsed = f.date(from: String(value.prefix(10)))
+    }
+    guard let date = parsed else { return nil }
+    let cal = Calendar.current
+    return cal.dateComponents([.day], from: cal.startOfDay(for: Date()), to: cal.startOfDay(for: date)).day
+}
+
+/// A Core number as text (for example "1234.50"). Nil when the text is not a plain number.
+func coreNumber(_ text: String?) -> Double? {
+    guard let text else { return nil }
+    return Double(text.trimmingCharacters(in: .whitespaces))
+}
+
+/// Hero ring: one Core figure in the centre, the ring fills to `fraction` with a short calm animation. Status colour: accent (good) or muted.
+struct HeroRing: View {
+    let fraction: Double
+    let title: String
+    let value: String
+    var tint: Color = AtlasStyle.accent
+    @State private var shown: Double = 0
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    /// No animation when the system or the Settings switch asks for reduced motion.
+    private var still: Bool { systemReduceMotion || AtlasPreferences.reduceMotion }
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(AtlasStyle.tone, lineWidth: 16)
+            Circle()
+                .trim(from: 0, to: CGFloat(min(1, max(0, shown))))
+                .stroke(tint, style: StrokeStyle(lineWidth: 16, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+            VStack(spacing: 4) {
+                Text(title).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
+                Text(value).font(AtlasStyle.display(24)).monospacedDigit().foregroundStyle(AtlasStyle.text)
+            }
+        }
+        .frame(width: 176, height: 176)
+        .onAppear { if still { shown = fraction } else { withAnimation(.easeOut(duration: 0.6)) { shown = fraction } } }
+        .onChange(of: fraction) { _, new in
+            if still { shown = new } else { withAnimation(.easeOut(duration: 0.4)) { shown = new } }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Swipeable insight cards: one card per Core-derived insight, paged horizontally. Each card is one number and a short label.
+struct InsightCarousel: View {
+    struct Card: Identifiable {
+        let id: String; let title: String; let value: String; let note: String
+        var status: Color = AtlasStyle.muted
+        var onTap: (() -> Void)? = nil
+    }
+    let cards: [Card]
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 16) {
+                ForEach(cards) { card in
+                    Button { card.onTap?() } label: {
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack(spacing: 8) {
+                                Circle().fill(card.status).frame(width: 8, height: 8)
+                                Text(card.title).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
+                            }
+                            Text(card.value).font(AtlasStyle.display(24)).monospacedDigit().foregroundStyle(AtlasStyle.text)
+                            Text(card.note).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted).lineLimit(2)
+                        }
+                        .padding(16)
+                        .frame(width: 210, alignment: .leading)
+                        .contentShape(RoundedRectangle(cornerRadius: 14))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(card.onTap == nil)
+                }
+            }
+        }
+        .frame(maxWidth: AtlasStyle.columnWidth, alignment: .leading)
+    }
+}
+
+/// A pulsing marker for an item due soon. Calm, short, and only while the item is due.
+struct DueMarker: View {
+    @State private var pulse = false
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    var body: some View {
+        Circle().fill(AtlasStyle.accent).frame(width: 10, height: 10)
+            .scaleEffect(pulse ? 1.35 : 1)
+            .opacity(pulse ? 0.55 : 1)
+            .onAppear {
+                // Reduced motion: the marker stays still.
+                guard !(systemReduceMotion || AtlasPreferences.reduceMotion) else { return }
+                withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true)) { pulse = true }
+            }
+    }
+}
+
+/// One horizontal bar split by Core values, with each part's figure beneath. A tapped part opens its values.
+struct SplitBar: View {
+    struct Part: Identifiable {
+        let label: String; let value: Double; let text: String
+        var id: String { label }
+    }
+    let parts: [Part]
+    var onSelect: ((Part) -> Void)? = nil
+
+    private func tint(_ index: Int) -> Color { index == 0 ? AtlasStyle.accent : AtlasStyle.muted.opacity(0.55) }
+
+    var body: some View {
+        let total = parts.reduce(0.0) { $0 + max(0, $1.value) }
+        VStack(alignment: .leading, spacing: 18) {
+            GeometryReader { geo in
+                HStack(spacing: 3) {
+                    ForEach(Array(parts.enumerated()), id: \.offset) { index, part in
+                        Button { onSelect?(part) } label: {
+                            Rectangle().fill(tint(index)).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .frame(width: total > 0 ? max(0, (geo.size.width - 3 * CGFloat(parts.count - 1)) * CGFloat(max(0, part.value) / total)) : 0)
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+            }
+            .frame(height: 28)
+            HStack(alignment: .top, spacing: 40) {
+                ForEach(Array(parts.enumerated()), id: \.offset) { index, part in
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 8) {
+                            Circle().fill(tint(index)).frame(width: 8, height: 8)
+                            Text(part.label).font(AtlasStyle.caption).foregroundStyle(AtlasStyle.muted)
+                        }
+                        Text(part.text).font(AtlasStyle.display(20)).monospacedDigit().foregroundStyle(AtlasStyle.text)
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: AtlasStyle.columnWidth, alignment: .leading)
+    }
+}
+
+/// A range track from the Core's lowest to highest value, with the latest reading as a marker. Draws nothing it lacks.
+struct RangeTrack: View {
+    let low: Double?
+    let high: Double?
+    let latest: Double?
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule().fill(AtlasStyle.tone).frame(height: 8)
+                if let lo = low, let hi = high, hi > lo, let value = latest {
+                    let fraction = min(1, max(0, (value - lo) / (hi - lo)))
+                    Circle().fill(AtlasStyle.accent)
+                        .frame(width: 18, height: 18)
+                        .offset(x: CGFloat(fraction) * (geo.size.width - 18))
+                }
+            }
+            .frame(height: 18)
+        }
+        .frame(height: 18)
+    }
+}

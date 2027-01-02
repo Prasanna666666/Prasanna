@@ -37,7 +37,7 @@ class EncryptionError(RuntimeError):
 
 
 def database_key() -> str | None:
-    """The database key: from a file (Docker secret) or an env var. Never from a config file or the database itself."""
+    """The database key: from a secret file or an env var. Never from a config file or the database itself."""
     f = os.environ.get("ATLAS_DB_KEY_FILE")
     if f:
         try:
@@ -47,12 +47,15 @@ def database_key() -> str | None:
     return os.environ.get("ATLAS_DB_KEY") or None
 
 
+_KEYS: dict[str, str] = {}  # the key each encrypted file was opened with in this process, so its backup can be made with the same key
+
+
 def connect(
     path: str | Path | None = None, key: str | None = None, on_open: Callable[[sqlite3.Connection], None] | None = None, timeout: float = 5.0
 ) -> sqlite3.Connection:
     """Open the database. With a key it is encrypted (SQLCipher: AES-256, whole file incl. indexes and WAL).
 
-    ATLAS_REQUIRE_ENCRYPTION=1 (set in the Docker deployment) refuses to run without a key, so a missing
+    ATLAS_REQUIRE_ENCRYPTION=1 (set by the deployment) refuses to run without a key, so a missing
     secret can never silently fall back to a plain-text database."""
     if path is None:
         home().mkdir(parents=True, exist_ok=True)
@@ -65,15 +68,23 @@ def connect(
         try:
             from sqlcipher3 import dbapi2 as cipher
         except ImportError as e:
-            raise EncryptionError("A key was given but sqlcipher3 is not installed: pip install sqlcipher3-binary") from e
+            raise EncryptionError("A key was given but sqlcipher3 is not installed: pip install 'kit[secure]'") from e
+        # R1: a conversion that stopped between its two renames is finished before the file is opened; otherwise an empty encrypted file would be created under the real name
+        if _finish_interrupted(Path(path), key):
+            encrypt_in_place(path, key)  # the plain copy that came back is converted now, as the recovery intends
         conn = cipher.connect(str(path), check_same_thread=False, timeout=timeout)
-        conn.execute("PRAGMA key = \"x'" + _hexkey(key) + "'\"")  # raw 256-bit key; no passphrase stretching needed
+        try:
+            conn.execute("PRAGMA key = \"x'" + _hexkey(key) + "'\"")  # raw 256-bit key; no passphrase stretching needed
+        except BaseException:
+            conn.close()
+            raise
         try:
             conn.execute("SELECT count(*) FROM sqlite_master").fetchone()
         except cipher.DatabaseError as e:
             conn.close()
             raise EncryptionError("Wrong database key (or the file is not encrypted).") from e
         conn.row_factory = cipher.Row
+        _KEYS[str(Path(path).resolve())] = key
     else:
         conn = sqlite3.connect(str(path), check_same_thread=False, timeout=timeout)
         try:
@@ -101,7 +112,7 @@ def _fingerprint(conn: sqlite3.Connection) -> dict[str, tuple[int, int]]:
     out: dict[str, tuple[int, int]] = {}
     for (name,) in conn.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").fetchall():
         count = total = 0
-        for row in conn.execute(f'SELECT * FROM "{name.replace(chr(34), chr(34) * 2)}"'):
+        for row in conn.execute(f'SELECT * FROM "{name.replace(chr(34), chr(34) * 2)}"'):  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
             count += 1
             total = (total + zlib.crc32(repr(tuple(row)).encode())) & 0xFFFFFFFFFFFFFFFF
         out[name] = (count, total)
@@ -134,6 +145,12 @@ def _verified(path: Path, key: str, want: dict[str, tuple[int, int]], version: i
         conn.close()
 
 
+def _fsync_file(path: Path) -> None:
+    """Flush a file's data to the disk."""
+    with open(path, "rb") as handle:
+        os.fsync(handle.fileno())
+
+
 def _scrub(path: Path) -> None:
     """Overwrite a plain-text file with zeros, then delete it (and its journal files). On an SSD or APFS this cannot promise the old blocks are gone; full-disk encryption (FileVault) does."""
     for file in (path, *(Path(str(path) + s) for s in _SIDECARS)):
@@ -148,11 +165,12 @@ def _scrub(path: Path) -> None:
         file.unlink()
 
 
-def _finish_interrupted(path: Path, key: str) -> None:
-    """A conversion that stopped between its two renames leaves no database under its own name: bring back whichever copy is complete."""
+def _finish_interrupted(path: Path, key: str) -> bool:
+    """A conversion that stopped between its two renames leaves no database under its own name: bring back whichever copy is complete.
+    Returns True when the plain copy was put back (it must be converted again before use)."""
     held, target = path.with_name(path.name + ".unencrypted"), path.with_name(path.name + ".encrypting")
     if path.exists() or not (held.exists() or target.exists()):
-        return
+        return False
     if held.exists():
         plain = sqlite3.connect(str(held))
         try:
@@ -162,11 +180,13 @@ def _finish_interrupted(path: Path, key: str) -> None:
         if target.exists() and _verified(target, key, want, version):
             target.rename(path)
             _retire(held)
-        else:
-            target.unlink(missing_ok=True)
-            held.rename(path)  # the plain file is the only complete copy: it goes back, and the next open converts again
-    elif _open_ok(target, key):
+            return False
+        target.unlink(missing_ok=True)
+        held.rename(path)  # the plain file is the only complete copy: it goes back, and the next open converts again
+        return True
+    if _open_ok(target, key):
         target.rename(path)
+    return False
 
 
 def _retire(held: Path) -> None:
@@ -300,6 +320,7 @@ def _encrypt_locked(path: Path, key: str) -> bool:
     except sqlite3.DatabaseError:
         return False  # already encrypted
     _export(path, target, key, version)
+    _fsync_file(target)  # the encrypted copy is on disk before it replaces the original (R1)
     if not _verified(target, key, want, version):
         target.unlink(missing_ok=True)
         raise EncryptionError("The encrypted copy did not match the original; nothing was changed.")
@@ -321,7 +342,8 @@ def _export(path: Path, target: Path, key: str, version: int) -> None:
     target.unlink(missing_ok=True)
     source = cipher.connect(str(path))
     try:
-        source.execute(f"ATTACH DATABASE '{target}' AS enc KEY \"x'{_hexkey(key)}'\"")
+        quoted = str(target).replace("'", "''")  # a folder name with an apostrophe must not end the SQL string early
+        source.execute(f"ATTACH DATABASE '{quoted}' AS enc KEY \"x'{_hexkey(key)}'\"")
         source.execute("SELECT sqlcipher_export('enc')")
         source.execute(f"PRAGMA enc.user_version = {int(version)}")
         source.execute("DETACH DATABASE enc")
@@ -351,7 +373,14 @@ def copy_before_upgrade(conn: sqlite3.Connection) -> Path | None:
     folder = Path(file).parent / "backups"
     folder.mkdir(parents=True, exist_ok=True)
     target = folder / f"before-upgrade-{datetime.now(UTC):%Y%m%dT%H%M%S}.db"
-    copy = connect(target)
+    # the copy is the same kind of connection as the original, with the same key: an encrypted database is never backed up in plain text
+    if type(conn).__module__.startswith("sqlcipher3"):
+        key = _KEYS.get(str(Path(file).resolve())) or database_key()
+        if key is None:
+            raise MigrationError("The database is encrypted but its key is not available, so it cannot be backed up before an upgrade.")
+        copy = connect(target, key=key)
+    else:
+        copy = sqlite3.connect(str(target))
     try:
         conn.backup(copy)
         copy.commit()
@@ -408,16 +437,6 @@ def migrate(conn: sqlite3.Connection, modules: list[Module], after: Callable[[sq
                 ) from exc
     if after:
         after(conn)
-
-
-def get_setting(conn: sqlite3.Connection, key: str, default: str = "") -> str:
-    row = conn.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
-    return row["value"] if row else default
-
-
-def set_setting(conn: sqlite3.Connection, key: str, value: str) -> None:
-    conn.execute("INSERT OR REPLACE INTO settings VALUES (?, ?)", (key, value))
-    conn.commit()
 
 
 def rows(cur: sqlite3.Cursor) -> list[dict]:

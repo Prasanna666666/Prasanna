@@ -31,6 +31,7 @@ MIGRATION = f"CREATE TABLE IF NOT EXISTS {TABLE} (kind TEXT PRIMARY KEY, concept
 
 
 def normal(kind: Any) -> str:
+    """A kind name in its comparison form: lower case, underscores as spaces, and single spaces only."""
     return " ".join(str(kind or "").lower().replace("_", " ").split())
 
 
@@ -39,20 +40,20 @@ def concept_of(conn, concepts: dict[str, str], kind: Any) -> str:
     key = normal(kind)
     if key in concepts:
         return key  # the kind is the concept's own name
-    row = conn.execute(f"SELECT concept FROM {TABLE} WHERE kind=?", (key,)).fetchone()
+    row = conn.execute(f"SELECT concept FROM {TABLE} WHERE kind=?", (key,)).fetchone()  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
     return row[0] if row else ""
 
 
 def kinds_of(conn, concepts: dict[str, str], *wanted: str) -> list[str]:
     """Every kind (as the model wrote it, lower case) that means one of these concepts: for a query to ask for, instead of a fixed list of words."""
     marks = ",".join("?" for _ in wanted)
-    found = {r[0] for r in conn.execute(f"SELECT kind FROM {TABLE} WHERE concept IN ({marks})", wanted)}
+    found = {r[0] for r in conn.execute(f"SELECT kind FROM {TABLE} WHERE concept IN ({marks})", wanted)}  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
     return sorted(found | {w for w in wanted if w in concepts} | {w.replace(" ", "_") for w in wanted if w in concepts})
 
 
 def resolve(conn, client, model: str, concepts: dict[str, str], kinds: Iterable[Any], control=None) -> int:
     """Decide, once each, which concept the kinds in `kinds` mean (the model answers; a name it makes up is not a concept and is read as none). Returns how many were decided."""
-    done = {r[0] for r in conn.execute(f"SELECT kind FROM {TABLE}")}
+    done = {r[0] for r in conn.execute(f"SELECT kind FROM {TABLE}")}  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
     todo = sorted({normal(k) for k in kinds if normal(k)} - done - set(concepts))
     listed = "\n".join(f"- {name}: {about}" for name, about in concepts.items())
     decided = 0
@@ -71,40 +72,3 @@ def resolve(conn, client, model: str, concepts: dict[str, str], kinds: Iterable[
             decided += 1
     conn.commit()
     return decided
-
-
-class Concepts:
-    """An app's concepts (its own config file: a name and a plain description each) and everything an app needs to work with them: what a kind of file means, a query condition, the model's one-time
-    decision for new kinds, and giving each stored file its concept. Written once here: an app only declares what its concepts are."""
-
-    def __init__(self, path) -> None:
-        import json
-        from pathlib import Path
-
-        raw = json.loads(Path(path).read_text())
-        self.items: dict[str, str] = {normal(k): str(v) for k, v in raw.items() if not k.startswith("_")}
-
-    def __contains__(self, name: str) -> bool:
-        return normal(name) in self.items
-
-    def of(self, conn, kind: Any) -> str:
-        return concept_of(conn, self.items, kind)
-
-    def clause(self, *wanted: str, column: str = "concept", kind_column: str = "kind", negate: bool = False) -> tuple[str, tuple[str, ...]]:
-        """A query condition and its values: the stored concept is one of these, or the kind is one of their own names (a file nobody has decided about yet). Only the app's own concepts can be
-        asked for."""
-        unknown = [w for w in wanted if w not in self.items]
-        if unknown:
-            raise KeyError(f"not a concept of this app: {unknown}")
-        marks = ",".join("?" for _ in wanted)
-        inside = f"({column} IN ({marks}) OR LOWER(REPLACE({kind_column}, '_', ' ')) IN ({marks}))"
-        return (f"NOT {inside}" if negate else inside), (*wanted, *wanted)
-
-    def resolve(self, conn, client, model: str, kinds: Iterable[Any], control=None) -> int:
-        return resolve(conn, client, model, self.items, kinds, control) if client is not None and model else 0
-
-    def refresh(self, conn, table: str, kind_column: str = "kind", concept_column: str = "concept") -> None:
-        """Every stored file gets the concept its kind means (a kind that is a concept's own name needs no decision)."""
-        for (kind,) in conn.execute(f"SELECT DISTINCT {kind_column} FROM {table}").fetchall():
-            conn.execute(f"UPDATE {table} SET {concept_column}=? WHERE {kind_column}=?", (self.of(conn, kind), kind))
-        conn.commit()

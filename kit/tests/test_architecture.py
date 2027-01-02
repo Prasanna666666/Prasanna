@@ -5,7 +5,9 @@
 2. No code decides by a word the model happened to use for a kind of file. An app declares the concepts it needs in its own config and asks for those (`kit.concepts`); a word like
    "invoice" compared with `kind` in code is the old way and fails here."""
 
+import ast
 import re
+from collections import defaultdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -55,15 +57,17 @@ def test_no_page_decides_by_a_word_the_model_used_for_a_kind_of_file():
     assert not found, "a page decides by a kind word, not by a concept:\n" + "\n".join(found)
 
 
-def test_no_function_is_copied_between_two_files():
-    """Code that is written twice drifts apart: a function of more than three lines with the same body in two places belongs in the common layer."""
-    import ast
-    from collections import defaultdict
+def _logical_lines(node: ast.FunctionDef | ast.AsyncFunctionDef) -> int:
+    """Canonical source makes architecture independent of formatter-imposed wraps."""
+    return len(ast.unparse(node).splitlines())
 
+
+def test_no_function_is_copied_between_two_files():
+    """The same implementation in two places drifts apart; compare functions, not wrapped declarations."""
     seen: dict[str, list[str]] = defaultdict(list)
     for path in ROOT.glob("*/src/**/*.py"):
         for node in ast.walk(ast.parse(path.read_text())):
-            if isinstance(node, ast.FunctionDef) and node.end_lineno - node.lineno > 3 and node.name != "__init__":
+            if isinstance(node, ast.FunctionDef) and _logical_lines(node) > 4 and node.name != "__init__":
                 seen[ast.dump(ast.Module(body=node.body, type_ignores=[]))].append(f"{path.relative_to(ROOT)}:{node.name}")
     copies = [v for v in seen.values() if len(v) > 1]
     assert not copies, f"the same function body is written in more than one place: {copies}"
@@ -73,12 +77,19 @@ MAX_FUNCTION_LINES = 50
 
 
 def test_no_function_is_longer_than_fifty_lines():
-    """A function that does not fit on one screen is split into named steps: each step can be read, tested and reused on its own."""
-    import ast
-
+    """Split functions with more than fifty logical lines into named steps."""
     too_long = []
     for path in ROOT.glob("*/src/**/*.py"):
         for node in ast.walk(ast.parse(path.read_text())):
-            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and node.end_lineno - node.lineno + 1 > MAX_FUNCTION_LINES:
-                too_long.append(f"{path.relative_to(ROOT)}:{node.name} ({node.end_lineno - node.lineno + 1} lines)")
+            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and (count := _logical_lines(node)) > MAX_FUNCTION_LINES:
+                too_long.append(f"{path.relative_to(ROOT)}:{node.name} ({count} logical lines)")
     assert not too_long, f"split these into named steps: {too_long}"
+
+
+def test_logical_line_budget_ignores_wraps_but_not_real_code():
+    compact = ast.parse("def check(a, b): return bool(a and b)").body[0]
+    wrapped = ast.parse("def check(\n    a,\n    b,\n):\n    return bool(\n        a and b\n    )").body[0]
+    long = ast.parse("def check():\n" + "".join(f"    x += {i}\n" for i in range(MAX_FUNCTION_LINES))).body[0]
+    assert isinstance(compact, ast.FunctionDef) and isinstance(wrapped, ast.FunctionDef) and isinstance(long, ast.FunctionDef)
+    assert _logical_lines(compact) == _logical_lines(wrapped) == 2
+    assert _logical_lines(long) == MAX_FUNCTION_LINES + 1

@@ -1,0 +1,19 @@
+# Security
+
+## How Atlas handles data
+
+- Atlas is local-first. Personal-data processing and model inference run on your computer. There is no cloud model and no cloud fallback for personal data (see [README.md](README.md)).
+- Optional provider lookups and public web research are separate features with their own permissions. Public research is off by default and behind two gates (see [core/README.md](core/README.md)).
+- The website listens on 127.0.0.1 only and prints a sign-in link. Documents stay in the folder you name.
+- Encryption keys for each store are kept in the macOS Keychain on a Mac (see [core/docs/MACOS_PROVIDERS.md](core/docs/MACOS_PROVIDERS.md)).
+- Tests and CI use synthetic data only. Do not put real personal data in issues, pull requests, tests or logs.
+
+## Known limits
+
+No security acceptance has been granted. Open items are recorded in [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md). In particular:
+
+- On a Mac the local model runs only in a deny-by-default worker, and documents open only after that Mac proved the closed profile. This is not yet an accepted sandbox guarantee (SEC-04).
+
+## Reporting a vulnerability
+
+Please report security problems privately to the repository owner, not in a public issue or pull request. Include the commit you tested, the steps to reproduce, and what you expected. Do not send real personal documents, mail, health or finance records; describe the problem with synthetic data instead. There is no published response time.

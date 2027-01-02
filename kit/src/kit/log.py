@@ -13,6 +13,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 _NAME = "finance"
+# The only fields a call may carry: counts, statuses, durations, the error's type, a route key and a code location. Anything else (a payment, a
+# file's text, a question, an answer) is refused before anything is written, the same rule the Core's SafeLog applies to its events.
+ALLOWED_FIELDS = frozenset({"count", "status", "duration_ms", "error", "path", "where"})
 
 
 class _Json(logging.Formatter):
@@ -44,7 +47,11 @@ def logger() -> logging.Logger:
 
 
 def event(name: str, level: int = logging.INFO, **fields: str | int | float | bool) -> None:
-    """Record that something happened. Pass only counts, names of kinds of things and error types, never content."""
+    """Record that something happened. Pass only counts, names of kinds of things and error types, never content. A field outside ALLOWED_FIELDS is refused
+    (ValueError naming the field, never its value) and nothing is written."""
+    refused = sorted(set(fields) - ALLOWED_FIELDS)
+    if refused:
+        raise ValueError(f"log field not in the allow-list: {refused[0]}")
     logger().log(level, name, extra={"fields": fields})
 
 
@@ -56,7 +63,6 @@ def failed(name: str, exc: BaseException, **fields: str | int | float | bool) ->
 def where(exc: BaseException) -> str:
     """Where in the program's own code an error happened, as "function, file.py:line" (no data: the names are code's). For showing a person what broke without showing what was being read."""
     import traceback
-    from pathlib import Path
 
     frames = [f for f in traceback.extract_tb(exc.__traceback__) if "site-packages" in f.filename or "/src/" in f.filename or f.filename.endswith(".py")]
     if not frames:

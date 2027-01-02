@@ -11,3 +11,27 @@ dist/
 .coverage
 sbom.json
 library/docker-compose.folders.yml
+
+# personal Claude Code settings (hooks), never committed
+.claude/settings.local.json
+.atlas-venv/
+.atlas-venv.*
+
+# Secrets and personal data: never committed
+.env
+.env.*
+*.pem
+*.key
+*.p12
+token.json
+client_secret*.json
+secrets.env
+*.log
+*.db
+*.sqlite
+*.sqlite3
+*.ofx
+*.qfx
+statements/
+.claude/worktrees/
+!core/tests/fixtures/**

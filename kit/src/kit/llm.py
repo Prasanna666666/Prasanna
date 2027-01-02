@@ -44,17 +44,18 @@ def configured_model() -> str:
 
 
 def is_local_host(name: str) -> bool:
-    """True only for this computer or its private network: loopback, a private IP, localhost, or a docker-style `.internal` / `ollama` name.
+    """True only for this computer or its private network: loopback, a private IP, localhost, or a name under the private-use `.internal` suffix.
     The model server is never allowed to be anywhere else, so what you type can never be sent over the internet."""
     name = (name or "").strip().lower().strip("[]")
     try:
         ip = ipaddress.ip_address(name)
         return ip.is_loopback or ip.is_private
     except ValueError:
-        return name in {"localhost", "ollama", "host.docker.internal"} or name.endswith(".internal")
+        return name == "localhost" or name.endswith(".internal")
 
 
 def host() -> str:
+    """The Ollama server address from OLLAMA_HOST, without a trailing slash."""
     return os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434").rstrip("/")
 
 
@@ -69,6 +70,8 @@ class Slow(RuntimeError):
 
 
 class OllamaClient:
+    """A minimal client for the local Ollama model server, with an optional call deadline."""
+
     deadline: float | None = None  # a time.monotonic() moment; calls made after it fail at once, and no call may run past it
 
     def __init__(self, base: str | None = None):
@@ -87,7 +90,7 @@ class OllamaClient:
                 raise Slow("out of time")
             timeout = min(timeout, left)
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as r:
+            with urllib.request.urlopen(req, timeout=timeout) as r:  # nosec B310 - the scheme is checked to be http or https before this call
                 result: dict[str, Any] = json.load(r)
                 return result
         except OSError as e:
@@ -96,6 +99,7 @@ class OllamaClient:
             raise RuntimeError(f"Cannot reach the local model server at {self.base} ({e}). Is Ollama running?") from e
 
     def installed(self) -> list[str]:
+        """The names of the models the local server has installed."""
         return [m["name"] for m in self._call("/api/tags", timeout=10).get("models", [])]
 
     def resolve(self, preferred: str) -> str:

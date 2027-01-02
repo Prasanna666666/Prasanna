@@ -1,9 +1,8 @@
 """Air-gap guard: this process may talk to loopback and to explicitly trusted LOCAL hosts - nothing else.
 
 Installed at start-up. DNS lookups of any other name are refused, and so is any connect() to an address that is
-not loopback or resolved from a trusted local host (e.g. the Ollama bridge inside the private Docker network).
-There is no public allowlist: Finance makes no internet requests at all. This is defence in depth next to the
-container's internal-only network, not a replacement for it.
+not loopback or resolved from a trusted local host (e.g. the model server on this machine).
+There is no public allowlist: Finance makes no internet requests at all. This is defence in depth; it is not a network boundary by itself.
 """
 
 from __future__ import annotations
@@ -19,11 +18,11 @@ _orig: dict[str, Any] = {}
 
 
 class EgressBlocked(OSError):
-    pass
+    """Raised when code tries to open a network connection that the egress guard does not allow."""
 
 
 def allow_local(host: str) -> None:
-    """Trust a host on the private network (e.g. the 'ollama' service in docker compose)."""
+    """Trust a host on the local network (e.g. the model server)."""
     _local_hosts.add(host)
 
 
@@ -35,6 +34,7 @@ def _is_loopback(ip: str) -> bool:
 
 
 def install() -> None:
+    """Install the guard that blocks outbound connections not allowed by allow_local; calling it again changes nothing."""
     global _installed
     if _installed:
         return
@@ -69,13 +69,3 @@ def install() -> None:
     socket.socket.connect = connect  # type: ignore[method-assign,assignment]
     socket.socket.connect_ex = connect_ex  # type: ignore[method-assign,assignment]
     _installed = True
-
-
-def uninstall() -> None:  # tests only
-    global _installed
-    if _installed:
-        socket.getaddrinfo = _orig["gai"]
-        socket.socket.connect = _orig["connect"]  # type: ignore[method-assign]
-        socket.socket.connect_ex = _orig["connect_ex"]  # type: ignore[method-assign]
-        _installed = False
-        _allowed_ips.clear()

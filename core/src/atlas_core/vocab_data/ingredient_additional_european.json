@@ -1,0 +1,56 @@
+{
+  "eggs": [
+    "eier",
+    "hühnerei",
+    "hühnereier",
+    "huevo",
+    "huevos",
+    "uovo",
+    "uova"
+  ],
+  "fish": [
+    "fisch",
+    "fische",
+    "fischgelatine",
+    "lachs",
+    "pescado",
+    "anchoa",
+    "anchoas",
+    "pesce",
+    "acciuga",
+    "acciughe"
+  ],
+  "meat": [
+    "rindfleisch",
+    "schweinefleisch",
+    "hähnchenfleisch",
+    "fleischextrakt",
+    "carne de cerdo",
+    "carne de vacuno",
+    "pollo",
+    "gelatina",
+    "carne bovina",
+    "carne suina"
+  ],
+  "mushrooms": [
+    "speisepilze",
+    "steinpilze",
+    "pilzextrakt",
+    "setas",
+    "champiñones",
+    "funghi",
+    "porcini"
+  ],
+  "dairy": [
+    "milch",
+    "milchpulver",
+    "molke",
+    "käse",
+    "leche",
+    "leche en polvo",
+    "queso",
+    "latte",
+    "siero di latte",
+    "formaggio"
+  ]
+}
