@@ -83,8 +83,15 @@ step "6 of 10: this Mac's owner key"
 # The app starts it again on its next launch. Never stop/re-enrol as part of ordinary app startup.
 launchctl bootout "gui/$(id -u)/com.atlas.core" 2>/dev/null || true
 sleep 2
-# An Atlas opened earlier keeps running old code: close this install's own website and Core (nothing else matches these paths).
-pkill -f "$ENV/bin/python[0-9.]* .*(core/tools/atlas_|apps/host/run_core|atlas_core\.serve)" 2>/dev/null && sleep 3
+# An Atlas opened earlier keeps running old code: close the app, its website and its Core. A Mac shows their Python under another path than
+# ours, so they are found by what they run, and by who holds the Core's socket. Only when a Core has been here: a first install has none.
+if [ -S "$DATA/core.sock" ]; then
+  pkill -x Atlas 2>/dev/null
+  pkill -f "start_atlas|atlas_core_setup\.py|atlas_web\.py|run_core\.py|atlas_core\.serve" 2>/dev/null
+  for pid in $(lsof -t "$DATA/core.sock" 2>/dev/null); do kill "$pid" 2>/dev/null; done
+  sleep 3
+  for pid in $(lsof -t "$DATA/core.sock" 2>/dev/null); do kill -9 "$pid" 2>/dev/null; done
+fi
 if core_up; then stop "Atlas Core is still running. Quit Atlas and close any separate Core process, then run this update again."; fi
 # Re-running setup must never replace or re-enrol an existing owner. The Core registry contains PUBLIC keys only.
 if [ -s "$DATA/clients.json" ] && "$ENV/bin/python3" - "$DATA/clients.json" <<'PY'
