@@ -378,6 +378,7 @@ summary:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
   .tabbar button{display:flex;flex-direction:column;align-items:center;gap:3px;font:inherit;font-size:.7rem;color:var(--muted);padding:6px 8px;border:0;border-radius:16px;min-width:56px;min-height:0;background:none;box-shadow:none;font-weight:650;cursor:pointer}
   .tabbar button:hover{color:var(--ink)}
   .tabbar :is(a,button)[aria-current="page"]{color:var(--ink);background:var(--accent-soft)}
+  body:has(#home-ask input[name=q]:focus) .tabbar{display:none}  /* typing in Chat: the menu would float over the keyboard */
   input[type=search]{flex-basis:100%}
   button{flex:1 1 auto}
   .tabbar a,.tabbar button{flex:1 1 0;min-width:0;padding:6px 2px}

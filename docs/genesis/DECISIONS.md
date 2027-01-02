@@ -2209,3 +2209,4 @@ Supersedes the open item "files over 2 MB and password-marked PDFs are not read"
 - A PDF locked only with an owner password opens with the empty password. No other password is tried; a PDF that needs one stays `encrypted`. The confined parser may now read the `cryptography` package, which AES-locked files need.
 - Entries already marked `oversized` or `encrypted` are queued once more after the update.
 - Unchanged: mail attachments keep the 2,000,000 limit and still refuse any locked PDF, because the safety check cannot look inside locked object lists.
+- **Sidebar groups** (owner, 2 Jan 2027): Chat and Today; **Life** (Health, Travel, Finance, Home); **Sources** (Photos, Documents, Mail), last; Activity and Settings at the bottom. The phone menu shows the same two groups.

@@ -470,7 +470,7 @@ def refresh_link(href: str) -> str:
 LIVE_SCRIPT = r"""(function(){
 var box=document.getElementById('answer-live');if(!box)return;
 var gen=window.__liveGen=(window.__liveGen||0)+1,task=box.getAttribute('data-task'),since=Date.now();
-var calm=matchMedia('(prefers-reduced-motion: reduce)').matches,full='',shown=0,done=false;
+var calm=matchMedia('(prefers-reduced-motion: reduce)').matches,full='',shown=0,done=false,lost=0;
 /* The same paragraphs, lists and bold words while they arrive as when they are done. Escaped first. */
 function words(t){
   var esc=t.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\*\*(?=\S)(.+?)\*\*/g,'<strong>$1</strong>').replace(/\*\*/g,'');
@@ -501,8 +501,8 @@ function tick(){
     var now=box.querySelector('.now');if(now&&j.now&&now.textContent!==j.now)now.textContent=j.now;
     var trail=box.querySelector('.trail');if(trail&&j.trail&&trail.dataset.was!==j.trail){trail.dataset.was=j.trail;trail.innerHTML=j.trail;}
     if(j.done){done=true;return;}
-    setTimeout(tick,Date.now()-since<60000?180:900);
-  }).catch(function(){setTimeout(tick,2500);});
+    lost=0;setTimeout(tick,Date.now()-since<60000?180:900);
+  }).catch(function(){if(++lost<8)setTimeout(tick,2500);else done=true;});  // an answer that is gone is shown as it ended, not waited for
 }
 tick();flow();
 })();"""

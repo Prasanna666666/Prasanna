@@ -1,4 +1,4 @@
-"""SCR-01 (phone My life): the phone menu holds the six My life screens and nothing else, in the order of the side list, and fits the phone."""
+"""SCR-01 (phone My life): the phone menu holds the Life and Sources screens and nothing else, in the order of the side list, and fits the phone."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ from test_site_sessions import CHROMIUM  # noqa: E402
 
 playwright = pytest.importorskip("playwright.sync_api")
 
-MY_LIFE_ORDER = ["Photos", "Documents", "Health", "Travel", "Finance", "Home"]
+MY_LIFE_ORDER = ["Health", "Travel", "Finance", "Home", "Photos", "Documents", "Mail"]  # Life, then Sources
 
 
 def test_the_menu_holds_the_six_screens_and_nothing_else():

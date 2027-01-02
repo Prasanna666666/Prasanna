@@ -6,21 +6,26 @@ from __future__ import annotations
 
 from html import escape
 
-# (key, label, path, icon path data). Icons are Lucide-style strokes on a 24x24 grid. TOP leads, MY_LIFE is the named group,
+# (key, label, path, icon path data). Icons are Lucide-style strokes on a 24x24 grid. TOP leads, LIFE and SOURCES are the two named groups,
 # QUIET sits at the bottom. OTHERS have no rail entry: quick find and in-page links reach them.
 TOP = (
     ("home", "Chat", "/home", "M4 5h16v11H9l-5 4zM8 9h8M8 12h5"),
     ("today", "Today", "/pages/today", "M12 3v2m0 14v2M3 12h2m14 0h2M5.6 5.6 7 7m10 10 1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"),
     ("mail", "Mail", "/mail", "M4 6h16v12H4zM4 7l8 6 8-6"),
 )
-MY_LIFE = (
-    ("photos", "Photos", "/pages/photos", "M4 5h16v14H4zM4 16l4.5-4.5L12 15l2.5-2.5L20 17M9 9.5a1.2 1.2 0 1 0 0-.01"),
-    ("search", "Documents", "/pages/documents", "M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6"),
+LIFE = (
     ("health", "Health", "/pages/health", "M12 21s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 5.6-7 10-7 10z"),
     ("travel", "Travel", "/pages/travel", "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3.4 3.4 3.4 14.600 0 18M12 3c-3.400 3.400-3.400 14.600 0 18"),
     ("finance", "Finance", "/pages/money", "M4 19V9m6 10V5m6 14v-7m4 7H2"),
     ("house", "Home", "/pages/energy", "M13 3 5 14h6l-1 7 8-11h-6z"),
 )
+# where things come from (owner: Photos, Documents and Mail together, last)
+SOURCES = (
+    ("photos", "Photos", "/pages/photos", "M4 5h16v14H4zM4 16l4.5-4.5L12 15l2.5-2.5L20 17M9 9.5a1.2 1.2 0 1 0 0-.01"),
+    ("search", "Documents", "/pages/documents", "M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6"),
+    TOP[2],
+)
+MY_LIFE = (*LIFE, *SOURCES[:2])  # every named screen but Mail, which the bar already holds
 QUIET = (
     ("actions", "Activity", "/actions", "M4 7h11M11 4l4 3-4 3M20 17H9M13 14l-4 3 4 3"),
     (
@@ -75,10 +80,13 @@ def _link(active: str, key: str, label: str, path: str, icon: str) -> str:
 
 
 def _links(active: str) -> str:
-    """Chat and Today first, then the My life group, with Mail under its other sources (owner)."""
-    top = "".join(_link(active, *row) for row in TOP if row[0] != "mail")
-    life = "".join(_link(active, *row) for row in (*MY_LIFE, *(row for row in TOP if row[0] == "mail")))
-    return f"<div class='rail-top'>{top}</div><p class='rail-head' id='my-life'>My life</p><div role='group' aria-labelledby='my-life'>{life}</div>"
+    """Chat and Today first, then Life, then Sources (owner)."""
+    out = f"<div class='rail-top'>{''.join(_link(active, *row) for row in TOP if row[0] != 'mail')}</div>"
+    for name, rows in (("Life", LIFE), ("Sources", SOURCES)):
+        ident = f"rail-{name.lower()}"
+        links = "".join(_link(active, *row) for row in rows)
+        out += f"<p class='rail-head' id='{ident}'>{name}</p><div role='group' aria-labelledby='{ident}'>{links}</div>"
+    return out
 
 
 def open_shell(active: str) -> str:
@@ -101,8 +109,13 @@ def close_shell(quick_find: bool = True) -> str:
     dialog = ""
     if quick_find:
         bar.insert(2, f"<button type='button' id='palette-open-small' aria-label='My life' aria-haspopup='dialog'>{_icon(GRID)}<span>My life</span></button>")
-        tiles = "".join(f"<a class='life l-{key}' href='{path}'>{_icon(icon)}<span>{escape(label)}</span></a>" for key, label, path, icon in MY_LIFE)
-        dialog = f"<dialog id='palette' aria-labelledby='palette-title'><h2 id='palette-title'>My life</h2><nav class='lives' aria-label='My life'>{tiles}</nav></dialog>"
+        groups = "".join(
+            f"<p class='rail-head'{'' if n else ' id=' + chr(39) + 'palette-title' + chr(39)}>{name}</p><nav class='lives' aria-label='{name}'>"
+            + "".join(f"<a class='life l-{key}' href='{path}'>{_icon(icon)}<span>{escape(label)}</span></a>" for key, label, path, icon in rows)
+            + "</nav>"
+            for n, (name, rows) in enumerate((("Life", LIFE), ("Sources", SOURCES)))
+        )
+        dialog = f"<dialog id='palette' aria-labelledby='palette-title'>{groups}</dialog>"
     return f"</main></div><nav class='tabbar' aria-label='Main, small screens'>{''.join(bar)}</nav>{dialog}<script data-frame>{SCRIPT}</script>"
 
 

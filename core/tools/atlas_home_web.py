@@ -129,7 +129,7 @@ HOME_CSS = """
 .home .learning-feedback button{min-height:32px;padding:2px 6px;border:0;border-radius:8px;background:none;box-shadow:none;color:var(--muted);font-weight:500}.home .learning-feedback button:hover{color:var(--ink);text-decoration:underline}
 @media (max-width:820px){
 .content:has(.home){padding:0 18px}
-.home .composer{bottom:0;padding-bottom:100px}.home.fresh .composer{padding:0 0 100px}
+.home .composer{bottom:0;padding-bottom:100px}.home.fresh .composer{padding:0 0 100px}body:has(#home-ask input[name=q]:focus) .home .composer{padding-bottom:10px}
 .home .page-head{top:14px;right:14px}
 .home .suggestions{flex-direction:column;align-items:flex-start;padding-left:14px}
 .home.fresh .suggestions{padding-bottom:120px}
@@ -265,7 +265,7 @@ SEND_SCRIPT = r"""
   function field(){return document.querySelector('#home-ask input[name=q]');}
   function down(){window.scrollTo({top:document.documentElement.scrollHeight,behavior:calm?'auto':'smooth'});}
   function run(root){root.querySelectorAll('script').forEach(function(old){var s=document.createElement('script');s.nonce=nonce;s.textContent=old.textContent;old.replaceWith(s);});}
-  function busy(){home().classList.toggle('busy',!!document.getElementById('answer-live'));var b=document.querySelector('.home .send');if(b)b.setAttribute('aria-label',home().classList.contains('busy')?'Stop':'Ask');}
+  function busy(){home().classList.toggle('busy',!!document.getElementById('answer-live')&&!(field()&&field().value.trim()));var b=document.querySelector('.home .send');if(b)b.setAttribute('aria-label',home().classList.contains('busy')?'Stop':'Ask');}
   function put(html,typed){
     var doc=new DOMParser().parseFromString(html,'text/html'),next=doc.querySelector('.home'),now=home();if(!next||!now)throw new Error('no chat');
     now.className=next.className;
@@ -295,11 +295,13 @@ SEND_SCRIPT = r"""
     down();
   }
   var MARK="@MARK@";
+  document.addEventListener('input',function(e){if(e.target===field())busy();});
   document.addEventListener('submit',function(e){
     var f=e.target;if(!(f instanceof HTMLFormElement)||f.getAttribute('action')!=='/chat')return;
     e.preventDefault();e.stopPropagation();
     var live=document.getElementById('answer-live');
-    if(live){var stop=live.querySelector("form[action='/chat/stop']");if(stop)fetch('/chat/stop',{method:'POST',body:new URLSearchParams(new FormData(stop))});return;}
+    if(live){var stop=live.querySelector("form[action='/chat/stop']");if(stop)fetch('/chat/stop',{method:'POST',body:new URLSearchParams(new FormData(stop))});
+      if(!field().value.trim())return;live.removeAttribute('id');}  // a new question takes the place of the one still running
     var data=new FormData(f),by=e.submitter,text;if(by&&by.name&&!data.has(by.name))data.append(by.name,by.value);
     text=String(data.get('q')||'').trim();if(!text){field().focus();return;}
     if(f.id!=='home-ask')new FormData(document.getElementById('home-ask')).forEach(function(v,k){if(k!=='q'&&!data.has(k))data.append(k,v);});
