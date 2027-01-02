@@ -69,6 +69,7 @@ AREA_LINKS = {
     "inbox": "/home",
     "travel": "/pages/travel",
     "photos": "/pages/photos",
+    "energy": "/pages/energy",
 }
 
 
@@ -1301,7 +1302,7 @@ a.tilecard{transition:transform .3s cubic-bezier(.2,.8,.2,1),box-shadow .3s}a.ti
 /* What Atlas noticed: posters in full colour. The two strong tones are the same by day and by night. */
 .page{--bright:#8fe3c9;--bright-ink:#05302a;--deep:#0f3b33;--pop:#8ad5c2}
 .k-money{--bright:#a5d0ff;--bright-ink:#06224a;--deep:#0d3474;--pop:#8cc4ff}.k-wellbeing{--bright:#ffb4a2;--bright-ink:#4a0d14;--deep:#7d1732;--pop:#ffab9b}.k-travel{--bright:#d2ee76;--bright-ink:#1b3206;--deep:#1d4c28;--pop:#cdea74}
-.k-papers,.k-inbox{--bright:#cdc2ff;--bright-ink:#21145f;--deep:#34278f;--pop:#c9bdff}.k-photos{--bright:#ffb5da;--bright-ink:#4d0b33;--deep:#771c53;--pop:#ffb0d9}
+.k-papers,.k-inbox{--bright:#cdc2ff;--bright-ink:#21145f;--deep:#34278f;--pop:#c9bdff}.k-photos{--bright:#ffb5da;--bright-ink:#4d0b33;--deep:#771c53;--pop:#ffb0d9}.k-energy{--bright:#ffd479;--bright-ink:#3d2600;--deep:#6b4300;--pop:#ffd27a}
 .poster{position:relative;max-width:none;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);gap:22px;min-width:0;min-height:380px;padding:26px 28px;border-radius:34px;overflow:hidden;isolation:isolate;transition:transform .45s cubic-bezier(.2,.8,.2,1),box-shadow .45s}
 a.poster:hover{text-decoration:none;transform:translateY(-6px);box-shadow:0 34px 60px -30px rgba(0,0,0,.55)}
 .t-bright{background:var(--bright);color:var(--bright-ink);--on:var(--bright-ink);--off:color-mix(in srgb,var(--bright-ink) 20%,transparent);--back:var(--bright)}
@@ -1368,8 +1369,8 @@ a.poster:hover{text-decoration:none;transform:translateY(-6px);box-shadow:0 34px
 /* the Mail page's tiles */
 .story{gap:8px}.story .figure{font-size:clamp(1.7rem,3.6cqi,2.5rem);white-space:normal}.story>small{color:var(--muted);font-size:.95rem}.story .kicker{color:var(--accent)}.story.urgent{background:color-mix(in srgb,var(--accent) 12%,var(--surface))}.story.urgent .figure{color:var(--accent)}
 .plan-card{background:var(--surface);color:var(--ink)}.plan-card h2{margin:0 0 6px;font-size:1.05rem;color:var(--muted);font-weight:600}.plan-card ul{margin:0;padding:0;list-style:none;display:grid}.plan-card li{position:relative}
-.k-money{--accent:#1f5fae}.k-wellbeing{--accent:#b3313f}.k-papers,.k-inbox{--accent:#5546b8}.k-travel{--accent:#3d6a17}.k-photos{--accent:#a12d6d}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .k-money{--accent:#9cc4f7}:root:not([data-theme="light"]) .k-wellbeing{--accent:#ffa3a5}:root:not([data-theme="light"]) :is(.k-papers,.k-inbox){--accent:#beb5ff}:root:not([data-theme="light"]) .k-travel{--accent:#b5da8b}:root:not([data-theme="light"]) .k-photos{--accent:#f3a3cb}}
+.k-money{--accent:#1f5fae}.k-wellbeing{--accent:#b3313f}.k-papers,.k-inbox{--accent:#5546b8}.k-travel{--accent:#3d6a17}.k-photos{--accent:#a12d6d}.k-energy{--accent:#8a5a00}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .k-money{--accent:#9cc4f7}:root:not([data-theme="light"]) .k-wellbeing{--accent:#ffa3a5}:root:not([data-theme="light"]) :is(.k-papers,.k-inbox){--accent:#beb5ff}:root:not([data-theme="light"]) .k-travel{--accent:#b5da8b}:root:not([data-theme="light"]) .k-photos{--accent:#f3a3cb}:root:not([data-theme="light"]) .k-energy{--accent:#f2c36b}}
 :root[data-theme="dark"] .k-money{--accent:#9cc4f7}:root[data-theme="dark"] .k-wellbeing{--accent:#ffa3a5}:root[data-theme="dark"] :is(.k-papers,.k-inbox){--accent:#beb5ff}:root[data-theme="dark"] .k-travel{--accent:#b5da8b}:root[data-theme="dark"] .k-photos{--accent:#f3a3cb}
 /* Photos: a gallery */
 .shot{display:block;position:relative;overflow:hidden;border-radius:14px;background:var(--surface-2)}.shot img{width:100%;height:100%;aspect-ratio:auto;object-fit:cover;transition:transform .7s cubic-bezier(.2,.8,.2,1)}.shot:hover img{transform:scale(1.05)}

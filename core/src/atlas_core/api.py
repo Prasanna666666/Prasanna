@@ -1201,7 +1201,35 @@ class CoreApi:
         reply.delivery_guard = delivery_guard
         return reply
 
-    def _page(self, request: Request, page: str, client: str, version: str) -> Response:  # noqa: PLR0912 - one read per source
+    def _page_card_inputs(self, page: str, inputs: dict[str, Any], ledger: dict[str, Any] | None, owner: bool) -> dict[str, Any]:
+        """What the page's cards are made from, and every source the model may see them under."""
+        service = self._service
+        card_areas = [area for area in inputs if area in service.page_card_areas()]
+        sources = list(dict.fromkeys(service.page_source(area) for area in card_areas))
+        if "trips" in inputs:
+            sources.append("travel")  # the trip weather facts are the Travel records' facts: the model sees them under that grant
+        if "inbox" in inputs and inputs["inbox"].get("attachments"):
+            sources.append(service.attachment_source())  # the model may only see attachment facts under that grant
+        if ledger:
+            sources = list(dict.fromkeys([*sources, *ledger["coverage"]]))  # the model may see a ledger card only under its sources' grants
+        card_inputs: dict[str, Any] = dict(  # noqa: C408 - the names of the keyword arguments they become
+            money=inputs.get("money"),
+            documents=inputs.get("papers"),
+            mail=inputs.get("inbox"),
+            travel=inputs.get("travel"),
+            health=inputs.get("wellbeing"),
+            sources=sources,
+            trips=inputs.get("trips"),
+            ledger=ledger or None,
+        )
+        found = service.noticed(page, inputs) if owner else []
+        if found:  # the model may see a finding only under the grants of every source it was made from
+            used = [str(card["source"]) for card in found] + (["travel"] if inputs.get("trip_records") else [])
+            sources = card_inputs["sources"] = list(dict.fromkeys([*sources, *used]))
+            card_inputs["found"] = found if page == "today" else service.choose(found, sources)
+        return card_inputs
+
+    def _page(self, request: Request, page: str, client: str, version: str) -> Response:
         """PAGE-01: one page per screen, built by the Core. Each source is read only when the caller may see it (the owner, or a paired device the
         policy allows for that source) and only under its own grant; the insight cards are the INS-01 cards, worded by the local model without
         changing a number. Owner or enrolled paired phone; GET only; no query."""
@@ -1230,29 +1258,7 @@ class CoreApi:
             return self._reply(200, service.page_body(page, {}, []) | {"model_unavailable": False}, "PageView", "1.1")
         if page == "today":  # the date Today is ranked by, and the news catalogue (bundled with Atlas: nothing is fetched)
             inputs |= {"today": service.today_date(), "news": service.news_briefing(service.today_date())}
-        card_areas = [area for area in inputs if area in service.page_card_areas()]
-        sources = list(dict.fromkeys(service.page_source(area) for area in card_areas))
-        if "trips" in inputs:
-            sources.append("travel")  # the trip weather facts are the Travel records' facts: the model sees them under that grant
-        if "inbox" in inputs and inputs["inbox"].get("attachments"):
-            sources.append(service.attachment_source())  # the model may only see attachment facts under that grant
-        if ledger:
-            sources = list(dict.fromkeys([*sources, *ledger["coverage"]]))  # the model may see a ledger card only under its sources' grants
-        card_inputs: dict[str, Any] = dict(  # noqa: C408 - the names of the keyword arguments they become
-            money=inputs.get("money"),
-            documents=inputs.get("papers"),
-            mail=inputs.get("inbox"),
-            travel=inputs.get("travel"),
-            health=inputs.get("wellbeing"),
-            sources=sources,
-            trips=inputs.get("trips"),
-            ledger=ledger or None,
-        )
-        found = service.noticed(page, inputs) if owner else []
-        if found:  # the model may see a finding only under the grants of every source it was made from
-            used = [str(card["source"]) for card in found] + (["travel"] if inputs.get("trip_records") else [])
-            sources = card_inputs["sources"] = list(dict.fromkeys([*sources, *used]))
-            card_inputs["found"] = found if page == "today" else service.choose(found, sources)
+        card_inputs = self._page_card_inputs(page, inputs, ledger, owner)
         if page == "today":
             # the candidates from every granted area; the model picks three to five and writes their headlines, the code keeps the numbers
             cards, model_unavailable = service.today_cards(
@@ -1260,6 +1266,7 @@ class CoreApi:
             )
         else:
             cards, model_unavailable = service.insight_cards(**card_inputs)
+            cards = service.with_meter_facts(inputs.get("energy"), cards)
         body: dict[str, Any] = {**service.page_body(page, inputs, cards), "model_unavailable": model_unavailable}
         log.info("page served: page=%s areas=%d visuals=%d", page, len(inputs), len(body["visuals"]))
         reply = self._reply(200, body, "PageView", "1.1")

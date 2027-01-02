@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from atlas_core import insights
 from atlas_core.entries import Entry
 from atlas_core.finance_calc import Tx
-from atlas_core.findings import health_findings, link_findings, memories, money_findings, photo_findings, trip_findings
+from atlas_core.findings import energy_findings, health_findings, link_findings, memories, money_findings, photo_findings, trip_findings
 from atlas_core.records import Record
 from atlas_core.understanding import checked_facts
 
@@ -187,3 +187,11 @@ def test_two_figures_in_different_units_are_never_drawn_side_by_side():
 def test_a_story_about_one_day_marks_that_day_on_its_chart():
     points = [("2026-12-01", 5.0, "5"), ("2026-12-02", 9.0, "9"), ("2026-12-03", 4.0, "4")]
     assert "left:50.0%" in atlas_page_web._line(points, tips=False, mark=1) and "left:100.0%" in atlas_page_web._line(points, tips=False)
+
+
+def test_energy_facts_come_only_from_a_meter_with_no_gap():
+    days = [{"day": (TODAY - timedelta(days=n)).isoformat(), "energy_wh": 5000 if n < 7 else 8000} for n in range(14)]
+    report = {"summary": {"measured_days": days, "missing_seconds": 0}}
+    first = energy_findings(report)[0]
+    assert (first["title"], first["value"]) == ("Energy, last 7 days", "35.0 kWh") and first["detail"].startswith("Down from 56.0 kWh")
+    assert energy_findings({"summary": {"measured_days": days, "missing_seconds": 60}}) == [] and energy_findings(None) == []

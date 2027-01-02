@@ -2159,3 +2159,7 @@ Owner: "Don't hard code. I just gave examples"; "Why is no page having the cool 
 ## 2 Jan 2027: pages redesigned so what was noticed leads (owner)
 
 Owner: "Make opus to redesign the pages to make it attractive and stand out from the rest". Every noticed fact is a full-colour poster with a large figure and a picture chosen from the card's kind and text, never from a list of titles. Figures of different units are never compared. A page shows up to five facts. The Photos page links to duplicate and blurred photo cleanup; nothing is ticked in advance.
+
+## 2 Jan 2027: meter facts on the Home page (owner: facts on every page)
+
+The Home page states the last 7 days against the 7 before, the highest day and the busiest weekday, only when the meter readings have no gap. They are the code's own words and no model sees them.

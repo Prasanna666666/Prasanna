@@ -14056,7 +14056,8 @@
                   "inbox",
                   "travel",
                   "wellbeing",
-                  "photos"
+                  "photos",
+                  "energy"
                 ]
               },
               "title": {
@@ -14083,7 +14084,8 @@
                   "documents",
                   "mail",
                   "health",
-                  "photos"
+                  "photos",
+                  "notes"
                 ]
               },
               "action": {
@@ -14094,7 +14096,8 @@
                   "Open Mail",
                   "Open Travel",
                   "Open Health",
-                  "Open Photos"
+                  "Open Photos",
+                  "Open Home"
                 ]
               },
               "urgent": {
@@ -20290,7 +20293,8 @@
                   "inbox",
                   "travel",
                   "wellbeing",
-                  "photos"
+                  "photos",
+                  "energy"
                 ]
               },
               "title": {
@@ -20317,7 +20321,8 @@
                   "documents",
                   "mail",
                   "health",
-                  "photos"
+                  "photos",
+                  "notes"
                 ]
               },
               "action": {
@@ -20328,7 +20333,8 @@
                   "Open Mail",
                   "Open Travel",
                   "Open Health",
-                  "Open Photos"
+                  "Open Photos",
+                  "Open Home"
                 ]
               },
               "urgent": {

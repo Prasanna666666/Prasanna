@@ -29,6 +29,7 @@ JUMP, JUMP_FROM = Decimal("1.25"), Decimal(50)  # a category has jumped when it 
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 MOMENT = "moment"  # an entry the model marked as worth looking back on (understanding.py)
 NEAR_DAYS = 3  # an anniversary counts within this many days
+HOME_SOURCE = "notes"  # the policy source that holds the home and its energy use
 
 
 def _card(kind: str, source: str, action: str, title: str, value: str, detail: str) -> dict[str, Any]:
@@ -297,6 +298,45 @@ def photo_findings(timeline: Mapping[str, Any] | None) -> list[dict[str, Any]]:
     if shown:
         thing, count = shown[0]
         cards.append(card(f"You photograph this most: {thing}", f"{count} photos", "As the photo reader on this computer sees them"))
+    return cards
+
+
+def energy_findings(report: Mapping[str, Any] | None) -> list[dict[str, Any]]:
+    """What the meter shows: the last 7 days against the 7 before, the highest day, and the weekday that uses most. Only with no gap in the
+    readings: a day with missing hours would look like a saving."""
+    summary = (report or {}).get("summary") or {}
+    if summary.get("missing_seconds"):
+        return []
+    days = {date.fromisoformat(row["day"]): Decimal(row["energy_wh"]) / 1000 for row in summary.get("measured_days", [])}
+    if not days:
+        return []
+
+    def card(title: str, value: Decimal, detail: str) -> dict[str, Any]:
+        return _card("energy", HOME_SOURCE, "Open Home", title, _reading(value, "kWh"), detail)
+
+    cards, end = [], max(days)
+    weeks = [[days.get(end - timedelta(days=n + start)) for n in range(7)] for start in (0, 7)]
+    if all(value is not None for week in weeks for value in week):
+        now, before = (sum((value for value in week if value is not None), Decimal(0)) for week in weeks)
+        if _reading(now, "kWh") != _reading(before, "kWh"):
+            word = "Up" if now > before else "Down"
+            cards.append(card("Energy, last 7 days", now, f"{word} from {_reading(before, 'kWh')} the 7 days before. Measured"))
+    if len(days) >= ENOUGH_DAYS:
+        top = max(days, key=lambda day: (days[day], day))
+        usual = sorted(days.values())[len(days) // 2]
+        if days[top] > usual:
+            cards.append(
+                card(f"Highest day of {len(days)}", days[top], f"On {WEEKDAYS[top.weekday()]} {top}. Half your days are under {_reading(usual, 'kWh')}")
+            )
+    week: dict[int, list[Decimal]] = defaultdict(list)
+    for day, value in days.items():
+        week[day.weekday()].append(value)
+    full = {number: _mean(values) for number, values in week.items() if len(values) >= ENOUGH_WEEKS}
+    if len(full) == len(WEEKDAYS):
+        high, low = max(full, key=lambda n: full[n]), min(full, key=lambda n: full[n])
+        if full[high] > full[low]:
+            text = f"Your average {WEEKDAYS[high]}, the most of the week. Least: {WEEKDAYS[low]}, {_reading(full[low], 'kWh')}"
+            cards.append(card(f"Energy on {WEEKDAYS[high]}s", full[high], text))
     return cards
 
 

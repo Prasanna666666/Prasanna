@@ -3483,6 +3483,10 @@ class TaskService:
         records = list(read())
         return records if domain in d.policy.revalidate(token, d.clock())[0] else []
 
+    def with_meter_facts(self, report: Mapping[str, Any] | None, cards: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """INS-02: the Home page's facts from the meter, ahead of its cards. They are the code's own words: no model sees them."""
+        return [*findings.energy_findings(report), *cards][: insights.MAX_CARDS]
+
     def choose(self, found: list[dict[str, Any]], sources: list[str]) -> list[dict[str, Any]]:
         """The findings worth telling: the local model picks by number, so no word or figure is its own. Without it, the code's order holds."""
         if len(found) <= insights.PICKED:
