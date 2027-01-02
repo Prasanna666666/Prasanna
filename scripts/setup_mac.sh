@@ -83,6 +83,8 @@ step "6 of 10: this Mac's owner key"
 # The app starts it again on its next launch. Never stop/re-enrol as part of ordinary app startup.
 launchctl bootout "gui/$(id -u)/com.atlas.core" 2>/dev/null || true
 sleep 2
+# An Atlas opened earlier keeps running old code: close this install's own website and Core (nothing else matches these paths).
+pkill -f "$ENV/bin/python[0-9.]* .*(core/tools/atlas_|apps/host/run_core|atlas_core\.serve)" 2>/dev/null && sleep 3
 if core_up; then stop "Atlas Core is still running. Quit Atlas and close any separate Core process, then run this update again."; fi
 # Re-running setup must never replace or re-enrol an existing owner. The Core registry contains PUBLIC keys only.
 if [ -s "$DATA/clients.json" ] && "$ENV/bin/python3" - "$DATA/clients.json" <<'PY'
