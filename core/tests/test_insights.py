@@ -189,6 +189,9 @@ class _Consent:
     def list_documents(self):
         return {"documents": self._docs or []}
 
+    def group_documents(self, found, today):
+        return []
+
     def list_useful_mail(self):
         return self._mail
 

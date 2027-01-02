@@ -131,6 +131,7 @@ LAYER = {
     "trip_weather": 2,  # weather at upcoming trips' destinations: pure, imports only the weather provider interface
     "ledger": 4,  # PRD-4-15: the encrypted store of what every item says; imports access, evidence, rules and understanding
     "entries": 4,  # PRD-4-15: pure linking of ledger facts and exact sums
+    "grouping": 4,  # the Photos and Documents groups by meaning: pure code over what was already read
     "day_glance": 2,  # the day at a glance for Today: pure date and weather wording, imports nothing of the Core
     "insights": 4,  # INS-01: pure card builder over granted inputs; numbers from code
     "pages": 5,  # PAGE-01: pure page builder over granted inputs (insights, health_calc, rules); numbers from code, the page map is policy data

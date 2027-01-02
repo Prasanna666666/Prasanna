@@ -40,6 +40,7 @@ from .document_formats import EXTRACTORS, LARGE_SUFFIXES, Extracted, ExtractionE
 from .document_worker import BINARY_FORMATS, OCR_MAX_PAGES_PER_DOCUMENT, ExtractionDeferred, extract_binary
 from .evidence import StoredSource, sha256_text
 from .evidence import dated as _dated
+from .grouping import document_topics
 from .policy import PermissionRevoked
 from .rules import Rules, load_rules
 
@@ -564,6 +565,7 @@ OCRWorker = Callable[[bytes, int, Callable[[], bool] | None], list[dict[str, Any
 OCR_SEARCH_MAX_TERMS = 12
 OCR_SEARCH_MAX_RESULTS = 12
 DOCUMENT_LIST_LIMIT = 200  # NA-93: the Documents screen lists names, newest first, without a query
+GROUPED_LIMIT, GROUPED_CHARS = 5000, 6000  # documents classified for the Documents page, and the text read of each
 _OCR_POSTINGS_PAGE_LIMIT = 250
 _OCR_EXCERPT_LIMIT = 360
 OCR_BETTER_COPY_BELOW = 0.7  # UC-L05: the qualified recognition threshold (document_worker qualification); below it a clearer copy is asked for
@@ -1635,6 +1637,26 @@ class DocumentIndex(IndexStore):
                 (limit,),
             ).fetchall()
         return [{"source_id": source_id_for(row["rel_path"]), "title": PurePosixPath(row["rel_path"]).name, "modified": iso_utc(row["mtime"])} for row in rows]
+
+    def grouped(self, limit: int = GROUPED_LIMIT) -> list[tuple[str, str, str, str, bool]]:
+        """(source id, file name, time, topic, reads as money) of the readable documents, for the grouped Documents page (grouping.py). Each
+        version of a document is classified once from its stored text; no file is opened. Raises PermissionRevoked while not permitted."""
+        self._require()
+        with self._lock:
+            rows = self._conn.execute(
+                f"SELECT rel_path, mtime, content_sha FROM docs WHERE {_SEARCHABLE} ORDER BY COALESCE(mtime,0.0) DESC, rel_path LIMIT ?",  # nosec B608 - fixed SQL
+                (limit,),
+            ).fetchall()
+            kept = self.__dict__.setdefault("_topics", {})
+            out = []
+            for row in rows:
+                path, key = row["rel_path"], (row["rel_path"], row["content_sha"])
+                if key not in kept:
+                    text = self._conn.execute("SELECT substr(text, 1, ?) FROM docs WHERE rel_path=?", (GROUPED_CHARS, path)).fetchone()[0]
+                    kept[key] = document_topics(PurePosixPath(path).name, str(text or ""))
+                topic, money = kept[key]
+                out.append((source_id_for(path), PurePosixPath(path).name, str(iso_utc(row["mtime"]) or ""), str(topic), bool(money)))
+        return out
 
     def _store_added_ocr(self, file_id: str, page: int, version: str, lines: list[dict[str, Any]]) -> bool:
         current = self._scan_snapshot_row(file_id)

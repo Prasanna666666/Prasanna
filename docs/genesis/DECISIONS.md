@@ -2210,3 +2210,7 @@ Supersedes the open item "files over 2 MB and password-marked PDFs are not read"
 - Entries already marked `oversized` or `encrypted` are queued once more after the update.
 - Unchanged: mail attachments keep the 2,000,000 limit and still refuse any locked PDF, because the safety check cannot look inside locked object lists.
 - **Sidebar groups** (owner, 2 Jan 2027): Chat and Today; **Life** (Health, Travel, Finance, Home); **Sources** (Photos, Documents, Mail), last; Activity and Settings at the bottom. The phone menu shows the same two groups.
+
+## 2 Jan 2027: Photos and Documents grouped by meaning (PAGE-01)
+
+Owner direction: group these two pages by what was read, not by folder or file name. Choices taken: fixed rules in code (`core/src/atlas_core/grouping.py`), no model call at page time; photo content groups only from the photo agent's exact labels; trips only when one home place stands out and the photos are more than 60 km from it; a document has at most one topic and needs two signals (a word in the name counts double), while "Needs action soon" and "Bills and receipts" come from the ledger and may repeat a document; the file name is one of the signals, the stored text the other. Empty groups are not shown.

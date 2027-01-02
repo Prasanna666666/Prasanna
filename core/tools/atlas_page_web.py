@@ -22,6 +22,8 @@ from urllib.parse import quote
 from atlas_shell import close_shell, open_shell
 from atlas_style import CSS as _CSS
 
+from atlas_core import grouping
+
 PAGE_NAMES = ("today", "money", "health", "photos", "energy", "travel", "documents")
 TITLES = {
     "today": "Today",
@@ -460,6 +462,39 @@ def _asks(name: str, asked: str, rows: list[tuple[str, str]]) -> str:
     return f"<form class='things' method='post' action='/chat' aria-label='{_e(name)}'>{things}</form>"
 
 
+STRIP, MORE, TRIPS_SHOWN = 8, 60, 6  # a group shows a row of pictures; the rest of what it carries opens with one tap
+
+
+def _strip(shots: Sequence[Any]) -> str:
+    return f"<div class='strip'>{''.join(_shot(p) for p in shots)}</div>"
+
+
+def _row(title: str, count: int, shots: Sequence[Any]) -> str:
+    rest = shots[STRIP:MORE]
+    more = f"<details class='more'><summary>{count - STRIP} more</summary>{_strip(rest)}</details>" if rest else ""
+    return f"<section class='group'><h2>{_e(title)} <em>{count:,}</em></h2>{_strip(shots[:STRIP])}{more}</section>"
+
+
+def _photo_groups(answer: Mapping[str, Any], photos: Sequence[Any], today: date) -> str:
+    """On this day and Trips from the dates and places; then what the pictures show, as the Core grouped them."""
+    out = ""
+    if day := grouping.on_this_day(photos, today):
+        out += _row("On this day", len(day), day)
+    if trips_taken := grouping.trips(photos):
+        runs = "".join(
+            f"<h3>{_e(place)} <em>{MONTHS[first.month - 1]} {first.year}</em></h3>{_strip(run[:STRIP])}"
+            for place, first, _last, run in trips_taken[:TRIPS_SHOWN]
+        )
+        out += f"<section class='group' data-group='trips'><h2>Trips</h2>{runs}</section>"
+    known = {p.file: p for p in photos}
+    for group in answer.get("groups") or []:
+        there = [known[i["name"]] for i in group.get("items", []) if i.get("name") in known]  # only pictures this website can show
+        if there:
+            count = int(group.get("count", len(there))) - (len(group.get("items", [])) - len(there))
+            out += _row(str(group.get("title", "")), max(count, len(there)), there)
+    return out
+
+
 def _photos(answer: Mapping[str, Any], ctx: SimpleNamespace) -> str:
     photos = sorted(ctx.photos, key=lambda p: p.taken, reverse=True)
     if not photos:  # never tables of counts in place of pictures
@@ -473,6 +508,7 @@ def _photos(answer: Mapping[str, Any], ctx: SimpleNamespace) -> str:
     if len(landscape) >= 5:  # noqa: PLR2004 - the collage holds five pictures
         cover = landscape[:1] + [p for p in photos if p is not landscape[0]][:4]
         out = "<section class='collage'>" + "".join(_shot(p, large=n == 0, cls="big" if n == 0 else "") for n, p in enumerate(cover)) + "</section>"
+    out += _photo_groups(answer, photos, ctx.today)
     named = [p for p in photos if p.place]
     groups = sorted(((k, list(g)) for k, g in groupby(sorted(named, key=_place), key=_place)), key=lambda kv: -len(kv[1]))
     if len(groups) > 1:
@@ -519,6 +555,32 @@ def _first_words(folder: Any, name: str) -> str:
     return f"<b>{_e(kept[0])}</b>{''.join(f'<span>{_e(line)}</span>' for line in kept[1:])}" if kept else ""
 
 
+DOCS_SHOWN = 5
+
+
+def _document_groups(answer: Mapping[str, Any]) -> str:
+    """The documents by meaning, one card a group; each row opens the document."""
+
+    def row(item: Mapping[str, str]) -> str:
+        name = str(item.get("name", ""))
+        plain = _SUFFIX.sub("", name).replace("_", " ").replace("-", " ").strip()
+        return (
+            f"<li><a href='/documents/open?name={quote(name)}'><strong>{_e(plain[:1].upper() + plain[1:])}</strong>"
+            f"<small>{_e(words(item.get('note', '')))}</small></a></li>"
+        )
+
+    cards = ""
+    for group in answer.get("groups") or []:
+        items, count = list(group.get("items", [])), int(group.get("count", 0))
+        rest = items[DOCS_SHOWN:]
+        more = f"<details class='more'><summary>{count - DOCS_SHOWN} more</summary><ul>{''.join(map(row, rest))}</ul></details>" if rest else ""
+        cards += (
+            f"<section class='docgroup' data-group='{_e(group.get('key', ''))}'><h2>{_e(group.get('title', ''))} <em>{count:,}</em></h2>"
+            f"<ul>{''.join(map(row, items[:DOCS_SHOWN]))}</ul>{more}</section>"
+        )
+    return f"<div class='docgroups'>{cards}</div>" if cards else ""
+
+
 def _documents(answer: Mapping[str, Any], ctx: SimpleNamespace) -> str:
     listed, kinds = _find(answer, "Documents"), _find(answer, "Documents by type")
     listed = next((v for v in answer.get("visuals", []) if v.get("title") == "Documents"), listed)
@@ -543,7 +605,7 @@ def _documents(answer: Mapping[str, Any], ctx: SimpleNamespace) -> str:
             f"<a class='sheet' href='/documents/open?name={quote(name)}' style='--n:{n}'><span class='paper'>{_first_words(ctx.docs, name) or '<i></i><i></i><i></i><i></i><i></i>'}<em class='c{colour}'>{_e(kind or 'File')}</em></span>"
             f"<strong>{_e(plain[:1].upper() + plain[1:])}</strong><small>{_e(words(item.get('value', '')))}</small></a>"
         )
-    out = f"<section class='shelf-head'>{_figure(total_said)}<div><div class='strip-types'>{strip}</div><ul class='key'>{legend}</ul></div></section><div class='sheets'>{sheets}</div>"
+    out = f"<section class='shelf-head'>{_figure(total_said)}<div><div class='strip-types'>{strip}</div><ul class='key'>{legend}</ul></div></section>{_document_groups(answer)}<div class='sheets'>{sheets}</div>"
     return out + _grid(_rest(answer, ("Documents",)))
 
 
@@ -1297,11 +1359,11 @@ COUNT_SCRIPT = """
 PHOTO_SCRIPT = """
 (function(){
   var root=document.querySelector('.page');if(!root)return;
-  function list(){return Array.prototype.filter.call(root.querySelectorAll('.wall [data-shot]'),function(a){return a.offsetParent;}).concat(root.querySelector('.wall')?[]:Array.prototype.slice.call(root.querySelectorAll('[data-shot]')));}
+  function list(a){var s=a&&a.closest('.strip');if(s)return Array.prototype.slice.call(s.querySelectorAll('[data-shot]'));return Array.prototype.filter.call(root.querySelectorAll('.wall [data-shot]'),function(a){return a.offsetParent;}).concat(root.querySelector('.wall')?[]:Array.prototype.slice.call(root.querySelectorAll('[data-shot]')));}
   var box=null,at=0,all=[];
   function show(n){at=(n+all.length)%all.length;var a=all[at];var img=box.querySelector('img');img.classList.remove('in');img.onload=function(){img.classList.add('in');};img.src=a.getAttribute('href');box.querySelector('p').textContent=a.getAttribute('data-say');}
   function open(a){
-    all=list();at=all.findIndex(function(x){return x.getAttribute('href')===a.getAttribute('href');});if(at<0){all=[a];at=0;}
+    all=list(a);at=all.findIndex(function(x){return x.getAttribute('href')===a.getAttribute('href');});if(at<0){all=[a];at=0;}
     box=document.createElement('dialog');box.className='viewer-box';box.innerHTML="<img alt=''><p></p><button type='button' class='prev' aria-label='Previous'>&#8249;</button><button type='button' class='next' aria-label='Next'>&#8250;</button><button type='button' class='shut' aria-label='Close'>&#215;</button>";
     document.body.appendChild(box);box.showModal();show(at);
     box.addEventListener('click',function(e){if(e.target.className==='prev')show(at-1);else if(e.target.className==='next')show(at+1);else if(e.target.tagName!=='IMG')box.close();});
@@ -1470,6 +1532,10 @@ a.poster:hover{text-decoration:none;transform:translateY(-6px);box-shadow:0 34px
 .viewer-box{width:100vw;height:100dvh;max-width:none;max-height:none;margin:0;padding:0;border:0;background:rgba(8,12,11,.96);display:grid;place-items:center;animation:fade .25s both}.viewer-box img{max-width:100vw;max-height:100dvh;width:auto;height:auto;aspect-ratio:auto;object-fit:contain;opacity:0;transform:scale(.97);transition:opacity .3s,transform .3s}.viewer-box img.in{opacity:1;transform:none}
 .viewer-box p{position:absolute;left:0;right:0;bottom:22px;margin:0 auto;text-align:center;color:#fff;font-weight:600;text-shadow:0 1px 8px #000}.viewer-box button{position:absolute;display:grid;place-items:center;width:52px;height:52px;padding:0;border-radius:50%;background:rgba(255,255,255,.16);color:#fff;font-size:1.8rem;line-height:1}.viewer-box .prev{left:18px;top:calc(50% - 26px)}.viewer-box .next{right:18px;top:calc(50% - 26px)}.viewer-box .shut{right:18px;top:18px}
 @keyframes fade{from{opacity:0}}
+.group h2,.docgroup h2{margin:28px 0 10px;font-size:1.25rem}.group h2 em,.docgroup h2 em,.group h3 em{margin-left:8px;font-style:normal;font-weight:500;color:var(--muted);font-size:.9rem}.group h3{margin:12px 0 8px;font-size:1rem}
+.strip{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;scrollbar-width:none}.strip .shot{flex:0 0 calc(var(--r)*132px);max-width:260px;height:132px}.group .more>summary,.docgroup .more>summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:600}.group .more .strip{flex-wrap:wrap}
+/* Documents by meaning */
+.docgroups{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr));gap:18px;margin-top:20px;align-items:start}.docgroup{padding:4px 20px 12px;border-radius:24px;background:var(--surface);box-shadow:var(--lift);min-width:0}.docgroup h2{margin:16px 0 4px}.docgroup ul{display:block;margin:0;padding:0;list-style:none}.docgroup li{display:block;margin:0;border-top:1px solid var(--line)}.docgroup li:first-child{border-top:0}.docgroup li a{display:grid;gap:2px;min-height:44px;align-content:center;padding:8px 0;border:0;border-radius:0;background:none;box-shadow:none;color:var(--ink)}.docgroup strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.docgroup small{color:var(--muted)}
 /* Documents: sheets on a shelf */
 .shelf-head{display:grid;grid-template-columns:minmax(0,1fr);align-content:space-between;gap:24px;min-height:240px;padding:clamp(24px,3.6cqi,40px);border-radius:34px;color:#fff;background:linear-gradient(140deg,#2c2369,#5546b8)}.shelf-head .figure{font-size:clamp(3.4rem,8cqi,5.4rem);color:#fff}
 .strip-types{display:flex;gap:4px;height:16px}.strip-types i{border-radius:99px;background:#fff}.strip-types i:nth-child(n+2){opacity:.62}.strip-types i:nth-child(n+3){opacity:.36}.key{display:flex;flex-wrap:wrap;gap:6px 22px;margin-top:14px}.key li{margin:0;font-weight:600}.key b{margin-left:8px;opacity:.85}.key em{display:none}

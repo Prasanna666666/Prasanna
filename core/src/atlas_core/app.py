@@ -1288,6 +1288,7 @@ class Core:
             index_rebuild=self._request_index_rebuild,
             photo_timeline=self._photo_timeline,
             photo_shown=self._photo_shown,
+            photo_groups=self._photo_groups,
             finance_entry=self._finance_entry,
             finance_review=self._finance_review,
             travel_evidence=self._travel_evidence,
@@ -1905,6 +1906,11 @@ class Core:
         """What the owner's photos show most, for the Photos page, under the photos grant."""
         index = self.indexes.get(self.config.photos[0]) if self.config.photos else None
         return index.shown() if isinstance(index, PhotoIndex) and self.access.permitted(index.source_type) else []
+
+    def _photo_groups(self) -> list[dict[str, Any]]:
+        """The Photos page's groups by what the photos show, under the photos grant."""
+        index = self.indexes.get(self.config.photos[0]) if self.config.photos else None
+        return index.groups() if isinstance(index, PhotoIndex) else []
 
     def _photo_timeline(self, filters: dict[str, str]) -> dict[str, Any]:
         source = load_rules().photo_timeline_source

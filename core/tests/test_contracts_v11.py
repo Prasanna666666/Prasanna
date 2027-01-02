@@ -544,6 +544,9 @@ ALLOWED_FREE_TEXT = {
     "InsightList/properties/cards/items/properties/detail",
     # PAGE-01: page visual titles and values are fixed templates or computed numbers and dates; item labels carry months, measure names, quote numbers or the owner's
     # document names (the documents page). Insight card wording is the INS-01 wording above. Owner or enrolled paired device only; never logged.
+    "PageView/properties/groups/items/properties/title",  # one of the fixed group names
+    "PageView/properties/groups/items/properties/items/items/properties/name",  # a file name in the owner's own folder
+    "PageView/properties/groups/items/properties/items/items/properties/note",  # the party, sum or day of a ledger entry
     "PageView/properties/visuals/items/anyOf/0/properties/title",
     "PageView/properties/visuals/items/anyOf/0/properties/value",
     "PageView/properties/visuals/items/anyOf/0/properties/items/items/properties/label",

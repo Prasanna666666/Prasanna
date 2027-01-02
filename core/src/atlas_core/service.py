@@ -188,6 +188,9 @@ class SelectedAttachmentPort(Protocol):
         """Run a selected-attachment operation for the owner and return its result."""
 
 
+GROUPS_KEY = pages.GROUPS_KEY  # the input the API adds the groups under
+
+
 class ConsentPort(Protocol):
     """What the API needs for the owner's consent and the index status (implemented by `consent.ConsentService`; every call is audited and single-use by request id)."""
 
@@ -220,6 +223,8 @@ class ConsentPort(Protocol):
 
     def document_scan_budget(self, amount: int | None = None, expected_grant: str | None = None) -> dict[str, Any]:
         """Return the document scan budget, optionally setting its amount for the expected grant."""
+
+    def group_documents(self, found: Sequence[Any], today: date) -> list[dict[str, Any]]: ...
 
     def move_documents(self, folder: str) -> dict[str, Any]:
         """Move the document index to the given folder."""
@@ -3456,6 +3461,10 @@ class TaskService:
     def page_card_areas(self) -> tuple[str, ...]:
         """PAGE-01: the areas whose INS-01 cards a page carries."""
         return pages.CARD_AREAS
+
+    def papers_page_only(self, page: str) -> bool:
+        """The page that shows the owner's documents and nothing else, so it carries their groups by meaning."""
+        return tuple(pages.PAGE_AREAS.get(page, ())) == ("papers",)
 
     def page_body(self, page: str, inputs: dict[str, Any], cards: list[dict[str, str]]) -> dict[str, Any]:
         """PAGE-01: the page body from the granted inputs and their computed cards (numbers from code; no model text is read here)."""

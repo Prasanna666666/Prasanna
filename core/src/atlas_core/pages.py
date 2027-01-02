@@ -60,6 +60,7 @@ MAX_ITEMS = 12  # a visual never carries more than this many items; the rest is 
 MAX_LABEL = 60
 MAX_VALUE = 120
 LEDGER_KEY = "ledger"  # the input key of the linked entries and reading counts (ledger.py); it is not a page area
+GROUPS_KEY = "groups"  # the photos or documents grouped by meaning (grouping.py); not a page area
 TODAY_KEY, NEWS_KEY = "today", "news"  # the date Today is ranked by, and the saved news catalogue
 LEDGER_PAGES: Mapping[str, tuple[str, ...]] = {page: tuple(kinds) for page, kinds in _RULES["ledger_pages"].items()}
 LEDGER_TITLES = {
@@ -530,6 +531,7 @@ def build(page: str, inputs: Mapping[str, Any], cards: Sequence[Mapping[str, str
     if attached and page in ATTACHMENT_PAGES:
         currency = str(summary.get("currency", "EUR")) if page == "money" else "EUR"
         visuals.extend(attachments_visual(page, attached, currency))
+    grouped = {GROUPS_KEY: list(inputs[GROUPS_KEY])} if inputs.get(GROUPS_KEY) else {}
     return {
         "status": "ok",
         "page": page,
@@ -537,6 +539,7 @@ def build(page: str, inputs: Mapping[str, Any], cards: Sequence[Mapping[str, str
         "visuals": _with_ledger(inputs, visuals),
         "insights": [dict(card) for card in cards],
         "missing": missing_visuals(page, inputs, visuals),
+        **grouped,
     }
 
 

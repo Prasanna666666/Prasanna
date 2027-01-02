@@ -22,6 +22,7 @@ from typing import Any
 from kit.db import connect
 
 from .evidence import StoredSource, sha256_text
+from .grouping import photo_groups
 from .photo_folder import MAX_FILES, Entry, file_details, read_entries
 from .photo_look import seen_text
 from .records import Record, RecordError
@@ -116,6 +117,7 @@ class _Held:
     record: Record | None
     things: tuple[str, ...]
     reading: tuple[str, str, bool] | None
+    path: str = ""  # the file inside the photos folder, as the website knows it
 
 
 def _held(source_id: str, source_type: str, kind: str, taken: str, version: str, captured: str | None, raw: str) -> _Held:
@@ -125,6 +127,7 @@ def _held(source_id: str, source_type: str, kind: str, taken: str, version: str,
         snapshot_record(source_id, source_type, kind, taken, captured, details),
         tuple(details["shows"].split(", ")) if "shows" in details else (),
         (hashlib.sha256(f"{version}\n{seen}".encode()).hexdigest(), taken if captured is None else captured, False) if seen else None,
+        "/".join(part for part in (details.get("folder_path"), details.get("file_name")) if part),
     )
 
 
@@ -370,6 +373,17 @@ class PhotoIndex:
         """The things most photos show, with how many photos show each."""
         with self._lock:
             return Counter(thing for row in self.refresh().values() for thing in row.things).most_common(limit)
+
+    def groups(self) -> list[dict[str, Any]]:
+        """The photos grouped by what they show (grouping.py), from the rows already held: no file is read. [] while not permitted."""
+        with self._lock:
+            if not self._access.permitted(self.source_type):
+                return []
+            return photo_groups(
+                (row.path, row.record.fields["taken"], row.things)
+                for row in self.refresh().values()
+                if row.record is not None and row.record.fields["kind"] != "video" and row.path
+            )
 
     def looked(self) -> int:
         """How many photos have been looked at; counted at most every ten seconds, for the status bar."""

@@ -35,6 +35,7 @@ from .read_audit import count_of
 from .reply_proof import PUBLIC_KEY, SIGNATURE, canonical_reply, request_binding
 from .service import (
     AGENT_PREFIX,
+    GROUPS_KEY,
     HEALTH_DOMAIN,
     MONEY_DOMAIN,
     TERMINAL,
@@ -475,6 +476,7 @@ class _ApiPorts(TypedDict, total=False):
     index_rebuild: Callable[[str], dict[str, Any]] | None
     photo_timeline: Callable[[dict[str, str]], dict[str, Any]] | None
     photo_shown: Callable[[], list[tuple[str, int]]] | None
+    photo_groups: Callable[[], list[dict[str, Any]]] | None
     notifications: NotificationsPort | None
     capabilities: Callable[[], dict[str, Any]] | None
     changes: ChangesPort | None
@@ -623,6 +625,7 @@ class CoreApi:
         self._index_rebuild = ports.get("index_rebuild")
         self._photo_timeline_port = ports.get("photo_timeline")
         self._photo_shown = ports.get("photo_shown")
+        self._photo_groups = ports.get("photo_groups")
         self._desktop = ports.get("desktop")
 
     def handle(self, request: Request) -> Response:
@@ -1254,6 +1257,10 @@ class CoreApi:
         if ledger:
             inputs["ledger"] = ledger
             stamps |= {source: service.source_read_stamp([source]) for source in ledger["coverage"]}
+        if "papers" in inputs and service.papers_page_only(page) and (consent := self._consent) is not None:
+            found = (ledger or {}).get("entries", [])
+            if grouped := self._insight_read(lambda: consent.group_documents(found, service.today_date())):
+                inputs[GROUPS_KEY] = grouped
         if not inputs:
             return self._reply(200, service.page_body(page, {}, []) | {"model_unavailable": False}, "PageView", "1.1")
         if page == "today":  # the date Today is ranked by, and the news catalogue (bundled with Atlas: nothing is fetched)
@@ -1335,6 +1342,8 @@ class CoreApi:
             if photos is not None and photos.get("state") == "metadata_snapshot":
                 shown = self._insight_read(self._photo_shown) if self._photo_shown is not None else None  # PHO-04
                 inputs["photos"] = {**photos, "shown": shown or []}
+                if page == "photos" and self._photo_groups is not None and (grouped := self._insight_read(self._photo_groups)):
+                    inputs[GROUPS_KEY] = grouped
         if "energy" in areas and owner and self._connectors is not None:
             energy = self._insight_read(self._connectors.home_energy)
             if energy is not None and energy.get("summary"):

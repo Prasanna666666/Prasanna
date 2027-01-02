@@ -13,8 +13,8 @@ import json
 import re
 import secrets
 import threading
-from collections.abc import Callable, Iterable, Mapping
-from datetime import UTC, datetime
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -22,6 +22,7 @@ from .access import SourceAccess
 from .designation import DesignationError, DesignationStore, OnboardingDecision, PurgePending, StoreCorrupt
 from .documents import TRIAGE_LIMIT, DocumentIndex, iso_utc
 from .errors import CoreError
+from .grouping import document_groups
 from .policy import PermissionRevoked
 from .rules import load_rules
 from .state_file import save_json_state
@@ -354,6 +355,14 @@ class ConsentService:
         index = self._document_index()
         try:
             return {load_rules().raw["document_index_source"]: index.list_documents()}
+        except PermissionRevoked:
+            raise CoreError("source_denied") from None
+
+    def group_documents(self, found: Sequence[Any], today: date) -> list[dict[str, Any]]:
+        """The Documents page's groups by meaning, under the documents grant. `found` is the ledger's entries the caller may see."""
+        index = self._document_index()
+        try:
+            return document_groups(index.grouped(), found, index.source_type, today)
         except PermissionRevoked:
             raise CoreError("source_denied") from None
 
