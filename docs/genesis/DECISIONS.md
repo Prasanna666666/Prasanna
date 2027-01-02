@@ -2179,3 +2179,5 @@ Every page but Today opens with "Top 3 today": everything Atlas noticed is ranke
 Today reads: what cannot wait; the day with its weather and what to wear; to do and coming up as one list, nearest first; the top three; mail and news; the memory. Duties come before interesting facts, and things that belong together are in one place.
 
 In the top three, pictures are shown only when all three cards have one; otherwise the row is as short as its words. No card is stretched to hold empty space (owner: "Wtf is these emtyness?").
+
+Same on every device (owner: "Make all devices same"): the order, the cards and the picture rule are one set of rules for Mac, iPad, iPhone and website; only the number of columns follows the width of the screen.
