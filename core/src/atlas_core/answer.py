@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections.abc import Callable, Collection, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
@@ -870,9 +870,15 @@ def _envelope_limits(
     return limits
 
 
+# "14.27 EUR (1)": some models point at their source with a number in brackets. The sources are shown beside the answer, so the mark is
+# dropped before anything is checked, where it would pass for a second amount.
+_SOURCE_MARK = re.compile(r"(\d[ \t\u00a0]*(?:€|EUR\b|euros?\b))[ \t\u00a0]*\(\d{1,2}\)(?![ \t]*(?:€|EUR\b|euros?\b))", re.IGNORECASE)
+
+
 def build_envelope(item: AnswerInput, store: SourceStore, rules: Rules | None = None) -> dict[str, Any]:
     """Check the draft answer citations and wrap the answer with its evidence into a response envelope."""
     rules = rules or load_rules()
+    item = replace(item, draft=_SOURCE_MARK.sub(r"\1", item.draft))
     cited, failed = _check_citations(item.citations, store, item.retrieved)
     checked_citations = () if failed else item.citations
     figures = sorted(

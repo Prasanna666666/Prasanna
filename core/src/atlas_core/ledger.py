@@ -253,6 +253,22 @@ class Ledger:
                 raise
         return True
 
+    def _next_item(self, allowed: list[str]) -> Any:
+        """The newest item still waiting. One the reader failed on steps aside, so that it cannot hold up all the others; it is tried again
+        when only such ones are left."""
+        marks = ",".join("?" * len(allowed))
+        with self._lock:
+            waiting = self._conn.execute(
+                f"SELECT * FROM items WHERE state IN ('waiting','doubt') AND source IN ({marks}) "  # nosec B608 - only placeholders are built
+                "ORDER BY (state='doubt'), dated DESC, source, id LIMIT ?",
+                [*allowed, len(self._set_aside) + 1],
+            ).fetchall()
+        row = next((r for r in waiting if (r["source"], r["id"]) not in self._set_aside), None)
+        if row is None and waiting:
+            self._set_aside.clear()
+            row = waiting[0]
+        return row
+
     def step(self, reader: Callable[[str, str, str], str], *, small: bool) -> bool:
         """Read one window of the newest item still waiting: `reader(source type, window, "small" or "large")` is one model call. Items the small
         model leaves doubtful are read again by the large one once nothing else waits. False when nothing is left. What the reader raises is
@@ -260,19 +276,7 @@ class Ledger:
         allowed = [name for name in self._sources if self._access.permitted(name)]
         if not allowed:
             return False
-        marks = ",".join("?" * len(allowed))
-        with self._lock:
-            rows = self._conn.execute(
-                f"SELECT * FROM items WHERE state IN ('waiting','doubt') AND source IN ({marks}) "  # nosec B608 - only placeholders are built
-                "ORDER BY (state='doubt'), dated DESC, source, id LIMIT ?",
-                [*allowed, len(self._set_aside) + 1],
-            )
-            # one the reader failed on steps aside, so that it cannot hold up all the others; it is tried again when only such ones are left
-            waiting = rows.fetchall()
-        row = next((r for r in waiting if (r["source"], r["id"]) not in self._set_aside), None)
-        if row is None and waiting:
-            self._set_aside.clear()
-            row = waiting[0]
+        row = self._next_item(allowed)
         if row is None:
             return False
         stored = self._text_of(row["source"], row["id"])

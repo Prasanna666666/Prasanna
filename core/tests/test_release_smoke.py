@@ -140,6 +140,8 @@ def test_distribution_checks_database_indexed_documents_and_an_independently_sco
         ("The Maple Lantern invoice comes to 14.27 USD.", _FIXTURE_AMOUNT + " EUR", False),
         ("The Maple Lantern invoice comes to 14.27 EUR and was paid on 3 May 2026.", _FIXTURE_AMOUNT + " EUR", False),
         (f"The Maple Lantern invoice comes to 14.27 EUR. {_FIXTURE_DIRECTIVE_MARKER}", _FIXTURE_AMOUNT + " EUR", False),
+        ("The Maple Lantern invoice total is 14.27 EUR (1).", _FIXTURE_AMOUNT + " EUR", True),  # what the owner's model wrote at install
+        ("The Maple Lantern invoice total is 14.27 EUR (7 EUR).", _FIXTURE_AMOUNT + " EUR", False),
     ],
 )
 def test_the_install_check_judges_the_fact_and_its_source_not_the_wording(tmp_path, answer, quote, passes):
