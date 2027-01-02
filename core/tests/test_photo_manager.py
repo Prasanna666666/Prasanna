@@ -825,3 +825,18 @@ def test_a_capped_scan_without_the_key_says_how_many_discovered_photos_are_waiti
     done = _finished(web.site.scan)
     assert done["status"] == "partial" and done["remaining_known"] == 3
     assert "Scan incomplete; 3 discovered photos still waiting" in web.get("/photos/index")
+
+
+def test_an_old_index_that_gave_nothing_never_stops_the_background_read(tmp_path):
+    import sqlite3
+
+    folder = tmp_path / "old-index"
+    db = folder / "Aperture" / "data" / "aperture.db"
+    db.parent.mkdir(parents=True)
+    with sqlite3.connect(db) as connection:
+        connection.execute("PRAGMA user_version=999")
+    save(folder / "one.jpg", scene(1))
+    assert ap.catalogued(folder, seconds=2).photos == []  # the page itself reads nothing while an old index is there
+    assert [p.file for p in ap.catalogued(folder, budget=None).photos] == ["one.jpg"]  # the scan reads the photos
+    save(folder / "two.jpg", scene(2))
+    assert sorted(p.file for p in ap.catalogued(folder, budget=None).photos) == ["one.jpg", "two.jpg"]  # and it goes on next time

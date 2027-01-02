@@ -442,8 +442,12 @@ def _asks(name: str, asked: str, rows: list[tuple[str, str]]) -> str:
 
 def _photos(answer: Mapping[str, Any], ctx: SimpleNamespace) -> str:
     photos = sorted(ctx.photos, key=lambda p: p.taken, reverse=True)
-    if not photos:
-        return _grid("".join(_visual(v, k) for k, v in enumerate(answer.get("visuals", []))))
+    if not photos:  # never tables of counts in place of pictures
+        return (
+            "<p role='status'>No pictures to show yet. Keep your photo drive connected: they appear here as Atlas reads them.</p>"
+            if answer.get("visuals")
+            else ""
+        )
     out = ""
     landscape = [p for p in photos if p.width >= p.height] or photos
     if len(landscape) >= 5:  # noqa: PLR2004 - the collage holds five pictures

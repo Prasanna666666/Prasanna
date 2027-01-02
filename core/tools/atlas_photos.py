@@ -24,6 +24,7 @@ import subprocess  # nosec B404 - the Mac's own picture converter only
 import sys
 import tempfile
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
@@ -330,6 +331,7 @@ def near_duplicates(photos: list[Photo]) -> list[list[tuple[Photo, int]]]:
 CATALOGUE_FILE = "catalogue.json"
 LEGACY_PROGRESS = "legacy-catalogue-progress.json"
 CATALOGUE_VERSION = 1
+SAVE_EVERY = 50  # rows are saved this often while photos are being read
 NEW_PER_VIEW = 200  # opening the page reads at most this many new photos; the owner starts a scan for the rest
 MAX_PAGE_DIGITS = 9
 MIN_DUPLICATE_MEMBERS = 2
@@ -530,7 +532,7 @@ def _legacy_view(folder: Path, saved: dict, result: PhotoResult, stopped: Callab
             result.catalogue_notice = import_legacy(folder, stopped)
             saved = _rows(folder)
         state = _legacy_state(folder)
-        result.legacy_more = (bool(state) and type(state.get("next_id")) is int) or (not state and bool(saved))
+        result.legacy_more = bool(state) and type(state.get("next_id")) is int  # rows of the old index are still to be taken over
         result.catalogue_notice = result.catalogue_notice or state.get("notice", "")
     if not cache_box.locked() and (
         budget is not None or result.legacy_more
@@ -559,8 +561,7 @@ def _collect_rows(
         retained = {rel: row for rel, row in saved.items() if rel not in visited}
         rows.update(retained)
         result.saved_only = len(retained)
-    if limit is not None:
-        fresh.sort(reverse=True)  # sort only the bounded view, never a full HDD scan
+    fresh.sort(reverse=True)  # newest first, so the latest pictures are there first
     return rows, fresh
 
 
@@ -571,8 +572,9 @@ def catalogued(
     cancel: threading.Event | None = None,
     progress: Callable[[int], None] = lambda _: None,
     reading: Callable[[int, int], None] = lambda _done, _total: None,
+    seconds: float | None = None,
 ) -> PhotoResult:
-    """Reuse saved metadata first. View/locked traversal is bounded including non-photo entries; explicit scan is cancellable from its first entry."""
+    """With `seconds`, new photos are read for at most that long: a page never waits for a slow drive. Reuse saved metadata first. View/locked traversal is bounded including non-photo entries; explicit scan is cancellable from its first entry."""
     stopped = cancel.is_set if cancel is not None else lambda: False
     with _catalogue_lock:
         if not folder.is_dir():
@@ -587,14 +589,19 @@ def catalogued(
         read = 0
         selected = fresh if budget is None else fresh[:budget]
         reading(0, len(selected))
+        until = None if seconds is None else time.monotonic() + seconds
         for _, rel, path in selected:
             if stopped():
                 result.cancelled = True
+                break
+            if until is not None and time.monotonic() > until:
                 break
             try:
                 rows[rel] = _row(folder, path)
                 read += 1
                 reading(read, len(selected))
+                if read % SAVE_EVERY == 0:  # a long scan shows what it has read, and keeps it if it is stopped
+                    _save_rows(folder, rows if result.coverage_complete else saved | rows)
             except OSError:
                 result.coverage_complete = False
         result.waiting = len(fresh) - read

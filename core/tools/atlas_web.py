@@ -288,11 +288,14 @@ class Site:
             self._pinned = None
 
 
+PAGE_READ_SECONDS = 2.0  # a page reads new photos for this long at most; the rest are read in the background
+
+
 def _photo_catalogue(site):
     with site.lock:
         if site.scan.snapshot()["status"] == "running":
             return atlas_photos.saved_catalogue(site.photos)  # never block foreground on the scan lock
-        return atlas_photos.catalogued(site.photos)
+        return atlas_photos.catalogued(site.photos, seconds=PAGE_READ_SECONDS)
 
 
 def _all_photos(site) -> list:
@@ -377,7 +380,7 @@ def render_index(site, notice: str = "", view: dict[str, str] | None = None) -> 
         else "<form method='post' action='/photos/scan'><button type='submit'>Scan all photos</button></form>"
     )
     with site.lock:
-        library = atlas_photos.saved_catalogue(site.photos) if running else atlas_photos.catalogued(site.photos)
+        library = atlas_photos.saved_catalogue(site.photos) if running else atlas_photos.catalogued(site.photos, seconds=PAGE_READ_SECONDS)
     if library.legacy_more and not running:
         controls = "<form method='post' action='/photos/import-catalogue'><button type='submit'>Load next saved historical catalogue batch</button></form><p>Use saved rows first before starting a full scan.</p>"
     photos = library.photos
@@ -2255,9 +2258,16 @@ def _purge_retired_mail(docs: Path) -> None:
         print("Old mail attachment text could not be removed from your documents folder; Atlas tries again at the next start.")
 
 
+def _read_photos(site: Site) -> None:
+    """The earlier index first, then every new photo, in the background: its progress shows on the Photos page and it can be stopped there."""
+    atlas_photos.take_over_legacy(site.photos)
+    if site.photos != site.docs and site.photos.is_dir():  # a photo folder the owner chose
+        start_scan(site.photos, site.scan, use_clip=site.save_topics)
+
+
 def _start_background(site: Site) -> None:
     """At start, not at the first question: earlier photo labels are taken over and the owner's sources are switched on, so pages have content."""
-    threading.Thread(target=atlas_photos.take_over_legacy, args=(site.photos,), daemon=True, name="atlas-earlier-photos").start()
+    threading.Thread(target=_read_photos, args=(site,), daemon=True, name="atlas-photos").start()
     threading.Thread(target=chat_web.grant_defaults, args=(site.core_link,), daemon=True, name="atlas-sources").start()
 
 
