@@ -220,6 +220,24 @@ def run_setup(home: Path, fail: str):
     return done.returncode, done.stdout, (home / "calls").read_text()
 
 
+def test_a_download_is_kept_until_installed_and_never_fetched_twice(tmp_path, monkeypatch):
+    fetched = []
+
+    def download(repo, folder):
+        if not (folder / "model.safetensors").exists():
+            fetched.append(repo)
+            (folder / "model.safetensors").write_bytes(b"weights")
+        return "abc", 7
+
+    module = script("scripts/get_model.py")
+    monkeypatch.setattr(module, "download", download)
+    for attempt in ("first", "second"):
+        files = tmp_path / attempt
+        assert module.fetched("org/model-6bit", tmp_path / "kept", files) == ("abc", 7)
+        assert (files / "model.safetensors").read_bytes() == b"weights"
+    assert fetched == ["org/model-6bit"]
+
+
 def test_the_setup_reaches_its_end_only_when_every_step_worked(tmp_path):
     code, said, calls = run_setup(tmp_path, "")
     assert code == 0 and "Atlas is set up." in said and "STOPPED" not in said, said

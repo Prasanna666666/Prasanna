@@ -65,6 +65,7 @@ MAKERS = {
     "ministral": ("Mistral AI", "FR"),
     "mistral": ("Mistral AI", "FR"),
 }
+KEPT = "model-download"  # beside the Atlas data folder, removed once the model is installed
 COPIES = 4  # the download, the signed pack, the installed model and the checked copy it starts from
 
 
@@ -222,6 +223,15 @@ def download(repo: str, folder: Path) -> tuple[str, int]:
     return str(facts.sha), size
 
 
+def fetched(repo: str, kept: Path, files: Path) -> tuple[str, int]:
+    """Download into a folder that stays until the model is installed, so that a run that failed never downloads it again. `files` gets the
+    same files as hard links, which take no more room."""
+    kept.mkdir(parents=True, exist_ok=True)
+    revision, size = download(repo, kept)
+    shutil.copytree(kept, files, copy_function=os.link, ignore=shutil.ignore_patterns(".cache"))
+    return revision, size
+
+
 def licence(folder: Path) -> None:
     import ssl
     import urllib.request
@@ -251,8 +261,7 @@ def install(repos: list[str], data: Path, key: Path) -> None:
         for number, (repo, role, (developer, country)) in enumerate(
             zip(repos, roles(repos), makers, strict=True)
         ):
-            files.mkdir()
-            revision, size = download(repo, files)
+            revision, size = fetched(repo, data.parent / KEPT / repo.replace("/", "--"), files)
             licence(files)
             run(
                 sys.executable, "scripts/sign_model_pack.py", str(files), str(pack), str(key), *(["--add"] if number else []),
@@ -275,6 +284,7 @@ def install(repos: list[str], data: Path, key: Path) -> None:
         saved = data / "model-signing.pub"
         saved.write_bytes((pack / "public.key").read_bytes())
         saved.chmod(0o600)
+    shutil.rmtree(data.parent / KEPT, ignore_errors=True)  # installed: the download is no longer needed
     print("Ready: " + ", ".join(repo.rpartition("/")[2] for repo in repos))
 
 
