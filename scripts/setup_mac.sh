@@ -138,7 +138,14 @@ fi
 
 step "8 of 10: backup"
 UNTESTED="$HOME/Library/Application Support/Atlas/first-backup-not-tested"  # there from the phrase until the first backup is proven, so a stop in between is not taken for done
+WANT=""
 if [ -z "$QUIET" ] && { [ ! -e "$DATA/backup-settings.json" ] || [ -e "$UNTESTED" ]; }; then
+  # Optional: it holds only what is typed into Atlas itself. Money and Health stay off until one is made and tested.
+  WANT="$(osascript -e 'button returned of (display dialog "Back up what you type into Atlas (chats, notes, Money and Health entries)? Your documents and photos are not part of it. Money and Health stay off until a backup is made." buttons {"Set up now", "Later"} default button "Later")' 2>/dev/null)"
+  [ "$WANT" != "Later" ] || echo "No backup for now. Run this line again whenever you want one."
+  [ "$WANT" != "Later" ] || WANT=""
+fi
+if [ -n "$WANT" ]; then
   : > "$UNTESTED"
   echo "Money and Health open only after a backup has been made and tested."
   if security find-generic-password -a "$USER" -s atlas-backup-recovery >/dev/null 2>&1; then

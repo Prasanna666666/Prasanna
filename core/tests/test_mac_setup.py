@@ -91,15 +91,19 @@ def test_the_backup_step_ends_only_when_a_restore_was_proven(capsys):
         def __init__(self, states, refused=None):
             self.states, self.refused, self.sent = iter(states), refused, []
 
+        def with_timeout(self, seconds):
+            return self
+
         def post_json(self, path, body):
             self.sent.append((path, body))
             return {"refused": self.refused} if self.refused else {}
 
         def get(self, path):
-            return {"recovery": next(self.states)}
+            return {"recovery": next(self.states, "none")}
 
-    core = Core(["none", "integrity_only", "restore_verified"])
-    assert backup(core, "/Volumes/B", wait=5, pause=0) and core.sent == [("/v1/backup/settings", {"destination": "/Volumes/B", "daily_hour": 0})]
+    core, proved = Core(["integrity_only", "restore_verified"]), []
+    assert backup(core, "/Volumes/B", wait=5, pause=0, prove=proved.append) and proved == ["/Volumes/B"]
+    assert core.sent == [("/v1/backup/settings", {"destination": "/Volumes/B", "daily_hour": 0}), ("/v1/backup/run", {})]
     assert not backup(Core([], "destination_missing"), "/nowhere")
     assert not backup(Core(["none"]), "/Volumes/B", wait=-1)
     assert "not proven" in capsys.readouterr().out
@@ -193,7 +197,7 @@ exit
 FAKES = ("uname", "sw_vers", "xcode-select", "git", "osascript", "launchctl", "security", "brew", "open", "sleep", "python3.13", "tailscale", "id")
 
 
-def run_setup(home: Path, fail: str):
+def run_setup(home: Path, fail: str, other: dict[str, str] | None = None):
     fakes, env = home / "fakes", home / "atlas" / ".atlas-venv" / "bin"
     for place in (fakes, env, home / "atlas" / ".git", home / "atlas" / "scripts", home / "atlas" / "native" / "macos", home / "picked", home / "brew" / "bin"):
         place.mkdir(parents=True, exist_ok=True)
@@ -205,6 +209,8 @@ def run_setup(home: Path, fail: str):
     for path in [*(fakes / name for name in FAKES), env / "python3", home / "brew" / "bin" / "freshclam"]:
         path.write_text(FAKE)
         path.chmod(0o755)
+    for name, text in (other or {}).items():
+        (fakes / name).write_text(text)
     for path in (home / "atlas" / "native" / "macos" / "build_app.sh", home / "atlas" / "scripts" / "website_app.sh"):
         path.write_text(f'case {path.name} in $FAIL) echo "error: broken"; exit 1 ;; esac\n')
     (home / "calls").unlink(missing_ok=True)
@@ -243,6 +249,15 @@ def test_the_setup_reaches_its_end_only_when_every_step_worked(tmp_path):
     assert code == 0 and "Atlas is set up." in said and "STOPPED" not in said, said
     assert "open " in calls and "phone_access.py" in calls
     assert not (tmp_path / "Library/Application Support/Atlas/first-backup-not-tested").exists()
+
+
+def test_the_backup_can_be_left_for_later_and_setup_still_finishes(tmp_path):
+    run_setup(tmp_path, "")  # lay the fakes out once
+    osascript = tmp_path / "fakes" / "osascript"
+    (tmp_path / "Library/Application Support/Atlas/backup-settings.json").unlink(missing_ok=True)
+    later = osascript.read_text().replace("\n", '\ncase "$*" in *"Set up now"*) echo Later; exit 0 ;; esac\n', 1)
+    done_later = run_setup(tmp_path, "", {"osascript": later})
+    assert done_later[0] == 0 and "No backup for now." in done_later[1] and "owner_setup.py" not in done_later[2], done_later[1]
 
 
 @pytest.mark.parametrize(

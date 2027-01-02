@@ -9,6 +9,8 @@ Every request is signed with the owner's key on this Mac and goes to the Core's 
 from __future__ import annotations
 
 import subprocess
+import os
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -27,28 +29,39 @@ def client(data: Path) -> Any:
     from atlas_client import AtlasClient
     from atlas_core_link import WEBSITE_CLIENT, load_owner_key
 
-    return AtlasClient(
-        str(data / "core.sock"), load_owner_key(data / "website.key"), WEBSITE_CLIENT
-    )
+    return AtlasClient(str(data / "core.sock"), load_owner_key(data / "website.key"), WEBSITE_CLIENT)
 
 
-def backup(
-    core: Any, folder: str, wait: float = WAIT_SECONDS, pause: float = 5.0
-) -> bool:
+def restore_test(folder: str) -> None:
+    """Restore the newest backup into a temporary place and record that it worked, now. The Core would do it itself, but only once the
+    Mac is idle with memory to spare, which can be a long wait while the model is loaded."""
+    made = sorted(Path(folder).glob("atlas-backup-*Z"))
+    asked = ["security", "find-generic-password", "-a", os.environ.get("USER", ""), "-s", "atlas-backup-recovery", "-w"]
+    phrase = subprocess.run(asked, capture_output=True, text=True, check=False).stdout
+    if made and phrase.strip():  # the phrase goes in on the pipe, never on the command line
+        drill = [sys.executable, "-m", "atlas_core.maintenance", "drill", str(made[-1]), str(DATA)]
+        subprocess.run(drill, input=phrase, text=True, check=False)
+
+
+def backup(core: Any, folder: str, wait: float = WAIT_SECONDS, pause: float = 5.0, prove: Any = restore_test) -> bool:
     """Set the folder and wait until the first backup was made and restored as a test; Money and Health open after that."""
-    status = core.post_json(
-        "/v1/backup/settings", {"destination": folder, "daily_hour": 0}
-    )
+    status = core.post_json("/v1/backup/settings", {"destination": folder, "daily_hour": 0})
     if status.get("refused"):
         print(f"That folder cannot be used ({status['refused']}).")
         return False
     print("Making the first backup and testing that it can be restored...", flush=True)
+    # now, not when the Mac is next idle: with the model loaded that can be a long wait
+    core.with_timeout(wait + 30).post_json("/v1/backup/run", {})
+    if core.get("/v1/backup").get("recovery") == "integrity_only":
+        prove(folder)
     end = time.monotonic() + wait
     while time.monotonic() < end:
         if core.get("/v1/backup").get("recovery") == "restore_verified":
             print("The backup works.")
             return True
         time.sleep(pause)
+    said = core.get("/v1/backup")
+    print(f"Backup: {said.get('last_outcome')}; restore test: {said.get('last_drill_outcome')}.")
     print("The backup is not proven yet. Settings > Backup and recovery shows its state.")
     return False
 
