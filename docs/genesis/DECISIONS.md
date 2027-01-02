@@ -2197,5 +2197,15 @@ Same on every device (owner: "Make all devices same"): the order, the cards and 
 - **Photos already read by the earlier index** count as read and are not looked at a second time (owner: "all photos are already indexed"). Matching is by file content, else path and size; not checked on the owner's drive.
 - **A click opens the thing** (owner): a document opens as itself, also from a sub-folder; a checked PDF, picture or text attachment opens in the browser, other kinds are saved.
 - **No blank pages** (owner: "use fillers"): every page ends with the owner's latest pictures, cards for what is not connected or still being read, and questions to tap. Nothing made up.
-- **Documents that stayed unread** (2 Jan 2027): system files (.DS_Store, ~$ locks, ._ copies) are no longer counted; a partly readable file is counted once; an item the model fails on steps aside. Open: files over 2 MB and password-marked PDFs are not read.
+- **Documents that stayed unread** (2 Jan 2027): system files (.DS_Store, ~$ locks, ._ copies) are no longer counted; a partly readable file is counted once; an item the model fails on steps aside. Large and owner-locked files are handled by the next change.
 - **No unnecessary text on pages** (owner, 2 Jan 2027): the read-count card, the "Last updated" line, filler labels and "Atlas is running" are gone. Reading progress is in Settings. The privacy line stays (a tested requirement).
+
+## 2 Jan 2027: larger documents and owner-password PDFs are read (owner: wants the documents read)
+
+Supersedes the open item "files over 2 MB and password-marked PDFs are not read" above.
+
+- PDF and Office files (.pdf, .docx, .xlsx, .pptx, .odt, .ods, .odp) are read up to 25,000,000 bytes. Text, data and Health export files stay at 2,000,000. Reason: statements and decks carry fonts and pictures, while the bounds on what is taken out of a file are unchanged: 8,000,000 characters, 5,000 blocks, 2,000 pages, 20 seconds, and on Linux 768 MB of parser memory.
+- In .xlsx and .pptx, pictures and recordings under `media/` no longer count toward the 24,000,000 unpacked-size guard; they are never unpacked.
+- A PDF locked only with an owner password opens with the empty password. No other password is tried; a PDF that needs one stays `encrypted`. The confined parser may now read the `cryptography` package, which AES-locked files need.
+- Entries already marked `oversized` or `encrypted` are queued once more after the update.
+- Unchanged: mail attachments keep the 2,000,000 limit and still refuse any locked PDF, because the safety check cannot look inside locked object lists.

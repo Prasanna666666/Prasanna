@@ -18,7 +18,10 @@ from xml.etree.ElementTree import Element, ParseError  # nosec B405 - XML types 
 from defusedxml import ElementTree
 from defusedxml.common import DefusedXmlException
 
-MAX_BYTES = 2_000_000  # a larger file is 'oversized': it is reported, never truncated
+MAX_BYTES = 2_000_000  # a larger text or data file is 'oversized': it is reported, never truncated
+MAX_DOCUMENT_BYTES = 25_000_000  # the same, for PDF and Office files, which carry pictures and fonts; what is taken out of them keeps the bounds below
+LARGE_SUFFIXES = frozenset({".pdf", ".docx", ".xlsx", ".pptx", ".odt", ".ods", ".odp"})
+_MEDIA = re.compile(r"(?:^|/)media/[^/]+\.(?:png|jpe?g|gif|tiff?|bmp|emf|wmf|mp4|m4a|mp3|wav|mov|webp|heic)\Z", re.IGNORECASE)
 MAX_BLOCK_CHARS = 1_200  # a longer paragraph is split into several blocks, each its own exact locator
 MAX_BLOCKS = 5_000  # a document that would need more blocks is 'oversized' (a parser bomb is refused, not cut)
 MAX_TEXT_CHARS = 4 * MAX_BYTES  # more extracted text than this from a (compressed) file is 'oversized': a decompression bomb is refused, not cut
@@ -30,6 +33,11 @@ MAX_ZIP_MEMBERS = 2_000  # an Office file listing more parts is 'corrupt' (a zip
 EXTRACT_SECONDS = 20.0  # the parsing process is stopped if a binary document is still not extracted after this long
 _BREAK = re.compile(r"\n[ \t\r]*\n")  # a blank line ends a paragraph
 _CREATED = re.compile(r"\A---\r?\n(?:.*\r?\n)*?created:[ \t]*(\d{4}-\d{2}-\d{2})[ \t]*\r?\n(?:.*\r?\n)*?---[ \t]*(?:\r?\n|\Z)")
+
+
+def max_bytes(suffix: str) -> int:
+    """The most bytes read from a file with this lower-case suffix."""
+    return MAX_DOCUMENT_BYTES if suffix in LARGE_SUFFIXES else MAX_BYTES
 
 
 class ExtractionError(Exception):
@@ -478,7 +486,7 @@ class OdtExtractor:
 
     def extract(self, data: bytes) -> Extracted:
         """Extract text from an OpenDocument text file, refusing oversized input."""
-        if len(data) > MAX_BYTES:
+        if len(data) > MAX_DOCUMENT_BYTES:
             raise ExtractionError("oversized")
         body, partial, _ = _odf_body(data, _ODT_MIME, "text")
         paragraphs: list[str] = []
@@ -578,7 +586,7 @@ class OdpExtractor:
 
     def extract(self, data: bytes) -> Extracted:
         """Extract text from an OpenDocument presentation, refusing oversized input."""
-        if len(data) > MAX_BYTES:
+        if len(data) > MAX_DOCUMENT_BYTES:
             raise ExtractionError("oversized")
         body, partial, styles = _odf_body(data, _ODP_MIME, "presentation")
         if not _odp_layout_shown(styles):
@@ -645,6 +653,11 @@ _XL_MAX_DECLARED_XML = 3 * MAX_TEXT_CHARS
 _XL_MAX_CELL_TEXT = MAX_BLOCK_CHARS // 2
 _XL_MAX_SHEET_NAME = 31
 _XL_INDEX_DIGITS = 8
+
+
+def _declared_xml(members: list[zipfile.ZipInfo]) -> int:
+    """The unpacked size the parts declare, without the pictures and recordings, which are never unpacked."""
+    return sum(member.file_size for member in members if not _MEDIA.search(member.filename))
 
 
 def _zip_xml_part(archive: zipfile.ZipFile, name: str, element: str):
@@ -840,14 +853,14 @@ class XlsxExtractor:
 
     def extract(self, data: bytes) -> Extracted:
         """Extract text from a Word document, refusing oversized or unsafe input."""
-        if len(data) > MAX_BYTES:
+        if len(data) > MAX_DOCUMENT_BYTES:
             raise ExtractionError("oversized")
         if data.startswith(_CFB):
             raise ExtractionError("encrypted")
         try:
             with zipfile.ZipFile(io.BytesIO(data)) as archive:
                 members = archive.infolist()
-                if len(members) > MAX_ZIP_MEMBERS or sum(member.file_size for member in members) > _XL_MAX_DECLARED_XML:
+                if len(members) > MAX_ZIP_MEMBERS or _declared_xml(members) > _XL_MAX_DECLARED_XML:
                     raise ExtractionError("oversized")
                 if any(member.flag_bits & 1 for member in members):
                     raise ExtractionError("encrypted")
@@ -993,7 +1006,7 @@ class OdsExtractor:
 
     def extract(self, data: bytes) -> Extracted:
         """Extract text from an OpenDocument spreadsheet, refusing oversized input."""
-        if len(data) > MAX_BYTES:
+        if len(data) > MAX_DOCUMENT_BYTES:
             raise ExtractionError("oversized")
         body, partial, style_roots = _odf_body(data, _ODS_MIME, "spreadsheet")
         styles = _ods_styles(style_roots)
@@ -1116,7 +1129,7 @@ class PptxExtractor:
 
     def extract(self, data: bytes) -> Extracted:
         """Extract text from a spreadsheet, refusing oversized or unsafe input."""
-        if len(data) > MAX_BYTES:
+        if len(data) > MAX_DOCUMENT_BYTES:
             raise ExtractionError("oversized")
         if data.startswith(_CFB):
             raise ExtractionError("encrypted")
@@ -1126,7 +1139,7 @@ class PptxExtractor:
         try:
             with zipfile.ZipFile(io.BytesIO(data)) as archive:
                 members = archive.infolist()
-                if len(members) > MAX_ZIP_MEMBERS or sum(member.file_size for member in members) > _XL_MAX_DECLARED_XML:
+                if len(members) > MAX_ZIP_MEMBERS or _declared_xml(members) > _XL_MAX_DECLARED_XML:
                     raise ExtractionError("oversized")
                 if any(member.flag_bits & 1 for member in members):
                     raise ExtractionError("encrypted")
@@ -1213,7 +1226,7 @@ class DocxExtractor:
 
     def extract(self, data: bytes) -> Extracted:
         """Extract text from a legacy Office document, refusing oversized or unsafe input."""
-        if len(data) > MAX_BYTES:
+        if len(data) > MAX_DOCUMENT_BYTES:
             raise ExtractionError("oversized")
         if data.startswith(_CFB):
             raise ExtractionError("encrypted")
@@ -1299,7 +1312,7 @@ def _paints_unread_visuals(contents, resources, reader, form_budget, depth: int 
 
 class PdfExtractor:
     """PDF text, one page at a time, with the page each passage is on (`pages`), so a citation names the page. Uses pypdf (the optional `pdf` extra); without it a PDF
-    is reported as unsupported. Refused, never guessed or cut: a password-protected PDF ('encrypted'), one pypdf cannot parse ('corrupt'), more than `MAX_PAGES` pages or
+    is reported as unsupported. Refused, never guessed or cut: a PDF that needs a password to open ('encrypted'), one pypdf cannot parse ('corrupt'), more than `MAX_PAGES` pages or
     `MAX_TEXT_CHARS` of text ('oversized'), a file with no usable text (preserve the pages needing OCR), and one still not done after `EXTRACT_SECONDS` ('timeout').
     pypdf's own log and warnings are silenced while it runs: they could carry fragments of the document."""
 
@@ -1308,7 +1321,7 @@ class PdfExtractor:
 
     def extract(self, data: bytes) -> Extracted:
         """Extract text from a PDF file, refusing oversized input or input that is not a PDF."""
-        if len(data) > MAX_BYTES:
+        if len(data) > MAX_DOCUMENT_BYTES:
             raise ExtractionError("oversized")
         if not data.lstrip()[:5] == b"%PDF-":
             raise ExtractionError("corrupt")
@@ -1341,7 +1354,8 @@ class PdfExtractor:
         from pypdf.generic import DictionaryObject
 
         reader = pypdf.PdfReader(io.BytesIO(data), strict=False)
-        if reader.is_encrypted:
+        # Many statements carry only an owner password (against printing or copying): the empty password opens them. No other password is ever tried.
+        if reader.is_encrypted and not reader.decrypt(""):
             raise ExtractionError("encrypted")
         if len(reader.pages) > MAX_PAGES:
             raise ExtractionError("oversized")

@@ -4,8 +4,10 @@ hang; a changed file fails closed; and the owner can see which files could not b
 from __future__ import annotations
 
 import base64
+import io
 import json
 import time
+import zipfile
 import zlib
 
 import pytest
@@ -127,7 +129,7 @@ HOSTILE = {
 def test_an_encrypted_corrupt_oversized_or_hostile_file_is_refused_with_its_reason_code(tmp_path, name):
     make_bytes, reason = HOSTILE[name]
     data = make_bytes()
-    assert len(data) <= documents.MAX_BYTES
+    assert len(data) <= document_formats.MAX_BYTES
     index = make(tmp_path, {name: data, "fine.txt": "An ordinary readable note."})
     started = time.monotonic()
     out = build(index)
@@ -146,7 +148,7 @@ def test_an_encrypted_corrupt_oversized_or_hostile_file_is_refused_with_its_reas
 
 
 def test_a_file_above_the_size_limit_is_too_large_and_a_text_bomb_inside_a_pdf_is_oversized(tmp_path, monkeypatch):
-    index = make(tmp_path, {"huge.pdf": b"%PDF-1.4\n" + b"0" * (documents.MAX_BYTES + 1)})
+    index = make(tmp_path, {"huge.pdf": b"%PDF-1.4\n" + b"0" * (document_formats.MAX_DOCUMENT_BYTES + 1)})
     assert build(index)["failed_reasons"] == {"oversized": 1}
     monkeypatch.setattr(document_formats, "MAX_TEXT_CHARS", 40)
     with pytest.raises(ExtractionError) as e:
@@ -825,3 +827,53 @@ def test_turning_off_automatic_ocr_erases_draft_text_but_preserves_the_original_
     after = restarted._conn.execute("SELECT text,ocr_candidates FROM docs").fetchone()
     assert after["text"] == original and after["ocr_candidates"] is None
     assert restarted._conn.execute("SELECT COUNT(*) FROM ocr_postings").fetchone()[0] == 0
+
+
+@pytest.mark.parametrize("algorithm", ["RC4-128", "AES-128", "AES-256"])
+def test_a_pdf_with_only_an_owner_password_is_read_and_a_user_password_is_refused(tmp_path, algorithm):
+    import pypdf
+
+    def locked(user):
+        writer = pypdf.PdfWriter(clone_from=io.BytesIO(pdf([["Statement balance is 17.50."]])))
+        writer.encrypt(user_password=user, owner_password="synthetic-owner", algorithm=algorithm)
+        out = io.BytesIO()
+        writer.write(out)
+        return out.getvalue()
+
+    index = make(tmp_path, {"statement.pdf": locked(""), "locked.pdf": locked("synthetic-user")})
+    out = build(index)  # through the confined parser: AES needs the cipher package to be readable there
+    assert out["searched"] == 1 and out["failed_reasons"] == {"encrypted": 1}
+    assert next(iter(index.search("documents", "statement balance")))["text"] == "Statement balance is 17.50."
+
+
+def test_a_large_pdf_is_read_while_a_large_text_file_stays_oversized(tmp_path):
+    padding = b"%" + b"0" * (document_formats.MAX_BYTES + 1) + b"\n"
+    large = pdf([["Largefile amount 9.00."]]).replace(b"\n", b"\n" + padding, 1)
+    index = make(tmp_path, {"large.pdf": large, "large.txt": "x" * (document_formats.MAX_BYTES + 1)})
+    out = build(index)
+    assert out["searched"] == 1 and out["failed_reasons"] == {"oversized": 1}
+
+
+def test_entries_left_oversized_or_encrypted_are_queued_again_once(tmp_path):
+    index = make(tmp_path, {"old.pdf": pdf([["Oldbank text."]]), "old.docx": docx(["Oldword text."]), "old.txt": "Oldnote"})
+    build(index)
+    index._conn.execute("UPDATE docs SET status='failed', reason='encrypted', text=NULL, blocks=NULL, content_sha=NULL WHERE rel_path='old.pdf'")
+    index._conn.execute(
+        "UPDATE docs SET status='failed', reason='oversized', text=NULL, blocks=NULL, content_sha=NULL WHERE rel_path IN ('old.docx','old.txt')"
+    )
+    index._conn.execute("DELETE FROM meta WHERE key LIKE 'large_and_owner_locked_v1_%'")
+    index.close()
+    reopened = make(tmp_path, {})
+    try:
+        assert reopened.coverage()["pending"] == 2  # the text file keeps its limit
+        build(reopened)
+        assert list(reopened.search("documents", "Oldbank")) and list(reopened.search("documents", "Oldword"))
+    finally:
+        reopened.close()
+
+
+def test_pictures_do_not_count_toward_an_office_files_unpacked_text_bound():
+    members = [zipfile.ZipInfo("ppt/media/image1.png"), zipfile.ZipInfo("ppt/slides/slide1.xml"), zipfile.ZipInfo("ppt/media/hidden.xml")]
+    for member in members:
+        member.file_size = 100
+    assert document_formats._declared_xml(members) == 200

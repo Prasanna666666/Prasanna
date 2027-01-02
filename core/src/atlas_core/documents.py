@@ -36,7 +36,7 @@ from kit.db import connect
 from . import picture_text
 from .access import AccessCheck, SourceAccess
 from .document_details import document_details
-from .document_formats import EXTRACTORS, MAX_BYTES, Extracted, ExtractionError, paragraph_blocks
+from .document_formats import EXTRACTORS, LARGE_SUFFIXES, Extracted, ExtractionError, max_bytes, paragraph_blocks
 from .document_worker import BINARY_FORMATS, OCR_MAX_PAGES_PER_DOCUMENT, ExtractionDeferred, extract_binary
 from .evidence import StoredSource, sha256_text
 from .evidence import dated as _dated
@@ -280,12 +280,13 @@ class Scanner:
         return info
 
     def read(self, rel_path: str) -> bytes:
-        """The bytes of one regular file, or ExtractionError. No absolute path, no '..', no link on ANY component (checked by the open itself, not beforehand), and at most MAX_BYTES
+        """The bytes of one regular file, or ExtractionError. No absolute path, no '..', no link on ANY component (checked by the open itself, not beforehand), and at most max_bytes(suffix)
         (a bigger file is oversized, not truncated)."""
         pure = PurePosixPath(rel_path)
         parts = pure.parts
         if not parts or pure.is_absolute() or ".." in parts or "\x00" in rel_path:
             raise ExtractionError("unreadable")
+        limit = max_bytes(pure.suffix.lower())
         try:
             parent = self._open_dir(parts[:-1])
             try:
@@ -295,9 +296,9 @@ class Scanner:
                     before = os.fstat(handle.fileno())
                     if not stat.S_ISREG(before.st_mode):
                         raise ExtractionError("unreadable")
-                    if before.st_size > MAX_BYTES:
+                    if before.st_size > limit:
                         raise ExtractionError("oversized")
-                    data = handle.read(MAX_BYTES + 1)
+                    data = handle.read(limit + 1)
                     self._guard()
                     current = os.stat(parts[-1], dir_fd=parent, follow_symlinks=False)
                     if _source_identity(before) != _source_identity(os.fstat(handle.fileno())) or _source_identity(before) != _source_identity(current):
@@ -306,7 +307,7 @@ class Scanner:
                 os.close(parent)
         except OSError:
             raise ExtractionError("unreadable") from None
-        if len(data) > MAX_BYTES:
+        if len(data) > limit:
             raise ExtractionError("oversized")
         return data
 
@@ -970,6 +971,8 @@ class DocumentIndex(IndexStore):
                 self._migrate_format_coverage("pdf_raster_coverage_v1", ".pdf")
                 self._migrate_format_coverage("pdf_unread_parts_v1", ".pdf")
                 self._prepare_ocr_index()
+            for suffix in sorted(LARGE_SUFFIXES & EXTRACTORS.keys()):
+                self._migrate_refused(suffix)
             for suffix in (".odt", ".xlsx", ".pptx", ".odp", ".ods"):
                 if suffix in EXTRACTORS:
                     self._migrate_format_coverage(f"readable_format_{suffix[1:]}_v1", suffix, previously_unsupported=True)
@@ -1013,6 +1016,23 @@ class DocumentIndex(IndexStore):
             self._conn.execute(
                 f"UPDATE docs SET status='pending', reason=NULL, content_sha=NULL, text=NULL, blocks=NULL, details=NULL, pages=NULL, review_pages=NULL, ocr_candidates=NULL WHERE {old}",  # nosec B608 - SQL identifiers are fixed names or constants; values are bound parameters
                 params,
+            )
+            self._set_meta(revision_key, "1")
+            self._conn.execute("COMMIT")
+        except BaseException:
+            self._conn.execute("ROLLBACK")
+            raise
+
+    def _migrate_refused(self, suffix: str) -> None:
+        """Once per format: queue again what the smaller size limit ('oversized') or the refusal of owner-password PDFs ('encrypted') left unread."""
+        revision_key = f"large_and_owner_locked_v1_{suffix[1:]}"
+        if self._meta(revision_key) == "1":
+            return
+        self._conn.execute("BEGIN IMMEDIATE")
+        try:
+            self._conn.execute(
+                "UPDATE docs SET status='pending', reason=NULL, content_sha=NULL WHERE status='failed' AND reason IN ('oversized','encrypted') AND lower(substr(rel_path,-?))=?",
+                (len(suffix), suffix),
             )
             self._set_meta(revision_key, "1")
             self._conn.execute("COMMIT")

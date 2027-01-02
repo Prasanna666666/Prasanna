@@ -149,7 +149,7 @@ def test_a_file_that_cannot_be_read_in_full_is_an_explicit_outcome_never_skipped
 
 
 def test_an_oversized_file_and_a_parser_bomb_are_refused_not_truncated(tmp_path, monkeypatch):
-    monkeypatch.setattr(documents, "MAX_BYTES", 100)
+    monkeypatch.setattr(document_formats, "MAX_BYTES", 100)
     monkeypatch.setattr(document_formats, "MAX_BLOCKS", 3)
     index = make(tmp_path, {"big.txt": "x" * 101, "bomb.txt": "a\n\nb\n\nc\n\nd\n\ne", "ok.txt": "fine text"})
     cov = build(index)

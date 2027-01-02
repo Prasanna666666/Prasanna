@@ -9,7 +9,7 @@ import pytest
 from synthetic_files import docx
 
 from atlas_core import document_service
-from atlas_core.document_formats import EXTRACT_SECONDS, MAX_BYTES, ExtractionError
+from atlas_core.document_formats import EXTRACT_SECONDS, MAX_DOCUMENT_BYTES, ExtractionError
 from atlas_core.document_service import (
     FramedDocumentService,
     ReadinessGatedPipe,
@@ -79,7 +79,7 @@ def test_service_rejects_mismatched_or_unavailable_reply(mode, reason):
     [
         (".dmg", _DOCUMENT, "unsupported_format"),
         (".docx", b"", "unreadable"),
-        (".docx", b"x" * (MAX_BYTES + 1), "oversized"),
+        (".docx", b"x" * (MAX_DOCUMENT_BYTES + 1), "oversized"),
     ],
 )
 def test_service_stops_invalid_input_before_transport(suffix, data, reason):
@@ -270,7 +270,7 @@ def test_process_bridge_enforces_the_requested_output_cap():
         pipe.exchange(_DOCUMENT, timeout=1.5, max_reply_bytes=128, yield_to=None)
 
 
-@pytest.mark.parametrize(("size", "body"), [(3, b"ab"), (3, b"abcd"), (MAX_BYTES + 1, b""), (0, b"")])
+@pytest.mark.parametrize(("size", "body"), [(3, b"ab"), (3, b"abcd"), (MAX_DOCUMENT_BYTES + 1, b""), (0, b"")])
 def test_stream_receiver_rejects_nonexact_inputs_without_parsing(monkeypatch, size, body):
     monkeypatch.setattr(document_service, "_qualify_mac_worker", lambda: None)
 

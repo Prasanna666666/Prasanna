@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import BinaryIO, Protocol
 
 from . import confinement, sandbox
-from .document_formats import EXTRACT_SECONDS, MAX_BYTES, Extracted, ExtractionError
+from .document_formats import EXTRACT_SECONDS, MAX_DOCUMENT_BYTES, Extracted, ExtractionError, max_bytes
 from .document_worker import _MAX_REPLY, BINARY_FORMATS, _check_yield, _decode, _encoded_extraction, _exchange, _limit
 
 
@@ -70,7 +70,7 @@ class ReadinessGatedPipe:
 
     def exchange(self, frame: bytes, *, timeout: float, max_reply_bytes: int, yield_to: Callable[[], bool] | None) -> bytes:
         """Send a frame over the private pipe and return the raw reply, checking the size limits first."""
-        if not 1 <= max_reply_bytes <= _MAX_REPLY + _FRAME_REPLY_HEADER or not 1 <= len(frame) <= MAX_BYTES + _FRAME_REQUEST_MAX:
+        if not 1 <= max_reply_bytes <= _MAX_REPLY + _FRAME_REPLY_HEADER or not 1 <= len(frame) <= MAX_DOCUMENT_BYTES + _FRAME_REQUEST_MAX:
             raise ExtractionError("unreadable")
         return _exchange(
             self.trusted_command,
@@ -100,7 +100,7 @@ class FramedDocumentService:
         return decode_service_frame(result)
 
 
-_FRAME_REQUEST = re.compile(rb"([a-f0-9]{32}) (\.[a-z]{3,4}) ([1-9][0-9]{0,6})\n")
+_FRAME_REQUEST = re.compile(rb"([a-f0-9]{32}) (\.[a-z]{3,4}) ([1-9][0-9]{0,7})\n")
 _FRAME_REPLY = re.compile(rb"([a-f0-9]{32}) ([a-f0-9]{64})\n")
 _FRAME_REQUEST_MAX = 48
 _FRAME_REPLY_HEADER = 98
@@ -179,7 +179,7 @@ def _validate_request(request: ServiceRequest) -> None:
         or not isinstance(request.suffix, str)
         or request.suffix not in BINARY_FORMATS
         or type(request.data) is not bytes
-        or not 1 <= len(request.data) <= MAX_BYTES
+        or not 1 <= len(request.data) <= max_bytes(request.suffix)
     ):
         raise ExtractionError("unreadable")
 
@@ -216,7 +216,7 @@ def _read_service_request(source: BinaryIO, raw_header: bytes) -> ServiceReply:
     if header is None:
         raise ExtractionError("unreadable")
     suffix, size = header[2].decode("ascii"), int(header[3])
-    if suffix not in BINARY_FORMATS or not 1 <= size <= MAX_BYTES:
+    if suffix not in BINARY_FORMATS or not 1 <= size <= max_bytes(suffix):
         raise ExtractionError("unreadable")
     data = source.read(size)
     if len(data) != size or source.read(1):
@@ -249,7 +249,7 @@ def extract_via_service(service: DocumentService, suffix: str, data: bytes, *, y
         raise ExtractionError("unsupported_format")
     if not isinstance(data, bytes) or not data:
         raise ExtractionError("unreadable")
-    if len(data) > MAX_BYTES:
+    if len(data) > max_bytes(suffix):
         raise ExtractionError("oversized")
     _check_yield(yield_to)
     request = ServiceRequest(secrets.token_hex(16), suffix, data)

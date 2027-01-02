@@ -29,7 +29,18 @@ from pathlib import Path
 from typing import Any
 
 from . import sandbox
-from .document_formats import CELL_ADDRESS, EXTRACT_SECONDS, EXTRACTORS, MAX_BLOCKS, MAX_BYTES, MAX_PAGES, MAX_TEXT_CHARS, Extracted, ExtractionError
+from .document_formats import (
+    CELL_ADDRESS,
+    EXTRACT_SECONDS,
+    EXTRACTORS,
+    MAX_BLOCKS,
+    MAX_DOCUMENT_BYTES,
+    MAX_PAGES,
+    MAX_TEXT_CHARS,
+    Extracted,
+    ExtractionError,
+    max_bytes,
+)
 
 _CHUNK = 65536
 _MAX_REPLY = 6 * MAX_TEXT_CHARS + 256_000  # JSON may use six bytes per control character, plus block and page offsets
@@ -37,6 +48,7 @@ _ERRORS = frozenset({"corrupt", "encrypted", "oversized", "timeout", "unreadable
 BINARY_FORMATS = frozenset(
     {".docx", ".odp", ".ods", ".odt", ".pdf", ".pptx", ".xlsx", ".xml", ".zip"}
 )  # .xml and .zip: Apple Health exports, decoded in the sandbox
+_CIPHER_PACKAGES = ("cryptography",)  # pypdf opens AES-locked (owner password) PDFs with it
 _OFFSET_PAIR = 2
 _PLACE_FIELDS = 4
 
@@ -286,7 +298,7 @@ def _decode(reply: bytes) -> Extracted:
 @lru_cache(maxsize=1)
 def _runtime_packages() -> list[Path]:
     packages = [Path(__file__).resolve().parent]
-    for name in ("defusedxml", "pypdf"):
+    for name in ("defusedxml", "pypdf", *_CIPHER_PACKAGES):
         spec = find_spec(name)
         if spec is not None and spec.origin is not None:
             packages.append(Path(spec.origin).resolve().parent)
@@ -352,7 +364,7 @@ def extract_binary(suffix: str, data: bytes, *, yield_to: Callable[[], bool] | N
     """Extract text from binary document data of a known suffix, yielding to the owner when asked."""
     if suffix not in BINARY_FORMATS:
         raise ExtractionError("unsupported_format")
-    if len(data) > MAX_BYTES:
+    if len(data) > max_bytes(suffix):
         raise ExtractionError("oversized")
     try:
         if sys.platform == "darwin":
@@ -406,7 +418,7 @@ def _encoded_extraction(suffix: str, data: bytes) -> bytes:
 def _parser_roots() -> list[str]:
     """Where this package and its parsing dependencies live; other PYTHONPATH entries stay unreadable to the worker."""
     roots = [str(Path(__file__).resolve().parents[1])]
-    for name in ("defusedxml", "pypdf"):
+    for name in ("defusedxml", "pypdf", *_CIPHER_PACKAGES):
         spec = find_spec(name)
         if spec is not None and spec.origin is not None:
             roots.append(str(Path(spec.origin).resolve().parent))
@@ -424,7 +436,7 @@ def main(suffix: str) -> int:
         _limit(resource.RLIMIT_CPU, int(EXTRACT_SECONDS) + 1)
         if sys.platform.startswith("linux"):
             _limit(resource.RLIMIT_AS, 768 * 1024 * 1024)
-        data = sys.stdin.buffer.read(MAX_BYTES + 1)
+        data = sys.stdin.buffer.read(max_bytes(suffix) + 1)
         reply = _encoded_extraction(suffix, data)
     except MemoryError:
         reply = b'{"error":"oversized"}'
@@ -538,7 +550,7 @@ class NativeDocumentOCR:
             raise OCRQualificationError("recognition-threshold")
 
     def __call__(self, data: bytes, page: int, yield_to: Callable[[], bool] | None = None) -> list[dict[str, Any]]:
-        if not 1 <= len(data) <= MAX_BYTES or not 1 <= page <= MAX_PAGES:
+        if not 1 <= len(data) <= MAX_DOCUMENT_BYTES or not 1 <= page <= MAX_PAGES:
             raise ExtractionError("oversized")
         if sys.platform != "darwin" or not self._executable.is_file() or not os.access(self._executable, os.X_OK):
             raise ExtractionError("unreadable")
