@@ -1117,10 +1117,10 @@ def filler(name: str, fetch: Any, photos: Sequence[Any] = ()) -> str:
     newest = sorted((p for p in photos if p.width >= p.height), key=lambda p: p.taken, reverse=True)[:FILL_SHOTS]
     if newest:
         cells = "".join(f"<div class='cell' style='--r:{(p.width / p.height) if p.height else 1.4:.3f}'>{_shot(p)}</div>" for p in newest)
-        out += f"<section class='month'><h2>Your latest pictures</h2><div class='wall'>{cells}</div></section>"
+        out += f"<section class='month' aria-label='Latest pictures'><div class='wall'>{cells}</div></section>"
     cards = _to_connect(fetch) + _reading_cards(fetch)
     cards += "".join(
-        f"<form method='post' action='/chat'><button type='submit' class='tile' name='q' value='{_e(q)}'><small>Ask Atlas</small><strong>{_e(q)}</strong></button></form>"
+        f"<form method='post' action='/chat'><button type='submit' class='tile' name='q' value='{_e(q)}'><strong>{_e(q)}</strong></button></form>"
         for q in QUESTIONS.get(name, ())
     )
     return out + (f"<div class='fill'>{cards}</div>" if cards else "")
@@ -1129,7 +1129,7 @@ def filler(name: str, fetch: Any, photos: Sequence[Any] = ()) -> str:
 def _reading_cards(fetch: Any) -> str:
     status = fetch("/v1/index/status") if fetch is not None else None
     return "".join(
-        f"<a class='tile' href='/settings'><small>Atlas is reading</small><strong>{_e(str(row.get('source_type')).capitalize())}</strong>"
+        f"<a class='tile' href='/settings'><strong>{_e(str(row.get('source_type')).capitalize())}</strong>"
         f"<progress max='{row['total']}' value='{row['indexed']}'></progress><small>{row['indexed']:,} of {row['total']:,}</small></a>"
         for row in (status or {}).get("sources", [])
         if isinstance(row.get("indexed"), int) and isinstance(row.get("total"), int) and row["indexed"] < row["total"]
@@ -1141,7 +1141,7 @@ def _to_connect(fetch: Any) -> str:
     reply = fetch("/v1/sources") if fetch is not None else None
     steps = {"allow": ("Allow", "/consent"), "connect": ("Connect", "/mail/connect")}
     return "".join(
-        f"<a class='tile' href='{steps[row['action']][1]}'><small>Not connected</small><strong>{steps[row['action']][0]} {_e(row.get('title'))}</strong></a>"
+        f"<a class='tile' href='{steps[row['action']][1]}'><strong>{steps[row['action']][0]} {_e(row.get('title'))}</strong></a>"
         for row in (reply or {}).get("sources", [])
         if row.get("action") in steps
     )
@@ -1220,9 +1220,6 @@ def page(
     action = "" if empty and not first and not photos else _action(name, running)
     title = TITLES[name]
     said = f"<span class='kicker'>{today.strftime('%A')} {today.day} {MONTHS_LONG[today.month - 1]}</span>" if name == "today" else ""
-    # Below the page, not in its header: the title stays where every other page has it, and the frame's "draw only what changed" comparison
-    # does not see a clock that differs on every fetch.
-    updated = f"<p class='kicker'>Last updated {datetime.now().astimezone().strftime('%Y-%m-%d %H:%M:%S')}</p>" if name in LIVE_REFRESH_PAGES else ""
     head = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
         f"<title>Atlas {_e(title)}</title><style>{_CSS}{PAGE_CSS}</style></head><body>"
@@ -1230,7 +1227,7 @@ def page(
     scripts = f"<script>{COUNT_SCRIPT}</script>" + (f"<script>{PHOTO_SCRIPT}</script>" if "data-shot" in body else "")
     if name in LIVE_REFRESH_PAGES:
         scripts += f"<script>{LIVE_REFRESH_SCRIPT}</script>"
-    content = f"<div class='page p-{name}' data-live='{'5' if running else '30'}'><header class='top'><div>{said}<h1>{_e(title)}</h1></div>{action}</header>{body}</div>{updated}{scripts}"
+    content = f"<div class='page p-{name}' data-live='{'5' if running else '30'}'><header class='top'><div>{said}<h1>{_e(title)}</h1></div>{action}</header>{body}</div>{scripts}"
     return (head + open_shell(SECTION.get(name, name)) + content + close_shell() + "</body></html>").encode()
 
 

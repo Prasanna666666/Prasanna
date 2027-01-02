@@ -36,7 +36,6 @@ def test_open_dashboard_reloads_live_evidence_on_a_bounded_visible_only_poll():
     shown = atlas_page_web.page(None, "today").decode()
     assert "setTimeout(refresh,ms)" in shown
     assert "delay=300000" in shown
-    assert "Last updated " in shown
     assert "document.visibilityState==='visible'" in shown
     assert "window.location.reload()" in shown
 

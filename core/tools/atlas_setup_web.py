@@ -629,14 +629,11 @@ def _data_list(site: Any, listed: list[dict[str, Any]], rows: dict[str, dict[str
 
 
 def _disk_card(storage: dict[str, Any] | None, core: str) -> str:
-    """The top of Settings: whether Atlas runs, and a warning when the disk runs short."""
-    ready = "Atlas is running" if core else "Atlas is not running"
-    line = f"<span class='run{'' if core else ' off'}'>{ready}</span>"
-    if storage is None or storage.get("pressure") not in _PRESSURE:
-        return f"<div class='mac'>{line}</div>"
-    if storage["pressure"] == "ok":  # disk space is news only when it runs short
-        return f"<div class='mac'>{line}</div>"
-    return f"<div class='mac'>{line}<strong>Disk nearly full: {_size(storage.get('free_bytes'))} free</strong></div>"
+    """The top of Settings, only when something is wrong: Atlas not running, or the disk running short."""
+    wrong = "" if core else "<span class='run off'>Atlas is not running</span>"
+    if storage is not None and storage.get("pressure") in _PRESSURE and storage["pressure"] != "ok":
+        wrong += f"<strong>Disk nearly full: {_size(storage.get('free_bytes'))} free</strong>"
+    return f"<div class='mac'>{wrong}</div>" if wrong else ""
 
 
 def _read_tiles(index: dict[str, Any] | None) -> str:

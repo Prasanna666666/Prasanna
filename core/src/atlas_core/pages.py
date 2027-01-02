@@ -62,7 +62,6 @@ MAX_VALUE = 120
 LEDGER_KEY = "ledger"  # the input key of the linked entries and reading counts (ledger.py); it is not a page area
 TODAY_KEY, NEWS_KEY = "today", "news"  # the date Today is ranked by, and the saved news catalogue
 LEDGER_PAGES: Mapping[str, tuple[str, ...]] = {page: tuple(kinds) for page, kinds in _RULES["ledger_pages"].items()}
-READ_TITLE = "Read by Atlas"
 LEDGER_TITLES = {
     "bill": "Bills to pay",
     "appointment_travel": "Appointments and travel",
@@ -364,22 +363,7 @@ def ledger_visuals(found: Mapping[str, Any], room: int) -> list[dict[str, Any]]:
             continue
         value = " · ".join(part for part in (str(len(group)), entries.total_text(group) if title != "Paid bills" else "") if part)
         visuals.extend(_chunked(title, _label_value(value), [_entry_row(entry, today) for entry in group]))
-    coverage = found.get("coverage", {})
-    rows = []
-    for source, counts in coverage.items():
-        if counts["total"]:
-            rest = "".join(
-                f", {counts[name]} {words}" for name, words in (("waiting", "waiting"), ("unreadable", "unreadable"), ("skipped", "skipped")) if counts[name]
-            )
-            rows.append({"label": source.replace("_", " "), "value": f"read {counts['read']} of {counts['total']}{rest}"})
-    total = sum(c["total"] for c in coverage.values())
-    read = _visual("list", READ_TITLE, f"read {sum(c['read'] for c in coverage.values())} of {total}", rows)
-    fit = max(room - (1 if read else 0), 0)
-    if len(visuals) > fit:
-        visuals = visuals[: max(fit, 0)]
-        if visuals:
-            visuals[-1] = visuals[-1] | {"value": _label_value(f"{visuals[-1]['value']} · more in chat")}
-    return visuals + _keep(read) if visuals else []  # a count of files read is not a page: with nothing else there is nothing to show
+    return visuals[: max(room, 0)]  # how much has been read is shown in Settings, not on the pages
 
 
 def _label_value(text: str) -> str:
