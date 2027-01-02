@@ -163,7 +163,7 @@ def test_the_model_chooses_findings_by_number_and_writes_no_word_of_them():
 
 def _drawn(title, value, detail, kind="money", **given):
     card = {"kind": kind, "title": title, "value": value, "detail": detail}
-    return atlas_page_web._poster(card, atlas_page_web._context(**given), "deep", "lead")
+    return atlas_page_web._poster(card, atlas_page_web._context(**given), "lead")
 
 
 def test_a_story_s_picture_stands_only_for_what_its_card_says():

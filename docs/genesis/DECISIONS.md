@@ -2163,3 +2163,9 @@ Owner: "Make opus to redesign the pages to make it attractive and stand out from
 ## 2 Jan 2027: meter facts on the Home page (owner: facts on every page)
 
 The Home page states the last 7 days against the 7 before, the highest day and the busiest weekday, only when the meter readings have no gap. They are the code's own words and no model sees them.
+
+## 2 Jan 2027: one bold card a page (owner: "looks good. But isn't a bit too much?")
+
+Only the first story on a page is in full colour. The others are small white cards, and keep a picture only when it shows something. What cannot wait is a light tint. The install branch gets this only after the owner has seen it.
+
+Same day, on alignment: titles, figures and words start on the same lines in every card, cents and units stand on the line of the figure, nothing is tilted or staggered, and the day is a list in time order.
