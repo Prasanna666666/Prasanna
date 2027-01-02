@@ -126,6 +126,7 @@ HOME_CSS = """
 .home .attached .acts{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:.84rem}
 .home .attached .acts button{flex:0 0 auto;min-height:36px;padding:4px 12px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--ink);font-size:.84rem;font-weight:600}
 .home .attached{background:var(--surface-2);border-radius:24px}
+.home .learning-feedback button{min-height:32px;padding:2px 6px;border:0;border-radius:8px;background:none;box-shadow:none;color:var(--muted);font-weight:500}.home .learning-feedback button:hover{color:var(--ink);text-decoration:underline}
 @media (max-width:820px){
 .content:has(.home){padding:0 18px}
 .home .composer{bottom:0;padding-bottom:100px}.home.fresh .composer{padding:0 0 100px}
@@ -466,7 +467,8 @@ def home_page(  # noqa: PLR0913 - one page, its optional parts and the two conve
     page = (
         f"<div class='home{' fresh' if fresh else ''}'><h1 class='visually-hidden'>Chat</h1>"
         + (f"<header class='page-head'><nav aria-label='Conversation'>{new}</nav></header>" if new else "")
-        + f"{alert}<div class='chat-log'>{_greeting_block() if fresh else core_html}</div><div class='composer'><div class='ask-card'>{ask_note}"
+        # the answer's own follow-ups (public lookup on this answer, practice, index progress) sit under the answer: nothing is ever below the question box
+        + f"{alert}<div class='chat-log'>{_greeting_block() if fresh else core_html}</div>{panel}<div class='composer'><div class='ask-card'>{ask_note}"
         "<form id='home-ask' class='bar' method='post' action='/chat' role='form' aria-label='Chat'>"
         "<label class='round plus' title='Add a file'><svg viewBox='0 0 24 24' aria-hidden='true' focusable='false'><path d='M12 5v14M5 12h14'/></svg><input type='file' id='attach-file' aria-label='Add a file'></label>"
         f"<input type='text' name='q' value='{_e(draft[:2000])}' aria-label='Ask a question' placeholder='Ask anything' autocomplete='off'{ask_attrs}>"
@@ -475,7 +477,7 @@ def home_page(  # noqa: PLR0913 - one page, its optional parts and the two conve
         f"{attached}</div>"
         f"<div class='ask-foot'><div class='composer-note'>{_conversation_controls(follow, temporary, tick_temporary)}</div></div></div>"
         + (_suggestions(getattr(site, "core_link", None)) if fresh else "")  # the empty state's cards sit below the composer, which is the centre of the screen
-        + f"{panel}</div>"  # the answer's own follow-ups (public lookup on this answer, practice, index progress), shown under the answer without a box
+        + "</div>"
     )
     html = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"

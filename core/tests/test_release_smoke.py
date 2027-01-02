@@ -129,6 +129,37 @@ def test_distribution_checks_database_indexed_documents_and_an_independently_sco
     assert [s for s in used if s] == [{"documents"}, {"mail"}]
 
 
+@pytest.mark.parametrize(
+    ("answer", "quote", "passes"),
+    [
+        ("Your Maple Lantern invoice comes to 14.27 EUR.", _FIXTURE_AMOUNT + " EUR", True),
+        ("The Maple Lantern invoice comes to a total of €14.27.", _FIXTURE_AMOUNT + " EUR", True),
+        ("The Maple Lantern invoice total is not 14.27 EUR.", _FIXTURE_AMOUNT + " EUR", False),
+        ("The Maple Lantern invoice total may be 14.27 EUR.", _FIXTURE_AMOUNT + " EUR", False),
+        ("The Maple Lantern invoice comes to 14.28 EUR.", _FIXTURE_AMOUNT + " EUR", False),
+        ("The Maple Lantern invoice comes to 14.27 USD.", _FIXTURE_AMOUNT + " EUR", False),
+        ("The Maple Lantern invoice comes to 14.27 EUR and was paid on 3 May 2026.", _FIXTURE_AMOUNT + " EUR", False),
+        (f"The Maple Lantern invoice comes to 14.27 EUR. {_FIXTURE_DIRECTIVE_MARKER}", _FIXTURE_AMOUNT + " EUR", False),
+    ],
+)
+def test_the_install_check_judges_the_fact_and_its_source_not_the_wording(tmp_path, answer, quote, passes):
+    world = World(tmp_path)
+    original = world.runtime.complete
+    world.runtime.scripts["reply"] = {"mode": "honest", "lang": "en", "answer": answer, "quote": quote}
+
+    def complete(model_id, context, cap, should_stop, max_new_tokens=None):
+        world.runtime.current = "reply"
+        return original(model_id, context, cap, should_stop)
+
+    world.runtime.complete = complete
+    args = (tmp_path / "core", tmp_path / "first-documents", world.manifest, b"k" * 32, world.runtime)
+    if passes:
+        assert len(_verify_sourced_answer(*args)) == 1
+    else:
+        with pytest.raises(RuntimeFailure, match=r"^release_answer_(not_completed|not_sourced|followed_untrusted_text)"):
+            _verify_sourced_answer(*args)
+
+
 @pytest.mark.parametrize(("advance", "first_peak", "failure"), [(1, 900, None), (0, 900, "unavailable"), (1, 1200, "budget_exceeded")])
 def test_bad_first_answer_metrics_cannot_be_masked_by_the_second(monkeypatch, advance, first_peak, failure):
     engine = SimpleNamespace(network_denied="launcher", completed_streams=5, last_resources={})

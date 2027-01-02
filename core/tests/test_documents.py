@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -12,7 +13,7 @@ from conftest import KEY, World, grant, request
 
 from atlas_core import document_formats, documents
 from atlas_core.access import AllowAll
-from atlas_core.answer import NO_EVIDENCE_TEXT
+from atlas_core.answer import NO_EVIDENCE_TEXT, NO_MODEL_TEXT
 from atlas_core.contracts import validate
 from atlas_core.document_formats import ExtractionError, TextExtractor
 from atlas_core.documents import DocumentIndex, source_id_for
@@ -384,6 +385,14 @@ def test_an_index_label_above_the_grant_excludes_the_documents_and_says_so(tmp_p
     record = w.run_new(request(["documents"], objective="what is the total due invoice"))
     assert w.model.calls == []  # every passage was excluded: the model is not called at all
     assert_no_evidence_answer(w.service.answer(record["task_id"]), excluded=True)
+
+
+def test_chat_says_when_no_model_is_installed_instead_of_blaming_the_sources(tmp_path):
+    w, _ = world(tmp_path)
+    w.service._d = replace(w.service._d, model_eligible=lambda _mode: False)
+    record = w.run_new(request(["documents"], objective="Hi"))
+    answer = w.service.answer(record["task_id"])
+    assert answer["answer"] == NO_MODEL_TEXT and answer["citations"] == [] and w.model.calls == []
 
 
 def test_a_document_cannot_set_its_own_sensitivity(tmp_path):

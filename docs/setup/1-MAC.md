@@ -34,7 +34,7 @@ A model already on the Mac, from Hugging Face or LM Studio, is checked and reuse
    | Choose your photos folder | Plug in the drive first, then pick the folder on it |
    | Your city | Type it, click **Save** |
    | Python wants to use the keychain | Type your Mac password, click **Always Allow** |
-   | Recovery phrase | Make up at least 12 characters, type it twice, **write it on paper** |
+   | Recovery phrase | Make up at least 12 characters, type it twice, **write it on paper**. Nothing shows while you type. If it is too short or the two differ, it asks again |
    | Choose where backups go | Pick another drive if you have one |
 
 4. Wait for **Atlas is set up**. Atlas opens by itself and is added to **Applications**.

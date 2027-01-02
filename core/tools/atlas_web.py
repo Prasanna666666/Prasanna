@@ -694,8 +694,8 @@ class Handler(BaseHTTPRequestHandler):
         state = link.fetch(INTERNET_PATH) if link is not None else None
         internet = bool(state.get("enabled")) if state is not None else None
         model = link.fetch("/v1/model-choice") if link is not None else None  # PRD-4-06: Auto or the owner's eligible model
-        # UC-L07: an optional public lookup, beside (never instead of) the local answer
-        panel = lookup + (home_web.lookup_controls(task_id) if internet else "")
+        # UC-L07: an optional public lookup, beside (never instead of) the local answer. The chat has one box; this form is opened from Settings
+        panel = lookup + (home_web.lookup_controls(task_id) if internet and query.get("lookup") else "")
         practice_state = link.fetch(atlas_rehearsal_web.CORE_PATH) if link is not None else None
         answer = (
             link.task(task_id, "answer")

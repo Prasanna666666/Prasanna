@@ -26,6 +26,7 @@ SAFE_TEXT = "I could not check this answer against your sources, so I am not giv
 WITHHELD_TEXT = "This answer is no longer available because permission to one or more of the sources it was built from was revoked."
 STOPPED_TEXT = "The task was stopped because permission to one or more sources changed after it had started. No answer was delivered."
 NO_EVIDENCE_TEXT = "No usable source was found for this question, so no answer was produced."
+NO_MODEL_TEXT = "Atlas has no AI model installed yet, so it cannot answer. Run the Atlas install line again to add one."
 DENIED_TEXT = "Nothing was searched: Atlas is not allowed to search the kinds of source that were asked for."
 # UC-L02: the denied answer says in plain words which source was not searched and why, from fixed text only (never a source's content).
 _REASON_WORDS = {
@@ -813,7 +814,7 @@ def _withhold_unverified_restricted(envelope: dict[str, Any], *, faithful: bool 
     faithful to its cited text is published in the model's own words, with the status that says its wording was not matched word for word."""
     proof = envelope["verification"]
     status = proof["status"]
-    if status == "failed" or envelope["answer"] in {NO_EVIDENCE_TEXT, _RESTRICTED_WITHHELD}:
+    if status == "failed" or envelope["answer"] in {NO_EVIDENCE_TEXT, NO_MODEL_TEXT, _RESTRICTED_WITHHELD}:
         return envelope
     if reply and not envelope["citations"]:
         return envelope  # the model talking: no record is stated, and the status already says nothing was verified
@@ -900,6 +901,12 @@ def build_envelope(item: AnswerInput, store: SourceStore, rules: Rules | None = 
         envelope = _withhold_unverified_restricted(envelope, faithful=faithful, reply=item.reply)
     validate("AnswerEnvelope", envelope)
     return envelope
+
+
+def keeps_facts(draft: str, citations: Sequence[dict[str, Any]], store: SourceStore) -> bool:
+    """Whether a finished answer, in whatever words, still says only what its checked citations say."""
+    cited, failed = _check_citations(citations, store, [citation["evidence"] for citation in citations])
+    return not failed and _faithful(draft, cited, citations, store)
 
 
 def holds(envelope: dict[str, Any]) -> bool:

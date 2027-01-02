@@ -99,6 +99,7 @@ li{margin:.55rem 0}
 .page-head h1{margin:0;font-size:1.5rem}
 .rail{display:flex;flex-direction:column;gap:2px;overflow-y:auto;min-height:0}
 .rail [role=group],.rail-top{display:flex;flex-direction:column;gap:2px}
+.going::after{content:'';position:fixed;top:0;left:0;height:3px;width:100%;background:var(--accent);transform-origin:left;animation:going 2.5s ease-out forwards;z-index:99}@keyframes going{from{transform:scaleX(.05)}to{transform:scaleX(.95)}}
 .navlink{--hue:var(--brand);--hue-soft:var(--surface-2);display:flex;align-items:center;gap:12px;min-height:44px;padding:0 12px;border-radius:15px;color:var(--muted);font-size:.97rem;font-weight:600;transition:background .2s ease,color .2s ease,transform .2s ease}
 .navlink svg,.tabbar svg,.life svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .navlink svg{color:var(--hue)}

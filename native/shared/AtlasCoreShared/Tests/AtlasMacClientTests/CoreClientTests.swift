@@ -451,6 +451,7 @@ final class SharedNavigationContractTests: XCTestCase {
     func testEveryNativeDestinationHasStableLabelsAndSymbols() {
         XCTAssertEqual(AtlasDestination.allCases.count, 12)
         XCTAssertEqual(AtlasDestination.home.navigationTitle, "Chat")
+        XCTAssertEqual(AtlasDestination.energy.navigationTitle, "Home")
         XCTAssertEqual(AtlasDestination.finance.navigationTitle, "Money")
         XCTAssertEqual(AtlasDestination.settings.navigationTitle, "Me")
         XCTAssertEqual(AtlasDestination.investments.navigationTitle, "Investments")

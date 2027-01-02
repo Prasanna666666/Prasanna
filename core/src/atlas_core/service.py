@@ -24,6 +24,7 @@ from typing import Any, Protocol
 from . import ask_workforce, chat_plan, chat_web_tool, entries, findings, goal_workflow, insights, occasions, pages, skill_calls, skill_registry, task_outcome
 from .answer import (
     NO_EVIDENCE_TEXT,
+    NO_MODEL_TEXT,
     AnswerInput,
     build_envelope,
     denied_envelope,
@@ -2198,7 +2199,15 @@ class TaskService:
     def _no_evidence(self, task_id: str) -> None:
         """Nothing usable was found and the model has no reply to give (none is installed, items were held back, or its reply stated what it cannot know). The 'draft' is a fixed plain statement with no citation
         and no source content, and the answer is marked partial and unverified, so nothing reads as an answer from sources."""
-        payload = {"draft": NO_EVIDENCE_TEXT, "citations": [], "truncated": False, "language": vars(LanguageIn()), "partial": True, "call_metrics": []}
+        installed = self._d.model_eligible is None or self._d.model_eligible(None)
+        payload = {
+            "draft": NO_EVIDENCE_TEXT if installed else NO_MODEL_TEXT,
+            "citations": [],
+            "truncated": False,
+            "language": vars(LanguageIn()),
+            "partial": True,
+            "call_metrics": [],
+        }
         self._to(task_id, "drafted", step="drafted", data=payload)
         self._d.faults.hit("after:drafted")
 

@@ -175,3 +175,76 @@ def test_a_model_already_on_the_mac_is_copied_only_when_it_is_the_published_one(
     (place / "w.safetensors").write_bytes(b"changed")
     assert not module.reuse("org/model-6bit", "abc", [published], tmp_path / "out")
     assert module.quantisation("org/model-6bit") == "6-bit"
+
+
+FAKE = """#!/bin/bash
+echo "$(basename "$0") $*" >> "$HOME/calls"
+case "$(basename "$0") $*" in $FAIL) exit 1 ;; esac
+case "$(basename "$0")" in
+  uname) [ "$1" = -s ] && echo Darwin || echo arm64 ;;
+  sw_vers) echo 26.1 ;;
+  brew) if [ "$1" = --prefix ]; then echo "$HOME/brew"; fi ;;
+  osascript) echo "$HOME/picked/" ;;
+  security) exit 44 ;;
+  python3) [ "$1" != -c ] || [ $# -ne 3 ] ;;
+esac
+exit
+"""
+FAKES = ("uname", "sw_vers", "xcode-select", "git", "osascript", "launchctl", "security", "brew", "open", "sleep", "python3.13", "tailscale", "id")
+
+
+def run_setup(home: Path, fail: str):
+    fakes, env = home / "fakes", home / "atlas" / ".atlas-venv" / "bin"
+    for place in (fakes, env, home / "atlas" / ".git", home / "atlas" / "scripts", home / "atlas" / "native" / "macos", home / "picked", home / "brew" / "bin"):
+        place.mkdir(parents=True, exist_ok=True)
+    (env.parent / ".atlas-owned").touch()
+    conf = home / "brew" / "etc" / "clamav"
+    conf.mkdir(parents=True, exist_ok=True)
+    for name in ("freshclam", "clamd"):
+        (conf / f"{name}.conf.sample").write_text("Example\n")
+    for path in [*(fakes / name for name in FAKES), env / "python3", home / "brew" / "bin" / "freshclam"]:
+        path.write_text(FAKE)
+        path.chmod(0o755)
+    for path in (home / "atlas" / "native" / "macos" / "build_app.sh", home / "atlas" / "scripts" / "website_app.sh"):
+        path.write_text(f'case {path.name} in $FAIL) echo "error: broken"; exit 1 ;; esac\n')
+    (home / "calls").unlink(missing_ok=True)
+    done = subprocess.run(
+        ["/bin/bash", str(ROOT / "scripts" / "setup_mac.sh")],
+        env={"HOME": str(home), "USER": "o", "PATH": f"{fakes}:/usr/bin:/bin", "FAIL": fail or "nothing"},
+        capture_output=True,
+        text=True,
+        check=False,
+        stdin=subprocess.DEVNULL,
+        timeout=60,
+    )
+    return done.returncode, done.stdout, (home / "calls").read_text()
+
+
+def test_the_setup_reaches_its_end_only_when_every_step_worked(tmp_path):
+    code, said, calls = run_setup(tmp_path, "")
+    assert code == 0 and "Atlas is set up." in said and "STOPPED" not in said, said
+    assert "open " in calls and "phone_access.py" in calls
+    assert not (tmp_path / "Library/Application Support/Atlas/first-backup-not-tested").exists()
+
+
+@pytest.mark.parametrize(
+    ("fail", "step", "never"),
+    [
+        ("git *fetch*", "4 of 10", "pip"),
+        ("python3 -m pip*", "4 of 10", "get_model"),
+        ("python3 *atlas_core_setup.py*", "6 of 10", "get_model"),
+        ("python3 *get_model.py*", "7 of 10", "configure-backup-phrase"),
+        ("python3 *configure-backup-phrase*", "8 of 10", "brew"),
+        ("python3 *owner_setup.py*", "8 of 10", "brew"),
+        ("freshclam*", "9 of 10", "tailscale"),
+        ("build_app.sh", "10 of 10", "phone_access"),
+        ("website_app.sh", "10 of 10", "phone_access"),
+        ("python3 *phone_access.py*", "10 of 10", "open "),
+    ],
+)
+def test_a_step_that_fails_stops_the_setup_there_and_a_second_run_finishes_it(tmp_path, fail, step, never):
+    code, said, calls = run_setup(tmp_path, fail)
+    assert code == 1 and f"STOPPED at step {step}" in said and "Atlas is set up." not in said, said
+    assert never not in calls
+    code, said, _ = run_setup(tmp_path, "")
+    assert code == 0 and "Atlas is set up." in said, said

@@ -11,7 +11,7 @@ public enum AtlasDestination: String, CaseIterable, Identifiable, Hashable, Send
     case health = "Health"
     case travel = "Travel"
     case finance = "Finance"
-    case energy = "Home"
+    case energy = "Home & Energy"
     case investments = "Investments"
     case activity = "Activity"
     case settings = "Settings"
@@ -22,6 +22,7 @@ public enum AtlasDestination: String, CaseIterable, Identifiable, Hashable, Send
     public var navigationTitle: String {
         switch self {
         case .home: return "Chat"
+        case .energy: return "Home"
         case .finance: return "Money"
         case .settings: return "Me"
         default: return rawValue

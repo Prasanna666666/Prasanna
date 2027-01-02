@@ -101,7 +101,7 @@ def test_a_question_that_finds_nothing_calls_no_model(world, site):
     model(core, "rent payment", "412.30", seen)
     remove_models(world)
     _, _, shown = ask_on_home(world, core, *site, "zebra quokka lighthouse?")
-    assert seen == [] and "so no answer was produced" in shown
+    assert seen == [] and "no AI model installed yet" in shown  # the missing model is named, not the sources
 
 
 def test_a_question_that_finds_nothing_is_planned_over_permitted_sources_only_and_says_so_when_still_nothing_is_found(world, site):

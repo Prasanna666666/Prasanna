@@ -20,7 +20,7 @@ from test_agent_run import AgentWorld
 from test_home_agent_service import ask_on_home, remove_models, site  # noqa: F401  (fixture: the real website Handler on a signed Core)
 from test_home_paraphrase_plan import body_text
 
-from atlas_core.answer import NO_EVIDENCE_TEXT
+from atlas_core.answer import NO_MODEL_TEXT
 from atlas_core.gate import ModelAnswer
 from atlas_core.records import Record
 
@@ -100,7 +100,7 @@ def test_with_no_eligible_model_the_same_question_calls_no_model(world, site):  
     scripted(core, {"lookups": [{"source": "documents", "query": PLAN_QUERY}]}, seen)
     remove_models(world)
     task_id, _, shown = ask_on_home(world, core, *site, QUESTION)
-    assert seen == [] and NO_EVIDENCE_TEXT in body_text(shown)
+    assert seen == [] and NO_MODEL_TEXT in body_text(shown)
     assert "chat_plan" not in core.service._d.store.checkpoint(task_id)[1]
 
 

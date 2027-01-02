@@ -638,6 +638,8 @@ def settings_page(  # noqa: PLR0913 - one named input per group
         chat_internet = state.get("chat_internet") if isinstance(state, dict) and isinstance(state.get("chat_internet"), bool) else None
     off = "<span class='muted'>Unavailable</span>"
     lookups = off if internet is None else _switch("Public lookups", "/internet/disconnect" if internet else "/internet/connect", internet, {})
+    if internet:
+        lookups += " <a href='/home?lookup=1'>Look something up yourself</a>"
     answers = (
         off if chat_internet is None else _switch("Internet for answers", "/setup/save", chat_internet, {"chat_internet": "off" if chat_internet else "on"})
     )

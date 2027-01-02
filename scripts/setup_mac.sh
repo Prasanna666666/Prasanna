@@ -1,7 +1,7 @@
 #!/bin/bash
 # Sets up Atlas on a Mac from nothing. Paste this one line in Terminal (it is also the way to update Atlas later):
 #   /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Prasanna666666/Prasanna/genesis-stage2-foundation/scripts/setup_mac.sh)"
-# It can be run again at any time: a finished step is skipped, and no answer or file of yours is removed.
+# A step that fails stops the set-up there and says what to do. Run the line again to go on: a finished step is skipped, and no answer or file of yours is removed.
 # ATLAS_SETUP_QUIET=1 asks nothing (the hosted test uses it).
 set -u
 REPO="https://github.com/Prasanna666666/Prasanna.git"
@@ -10,8 +10,9 @@ HOME_DIR="$HOME/atlas"
 DATA="$HOME/Library/Application Support/Atlas/Core"
 PYTHON_PKG="https://www.python.org/ftp/python/3.13.9/python-3.13.9-macos11.pkg"
 QUIET="${ATLAS_SETUP_QUIET:-}"
-step() { echo; echo "== $1"; }
-stop() { echo; echo "Stopped: $1"; exit 1; }
+STEP=""
+step() { STEP="$1"; echo; echo "== $1"; }
+stop() { echo; echo "STOPPED at step $STEP"; echo "$1"; echo "Atlas is not set up yet. After that, run the same line again: it goes on from this step."; exit 1; }
 good_python() { for P in python3.13 python3.12 python3.11 python3.14 /usr/local/bin/python3.13; do command -v "$P" >/dev/null 2>&1 && "$P" -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/dev/null && { command -v "$P"; return 0; }; done; return 1; }
 pick_folder() { osascript -e "POSIX path of (choose folder with prompt \"$1\")" 2>/dev/null | sed 's:/*$::'; }
 core_up() { "$ENV/bin/python3" -c 'import socket,sys; s=socket.socket(socket.AF_UNIX); s.settimeout(1); s.connect(sys.argv[1])' "$DATA/core.sock" 2>/dev/null; }
@@ -123,24 +124,36 @@ else
   ASK=()
   for ONE in $WANTED; do ASK+=(--repo "$ONE"); done
   if [ -z "$WANTED" ] && [ -z "$QUIET" ]; then ASK=(--choose); fi
-  "$ENV/bin/python3" scripts/get_model.py ${ASK[@]+"${ASK[@]}"} || echo "The model was not installed. A model that was already here is kept; without one, chat cannot answer yet. Run this line again later."
+  "$ENV/bin/python3" scripts/get_model.py ${ASK[@]+"${ASK[@]}"} || stop "The AI model was not installed, and without it chat cannot answer. The reason is in the lines above: paste them to your developer if they name no fix. A model that was already here is kept."
 fi
 
 step "8 of 10: backup"
-if [ -z "$QUIET" ] && [ ! -e "$DATA/backup-settings.json" ]; then
+UNTESTED="$HOME/Library/Application Support/Atlas/first-backup-not-tested"  # there from the phrase until the first backup is proven, so a stop in between is not taken for done
+if [ -z "$QUIET" ] && { [ ! -e "$DATA/backup-settings.json" ] || [ -e "$UNTESTED" ]; }; then
+  : > "$UNTESTED"
   echo "Money and Health open only after a backup has been made and tested."
-  echo "Choose a recovery phrase of at least 12 characters and write it on paper: nobody can recover it for you. Nothing shows while you type."
-  if "$ENV/bin/python3" -m atlas_core.maintenance configure-backup-phrase "$DATA"; then
-    F="$(pick_folder 'Choose where backups go (best: another drive)')"
-    if [ -n "$F" ]; then
-      "$ENV/bin/python3" apps/host/run_core.py --data-dir "$DATA" --wait-seconds 0 </dev/null >/dev/null 2>&1 &
-      CORE=$!
-      for _ in $(seq 60); do core_up && break; sleep 1; done
-      "$ENV/bin/python3" scripts/owner_setup.py backup "$F"
-      kill "$CORE" 2>/dev/null; wait "$CORE" 2>/dev/null
-    fi
+  if security find-generic-password -a "$USER" -s atlas-backup-recovery >/dev/null 2>&1; then
+    echo "Your recovery phrase is already saved."
+  else
+    echo "Make up a recovery phrase of 12 characters or more and write it on paper: nobody can recover it for you. Nothing shows while you type."
+    PHRASE=""
+    for _ in 1 2 3 4 5; do
+      "$ENV/bin/python3" -m atlas_core.maintenance configure-backup-phrase "$DATA" && { PHRASE=1; break; }
+      echo "That was not saved. It must be 12 characters or more, and typed the same both times. Try again."
+    done
+    [ -n "$PHRASE" ] || stop "The recovery phrase was not saved."
   fi
+  F="$(pick_folder 'Choose where backups go (best: another drive)')"
+  [ -n "$F" ] || stop "No folder for the backups was chosen."
+  "$ENV/bin/python3" apps/host/run_core.py --data-dir "$DATA" --wait-seconds 0 </dev/null >/dev/null 2>&1 &
+  CORE=$!
+  for _ in $(seq 60); do core_up && break; sleep 1; done
+  "$ENV/bin/python3" scripts/owner_setup.py backup "$F"; MADE=$?
+  kill "$CORE" 2>/dev/null; wait "$CORE" 2>/dev/null
+  [ "$MADE" -eq 0 ] || stop "The first backup was not made or not proven. Choose another folder next time, with enough free space."
+  rm -f "$UNTESTED"
 fi
+echo "Ready."
 
 step "9 of 10: the malware scanner for mail (ClamAV)"
 # Atlas opens no mail it could not check: without this scanner every mail shows as "Not checked yet".
@@ -167,12 +180,16 @@ if [ -z "$BREW" ] && [ -z "$QUIET" ]; then
   echo "Installing Homebrew, which the scanner needs. It asks for your Mac password and for Return."
   /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)" && BREW="$(ls /opt/homebrew/bin/brew /usr/local/bin/brew 2>/dev/null | head -1)"
 fi
-if [ -n "$BREW" ] && scanner; then
-  echo "Mail is checked by ClamAV on this Mac. Its definitions are updated every six hours."
-else
-  echo "The malware scanner is NOT installed, so Atlas holds every mail back as 'Not checked yet'."
-  echo "Run this line again to try once more."
-fi
+[ -n "$BREW" ] || stop "Homebrew was not installed, so the malware scanner could not be either."
+PREFIX="$("$BREW" --prefix)"
+for PLACE in "$PREFIX" "$PREFIX/var/homebrew" "$PREFIX/var/homebrew/locks"; do
+  if [ -e "$PLACE" ] && [ ! -w "$PLACE" ]; then
+    stop "Homebrew's folder belongs to another user of this Mac. If only you use Homebrew here, paste this and type your Mac password:
+  sudo chown -R \"\$(whoami)\" $PREFIX"
+  fi
+done
+scanner || stop "The malware scanner was not installed, and without it Atlas holds every mail back. The reason is in the lines above."
+echo "Mail is checked by ClamAV on this Mac. Its definitions are updated every six hours."
 
 step "10 of 10: the Mac app"
 mkdir -p "$HOME/Applications"
@@ -182,16 +199,16 @@ if DEVELOPER_DIR="${ATLAS_DEVELOPER_DIR:-$(xcode-select -p)}" ATLAS_SWIFT_BUILD=
   echo "Atlas is in your Applications folder."
 else
   grep -E "error" "$LOG" | sort -u | head -20
-  echo "The Mac app was not built. Atlas Website in your Applications folder works."
+  stop "The Mac app was not built. The reason is in the lines above: paste them to your developer."
 fi
-/bin/bash "$WEBSITE_APP" || echo "Atlas Website was not made. Double-click start_atlas.command in $HOME_DIR/scripts instead."
+/bin/bash "$WEBSITE_APP" || stop "Atlas Website was not made. The reason is in the lines above."
 
-echo
-echo "Atlas is set up. From now on click Atlas, or Atlas Website for your browser. Both are in your Applications folder and start everything."
 # iPhone and iPad open the same pages over the owner's private Tailscale network.
 if [ -z "$QUIET" ]; then
-  if ! command -v tailscale >/dev/null 2>&1 && [ ! -d /Applications/Tailscale.app ] && [ -n "$BREW" ]; then "$BREW" install --quiet --cask tailscale-app; fi
-  "$ENV/bin/python3" scripts/phone_access.py
+  if ! command -v tailscale >/dev/null 2>&1 && [ ! -d /Applications/Tailscale.app ]; then "$BREW" install --quiet --cask tailscale-app || stop "Tailscale, which your iPhone and iPad need, was not installed."; fi
+  "$ENV/bin/python3" scripts/phone_access.py || stop "Everything on this Mac is ready; only your iPhone and iPad cannot reach it yet. Do what the lines above say."
 fi
-# Start it: the Mac app, whose window shows the website's pages; without the app, the website in the browser.
-[ -n "$QUIET" ] || open "$HOME/Applications/Atlas.app" 2>/dev/null || open "$HOME/Applications/Atlas Website.app"
+echo
+echo "Atlas is set up. From now on click Atlas, or Atlas Website for your browser. Both are in your Applications folder and start everything."
+# Start it: the Mac app, whose window shows the website's pages.
+[ -n "$QUIET" ] || open "$HOME/Applications/Atlas.app"

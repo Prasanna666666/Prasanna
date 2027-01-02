@@ -313,3 +313,39 @@ def test_planning_and_routing_have_small_limits_and_an_answer_has_none(tmp_path)
     assert fake.runs[-1][3] == 600
     rt.complete("m1", ctx(), 32768)
     assert fake.runs[-1][3] > 20000
+
+
+_INVOICE = "The Cedar Pencil invoice total is 38.61 EUR."
+
+
+def _reply(raw):
+    passages = tuple({"text": text, "evidence": {"source_id": name}} for name, text in (("a", "Lunch with Kim at noon"), ("b", _INVOICE)))
+    found = parse_answer(raw, ModelContext("What is the Cedar Pencil invoice total?", passages, False, "", _CONTEXT_MINT))
+    return found.text, [(c["evidence"]["source_id"], c["quote"]) for c in found.citations]
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "The total is 38.61 EUR.\nUSED: 2; LANGUAGE: en",
+        "The total is 38.61 EUR.\n\nUsed: 2",
+        "The total is 38.61 EUR. USED: 2; LANGUAGE: en",
+        "The total is 38.61 EUR [2].",
+        "The total is 38.61 EUR. [2]\nUSED: 2; LANGUAGE: en",
+    ],
+)
+def test_what_a_plain_reply_used_is_read_however_it_is_noted(raw):
+    text, cited = _reply(raw)
+    assert text.replace(" .", ".") == "The total is 38.61 EUR."
+    assert cited == [("b", _INVOICE)]
+
+
+def test_a_reply_without_its_last_line_is_tied_only_to_lines_that_hold_its_figures():
+    assert _reply("The invoice total is 38.61 EUR.")[1] == [("b", _INVOICE)]
+    assert _reply("The invoice total is 38.62 EUR.")[1] == []
+    assert _reply("It costs 38.61.")[1] == []  # the same figure alone is no proof that it is about the same thing
+
+
+@pytest.mark.parametrize("raw", ["Used: a car from 2019", "See clause [14] of the lease", "Used cars cost more"])
+def test_words_that_only_look_like_a_note_stay_in_the_reply(raw):
+    assert _reply(raw)[0] == raw

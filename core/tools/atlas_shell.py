@@ -190,7 +190,11 @@ SCRIPT = r"""
     if(e.defaultPrevented||e.button||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;
     var a=e.target.closest('a[href]');if(!a||a.target||a.hasAttribute('download')||a.hasAttribute('data-shot'))return;
     var url=new URL(a.href);if(!own(url)||(url.hash&&url.pathname===location.pathname&&url.search===location.search))return;
-    e.preventDefault();go(url.href).catch(function(){location.href=url.href;});
+    e.preventDefault();
+    /* The click shows at once. A page that is slow to come is then loaded the ordinary way, so a button never looks dead. */
+    if(a.matches('.side a.navlink,.tabbar a')){document.querySelectorAll('.side a.navlink,.tabbar a').forEach(function(x){x.removeAttribute('aria-current');});a.setAttribute('aria-current','page');}
+    var slow=setTimeout(function(){turn++;location.href=url.href;},2500);
+    go(url.href).then(function(){clearTimeout(slow);},function(){clearTimeout(slow);location.href=url.href;});
   });
   on('pointerover',function(e){var a=e.target.closest&&e.target.closest('.side a.navlink,.tabbar a');if(!a||ready[a.href]||a.hasAttribute('aria-current'))return;var page=ask(a.href);page.catch(function(){});ready[a.href]={at:Date.now(),page:page};});
   on('submit',function(e){

@@ -327,9 +327,13 @@ _ANSWER_OPEN = re.compile(r'"answer"\s*:\s*"')
 _HEAD_LIMIT = 4096  # text before the answer field; a reply with no such field is plain text and is not streamed as JSON
 
 
-_USED = re.compile(r"^[\W_]*USED[\W_]*:\s*(.*)$", re.MULTILINE)
-_USED_LANGUAGE = re.compile(r"LANGUAGE\W*:?\W*([A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*)")
-_NOT_WORDS = re.compile(r"[\W_]*(?:U|US|USE|USED\b.*)?|\s*[{`].*", re.DOTALL)  # a line that is, or may still become, the USED line or a data block
+# The line that names what was used: on a line of its own or after the last sentence; in small letters only when a passage number or "none" follows.
+_USED = re.compile(r"(?:^|(?<=[.!?*])[ \t]+)[\W_]*(?:USED[\W_]*:|(?i:used)[\W_]*:(?=[\W_]*(?:\d|(?i:none))))\s*(.*)$", re.MULTILINE)
+_USED_LANGUAGE = re.compile(r"LANGUAGE\W*:?\W*([A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*)", re.IGNORECASE)
+_NOTED = re.compile(r"[ \t]*\[(\d{1,3}(?:[ \t]*,[ \t]*\d{1,3})*)\](?!\()")  # a passage number put behind a sentence: "… 14.27 EUR [1]."
+_NOT_WORDS = re.compile(
+    r"[\W_]*(?:U|US|USE|USED\b.*|Us|Use|Used[\W_]*(?::.*)?)?|\s*[{`].*", re.DOTALL
+)  # a line that is, or may still become, the USED line or a data block
 
 
 class AnswerTextStream:
@@ -384,7 +388,7 @@ class AnswerTextStream:
             self._line = (self._line or "") + piece
             if piece == "\n":
                 if _NOT_WORDS.fullmatch(self._line.strip()) and self._line.strip():
-                    self._done = self._line.strip()[:1] in "{`" or "USED" in self._line
+                    self._done = self._line.strip()[:1] in "{`" or "USED" in self._line.upper()
                     if self._done:
                         break
                 out.append(self._line)
@@ -436,10 +440,33 @@ _RECORD = re.compile(r"(?:[A-Z][^\n:]{0,60}\n)?[a-z_]+: ")  # a stored record's 
 _NEAR = 3  # words a line and a sentence share before the line is what the sentence speaks of
 
 
+_DIGITS = re.compile(r"\d+")
+
+
 def _repeated(answer: str, passages: Sequence[Any]) -> tuple[dict[str, Any], ...]:
-    """A small model often leaves out the last line that names what it used. The lines it repeats word for word are then what it used; nothing else is assumed."""
+    """A model sometimes leaves out the last line that names what it used. What it used is then each line it repeats word for word, and for a sentence
+    with figures each line that holds all of them and speaks of the same thing. Nothing else is assumed, and the Core checks every quote again."""
     lines = [(passage["evidence"], line.strip()) for passage in passages for line in str(passage.get("text") or "").splitlines()]
-    return tuple({"evidence": evidence, "quote": line} for evidence, line in lines if len(_WORD.findall(line)) >= _NEAR and line in answer)
+    said = [({word.casefold() for word in _WORD.findall(part)}, set(_DIGITS.findall(part))) for part in re.split(r"(?<=[.!?])\s+|\n+", answer)]
+
+    def spoken(line: str) -> bool:
+        words, figures = {word.casefold() for word in _WORD.findall(line)}, set(_DIGITS.findall(line))
+        return line in answer or any(stated and stated <= figures and len((words & about) - stated) >= _NEAR for about, stated in said)
+
+    return tuple({"evidence": evidence, "quote": line} for evidence, line in lines if len(_WORD.findall(line)) >= _NEAR and spoken(line))
+
+
+def _without_notes(text: str, count: int) -> tuple[str, str]:
+    """The text without the passage numbers a model puts behind its sentences, and those numbers. A bracket that names no passage is the owner's text and stays."""
+    noted: list[str] = []
+
+    def drop(match: re.Match[str]) -> str:
+        if not all(1 <= int(number) <= count for number in _DIGITS.findall(match.group(1))):
+            return match.group(0)
+        noted.append(match.group(1))
+        return ""
+
+    return _NOTED.sub(drop, text), ", ".join(noted)
 
 
 def _plain_answer(raw: str, context: ModelContext) -> ModelAnswer:
@@ -449,10 +476,11 @@ def _plain_answer(raw: str, context: ModelContext) -> ModelAnswer:
     text = raw[: listed.start()] if listed else raw
     if (block := re.search(r"\n\s*(?:```|\{\s*\")", text)) and text[: block.start()].strip():
         text = text[: block.start()]
-    language = _USED_LANGUAGE.search(listed.group(1)) if listed else None
+    text, noted = _without_notes(text, len(context.passages))
     if listed is None:
-        return ModelAnswer(text.strip(), _repeated(text, context.passages), LanguageIn())
-    numbers = listed.group(1)[: language.start()] if listed and language else listed.group(1) if listed else ""
+        return ModelAnswer(text.strip(), _used(text, noted, context.passages) if noted else _repeated(text, context.passages), LanguageIn())
+    language = _USED_LANGUAGE.search(listed.group(1))
+    numbers = (listed.group(1)[: language.start()] if language else listed.group(1)) + ", " + noted
     text = text.replace("\\_", "_")  # a file name written with its underscores escaped is shown as it is named
     return ModelAnswer(text.strip(), _used(text, numbers, context.passages), _estimated_language({"detected_language": language.group(1)} if language else {}))
 

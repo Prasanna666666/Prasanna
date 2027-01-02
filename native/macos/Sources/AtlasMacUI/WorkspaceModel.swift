@@ -6,13 +6,14 @@ final class WorkspaceModel: ObservableObject {
     /// The only sidebar destinations, in sidebar order.
     enum Destination: String, CaseIterable, Identifiable, Hashable {
         case home = "Home", today = "Today", photos = "Photos", documents = "Documents", mail = "Mail", health = "Health",
-             travel = "Travel", finance = "Finance", energy = "Home", investments = "Investments",
+             travel = "Travel", finance = "Finance", energy = "Home & Energy", investments = "Investments",
              activity = "Activity", settings = "Settings"
         var id: String { rawValue }
         /// The sidebar name: Home is the Chat destination, Finance is Money, Settings is Me, as on the phone tabs.
         var sidebarTitle: String {
             switch self {
             case .home: return "Chat"
+            case .energy: return "Home"
             case .finance: return "Money"
             case .settings: return "Me"
             default: return rawValue

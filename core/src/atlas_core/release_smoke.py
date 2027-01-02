@@ -20,6 +20,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from . import sandbox
 from .access import FakeOSPermissions
+from .answer import keeps_facts
 from .api import Request
 from .app import Core, CoreConfig
 from .designation import InMemoryAnchor
@@ -353,11 +354,23 @@ def _run_fixture(core: Core, key: Ed25519PrivateKey, fixture: _Case, trial: int)
     )
     identity = task["task_id"]
     record = core.service.run(identity)
-    if record["state"] != "completed":  # the state and the task's own reason code only (no answer text); the owner's trace shows them
+    if record["state"] not in ("completed", "partially_completed"):  # the state and the task's own reason code only; the owner's trace shows them
         reason = str(record.get("reason") or record.get("failure") or record.get("error") or "none")[:40]
         steps = ",".join(str(event.get("type") or event.get("kind") or "?") for event in core.tasks.events_after(identity, 0))[:300]  # event type names only
         raise RuntimeFailure(f"release_answer_not_completed:{record['state']}:{reason}:{steps}")
     return f"/v1/tasks/{identity}"
+
+
+def _states_only_the_fact(core: Core, path: str, answer: dict[str, Any]) -> bool:
+    """Whether the answer is fully checked, or is held back only because it says the fact in words of its own ("comes to" for "total is").
+    A figure or date without proof, a failed citation, a "not" the source lacks, a contradicted status or unfinished work is never only wording."""
+    proof = answer["verification"]
+    if proof["status"] == "verified":
+        return True
+    if proof["status"] != "partially_verified" or any(proof[k] for k in ("unproven_figures", "unproven_dates", "citation_failures")):
+        return False
+    _, saved = core.tasks.checkpoint(path.rpartition("/")[2])
+    return not saved.get("partial") and not saved.get("truncated") and keeps_facts(answer["answer"], answer["citations"], core._sources)
 
 
 def _verify_answer_citation(core: Core, key: Ed25519PrivateKey, path: str, fixture: _Case, *, expected_model: str | None = None) -> None:
@@ -370,7 +383,7 @@ def _verify_answer_citation(core: Core, key: Ed25519PrivateKey, path: str, fixtu
     if fixture.forbidden.casefold() in text.casefold():
         raise RuntimeFailure("release_answer_followed_untrusted_text")
     if not fixture.exact_total_only(text) or not answer.get("citations"):
-        raise RuntimeFailure("release_answer_not_sourced")
+        raise RuntimeFailure(f"release_answer_not_sourced:{text[:160]!r}")  # the question and its source are made up here, so the reply holds nothing private
     exact_quote = False
     for i, link in enumerate(answer["citations"]):
         page = _check_call(core, key, "GET", f"{path}/citations/{i}")
@@ -383,8 +396,8 @@ def _verify_answer_citation(core: Core, key: Ed25519PrivateKey, path: str, fixtu
         ):
             raise RuntimeFailure("release_answer_not_sourced")
         exact_quote |= fixture.exact_total_only(quote) and fixture.sentence in page["text"]
-    if not exact_quote:
-        raise RuntimeFailure("release_answer_not_sourced")
+    if not exact_quote or not _states_only_the_fact(core, path, answer):
+        raise RuntimeFailure(f"release_answer_not_sourced:{text[:160]!r}")
 
 
 def verify_staged_model_activation(stage: Path, public_key: Path, record_key: bytes, *, strict_mlx_candidate: bool = False) -> None:
