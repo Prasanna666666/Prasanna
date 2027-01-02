@@ -175,6 +175,7 @@ class Ledger:
         self._sources, self._access = dict(sources), access
         self._skip = frozenset(load_rules().raw.get("model_skip_labels", ()))
         self._lock = threading.RLock()
+        self._set_aside: set[tuple[str, str]] = set()  # items the reader raised on, in this run only
         self._conn = connect(path, key)
         try:
             self._conn.isolation_level = None
@@ -261,11 +262,17 @@ class Ledger:
             return False
         marks = ",".join("?" * len(allowed))
         with self._lock:
-            row = self._conn.execute(
+            rows = self._conn.execute(
                 f"SELECT * FROM items WHERE state IN ('waiting','doubt') AND source IN ({marks}) "  # nosec B608 - only placeholders are built
-                "ORDER BY (state='doubt'), dated DESC, source, id LIMIT 1",
-                allowed,
-            ).fetchone()
+                "ORDER BY (state='doubt'), dated DESC, source, id LIMIT ?",
+                [*allowed, len(self._set_aside) + 1],
+            )
+            # one the reader failed on steps aside, so that it cannot hold up all the others; it is tried again when only such ones are left
+            waiting = rows.fetchall()
+        row = next((r for r in waiting if (r["source"], r["id"]) not in self._set_aside), None)
+        if row is None and waiting:
+            self._set_aside.clear()
+            row = waiting[0]
         if row is None:
             return False
         stored = self._text_of(row["source"], row["id"])
@@ -279,7 +286,11 @@ class Ledger:
         failed = int(row["failed"])
         if not whole:
             tier = LARGE if row["state"] == "doubt" or not small else SMALL
-            reply = reader(row["source"], stored.text[low:high], tier)
+            try:
+                reply = reader(row["source"], stored.text[low:high], tier)
+            except Exception:
+                self._set_aside.add((row["source"], row["id"]))
+                raise
             facts = checked_facts(reply, stored.text, (low, high), made)
             if tier == SMALL and _doubtful(reply, facts, stored.text[low:high]):
                 self._restart(row)
@@ -355,7 +366,7 @@ class Ledger:
                 rows = self._conn.execute("SELECT state, partial, count(*) AS n FROM items WHERE source=? GROUP BY state, partial", (source_type,)).fetchall()
             for row in rows:
                 state = "waiting" if row["state"] == "doubt" else row["state"]
-                if not row["partial"] or state == "waiting":  # a partly readable file is otherwise counted by its index, below
+                if not row["partial"]:  # a partly readable file is counted once, by its index below
                     counts[state] += row["n"]
             report = getattr(self._sources[source_type], "coverage", None)
             if report is not None:

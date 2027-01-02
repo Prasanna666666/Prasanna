@@ -147,6 +147,12 @@ def _check_yield(yield_to: Callable[[], bool] | None) -> None:
         raise BackgroundYield
 
 
+def _housekeeping(name: str) -> bool:
+    """What the system or an office program keeps beside the owner's files (.DS_Store, ._ copies, ~$ lock files, Atlas's own manifest): not a
+    document, so not listed or counted. A `.name.icloud` entry is kept: it stands for a document that is not downloaded."""
+    return name.startswith("~$") or (name.startswith(".") and not name.endswith(".icloud"))
+
+
 class DirectoryListingBound(RuntimeError):
     """Stop before sorting an unbounded directory; the listing is never reported complete."""
 
@@ -216,6 +222,8 @@ class Scanner:
                 for entry in sorted(candidates, key=lambda e: e.name):
                     _check_yield(yield_to)
                     self._guard()
+                    if _housekeeping(entry.name):
+                        continue
                     rel = "/".join((*parts, entry.name))
                     try:
                         out.append((entry.name, self._classify(entry, rel)))

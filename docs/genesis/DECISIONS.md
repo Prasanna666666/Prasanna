@@ -2197,3 +2197,4 @@ Same on every device (owner: "Make all devices same"): the order, the cards and 
 - **Photos already read by the earlier index** count as read and are not looked at a second time (owner: "all photos are already indexed"). Matching is by file content, else path and size; not checked on the owner's drive.
 - **A click opens the thing** (owner): a document opens as itself, also from a sub-folder; a checked PDF, picture or text attachment opens in the browser, other kinds are saved.
 - **No blank pages** (owner: "use fillers"): every page ends with the owner's latest pictures, cards for what is not connected or still being read, and questions to tap. Nothing made up.
+- **Documents that stayed unread** (2 Jan 2027): system files (.DS_Store, ~$ locks, ._ copies) are no longer counted; a partly readable file is counted once; an item the model fails on steps aside. Open: files over 2 MB and password-marked PDFs are not read.

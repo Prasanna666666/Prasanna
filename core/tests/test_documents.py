@@ -1048,3 +1048,10 @@ def test_file_version_identity_survives_index_reopen(tmp_path):
         assert index._conn.execute("SELECT version FROM watch_snapshot WHERE rel_path='paper.txt'").fetchone()["version"] == original
     finally:
         index.close()
+
+
+def test_system_and_lock_files_are_not_counted_as_documents(tmp_path):
+    files = {"a.txt": FACT, ".DS_Store": b"\x00", "~$a.docx": b"x", "Apple/.atlas-manifest.json": "{}", ".git/config": "x", ".b.pdf.icloud": b"x"}
+    index = make(tmp_path, files)
+    build(index)
+    assert [row[0] for row in state(index)] == [".b.pdf.icloud", "a.txt"]

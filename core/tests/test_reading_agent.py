@@ -299,3 +299,33 @@ def test_no_urgent_card_is_lost_beyond_the_three_the_website_holds():
     cards = [{"kind": "money", "title": f"T{n}", "value": str(n), "detail": "d", "urgent": True} for n in range(4)]
     shown = insights.today_pick(cards, "")
     assert [card.get("urgent", False) for card in shown] == [True, True, True, False]
+
+
+def test_a_partly_readable_file_waiting_to_be_read_is_counted_once(tmp_path):
+    class _Partial(_Source):
+        def reading_items(self):
+            return {ident: (version, dated, True) for ident, (version, dated) in self.fingerprints().items()}
+
+        def coverage(self):
+            return {"failed": 1, "unsupported": 0, "pending": 0}
+
+    ledger = _ledger(tmp_path, _Partial({"a": LETTER}))
+    assert ledger.coverage({"documents"})["documents"] == {"read": 0, "waiting": 0, "unreadable": 1, "skipped": 0, "total": 1}
+
+
+def test_one_item_the_reader_fails_on_does_not_hold_up_the_others(tmp_path):
+    ledger = _ledger(tmp_path, _Source({"a": LETTER, "b": LETTER.replace("412.50", "99.00")}))
+    ledger.sync("documents")
+
+    def reader(_source, window, _tier):
+        if "412.50" in window:
+            raise RuntimeError("model crashed on this one")
+        return _said(_fact(amount="99.00"))
+
+    with pytest.raises(RuntimeError):
+        ledger.step(reader, small=False)
+    assert ledger.step(reader, small=False)  # the other one is read
+    assert [row.amount for row in ledger.rows({"documents"})] == ["99.00"]
+    with pytest.raises(RuntimeError):  # only the failing one is left: it is tried again
+        ledger.step(reader, small=False)
+    ledger.close()
