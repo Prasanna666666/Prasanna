@@ -157,8 +157,8 @@ def test_a_memory_is_whatever_the_model_found_on_the_day_the_item_names():
 def test_the_model_chooses_findings_by_number_and_writes_no_word_of_them():
     cards = money_findings([tx(day, "9.00", "Bakery", n) for n, day in enumerate(f"2026-12-{d:02d}" for d in range(1, 13))], TODAY)
     extra = [{**cards[0], "title": name} for name in "abcdefg"]
-    assert [card["title"] for card in insights.picked(extra, "3, 1 and 9. You spend too much!")] == ["c", "a", "b", "d", "e"]
-    assert insights.picked(extra, "no idea") == extra[:5]
+    assert [card["title"] for card in insights.picked(extra, "3, 1 and 9. You spend too much!")] == ["c", "a", "b"]
+    assert insights.picked(extra, "no idea") == extra[:3]
 
 
 def _drawn(title, value, detail, kind="money", **given):
@@ -195,3 +195,19 @@ def test_energy_facts_come_only_from_a_meter_with_no_gap():
     first = energy_findings(report)[0]
     assert (first["title"], first["value"]) == ("Energy, last 7 days", "35.0 kWh") and first["detail"].startswith("Down from 56.0 kWh")
     assert energy_findings({"summary": {"measured_days": days, "missing_seconds": 60}}) == [] and energy_findings(None) == []
+
+
+def test_a_page_opens_with_the_top_three_of_the_day_ranked_again_each_day():
+    from types import SimpleNamespace
+
+    from atlas_core.service import TaskService
+
+    asked, day = [], [date(2027, 1, 19)]
+    core = SimpleNamespace(today_date=lambda: day[0], _insight_plan=lambda instruction, *_: asked.append(instruction) or "4, 2, 1")
+    found = [{"kind": "money", "title": t, "value": "1", "detail": "d", "source": "finance"} for t in "abcdefg"]
+    assert [card["title"] for card in TaskService.choose(core, found, ["finance"])] == ["d", "b", "a"]
+    day[0] = date(2027, 1, 20)
+    TaskService.choose(core, found, ["finance"])
+    assert asked[0] != asked[1] and "2027-01-20" in asked[1]  # a new day is a new question, so yesterday's ranking is not kept
+    shown = atlas_page_web._noticed({"insights": found})
+    assert shown.count("class='poster") == 3 and "Top 3 today" in shown and shown.index(">a<") < shown.index(">b<") < shown.index(">c<")

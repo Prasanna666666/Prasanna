@@ -665,7 +665,7 @@ def _scene(answer: Mapping[str, Any], ctx: SimpleNamespace) -> str:
         )
     drops = "".join(f"<i style='--x:{n * 37 % 101};--d:{n * 53 % 29};--s:{n * 7 % 5}'></i>" for n in range(36)) if sky in ("rain", "storm", "snow") else ""
     return (
-        f"<section class='scene on-{_e(sky or 'plain')}' aria-label='Your day'><div class='fx' aria-hidden='true'>{drops}</div>{top}"
+        f"<section class='scene on-{_e(sky or 'plain')}' aria-label='Your day'><div class='fx' aria-hidden='true'>{drops}</div>{top}{_wear(answer)}"
         f"{_plan(plan['items'], ctx) if plan else ''}</section>"
     )
 
@@ -704,27 +704,34 @@ def _ticket(row: Mapping[str, str]) -> str:
     )
 
 
-def _agenda(answer: Mapping[str, Any]) -> str:
-    """What is to be done and what is coming up as tickets; mail, news and scores as short headlines."""
+def _to_do(answer: Mapping[str, Any]) -> str:
+    """What is to be done, then what is coming up, as one set of tickets with the nearest first."""
+    parts = [part for title in ("To do", "Coming up") if (part := _find(answer, title))]
+    if not parts:
+        return ""
+    tickets = "".join(_ticket(row) for part in parts for row in part["items"])
+    title = _e(parts[0]["title"])
+    return f"<form class='tickets part' method='post' action='/chat' aria-label='{title}'><h2>{title}</h2><div>{tickets}</div></form>"
+
+
+def _headlines(answer: Mapping[str, Any]) -> str:
+    """Mail that needs an answer, news and scores as short headlines."""
     out = ""
-    for title in ("To do", "Coming up"):
-        if part := _find(answer, title):
-            tickets = "".join(_ticket(row) for row in part["items"])
-            out += f"<form class='tickets' method='post' action='/chat' aria-label='{title}' style='--many:{len(part['items'])}'><h2>{title}</h2><div>{tickets}</div></form>"
     for title in ("Mail needing you", "News", "Scores"):
         if part := _find(answer, title):
             rows = "".join(f"<li><b>{_e(row['label'])}</b><small>{_e(words(row['value']))}</small></li>" for row in part["items"])
             head = f"<a href='/mail'>{title}</a>" if title == "Mail needing you" else title
-            out += f"<section class='headlines' aria-label='{title}' style='--many:{min(2, len(part['items']))}'><h2>{head}</h2><ul>{rows}</ul></section>"
-    return f"<div class='agenda'>{out}</div>" if out else ""
+            out += f"<section class='headlines' aria-label='{title}'><h2>{head}</h2><ul>{rows}</ul></section>"
+    return f"<div class='agenda part'>{out}</div>" if out else ""
 
 
 def _wear(answer: Mapping[str, Any]) -> str:
+    """What to wear, under the weather it follows from."""
     clothes = _find(answer, "What to wear")
     if not clothes:
         return ""
-    items = "".join(f"<li>{_garment(row['label'])}<b>{_e(row['label'])}</b><small>{_e(row['value'])}</small></li>" for row in clothes["items"])
-    return f"<section class='wear' aria-label='What to wear'><h2>Wear today</h2><ul>{items}</ul></section>"
+    items = "".join(f"<li title='{_e(row['value'])}'>{_garment(row['label'])}{_e(row['label'])}</li>" for row in clothes["items"])
+    return f"<ul class='wear' aria-label='What to wear'>{items}</ul>"
 
 
 def _weekday(iso: str) -> str:
@@ -735,10 +742,10 @@ def _weekday(iso: str) -> str:
 
 
 def _today(answer: Mapping[str, Any], ctx: SimpleNamespace) -> str:
-    """Today is a front page: one lead story, what cannot wait, the day under its sky, more stories, this day in an earlier year, then what to do."""
+    """Today is a front page: in the order it matters: what cannot wait, the day with its weather and clothes, what to do, the top three, mail and news, then this day in an earlier year."""
     stories = [dict(c) for c in answer.get("insights", []) if not c.get("urgent") and not str(c.get("title", "")).startswith(_COUNTS)]
     planned = trips(ctx.fetch, ctx.today)
-    if planned and not any(s.get("kind") == "travel" for s in stories):
+    if planned and len(stories) < TOP and not any(s.get("kind") == "travel" for s in stories):
         count, unit = _togo(planned[0], ctx.today)
         stories.append({"kind": "travel", "title": planned[0]["place"], "value": f"{count} {unit}".strip(), "detail": _span(planned[0])})
     burning = "".join(
@@ -748,8 +755,8 @@ def _today(answer: Mapping[str, Any], ctx: SimpleNamespace) -> str:
     )
     now = f"<section class='burning' aria-label='Cannot wait'><h2>Cannot wait</h2><div>{burning}</div></section>" if burning else ""
     memory = _on_this_day(ctx.photos, ctx.today, past_trips(ctx.fetch, ctx.today), ctx.used)  # before the stories, which then show other photos
-    lead, more = (_poster(stories[0], ctx, "lead", linked=True) if stories else ""), _posters(stories[1:], ctx, linked=True)
-    return lead + now + _scene(answer, ctx) + more + memory + _agenda(answer) + _wear(answer)
+    top = _top(stories, ctx, linked=True)
+    return now + _scene(answer, ctx) + _to_do(answer) + top + _headlines(answer) + memory  # duties, the day, then what is interesting
 
 
 def _on_this_day(photos: Sequence[Any], today: date | None, past: Sequence[Mapping[str, Any]] = (), used: set[str] | None = None) -> str:
@@ -850,7 +857,7 @@ def _poster(card: Mapping[str, Any], ctx: SimpleNamespace, size: str, *, linked:
         name = {"photo": "thumb"}.get(name, name)
         art = "" if name in _ORNAMENTS else art
     tag, link = ("a", f" href='{AREA_LINKS.get(kind, '/today')}'") if linked else ("section", "")
-    look = "lead t-bright" if lead else f"quiet t-paper {size}"
+    look = "lead t-bright" if lead else "quiet t-paper"
     picture = f"<div class='art' aria-hidden='true'>{art}</div>" if art else ""
     return (
         f"<{tag} class='poster k-{_e(kind)} {look} {f'a-{name}' if art else 'bare'}'{link}><div class='say'><h2 class='kicker'>{_mark(card)}{_e(words(said.title))}</h2>"
@@ -858,10 +865,17 @@ def _poster(card: Mapping[str, Any], ctx: SimpleNamespace, size: str, *, linked:
     )
 
 
-def _posters(cards: Sequence[Mapping[str, Any]], ctx: SimpleNamespace, *, linked: bool = False) -> str:
-    """The other stories below the lead: two in a row, and a last one alone takes the row."""
-    count = len(cards)
-    return _grid("".join(_poster(c, ctx, "w12" if n == count - 1 and count % 2 else "w6", linked=linked) for n, c in enumerate(cards)))
+TOP = 3  # a page opens with the top three of the day, the best first
+
+
+def _top(cards: Sequence[Mapping[str, Any]], ctx: SimpleNamespace, *, linked: bool = False) -> str:
+    """The top stories side by side, the first in colour. They come already ranked; one alone needs no heading."""
+    best = cards[:TOP]
+    if not best:
+        return ""
+    drawn = "".join(_poster(card, ctx, "quiet" if n else "lead", linked=linked) for n, card in enumerate(best))
+    head = f"<h2>Top {len(best)} today</h2>" if len(best) > 1 else ""
+    return f"<section class='noticed' aria-label='Top of the day'>{head}<div class='{'best' if len(best) > 1 else ''}'>{drawn}</div></section>"
 
 
 def _places(ctx: SimpleNamespace) -> list[str]:
@@ -1083,12 +1097,8 @@ _SHOWN_ALREADY = ("Spending in", "Change on last month", *_COUNTS)
 
 
 def _noticed(answer: Mapping[str, Any], ctx: SimpleNamespace | None = None) -> str:
-    """What Atlas noticed on this page's own data, first on the page: the first card large, the others around it."""
-    cards = [c for c in answer.get("insights", []) if not str(c.get("title", "")).startswith(_SHOWN_ALREADY)]
-    if not cards:
-        return ""
-    ctx = ctx or _context()
-    return f"<section class='noticed' aria-label='Atlas noticed'>{_poster(cards[0], ctx, 'lead')}{_posters(cards[1:], ctx)}</section>"
+    """The top of what Atlas noticed in this page's own data, above the page's dashboard."""
+    return _top([c for c in answer.get("insights", []) if not str(c.get("title", "")).startswith(_SHOWN_ALREADY)], ctx or _context())
 
 
 # The earlier screens' addresses. Each now opens the one page for that part of life; what can be added or changed there is behind its "+" (`?view=records`).
@@ -1274,7 +1284,7 @@ a.tilecard{transition:transform .3s cubic-bezier(.2,.8,.2,1),box-shadow .3s}a.ti
 /* heroes: one per page, each its own colour and picture */
 .hero{position:relative;display:grid;grid-template-columns:minmax(220px,1fr) minmax(0,2.1fr);gap:clamp(20px,4cqi,56px);align-items:end;min-height:var(--stage);padding:clamp(24px,3.6cqi,40px);border-radius:34px;color:#fff;--ink:#fff;--accent:#fff;--surface:transparent;overflow:hidden;isolation:isolate}
 .hero h2{color:rgba(255,255,255,.86);font-size:1.05rem}.hero .figure{font-size:clamp(3rem,7.4cqi,5rem);color:#fff}.hero .figure small{opacity:.8}.hero-say{align-self:stretch;display:flex;flex-direction:column;gap:12px}
-.hero .chip{align-self:flex-start;margin-top:auto}.chip{display:inline-flex;gap:8px;padding:8px 14px;border-radius:99px;background:rgba(255,255,255,.16);font-size:.9rem;font-weight:650}.chip em{color:rgba(255,255,255,.86);font-weight:500}
+.hero .chip{align-self:flex-start;margin-top:auto}.chip b,.chip em{white-space:nowrap}.chip{display:inline-flex;flex-wrap:wrap;gap:8px;padding:8px 14px;border-radius:99px;background:rgba(255,255,255,.16);font-size:.9rem;font-weight:650}.chip em{color:rgba(255,255,255,.86);font-weight:500}
 .hero .columns,.hero .line{height:240px}.hero .columns li>i{background:rgba(255,255,255,.28)}.hero .columns li:last-child>i,.hero .columns li:hover>i{background:#fff}.hero .columns li>span{color:rgba(255,255,255,.86)}
 .hero .line .fill{opacity:.2}.hero .line .end,.hero .line li:hover::before{box-shadow:0 0 0 5px rgba(255,255,255,.25)}.hero .line .stroke{stroke-width:3.5}
 .ledger{background:linear-gradient(140deg,#0d2b4f,#1c569c 70%,#2b6fbf)}
@@ -1296,7 +1306,7 @@ a.poster:hover{text-decoration:none;transform:translateY(-6px);box-shadow:0 34px
 .detail{color:inherit;font-size:1.02rem;line-height:1.42;font-weight:550;text-wrap:pretty;opacity:.92}
 .art{position:relative;min-width:0;min-height:150px;display:grid}
 .poster.lead:not(.a-photo){grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
-.poster.lead{min-height:320px;padding:clamp(24px,3cqi,36px);gap:clamp(22px,4cqi,56px)}.lead>.art{max-height:290px}.lead:is(.a-map,.a-duel,.a-photo)>.art{max-height:none}.lead:is(.a-week,.a-halves,.a-trace)>.art{width:100%}.lead .figure{--most:7rem}.lead .figure.text{--most:4.6rem}.lead .detail{font-size:1.12rem;margin-top:auto;padding-top:12px;max-width:25em}.lead .kicker{font-size:1.14rem}
+.poster.lead{min-height:250px;padding:clamp(24px,3cqi,36px);gap:clamp(22px,4cqi,56px)}.lead>.art{max-height:210px}.lead:is(.a-map,.a-duel,.a-photo)>.art{max-height:none}.lead:is(.a-week,.a-halves,.a-trace)>.art{width:100%}.lead .figure{--most:7rem}.lead .figure.text{--most:4.6rem}.lead .detail{font-size:1.12rem;margin-top:auto;padding-top:12px;max-width:25em}.lead .kicker{font-size:1.14rem}
 .poster.quiet{grid-template-columns:minmax(0,1fr) minmax(0,38%);grid-template-rows:auto auto 1fr;align-items:start;gap:8px 20px;min-height:0;padding:22px 24px;border-radius:26px}.quiet>.say{display:contents;container-type:normal}.quiet .kicker{grid-column:1/-1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.quiet .figure,.quiet .detail{grid-column:1}.quiet>.art{grid-column:2;grid-row:2/4;align-self:end;width:100%}.quiet .kicker .i{flex:none}.poster.quiet.bare{grid-template-columns:minmax(0,1fr)}.poster.quiet.w12{grid-template-columns:minmax(0,1fr) minmax(0,26%)}.poster.quiet.w12.bare{grid-template-columns:minmax(0,1fr)}
 .quiet .kicker{font-size:1rem;font-weight:650}.quiet .figure{--most:2.9rem;letter-spacing:-.05em;line-height:1}.quiet .figure.figure{margin:0;font-size:var(--most)}.quiet .figure.text{--most:1.9rem;line-height:1.15;padding:4px 0 6px}.quiet .detail{font-size:.96rem;font-weight:500;color:var(--muted);opacity:1}
 .quiet>.art{min-height:0;height:112px}.quiet.quiet .art :is(ol,div){min-height:0;height:100%}.quiet:is(.a-share,.a-tally) .art>div{height:auto;gap:3px}.quiet.a-week ol{gap:5px}.quiet.a-week li{gap:5px;font-size:.78rem}.quiet.a-duel li{gap:5px}.quiet.a-duel li b{font-size:.84rem;font-weight:650;letter-spacing:-.02em}.quiet.a-duel .art{margin-bottom:0}.quiet.a-duel li i{border-radius:10px 10px 0 0}.quiet.a-above b{font-size:.84rem}.quiet.a-above i{border-radius:12px}.quiet.a-above .art>div{gap:5px;width:min(80%,130px)}.quiet.a-above i.on{min-height:30px}.quiet.a-halves .art>i{width:6px;height:6px;margin:-3px}.quiet.a-halves .art{margin:0}.quiet.a-thumb img{width:100%;height:112px;object-fit:cover;border-radius:16px}.quiet.a-map .art{margin:0;border-radius:16px;overflow:hidden}.quiet.a-map .pin span{display:none}
@@ -1336,13 +1346,16 @@ a.poster:hover{text-decoration:none;transform:translateY(-6px);box-shadow:0 34px
 .flashback .prints .shot:first-child{position:absolute;inset:0;border-radius:0;z-index:0}.flashback .prints .shot:first-child::after{content:"";position:absolute;inset:0;background:linear-gradient(to top,rgba(4,16,13,.88),rgba(4,16,13,.3) 52%,transparent 76%)}.flashback .prints .shot:not(:first-child){position:absolute;z-index:3;right:calc(32px + var(--at,0)*162px);top:32px;width:150px;aspect-ratio:.84;border:3px solid #fff;border-radius:16px;overflow:hidden}.flashback .shot:nth-child(3){--at:1;}.flashback .shot:nth-child(4){--at:2;}.flashback .shot:nth-child(5){--at:3;}
 .flashback.plain{min-height:340px}.plain .years{position:absolute;right:-60px;top:-30px;width:min(70%,460px);height:460px;max-height:none}
 /* Today: what to do, and what to wear */
-.agenda{display:flex;flex-wrap:wrap;gap:34px 28px;margin-top:40px}.agenda>*{flex:var(--many) 1 calc(var(--many)*170px);min-width:min(100%,250px);margin:0}.agenda h2,.wear h2{margin:0 0 14px;font-size:1.5rem;letter-spacing:-.04em}.agenda h2 a{color:inherit}
-.tickets{display:block}.tickets>div{display:grid;width:100%;grid-template-columns:repeat(auto-fit,minmax(min(100%,164px),1fr));gap:12px}.ticket{display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;gap:18px;min-height:140px;width:100%;padding:18px 18px 16px;border:0;border-radius:26px;background:var(--surface);color:var(--ink);font:inherit;text-align:left;box-shadow:var(--lift);cursor:pointer;transition:transform .3s cubic-bezier(.2,.8,.2,1),box-shadow .3s}.ticket:hover{transform:translateY(-5px);box-shadow:var(--lift-2);filter:none}
+.calm.calm{display:flex;flex-direction:column}.calm.calm>.rows{flex:1;display:grid;grid-auto-rows:1fr;margin-top:12px}.calm.calm>.rows li{align-items:center}.part{margin-top:38px}.agenda{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:30px 28px}.agenda>*{margin:0}.part h2,.noticed>h2{margin:0 0 14px;font-size:1.5rem;letter-spacing:-.04em}.agenda h2 a{color:inherit}.agenda+*{margin-top:34px}.scene+.noticed,.tickets+.noticed{margin-top:38px}
+.tickets{display:block}.tickets>div{display:grid;width:100%;grid-template-columns:repeat(auto-fit,minmax(min(100%,164px),1fr));gap:12px}.tickets>div:has(>:nth-child(5)){display:flex;flex-wrap:wrap}.tickets>div:has(>:nth-child(5))>*{flex:1 1 30%}.ticket{display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;gap:14px;min-height:0;width:100%;padding:18px 18px 16px;border:0;border-radius:26px;background:var(--surface);color:var(--ink);font:inherit;text-align:left;box-shadow:var(--lift);cursor:pointer;transition:transform .3s cubic-bezier(.2,.8,.2,1),box-shadow .3s}.ticket:hover{transform:translateY(-5px);box-shadow:var(--lift-2);filter:none}
 .ticket .left{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 6px;width:100%;padding-bottom:13px;background:linear-gradient(var(--accent),var(--accent)) 0 100%/var(--near) 5px no-repeat,linear-gradient(var(--accent-soft),var(--accent-soft)) 0 100%/100% 5px no-repeat}.ticket strong{font-size:2.4rem;font-weight:800;line-height:.86;letter-spacing:-.07em;color:var(--accent)}.ticket strong.word{font-size:1.72rem;line-height:1.1;letter-spacing:-.05em}.ticket small{font-weight:650;color:var(--muted);font-size:.95rem}.ticket .what{display:grid;gap:2px;width:100%;line-height:1.25}.ticket .what b{font-size:1.08rem;font-weight:700;letter-spacing:-.02em;overflow-wrap:anywhere}.ticket em{font-weight:600;font-variant-numeric:tabular-nums}
 .ticket.soon .left{background:linear-gradient(var(--accent),var(--accent)) 0 100%/100% 5px no-repeat}
 .headlines ul{display:grid;gap:14px}.headlines li{margin:0;padding-top:14px;border-top:3px solid var(--ink)}.headlines b{display:block;font-size:1.5rem;font-weight:750;line-height:1.12;letter-spacing:-.045em;text-wrap:balance;overflow-wrap:anywhere}.headlines small{display:block;margin-top:8px;font-weight:600}
-.wear{margin-top:40px}.wear ul{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:8px}.wear li{display:grid;justify-items:center;align-content:start;gap:3px;margin:0;text-align:center;line-height:1.2}.wear svg{width:min(100%,84px);height:auto;aspect-ratio:1;margin-bottom:8px;padding:20%;border-radius:50%;background:var(--accent-soft);fill:none;stroke:var(--accent);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}.wear b{font-weight:700;letter-spacing:-.02em}.wear small{font-weight:500}
-.noticed{margin-bottom:18px}
+.wear{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px;margin:0;padding:0;list-style:none}.wear li{display:inline-flex;align-items:center;gap:7px;margin:0;padding:7px 13px 7px 10px;border-radius:99px;background:rgba(255,255,255,.14);font-size:.9rem;font-weight:600}.wear svg{width:19px;height:19px;flex:none}
+.noticed{margin-bottom:18px}.best{display:grid;gap:12px}
+@container (min-width:761px){.best{grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);grid-template-rows:auto auto auto minmax(60px,1fr);gap:16px}.best>.poster.poster.poster.poster{grid-row:1/-1;grid-template-columns:minmax(0,1fr);grid-template-rows:subgrid;align-items:start;min-height:256px;padding:22px 24px;gap:8px;border-radius:28px}
+.best>.poster.poster:not(.a-photo)>.say{display:contents;container-type:normal}.best>.a-photo.a-photo>.say{grid-row:1/-1;align-self:end}.best>.poster.poster.poster :is(.kicker,.figure,.detail){grid-column:1}.best>.poster.poster .kicker{font-size:.97rem;white-space:normal}.best>.poster.poster.poster .figure{align-self:end;margin:0;line-height:1;font-size:clamp(1.4rem,calc((31cqi - 50px)/var(--w)),3.1rem)}.best>.quiet.poster.poster .figure{font-size:clamp(1.4rem,calc((31cqi - 50px)/var(--w)),2.5rem)}.best>.poster.poster .figure .unit{font-size:max(.85rem,.34em)}.best>.poster.poster.poster .figure.text{font-size:1.8rem}.best>.poster.poster .detail{margin:0;padding:0;font-size:.96rem}
+.best>.poster.poster:not(.a-photo)>.art{grid-column:1;grid-row:4;align-self:end;width:100%;height:92px;min-height:0;max-height:none;margin:8px 0 0}.best>.poster.a-map.a-map>.art{width:auto;height:112px;margin:8px -24px -22px}.best>.poster.a-duel.a-duel>.art{margin-bottom:-22px;height:104px}.best>.poster.poster .art :is(ol,div){min-height:0;height:100%}.best>.poster.a-duel li b{font-size:.9rem}.best>.a-halves.a-halves .art>i{width:6px;height:6px;margin:-3px}.best>.poster.a-tally.a-tally .art>div{height:auto;width:min(100%,150px);gap:3px}.best>.a-thumb.a-thumb img{height:100%}.best:has(>.bare){grid-template-rows:repeat(3,auto)}.best:has(>.bare)>.poster.poster.poster.poster{min-height:0}.best:has(>.bare)>.poster.poster.poster:not(.a-photo)>.art{display:none}}
 /* the Mail page's tiles */
 .story{gap:8px}.story .figure{font-size:clamp(1.7rem,3.6cqi,2.5rem);white-space:normal}.story>small{color:var(--muted);font-size:.95rem}.story .kicker{color:var(--accent)}.story.urgent{background:color-mix(in srgb,var(--accent) 12%,var(--surface))}.story.urgent .figure{color:var(--accent)}
 .plan-card{background:var(--surface);color:var(--ink)}.plan-card h2{margin:0 0 6px;font-size:1.05rem;color:var(--muted);font-weight:600}.plan-card ul{margin:0;padding:0;list-style:none;display:grid}.plan-card li{position:relative}
@@ -1387,13 +1400,13 @@ a.poster:hover{text-decoration:none;transform:translateY(-6px);box-shadow:0 34px
 .page:not(.settled) :is(.hero,.poster.lead,.burning,.scene,.flashback,.collage,.shelf-head,.atlas-map){animation:rise .55s cubic-bezier(.2,.8,.2,1) both}.page:not(.settled) .bento>*{animation:rise .55s cubic-bezier(.2,.8,.2,1) both}.bento>:nth-child(1){animation-delay:.06s}.bento>:nth-child(2){animation-delay:.12s}.bento>:nth-child(3){animation-delay:.18s}.bento>:nth-child(n+4){animation-delay:.24s}
 .page.settled :not(.fx,.fx *,.now){animation:none!important}
 @keyframes rise{from{opacity:0;transform:translateY(16px)}}
-@container (max-width:900px){.donut-wrap{grid-template-columns:minmax(110px,140px) minmax(0,1fr);gap:20px}.ring .hole b{font-size:1.05rem}.bar-row{font-size:.88rem;gap:4px 8px}.bento>.w4 .columns li>span{font-size:.56rem;letter-spacing:-.04em}}
+@container (max-width:900px){.chip{padding:7px 11px;gap:6px;font-size:.78rem}.donut-wrap{grid-template-columns:minmax(110px,140px) minmax(0,1fr);gap:20px}.ring .hole b{font-size:1.05rem}.bar-row{font-size:.88rem;gap:4px 8px}.bento>.w4 .columns li>span{font-size:.56rem;letter-spacing:-.04em}}
 @container (max-width:760px){
 .poster.lead.lead:not(.a-photo){grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}.poster.lead.lead{min-height:0;padding:24px 22px;border-radius:30px;gap:20px}.poster.a-photo.a-photo{min-height:340px}.lead .figure{--most:5.4rem}.lead .figure.text{--most:3.4rem}.lead .detail{margin-top:2px;padding-top:0;font-size:1.05rem}.lead>.art{min-height:150px}.lead.a-prints>.art{margin-top:34px}.lead.a-map.a-map .art{height:190px;margin:0 -22px -24px}.lead.a-duel.a-duel .art{margin-bottom:-24px;height:190px}.a-names .art span{font-size:1.06rem}.poster.quiet.quiet{padding:18px 20px;border-radius:24px;gap:14px}.quiet .figure{--most:2.3rem}.quiet .figure.text{--most:1.6rem}
 .burning{padding:22px 22px 24px;border-radius:30px}.burning a{padding:0;border:0}.burning a+a{padding-top:20px;border-top:3px solid color-mix(in srgb,#ff6b42 45%,transparent)}
 .on-clear .fx::before{right:-60px;top:-70px;bottom:auto;width:190px;height:190px}.scene{grid-template-columns:minmax(0,1fr);border-radius:34px;padding:26px 20px;gap:22px}.weather{display:flex;align-items:flex-end;gap:16px}.weather .figure{font-size:4.6rem}.weather p{margin:0 0 4px}.ahead{width:100%;gap:2px}.ahead b{font-size:.82rem}.scene h2{margin-bottom:-4px}.day-plan{column-gap:14px}
 .flashback{min-height:340px;border-radius:34px}.flashback p{font-size:1.1rem}.flashback .prints .shot:not(:first-child){width:104px;top:20px;right:calc(20px + var(--at,0)*114px)}
-.agenda{gap:30px;margin-top:32px}.agenda>*{flex-basis:100%}.tickets>div{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.tickets .ticket:last-child:nth-child(odd){grid-column:1/-1;min-height:0}.wear ul{gap:0}.wear b{font-size:.65rem;letter-spacing:-.035em;overflow-wrap:normal}.wear small{display:none}.wear svg{max-width:54px}
+.part{margin-top:30px}.ticket .left small{font-size:.74rem;letter-spacing:-.02em}.tickets>div:has(>:nth-child(5)){display:grid}.tickets>div{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.tickets .ticket:last-child:nth-child(odd){grid-column:1/-1;min-height:0}.wear{gap:6px}.wear li{padding:6px 11px 6px 9px;font-size:.84rem}
 .bento{gap:12px}.bento>*{grid-column:1/-1!important}.bento>.story.w4{grid-column:span 6!important}.hero{grid-template-columns:minmax(0,1fr);gap:26px;border-radius:28px}.hero .columns,.hero .line{height:126px}.hero .columns{gap:4px}.hero .columns li>span{font-size:.62rem;overflow:visible;margin:0 -4px}
 .donut-wrap{grid-template-columns:1fr;justify-items:center}.donut-wrap .bars{width:100%}.ring{width:min(210px,70%)}
 .page{--stage:340px}.collage{grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:240px 90px;border-radius:26px}.collage .big{grid-row:auto;grid-column:1/-1}

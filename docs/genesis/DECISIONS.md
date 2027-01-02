@@ -2169,3 +2169,13 @@ The Home page states the last 7 days against the 7 before, the highest day and t
 Only the first story on a page is in full colour. The others are small white cards, and keep a picture only when it shows something. What cannot wait is a light tint. The install branch gets this only after the owner has seen it.
 
 Same day, on alignment: titles, figures and words start on the same lines in every card, cents and units stand on the line of the figure, nothing is tilted or staggered, and the day is a list in time order.
+
+## 2 Jan 2027: the top three of the day, then the dashboard (owner: "You removed all the dashboards", "Make it top 3 of the day")
+
+Every page but Today opens with "Top 3 today": everything Atlas noticed is ranked and the best three are shown side by side, the first in colour; the full dashboard follows directly. Each page ranks its own facts and Today ranks across all of them. The ranking is made again each day and when a fact changes. "Cannot wait" holds duties and "On this day" a memory; neither is ranked.
+
+## 2 Jan 2027: Today is in the order that matters (owner: "Today page seems too mixed up")
+
+Today reads: what cannot wait; the day with its weather and what to wear; to do and coming up as one list, nearest first; the top three; mail and news; the memory. Duties come before interesting facts, and things that belong together are in one place.
+
+In the top three, pictures are shown only when all three cards have one; otherwise the row is as short as its words. No card is stretched to hold empty space (owner: "Wtf is these emtyness?").

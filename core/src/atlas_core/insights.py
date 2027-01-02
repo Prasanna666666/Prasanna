@@ -38,10 +38,11 @@ TODAY_INSTRUCTION = (
     "using only that line's facts. Reply with one line per pick: the line number, a pipe, then the headline. Nothing else."
 )
 PICK_INSTRUCTION = (
-    "Pick the five numbered lines the owner would find most interesting, surprising or useful. Prefer what they would not have noticed themselves. "
-    "Reply with the five line numbers only, the best first, separated by commas."
+    "Rank the numbered lines and give the top three for the owner today: what matters most today first, then what is most surprising or useful. "
+    "Prefer what they would not have noticed themselves. "
+    "Reply with the three line numbers only, the best first, separated by commas."
 )
-PICKED = 5
+PICKED = 3  # a page tells the top three of the day
 MAX_WORDS = 11  # each reworded field stays under 12 words
 WORDING_PARTS = 3
 NUMBER = re.compile(r"\d+(?:[.,]\d+)*")

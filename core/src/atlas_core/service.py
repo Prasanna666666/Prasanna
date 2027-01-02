@@ -3488,11 +3488,13 @@ class TaskService:
         return [*findings.energy_findings(report), *cards][: insights.MAX_CARDS]
 
     def choose(self, found: list[dict[str, Any]], sources: list[str]) -> list[dict[str, Any]]:
-        """The findings worth telling: the local model picks by number, so no word or figure is its own. Without it, the code's order holds."""
+        """The top findings of the day: the local model ranks by number, so no word or figure is its own. Without it, the code's order holds.
+        The day is part of the question, so they are ranked again each day, and whenever a fact changes."""
         if len(found) <= insights.PICKED:
             return found
         try:
-            return insights.picked(found, self._insight_plan(insights.PICK_INSTRUCTION, insights.facts(found), sources, None))
+            asked = f"Today is {self.today_date():%A %Y-%m-%d}. {insights.PICK_INSTRUCTION}"
+            return insights.picked(found, self._insight_plan(asked, insights.facts(found), sources, None))
         except Exception as error:  # noqa: BLE001 - the model is optional for the choice; log the error class only
             log.info("insights choice without the model: %s", type(error).__name__)
             return found[: insights.PICKED]
